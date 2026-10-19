@@ -719,3 +719,65 @@ func (m *Memstore) SweepCallOutcomes(_ context.Context, now time.Time) (int, err
 	}
 	return n, nil
 }
+
+func (m *Memstore) ListChainBySession(_ context.Context, sessionID string, limit int) ([]store.ChainEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []store.ChainEvent{}
+	for _, ev := range m.chain {
+		if ev.SessionID == sessionID && sessionID != "" {
+			out = append(out, ev)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *Memstore) ListRuns(_ context.Context, limit int) ([]store.RunSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return summarizeRuns(m.chain, limit), nil
+}
+
+// summarizeRuns folds chain events into per-session summaries, newest last
+// activity first. Shared with nothing else; pgstore aggregates in SQL.
+func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
+	byID := map[string]*store.RunSummary{}
+	for _, ev := range chain {
+		if ev.SessionID == "" {
+			continue
+		}
+		r := byID[ev.SessionID]
+		if r == nil {
+			r = &store.RunSummary{SessionID: ev.SessionID, Agent: ev.Actor, Owner: ev.OnBehalfOf, FirstAt: ev.TS}
+			byID[ev.SessionID] = r
+		}
+		if ev.Client != "" {
+			r.Client = ev.Client
+		}
+		r.LastAt = ev.TS
+		r.Events++
+		switch ev.Action {
+		case "broker.tool_call.executed":
+			r.Executed++
+		case "broker.tool_call.denied":
+			r.Denied++
+		case "broker.tool_call.pending_approval":
+			r.Pending++
+		}
+	}
+	out := make([]store.RunSummary, 0, len(byID))
+	for _, r := range byID {
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastAt.After(out[j].LastAt) })
+	if limit <= 0 {
+		limit = 100
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}

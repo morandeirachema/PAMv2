@@ -346,7 +346,7 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 	if c.Client != "" {
 		detail += " client:" + Field(c.Client, 64)
 	}
-	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: out.Scope})
+	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: out.Scope, SessionID: c.SessionID, Client: c.Client})
 	return err
 }
 

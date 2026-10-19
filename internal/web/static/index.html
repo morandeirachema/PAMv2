@@ -114,6 +114,7 @@ const screens = {
       if (can('manage_users')) it.push(['3', 'Work with Users', 'users']);
       if (can('approve')) it.push(['4', 'Approve Agent Tool Calls', 'approvals']);
       if (can('read_audit')) it.push(['5', 'Display Audit Trail', 'audit']);
+      if (can('read_audit')) it.push(['6', 'Display Agent Runs', 'runs']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -350,6 +351,33 @@ ${rows}
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
     },
     enter() { S.data.filter = v('f-filter'); render(); }
+  },
+
+  runs: {
+    async load() { try { S.data.rows = await api('GET', '/api/runs?limit=100'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.session_id.slice(0, 12))}</td><td>${esc(r.agent)}</td><td>${esc(r.owner)}</td><td>${esc(r.client || '—')}</td><td>${esc(r.events)}</td><td>${esc(r.executed)}</td><td class="${r.denied ? 'red' : ''}">${esc(r.denied)}</td><td class="${r.pending ? 'amber' : ''}">${esc(r.pending)}</td><td>${esc(r.last_at.slice(0, 19).replace('T', ' '))}</td></tr>`).join('');
+      return header('Display Agent Runs') + `
+ Type options, press Enter.          <span class="dim">One run = one MCP session, reassembled from the hash chain.</span>
+   5=Display
+<table><tr><th>Opt</th><th>Run</th><th>Agent</th><th>Owner</th><th>Client</th><th>Events</th><th>Ran</th><th>Denied</th><th>Pending</th><th>Last activity</th></tr>${rows || '<tr><td colspan="10" class="dim">No agent has called yet.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() { const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true); go('run', { run: S.data.rows[o.i] }); }
+  },
+
+  run: {
+    async load() { try { S.data.detail = await api('GET', `/api/runs/${encodeURIComponent(S.data.run.session_id)}`); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const d = S.data.detail || { events: [] };
+      const rows = (d.events || []).map(e => `<tr><td>${esc(e.ts.slice(11, 19))}</td><td class="${/denied|refused|expired/.test(e.action) ? 'red' : /pending/.test(e.action) ? 'amber' : ''}">${esc(e.action.replace('broker.', ''))}</td><td class="detail">${esc(e.detail)}</td><td>${esc(e.scope || '')}</td></tr>`).join('');
+      return header('Display Agent Run') + `
+   Run . . . . . . . ${esc(S.data.run.session_id)}
+   Agent . . . . . . ${esc(S.data.run.agent)}   owner ${esc(S.data.run.owner)}   client ${esc(S.data.run.client || '—')}
+<table><tr><th>Time</th><th>Event</th><th>Detail</th><th>Scope</th></tr>${rows}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() {}
   },
 
   display: {

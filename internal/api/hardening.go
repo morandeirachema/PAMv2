@@ -85,6 +85,35 @@ func (s *Server) auditRoutes() {
 	s.mux.Handle("GET /api/audit/head", s.authz(auth.CapReadAudit, s.chainHead))
 	s.mux.Handle("GET /api/audit/ocsf", s.authz(auth.CapReadAudit, s.exportOCSF))
 	s.mux.Handle("GET /api/audit/chain", s.authz(auth.CapReadAudit, s.listChain))
+	// Agent runs (Phase 11): one MCP session, reassembled from the chain.
+	s.mux.Handle("GET /api/runs", s.authz(auth.CapReadAudit, s.listRuns))
+	s.mux.Handle("GET /api/runs/{session}", s.authz(auth.CapReadAudit, s.getRun))
+}
+
+func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	runs, err := s.store.ListRuns(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, runs)
+}
+
+// getRun returns one run's chain events oldest-first: what the agent asked,
+// what policy said, what ran, what a human decided, what was collected.
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
+	sess := r.PathValue("session")
+	evs, err := s.store.ListChainBySession(r.Context(), sess, 0)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	if len(evs) == 0 {
+		writeError(w, http.StatusNotFound, "no such run")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session_id": sess, "agent": evs[0].Actor, "owner": evs[0].OnBehalfOf, "events": evs})
 }
 
 // verifyChain recomputes every HMAC. ?min_last_id=N (from an archived signed

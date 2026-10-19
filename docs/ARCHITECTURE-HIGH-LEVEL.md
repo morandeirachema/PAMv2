@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–10 shipped (v0.1.8) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–11 shipped (v0.1.9) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -133,6 +133,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
+| **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 
 ## 4. Identities and roles
@@ -279,6 +280,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 11 (v0.1.9).** Runs: what a human session recording gives PAMv1, the per-session chain view gives PAMvMCP (§1 "How this differs"). |
 | 2026-10-19 | **Phase 10 (v0.1.8).** PostgreSQL databases join Zone 3 as native targets (`db_query`); §5.1 extended. |
 | 2026-10-19 | **Phase 9 (v0.1.7).** The control plane is replica-safe: parked calls and sealed outcomes move into Zone 2; §8 deployment shape updated. |
 | 2026-10-19 | **Phase 8 (v0.1.6).** Containment and verification ship; every planned phase is now live. |

@@ -258,8 +258,28 @@ type ChainEvent struct {
 	Action     string    `json:"action"`
 	Detail     string    `json:"detail"`
 	Scope      string    `json:"scope"`
-	PrevHash   []byte    `json:"-"`    // previous row's HMAC; derivable, not exposed
-	HMAC       []byte    `json:"hmac"` // HMAC-SHA256(key, prev || canonical(event))
+	// SessionID and Client are the agent's run (the MCP session) and its declared
+	// software (Phase 11). They index a run for reconstruction and are NOT covered
+	// by the HMAC — the covered Detail carries the same values quoted, so a row
+	// whose column disagrees with its detail is a row somebody edited.
+	SessionID string `json:"session_id,omitempty"`
+	Client    string `json:"client,omitempty"`
+	PrevHash  []byte `json:"-"`    // previous row's HMAC; derivable, not exposed
+	HMAC      []byte `json:"hmac"` // HMAC-SHA256(key, prev || canonical(event))
+}
+
+// RunSummary is one agent run: every chain event sharing a session id.
+type RunSummary struct {
+	SessionID string    `json:"session_id"`
+	Agent     string    `json:"agent"`
+	Owner     string    `json:"owner"`
+	Client    string    `json:"client,omitempty"`
+	FirstAt   time.Time `json:"first_at"`
+	LastAt    time.Time `json:"last_at"`
+	Events    int       `json:"events"`
+	Executed  int       `json:"executed"`
+	Denied    int       `json:"denied"`
+	Pending   int       `json:"pending"`
 }
 
 // ChainStore persists the broker chain.
@@ -274,6 +294,10 @@ type ChainStore interface {
 	ListChain(ctx context.Context, limit int) ([]ChainEvent, error)
 	// GetChainHead returns the latest event, or nil at genesis.
 	GetChainHead(ctx context.Context) (*ChainEvent, error)
+	// ListChainBySession returns one run's events oldest-first (Phase 11).
+	ListChainBySession(ctx context.Context, sessionID string, limit int) ([]ChainEvent, error)
+	// ListRuns summarises recent runs, newest-last-activity first, at most limit.
+	ListRuns(ctx context.Context, limit int) ([]RunSummary, error)
 	// CountChainActions counts an actor's events with one of the given actions
 	// since a moment. The agent budget is enforced from this count, so the number
 	// an operator reads and the number the gate enforces are the same number.

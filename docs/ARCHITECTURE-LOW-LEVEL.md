@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–10 shipped (v0.1.8). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–11 shipped (v0.1.9). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -77,7 +77,8 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `TargetGrant` | `ID, TargetID, Agent (name)` | the only path from an agent to a target |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
 | `AuditEvent` | `ID, TS, Actor, Action, Detail` | the primary trail |
-| `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, PrevHash json:"-", HMAC` | the broker chain (§2.6) |
+| `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, SessionID, Client, PrevHash json:"-", HMAC` | the broker chain (§2.6); `SessionID`/`Client` index a run and are not HMAC-covered (the covered Detail repeats them quoted) |
+| `RunSummary` | `SessionID, Agent, Owner, Client, FirstAt, LastAt, Events, Executed, Denied, Pending` | Phase 11; `ListRuns`, `ListChainBySession` |
 | `ResumeToken` | `JTI (sha256 of token), CallID, Subject, ExpiresAt, UsedAt` | single-use, bound to the parking agent |
 | `KeyMaterial` | `Name, Value json:"-"` | vault envelopes of long-lived keys (chain HMAC key, signer seed) |
 | `ParkedCall` | `CallID, Agent, Owner, KeyID, Subject, SessionID, Client, Tool, Args (JSON), RuleID, Reason, Scope, Approvers, JTI json:"-", RequestedAt, ExpiresAt` | Phase 9; `DeleteParkedCall` is the decision claim |
@@ -140,6 +141,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` (`{"reason"}` optional) | approve | 4 |
 | `POST /api/targets/{id}/pin` (discover + pin; 502 when the upstream refuses), `GET /api/targets/{id}/tools` | manage_targets / read_inventory | 5 |
 | `GET /api/audit/verify[?min_last_id=]` (409 when not OK), `GET /api/audit/head`, `GET /api/audit/chain`, `GET /api/audit/ocsf` | read_audit | 8 |
+| `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
 
 ### 2.5 `agentid` ✅
 
@@ -335,6 +337,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 11 (v0.1.9).** `store.ChainEvent.SessionID/Client`, `store.RunSummary`, `ChainStore.ListChainBySession/ListRuns` (memstore `summarizeRuns`, pgstore `GROUP BY` + migration `0005_chain_runs`), `broker.chainEvent`/`chainApproval` stamp both, `api` runs routes, console screens `runs` and `run`. Routes 31 → 33. |
 | 2026-10-19 | **Phase 10 (v0.1.8).** `store.TargetKindPostgres`, `Target.Database` (migration `0004_targets_database`), `internal/dbexec`, `api/tool_db.go` (`db_query`), `api.Options.DB`, target/credential validation for `postgres`, config `PAM_DB_*`; CI's Postgres job also runs `dbexec.TestQueryJIT` and `api.TestDBQueryJIT`. |
 | 2026-10-19 | **Phase 9 (v0.1.7).** `store.ParkedCall`, `ParkedCallStore`, `CallOutcomeStore`, `CallOutcomeAAD` (memstore, pgstore + migration `0003_parked_calls`, storetest ×2); `broker/park.go` rewritten over `ApprovalStore` + `Sealer` (`WithApproval(st, sealer, ttl)`, `PendingApprovals(ctx)` now reads the store, `identityOf`/`callOf`/`outcomeOf`, `storeOutcome`); `TestApprovalAcrossReplicas`. `deploy/k8s` replicas 1 → 2. |
 | 2026-10-19 | **Phase 8 (v0.1.6).** `store.ChainStore.CountChainActions` (memstore, pgstore + migration `0002_chain_budget_index`), `ratelimit`, `alert` (`Notifier`, `Noop`, `Webhook`, `Recorder`), `ocsf` (`Map`, `IsFinding`), `api/hardening.go` (`volumeRefusal`, `alert`, `alertOutcome`, `auditRoutes`), `api.Options{Limiter, BudgetPerDay, Alerts}`, `broker.Chain()`, alerts on pending/denied/blocked/drifted, config `PAM_AGENT_BUDGET_PER_DAY` / `PAM_ALERT_WEBHOOK_URL`. Routes 27 → 31. |

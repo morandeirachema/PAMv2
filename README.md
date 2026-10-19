@@ -174,6 +174,7 @@ shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 | 8 | Hardening: per-agent rate limit and daily budget, chain verification and signed head, OCSF export, alert webhook | ✅ v0.1.6 |
 | 9 | HA: parked calls and vault-sealed outcomes in the store, decision claim by row delete, any replica decides or collects | ✅ v0.1.7 |
 | 10 | `db_query`: one SQL statement on a PostgreSQL target with the role password injected just in time; read-only enforced by the server, writes park for a DBA | ✅ v0.1.8 |
+| 11 | Agent runs: one MCP session reassembled from the hash chain, as REST and a console screen | ✅ v0.1.9 |
 
 ## Quick start
 
