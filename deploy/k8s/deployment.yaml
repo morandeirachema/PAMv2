@@ -5,7 +5,7 @@ metadata:
   namespace: pamvmcp
   labels: { app: pamvmcp }
 spec:
-  replicas: 1   # parked approvals live in memory until the HA phase; keep one replica
+  replicas: 2   # replicas share only the database: chain keys, parked calls and outcomes live there
   selector:
     matchLabels: { app: pamvmcp }
   template:
@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.5
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.7
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }

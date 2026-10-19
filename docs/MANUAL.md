@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–8 (v0.1.6). Every section is live.
+> Last updated: 2026-10-19 · Reflects: Phases 0–9 (v0.1.7). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -412,6 +412,11 @@ The agent collects with `broker/resume {"token": "<resume_token>"}` over MCP:
 Every decision lands in the audit trail under the human's name, with `reason:` on refusals
 (`not-an-approver`, `four-eyes`, `agent-invalid`).
 
+Parked calls and decided outcomes live in the database, not in one server's memory: with several
+replicas the agent may park on one, a human may decide from another, and the agent may collect
+from a third. If two humans decide the same call at once, exactly one wins; the other sees "no
+such pending approval". A stored outcome is sealed by the vault until it is collected.
+
 ## 11. Fronting an upstream MCP server
 
 Many privileged capabilities already arrive as MCP servers: a database server, a cloud
@@ -491,6 +496,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 9 (v0.1.7): §10 approvals are replica-safe. |
 | 2026-10-19 | Phase 8 (v0.1.6): §8 verification and OCSF, §12 bounding and alerts, config table complete. |
 | 2026-10-19 | Phase 7 (v0.1.5): §2 Docker Compose and Kubernetes are the install path; PostgreSQL is the store. |
 | 2026-10-19 | Phase 6 (v0.1.4): §4.1 the console. |

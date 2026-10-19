@@ -6,6 +6,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.7 — 2026-10-19
+
+- Phase 9 — HA parked calls: parked `require_approval` calls and their decided outcomes
+  (vault-sealed) live in the store; the row delete is the decision claim; any replica can list,
+  decide, withdraw, sweep or hand back a call. pgstore migration 0003. The Kubernetes
+  Deployment runs two replicas.
+
 ## v0.1.6 — 2026-10-19
 
 - Phase 8 — hardening: per-agent rate limit and rolling daily budget (counted from the audit

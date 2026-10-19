@@ -167,7 +167,7 @@ func run() error {
 			return err
 		}
 		log.Info("audit chain ready", "signer_kid", auditchain.KeyID(chain.PublicKey()))
-		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes).WithApproval(st, cfg.ApprovalTTL)
+		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes).WithApproval(st, v, cfg.ApprovalTTL)
 		// Parked calls past their window are swept so a stale entry can neither
 		// be decided nor hold a slot of the parked-approval budget.
 		go func() {

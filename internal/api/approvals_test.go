@@ -30,9 +30,8 @@ rules:
 func TestHumanInTheLoop(t *testing.T) {
 	srv := sshtest.Start(t, "root", "vaulted-pw")
 	h := newMCPHarnessWith(t, approvalPolicy, func(o *api.Options) { o.SSH = sshexec.Config{Timeout: 5 * time.Second} })
-	// The harness already wired WithApproval? No: the broker is built in the
-	// harness without it, so wire it through the store here.
-	h.broker.WithApproval(h.st, time.Hour)
+	// The harness builds the broker without approvals; wire them here.
+	h.broker.WithApproval(h.st, h.vault, time.Hour)
 
 	var tgt map[string]any
 	h.want(h.do("POST", "/api/targets", adminKey, map[string]any{"name": "prd", "host": srv.Host, "port": srv.Port}, &tgt), 201)

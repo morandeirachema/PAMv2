@@ -143,6 +143,8 @@ type Store interface {
 	AuditStore
 	ChainStore
 	ResumeTokenStore
+	ParkedCallStore
+	CallOutcomeStore
 	UpstreamPinStore
 	KeyMaterialStore
 	Close() error
@@ -323,3 +325,53 @@ type UpstreamPinStore interface {
 	// ListPins returns one target's pins (targetID > 0) or all (0), by tool name.
 	ListPins(ctx context.Context, targetID int64) ([]UpstreamPin, error)
 }
+
+// ParkedCall is a require_approval call waiting for a human, held in the store
+// (Phase 9) so any replica can list, decide, withdraw or sweep it. Args is the
+// call's arguments as JSON; nothing here is a credential.
+type ParkedCall struct {
+	CallID      string          `json:"call_id"`
+	Agent       string          `json:"agent"`
+	Owner       string          `json:"owner"`
+	KeyID       int64           `json:"key_id"`
+	Subject     string          `json:"subject"`
+	SessionID   string          `json:"session_id,omitempty"`
+	Client      string          `json:"client,omitempty"`
+	Tool        string          `json:"tool"`
+	Args        json.RawMessage `json:"args"`
+	RuleID      string          `json:"rule_id,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Scope       string          `json:"scope,omitempty"`
+	Approvers   []string        `json:"approvers"`
+	JTI         string          `json:"-"` // the resume token's hash
+	RequestedAt time.Time       `json:"requested_at"`
+	ExpiresAt   time.Time       `json:"expires_at"`
+}
+
+// ParkedCallStore persists parked calls. DeleteParkedCall is the claim: the one
+// caller that deletes the row is the one that decides it.
+type ParkedCallStore interface {
+	CreateParkedCall(ctx context.Context, p *ParkedCall) error
+	GetParkedCall(ctx context.Context, callID string) (*ParkedCall, error)
+	// ListParkedCalls returns live calls oldest-first; expired ones are omitted.
+	ListParkedCalls(ctx context.Context, now time.Time) ([]ParkedCall, error)
+	// ListExpiredParkedCalls returns calls past their window, for the sweeper.
+	ListExpiredParkedCalls(ctx context.Context, now time.Time) ([]ParkedCall, error)
+	// DeleteParkedCall removes a call; ErrNotFound when another replica already did.
+	DeleteParkedCall(ctx context.Context, callID string) error
+	// CountParkedCalls reports live parked calls, for the parked-approval cap.
+	CountParkedCalls(ctx context.Context, now time.Time) (int, error)
+}
+
+// CallOutcomeStore holds a decided call's outcome (sealed by the vault) until
+// the agent collects it or it expires, so the collection may land on any replica.
+type CallOutcomeStore interface {
+	PutCallOutcome(ctx context.Context, callID, sealed string, expiresAt time.Time) error
+	GetCallOutcome(ctx context.Context, callID string) (string, error)
+	DeleteCallOutcome(ctx context.Context, callID string) error
+	// SweepCallOutcomes drops expired outcomes and returns how many.
+	SweepCallOutcomes(ctx context.Context, now time.Time) (int, error)
+}
+
+// CallOutcomeAAD binds a sealed outcome to its call.
+func CallOutcomeAAD(callID string) string { return "call-outcome:" + callID }
