@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–2 shipped (v0.1.0); Phases 3–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–3 shipped (v0.1.1); Phases 4–8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -35,12 +35,15 @@ internal/
   auditchain/  # keyed-HMAC chain + ed25519 signed head                             ✅
   broker/      # the shared decision loop, registry, parking, resume                ✅ (resume in 4)
   mcp/         # JSON-RPC 2.0 core, versions, sessions; MCP client in 5            ✅
-  cmdguard/    # regex command deny list                                            (Phase 3)
-  sshexec/     # one-shot SSH exec with injected credential                         (Phase 3)
+  cmdguard/    # regex command deny list                                            ✅
+  sshexec/     # one-shot SSH exec with injected credential                         ✅
+    sshtest/   # in-process sshd accepting one user/password (tests only)          ✅
   web/         # embedded 5250 console                                              (Phase 6)
 deploy/
   policy.example.yaml   # the shipped example policy
+  command-deny.example.txt  # the starting deny list
   docker/               # Dockerfile + compose                                      (Phase 7)
+  k8s/                  # Deployment, Services, ConfigMap, NetworkPolicy             (Phase 7)
 ```
 
 ## 2. Package contracts
@@ -183,12 +186,11 @@ is true for `failed` **and `denied`**, and false for `pending_approval`.
 Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>`, so a target name
 may not contain `__`.
 
-### 2.10 `sshexec`, `cmdguard` *(planned, Phase 3)*
+### 2.10 `sshexec`, `cmdguard` ✅
 
-`sshexec.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
+`sshexec.Config{Timeout, HostKeyCallback, MaxOutput}.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
-(`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB, cancelled by
-context. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
+(`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB (the writer reports the full length so a capped result is never a short-write error), cancelled by context or the timeout (both close the session). `api.sshExecTool` orders its work grant → guard → credential (`username?`, or the only one) → decrypt → Exec, and the plaintext is scoped to those two lines. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
 patterns is fatal at startup.
 
 ## 3. Front-door wire flow (per tool call)
@@ -243,7 +245,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds `result_sha256:` + `result_bytes:` |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected |
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions |
-| `command.blocked` | 3 | the command guard refused |
+| `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `upstream.pinned` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway |
 | `agent.quarantine_refused`, `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment |
 
@@ -277,6 +279,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `auth`: the matrix, agent not provisionable as a human, resolver over bootstrap + user tokens. ✅
 - `api`: integration over the real handlers — 401/403/409/400 paths, vaulted credential never serialized or audited, owner/agent existence checks, RBAC per role, audit actors, cascade delete, bearer header for humans. ✅
 - `agentid`, `policy` (omission bypass, presence, caller attributes, MayEverAllow, 14 load rejections), `auditchain` (edit, truncation, stranger key), `mcp` (dispatch, batch, negotiation, session eviction/expiry), `broker` (ordering, fail-closed chain, schema, capability backstop, caps), and the `/mcp` integration test in `api`. ✅
+- `cmdguard` (parse, nil guard, empty file fatal); `sshexec` under `-race -count=10` (exec, exit status, wrong secret refused, output cap, host-key pin right/wrong, garbage key, cancelled context); `api.TestSSHExecJIT` end to end through `/mcp`. ✅
 - Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
   the real handlers; `policy` table tests including the omission bypass; `broker` ordering
   (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
@@ -287,6 +290,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 3 (v0.1.1).** `cmdguard` (`Load`, `Parse`, `Blocked`, nil-safe), `sshexec` (`Config.Exec`, `limitedBuffer`), `sshexec/sshtest`, `api/tool_ssh.go` (`ssh_exec`), `api.Options{Guard, SSH}`, main wires the deny file (fatal when empty), `knownhosts` or a logged trust-any callback. Dependency added: `golang.org/x/crypto`. Deployment fixed to Docker and Kubernetes only (§1 tree). |
 | 2026-10-19 | **Phase 2 (v0.1.0).** `agentid`, `policy`, `auditchain`, `broker` (`broker.Field` is the audit-detail sanitiser), `mcp` (`Dispatcher`, `MethodOf`, `Negotiate`, `Sessions`), `store.ChainEvent` + `ChainStore` (memstore), `api` gains `Options{Agents, Broker, SplitMCP}`, `agentAuth`, `/mcp` POST/GET/DELETE, `MCPHandler()`, `tools.go` (`list_targets`, `list_credentials`), `cmd/pamvmcp/custody.go`. Dependency added: `gopkg.in/yaml.v3`. |
 | 2026-10-19 | **Phase 1.** `store` (contract, types, `CredentialAAD`, `KeyMaterialAAD`, audit paging), `memstore`, `auth` (matrix, `Principal`, `Resolver`, `TokenHash`), `api` (route table in `server.go`, `authz`, request log, bounded strict JSON decoding, handlers for targets / credentials / grants / agents / users / audit / me). `cmd/pamvmcp` opens the store and serves the API. Names: targets and agents `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, see §2.9), usernames `^[a-z0-9][a-z0-9._-]{0,62}$`. Agent owner must be an existing user; a grant must name an existing agent. |
 | 2026-10-19 | **Phase 0.** Initial map: `vault`, `config`, `logging`, `cmd/pamvmcp` shipped; §2–§6 lay down the contracts Phases 1–8 build to. |

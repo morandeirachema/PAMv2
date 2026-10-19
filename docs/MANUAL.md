@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–2 (v0.1.0). Sections for later phases say so in their
+> Last updated: 2026-10-19 · Reflects: Phases 0–3 (v0.1.1). Sections for later phases say so in their
 > heading and describe the shipped design; their recipes become live as each phase lands.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
@@ -27,8 +27,10 @@ the audit trail. For *why* it is built this way read the
 
 ## 2. Install and run
 
-Requirements: Go 1.26+ to build; nothing else for the in-memory demo. PostgreSQL arrives in
-Phase 7.
+**PAMvMCP runs as a container, under Docker or Kubernetes.** Those are the only supported
+deployments; there is no virtual appliance and no host installation. The images, compose file
+and manifests arrive with Phase 7 (`deploy/docker`, `deploy/k8s`). Until then, and for
+development, build and run the binary directly with the in-memory store:
 
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH      # wherever your Go lives
@@ -70,7 +72,7 @@ message naming the variable.
 | `PAM_MASTER_KEY` | — | Vault root key from `-genkey`. Back it up separately from the database |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
-| `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands (Phase 3) |
+| `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`. A file with no patterns is a startup error |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS; set both |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -79,8 +81,8 @@ message naming the variable.
 | `PAM_MAX_ARG_BYTES` | `16384` | Cap on a tool call's arguments (Phase 2) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Cap on a result returned to an agent (Phase 2) |
 | `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit, 0 = off (Phase 8) |
-| `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys (Phase 3) |
-| `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command (Phase 3) |
+| `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
+| `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call (Phase 5) |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS (Phase 5) |
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers (Phase 5) |
@@ -193,6 +195,28 @@ curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/grants/4
 ```
 
 Grants say **where**; policy (§7) says **what**.
+
+### 6.5 Running a command: `ssh_exec`
+
+With a grant and an `allow` (or `require_approval`) rule for `ssh_exec`, the agent can run one
+non-interactive command on an ssh target. It names the target and the command; if the target
+holds several credentials it names the account with `username`.
+
+```json
+{"name":"ssh_exec","arguments":{"target":"web-01","command":"systemctl status nginx","username":"root"}}
+→ {"status":"executed","result":{"target":"web-01","username":"root","output":"…","exit_code":0,"truncated":false}}
+```
+
+What happens inside, in order: the grant is checked; the command is matched against
+`PAM_COMMAND_DENY_FILE` (a hit is refused and audited as `command.blocked`, and no credential
+is touched); the credential is chosen; it is decrypted; the host is dialled with it (host key
+checked against `PAM_SSH_KNOWN_HOSTS` when set); the command runs; output is capped at 4 MiB
+and the agent's copy at `PAM_MAX_RESULT_BYTES`. A non-zero exit is a normal result with
+`exit_code` set. The credential appears nowhere: not in the result, the logs, the audit trail
+or an error message.
+
+Pin host keys in production. Without `PAM_SSH_KNOWN_HOSTS`, a machine-in-the-middle could
+collect the credential PAMvMCP injects.
 
 ## 7. Policy
 
@@ -338,6 +362,9 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 | `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
+| `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |
+| `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
+| `ssh_exec` → `failed: target has several credentials` | Pass `username` to pick the account |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
 
@@ -345,5 +372,6 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 3 (v0.1.1): §6.5 `ssh_exec`, deny list and host-key pinning; §2 states the Docker/Kubernetes-only deployment. |
 | 2026-10-19 | §7 and §9 are live with Phase 2 (v0.1.0); curl recipe for the MCP front door. |
 | 2026-10-19 | First edition, covering Phases 0–1 (install, configuration, humans, inventory, audit) and the fixed designs of §7, §9–§11. |

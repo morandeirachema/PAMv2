@@ -16,6 +16,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
@@ -39,6 +40,11 @@ type mcpHarness struct {
 }
 
 func newMCPHarness(t *testing.T, policyYAML string) *mcpHarness {
+	return newMCPHarnessWith(t, policyYAML, nil)
+}
+
+// newMCPHarnessWith lets a test adjust the api options (guard, ssh connector).
+func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)) *mcpHarness {
 	t.Helper()
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
@@ -53,7 +59,11 @@ func newMCPHarness(t *testing.T, policyYAML string) *mcpHarness {
 	sk, _ := auditchain.ParseSignSeedText(seed)
 	chain, _ := auditchain.New(key, sk, st)
 	b := broker.New(eng, broker.NewRegistry(), chain).WithArgCap(16384).WithResultCap(65536)
-	s := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st), Broker: b})
+	opts := api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st), Broker: b}
+	if tweak != nil {
+		tweak(&opts)
+	}
+	s := api.New(st, v, auth.NewResolver(adminKey, st), opts)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}}
@@ -140,7 +150,7 @@ func TestMCPFrontDoor(t *testing.T) {
 
 	// tools/list is narrowed by policy: rogue is not in creds' agents.
 	_, out := h.rpc(h.botKey, sid, "2025-03-26", "tools/list", nil)
-	if names := toolNames(out); strings.Join(names, ",") != "list_credentials,list_targets" {
+	if names := toolNames(out); strings.Join(names, ",") != "list_credentials,list_targets" { // ssh_exec hidden: no rule could allow it
 		t.Fatalf("bot tools: %v", names)
 	}
 	rsid := h.initialize(h.rogueKey)
@@ -274,4 +284,14 @@ func callResult(t *testing.T, out map[string]any) map[string]any {
 	sc["isError"] = r["isError"]
 	sc["text"] = r["content"].([]any)[0].(map[string]any)["text"]
 	return sc
+}
+
+// mustChain returns the broker chain rows.
+func mustChain(t *testing.T, h *mcpHarness) []store.ChainEvent {
+	t.Helper()
+	evs, err := h.st.ListChain(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evs
 }

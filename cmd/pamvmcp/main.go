@@ -24,12 +24,16 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auditchain"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/config"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 // Build metadata, set at link time:
@@ -155,6 +159,30 @@ func run() error {
 		log.Info("audit chain ready", "signer_kid", auditchain.KeyID(chain.PublicKey()))
 		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes)
 		opts.Agents = agentid.NewStaticVerifier(st)
+		// Command control: a configured deny file that yields no pattern is fatal
+		// rather than a silently disabled control.
+		if cfg.CommandDenyFile != "" {
+			guard, err := cmdguard.Load(cfg.CommandDenyFile)
+			if err != nil {
+				return err
+			}
+			opts.Guard = guard
+			log.Info("command deny list loaded", "file", cfg.CommandDenyFile, "patterns", guard.Len())
+		} else {
+			log.Warn("no PAM_COMMAND_DENY_FILE: the command guard is off; policy alone decides what runs")
+		}
+		opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout}
+		if cfg.SSHKnownHosts != "" {
+			cb, err := knownhosts.New(cfg.SSHKnownHosts)
+			if err != nil {
+				return fmt.Errorf("PAM_SSH_KNOWN_HOSTS: %w", err)
+			}
+			opts.SSH.HostKeyCallback = cb
+			log.Info("ssh host keys pinned", "file", cfg.SSHKnownHosts)
+		} else {
+			opts.SSH.HostKeyCallback = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented, logged trust-any default
+			log.Warn("no PAM_SSH_KNOWN_HOSTS: target host keys are NOT verified; set it before trusting ssh_exec output")
+		}
 	} else {
 		log.Warn("MCP front door is off (PAM_MCP_ADDR=off): administration-only instance")
 	}

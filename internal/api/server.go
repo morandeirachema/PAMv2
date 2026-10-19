@@ -20,8 +20,10 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
@@ -40,6 +42,11 @@ type Options struct {
 	// SplitMCP serves /mcp only through MCPHandler (a second listener) so the
 	// agent surface can sit on a different network from administration.
 	SplitMCP bool
+	// Guard is the command deny list consulted before any command reaches a
+	// target; nil blocks nothing.
+	Guard *cmdguard.Guard
+	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
+	SSH sshexec.Config
 }
 
 // Server holds the wired dependencies and the route table.

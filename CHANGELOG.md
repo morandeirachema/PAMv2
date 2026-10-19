@@ -6,6 +6,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.1 — 2026-10-19
+
+- Phase 3 — just-in-time SSH execution: `ssh_exec` runs one command on a granted ssh target with
+  the vaulted credential opened only between decrypt and dial; `cmdguard` deny list
+  (`PAM_COMMAND_DENY_FILE`, fatal when empty) refuses and audits `command.blocked` before any
+  dial; host-key pinning via `PAM_SSH_KNOWN_HOSTS`; output bounded at 4 MiB and reported as
+  `truncated`; non-zero exit is a result. Proven against an in-process sshd that accepts only
+  the vaulted password. Deployment target fixed to Docker and Kubernetes only.
+
 ## v0.1.0 — 2026-10-19
 
 The first release that brokers an agent: an MCP server that authenticates an agent, decides

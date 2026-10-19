@@ -13,6 +13,7 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 
 ### Phase 0 — Foundations ✅ (2026-10-19)
 
+- **Deployment constraint (fixed 2026-10-19): PAMvMCP ships as a container only, run under Docker or Kubernetes.** No OVA, no bare-metal installer.
 - Go module, layout (`cmd/`, `internal/`), CI gates (gofmt, vet, staticcheck, govulncheck, gosec, race tests).
 - `internal/vault`: envelope encryption (per-secret AES-256-GCM data key wrapped by a pluggable KEK; local KEK; `v1:` versioned tokens; AAD binding).
 - `internal/config`: strict `PAM_*` parsing, cross-field validation, fail-loud.
@@ -42,12 +43,14 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - `require_approval` parks and chains the call as `pending_approval`; the human decision and resume arrive in Phase 4.
 - Proven by an integration test over the live front door: opaque 401s, session ownership, version refusal, listing narrowed per agent, inventory answering for granted targets only, schema refusal before policy, unknown tool = denial, batch + notification, DELETE, a disabled agent refused at once, the primary trail carrying owner, client and transport.
 
-### Phase 3 — Just-in-time SSH execution ⬜
+### Phase 3 — Just-in-time SSH execution ✅ (2026-10-19, v0.1.1)
 
 - `internal/sshexec`: one-shot `Exec` over `golang.org/x/crypto/ssh`, password or key credential, host-key pinning via known_hosts, bounded output, context-cancellable.
 - `ssh_exec` tool: grant check → command guard → chain → decrypt → dial → result; the credential exists only inside `Execute`.
 - `internal/cmdguard`: regex deny list (`PAM_COMMAND_DENY_FILE`), fatal if it yields no patterns.
-- Proven by an **in-process sshd that accepts only the vaulted password** the agent never possessed.
+- `username?` selects the account when a target holds several credentials; several and none named is a refusal, not a guess.
+- Proven by an **in-process sshd that accepts only the vaulted password** the agent never possessed: the host saw exactly the allowed commands, the blocked one never reached it, and the secret appears in no result, audit row or chain event.
+- `deploy/command-deny.example.txt` ships as the starting deny list.
 
 ### Phase 4 — Human in the loop ⬜
 
@@ -66,10 +69,12 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 
 - `internal/web`: one embedded page, AS/400 / IBM 5250 green phosphor, keyboard-first; Sign On, main menu, Work with Targets / Credentials / Agents / Grants / Approvals / Audit / Upstream servers.
 
-### Phase 7 — PostgreSQL store and container deploy ⬜
+### Phase 7 — PostgreSQL store, Docker and Kubernetes ⬜
 
 - `internal/store/pgstore` with embedded versioned migrations; `storetest` contract suite run against memstore and (gated) live Postgres.
-- `deploy/docker`: Dockerfile (distroless, `-healthcheck`), compose with hardened Postgres.
+- `deploy/docker`: Dockerfile (distroless, non-root, `-healthcheck`), compose with hardened Postgres.
+- `deploy/k8s`: Deployment (two listeners as two Services so agents and administrators land on different network paths), ConfigMap for the policy and deny list, Secret example, NetworkPolicy, probes.
+- **Docker and Kubernetes are the only supported deployments.** No virtual appliance, no host installation; `go build` is for development.
 
 ### Phase 8 — Hardening ⬜
 
