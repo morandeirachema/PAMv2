@@ -283,9 +283,12 @@ not spend it, so the withdrawn outcome is still collectable); a stranger's token
 ### G24. `resume_tokens` is never pruned — closed (Phase 17)
 *Closed:* `SweepResumeTokens` runs with the parked-call sweep on every replica.
 
-### G25. Store divergences the suite does not catch — partly closed (Phase 14)
-`memstore.ListPins` returned `nil` where pgstore returns `[]` — closed, with the suite asserting
-non-nil. Still open: `Pending` differs
+### G25. Store divergences the suite does not catch — closed (Phase 17)
+`memstore.ListPins` returned `nil` where pgstore returns `[]` — closed (Phase 14), with the suite
+asserting non-nil. Closed (Phase 17): `Pending` is `max(parked − decided, 0)` over the whole run
+in both stores, with a suite case where decided rows precede the pending one; chain `ts`
+defaults to `clock_timestamp()` (migration 0007) so it is taken after the advisory lock. The
+original text, for the record: `Pending` differed
 when a decided event precedes a pending one in the same session (latent — the broker cannot
 produce it today); chain `ts` is transaction start, taken before the advisory lock, so `ts` can
 disorder against `id` under contention (`clock_timestamp()` or set after the lock).
@@ -354,7 +357,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G26, G27, G28, G29, G30. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G25, G26, G27, G28, G29, G30. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
