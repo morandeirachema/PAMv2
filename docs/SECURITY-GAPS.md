@@ -268,10 +268,10 @@ of declared client names whose eviction costs nothing but a blank `client:` on a
 see if a rule names the key. *Fix:* validate undeclared keys against the sub-schema and `items`;
 refuse to pin unsupported combinators, or document the `present`-gating requirement.
 
-### G21. Upstream error text and content pass through unredacted — open
-An upstream that echoes its request leaks the injected bearer to the agent (and the chain).
-`dbexec` has a `redact` precedent; the gateway has none. *Fix:* scrub the decrypted header
-values from upstream errors and text content.
+### G21. Upstream error text and content pass through unredacted — closed (Phase 17)
+*Closed:* the injected credential values are scrubbed from upstream errors, text content blocks
+and every string in structured content before anything reaches the agent or the chain
+(credentials under 8 bytes are not scrubbed and are a misconfiguration).
 
 ### G22. `GET /api/approvals` shows every pending call's arguments to every approver — open
 An approver outside a rule's groups reads commands they cannot decide. *Fix:* filter by
@@ -351,6 +351,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 17 (one commit per finding): G21. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
