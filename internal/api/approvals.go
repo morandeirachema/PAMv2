@@ -20,7 +20,8 @@ func (s *Server) approvalRoutes() {
 }
 
 func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
-	q, err := s.opts.Broker.PendingApprovals(r.Context())
+	p := principalFrom(r.Context())
+	q, err := s.opts.Broker.PendingApprovalsFor(r.Context(), broker.Approver{Name: p.Name, Groups: p.ApproverGroups(), IsAdmin: p.IsAdmin()})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
