@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–8 shipped (v0.1.6) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–9 shipped (v0.1.7) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -130,6 +130,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
+| **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 
 ## 4. Identities and roles
 
@@ -259,9 +260,10 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 ## 8. Deployment shapes
 
-- **One container, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
-  no virtual appliance and no host installation are offered. The in-memory store is for demos
-  and tests only.
+- **N containers, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
+  no virtual appliance and no host installation are offered. Replicas share nothing but the
+  database: chain keys under custody, parked calls and sealed outcomes in the store, the chain
+  append advisory-locked. The in-memory store is for demos and tests only.
 - **Split listeners.** `PAM_LISTEN_ADDR` (admin + console) and `PAM_MCP_ADDR` (agents) can
   sit on different interfaces; `PAM_MCP_ADDR=off` runs an administration-only instance.
 - **TLS** natively (`PAM_TLS_CERT/KEY`) or terminated in front; `PAM_REQUIRE_HTTPS` refuses
@@ -273,6 +275,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 9 (v0.1.7).** The control plane is replica-safe: parked calls and sealed outcomes move into Zone 2; §8 deployment shape updated. |
 | 2026-10-19 | **Phase 8 (v0.1.6).** Containment and verification ship; every planned phase is now live. |
 | 2026-10-19 | **Phase 7 (v0.1.5).** Zone 2 is real: PostgreSQL behind one contract suite; the deployment shapes in §8 ship as Compose and Kubernetes manifests. |
 | 2026-10-19 | **Phase 6 (v0.1.4).** The console ships on the administration listener; Zone H now has its intended front end. |

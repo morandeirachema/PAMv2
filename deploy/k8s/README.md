@@ -16,7 +16,7 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
   instance); point `PAM_DATABASE_URL` at it with `sslmode=require`. PAMvMCP migrates at start.
 - **Policy and deny list** live in the `pamvmcp-policy` ConfigMap. A bad policy stops the pod
   with the rule id in the log; an empty deny list is fatal too.
-- **One replica** for now: parked approvals are held in memory until the HA phase.
+- **Scale freely.** Replicas share nothing but the database: the chain keys are under custody there, parked calls and sealed outcomes are rows, and the chain append is advisory-locked, so a call parked on one pod can be approved from another and collected on a third.
 - The pod runs as `nonroot`, read-only root filesystem, no capabilities, `restricted`
   Pod Security.
 

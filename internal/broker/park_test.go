@@ -8,6 +8,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
 
 const approvalPolicy = `
@@ -32,8 +33,18 @@ func newApprovalBroker(t *testing.T) (*Broker, *echoTool, *memstore.Memstore) {
 	t.Helper()
 	ms := memstore.New()
 	b, tool := newBroker(t, approvalPolicy, ms)
-	b.WithApproval(ms, time.Hour)
+	b.WithApproval(ms, testSealer(t), time.Hour)
 	return b, tool, ms
+}
+
+func testSealer(t *testing.T) *vault.Vault {
+	t.Helper()
+	mk, _ := vault.GenerateMasterKey()
+	v, err := vault.New(mk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 func TestApprovalFlow(t *testing.T) {
@@ -67,16 +78,20 @@ func TestApprovalFlow(t *testing.T) {
 	if _, err := b.Decide(ctx, "nope", bob, true, ""); err != ErrNoSuchApproval {
 		t.Fatalf("unknown: %v", err)
 	}
-	if len(b.PendingApprovals()) != 1 || b.PendingApprovals()[0].Owner != "alice" || tool.ran != 0 {
-		t.Fatalf("still parked: %+v", b.PendingApprovals())
+	if q, _ := b.PendingApprovals(ctx); len(q) != 1 || q[0].Owner != "alice" || q[0].Args["target"] != "db" || tool.ran != 0 {
+		t.Fatalf("still parked: %+v", q)
 	}
 	// Bob approves: the call executes now, server-side.
 	decided, err := b.Decide(ctx, out.CallID, bob, true, "looks fine")
 	if err != nil || decided.Status != StatusExecuted || tool.ran != 1 || decided.Scope != "echo:db" {
 		t.Fatalf("%+v %v", decided, err)
 	}
-	if len(b.PendingApprovals()) != 0 {
+	if q, _ := b.PendingApprovals(ctx); len(q) != 0 {
 		t.Fatal("not removed from the queue")
+	}
+	// The sealed outcome sits in the store until collected; never plaintext.
+	if sealed, err := ms.GetCallOutcome(ctx, out.CallID); err != nil || !strings.HasPrefix(sealed, "v1:") {
+		t.Fatalf("outcome not sealed in the store: %q %v", sealed, err)
 	}
 	// The agent collects once.
 	got, ok := b.Resume(ctx, bot, out.ResumeToken)
@@ -86,8 +101,8 @@ func TestApprovalFlow(t *testing.T) {
 	if _, ok := b.Resume(ctx, bot, out.ResumeToken); ok {
 		t.Fatal("token spent twice")
 	}
-	if o, _ := b.Lookup(out.CallID); o.Result != nil {
-		t.Fatal("executed result retained after delivery")
+	if _, err := ms.GetCallOutcome(ctx, out.CallID); err == nil {
+		t.Fatal("outcome retained after delivery")
 	}
 
 	// Deny path.
@@ -144,6 +159,48 @@ func TestApprovalFlow(t *testing.T) {
 	}
 	if res, _ := b.chain.Verify(ctx, 0); !res.OK {
 		t.Fatalf("chain broken: %+v", res)
+	}
+}
+
+// TestApprovalAcrossReplicas is the HA proof: three brokers over one store
+// (three replicas behind a load balancer). The agent parks on A, a human decides
+// on B, the agent collects on C; a second decider on A loses the claim.
+func TestApprovalAcrossReplicas(t *testing.T) {
+	ms := memstore.New()
+	sealer := testSealer(t)
+	mk := func() (*Broker, *echoTool) {
+		b, tool := newBroker(t, approvalPolicy, ms)
+		b.WithApproval(ms, sealer, time.Hour)
+		return b, tool
+	}
+	a, toolA := mk()
+	bb, toolB := mk()
+	c, _ := mk()
+	ctx := context.Background()
+
+	out := a.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}})
+	if out.Status != StatusPendingApproval {
+		t.Fatalf("%+v", out)
+	}
+	if q, _ := bb.PendingApprovals(ctx); len(q) != 1 || q[0].CallID != out.CallID {
+		t.Fatalf("replica B does not see the parked call: %+v", q)
+	}
+	if o, ok := c.Resume(ctx, bot, out.ResumeToken); !ok || o.Status != StatusPendingApproval {
+		t.Fatalf("replica C poll: %+v %v", o, ok)
+	}
+	decided, err := bb.Decide(ctx, out.CallID, bob, true, "ok")
+	if err != nil || decided.Status != StatusExecuted || toolB.ran != 1 || toolA.ran != 0 {
+		t.Fatalf("B decide: %+v %v ranA=%d ranB=%d", decided, err, toolA.ran, toolB.ran)
+	}
+	if _, err := a.Decide(ctx, out.CallID, root, true, "me too"); err != ErrNoSuchApproval {
+		t.Fatalf("second decider should lose the claim: %v", err)
+	}
+	got, ok := c.Resume(ctx, bot, out.ResumeToken)
+	if !ok || got.Status != StatusExecuted || got.Result["target"] != "db" {
+		t.Fatalf("replica C collect: %+v %v", got, ok)
+	}
+	if _, ok := a.Resume(ctx, bot, out.ResumeToken); ok {
+		t.Fatal("token spent twice across replicas")
 	}
 }
 

@@ -6,6 +6,7 @@ package storetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"targets", testTargets}, {"credentials", testCredentials}, {"agentKeys", testAgentKeys},
 		{"grants", testGrants}, {"users", testUsers}, {"audit", testAudit}, {"chain", testChain},
 		{"resumeTokens", testResumeTokens}, {"pins", testPins}, {"keyMaterial", testKeyMaterial},
+		{"parkedCalls", testParkedCalls}, {"callOutcomes", testCallOutcomes},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -357,4 +359,66 @@ func testKeyMaterial(t *testing.T, st store.Store) {
 	if v != "v1:sealed" {
 		t.Fatal(v)
 	}
+}
+
+func testParkedCalls(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	p := &store.ParkedCall{CallID: "c1", Agent: "bot", Owner: "alice", KeyID: 7, Subject: "agent-key:7", SessionID: "s", Client: "cc/1", Tool: "ssh_exec",
+		Args: []byte(`{"target":"prd","command":"uptime"}`), RuleID: "r", Reason: "why", Scope: "ssh:prd", Approvers: []string{"sre"}, JTI: "j", RequestedAt: now, ExpiresAt: now.Add(time.Minute)}
+	must(t, st.CreateParkedCall(ctx, p))
+	wantErr(t, st.CreateParkedCall(ctx, p), store.ErrConflict)
+	got, err := st.GetParkedCall(ctx, "c1")
+	must(t, err)
+	// JSON is compared by value: a JSONB column may re-space or re-order keys.
+	var args map[string]any
+	if err := json.Unmarshal(got.Args, &args); err != nil || args["target"] != "prd" || args["command"] != "uptime" {
+		t.Fatalf("args: %s %v", got.Args, err)
+	}
+	if got.Owner != "alice" || got.KeyID != 7 || got.Approvers[0] != "sre" || got.JTI != "j" || !got.ExpiresAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("%+v", got)
+	}
+	got.Approvers[0] = "mutated"
+	again, _ := st.GetParkedCall(ctx, "c1")
+	if again.Approvers[0] != "sre" {
+		t.Fatal("stored row mutated")
+	}
+	old := &store.ParkedCall{CallID: "c0", Agent: "bot", Owner: "alice", Tool: "x", Args: []byte(`{}`), Approvers: []string{}, RequestedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)}
+	must(t, st.CreateParkedCall(ctx, old))
+	live, _ := st.ListParkedCalls(ctx, now)
+	expired, _ := st.ListExpiredParkedCalls(ctx, now)
+	if len(live) != 1 || live[0].CallID != "c1" || len(expired) != 1 || expired[0].CallID != "c0" {
+		t.Fatalf("live %+v expired %+v", live, expired)
+	}
+	if n, _ := st.CountParkedCalls(ctx, now); n != 1 {
+		t.Fatal(n)
+	}
+	must(t, st.DeleteParkedCall(ctx, "c1"))
+	wantErr(t, st.DeleteParkedCall(ctx, "c1"), store.ErrNotFound) // the claim went to someone else
+	_, err = st.GetParkedCall(ctx, "c1")
+	wantErr(t, err, store.ErrNotFound)
+}
+
+func testCallOutcomes(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	_, err := st.GetCallOutcome(ctx, "c1")
+	wantErr(t, err, store.ErrNotFound)
+	must(t, st.PutCallOutcome(ctx, "c1", "v1:sealed", now.Add(time.Minute)))
+	must(t, st.PutCallOutcome(ctx, "c1", "v1:sealed2", now.Add(time.Minute))) // upsert
+	must(t, st.PutCallOutcome(ctx, "c2", "v1:old", now.Add(-time.Minute)))
+	v, err := st.GetCallOutcome(ctx, "c1")
+	must(t, err)
+	if v != "v1:sealed2" {
+		t.Fatal(v)
+	}
+	n, err := st.SweepCallOutcomes(ctx, now)
+	must(t, err)
+	if n != 1 {
+		t.Fatal(n)
+	}
+	_, err = st.GetCallOutcome(ctx, "c2")
+	wantErr(t, err, store.ErrNotFound)
+	must(t, st.DeleteCallOutcome(ctx, "c1"))
+	wantErr(t, st.DeleteCallOutcome(ctx, "c1"), store.ErrNotFound)
 }

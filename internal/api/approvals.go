@@ -19,8 +19,13 @@ func (s *Server) approvalRoutes() {
 	s.mux.Handle("POST /api/approvals/{id}/deny", s.authz(auth.CapApprove, s.decideApproval(false)))
 }
 
-func (s *Server) listApprovals(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.opts.Broker.PendingApprovals())
+func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
+	q, err := s.opts.Broker.PendingApprovals(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, q)
 }
 
 // decideApproval maps the broker's gates to HTTP: 404 unknown/expired, 403

@@ -4,6 +4,7 @@ package memstore
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,8 @@ type Memstore struct {
 	chain       []store.ChainEvent
 	tokens      map[string]store.ResumeToken
 	pins        map[int64][]store.UpstreamPin
+	parked      map[string]store.ParkedCall
+	outcomes    map[string]outcomeRow
 	keyMaterial map[string]string
 }
 
@@ -39,6 +42,8 @@ func New() *Memstore {
 		keyMaterial: map[string]string{},
 		tokens:      map[string]store.ResumeToken{},
 		pins:        map[int64][]store.UpstreamPin{},
+		parked:      map[string]store.ParkedCall{},
+		outcomes:    map[string]outcomeRow{},
 	}
 }
 
@@ -589,6 +594,126 @@ func (m *Memstore) CountChainActions(_ context.Context, actor string, actions []
 	n := 0
 	for _, ev := range m.chain {
 		if ev.Actor == actor && want[ev.Action] && !ev.TS.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// --- parked calls ---
+
+func cloneParked(p store.ParkedCall) store.ParkedCall {
+	p.Args = append(json.RawMessage(nil), p.Args...)
+	p.Approvers = append([]string(nil), p.Approvers...)
+	return p
+}
+
+func (m *Memstore) CreateParkedCall(_ context.Context, p *store.ParkedCall) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.parked[p.CallID]; ok {
+		return store.ErrConflict
+	}
+	m.parked[p.CallID] = cloneParked(*p)
+	return nil
+}
+
+func (m *Memstore) GetParkedCall(_ context.Context, callID string) (*store.ParkedCall, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.parked[callID]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	p = cloneParked(p)
+	return &p, nil
+}
+
+func (m *Memstore) listParked(now time.Time, expired bool) []store.ParkedCall {
+	out := []store.ParkedCall{}
+	for _, p := range m.parked {
+		if now.Before(p.ExpiresAt) != expired {
+			out = append(out, cloneParked(p))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].RequestedAt.Equal(out[j].RequestedAt) {
+			return out[i].CallID < out[j].CallID
+		}
+		return out[i].RequestedAt.Before(out[j].RequestedAt)
+	})
+	return out
+}
+
+func (m *Memstore) ListParkedCalls(_ context.Context, now time.Time) ([]store.ParkedCall, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listParked(now, false), nil
+}
+
+func (m *Memstore) ListExpiredParkedCalls(_ context.Context, now time.Time) ([]store.ParkedCall, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listParked(now, true), nil
+}
+
+func (m *Memstore) DeleteParkedCall(_ context.Context, callID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.parked[callID]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.parked, callID)
+	return nil
+}
+
+func (m *Memstore) CountParkedCalls(_ context.Context, now time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.listParked(now, false)), nil
+}
+
+// --- call outcomes ---
+
+type outcomeRow struct {
+	sealed    string
+	expiresAt time.Time
+}
+
+func (m *Memstore) PutCallOutcome(_ context.Context, callID, sealed string, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.outcomes[callID] = outcomeRow{sealed: sealed, expiresAt: expiresAt}
+	return nil
+}
+
+func (m *Memstore) GetCallOutcome(_ context.Context, callID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.outcomes[callID]
+	if !ok {
+		return "", store.ErrNotFound
+	}
+	return r.sealed, nil
+}
+
+func (m *Memstore) DeleteCallOutcome(_ context.Context, callID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.outcomes[callID]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.outcomes, callID)
+	return nil
+}
+
+func (m *Memstore) SweepCallOutcomes(_ context.Context, now time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for id, r := range m.outcomes {
+		if !now.Before(r.expiresAt) {
+			delete(m.outcomes, id)
 			n++
 		}
 	}

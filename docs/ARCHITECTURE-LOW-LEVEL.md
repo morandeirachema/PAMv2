@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–8 shipped (v0.1.6). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–9 shipped (v0.1.7). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -79,6 +79,8 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, PrevHash json:"-", HMAC` | the broker chain (§2.6) |
 | `ResumeToken` | `JTI (sha256 of token), CallID, Subject, ExpiresAt, UsedAt` | single-use, bound to the parking agent |
 | `KeyMaterial` | `Name, Value json:"-"` | vault envelopes of long-lived keys (chain HMAC key, signer seed) |
+| `ParkedCall` | `CallID, Agent, Owner, KeyID, Subject, SessionID, Client, Tool, Args (JSON), RuleID, Reason, Scope, Approvers, JTI json:"-", RequestedAt, ExpiresAt` | Phase 9; `DeleteParkedCall` is the decision claim |
+| call outcome | `CallID, sealed (vault envelope under CallOutcomeAAD), ExpiresAt` | Phase 9; `PutCallOutcome` upserts, `SweepCallOutcomes` expires |
 | `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `Hash = sha256(name \0 description \0 canonical(schema))` |
 
 Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
@@ -181,13 +183,17 @@ rules:
 `ProcessCall` order: arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) → `policy.Evaluate` → capability backstop → `tool_call.requested` to the chain
 (fail closed) → `Execute` → result cap → `tool_call.<status>`. Status vocabulary: `executed`,
-`denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls are
-in memory (`maxParked` 1024, swept by `SweepExpiredParked`); resume tokens are stored by hash
+`denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls live
+in the store (`broker.ApprovalStore` = resume tokens + parked calls + outcomes; `maxParked` 1024
+via `CountParkedCalls`; `SweepExpiredParked` on every replica); resume tokens are stored by hash
 (`store.ResumeToken{JTI, CallID, Subject, ExpiresAt, UsedAt}`), bound to `Identity.Subject()`,
-peeked while the call is parked and consumed atomically once decided. `Decide(callID, Approver,
+peeked while the call is parked and consumed atomically once decided. A decided outcome is
+sealed by the `Sealer` (the vault) under `CallOutcomeAAD` and stored until collected; `Resume`
+opens it, consumes the token, deletes the row (delivered once). `Decide(callID, Approver,
 approve, note)` gates in order: live → `approverPermitted` (admin, or a group of the rule's) →
-four-eyes (`EqualFold(approver, owner)`, no admin exception) → `revalidate` → execute via the
-same `execute` path an allow takes, with `WithApproved(ctx, approver)`. Errors:
+four-eyes (`EqualFold(approver, owner)`, no admin exception) → **claim** (`DeleteParkedCall`;
+`ErrNotFound` = another decider won) → `revalidate` → execute via the same `execute` path an
+allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
 `ErrNoSuchApproval` 404, `ErrNotApprover` / `ErrFourEyes` 403, `ErrAgentInvalid` 409.
 `effectiveTTL` = `PAM_APPROVAL_TTL_MIN` narrowed by the rule's `ttl_seconds`.
 
@@ -323,6 +329,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 9 (v0.1.7).** `store.ParkedCall`, `ParkedCallStore`, `CallOutcomeStore`, `CallOutcomeAAD` (memstore, pgstore + migration `0003_parked_calls`, storetest ×2); `broker/park.go` rewritten over `ApprovalStore` + `Sealer` (`WithApproval(st, sealer, ttl)`, `PendingApprovals(ctx)` now reads the store, `identityOf`/`callOf`/`outcomeOf`, `storeOutcome`); `TestApprovalAcrossReplicas`. `deploy/k8s` replicas 1 → 2. |
 | 2026-10-19 | **Phase 8 (v0.1.6).** `store.ChainStore.CountChainActions` (memstore, pgstore + migration `0002_chain_budget_index`), `ratelimit`, `alert` (`Notifier`, `Noop`, `Webhook`, `Recorder`), `ocsf` (`Map`, `IsFinding`), `api/hardening.go` (`volumeRefusal`, `alert`, `alertOutcome`, `auditRoutes`), `api.Options{Limiter, BudgetPerDay, Alerts}`, `broker.Chain()`, alerts on pending/denied/blocked/drifted, config `PAM_AGENT_BUDGET_PER_DAY` / `PAM_ALERT_WEBHOOK_URL`. Routes 27 → 31. |
 | 2026-10-19 | **Phase 7 (v0.1.5).** `store/pgstore` (`Open`, `migrate`, `Reset`, every method), `migrations/0001_init.sql`, `store/storetest`, `memstore/contract_test.go`, `pgstore/integration_test.go`; `cmd/pamvmcp.openStore` picks pgstore for `postgres://`. `deploy/docker` and `deploy/k8s` (§1 tree). Dependency added: `github.com/jackc/pgx/v5`. CI +3 jobs. |
 | 2026-10-19 | **Phase 6 (v0.1.4).** `internal/web` (`Handler`, `Index`, `noncePlaceholder`), `static/index.html` (screens: signon, menu, targets, createtarget, credentials, createcred, grants, upstreamtools, agents, createagent, users, createuser, approvals, audit, display), routes `GET /{$}` and `GET /console` on the admin mux. Routes 25 → 27. |

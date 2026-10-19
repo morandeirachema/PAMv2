@@ -439,6 +439,100 @@ func (s *Store) ConsumeResumeToken(ctx context.Context, jti, subject string, now
 	return callID, nil
 }
 
+// --- parked calls ---
+
+const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at"
+
+func scanParked(r pgx.Row) (store.ParkedCall, error) {
+	var p store.ParkedCall
+	var args []byte
+	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt)
+	p.Args = args
+	if p.Approvers == nil {
+		p.Approvers = []string{}
+	}
+	return p, err
+}
+
+func (s *Store) CreateParkedCall(ctx context.Context, p *store.ParkedCall) error {
+	approvers := p.Approvers
+	if approvers == nil {
+		approvers = []string{}
+	}
+	args := []byte(p.Args)
+	if len(args) == 0 {
+		args = []byte("{}")
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC())
+	return mapErr(err)
+}
+
+func (s *Store) GetParkedCall(ctx context.Context, callID string) (*store.ParkedCall, error) {
+	p, err := scanParked(s.pool.QueryRow(ctx, `SELECT `+parkedCols+` FROM parked_calls WHERE call_id = $1`, callID))
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &p, nil
+}
+
+func (s *Store) listParked(ctx context.Context, where string, now time.Time) ([]store.ParkedCall, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+parkedCols+` FROM parked_calls WHERE `+where+` ORDER BY requested_at, call_id`, now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.ParkedCall, error) { return scanParked(r) })
+	if out == nil {
+		out = []store.ParkedCall{}
+	}
+	return out, err
+}
+
+func (s *Store) ListParkedCalls(ctx context.Context, now time.Time) ([]store.ParkedCall, error) {
+	return s.listParked(ctx, "expires_at > $1", now)
+}
+
+func (s *Store) ListExpiredParkedCalls(ctx context.Context, now time.Time) ([]store.ParkedCall, error) {
+	return s.listParked(ctx, "expires_at <= $1", now)
+}
+
+func (s *Store) DeleteParkedCall(ctx context.Context, callID string) error {
+	return affected(s.pool.Exec(ctx, `DELETE FROM parked_calls WHERE call_id = $1`, callID))
+}
+
+func (s *Store) CountParkedCalls(ctx context.Context, now time.Time) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM parked_calls WHERE expires_at > $1`, now.UTC()).Scan(&n)
+	return n, err
+}
+
+// --- call outcomes ---
+
+func (s *Store) PutCallOutcome(ctx context.Context, callID, sealed string, expiresAt time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO call_outcomes (call_id, sealed, expires_at) VALUES ($1,$2,$3) ON CONFLICT (call_id) DO UPDATE SET sealed = EXCLUDED.sealed, expires_at = EXCLUDED.expires_at`, callID, sealed, expiresAt.UTC())
+	return mapErr(err)
+}
+
+func (s *Store) GetCallOutcome(ctx context.Context, callID string) (string, error) {
+	var v string
+	if err := s.pool.QueryRow(ctx, `SELECT sealed FROM call_outcomes WHERE call_id = $1`, callID).Scan(&v); err != nil {
+		return "", mapErr(err)
+	}
+	return v, nil
+}
+
+func (s *Store) DeleteCallOutcome(ctx context.Context, callID string) error {
+	return affected(s.pool.Exec(ctx, `DELETE FROM call_outcomes WHERE call_id = $1`, callID))
+}
+
+func (s *Store) SweepCallOutcomes(ctx context.Context, now time.Time) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM call_outcomes WHERE expires_at <= $1`, now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // --- upstream pins ---
 
 func (s *Store) ReplacePins(ctx context.Context, targetID int64, pins []store.UpstreamPin) error {

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–8 shipped (v0.1.6); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–9 shipped (v0.1.7); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -69,8 +69,8 @@ shaped the way it is.
 - **A static key proves possession, not workload.** Until SPIFFE SVIDs ship (roadmap), an
   agent key is a bearer: whoever holds it is the agent. Expiry, disable and the owner's
   offboarding are the containment levers.
-- **Parked calls live in memory** until the HA phase; a restart drops pending approvals (the
-  agent is told so by an invalid resume token).
+- **A decided outcome rests in the store** until collected: sealed by the vault under an AAD
+  bound to the call, deleted on collection or expiry. A database dump alone does not yield it.
 - **Enumeration through refusal.** A granted-but-denied call refuses differently from a
   nonexistent target; an agent can learn a target exists. Not closed here.
 - **`scope` is a label, not a constraint.** It renders into the audit record and asserts the
@@ -80,6 +80,7 @@ shaped the way it is.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 9.** Parked calls and outcomes leave process memory; the decision claim is a row delete so concurrent approvers cannot both execute; outcomes at rest are vault-sealed. Known boundary on memory-held approvals removed. |
 | 2026-10-19 | **Phase 8.** Controls marked (8) are live: per-agent rate limit and rolling daily budget (LLM10), chain verification and signed head (LLM09), alerts on every refusal-shaped event. |
 | 2026-10-19 | **Phase 5.** Controls marked (5) are live: tool pinning with per-call drift refusal, `<target>__<tool>` namespacing, confused-deputy separation (agent key in, vaulted bearer out, never crossing), plaintext upstreams refused, redirects never followed, upstream schemas enforced before policy. |
 | 2026-10-19 | **Phase 4.** Controls marked (4) are live: approval by the requester refused for everyone including administrators; stale approvals refused; resume tokens hashed, subject-bound, single-spend; the approver never receives the result. |

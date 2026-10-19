@@ -133,7 +133,7 @@ func TestLoop(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 	// Pending (approvals wired through the same store).
-	b.WithApproval(ms, time.Hour)
+	b.WithApproval(ms, testSealer(t), time.Hour)
 	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval || out.ApprovalID == "" || out.ResumeToken == "" {
 		t.Fatalf("%+v", out)
 	}

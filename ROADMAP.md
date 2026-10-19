@@ -95,13 +95,20 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - `PAM_ALERT_WEBHOOK_URL`: best-effort JSON POSTs for a parked call, a denial, a blocked command, a drifted upstream tool, a rate or budget refusal; never blocks the action.
 - pgstore migration 0002 indexes the budget count. Proven end to end: budget then rate limit refuse in order and alert; verify/head/ocsf answer; auditors may verify, agents cannot reach the admin surface.
 
-## What is left (after Phase 8)
+### Phase 9 — Parked calls in the store (HA) ✅ (2026-10-19, v0.1.7)
 
-Every planned phase has shipped (v0.1.6). What follows is the backlog, in rough priority:
+- `store.ParkedCall` + `ParkedCallStore` and `CallOutcomeStore`: a `require_approval` call is parked in the store, not in one replica's memory; the decided outcome is **vault-sealed** (`CallOutcomeAAD`) and stored until the agent collects it or it expires.
+- Deleting the parked row is the **claim**: of two humans (or replicas) deciding at once, exactly one executes; the other gets "no such approval".
+- Any replica can list, decide, withdraw, sweep or hand back a call; the sweeper also expires stored outcomes.
+- pgstore migration 0003; the conformance suite covers both stores; `deploy/k8s` runs two replicas.
+- Proven by a three-broker test over one store: park on A, see and decide on B, collect on C, lose the claim on A, token dead everywhere.
+
+## What is left (after Phase 9)
+
+Every planned phase has shipped (v0.1.7). What follows is the backlog, in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
 - **More native tools**: `winrm_exec`, `db_query` (PostgreSQL), `k8s_*`.
-- **HA**: parked calls in the store rather than memory; leader-locked sweepers.
 - **Secretless upstreams**: short-lived upstream tokens minted per call where the upstream supports it (Zero Standing Privilege for MCP).
 - **Session recording for agent runs**: a per-run transcript reassembled from the chain, replayable from the console.

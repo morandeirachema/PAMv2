@@ -36,6 +36,7 @@ rules:
 type mcpHarness struct {
 	*harness
 	broker   *broker.Broker
+	vault    *vault.Vault
 	botKey   string
 	rogueKey string
 }
@@ -67,7 +68,7 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	s := api.New(st, v, auth.NewResolver(adminKey, st), opts)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, broker: b}
+	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, broker: b, vault: v}
 
 	// Inventory: alice owns two agents; bot is granted web-01 only.
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver"}, nil), 201)
