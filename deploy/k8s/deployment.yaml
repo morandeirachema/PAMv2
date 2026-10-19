@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pamvmcp
+  namespace: pamvmcp
+  labels: { app: pamvmcp }
+spec:
+  replicas: 1   # parked approvals live in memory until the HA phase; keep one replica
+  selector:
+    matchLabels: { app: pamvmcp }
+  template:
+    metadata:
+      labels: { app: pamvmcp }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: pamvmcp
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.5
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: admin, containerPort: 8080 }
+            - { name: mcp, containerPort: 8443 }
+          env:
+            - { name: PAM_LISTEN_ADDR, value: ":8080" }
+            - { name: PAM_MCP_ADDR, value: ":8443" }
+            - { name: PAM_POLICY_FILE, value: /etc/pamvmcp/policy.yaml }
+            - { name: PAM_COMMAND_DENY_FILE, value: /etc/pamvmcp/command-deny.txt }
+            - { name: PAM_LOG_FORMAT, value: json }
+          envFrom:
+            - secretRef: { name: pamvmcp-secrets }
+          volumeMounts:
+            - { name: policy, mountPath: /etc/pamvmcp, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          livenessProbe:
+            httpGet: { path: /healthz, port: admin }
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /readyz, port: admin }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: policy
+          configMap: { name: pamvmcp-policy }

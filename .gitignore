@@ -5,3 +5,4 @@ dist/
 .env
 *.key
 *.agekey
+deploy/docker/.env

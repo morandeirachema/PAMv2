@@ -166,13 +166,20 @@ source of truth.
 | 4 | Human in the loop: parked calls, approver groups, four-eyes with no admin exception, single-use resume tokens, stale-approval refusal | ✅ v0.1.2 |
 | 5 | Upstream MCP gateway: pinned tools, `<target>__<tool>`, upstream schemas enforced, drift refused per call, credential injected and never returned | ✅ v0.1.3 |
 | 6 | The 5250 console: keyboard-first green screen for administrators, approvers and auditors | ✅ v0.1.4 |
-| 7 | PostgreSQL store, Docker and Kubernetes manifests (the only supported deployments) | ⬜ |
+| 7 | PostgreSQL store behind one conformance suite; Docker Compose and Kubernetes manifests (the only supported deployments) | ✅ v0.1.5 |
 | 8 | Hardening: rate limits, budgets, chain verification endpoints, SIEM export | ⬜ |
 
 ## Quick start
 
-PAMvMCP ships as a container for **Docker or Kubernetes** (Phase 7). For development, build
-and run it directly with the in-memory store:
+PAMvMCP ships as a container for **Docker or Kubernetes**:
+
+```bash
+cd deploy/docker && cp .env.example .env     # fill PAM_DB_PASSWORD, PAM_API_KEY, PAM_MASTER_KEY
+docker compose up --build                    # console + REST :8080, MCP front door :8443
+# or: kubectl apply -k deploy/k8s            # see deploy/k8s/README.md
+```
+
+For development, build and run it directly with the in-memory store:
 
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH          # wherever your Go toolchain lives

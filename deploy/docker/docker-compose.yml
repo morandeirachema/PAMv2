@@ -1,0 +1,68 @@
+# PAMvMCP + hardened PostgreSQL. Copy .env.example to .env and fill the keys,
+# then: docker compose up --build
+#
+# Two listeners: :8080 is administration (REST + console), :8443 is the MCP
+# front door agents speak to. Put them on different networks in production.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pamvmcp
+      POSTGRES_USER: pamvmcp
+      POSTGRES_PASSWORD: ${PAM_DB_PASSWORD:?set PAM_DB_PASSWORD in .env}
+      # scram-sha-256 only; no trust auth anywhere.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    command: >
+      postgres -c password_encryption=scram-sha-256
+               -c log_connections=on
+               -c log_disconnections=on
+               -c statement_timeout=30s
+    volumes:
+      - pamvmcp-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pamvmcp -d pamvmcp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /run, /var/run/postgresql]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+
+  pamvmcp:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: ghcr.io/morandeirachema/pamvmcp:dev
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PAM_DATABASE_URL: postgres://pamvmcp:${PAM_DB_PASSWORD}@db:5432/pamvmcp?sslmode=disable
+      PAM_MASTER_KEY: ${PAM_MASTER_KEY:?run `pamvmcp -genkey` and set PAM_MASTER_KEY in .env}
+      PAM_API_KEY: ${PAM_API_KEY:?set PAM_API_KEY (>=16 chars) in .env}
+      PAM_LISTEN_ADDR: ":8080"
+      PAM_MCP_ADDR: ":8443"
+      PAM_POLICY_FILE: /etc/pamvmcp/policy.yaml
+      PAM_COMMAND_DENY_FILE: /etc/pamvmcp/command-deny.txt
+      PAM_LOG_FORMAT: json
+      # Uncomment to pin ssh target host keys / upstream TLS:
+      # PAM_SSH_KNOWN_HOSTS: /etc/pamvmcp/known_hosts
+      # PAM_UPSTREAM_CA: /etc/pamvmcp/upstream-ca.pem
+    volumes:
+      # Your policy and deny list replace the shipped examples.
+      - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro
+      - ./command-deny.txt:/etc/pamvmcp/command-deny.txt:ro
+    ports:
+      - "8080:8080"   # administration: REST + console
+      - "8443:8443"   # MCP front door
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+volumes:
+  pamvmcp-db:

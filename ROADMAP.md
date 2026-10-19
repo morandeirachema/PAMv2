@@ -78,12 +78,15 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - Served at `/` and `/console` on the administration listener only, behind a per-request CSP nonce (`default-src 'none'`); the key lives in `sessionStorage` and travels as `X-API-Key`; secrets are typed into password fields and never displayed back.
 - A Go test extracts the inline script and has `node --check` parse it, so a syntax error cannot ship inside `go:embed`.
 
-### Phase 7 — PostgreSQL store, Docker and Kubernetes ⬜
+### Phase 7 — PostgreSQL store, Docker and Kubernetes ✅ (2026-10-19, v0.1.5)
 
 - `internal/store/pgstore` with embedded versioned migrations; `storetest` contract suite run against memstore and (gated) live Postgres.
 - `deploy/docker`: Dockerfile (distroless, non-root, `-healthcheck`), compose with hardened Postgres.
 - `deploy/k8s`: Deployment (two listeners as two Services so agents and administrators land on different network paths), ConfigMap for the policy and deny list, Secret example, NetworkPolicy, probes.
 - **Docker and Kubernetes are the only supported deployments.** No virtual appliance, no host installation; `go build` is for development.
+- `storetest` exercises every `Store` method (targets, credentials, agent keys with pointer isolation, grants with both cascades, users with group isolation, audit paging, linked chain append, resume tokens peek/consume/spent/foreign/expired, pins replace/list/cascade, key material put-if-absent); memstore passes it in the unit suite, pgstore passes it against a live PostgreSQL in CI and was run against PostgreSQL 18 locally.
+- pgstore: chain appends under `pg_advisory_xact_lock`, resume tokens spent by one conditional `UPDATE … RETURNING`, migrations under a session advisory lock, case-insensitive unique names via `lower()` indexes, cascades through foreign keys.
+- CI gains three jobs: the pgstore suite against a Postgres service, `docker build` + an image smoke, `kustomize build | kubeconform -strict` + `docker compose config`.
 
 ### Phase 8 — Hardening ⬜
 

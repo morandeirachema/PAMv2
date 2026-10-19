@@ -1,0 +1,498 @@
+// Package pgstore is the PostgreSQL store.Store: the production persistence
+// behind PAMvMCP, via pgx. Migrations are embedded and applied at Open. The
+// chain append runs under a transaction-scoped advisory lock so two replicas
+// cannot fork the broker's hash chain, and a resume token is spent with a
+// single conditional UPDATE so exactly one collector ever wins.
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// Store implements store.Store over a pgx pool.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// Open connects, pings and migrates.
+func Open(ctx context.Context, url string) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("pgstore: ping: %w", err)
+	}
+	if err := migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool: pool}, nil
+}
+
+// Close releases the pool.
+func (s *Store) Close() error {
+	s.pool.Close()
+	return nil
+}
+
+// mapErr translates pgx/pgconn errors to the store sentinels.
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505": // unique_violation
+			return store.ErrConflict
+		case "23503": // foreign_key_violation: the parent row does not exist
+			return store.ErrNotFound
+		}
+	}
+	return err
+}
+
+// affected turns a zero-row UPDATE/DELETE into ErrNotFound.
+func affected(tag pgconn.CommandTag, err error) error {
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+// --- targets ---
+
+const targetCols = "id, name, kind, host, port, url, created_at"
+
+func scanTarget(row pgx.Row) (*store.Target, error) {
+	var t store.Target
+	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.CreatedAt); err != nil {
+		return nil, mapErr(err)
+	}
+	return &t, nil
+}
+
+func (s *Store) CreateTarget(ctx context.Context, t *store.Target) error {
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
+		t.Name, t.Kind, t.Host, t.Port, t.URL).Scan(&t.ID, &t.CreatedAt))
+}
+
+func (s *Store) GetTarget(ctx context.Context, id int64) (*store.Target, error) {
+	return scanTarget(s.pool.QueryRow(ctx, `SELECT `+targetCols+` FROM targets WHERE id = $1`, id))
+}
+
+func (s *Store) GetTargetByName(ctx context.Context, name string) (*store.Target, error) {
+	return scanTarget(s.pool.QueryRow(ctx, `SELECT `+targetCols+` FROM targets WHERE name = $1`, name))
+}
+
+func (s *Store) ListTargets(ctx context.Context) ([]store.Target, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM targets ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Target, error) {
+		var t store.Target
+		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.CreatedAt)
+		return t, err
+	})
+}
+
+func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
+	// Credentials, grants and pins cascade through the foreign keys.
+	return affected(s.pool.Exec(ctx, `DELETE FROM targets WHERE id = $1`, id))
+}
+
+// --- credentials ---
+
+const credCols = "id, target_id, username, kind, header_name, secret_enc, created_at"
+
+func (s *Store) CreateCredential(ctx context.Context, c *store.Credential) error {
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, secret_enc) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
+		c.TargetID, c.Username, c.Kind, c.HeaderName, c.SecretEnc).Scan(&c.ID, &c.CreatedAt))
+}
+
+func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc string) error {
+	return affected(s.pool.Exec(ctx, `UPDATE credentials SET secret_enc = $2 WHERE id = $1`, id, secretEnc))
+}
+
+func (s *Store) GetCredential(ctx context.Context, id int64) (*store.Credential, error) {
+	var c store.Credential
+	err := s.pool.QueryRow(ctx, `SELECT `+credCols+` FROM credentials WHERE id = $1`, id).
+		Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.SecretEnc, &c.CreatedAt)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &c, nil
+}
+
+func (s *Store) ListCredentials(ctx context.Context, targetID int64) ([]store.Credential, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+credCols+` FROM credentials WHERE ($1 <= 0 OR target_id = $1) ORDER BY id`, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Credential, error) {
+		var c store.Credential
+		err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.SecretEnc, &c.CreatedAt)
+		return c, err
+	})
+}
+
+func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
+	return affected(s.pool.Exec(ctx, `DELETE FROM credentials WHERE id = $1`, id))
+}
+
+// --- agent keys ---
+
+const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at"
+
+func scanKey(row pgx.Row) (*store.AgentKey, error) {
+	var k store.AgentKey
+	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt); err != nil {
+		return nil, mapErr(err)
+	}
+	return &k, nil
+}
+
+func (s *Store) CreateAgentKey(ctx context.Context, k *store.AgentKey) error {
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (name, owner, token_hash, disabled, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt).Scan(&k.ID, &k.CreatedAt))
+}
+
+func (s *Store) GetAgentKey(ctx context.Context, id int64) (*store.AgentKey, error) {
+	return scanKey(s.pool.QueryRow(ctx, `SELECT `+keyCols+` FROM agent_keys WHERE id = $1`, id))
+}
+
+func (s *Store) GetAgentKeyByName(ctx context.Context, name string) (*store.AgentKey, error) {
+	return scanKey(s.pool.QueryRow(ctx, `SELECT `+keyCols+` FROM agent_keys WHERE name = $1`, name))
+}
+
+func (s *Store) GetAgentKeyByTokenHash(ctx context.Context, hash string) (*store.AgentKey, error) {
+	return scanKey(s.pool.QueryRow(ctx, `SELECT `+keyCols+` FROM agent_keys WHERE token_hash = $1`, hash))
+}
+
+func (s *Store) ListAgentKeys(ctx context.Context) ([]store.AgentKey, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+keyCols+` FROM agent_keys ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.AgentKey, error) {
+		var k store.AgentKey
+		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt)
+		return k, err
+	})
+}
+
+func (s *Store) SetAgentKeyDisabled(ctx context.Context, id int64, disabled bool) error {
+	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET disabled = $2 WHERE id = $1`, id, disabled))
+}
+
+func (s *Store) TouchAgentKey(ctx context.Context, id int64, at time.Time) error {
+	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET last_used_at = $2 WHERE id = $1`, id, at.UTC()))
+}
+
+// DeleteAgentKey removes the key and the grants that name it, atomically.
+func (s *Store) DeleteAgentKey(ctx context.Context, id int64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var name string
+	if err := tx.QueryRow(ctx, `DELETE FROM agent_keys WHERE id = $1 RETURNING name`, id).Scan(&name); err != nil {
+		return mapErr(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM target_grants WHERE agent = $1`, name); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// --- grants ---
+
+func (s *Store) CreateGrant(ctx context.Context, g *store.TargetGrant) error {
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO target_grants (target_id, agent) VALUES ($1,$2) RETURNING id, created_at`,
+		g.TargetID, g.Agent).Scan(&g.ID, &g.CreatedAt))
+}
+
+func (s *Store) ListGrants(ctx context.Context, targetID int64) ([]store.TargetGrant, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, target_id, agent, created_at FROM target_grants WHERE ($1 <= 0 OR target_id = $1) ORDER BY id`, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.TargetGrant, error) {
+		var g store.TargetGrant
+		err := r.Scan(&g.ID, &g.TargetID, &g.Agent, &g.CreatedAt)
+		return g, err
+	})
+}
+
+func (s *Store) DeleteGrant(ctx context.Context, id int64) error {
+	return affected(s.pool.Exec(ctx, `DELETE FROM target_grants WHERE id = $1`, id))
+}
+
+// --- users ---
+
+const userCols = "id, username, role, groups, token_hash, created_at"
+
+func scanUser(row pgx.Row) (*store.User, error) {
+	var u store.User
+	if err := row.Scan(&u.ID, &u.Username, &u.Role, &u.Groups, &u.TokenHash, &u.CreatedAt); err != nil {
+		return nil, mapErr(err)
+	}
+	if u.Groups == nil {
+		u.Groups = []string{}
+	}
+	return &u, nil
+}
+
+func (s *Store) CreateUser(ctx context.Context, u *store.User) error {
+	groups := u.Groups
+	if groups == nil {
+		groups = []string{}
+	}
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO users (username, role, groups, token_hash) VALUES ($1,$2,$3,$4) RETURNING id, created_at`,
+		u.Username, u.Role, groups, u.TokenHash).Scan(&u.ID, &u.CreatedAt))
+}
+
+func (s *Store) GetUserByName(ctx context.Context, username string) (*store.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(username) = lower($1)`, username))
+}
+
+func (s *Store) GetUserByTokenHash(ctx context.Context, hash string) (*store.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE token_hash = $1`, hash))
+}
+
+func (s *Store) ListUsers(ctx context.Context) ([]store.User, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.User, error) {
+		var u store.User
+		err := r.Scan(&u.ID, &u.Username, &u.Role, &u.Groups, &u.TokenHash, &u.CreatedAt)
+		if u.Groups == nil {
+			u.Groups = []string{}
+		}
+		return u, err
+	})
+}
+
+func (s *Store) DeleteUser(ctx context.Context, id int64) error {
+	return affected(s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id))
+}
+
+// --- audit ---
+
+func (s *Store) AppendAudit(ctx context.Context, ev *store.AuditEvent) error {
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO audit_events (actor, action, detail) VALUES ($1,$2,$3) RETURNING id, ts`,
+		ev.Actor, ev.Action, ev.Detail).Scan(&ev.ID, &ev.TS))
+}
+
+func (s *Store) ListAudit(ctx context.Context, limit int) ([]store.AuditEvent, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, ts, actor, action, detail FROM audit_events ORDER BY id DESC LIMIT $1`, store.ClampAuditLimit(limit))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.AuditEvent, error) {
+		var e store.AuditEvent
+		err := r.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail)
+		return e, err
+	})
+}
+
+// --- chain ---
+
+const chainCols = "id, ts, actor, on_behalf_of, action, detail, scope, prev_hash, hmac"
+
+// chainLock serialises chain appends across every process sharing the database.
+const chainLock = 7_431_001
+
+func scanChain(r pgx.Row) (store.ChainEvent, error) {
+	var e store.ChainEvent
+	err := r.Scan(&e.ID, &e.TS, &e.Actor, &e.OnBehalfOf, &e.Action, &e.Detail, &e.Scope, &e.PrevHash, &e.HMAC)
+	return e, err
+}
+
+func (s *Store) AppendChainLinked(ctx context.Context, link func(head *store.ChainEvent) store.ChainEvent) (store.ChainEvent, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return store.ChainEvent{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, chainLock); err != nil {
+		return store.ChainEvent{}, err
+	}
+	var head *store.ChainEvent
+	h, err := scanChain(tx.QueryRow(ctx, `SELECT `+chainCols+` FROM chain_events ORDER BY id DESC LIMIT 1`))
+	switch {
+	case err == nil:
+		head = &h
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return store.ChainEvent{}, err
+	}
+	ev := link(head)
+	if ev.PrevHash == nil {
+		ev.PrevHash = []byte{}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO chain_events (actor, on_behalf_of, action, detail, scope, prev_hash, hmac) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, ts`,
+		ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope, ev.PrevHash, ev.HMAC).Scan(&ev.ID, &ev.TS)
+	if err != nil {
+		return store.ChainEvent{}, mapErr(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return store.ChainEvent{}, err
+	}
+	return ev, nil
+}
+
+func (s *Store) ListChain(ctx context.Context, limit int) ([]store.ChainEvent, error) {
+	q := `SELECT ` + chainCols + ` FROM chain_events ORDER BY id`
+	var rows pgx.Rows
+	var err error
+	if limit > 0 {
+		rows, err = s.pool.Query(ctx, q+` LIMIT $1`, limit)
+	} else {
+		rows, err = s.pool.Query(ctx, q)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.ChainEvent, error) { return scanChain(r) })
+}
+
+func (s *Store) GetChainHead(ctx context.Context) (*store.ChainEvent, error) {
+	h, err := scanChain(s.pool.QueryRow(ctx, `SELECT `+chainCols+` FROM chain_events ORDER BY id DESC LIMIT 1`))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+// --- resume tokens ---
+
+func (s *Store) CreateResumeToken(ctx context.Context, t *store.ResumeToken) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO resume_tokens (jti, call_id, subject, expires_at) VALUES ($1,$2,$3,$4)`, t.JTI, t.CallID, t.Subject, t.ExpiresAt.UTC())
+	return mapErr(err)
+}
+
+// liveToken is the one definition of a spendable token: known, this subject's,
+// unexpired. Unknown, foreign and expired are indistinguishable (no oracle);
+// spent is reported so a collector learns it already collected.
+func (s *Store) PeekResumeToken(ctx context.Context, jti, subject string, now time.Time) (string, error) {
+	var callID string
+	var used *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT call_id, used_at FROM resume_tokens WHERE jti = $1 AND subject = $2 AND expires_at > $3`, jti, subject, now.UTC()).Scan(&callID, &used)
+	if err != nil {
+		return "", mapErr(err)
+	}
+	if used != nil {
+		return "", store.ErrTokenSpent
+	}
+	return callID, nil
+}
+
+func (s *Store) ConsumeResumeToken(ctx context.Context, jti, subject string, now time.Time) (string, error) {
+	// One conditional UPDATE: exactly one caller sees a row come back.
+	var callID string
+	err := s.pool.QueryRow(ctx, `UPDATE resume_tokens SET used_at = $3 WHERE jti = $1 AND subject = $2 AND expires_at > $3 AND used_at IS NULL RETURNING call_id`,
+		jti, subject, now.UTC()).Scan(&callID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Distinguish spent from unknown/foreign/expired for the caller.
+		if _, perr := s.PeekResumeToken(ctx, jti, subject, now); errors.Is(perr, store.ErrTokenSpent) {
+			return "", store.ErrTokenSpent
+		}
+		return "", store.ErrNotFound
+	}
+	if err != nil {
+		return "", mapErr(err)
+	}
+	return callID, nil
+}
+
+// --- upstream pins ---
+
+func (s *Store) ReplacePins(ctx context.Context, targetID int64, pins []store.UpstreamPin) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM targets WHERE id = $1)`, targetID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return store.ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM upstream_pins WHERE target_id = $1`, targetID); err != nil {
+		return err
+	}
+	for _, p := range pins {
+		if _, err := tx.Exec(ctx, `INSERT INTO upstream_pins (target_id, tool_name, hash, description, input_schema, pinned_at, pinned_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			targetID, p.ToolName, p.Hash, p.Description, []byte(p.Schema), p.PinnedAt.UTC(), p.PinnedBy); err != nil {
+			return mapErr(err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) ListPins(ctx context.Context, targetID int64) ([]store.UpstreamPin, error) {
+	rows, err := s.pool.Query(ctx, `SELECT target_id, tool_name, hash, description, input_schema, pinned_at, pinned_by FROM upstream_pins WHERE ($1 <= 0 OR target_id = $1) ORDER BY target_id, tool_name`, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.UpstreamPin, error) {
+		var p store.UpstreamPin
+		var schema []byte
+		err := r.Scan(&p.TargetID, &p.ToolName, &p.Hash, &p.Description, &schema, &p.PinnedAt, &p.PinnedBy)
+		p.Schema = schema
+		return p, err
+	})
+}
+
+// --- key material ---
+
+func (s *Store) GetKeyMaterial(ctx context.Context, name string) (string, error) {
+	var v string
+	if err := s.pool.QueryRow(ctx, `SELECT value FROM key_material WHERE name = $1`, name).Scan(&v); err != nil {
+		return "", mapErr(err)
+	}
+	return v, nil
+}
+
+func (s *Store) PutKeyMaterial(ctx context.Context, name, value string) error {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO key_material (name, value) VALUES ($1,$2) ON CONFLICT (name) DO NOTHING`, name, value)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrConflict
+	}
+	return nil
+}
+
+var _ store.Store = (*Store)(nil)

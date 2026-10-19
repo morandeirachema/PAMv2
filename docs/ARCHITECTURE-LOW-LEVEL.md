@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–6 shipped (v0.1.4); Phases 7–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–7 shipped (v0.1.5); Phase 8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -14,7 +14,7 @@
 - Direct dependencies, each where a hand-rolled client would be the wrong trade:
   [`golang.org/x/crypto/ssh`](https://pkg.go.dev/golang.org/x/crypto/ssh) (the `ssh_exec` tool, Phase 3),
   [`gopkg.in/yaml.v3`](https://github.com/go-yaml/yaml) (policy, Phase 2),
-  [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pgstore, Phase 7). Standard library otherwise —
+  [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pgstore). Standard library otherwise —
   including the MCP/JSON-RPC implementation, which is hand-rolled and small on purpose.
 
 ```
@@ -26,8 +26,8 @@ internal/
   vault/       # envelope encryption, KEK interface, local KEK                      ✅
   store/       # Store interface + domain types + CredentialAAD                     ✅
     memstore/  # in-memory impl (tests, demo)                                       ✅
-    pgstore/   # PostgreSQL impl + embedded versioned migrations                    (Phase 7)
-    storetest/ # shared conformance suite run against both                          (Phase 7)
+    pgstore/   # PostgreSQL impl + embedded versioned migrations                    ✅
+    storetest/ # shared conformance suite run against both                          ✅
   auth/        # roles, capabilities, Principal, Resolver (humans)                  ✅
   api/         # admin REST handlers, authz middleware, MCP wiring, tools           ✅ (admin REST; MCP in 2–5)
   agentid/     # agent identity: static keys -> Identity                            ✅
@@ -43,8 +43,8 @@ internal/
 deploy/
   policy.example.yaml   # the shipped example policy
   command-deny.example.txt  # the starting deny list
-  docker/               # Dockerfile + compose                                      (Phase 7)
-  k8s/                  # Deployment, Services, ConfigMap, NetworkPolicy             (Phase 7)
+  docker/               # Dockerfile (distroless, nonroot), compose, .env.example, README
+  k8s/                  # namespace, configmap, deployment, two services, networkpolicy, kustomization, README
 ```
 
 ## 2. Package contracts
@@ -82,6 +82,18 @@ Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
 `KeyMaterialAAD(name) = "keymaterial:"+name`. Sentinels `ErrNotFound`, `ErrConflict`.
 `AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
 under one serialization so two writers cannot fork the chain.
+
+**pgstore** (`internal/store/pgstore`): `Open(ctx, url)` parses, pings and migrates;
+migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
+file order each in its own transaction under `pg_advisory_lock(7431002)`. Tables: `targets`,
+`credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
+`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`.
+Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs in a
+transaction under `pg_advisory_xact_lock(7431001)`; `ConsumeResumeToken` is one conditional
+`UPDATE … WHERE used_at IS NULL RETURNING`; `PutKeyMaterial` is `ON CONFLICT DO NOTHING` →
+`ErrConflict` on zero rows; `DeleteAgentKey` drops the key and its grants in one transaction;
+`23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
+suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
 ### 2.3 `auth` ✅
 
@@ -294,16 +306,16 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
 - `mcp.TestClient` (plaintext refused, bad scheme, initialize/list/call, upstream isError, SSE form, bad bearer 401, close); `broker.TestRawSchemaValidation`; `api.TestUpstreamGateway` end to end (kinds, one credential, 502 before credential, pin + skip, listing narrowed, bearer seen upstream, schema before policy, deny, rug pull refused/hidden/audited, re-pin). ✅
 - `web.TestHandlerNonce` (placeholder rewritten, nonce in header = nonce in body, fresh per request, `default-src 'none'`), `web.TestConsoleScriptParses` (node), `api.TestConsoleServedOnAdminOnly`. ✅
-- Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
-  the real handlers; `policy` table tests including the omission bypass; `broker` ordering
-  (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
-  vaulted password; `mcp` gateway against an in-process upstream accepting only the vaulted
-  bearer; four-eyes and resume-token single use.
+- `storetest` (10 cases) via `memstore.TestContract` always and `pgstore.TestContract` when
+  `PAM_TEST_DATABASE_URL` is set (CI's Postgres service; locally a throwaway PostgreSQL 18). ✅
+- CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
+  `manifests` (kustomize + kubeconform, compose config).
 
 ## 8. Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 7 (v0.1.5).** `store/pgstore` (`Open`, `migrate`, `Reset`, every method), `migrations/0001_init.sql`, `store/storetest`, `memstore/contract_test.go`, `pgstore/integration_test.go`; `cmd/pamvmcp.openStore` picks pgstore for `postgres://`. `deploy/docker` and `deploy/k8s` (§1 tree). Dependency added: `github.com/jackc/pgx/v5`. CI +3 jobs. |
 | 2026-10-19 | **Phase 6 (v0.1.4).** `internal/web` (`Handler`, `Index`, `noncePlaceholder`), `static/index.html` (screens: signon, menu, targets, createtarget, credentials, createcred, grants, upstreamtools, agents, createagent, users, createuser, approvals, audit, display), routes `GET /{$}` and `GET /console` on the admin mux. Routes 25 → 27. |
 | 2026-10-19 | **Phase 5 (v0.1.3).** `mcp/client.go`, `mcp/mcptest`, `store.UpstreamPin` + `UpstreamPinStore` (memstore), `broker.RawSchemaTool` + `validateRaw`, `api/upstream.go` (`upstreamRoutes`, `upstreamClient`, `pinHash`, `discoverPins`, `registerUpstreamTools`, `loadUpstreamTools`, `upstreamTool`), target kind `mcp` (`url`) and credential kinds `bearer`/`header` (`header_name`, not `Authorization`, one per target), `api.Options.Upstream`, main wires `PAM_UPSTREAM_*`. Routes 23 → 25. |
 | 2026-10-19 | **Phase 4 (v0.1.2).** `store.ResumeToken` + `ResumeTokenStore` (`Create`, `Peek`, `Consume`; `ErrTokenSpent`), `broker/park.go` (`WithApproval`, `WithRevalidator`, `PendingApprovals`, `Decide`, `Withdraw`, `Resume`, `SweepExpiredParked`, `WithApproved`/`ApprovedBy`), `api/approvals.go` (routes, `revalidateAgent`), `broker/resume` in the MCP dispatcher, main wires `WithApproval(st, PAM_APPROVAL_TTL_MIN)` and the sweeper. Routes 20 → 23. |

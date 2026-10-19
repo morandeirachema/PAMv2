@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–6 shipped (v0.1.4); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–7 shipped (v0.1.5); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 

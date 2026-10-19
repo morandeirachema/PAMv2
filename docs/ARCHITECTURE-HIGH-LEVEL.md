@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–6 shipped (v0.1.4); Phases 7–8 designed (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–7 shipped (v0.1.5); Phase 8 designed (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -128,7 +128,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
-| **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ⬜ Phase 7 |
+| **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Rate limits, budgets, chain verification endpoints, OCSF export, alerting | ⬜ Phase 8 |
 
 ## 4. Identities and roles
@@ -273,6 +273,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 7 (v0.1.5).** Zone 2 is real: PostgreSQL behind one contract suite; the deployment shapes in §8 ship as Compose and Kubernetes manifests. |
 | 2026-10-19 | **Phase 6 (v0.1.4).** The console ships on the administration listener; Zone H now has its intended front end. |
 | 2026-10-19 | **Phase 5 (v0.1.3).** The upstream MCP gateway ships; §5.2 and §6.3 are live. Drift is checked per call against the live tool list. |
 | 2026-10-19 | **Phase 4 (v0.1.2).** The human in the loop ships; §6.2 is live. Four-eyes binds administrators too. |
