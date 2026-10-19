@@ -346,7 +346,10 @@ for `credentials`, `key_material` and sealed outcomes.
 - **Policy cannot address nested arguments** (`args.a.b` is a literal key), so upstream tools
   with nested inputs can only be matched on the whole object.
 - **`custody` compares the explicit HMAC key with `!=`** (startup-only, operator-supplied).
-- **CI supply chain:** linters installed `@latest`; kustomize via `curl … | bash` from `master`.
+- **CI supply chain:** ~~kustomize via `curl … | bash` from `master`, kubeconform from `latest`~~ —
+  closed (Phase 17): both are pinned releases verified by SHA-256. The Go linters stay `@latest`
+  on purpose: a pinned older `staticcheck` may not parse a new Go release, and they run on CI's
+  copy of the tree, never in the image.
 - **NetworkPolicy egress** allows only 22/443 to `10.0.0.0/8` (no 5432 for `db_query`) and the
   database rule matches only an in-namespace `app: postgres` pod, contrary to the README's
   managed-instance guidance. No PodDisruptionBudget or topology spread for two replicas.
