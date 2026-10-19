@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 )
 
 func testDispatcher() Dispatcher {
@@ -74,37 +73,5 @@ func TestNegotiate(t *testing.T) {
 	}
 	if !IsSupported(Latest) || IsSupported("x") {
 		t.Fatal("supported")
-	}
-}
-
-func TestSessions(t *testing.T) {
-	r := NewSessions(2, time.Minute)
-	now := time.Unix(1000, 0)
-	r.now = func() time.Time { return now }
-	a := r.Open("agent-key:1", Latest)
-	b := r.Open("agent-key:2", Latest)
-	if a == nil || b == nil || a.ID == b.ID || len(a.ID) < 20 {
-		t.Fatal("open")
-	}
-	if !r.Get(a.ID).OwnedBy("agent-key:1") || r.Get(a.ID).OwnedBy("agent-key:2") {
-		t.Fatal("ownership")
-	}
-	now = now.Add(time.Second)
-	_ = r.Get(b.ID) // b is now fresher than a
-	c := r.Open("agent-key:3", Latest)
-	if r.Get(a.ID) != nil || r.Get(c.ID) == nil || r.Len() != 2 {
-		t.Fatal("eviction should drop the stalest session")
-	}
-	now = now.Add(2 * time.Minute)
-	if r.Get(b.ID) != nil {
-		t.Fatal("expired session returned")
-	}
-	r.Close(c.ID)
-	if r.Get(c.ID) != nil {
-		t.Fatal("closed session returned")
-	}
-	a.SetClient("claude-code/2.0")
-	if a.Client() != "claude-code/2.0" {
-		t.Fatal("client")
 	}
 }

@@ -83,13 +83,21 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 			writeError(w, http.StatusBadRequest, "Mcp-Session-Id is required after initialize")
 			return
 		}
-		sess = s.sessions.Get(sid)
-		if sess == nil || !sess.OwnedBy(id.Subject()) {
-			// 404 tells a well-behaved client to re-initialize; a stranger learns
-			// nothing about whether the id exists.
+		// The id is self-authenticating and bound to this identity: any replica
+		// verifies it. 404 tells a well-behaved client to re-initialize; a
+		// stranger learns nothing about whether the id exists.
+		sess = s.sessions.Get(sid, id.Subject())
+		if sess == nil {
 			writeError(w, http.StatusNotFound, "unknown session; initialize again")
 			return
 		}
+	}
+	// The upstream tool registry follows the store (gaps G2/G3) before any
+	// listing or call, so what this replica offers is what every replica offers.
+	if err := s.syncUpstreamTools(r.Context()); err != nil {
+		s.log.Error("upstream tool sync failed; refusing request", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "tool inventory unavailable")
+		return
 	}
 	resp, ok := s.mcpDispatcher(id, sess).HandleBatch(r.Context(), body)
 	if !ok {
@@ -99,10 +107,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// closeMCP handles DELETE /mcp: the client ends its session.
+// closeMCP handles DELETE /mcp. Session ids are stateless (Phase 14), so ending
+// a session forgets this replica's cached client provenance; the id expires on
+// its own. A client that wants a fresh run simply initializes again.
 func (s *Server) closeMCP(w http.ResponseWriter, r *http.Request, id *agentid.Identity) {
 	sid := r.Header.Get("Mcp-Session-Id")
-	if sess := s.sessions.Get(sid); sess != nil && sess.OwnedBy(id.Subject()) {
+	if sess := s.sessions.Get(sid, id.Subject()); sess != nil {
 		s.sessions.Close(sid)
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -126,7 +136,7 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			// The client's self-description is provenance for the trail: recorded
 			// as declared, never checked, never consulted for a decision.
 			if p.ClientInfo.Name != "" {
-				sess.SetClient(strings.TrimSuffix(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"))
+				s.sessions.SetClient(sess.ID, strings.TrimSuffix(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"))
 			}
 			return map[string]any{
 				"protocolVersion": sess.Version,
@@ -157,7 +167,7 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			if p.Arguments == nil {
 				p.Arguments = map[string]any{}
 			}
-			call := broker.Call{SessionID: sess.ID, Client: sess.Client(), Tool: p.Name, Args: p.Arguments}
+			call := broker.Call{SessionID: sess.ID, Client: s.sessions.Get(sess.ID, id.Subject()).Client(), Tool: p.Name, Args: p.Arguments}
 			// Volume controls first: a limited agent costs the broker nothing.
 			if refusal := s.volumeRefusal(ctx, id, p.Name); refusal != nil {
 				return toolResult(*refusal), nil

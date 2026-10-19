@@ -5,6 +5,7 @@ package memstore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type Memstore struct {
 	chain       []store.ChainEvent
 	tokens      map[string]store.ResumeToken
 	pins        map[int64][]store.UpstreamPin
+	pinsGen     int64 // bumped on every pin mutation so PinsVersion moves even within one nanosecond
 	parked      map[string]store.ParkedCall
 	outcomes    map[string]outcomeRow
 	callArgs    map[string]json.RawMessage
@@ -106,6 +108,9 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 		return store.ErrNotFound
 	}
 	delete(m.targets, id)
+	if len(m.pins[id]) > 0 {
+		m.pinsGen++
+	}
 	delete(m.pins, id)
 	for cid, c := range m.creds {
 		if c.TargetID == id {
@@ -563,13 +568,14 @@ func (m *Memstore) ReplacePins(_ context.Context, targetID int64, pins []store.U
 	copy(cp, pins)
 	sort.Slice(cp, func(i, j int) bool { return cp[i].ToolName < cp[j].ToolName })
 	m.pins[targetID] = cp
+	m.pinsGen++
 	return nil
 }
 
 func (m *Memstore) ListPins(_ context.Context, targetID int64) ([]store.UpstreamPin, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []store.UpstreamPin
+	out := []store.UpstreamPin{}
 	if targetID > 0 {
 		out = append(out, m.pins[targetID]...)
 	} else {
@@ -814,4 +820,34 @@ func (m *Memstore) GetCallArgs(_ context.Context, hash string) (json.RawMessage,
 		return nil, store.ErrNotFound
 	}
 	return append(json.RawMessage(nil), a...), nil
+}
+
+func (m *Memstore) DeletePin(_ context.Context, targetID int64, toolName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ps := m.pins[targetID]
+	for i, p := range ps {
+		if p.ToolName == toolName {
+			m.pins[targetID] = append(ps[:i:i], ps[i+1:]...)
+			m.pinsGen++
+			return nil
+		}
+	}
+	return store.ErrNotFound
+}
+
+func (m *Memstore) PinsVersion(_ context.Context) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	var latest time.Time
+	for _, ps := range m.pins {
+		n += len(ps)
+		for _, p := range ps {
+			if p.PinnedAt.After(latest) {
+				latest = p.PinnedAt
+			}
+		}
+	}
+	return fmt.Sprintf("%d/%d/%d", n, latest.UnixNano(), m.pinsGen), nil
 }

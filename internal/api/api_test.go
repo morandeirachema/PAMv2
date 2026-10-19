@@ -29,7 +29,10 @@ func newHarness(t *testing.T) *harness {
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
 	st := memstore.New()
-	s := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test"})
+	s, err := api.New(st, v, auth.NewResolver(adminKey, st), api.Options{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return &harness{t: t, srv: srv, st: st}

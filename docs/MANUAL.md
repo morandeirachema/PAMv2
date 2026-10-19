@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–13 (v0.1.11). Every section is live.
+> Last updated: 2026-10-19 · Reflects: Phases 0–14 (v0.1.12). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -175,7 +175,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users \
 `groups` are the names a policy rule's `approvers:` list may use (§7). A user's effective
 approver set is their username, their role name and their groups.
 
-List and delete: `GET /api/users`, `DELETE /api/users/{id}`.
+List and delete: `GET /api/users`, `DELETE /api/users/{id}`. Deleting a user **suspends every
+agent they own** (the accountable human is gone, so the agents stop; the rows stay for the
+record) and the response says how many. `admin`, `approver`, `auditor`, `agent`, `system` and
+`bootstrap` are reserved and cannot be usernames.
 
 ## 6. Inventory: targets, credentials, agents, grants
 
@@ -418,8 +421,10 @@ curl -s -XPOST $PAM/mcp -H "Authorization: Bearer $AGENT" -H "Mcp-Session-Id: $S
 
 `tools/list` shows the agent only the tools policy could ever allow it, and the inventory tools
 answer only for granted targets. A request without a session is `400`; one with a session
-another agent opened is `404` (re-initialize); an unknown protocol revision is `400`; a
-disabled or expired key is `401` on the next request. A `tools/call` returns `{status: executed|denied|
+another agent opened, forged or expired is `404` (re-initialize); an unknown protocol revision
+is `400`; a disabled or expired key is `401` on the next request. Session ids are signed, not
+stored: any replica accepts a session another replica minted, so no load-balancer affinity is
+needed, and a client `DELETE` simply lets the id expire. A `tools/call` returns `{status: executed|denied|
 pending_approval|failed, result, reason, rule_id, call_id, resume_token?}`; `denied` and
 `failed` set `isError`, `pending_approval` does not.
 
@@ -494,6 +499,10 @@ its pin; if the name, description or schema changed, the call is refused, the to
 from listings, and `upstream.tools_drifted` lands in the audit trail. Read what changed, and if
 you accept it, re-pin (step 3). Nothing is brokered through a tool you have not approved.
 
+Pins live in the database and every replica follows them: a pin, a re-pin or a drift on one
+replica is what all of them serve at their next request, and a deleted target's tools disappear
+everywhere with it.
+
 Upstream tools whose names do not fit `^[A-Za-z0-9_-]{1,64}$` (or whose composite name would
 exceed 64 characters) are skipped at pin time and counted in the response.
 
@@ -541,6 +550,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 14 (v0.1.12): §5 offboarding and reserved names, §9 stateless sessions, §11 pins follow the store. |
 | 2026-10-19 | Phase 13 (v0.1.11): §8 full arguments behind a chain row. |
 | 2026-10-19 | Phase 11 (v0.1.9): §4.1 menu 6, §8 reading one agent run. |
 | 2026-10-19 | Phase 10 (v0.1.8): §6.1 postgres targets, §6.6 `db_query`, `PAM_DB_*`. |

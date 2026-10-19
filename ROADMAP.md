@@ -132,10 +132,18 @@ A read-only code review of the last three phases, every finding verified before 
 - Every chain row carries the full SHA-256 of the canonical arguments; executed rows carry the full result digest. The complete arguments are persisted in `call_args` by that digest **before policy runs** and a call whose arguments cannot be stored is refused (migration 0006; `GET /api/runs/args/{hash}` re-verifies the digest).
 - A human decision that cannot be written to the chain does not execute: the approver gets 503, the agent a stored `failed` outcome; the execution's `requested` row names the approver.
 
-## What is left (after Phase 13)
+### Phase 14 — HA and lifecycle (gaps G2, G3, G4, G11, G12, G15, G19) ✅ (2026-10-19, v0.1.12)
 
-Every planned phase has shipped (v0.1.11). **First in line is closing the
-[self-audit](docs/SECURITY-GAPS.md)**: the remaining High findings (G2–G6), then the Medium ones. After
+- The upstream tool registry **follows the store**: a pin-set fingerprint (`PinsVersion`) is compared before every listing and call and the registry rebuilt on change; drift deletes the pin row so the tool vanishes on every replica; a deleted target's tools go with it; `Execute` refuses a tool whose target id no longer matches its pin.
+- MCP session ids are **self-authenticating** (random + expiry + HMAC under a key derived from the chain key, bound to the identity): any replica accepts any other's session, no shared table, nothing to exhaust. No session affinity needed.
+- Deleting a user **suspends the agents they own** (audited `reason:owner-offboarded`); delete audit rows name what was deleted; `admin`, role names, `agent`, `system`, `bootstrap` are reserved usernames.
+- A replica that cannot load its pinned tools does not start; a failed sync refuses the request.
+- Proven by `TestTwoReplicas`: two servers over one store — a session minted on A used on B, a pin on A served by B, drift seen on B hidden on A, a delete on A gone from B, a same-named recreation answered by no stale tool, offboarding suspending agents everywhere at once.
+
+## What is left (after Phase 14)
+
+Every planned phase has shipped (v0.1.12). **First in line is closing the
+[self-audit](docs/SECURITY-GAPS.md)**: the remaining High findings (G5, G6), then the Medium ones. After
 that, the backlog in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).

@@ -42,8 +42,19 @@ func TestHumanInTheLoop(t *testing.T) {
 	var alice, bob, carol struct {
 		Token string `json:"token"`
 	}
-	h.want(h.do("DELETE", "/api/users/1", adminKey, nil, nil), 204) // replace the harness alice with one in the group
+	// Replace the harness alice with one in the group. Deleting her suspends the
+	// two agents she owns (gap G11); re-enable them for the rest of the test.
+	var del map[string]any
+	h.want(h.do("DELETE", "/api/users/1", adminKey, nil, &del), 200)
+	if del["agents_suspended"].(float64) != 2 {
+		t.Fatalf("offboarding did not suspend the owned agents: %v", del)
+	}
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver", "groups": []string{"sre-oncall"}}, &alice), 201)
+	var agents []map[string]any
+	h.want(h.do("GET", "/api/agents", adminKey, nil, &agents), 200)
+	for _, a := range agents {
+		h.want(h.do("POST", fmt.Sprintf("/api/agents/%d/enable", int(a["id"].(float64))), adminKey, nil, nil), 200)
+	}
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "bob", "role": "approver", "groups": []string{"sre-oncall"}}, &bob), 201)
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "carol", "role": "auditor"}, &carol), 201)
 
