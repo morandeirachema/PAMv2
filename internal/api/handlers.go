@@ -25,6 +25,9 @@ var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // headerNameRE is the shape of an HTTP header name for a header credential.
 var headerNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
+// maxAgentKeyDays bounds an agent key's lifetime (ten years).
+const maxAgentKeyDays = 3650
+
 // reservedNames cannot be usernames: they collide with the bootstrap
 // principal, a role name an `approvers:` list resolves by role, or a system actor.
 var reservedNames = map[string]bool{"admin": true, "approver": true, "auditor": true, "agent": true, "system": true, "bootstrap": true}
@@ -422,8 +425,10 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "owner must be an existing user")
 		return
 	}
-	if in.ExpiresInDays < 0 {
-		writeError(w, http.StatusBadRequest, "expires_in_days must not be negative")
+	// Bounded (G28): beyond ten years the duration arithmetic overflows into a
+	// garbage expiry, and no agent key should live that long anyway.
+	if in.ExpiresInDays < 0 || in.ExpiresInDays > maxAgentKeyDays {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("expires_in_days must be 0 (never) to %d", maxAgentKeyDays))
 		return
 	}
 	token, err := newToken()
