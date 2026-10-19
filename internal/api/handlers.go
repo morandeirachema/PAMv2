@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -19,6 +21,9 @@ import (
 // name (`<target>__<tool>`, Phase 5), so it may not contain `_`, and it must
 // be unambiguous in a YAML file.
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// headerNameRE is the shape of an HTTP header name for a header credential.
+var headerNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 // usernameRE is the shape of a human username.
 var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -63,6 +68,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		Kind string `json:"kind"`
 		Host string `json:"host"`
 		Port int    `json:"port"`
+		URL  string `json:"url"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -91,8 +97,20 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.Host, t.Port = in.Host, in.Port
+	case store.TargetKindMCP:
+		in.URL = strings.TrimSpace(in.URL)
+		if in.URL == "" {
+			writeError(w, http.StatusBadRequest, "url is required for an mcp target")
+			return
+		}
+		// Validate the URL the way the gateway will: scheme and plaintext policy.
+		if _, err := mcp.NewClient(s.opts.Upstream, in.URL, nil); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.URL = in.URL
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh")
+		writeError(w, http.StatusBadRequest, "kind must be ssh or mcp")
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
@@ -100,7 +118,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "target.create", fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, t.ID))
+	s.audit(r.Context(), p.Name, "target.create", fmt.Sprintf("target:%s kind:%s id:%d url:%s", t.Name, t.Kind, t.ID, broker.Field(t.URL, 120)))
 	writeJSON(w, http.StatusCreated, t)
 }
 
@@ -153,9 +171,10 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Username string `json:"username"`
-		Kind     string `json:"kind"`
-		Secret   string `json:"secret"`
+		Username   string `json:"username"`
+		Kind       string `json:"kind"`
+		HeaderName string `json:"header_name"`
+		Secret     string `json:"secret"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -167,24 +186,50 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Kind == "" {
-		in.Kind = store.CredPassword
+		if t.Kind == store.TargetKindMCP {
+			in.Kind = store.CredBearer
+		} else {
+			in.Kind = store.CredPassword
+		}
 	}
-	switch {
-	case t.Kind != store.TargetKindSSH || (in.Kind != store.CredPassword && in.Kind != store.CredSSHKey):
-		writeError(w, http.StatusBadRequest, "an ssh target takes a password or ssh_key credential")
-		return
-	case in.Username == "":
-		writeError(w, http.StatusBadRequest, "username is required")
-		return
-	case in.Secret == "":
+	if in.Secret == "" {
 		writeError(w, http.StatusBadRequest, "secret is required")
 		return
-	case in.Kind == store.CredSSHKey && !strings.Contains(in.Secret, "PRIVATE KEY"):
-		writeError(w, http.StatusBadRequest, "an ssh_key credential must be a PEM private key")
-		return
+	}
+	switch t.Kind {
+	case store.TargetKindSSH:
+		switch {
+		case in.Kind != store.CredPassword && in.Kind != store.CredSSHKey:
+			writeError(w, http.StatusBadRequest, "an ssh target takes a password or ssh_key credential")
+			return
+		case in.Username == "":
+			writeError(w, http.StatusBadRequest, "username is required")
+			return
+		case in.Kind == store.CredSSHKey && !strings.Contains(in.Secret, "PRIVATE KEY"):
+			writeError(w, http.StatusBadRequest, "an ssh_key credential must be a PEM private key")
+			return
+		}
+	case store.TargetKindMCP:
+		switch {
+		case in.Kind != store.CredBearer && in.Kind != store.CredHeader:
+			writeError(w, http.StatusBadRequest, "an mcp target takes a bearer or header credential")
+			return
+		case in.Kind == store.CredHeader && !headerNameRE.MatchString(in.HeaderName):
+			writeError(w, http.StatusBadRequest, "header_name is required for a header credential")
+			return
+		case in.Kind == store.CredHeader && strings.EqualFold(in.HeaderName, "Authorization"):
+			writeError(w, http.StatusBadRequest, "use kind bearer for the Authorization header")
+			return
+		}
+		// One injected credential per upstream: a second would silently win or lose.
+		existing, _ := s.store.ListCredentials(r.Context(), t.ID)
+		if len(existing) > 0 {
+			writeError(w, http.StatusConflict, "an mcp target holds one credential; delete the existing one first")
+			return
+		}
 	}
 	// Insert first to obtain the row ID the AAD binds, then seal and store.
-	c := store.Credential{TargetID: t.ID, Username: in.Username, Kind: in.Kind}
+	c := store.Credential{TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName}
 	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
 		writeError(w, storeStatus(err), "cannot create credential")
 		return

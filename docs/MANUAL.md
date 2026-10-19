@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–4 (v0.1.2). Sections for later phases say so in their
+> Last updated: 2026-10-19 · Reflects: Phases 0–5 (v0.1.3). Sections for later phases say so in their
 > heading and describe the shipped design; their recipes become live as each phase lands.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
@@ -83,9 +83,9 @@ message naming the variable.
 | `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit, 0 = off (Phase 8) |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
-| `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call (Phase 5) |
-| `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS (Phase 5) |
-| `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers (Phase 5) |
+| `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
+| `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS |
+| `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext `http://` upstreams. The injected credential would travel in the clear; keep it off outside a lab |
 
 **Separate the two surfaces in production.** `PAM_MCP_ADDR=10.1.0.5:8443` puts the agent front
 door on one interface and leaves administration on `PAM_LISTEN_ADDR`; agents then never see the
@@ -352,16 +352,40 @@ The agent collects with `broker/resume {"token": "<resume_token>"}` over MCP:
 Every decision lands in the audit trail under the human's name, with `reason:` on refusals
 (`not-an-approver`, `four-eyes`, `agent-invalid`).
 
-## 11. Fronting an upstream MCP server *(Phase 5)*
+## 11. Fronting an upstream MCP server
 
-Register the server as a target of kind `mcp` with a `bearer` or `header` credential; PAMvMCP
-discovers and **pins** its tools and lists them to granted agents as `<target>__<tool>`. Write
-policy per tool. If the upstream later changes a tool's description or schema, the tool
-disappears from listings and the drift is audited until you re-pin:
+Many privileged capabilities already arrive as MCP servers: a database server, a cloud
+provider's server, an internal tools server. Each wants a credential your agent should not
+hold. Register it as a target and let PAMvMCP hold the credential:
 
 ```bash
+# 1. the upstream, by URL (https:// unless PAM_UPSTREAM_ALLOW_HTTP=true)
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d '{"name":"billing-db","kind":"mcp","url":"https://billing-mcp.internal/mcp"}'
+# 2. its credential: a bearer, or any other header (one per upstream)
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"bearer","secret":"…"}'
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"header","header_name":"X-Api-Key","secret":"…"}'
+# 3. PIN its tools: PAMvMCP connects, lists them, stores name + description + schema + hash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
+curl -s -H "X-API-Key: $KEY" $PAM/api/targets/<id>/tools
+# 4. grant the agent, and write policy per tool
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/grants -d '{"agent":"finance-analyst"}'
 ```
+
+Each pinned tool becomes `<target>__<tool>` (`billing-db__query`). Granted agents whose policy
+could allow it see it in `tools/list` with the upstream's own description and input schema;
+PAMvMCP enforces that schema before policy runs (an undeclared, missing or mistyped argument is
+refused), then forwards the arguments to the upstream with the credential injected. The agent
+gets the upstream's answer, including the upstream's own `is_error`, and never the credential.
+
+**Pinning is the rug-pull defence.** A tool description is text your model reads and obeys.
+Before every forwarded call PAMvMCP re-reads the upstream's tool list and compares the tool to
+its pin; if the name, description or schema changed, the call is refused, the tool vanishes
+from listings, and `upstream.tools_drifted` lands in the audit trail. Read what changed, and if
+you accept it, re-pin (step 3). Nothing is brokered through a tool you have not approved.
+
+Upstream tools whose names do not fit `^[A-Za-z0-9_-]{1,64}$` (or whose composite name would
+exceed 64 characters) are skipped at pin time and counted in the response.
 
 ## 12. Operations
 
@@ -392,11 +416,15 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 | `403 the agent's owner may not approve its own call` | Four-eyes: ask another approver |
 | `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
 | `broker/resume` → invalid token | Spent already, expired, or you are not the agent that parked it |
+| `502 upstream discovery failed` on pin | The upstream refused or is unreachable: check the URL, the credential, TLS (`PAM_UPSTREAM_CA`) |
+| `<target>__<tool>` → `failed: … changed since it was pinned` | The upstream altered the tool; review and re-pin |
+| `400 plaintext http:// upstream refused` | Use `https://`, or `PAM_UPSTREAM_ALLOW_HTTP=true` in a lab |
 
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 5 (v0.1.3): §11 upstream gateway is live. |
 | 2026-10-19 | Phase 4 (v0.1.2): §10 approvals and resume are live. |
 | 2026-10-19 | Phase 3 (v0.1.1): §6.5 `ssh_exec`, deny list and host-key pinning; §2 states the Docker/Kubernetes-only deployment. |
 | 2026-10-19 | §7 and §9 are live with Phase 2 (v0.1.0); curl recipe for the MCP front door. |

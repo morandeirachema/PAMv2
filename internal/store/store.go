@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -142,6 +143,7 @@ type Store interface {
 	AuditStore
 	ChainStore
 	ResumeTokenStore
+	UpstreamPinStore
 	KeyMaterialStore
 	Close() error
 }
@@ -294,4 +296,26 @@ type ResumeTokenStore interface {
 	// ConsumeResumeToken spends a token atomically: exactly one caller ever gets
 	// the call id back; later callers get ErrTokenSpent.
 	ConsumeResumeToken(ctx context.Context, jti, subject string, now time.Time) (callID string, err error)
+}
+
+// UpstreamPin is one upstream MCP tool as it was when an administrator pinned
+// it: name, description and input schema, and the hash of the three. A tool
+// description is an instruction the agent's model reads, so a change after
+// onboarding (the "rug pull") must hide the tool until a human re-pins.
+type UpstreamPin struct {
+	TargetID    int64           `json:"target_id"`
+	ToolName    string          `json:"tool_name"`
+	Hash        string          `json:"hash"`
+	Description string          `json:"description"`
+	Schema      json.RawMessage `json:"input_schema"`
+	PinnedAt    time.Time       `json:"pinned_at"`
+	PinnedBy    string          `json:"pinned_by"`
+}
+
+// UpstreamPinStore persists pins.
+type UpstreamPinStore interface {
+	// ReplacePins atomically replaces a target's pin set.
+	ReplacePins(ctx context.Context, targetID int64, pins []UpstreamPin) error
+	// ListPins returns one target's pins (targetID > 0) or all (0), by tool name.
+	ListPins(ctx context.Context, targetID int64) ([]UpstreamPin, error)
 }

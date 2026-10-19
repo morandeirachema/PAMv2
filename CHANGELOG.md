@@ -6,6 +6,16 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.3 — 2026-10-19
+
+- Phase 5 — upstream MCP gateway: targets of kind `mcp` with a vaulted `bearer`/`header`
+  credential; `POST /api/targets/{id}/pin` discovers and pins the upstream's tools (hash of
+  name + description + schema); pinned tools are brokered as `<target>__<tool>` with the
+  upstream's own JSON Schema enforced before policy; a changed tool is refused, hidden and
+  audited (`upstream.tools_drifted`) until re-pinned; the credential is injected per call and
+  never returned. `internal/mcp` gains a Streamable HTTP client (JSON and SSE responses, TLS CA
+  pinning, plaintext refused by default, no redirects).
+
 ## v0.1.2 — 2026-10-19
 
 - Phase 4 — human in the loop: `require_approval` parks the call with a single-use resume token

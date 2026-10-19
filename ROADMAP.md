@@ -62,12 +62,15 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - A stale approval (agent disabled after parking) is `409` and nothing runs; a minute-ticker sweeps expired parked calls.
 - Proven end to end: the agent parks over MCP, humans decide over REST (auditor 403, owner 403, group member 200), the host ran the command exactly once, the agent collected once, the token died, a stranger could not spend a fresh one, deny carries the reason, and the trail names the humans.
 
-### Phase 5 — Upstream MCP gateway ⬜
+### Phase 5 — Upstream MCP gateway ✅ (2026-10-19, v0.1.3)
 
 - Target kind `mcp`: an upstream MCP server (Streamable HTTP) with a vaulted bearer/header credential.
 - `internal/mcp` client; tools discovered at onboarding and **pinned** (hash of names + schemas + descriptions); drift hides the changed tool and audits `upstream.tools_drifted` until an admin re-pins.
 - Dynamic tools `<target>__<tool>` registered per upstream; policy applies per tool; the upstream credential is injected as a header inside `Execute` and never returned.
-- Proven against an in-process upstream MCP server that accepts only the vaulted bearer.
+- Upstream tools carry real JSON Schemas: the broker validates arguments against them (stricter than JSON Schema on undeclared properties) and advertises them verbatim.
+- One injected credential per upstream (`bearer` or `header`); `https://` required unless `PAM_UPSTREAM_ALLOW_HTTP`; redirects never followed; upstream bodies bounded at 8 MiB; the SSE response form is understood.
+- Drift is checked **per call** against the live tool list (one extra round trip, the honest price of a rug-pull defence that cannot go stale).
+- Proven against an in-process upstream MCP server that accepts only the vaulted bearer: the upstream saw the bearer and never the agent's key; a rewritten description was refused, hidden and audited; re-pinning restored it.
 
 ### Phase 6 — The 5250 console ⬜
 
