@@ -259,9 +259,8 @@ type ChainEvent struct {
 	Detail     string    `json:"detail"`
 	Scope      string    `json:"scope"`
 	// SessionID and Client are the agent's run (the MCP session) and its declared
-	// software (Phase 11). They index a run for reconstruction and are NOT covered
-	// by the HMAC — the covered Detail carries the same values quoted, so a row
-	// whose column disagrees with its detail is a row somebody edited.
+	// software (Phase 11). They index a run for reconstruction and are covered by
+	// the HMAC whenever set (see auditchain.mac).
 	SessionID string `json:"session_id,omitempty"`
 	Client    string `json:"client,omitempty"`
 	PrevHash  []byte `json:"-"`    // previous row's HMAC; derivable, not exposed
@@ -295,8 +294,9 @@ type ChainStore interface {
 	// GetChainHead returns the latest event, or nil at genesis.
 	GetChainHead(ctx context.Context) (*ChainEvent, error)
 	// ListChainBySession returns one run's events oldest-first (Phase 11).
-	ListChainBySession(ctx context.Context, sessionID string, limit int) ([]ChainEvent, error)
-	// ListRuns summarises recent runs, newest-last-activity first, at most limit.
+	ListChainBySession(ctx context.Context, sessionID string) ([]ChainEvent, error)
+	// ListRuns summarises runs, newest last activity first (session id breaks
+	// ties), at most limit; limit <= 0 returns all. Callers clamp.
 	ListRuns(ctx context.Context, limit int) ([]RunSummary, error)
 	// CountChainActions counts an actor's events with one of the given actions
 	// since a moment. The agent budget is enforced from this count, so the number

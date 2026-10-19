@@ -1,0 +1,23 @@
+package store
+
+// The broker's lifecycle action names live here, in the store package, because
+// both the broker (which writes them) and the stores (which aggregate runs by
+// them, in Go and in SQL) need the same literal and store cannot import broker.
+// broker re-exports them under its own names; nothing else should re-type them.
+const (
+	ActionToolCallRequested = "broker.tool_call.requested"
+	ActionToolCallExecuted  = "broker.tool_call.executed"
+	ActionToolCallPending   = "broker.tool_call.pending_approval"
+	ActionToolCallDenied    = "broker.tool_call.denied"
+	ActionToolCallFailed    = "broker.tool_call.failed"
+	ActionToolCallWithdrawn = "broker.tool_call.withdrawn"
+	ActionToolCallResumed   = "broker.tool_call.resumed"
+	ActionApprovalGranted   = "broker.approval.granted"
+	ActionApprovalDenied    = "broker.approval.denied"
+	ActionApprovalRefused   = "broker.approval.refused"
+	ActionApprovalExpired   = "broker.approval.expired"
+)
+
+// RunDecidedActions are the events that settle a parked call, so Pending is
+// pending_approval events minus these, never below zero.
+var RunDecidedActions = []string{ActionApprovalGranted, ActionApprovalDenied, ActionApprovalExpired, ActionToolCallWithdrawn}

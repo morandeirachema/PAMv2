@@ -110,12 +110,21 @@ func (c *Chain) Append(ctx context.Context, ev store.ChainEvent) (store.ChainEve
 }
 
 // mac computes HMAC-SHA256(key, prev || canonical(ev)). The canonical form is a
-// JSON array of the covered fields in fixed order; the timestamp and id are not
-// covered (see the package comment).
+// JSON array of the covered fields in fixed order — actor, on_behalf_of, action,
+// detail, scope, and session_id + client when either is set; the timestamp and
+// id are not covered (see the package comment).
 func (c *Chain) mac(prev []byte, ev store.ChainEvent) []byte {
 	m := hmac.New(sha256.New, c.key)
 	m.Write(prev)
-	canon, _ := json.Marshal([]string{ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope})
+	fields := []string{ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope}
+	// Run provenance is covered whenever a row carries it. Rows written before
+	// Phase 11 carry neither and keep their five-field form, so an upgrade does
+	// not read as tampering; a seven-field and a five-field array never collide,
+	// so blanking, adding or changing either column breaks the HMAC.
+	if ev.SessionID != "" || ev.Client != "" {
+		fields = append(fields, ev.SessionID, ev.Client)
+	}
+	canon, _ := json.Marshal(fields)
 	m.Write(canon)
 	return m.Sum(nil)
 }

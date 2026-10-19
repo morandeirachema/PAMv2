@@ -6,6 +6,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.10 — 2026-10-19
+
+- Phase 12 — review of Phases 9–11: run `pending` counts settle on decision; run columns
+  (`session_id`, `client`) are covered by the chain HMAC; the resumed event keeps the client;
+  action names live once in `store/actions.go`; the conformance suite covers the run methods;
+  deterministic run ordering; `limit` clamped once; shared chain query in pgstore.
+
 ## v0.1.9 — 2026-10-19
 
 - Phase 11 — agent runs: chain rows indexed by MCP session and declared client (migration

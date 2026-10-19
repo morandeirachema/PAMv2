@@ -293,6 +293,54 @@ func testChain(t *testing.T, st store.Store) {
 	if n, _ := st.CountChainActions(ctx, "bot", []string{"a"}, time.Now().Add(time.Hour)); n != 0 {
 		t.Fatal("future since counted")
 	}
+
+	// Runs: events grouped by session, newest activity first (session id breaks
+	// ties); Pending settles when the parked call is decided; the client survives
+	// onto every row.
+	for _, ev := range []struct{ sess, action string }{
+		{"run-a", store.ActionToolCallRequested}, {"run-a", store.ActionToolCallExecuted},
+		{"run-b", store.ActionToolCallDenied},
+		{"run-c", store.ActionToolCallPending}, {"run-c", store.ActionApprovalGranted}, {"run-c", store.ActionToolCallRequested}, {"run-c", store.ActionToolCallExecuted}, {"run-c", store.ActionToolCallResumed},
+		{"run-d", store.ActionToolCallPending},
+	} {
+		ev := ev
+		_, err := st.AppendChainLinked(ctx, func(h *store.ChainEvent) store.ChainEvent {
+			return store.ChainEvent{Actor: "bot", OnBehalfOf: "alice", Action: ev.action, Detail: "d", SessionID: ev.sess, Client: "cc/1", PrevHash: h.HMAC, HMAC: []byte{9}}
+		})
+		must(t, err)
+	}
+	runA, err := st.ListChainBySession(ctx, "run-a")
+	must(t, err)
+	if len(runA) != 2 || runA[0].Client != "cc/1" || runA[0].SessionID != "run-a" {
+		t.Fatalf("run-a: %+v", runA)
+	}
+	if none, _ := st.ListChainBySession(ctx, ""); len(none) != 0 {
+		t.Fatal("empty session must match nothing")
+	}
+	runs, err := st.ListRuns(ctx, 0)
+	must(t, err)
+	byID := map[string]store.RunSummary{}
+	for _, r := range runs {
+		byID[r.SessionID] = r
+	}
+	if len(runs) != 4 || runs[0].SessionID != "run-d" {
+		t.Fatalf("runs order: %+v", runs)
+	}
+	if a := byID["run-a"]; a.Events != 2 || a.Executed != 1 || a.Owner != "alice" || a.Client != "cc/1" {
+		t.Fatalf("run-a: %+v", a)
+	}
+	if b := byID["run-b"]; b.Denied != 1 {
+		t.Fatalf("run-b: %+v", b)
+	}
+	if c := byID["run-c"]; c.Pending != 0 || c.Executed != 1 || c.Events != 5 {
+		t.Fatalf("run-c must have settled: %+v", c)
+	}
+	if d := byID["run-d"]; d.Pending != 1 {
+		t.Fatalf("run-d: %+v", d)
+	}
+	if lim, _ := st.ListRuns(ctx, 1); len(lim) != 1 {
+		t.Fatal("runs limit")
+	}
 }
 
 func testResumeTokens(t *testing.T, st store.Store) {

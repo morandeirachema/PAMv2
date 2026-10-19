@@ -41,13 +41,13 @@ const (
 // The audit action names of a call's lifecycle, spelled once and used by both
 // trails so a SIEM classifier and the chain agree on the literal.
 const (
-	ActionToolCallRequested = "broker.tool_call.requested"
-	ActionToolCallExecuted  = "broker.tool_call.executed"
-	ActionToolCallPending   = "broker.tool_call.pending_approval"
-	ActionToolCallDenied    = "broker.tool_call.denied"
-	ActionToolCallFailed    = "broker.tool_call.failed"
-	ActionToolCallWithdrawn = "broker.tool_call.withdrawn"
-	ActionToolCallResumed   = "broker.tool_call.resumed"
+	ActionToolCallRequested = store.ActionToolCallRequested
+	ActionToolCallExecuted  = store.ActionToolCallExecuted
+	ActionToolCallPending   = store.ActionToolCallPending
+	ActionToolCallDenied    = store.ActionToolCallDenied
+	ActionToolCallFailed    = store.ActionToolCallFailed
+	ActionToolCallWithdrawn = store.ActionToolCallWithdrawn
+	ActionToolCallResumed   = store.ActionToolCallResumed
 )
 
 // ActionFor maps a status to its audit action. An unknown status still yields

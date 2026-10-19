@@ -366,19 +366,31 @@ func (s *Store) AppendChainLinked(ctx context.Context, link func(head *store.Cha
 	return ev, nil
 }
 
-func (s *Store) ListChain(ctx context.Context, limit int) ([]store.ChainEvent, error) {
-	q := `SELECT ` + chainCols + ` FROM chain_events ORDER BY id`
-	var rows pgx.Rows
-	var err error
-	if limit > 0 {
-		rows, err = s.pool.Query(ctx, q+` LIMIT $1`, limit)
-	} else {
-		rows, err = s.pool.Query(ctx, q)
+// queryChain runs one chain SELECT with an optional WHERE and LIMIT and always
+// returns a non-nil slice, so every chain listing renders [] rather than null.
+func (s *Store) queryChain(ctx context.Context, where string, limit int, args ...any) ([]store.ChainEvent, error) {
+	q := `SELECT ` + chainCols + ` FROM chain_events`
+	if where != "" {
+		q += ` WHERE ` + where
 	}
+	q += ` ORDER BY id`
+	if limit > 0 {
+		args = append(args, limit)
+		q += fmt.Sprintf(` LIMIT $%d`, len(args))
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.ChainEvent, error) { return scanChain(r) })
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.ChainEvent, error) { return scanChain(r) })
+	if out == nil {
+		out = []store.ChainEvent{}
+	}
+	return out, err
+}
+
+func (s *Store) ListChain(ctx context.Context, limit int) ([]store.ChainEvent, error) {
+	return s.queryChain(ctx, "", limit)
 }
 
 func (s *Store) GetChainHead(ctx context.Context) (*store.ChainEvent, error) {
@@ -392,39 +404,30 @@ func (s *Store) GetChainHead(ctx context.Context) (*store.ChainEvent, error) {
 	return &h, nil
 }
 
-func (s *Store) ListChainBySession(ctx context.Context, sessionID string, limit int) ([]store.ChainEvent, error) {
+func (s *Store) ListChainBySession(ctx context.Context, sessionID string) ([]store.ChainEvent, error) {
 	if sessionID == "" {
 		return []store.ChainEvent{}, nil
 	}
-	q := `SELECT ` + chainCols + ` FROM chain_events WHERE session_id = $1 ORDER BY id`
-	var rows pgx.Rows
-	var err error
-	if limit > 0 {
-		rows, err = s.pool.Query(ctx, q+` LIMIT $2`, sessionID, limit)
-	} else {
-		rows, err = s.pool.Query(ctx, q, sessionID)
-	}
-	if err != nil {
-		return nil, err
-	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.ChainEvent, error) { return scanChain(r) })
-	if out == nil {
-		out = []store.ChainEvent{}
-	}
-	return out, err
+	return s.queryChain(ctx, "session_id = $1", 0, sessionID)
 }
 
 func (s *Store) ListRuns(ctx context.Context, limit int) ([]store.RunSummary, error) {
-	if limit <= 0 {
-		limit = 100
-	}
-	rows, err := s.pool.Query(ctx, `
+	// The same definition memstore.summarizeRuns applies, in SQL: executed and
+	// denied counted by the broker's action constants, pending = parked minus
+	// decided (floored), newest last activity first with the session id as tiebreak.
+	q := `
 		SELECT session_id, min(actor), min(on_behalf_of), max(client), min(ts), max(ts), count(*),
-		       count(*) FILTER (WHERE action = 'broker.tool_call.executed'),
-		       count(*) FILTER (WHERE action = 'broker.tool_call.denied'),
-		       count(*) FILTER (WHERE action = 'broker.tool_call.pending_approval')
+		       count(*) FILTER (WHERE action = $1),
+		       count(*) FILTER (WHERE action = $2 OR action = $3),
+		       GREATEST(count(*) FILTER (WHERE action = $4) - count(*) FILTER (WHERE action = ANY($5)), 0)
 		FROM chain_events WHERE session_id <> ''
-		GROUP BY session_id ORDER BY max(ts) DESC LIMIT $1`, limit)
+		GROUP BY session_id ORDER BY max(ts) DESC, session_id`
+	args := []any{store.ActionToolCallExecuted, store.ActionToolCallDenied, store.ActionApprovalDenied, store.ActionToolCallPending, store.RunDecidedActions}
+	if limit > 0 {
+		args = append(args, limit)
+		q += ` LIMIT $6`
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
