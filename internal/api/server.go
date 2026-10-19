@@ -169,10 +169,12 @@ func (s *Server) routes() {
 	m.Handle("POST /api/agents", s.authz(auth.CapManageAgents, s.createAgent))
 	m.Handle("POST /api/agents/{id}/disable", s.authz(auth.CapManageAgents, s.setAgentDisabled(true)))
 	m.Handle("POST /api/agents/{id}/enable", s.authz(auth.CapManageAgents, s.setAgentDisabled(false)))
+	m.Handle("POST /api/agents/{id}/rotate", s.authz(auth.CapManageAgents, s.rotateAgent))
 	m.Handle("DELETE /api/agents/{id}", s.authz(auth.CapManageAgents, s.deleteAgent))
 
 	m.Handle("GET /api/users", s.authz(auth.CapManageUsers, s.listUsers))
 	m.Handle("POST /api/users", s.authz(auth.CapManageUsers, s.createUser))
+	m.Handle("POST /api/users/{id}/rotate", s.authz(auth.CapManageUsers, s.rotateUser))
 	m.Handle("DELETE /api/users/{id}", s.authz(auth.CapManageUsers, s.deleteUser))
 
 	m.Handle("GET /api/audit", s.authz(auth.CapReadAudit, s.listAudit))

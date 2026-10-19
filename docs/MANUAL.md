@@ -146,8 +146,8 @@ what your role permits:
 | Option | Screen | Who |
 |---|---|---|
 | 1 | Work with Targets (ssh, postgres, mcp) → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
-| 2 | Work with Agents → 4=Delete, 5=Display, 8=Disable, 9=Enable; F6=Create (the key is shown once) | admins |
-| 3 | Work with Users → 4=Delete; F6=Create (the token is shown once) | admins |
+| 2 | Work with Agents → 4=Delete, 5=Display, 6=Rotate key, 8=Disable, 9=Enable; F6=Create (the key is shown once) | admins |
+| 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
 | 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
@@ -180,7 +180,8 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users \
 `groups` are the names a policy rule's `approvers:` list may use (§7). A user's effective
 approver set is their username, their role name and their groups.
 
-List and delete: `GET /api/users`, `DELETE /api/users/{id}`. Deleting a user **suspends every
+List, rotate and delete: `GET /api/users`, `POST /api/users/{id}/rotate` (new token, shown once;
+the old one stops at once), `DELETE /api/users/{id}`. Deleting a user **suspends every
 agent they own** (the accountable human is gone, so the agents stop; the rows stay for the
 record) and the response says how many. `admin`, `approver`, `auditor`, `agent`, `system` and
 `bootstrap` are reserved and cannot be usernames.
@@ -242,6 +243,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
 curl -s -H "X-API-Key: $KEY" $PAM/api/agents
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/disable    # reversible stop
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/enable
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/rotate      # new key, shown once; grants and owner kept
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/agents/3           # also drops its grants
 ```
 

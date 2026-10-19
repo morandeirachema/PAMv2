@@ -497,6 +497,37 @@ func (s *Server) setAgentDisabled(disabled bool) http.HandlerFunc {
 	}
 }
 
+// rotateAgent replaces an agent key's secret (gap G31): the new key is returned
+// once, the old one stops authenticating at once, and grants, owner, expiry and
+// disabled state are untouched — rotating is not re-provisioning.
+func (s *Server) rotateAgent(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	k, err := s.store.GetAgentKey(r.Context(), id)
+	if err != nil {
+		writeError(w, storeStatus(err), "agent not found")
+		return
+	}
+	token, err := newToken()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "rng error")
+		return
+	}
+	if err := s.store.SetAgentKeyToken(r.Context(), id, auth.TokenHash(token)); err != nil {
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot rotate agent key"))
+		return
+	}
+	p := principalFrom(r.Context())
+	if err := s.mustAudit(r.Context(), p.Name, "agent.rotate", fmt.Sprintf("agent:%s id:%d", k.Name, id)); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the key was rotated but not recorded — rotate again")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agent": k, "key": token})
+}
+
 func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -574,6 +605,42 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	s.audit(r.Context(), p.Name, "user.create", fmt.Sprintf("user:%s role:%s groups:%s", u.Username, u.Role, strings.Join(u.Groups, ",")))
 	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "token": token})
+}
+
+// rotateUser replaces a human's token (gap G31): returned once, old one dead.
+func (s *Server) rotateUser(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	users, err := s.store.ListUsers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	var u *store.User
+	for i := range users {
+		if users[i].ID == id {
+			u = &users[i]
+		}
+	}
+	if u == nil {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	token, err := newToken()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "rng error")
+		return
+	}
+	if err := s.store.SetUserToken(r.Context(), id, auth.TokenHash(token)); err != nil {
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot rotate token"))
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "user.rotate", fmt.Sprintf("user:%s role:%s id:%d", u.Username, u.Role, id))
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "token": token})
 }
 
 // deleteUser removes a human and SUSPENDS every agent they owned (gap G11): the

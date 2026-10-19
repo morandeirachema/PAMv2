@@ -159,6 +159,15 @@ func testAgentKeys(t *testing.T, st store.Store) {
 	if len(list) != 1 {
 		t.Fatal("list")
 	}
+	// Rotation replaces the hash only.
+	must(t, st.SetAgentKeyToken(ctx, k.ID, "h-new"))
+	if _, err := st.GetAgentKeyByTokenHash(ctx, "h1"); err == nil {
+		t.Fatal("old hash still authenticates")
+	}
+	if rot, err := st.GetAgentKeyByTokenHash(ctx, "h-new"); err != nil || rot.Owner != "alice" || !rot.Disabled {
+		t.Fatalf("rotated key lost its row state: %+v %v", rot, err)
+	}
+	wantErr(t, st.SetAgentKeyToken(ctx, 9999, "x"), store.ErrNotFound)
 	must(t, st.DeleteAgentKey(ctx, k.ID))
 	wantErr(t, st.DeleteAgentKey(ctx, k.ID), store.ErrNotFound)
 }
@@ -220,6 +229,14 @@ func testUsers(t *testing.T, st store.Store) {
 	if len(list) != 2 {
 		t.Fatal("list")
 	}
+	must(t, st.SetUserToken(ctx, u.ID, "t-new"))
+	if _, err := st.GetUserByTokenHash(ctx, "t1"); err == nil {
+		t.Fatal("old user token still resolves")
+	}
+	if rot, err := st.GetUserByTokenHash(ctx, "t-new"); err != nil || rot.Username != "alice" || rot.Groups[0] != "sre" {
+		t.Fatalf("%+v %v", rot, err)
+	}
+	wantErr(t, st.SetUserToken(ctx, 9999, "x"), store.ErrNotFound)
 	must(t, st.DeleteUser(ctx, u.ID))
 	wantErr(t, st.DeleteUser(ctx, u.ID), store.ErrNotFound)
 }
