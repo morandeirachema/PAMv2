@@ -17,7 +17,7 @@
 | **New / evaluating** | [README](../README.md) → [High-Level Architecture](ARCHITECTURE-HIGH-LEVEL.md) → [Agent Threat Model](AGENT-THREAT-MODEL.md) |
 | **Operating agents** (onboard a target, write policy, approve) | [Manual](MANUAL.md) → [High-Level Architecture §5–§7](ARCHITECTURE-HIGH-LEVEL.md) → `deploy/policy.example.yaml` |
 | **Developer / contributor** | [Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md) → [ROADMAP](../ROADMAP.md) → [CLAUDE.md](../CLAUDE.md) |
-| **Auditor / security reviewer** | [Agent Threat Model](AGENT-THREAT-MODEL.md) → [Low-Level §5 audit vocabulary, §6 invariants](ARCHITECTURE-LOW-LEVEL.md) |
+| **Auditor / security reviewer** | [Security Gaps](SECURITY-GAPS.md) → [Agent Threat Model](AGENT-THREAT-MODEL.md) → [Low-Level §5 audit vocabulary, §6 invariants](ARCHITECTURE-LOW-LEVEL.md) |
 
 ## Every document
 
@@ -25,6 +25,7 @@
 
 - **[ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md)** — conceptual view: actors, trust zones, components, the two brokering modes, data flows, deployment shapes.
 - **[ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md)** — the engineer's map: packages and contracts, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants, testing.
+- **[SECURITY-GAPS.md](SECURITY-GAPS.md)** — the self-audit: every known gap, ranked, with its status; the backlog the next phases work from.
 - **[AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md)** — the threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each.
 - **[../ROADMAP.md](../ROADMAP.md)** — phases, status, what is left.
 - **[../CHANGELOG.md](../CHANGELOG.md)** — releases.

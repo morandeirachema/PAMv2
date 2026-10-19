@@ -215,6 +215,7 @@ point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <
 - **[Manual](docs/MANUAL.md)**: install, configure, onboard, write policy, connect, approve, audit.
 - **[High-Level Architecture](docs/ARCHITECTURE-HIGH-LEVEL.md)**: actors, trust zones, components, the two brokering modes, data flows.
 - **[Low-Level Architecture](docs/ARCHITECTURE-LOW-LEVEL.md)**: packages and contracts, wire formats, every `PAM_*` variable, the audit vocabulary, the invariants.
+- **[Security Gaps](docs/SECURITY-GAPS.md)**: the self-audit, every known gap ranked with its status. Read it before trusting anything above.
 - **[Agent Threat Model](docs/AGENT-THREAT-MODEL.md)**: OWASP LLM Top 10, MITRE ATLAS and the MCP-specific threats (tool poisoning, shadowing, confused deputy, session hijack, argument smuggling), each mapped to a control.
 - **[ROADMAP.md](ROADMAP.md)** · **[CHANGELOG.md](CHANGELOG.md)** · **[CONTRIBUTING.md](CONTRIBUTING.md)** · **[SECURITY.md](SECURITY.md)**
 

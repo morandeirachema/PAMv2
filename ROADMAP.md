@@ -129,7 +129,9 @@ A read-only code review of the last three phases, every finding verified before 
 
 ## What is left (after Phase 12)
 
-Every planned phase has shipped (v0.1.10). What follows is the backlog, in rough priority:
+Every planned phase has shipped (v0.1.10). **First in line is closing the
+[self-audit](docs/SECURITY-GAPS.md)**: six High findings (G1–G6), then the Medium ones. After
+that, the backlog in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
