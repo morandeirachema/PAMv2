@@ -528,7 +528,10 @@ replica is what all of them serve at their next request, and a deleted target's 
 everywhere with it.
 
 Upstream tools whose names do not fit `^[A-Za-z0-9_-]{1,64}$` (or whose composite name would
-exceed 64 characters) are skipped at pin time and counted in the response.
+exceed 64 characters), and tools whose input schema uses constructs PAMvMCP cannot check
+(`$ref`, `oneOf`, `anyOf`, `allOf`, `not`, `if`, `patternProperties`), are skipped at pin time,
+counted in the response and audited as `upstream.tool_skipped`: an argument that nothing
+validated never reaches an upstream.
 
 ## 12. Operations
 

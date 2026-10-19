@@ -142,17 +142,55 @@ func validateRaw(tool string, schema map[string]any, args Args) error {
 	return validateObject(tool, "", schema, map[string]any(args))
 }
 
+// unsupportedKeywords are JSON Schema constructs this gate does not evaluate. A
+// tool whose schema uses one anywhere is refused at pin time (gap G20): a gate
+// that silently skips a keyword is a gate an upstream can write around.
+var unsupportedKeywords = []string{"$ref", "oneOf", "anyOf", "allOf", "not", "if", "then", "else", "patternProperties", "dependentSchemas", "dependentRequired", "unevaluatedProperties", "propertyNames", "contains", "prefixItems"}
+
+// UnsupportedSchema reports the first keyword in schema (at any depth) that the
+// gate cannot evaluate, or "" when every keyword is understood.
+func UnsupportedSchema(schema map[string]any) string {
+	for _, k := range unsupportedKeywords {
+		if _, ok := schema[k]; ok {
+			return k
+		}
+	}
+	for _, key := range []string{"properties"} {
+		if props, ok := schema[key].(map[string]any); ok {
+			for _, v := range props {
+				if sub, ok := v.(map[string]any); ok {
+					if k := UnsupportedSchema(sub); k != "" {
+						return k
+					}
+				}
+			}
+		}
+	}
+	for _, key := range []string{"items", "additionalProperties"} {
+		if sub, ok := schema[key].(map[string]any); ok {
+			if k := UnsupportedSchema(sub); k != "" {
+				return k
+			}
+		}
+	}
+	return ""
+}
+
 func validateObject(tool, path string, schema map[string]any, obj map[string]any) error {
 	props, _ := schema["properties"].(map[string]any)
-	additional := true
-	if _, declared := schema["properties"]; declared {
-		additional = false
+	// Undeclared keys: refused by default, accepted when additionalProperties is
+	// true, validated against it when it is a sub-schema (gap G20).
+	additional := false
+	var additionalSchema map[string]any
+	if _, declared := schema["properties"]; !declared {
+		additional = true
 	}
 	if ap, ok := schema["additionalProperties"]; ok {
-		if b, isBool := ap.(bool); isBool {
-			additional = b
-		} else {
-			additional = true
+		switch x := ap.(type) {
+		case bool:
+			additional = x
+		case map[string]any:
+			additional, additionalSchema = true, x
 		}
 	}
 	names := make([]string, 0, len(obj))
@@ -163,10 +201,15 @@ func validateObject(tool, path string, schema map[string]any, obj map[string]any
 	for _, name := range names {
 		ps, ok := props[name].(map[string]any)
 		if !ok {
-			if additional {
-				continue
+			if !additional {
+				return fmt.Errorf("argument %q is not declared by tool %s", joinPath(path, name), tool)
 			}
-			return fmt.Errorf("argument %q is not declared by tool %s", joinPath(path, name), tool)
+			if additionalSchema != nil {
+				if err := validateValue(tool, joinPath(path, name), additionalSchema, obj[name]); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		if err := validateValue(tool, joinPath(path, name), ps, obj[name]); err != nil {
 			return err
@@ -201,19 +244,54 @@ func validateValue(tool, path string, schema map[string]any, v any) error {
 		return nil
 	}
 	for _, typ := range types {
-		if matchesType(typ, v) {
-			if typ == "object" {
-				if obj, ok := v.(map[string]any); ok {
-					return validateObject(tool, path, schema, obj)
+		if !matchesType(typ, v) {
+			continue
+		}
+		switch typ {
+		case "object":
+			if obj, ok := v.(map[string]any); ok {
+				return validateObject(tool, path, schema, obj)
+			}
+		case "array":
+			// Each element is checked against `items` when given (gap G20).
+			if itemSchema, ok := schema["items"].(map[string]any); ok {
+				for i, e := range v.([]any) {
+					if err := validateValue(tool, fmt.Sprintf("%s[%d]", path, i), itemSchema, e); err != nil {
+						return err
+					}
 				}
 			}
-			if typ == "string" && v == "" {
+			if n, ok := num(schema["maxItems"]); ok && float64(len(v.([]any))) > n {
+				return fmt.Errorf("argument %q has more than %v items", path, n)
+			}
+		case "string":
+			str := v.(string)
+			if str == "" {
 				return fmt.Errorf("argument %q must not be empty", path)
 			}
-			return nil
+			if n, ok := num(schema["maxLength"]); ok && float64(len([]rune(str))) > n {
+				return fmt.Errorf("argument %q is longer than %v characters", path, n)
+			}
+			if n, ok := num(schema["minLength"]); ok && float64(len([]rune(str))) < n {
+				return fmt.Errorf("argument %q is shorter than %v characters", path, n)
+			}
+		case "integer", "number":
+			f := v.(float64)
+			if n, ok := num(schema["minimum"]); ok && f < n {
+				return fmt.Errorf("argument %q is below %v", path, n)
+			}
+			if n, ok := num(schema["maximum"]); ok && f > n {
+				return fmt.Errorf("argument %q is above %v", path, n)
+			}
 		}
+		return nil
 	}
 	return fmt.Errorf("argument %q must be of type %s", path, strings.Join(types, "|"))
+}
+
+func num(v any) (float64, bool) {
+	f, ok := v.(float64)
+	return f, ok
 }
 
 func typeList(t any) []string {

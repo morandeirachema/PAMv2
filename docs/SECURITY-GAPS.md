@@ -262,11 +262,13 @@ one database; the image tag is bumped with each release.
 *Closed:* stateless ids have no table to exhaust; the only per-replica state is a bounded cache
 of declared client names whose eviction costs nothing but a blank `client:` on a row.
 
-### G20. The raw JSON Schema gate accepts what it does not understand — open
-`additionalProperties` given as a sub-schema is treated as `true`; `items`, combinators, `$ref`,
-`pattern`, bounds are ignored; `{"type":"object"}` admits any argument set that policy can only
-see if a rule names the key. *Fix:* validate undeclared keys against the sub-schema and `items`;
-refuse to pin unsupported combinators, or document the `present`-gating requirement.
+### G20. The raw JSON Schema gate accepts what it does not understand — closed (Phase 17)
+*Closed:* undeclared keys are validated against an `additionalProperties` sub-schema; array
+`items` and `maxItems`, `minimum`/`maximum`, `minLength`/`maxLength` are enforced; a tool whose
+schema uses `$ref`, `oneOf`, `anyOf`, `allOf`, `not`, `if`, `patternProperties` or the other
+constructs the gate cannot evaluate is **not pinned** (`upstream.tool_skipped … keyword:`), so no
+argument reaches an upstream unchecked. `pattern` remains unsupported and is not flagged, since
+an upstream's regexp dialect cannot be evaluated faithfully; policy should name such arguments.
 
 ### G21. Upstream error text and content pass through unredacted — closed (Phase 17)
 *Closed:* the injected credential values are scrubbed from upstream errors, text content blocks
@@ -357,7 +359,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G25, G26, G27, G28, G29, G30. |
+| 2026-10-19 | Phase 17 (one commit per finding): G20, G21, G22, G23, G24, G25, G26, G27, G28, G29, G30. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
