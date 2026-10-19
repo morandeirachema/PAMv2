@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–16 shipped (v0.1.14); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–17 shipped (v0.1.15); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -64,9 +64,9 @@ shaped the way it is.
 
 ## Known gaps
 
-The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every High
-and Medium finding is closed (Phases 13–16); what remains is the Low list and the hardening
-items, each still stated there.
+The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every High,
+Medium and Low finding is closed (Phases 13–17) except the rotation remainder (bootstrap key,
+chain signer, KEK re-wrap); the hardening items are still stated there.
 
 ## Known boundaries (stated, not hidden)
 
@@ -87,6 +87,7 @@ items, each still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 17.** Upstream echoes cannot leak the injected credential; approvers see only their queue; an agent can withdraw; the schema gate refuses what it cannot check; keys rotate in place; policy changes land live but never broken. |
 | 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |
 | 2026-10-19 | **Phase 15.** LLM10 controls are on by default and hold across replicas; results are bounded in bytes for every tool; an execution's record is independent of the requester's connection. Gaps G5, G8, G9, G10, G16, G17 closed. |
 | 2026-10-19 | **Phase 14.** Containment reaches the owner: deleting a human suspends the agents they own. The rug-pull defence and session binding now hold across replicas. Gaps G2, G3, G4, G11, G12, G15, G19 closed. |

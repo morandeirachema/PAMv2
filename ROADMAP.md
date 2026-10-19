@@ -155,10 +155,15 @@ A read-only code review of the last three phases, every finding verified before 
 - `-healthcheck` works under native TLS; `/readyz` pings the store; probes documented.
 - CI proves the decision claim on PostgreSQL with two racing deciders, boots the image and health-checks it, and serialises the live-database packages.
 
-## What is left (after Phase 16)
+### Phase 17 — The Low findings, one commit each (gaps G20–G31) ✅ (2026-10-19, v0.1.15)
 
-Every planned phase has shipped (v0.1.14). **Every High and Medium finding of the
-[self-audit](docs/SECURITY-GAPS.md) is closed**; the Low list (G20–G31) and the hardening items
+- G21 upstream credentials redacted from upstream errors and content · G22 approvers see only what they may decide · G23 `broker/withdraw` · G24 expired resume tokens swept · G25 one `pending` definition and chain `ts` after the lock · G26 console postgres targets · G27 policy and deny list reloaded on change, bad files refused · G28 `expires_in_days` capped · G29 store errors stay in the log · G30 signed, bounded alert webhook · G20 the JSON-Schema gate validates what it understands and refuses the rest · G31 agent keys and user tokens rotate in place.
+- Still open from the audit: the bootstrap key as a permanent superuser, chain-signer rotation and a KEK re-wrap tool (G31 remainder), and the hardening list.
+
+## What is left (after Phase 17)
+
+Every planned phase has shipped (v0.1.15). **Every High, Medium and Low finding of the
+[self-audit](docs/SECURITY-GAPS.md) is closed** except the G31 remainder; the hardening items
 remain, then the backlog below. After
 that, the backlog in rough priority:
 

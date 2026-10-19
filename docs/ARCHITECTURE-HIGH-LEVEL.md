@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–16 shipped (v0.1.14) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–17 shipped (v0.1.15) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -281,6 +281,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |
 | 2026-10-19 | **Phase 15 (v0.1.13).** Bounding: every door throttles failures, every result is bounded for real, one agent cannot fill the shared queue, and an execution is recorded as what the target did regardless of who stayed connected. |
 | 2026-10-19 | **Phase 14 (v0.1.12).** The HA claim holds for the two things that still lived in one process: the upstream tool registry and MCP sessions. Owner offboarding reaches the agents. |
