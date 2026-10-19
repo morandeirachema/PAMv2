@@ -34,8 +34,9 @@ func KeyMaterialAAD(name string) string { return "keymaterial:" + name }
 
 // Target kinds.
 const (
-	TargetKindSSH = "ssh" // a machine reached over SSH by the ssh_exec tool
-	TargetKindMCP = "mcp" // an upstream MCP server fronted by the gateway (Phase 5)
+	TargetKindSSH      = "ssh"      // a machine reached over SSH by the ssh_exec tool
+	TargetKindMCP      = "mcp"      // an upstream MCP server fronted by the gateway (Phase 5)
+	TargetKindPostgres = "postgres" // a PostgreSQL database reached by the db_query tool (Phase 10)
 )
 
 // Target is something privileged an agent may be brokered to. It is never
@@ -45,9 +46,10 @@ type Target struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"` // unique; also the policy's `args.target` value
 	Kind string `json:"kind"` // ssh | mcp
-	// Host/Port apply to Kind=ssh.
-	Host string `json:"host,omitempty"`
-	Port int    `json:"port,omitempty"`
+	// Host/Port apply to Kind=ssh and Kind=postgres; Database to Kind=postgres.
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Database string `json:"database,omitempty"`
 	// URL applies to Kind=mcp: the upstream server's Streamable HTTP endpoint.
 	URL       string    `json:"url,omitempty"`
 	CreatedAt time.Time `json:"created_at"`

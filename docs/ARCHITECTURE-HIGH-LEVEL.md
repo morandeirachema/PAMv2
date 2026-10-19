@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–9 shipped (v0.1.7) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–10 shipped (v0.1.8) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -80,6 +80,7 @@ flowchart TB
 
     subgraph Z3["Zone 3: targets (privileged)"]
         LNX["Machines (SSH)"]
+        PG["PostgreSQL databases"]
         UP["Upstream MCP servers<br/>DB · cloud · SaaS · internal tools"]
     end
 
@@ -97,6 +98,7 @@ flowchart TB
     AC --> DB
     API --> DB
     BR -->|"JIT credential"| LNX
+    BR -->|"JIT role password"| PG
     BR -->|"JIT bearer / header"| UP
 ```
 
@@ -125,6 +127,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
+| **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
@@ -153,8 +156,9 @@ Policy decides *what* may be done; grants decide *where*.
 
 ### 5.1 Native tools — PAMvMCP is the tool
 
-The broker itself performs the privileged action with the vaulted credential. `ssh_exec` is
-the first: the agent asks for `{target, command}`; PAMvMCP checks the grant, runs the command
+The broker itself performs the privileged action with the vaulted credential. `db_query` runs
+one SQL statement with the vaulted role password, in a READ ONLY transaction unless policy let
+the agent ask for `read_write`. `ssh_exec` was the first: the agent asks for `{target, command}`; PAMvMCP checks the grant, runs the command
 guard, writes the chain event, decrypts the credential, dials the machine, runs exactly that
 command, and returns `{output, exit_code, truncated}`. The credential exists in memory for the
 length of the dial and appears in no result, log or audit row.
@@ -275,6 +279,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 10 (v0.1.8).** PostgreSQL databases join Zone 3 as native targets (`db_query`); §5.1 extended. |
 | 2026-10-19 | **Phase 9 (v0.1.7).** The control plane is replica-safe: parked calls and sealed outcomes move into Zone 2; §8 deployment shape updated. |
 | 2026-10-19 | **Phase 8 (v0.1.6).** Containment and verification ship; every planned phase is now live. |
 | 2026-10-19 | **Phase 7 (v0.1.5).** Zone 2 is real: PostgreSQL behind one contract suite; the deployment shapes in §8 ship as Compose and Kubernetes manifests. |

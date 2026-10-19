@@ -39,9 +39,40 @@ rules:
     ttl_seconds: 300
     reason: "production change — human sign-off"
 
+  # Databases: reads run without a human (the server enforces READ ONLY);
+  # a write parks for the on-call DBA. Policy never parses SQL — it reads
+  # the mode the agent asked for, and the server holds it to that.
+  #
+  # Two rules for reads, on purpose. `mode` is optional and defaults to
+  # read_only, but a condition such as `{ not: read_write }` only matches
+  # when the argument is PRESENT — that is what stops a block list being
+  # defeated by sending less data — so the omitted form needs its own rule.
+  - id: billing-reads-default
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: billing-db
+      args.mode: { present: false }
+    effect: allow
+  - id: billing-reads-explicit
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: billing-db
+      args.mode: read_only
+    effect: allow
+  - id: billing-writes
+    tool: db_query
+    when:
+      args.target: billing-db
+      args.mode: read_write
+    effect: require_approval
+    approvers: [dba-oncall, admin]
+    ttl_seconds: 600
+
   # Upstream MCP servers are brokered tool by tool: <target>__<tool>.
-  - id: billing-db-reads
-    tool: billing-db__query
+  - id: billing-mcp-reads
+    tool: billing-mcp__query
     agents: [finance-analyst]
     when:
       args.sql: { present: true }

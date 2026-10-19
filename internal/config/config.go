@@ -83,6 +83,13 @@ type Config struct {
 	// SSHTimeout bounds one brokered SSH dial + command.
 	SSHTimeout time.Duration
 
+	// DBTimeout bounds one brokered database connect + statement.
+	DBTimeout time.Duration
+	// DBMaxRows caps the rows one db_query returns.
+	DBMaxRows int
+	// DBSSLMode is the sslmode toward postgres targets: require (default),
+	// verify-full, verify-ca, or disable (lab only).
+	DBSSLMode string
 	// UpstreamTimeout bounds one brokered call to an upstream MCP server.
 	UpstreamTimeout time.Duration
 	// UpstreamCA is a PEM bundle to verify upstream MCP servers' TLS certificates
@@ -111,6 +118,7 @@ func Load() (*Config, error) {
 		AuditHMACKey:    strings.TrimSpace(os.Getenv("PAM_AUDIT_HMAC_KEY")),
 		SSHKnownHosts:   strings.TrimSpace(os.Getenv("PAM_SSH_KNOWN_HOSTS")),
 		UpstreamCA:      strings.TrimSpace(os.Getenv("PAM_UPSTREAM_CA")),
+		DBSSLMode:       envOr("PAM_DB_SSLMODE", "require"),
 		AlertWebhookURL: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 	}
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
@@ -122,6 +130,8 @@ func Load() (*Config, error) {
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
+	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
+	cfg.DBMaxRows = intEnv("PAM_DB_MAX_ROWS", 500, &errs)
 
 	errs = append(errs, validate(cfg)...)
 	if len(errs) > 0 {
@@ -175,8 +185,13 @@ func validate(cfg *Config) []error {
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))
 	}
-	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 {
-		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC and PAM_UPSTREAM_TIMEOUT_SEC must be positive"))
+	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 || cfg.DBTimeout <= 0 || cfg.DBMaxRows <= 0 {
+		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC, PAM_UPSTREAM_TIMEOUT_SEC, PAM_DB_TIMEOUT_SEC and PAM_DB_MAX_ROWS must be positive"))
+	}
+	switch cfg.DBSSLMode {
+	case "require", "verify-full", "verify-ca", "disable":
+	default:
+		errs = append(errs, fmt.Errorf("PAM_DB_SSLMODE must be require, verify-full, verify-ca or disable, got %q", cfg.DBSSLMode))
 	}
 	switch strings.ToLower(cfg.LogFormat) {
 	case "json", "text":

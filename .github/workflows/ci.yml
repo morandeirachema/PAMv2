@@ -70,7 +70,8 @@ jobs:
       - name: pgstore contract suite
         env:
           PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
-        run: go test -race -count=1 -v ./internal/store/pgstore
+        run: go test -race -count=1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api -run 'TestContract|TestQueryJIT|TestDBQuery'
+
 
   image:
     runs-on: ubuntu-latest

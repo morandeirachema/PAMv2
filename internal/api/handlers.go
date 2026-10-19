@@ -64,11 +64,12 @@ func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name string `json:"name"`
-		Kind string `json:"kind"`
-		Host string `json:"host"`
-		Port int    `json:"port"`
-		URL  string `json:"url"`
+		Name     string `json:"name"`
+		Kind     string `json:"kind"`
+		Host     string `json:"host"`
+		Port     int    `json:"port"`
+		URL      string `json:"url"`
+		Database string `json:"database"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -97,6 +98,19 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.Host, t.Port = in.Host, in.Port
+	case store.TargetKindPostgres:
+		if in.Host == "" || strings.TrimSpace(in.Database) == "" {
+			writeError(w, http.StatusBadRequest, "host and database are required for a postgres target")
+			return
+		}
+		if in.Port == 0 {
+			in.Port = 5432
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			writeError(w, http.StatusBadRequest, "port must be 1-65535")
+			return
+		}
+		t.Host, t.Port, t.Database = in.Host, in.Port, strings.TrimSpace(in.Database)
 	case store.TargetKindMCP:
 		in.URL = strings.TrimSpace(in.URL)
 		if in.URL == "" {
@@ -110,7 +124,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		}
 		t.URL = in.URL
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh or mcp")
+		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres or mcp")
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
@@ -207,6 +221,15 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		case in.Kind == store.CredSSHKey && !strings.Contains(in.Secret, "PRIVATE KEY"):
 			writeError(w, http.StatusBadRequest, "an ssh_key credential must be a PEM private key")
+			return
+		}
+	case store.TargetKindPostgres:
+		switch {
+		case in.Kind != store.CredPassword:
+			writeError(w, http.StatusBadRequest, "a postgres target takes a password credential")
+			return
+		case in.Username == "":
+			writeError(w, http.StatusBadRequest, "username (the database role) is required")
 			return
 		}
 	case store.TargetKindMCP:

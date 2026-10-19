@@ -22,6 +22,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
+	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
@@ -50,6 +51,8 @@ type Options struct {
 	Guard *cmdguard.Guard
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
+	// DB configures the db_query connector (timeout, row cap, sslmode).
+	DB dbexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
 	// Limiter bounds brokered calls per agent per minute; nil = no limit.
