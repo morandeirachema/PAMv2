@@ -271,6 +271,7 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed authentications per client address per minute on both surfaces; the window then refuses everything from that address with 429 (0 = off; per replica) |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Reverse-proxy hops you control; the client address is that entry from the end of `X-Forwarded-For` |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | How long after a decision the agent may still collect its outcome |
+| `PAM_CONFIG_RELOAD_SEC` | `30` | Policy file and deny list re-read interval (`policy.Watch`, `cmdguard.Watch`; 0 = off) |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort, 256-event queue, one worker |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
@@ -303,6 +304,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
 | `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
+| `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` | 17 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 
 ## 6. Security-relevant invariants (do not regress)
 

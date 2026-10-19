@@ -266,6 +266,39 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if cfg.MCPEnabled() && cfg.ConfigReload > 0 {
+		// Policy and deny-list edits take effect within PAM_CONFIG_RELOAD_SEC: a
+		// good file swaps in and is audited; a bad one is refused, audited and
+		// alerted, and the previous file stays in force (gap G27).
+		audit := func(action, detail string) {
+			_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "system", Action: action, Detail: detail})
+		}
+		go policy.Watch(ctx, cfg.PolicyFile, cfg.ConfigReload,
+			func(e *policy.Engine) {
+				opts.Broker.SetEngine(e)
+				log.Info("policy reloaded", "file", cfg.PolicyFile, "rules", len(e.Rules()))
+				audit("policy.reloaded", fmt.Sprintf("file:%s rules:%d", cfg.PolicyFile, len(e.Rules())))
+			},
+			func(err error) {
+				log.Error("policy file changed but does not load; previous policy stays in force", "file", cfg.PolicyFile, "err", err)
+				audit("policy.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.PolicyFile, broker.Field(err.Error(), 200)))
+				if opts.Alerts != nil {
+					opts.Alerts.Notify(ctx, alert.Event{Type: "policy.reload_failed", Actor: "system", Detail: err.Error(), Time: time.Now().UTC()})
+				}
+			})
+		if cfg.CommandDenyFile != "" {
+			go cmdguard.Watch(ctx, cfg.CommandDenyFile, cfg.ConfigReload,
+				func(g *cmdguard.Guard) {
+					srv.SetGuard(g)
+					log.Info("command deny list reloaded", "file", cfg.CommandDenyFile, "patterns", g.Len())
+					audit("denylist.reloaded", fmt.Sprintf("file:%s patterns:%d", cfg.CommandDenyFile, g.Len()))
+				},
+				func(err error) {
+					log.Error("deny list changed but does not load; previous list stays in force", "file", cfg.CommandDenyFile, "err", err)
+					audit("denylist.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.CommandDenyFile, broker.Field(err.Error(), 200)))
+				})
+		}
+	}
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

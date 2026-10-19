@@ -294,9 +294,11 @@ disorder against `id` under contention (`clock_timestamp()` or set after the loc
 *Closed:* the Create Target screen offers `postgres` with a database field and port defaults per
 kind; the credential screen offers `password` for a postgres target.
 
-### G27. Policy and deny list are loaded once — open
-A ConfigMap edit is inert until a rollout; what is on disk and what is enforced diverge
-silently. *Fix:* document "edit → `kubectl rollout restart`", or detect the change and refuse.
+### G27. Policy and deny list are loaded once — closed (Phase 17)
+*Closed:* both files are checked every `PAM_CONFIG_RELOAD_SEC` (30) and swapped in atomically
+when they change (`policy.reloaded`, `denylist.reloaded`); a file that no longer loads is refused
+with the previous one kept in force, audited (`policy.reload_failed`, `denylist.reload_failed`)
+and alerted.
 
 ### G28. `expires_in_days` overflows `time.Duration` — closed (Phase 17)
 *Closed:* capped at 3650 days.
@@ -352,7 +354,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G26, G28, G29, G30. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G26, G27, G28, G29, G30. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |

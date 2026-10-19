@@ -281,3 +281,20 @@ func TestExecutionSurvivesCancel(t *testing.T) {
 		t.Fatal("result retained in the cache")
 	}
 }
+
+func TestSetEngine(t *testing.T) {
+	ms := memstore.New()
+	b, tool := newBroker(t, basePolicy, ms)
+	ctx := context.Background()
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web"}}); out.Status != StatusExecuted {
+		t.Fatalf("%+v", out)
+	}
+	deny, _ := policy.Load(strings.NewReader("rules:\n  - id: lockdown\n    effect: deny\n"))
+	b.SetEngine(deny)
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web"}}); out.Status != StatusDenied || out.RuleID != "lockdown" || tool.ran != 1 {
+		t.Fatalf("new policy not in force: %+v", out)
+	}
+	if len(b.ToolsFor(bot)) != 0 {
+		t.Fatal("listing still uses the old policy")
+	}
+}

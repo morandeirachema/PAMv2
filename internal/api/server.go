@@ -89,6 +89,8 @@ type Server struct {
 	// pinsVersion is the store's pin fingerprint this replica's registry reflects.
 	pinsVersion atomic.Value // string
 	syncMu      sync.Mutex
+	// guard is the deny list in force, swappable at runtime (gap G27).
+	guard atomic.Pointer[cmdguard.Guard]
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -96,6 +98,9 @@ type Server struct {
 // its pinned upstream tools would silently answer "unknown tool" (gap G15).
 func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) (*Server, error) {
 	s := &Server{store: st, vault: v, resolver: resolver, opts: opts, log: logging.Component("api"), mux: http.NewServeMux(), mcpMux: http.NewServeMux()}
+	if opts.Guard != nil {
+		s.guard.Store(opts.Guard)
+	}
 	s.routes()
 	if s.mcpEnabled() {
 		if len(opts.SessionKey) < 16 {
@@ -121,6 +126,12 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 }
 
 func (s *Server) mcpEnabled() bool { return s.opts.Agents != nil && s.opts.Broker != nil }
+
+// SetGuard swaps the command deny list in force (gap G27).
+func (s *Server) SetGuard(g *cmdguard.Guard) { s.guard.Store(g) }
+
+// Guard returns the deny list in force (nil blocks nothing).
+func (s *Server) Guard() *cmdguard.Guard { return s.guard.Load() }
 
 // Handler returns the administration handler (and /mcp unless SplitMCP).
 func (s *Server) Handler() http.Handler { return s.logRequests(s.mux) }

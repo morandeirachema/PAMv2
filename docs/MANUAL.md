@@ -105,6 +105,7 @@ message naming the variable.
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed sign-ins per client address per minute, on both surfaces; after that the address gets 429 until the minute passes. 0 = off |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Behind N reverse proxies you control, the client address is the Nth-from-last `X-Forwarded-For` entry |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
+| `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
@@ -358,7 +359,11 @@ Writing good policy:
 - A rule with `require_approval` must list `approvers`; `ttl_seconds` on an `allow` or `deny`
   is a load error, not a no-op.
 
-A bad policy file stops the server at startup with the rule id and the problem.
+A bad policy file stops the server at startup with the rule id and the problem. While running,
+the policy file and the deny list are re-read every `PAM_CONFIG_RELOAD_SEC` (30 s): a good edit
+takes effect at the next call and is audited (`policy.reloaded`); an edit that does not load is
+refused, the previous file stays in force, and `policy.reload_failed` is audited and alerted —
+so a ConfigMap change never silently allows or denies anything.
 
 ## 8. Audit
 
