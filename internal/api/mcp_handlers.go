@@ -184,6 +184,22 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			s.alertOutcome(ctx, id, out)
 			return toolResult(out), nil
 		},
+		// broker/withdraw cancels the caller's own parked call by its resume token
+		// (gap G23). You may always cancel what you asked for; it needs no approver.
+		"broker/withdraw": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
+			var p struct {
+				Token string `json:"token"`
+			}
+			if err := json.Unmarshal(params, &p); err != nil || p.Token == "" {
+				return nil, mcp.Errorf(mcp.CodeInvalidParams, "broker/withdraw requires a token")
+			}
+			out, ok := s.opts.Broker.WithdrawByToken(ctx, id, p.Token)
+			if !ok {
+				return nil, mcp.Errorf(mcp.CodeInvalidParams, "no parked call of yours matches that token")
+			}
+			s.audit(ctx, id.AgentName, broker.ActionToolCallWithdrawn, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
+			return toolResult(out), nil
+		},
 		// broker/resume collects a parked call's outcome with its single-use token.
 		// A PAMvMCP extension method: the result belongs to the token, so it is
 		// not reachable through tools/call.

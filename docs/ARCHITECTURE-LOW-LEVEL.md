@@ -216,7 +216,7 @@ allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
 forgets the replica's cached client provenance. A non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless (Phase 14):** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (bounded). Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
-`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), and the `notifications/initialized` notification. A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
+`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), `broker/withdraw {token}` (cancel one's own parked call; the token is peeked, not spent), and the `notifications/initialized` notification. A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`.
 
