@@ -87,6 +87,9 @@ type Config struct {
 	// a parked call, a denial, a blocked command, a drifted upstream tool, an
 	// agent hitting a limit. Best-effort, never blocks the action.
 	AlertWebhookURL string
+	// AlertWebhookSecret signs each delivery (X-PAMvMCP-Signature: sha256=…) so
+	// the receiver can verify origin. Strongly recommended with a URL.
+	AlertWebhookSecret string
 
 	// SSHKnownHosts pins target host keys (OpenSSH known_hosts). Empty trusts
 	// any upstream key and is logged loudly at startup.
@@ -115,22 +118,23 @@ type Config struct {
 func Load() (*Config, error) {
 	var errs []error
 	cfg := &Config{
-		ListenAddr:      envOr("PAM_LISTEN_ADDR", ":8080"),
-		MCPAddr:         strings.TrimSpace(os.Getenv("PAM_MCP_ADDR")),
-		DatabaseURL:     strings.TrimSpace(os.Getenv("PAM_DATABASE_URL")),
-		MasterKey:       strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
-		APIKey:          strings.TrimSpace(os.Getenv("PAM_API_KEY")),
-		PolicyFile:      strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
-		CommandDenyFile: strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
-		LogLevel:        envOr("PAM_LOG_LEVEL", "info"),
-		LogFormat:       envOr("PAM_LOG_FORMAT", "json"),
-		TLSCert:         strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),
-		TLSKey:          strings.TrimSpace(os.Getenv("PAM_TLS_KEY")),
-		AuditHMACKey:    strings.TrimSpace(os.Getenv("PAM_AUDIT_HMAC_KEY")),
-		SSHKnownHosts:   strings.TrimSpace(os.Getenv("PAM_SSH_KNOWN_HOSTS")),
-		UpstreamCA:      strings.TrimSpace(os.Getenv("PAM_UPSTREAM_CA")),
-		DBSSLMode:       envOr("PAM_DB_SSLMODE", "require"),
-		AlertWebhookURL: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
+		ListenAddr:         envOr("PAM_LISTEN_ADDR", ":8080"),
+		MCPAddr:            strings.TrimSpace(os.Getenv("PAM_MCP_ADDR")),
+		DatabaseURL:        strings.TrimSpace(os.Getenv("PAM_DATABASE_URL")),
+		MasterKey:          strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
+		APIKey:             strings.TrimSpace(os.Getenv("PAM_API_KEY")),
+		PolicyFile:         strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
+		CommandDenyFile:    strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
+		LogLevel:           envOr("PAM_LOG_LEVEL", "info"),
+		LogFormat:          envOr("PAM_LOG_FORMAT", "json"),
+		TLSCert:            strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),
+		TLSKey:             strings.TrimSpace(os.Getenv("PAM_TLS_KEY")),
+		AuditHMACKey:       strings.TrimSpace(os.Getenv("PAM_AUDIT_HMAC_KEY")),
+		SSHKnownHosts:      strings.TrimSpace(os.Getenv("PAM_SSH_KNOWN_HOSTS")),
+		UpstreamCA:         strings.TrimSpace(os.Getenv("PAM_UPSTREAM_CA")),
+		DBSSLMode:          envOr("PAM_DB_SSLMODE", "require"),
+		AlertWebhookURL:    strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
+		AlertWebhookSecret: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_SECRET")),
 	}
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)

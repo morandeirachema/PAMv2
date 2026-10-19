@@ -209,8 +209,11 @@ func run() error {
 		opts.BudgetPerDay = cfg.AgentBudgetPerDay
 		opts.Broker.WithApprovalGrace(cfg.ApprovalGrace)
 		if cfg.AlertWebhookURL != "" {
-			opts.Alerts = alert.NewWebhook(cfg.AlertWebhookURL, 5*time.Second)
-			log.Info("alert webhook configured")
+			opts.Alerts = alert.NewWebhook(cfg.AlertWebhookURL, 5*time.Second, cfg.AlertWebhookSecret)
+			if cfg.AlertWebhookSecret == "" {
+				log.Warn("PAM_ALERT_WEBHOOK_SECRET not set: alert deliveries are unsigned; the receiver cannot verify they came from PAMvMCP")
+			}
+			log.Info("alert webhook configured", "signed", cfg.AlertWebhookSecret != "")
 		}
 		log.Info("agent volume controls", "rate_per_min", cfg.AgentRatePerMin, "budget_per_day", cfg.AgentBudgetPerDay, "auth_failures_per_min", cfg.AuthRatePerMin)
 		// Command control: a configured deny file that yields no pattern is fatal

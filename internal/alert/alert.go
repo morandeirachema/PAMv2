@@ -1,15 +1,22 @@
 // Package alert delivers real-time security events (a call parked for a human,
 // a denial, an upstream tool that drifted, an agent hitting its limits) to an
-// operator's webhook. Delivery is best-effort and bounded: an alert that cannot
-// be delivered is logged, never allowed to block or fail the action.
+// operator's webhook. Delivery is best-effort and bounded: events queue into a
+// fixed buffer drained by one worker; an event that cannot be queued is counted
+// and logged, never allowed to block or fail the action. Each delivery carries
+// an HMAC-SHA256 signature when a secret is configured, so the receiver can
+// tell PAMvMCP's events from anyone else's POSTs (gap G30).
 package alert
 
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/logging"
@@ -34,47 +41,90 @@ type Noop struct{}
 // Notify implements Notifier.
 func (Noop) Notify(context.Context, Event) {}
 
-// Webhook POSTs each event as JSON to a URL.
+// SignatureHeader carries `sha256=<hex HMAC-SHA256(secret, body)>`.
+const SignatureHeader = "X-PAMvMCP-Signature"
+
+// queueSize bounds undelivered events; beyond it new events are dropped.
+const queueSize = 256
+
+// Webhook POSTs each event as JSON to a URL from one worker.
 type Webhook struct {
-	url  string
-	http *http.Client
-	log  *slog.Logger
+	url     string
+	secret  []byte
+	http    *http.Client
+	log     *slog.Logger
+	queue   chan Event
+	dropped atomic.Int64
 }
 
-// NewWebhook returns a notifier for url with a per-delivery timeout.
-func NewWebhook(url string, timeout time.Duration) *Webhook {
+// NewWebhook returns a notifier for url with a per-delivery timeout and an
+// optional signing secret, and starts its worker.
+func NewWebhook(url string, timeout time.Duration, secret string) *Webhook {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	return &Webhook{url: url, http: &http.Client{Timeout: timeout}, log: logging.Component("alert")}
+	w := &Webhook{url: url, secret: []byte(secret), http: &http.Client{Timeout: timeout}, log: logging.Component("alert"), queue: make(chan Event, queueSize)}
+	go w.run()
+	return w
 }
 
-// Notify delivers in the background so the caller never waits on the operator's
-// endpoint. The request's context is deliberately not used: an alert about a
-// request must not die with the request.
+// Notify queues the event; the caller never waits on the operator's endpoint,
+// and the request's context is deliberately not used: an alert about a request
+// must not die with the request. A full queue drops the event and counts it.
 func (w *Webhook) Notify(_ context.Context, ev Event) {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now().UTC()
 	}
-	go func() {
-		body, _ := json.Marshal(ev)
-		ctx, cancel := context.WithTimeout(context.Background(), w.http.Timeout)
-		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.url, bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := w.http.Do(req)
-		if err != nil {
-			w.log.Warn("alert delivery failed", "type", ev.Type, "err", err)
-			return
-		}
-		resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			w.log.Warn("alert endpoint refused", "type", ev.Type, "status", resp.StatusCode)
-		}
-	}()
+	select {
+	case w.queue <- ev:
+	default:
+		n := w.dropped.Add(1)
+		w.log.Warn("alert queue full; event dropped", "type", ev.Type, "dropped_total", n)
+	}
+}
+
+// Dropped reports how many events were never delivered for lack of room.
+func (w *Webhook) Dropped() int64 { return w.dropped.Load() }
+
+func (w *Webhook) run() {
+	for ev := range w.queue {
+		w.deliver(ev)
+	}
+}
+
+func (w *Webhook) deliver(ev Event) {
+	body, _ := json.Marshal(ev)
+	ctx, cancel := context.WithTimeout(context.Background(), w.http.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.url, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if len(w.secret) > 0 {
+		req.Header.Set(SignatureHeader, Sign(w.secret, body))
+	}
+	resp, err := w.http.Do(req)
+	if err != nil {
+		w.log.Warn("alert delivery failed", "type", ev.Type, "err", err)
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		w.log.Warn("alert endpoint refused", "type", ev.Type, "status", resp.StatusCode)
+	}
+}
+
+// Sign computes the signature header value for body.
+func Sign(secret, body []byte) string {
+	m := hmac.New(sha256.New, secret)
+	m.Write(body)
+	return "sha256=" + hex.EncodeToString(m.Sum(nil))
+}
+
+// Verify checks a received signature against the body; receivers use it.
+func Verify(secret, body []byte, header string) bool {
+	return hmac.Equal([]byte(Sign(secret, body)), []byte(header))
 }
 
 // Recorder collects events in memory (tests).
