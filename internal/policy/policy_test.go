@@ -45,6 +45,10 @@ rules:
 	if d := e.Evaluate(bot, "nope", nil); d.Effect != EffectDeny {
 		t.Fatalf("%+v", d)
 	}
+	// Scope values are sanitised: no control characters, bounded length.
+	if d := e.Evaluate(bot, "ssh_exec", map[string]any{"command": "uptime", "target": "a\nb\x01" + strings.Repeat("x", 200)}); strings.ContainsAny(d.Scope, "\n\x01") || len([]rune(d.Scope)) > 130 {
+		t.Fatalf("scope not sanitised: %q", d.Scope)
+	}
 	// Scope template naming an absent argument denies.
 	if d := e.Evaluate(bot, "ssh_exec", map[string]any{"command": "uptime"}); d.Effect != EffectDeny || !strings.Contains(d.Reason, "target") {
 		t.Fatalf("scope presence: %+v", d)

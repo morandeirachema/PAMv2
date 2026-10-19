@@ -377,6 +377,22 @@ func argString(v any) string {
 
 var scopeVarRE = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
 
+// scopeValue bounds an argument rendered into the scope label: control
+// characters become spaces and the value is cut at 120 runes, so a scope — an
+// HMAC-covered column shown to reviewers — cannot carry newlines or megabytes.
+func scopeValue(s string) string {
+	r := []rune(strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f {
+			return ' '
+		}
+		return c
+	}, s))
+	if len(r) > 120 {
+		return string(r[:120]) + "…"
+	}
+	return string(r)
+}
+
 // renderScope substitutes {arg} placeholders. In validate mode it only checks
 // the template's shape; otherwise a placeholder with no argument is an error.
 func renderScope(tmpl string, args map[string]any, validate bool) (string, error) {
@@ -396,7 +412,7 @@ func renderScope(tmpl string, args map[string]any, validate bool) (string, error
 		if !ok && missing == "" {
 			missing = name
 		}
-		return argString(v)
+		return scopeValue(argString(v))
 	})
 	if missing != "" {
 		return "", fmt.Errorf("scope requires argument %q, which the call did not supply", missing)
