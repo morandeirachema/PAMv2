@@ -19,10 +19,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/api"
+	"github.com/morandeirachema/pamvmcp/internal/auditchain"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/config"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
@@ -127,30 +131,59 @@ func run() error {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
 	}
 
-	resolver := auth.NewResolver(cfg.APIKey, st)
-	srv := api.New(st, v, resolver, api.Options{Version: buildInfo()})
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	resolver := auth.NewResolver(cfg.APIKey, st)
+	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != ""}
+	if cfg.MCPEnabled() {
+		// The agent front door: policy (fail-loud), the chain under custody, the
+		// broker and the agent verifier.
+		engine, err := policy.LoadFile(cfg.PolicyFile)
+		if err != nil {
+			return err
+		}
+		log.Info("policy loaded", "file", cfg.PolicyFile, "rules", len(engine.Rules()))
+		hmacKey, signKey, err := loadChainKeys(ctx, st, v, cfg.AuditHMACKey)
+		if err != nil {
+			return err
+		}
+		chain, err := auditchain.New(hmacKey, signKey, st)
+		if err != nil {
+			return err
+		}
+		log.Info("audit chain ready", "signer_kid", auditchain.KeyID(chain.PublicKey()))
+		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes)
+		opts.Agents = agentid.NewStaticVerifier(st)
+	} else {
+		log.Warn("MCP front door is off (PAM_MCP_ADDR=off): administration-only instance")
+	}
+	srv := api.New(st, v, resolver, opts)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	errc := make(chan error, 1)
-	go func() {
-		log.Info("http listening", "addr", cfg.ListenAddr, "tls", cfg.TLSEnabled())
+	errc := make(chan error, 2)
+	serve := func(name string, s *http.Server) {
+		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())
 		var err error
 		if cfg.TLSEnabled() {
-			err = httpSrv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+			err = s.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
 		} else {
-			err = httpSrv.ListenAndServe()
+			err = s.ListenAndServe()
 		}
 		if !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
-	}()
+	}
+	go serve("admin", httpSrv)
+	var mcpSrv *http.Server
+	if cfg.MCPEnabled() && cfg.MCPAddr != "" {
+		mcpSrv = &http.Server{Addr: cfg.MCPAddr, Handler: srv.MCPHandler(), ReadHeaderTimeout: 10 * time.Second}
+		go serve("mcp", mcpSrv)
+	}
 
 	select {
 	case <-ctx.Done():
@@ -160,5 +193,8 @@ func run() error {
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if mcpSrv != nil {
+		_ = mcpSrv.Shutdown(shutdownCtx)
+	}
 	return httpSrv.Shutdown(shutdownCtx)
 }

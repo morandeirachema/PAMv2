@@ -1,0 +1,155 @@
+package policy
+
+import (
+	"strings"
+	"testing"
+)
+
+func load(t *testing.T, y string) *Engine {
+	t.Helper()
+	e, err := Load(strings.NewReader(y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestFirstMatchAndImplicitDeny(t *testing.T) {
+	e := load(t, `
+rules:
+  - id: deny-rm
+    tool: ssh_exec
+    when: { args.command: { in: ["rm -rf /"] } }
+    effect: deny
+  - id: allow-uptime
+    tool: ssh_exec
+    agents: [bot]
+    when: { args.command: uptime }
+    effect: allow
+    scope: "ssh:{target}"
+`)
+	bot := Caller{Agent: "bot", OnBehalfOf: "alice"}
+	d := e.Evaluate(bot, "ssh_exec", map[string]any{"command": "uptime", "target": "web"})
+	if d.Effect != EffectAllow || d.RuleID != "allow-uptime" || d.Scope != "ssh:web" {
+		t.Fatalf("%+v", d)
+	}
+	d = e.Evaluate(bot, "ssh_exec", map[string]any{"command": "rm -rf /"})
+	if d.Effect != EffectDeny || d.RuleID != "deny-rm" {
+		t.Fatalf("%+v", d)
+	}
+	// Another agent: no allow rule matches → implicit deny.
+	if d := e.Evaluate(Caller{Agent: "other"}, "ssh_exec", map[string]any{"command": "uptime"}); d.Effect != EffectDeny || d.RuleID != "" {
+		t.Fatalf("%+v", d)
+	}
+	// Unknown tool → implicit deny.
+	if d := e.Evaluate(bot, "nope", nil); d.Effect != EffectDeny {
+		t.Fatalf("%+v", d)
+	}
+	// Scope template naming an absent argument denies.
+	if d := e.Evaluate(bot, "ssh_exec", map[string]any{"command": "uptime"}); d.Effect != EffectDeny || !strings.Contains(d.Reason, "target") {
+		t.Fatalf("scope presence: %+v", d)
+	}
+}
+
+func TestOmissionCannotSatisfyNegatives(t *testing.T) {
+	e := load(t, `
+rules:
+  - id: not-the-vault
+    tool: list_credentials
+    effect: allow
+    when: { args.target: { not_in: [vault-prod] } }
+  - id: unscoped-form
+    tool: list_credentials
+    effect: allow
+    when: { args.target: { present: false } }
+`)
+	c := Caller{Agent: "bot"}
+	if d := e.Evaluate(c, "list_credentials", map[string]any{}); d.RuleID != "unscoped-form" {
+		t.Fatalf("absent target must fall through not_in to the present:false rule, got %+v", d)
+	}
+	if d := e.Evaluate(c, "list_credentials", map[string]any{"target": "vault-prod"}); d.Effect != EffectDeny {
+		t.Fatalf("block-listed value admitted: %+v", d)
+	}
+	if d := e.Evaluate(c, "list_credentials", map[string]any{"target": "web"}); d.RuleID != "not-the-vault" {
+		t.Fatalf("%+v", d)
+	}
+	// Numeric operators need presence and a number.
+	e2 := load(t, "rules:\n  - id: big\n    effect: require_approval\n    approvers: [cfo]\n    when: { args.amount: { gte: 5000 } }\n    ttl_seconds: 60\n")
+	if d := e2.Evaluate(c, "pay", map[string]any{"amount": float64(6000)}); d.Effect != EffectRequireApproval || d.TTL.Seconds() != 60 || d.Approvers[0] != "cfo" {
+		t.Fatalf("%+v", d)
+	}
+	if d := e2.Evaluate(c, "pay", map[string]any{"amount": "lots"}); d.Effect != EffectDeny {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestCallerConditions(t *testing.T) {
+	e := load(t, `
+rules:
+  - id: owner-gate
+    effect: allow
+    when: { caller.on_behalf_of: alice, caller.identity_kind: key }
+    not_agents: [rogue]
+`)
+	if d := e.Evaluate(Caller{Agent: "bot", OnBehalfOf: "alice"}, "x", nil); d.Effect != EffectAllow {
+		t.Fatalf("%+v", d)
+	}
+	if d := e.Evaluate(Caller{Agent: "bot", OnBehalfOf: "bob"}, "x", nil); d.Effect != EffectDeny {
+		t.Fatalf("%+v", d)
+	}
+	if d := e.Evaluate(Caller{Agent: "rogue", OnBehalfOf: "alice"}, "x", nil); d.Effect != EffectDeny {
+		t.Fatalf("not_agents ignored: %+v", d)
+	}
+}
+
+func TestMayEverAllow(t *testing.T) {
+	e := load(t, `
+rules:
+  - id: never
+    tool: reveal
+    effect: deny
+  - id: maybe
+    tool: ssh_exec
+    agents: [bot]
+    when: { args.target: stg }
+    effect: allow
+  - id: pending
+    tool: pay
+    effect: require_approval
+    approvers: [cfo]
+`)
+	bot, other := Caller{Agent: "bot"}, Caller{Agent: "other"}
+	for _, c := range []struct {
+		c    Caller
+		tool string
+		want bool
+	}{{bot, "reveal", false}, {bot, "ssh_exec", true}, {other, "ssh_exec", false}, {other, "pay", true}, {bot, "unknown", false}} {
+		if got := e.MayEverAllow(c.c, c.tool); got != c.want {
+			t.Errorf("MayEverAllow(%s, %s) = %v", c.c.Agent, c.tool, got)
+		}
+	}
+}
+
+func TestLoadRejects(t *testing.T) {
+	bad := map[string]string{
+		"no rules":           "rules: []\n",
+		"no id":              "rules:\n  - effect: allow\n",
+		"dup id":             "rules:\n  - id: a\n    effect: allow\n  - id: a\n    effect: deny\n",
+		"bad effect":         "rules:\n  - id: a\n    effect: maybe\n",
+		"approval no groups": "rules:\n  - id: a\n    effect: require_approval\n",
+		"approvers on allow": "rules:\n  - id: a\n    effect: allow\n    approvers: [x]\n",
+		"ttl on allow":       "rules:\n  - id: a\n    effect: allow\n    ttl_seconds: 5\n",
+		"unknown key":        "rules:\n  - id: a\n    effect: allow\n    reggex: x\n",
+		"unknown operator":   "rules:\n  - id: a\n    effect: allow\n    when: { args.x: { regex: a } }\n",
+		"two operators":      "rules:\n  - id: a\n    effect: allow\n    when: { args.x: { in: [a], not: b } }\n",
+		"bad condition key":  "rules:\n  - id: a\n    effect: allow\n    when: { target: x }\n",
+		"bad caller attr":    "rules:\n  - id: a\n    effect: allow\n    when: { caller.model: x }\n",
+		"bad tool name":      "rules:\n  - id: a\n    tool: 'a b'\n    effect: allow\n",
+		"bad scope":          "rules:\n  - id: a\n    effect: allow\n    scope: 'x{'\n",
+	}
+	for name, y := range bad {
+		if _, err := Load(strings.NewReader(y)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

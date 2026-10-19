@@ -1,0 +1,120 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// registerTools populates the broker registry with the operations exposed to
+// agents. Each tool re-checks the agent's grants inside Execute: an agent that
+// may not reach a target has no business being told the target exists.
+func (s *Server) registerTools(reg *broker.Registry) {
+	reg.Register(&listTargetsTool{s: s})
+	reg.Register(&listCredentialsTool{s: s})
+}
+
+// errNotAuthorized is the one refusal every tool gives for a target the agent
+// is not granted — the same whether the target exists or not would be nicer,
+// but a target name that is also a policy value cannot be hidden from a rule.
+var errNotAuthorized = errors.New("agent not authorized for target")
+
+// agentTargets returns the targets the agent is granted, in store order. Grants
+// are stored target-side, so this is one pass over the grant table.
+func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target, error) {
+	grants, err := s.store.ListGrants(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	granted := map[int64]bool{}
+	for _, g := range grants {
+		if g.Agent == agent {
+			granted[g.TargetID] = true
+		}
+	}
+	all, err := s.store.ListTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Target, 0, len(granted))
+	for _, t := range all {
+		if granted[t.ID] {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// grantedTarget resolves a target by name and checks the agent's grant.
+func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.Target, error) {
+	t, err := s.store.GetTargetByName(ctx, name)
+	if err != nil {
+		return nil, errNotAuthorized
+	}
+	grants, err := s.store.ListGrants(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range grants {
+		if g.Agent == agent {
+			return t, nil
+		}
+	}
+	return nil, errNotAuthorized
+}
+
+type listTargetsTool struct{ s *Server }
+
+func (t *listTargetsTool) Name() string { return "list_targets" }
+func (t *listTargetsTool) Description() string {
+	return "List the targets this agent is granted access to (name, kind, host). Nothing else is visible."
+}
+func (t *listTargetsTool) InputSchema() map[string]string { return map[string]string{} }
+func (t *listTargetsTool) Capability() auth.Capability    { return auth.CapReadInventory }
+func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ broker.Args) (broker.Result, error) {
+	ts, err := t.s.agentTargets(ctx, p.Name)
+	if err != nil {
+		return broker.Result{}, fmt.Errorf("inventory unavailable: %w", err)
+	}
+	out := make([]map[string]any, 0, len(ts))
+	for _, x := range ts {
+		row := map[string]any{"name": x.Name, "kind": x.Kind}
+		if x.Kind == store.TargetKindSSH {
+			row["host"], row["port"] = x.Host, x.Port
+		}
+		out = append(out, row)
+	}
+	return broker.Result{Data: map[string]any{"targets": out}}, nil
+}
+
+type listCredentialsTool struct{ s *Server }
+
+func (t *listCredentialsTool) Name() string { return "list_credentials" }
+func (t *listCredentialsTool) Description() string {
+	return "List credential metadata (id, username, kind) for one granted target. Never returns a secret."
+}
+func (t *listCredentialsTool) InputSchema() map[string]string {
+	return map[string]string{"target": "string"}
+}
+func (t *listCredentialsTool) Capability() auth.Capability { return auth.CapReadInventory }
+func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, args broker.Args) (broker.Result, error) {
+	name, _ := args["target"].(string)
+	target, err := t.s.grantedTarget(ctx, p.Name, name)
+	if err != nil {
+		return broker.Result{}, err
+	}
+	cs, err := t.s.store.ListCredentials(ctx, target.ID)
+	if err != nil {
+		return broker.Result{}, fmt.Errorf("inventory unavailable: %w", err)
+	}
+	out := make([]map[string]any, 0, len(cs))
+	for _, c := range cs {
+		// Metadata only: SecretEnc never leaves this function.
+		out = append(out, map[string]any{"id": c.ID, "username": c.Username, "kind": c.Kind})
+	}
+	return broker.Result{Data: map[string]any{"target": target.Name, "credentials": out}}, nil
+}

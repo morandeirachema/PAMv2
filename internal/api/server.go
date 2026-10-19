@@ -17,8 +17,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
@@ -30,6 +33,13 @@ const maxBodyBytes = 1 << 20
 type Options struct {
 	// Version is reported by /healthz.
 	Version string
+	// Agents verifies agent bearers and Broker runs their calls. Both set turns
+	// the MCP front door on; the api registers its tools into Broker.Registry().
+	Agents agentid.Verifier
+	Broker *broker.Broker
+	// SplitMCP serves /mcp only through MCPHandler (a second listener) so the
+	// agent surface can sit on a different network from administration.
+	SplitMCP bool
 }
 
 // Server holds the wired dependencies and the route table.
@@ -40,17 +50,33 @@ type Server struct {
 	opts     Options
 	log      *slog.Logger
 	mux      *http.ServeMux
+	mcpMux   *http.ServeMux
+	sessions *mcp.Sessions
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver.
 func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) *Server {
-	s := &Server{store: st, vault: v, resolver: resolver, opts: opts, log: logging.Component("api"), mux: http.NewServeMux()}
+	s := &Server{store: st, vault: v, resolver: resolver, opts: opts, log: logging.Component("api"), mux: http.NewServeMux(), mcpMux: http.NewServeMux()}
 	s.routes()
+	if s.mcpEnabled() {
+		s.sessions = mcp.NewSessions(4096, 24*time.Hour)
+		s.registerTools(opts.Broker.Registry())
+		target := s.mux
+		if opts.SplitMCP {
+			target = s.mcpMux
+		}
+		s.mcpRoutes(target)
+	}
 	return s
 }
 
-// Handler returns the HTTP handler: the route table behind a request logger.
+func (s *Server) mcpEnabled() bool { return s.opts.Agents != nil && s.opts.Broker != nil }
+
+// Handler returns the administration handler (and /mcp unless SplitMCP).
 func (s *Server) Handler() http.Handler { return s.logRequests(s.mux) }
+
+// MCPHandler returns the agent front door alone, for a separate listener.
+func (s *Server) MCPHandler() http.Handler { return s.logRequests(s.mcpMux) }
 
 // routes is the whole route table, in one place so a reader (and a reviewer)
 // can see every door and the capability behind it.

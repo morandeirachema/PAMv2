@@ -62,6 +62,7 @@ Load-bearing couplings:
 
 - **Living docs.** `docs/ARCHITECTURE-HIGH-LEVEL.md`, `docs/ARCHITECTURE-LOW-LEVEL.md`, `docs/AGENT-THREAT-MODEL.md`, `ROADMAP.md` and `README.md` are updated **in the same change** as code that alters structure, schema, wire formats, env vars or the audit vocabulary. Each architecture doc ends with a change-log table.
 - **Security invariants** are listed in the low-level doc §6. Treat them as tests-in-prose.
+- **Sole authorship.** The maintainer, `Chema Morandeira <121612040+morandeirachema@users.noreply.github.com>`, is the only author: commits, PR descriptions and repository files carry no `Co-authored-by` trailers and no AI or bot attribution lines.
 - **Naming.** The project is **PAMvMCP** in prose; lowercase `pamvmcp` only as an identifier (module path, binary, image, paths).
 - **Audit everything sensitive.** Every action touching a target, credential, agent or approval appends an audit event with an actor; keep the vocabulary (low-level doc §5) consistent.
 - **Fail closed.** An unreadable policy, an unavailable audit chain or a store error refuses the call. Never execute what cannot be audited.

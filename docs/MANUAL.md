@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–1. Sections for later phases say so in their
+> Last updated: 2026-10-19 · Reflects: Phases 0–2 (v0.1.0). Sections for later phases say so in their
 > heading and describe the shipped design; their recipes become live as each phase lands.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
@@ -194,7 +194,7 @@ curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/grants/4
 
 Grants say **where**; policy (§7) says **what**.
 
-## 7. Policy *(engine ships in Phase 2; the format is fixed now)*
+## 7. Policy
 
 `PAM_POLICY_FILE` is YAML. Rules are evaluated top to bottom; the first match wins; **no match
 is a deny**. The shipped [`deploy/policy.example.yaml`](../deploy/policy.example.yaml) is a
@@ -254,7 +254,7 @@ it; nobody can write or delete through the API. The vocabulary of `action` names
 From Phase 2 the broker's events are additionally hash-chained and the head is signed, so an
 auditor can prove the record was not edited (`/api/audit/verify`, Phase 8).
 
-## 9. Connecting an MCP client *(Phase 2)*
+## 9. Connecting an MCP client
 
 The front door is Streamable HTTP at `/mcp`. The agent authenticates with
 `Authorization: Bearer <agent key>`. A Claude Code configuration, for example:
@@ -271,8 +271,26 @@ The front door is Streamable HTTP at `/mcp`. The agent authenticates with
 }
 ```
 
+Or by hand, the way the integration test does it:
+
+```bash
+AGENT=<agent key>
+# 1. initialize: the response headers carry Mcp-Session-Id
+curl -si -XPOST $PAM/mcp -H "Authorization: Bearer $AGENT" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"curl","version":"1"}}}'
+SID=<Mcp-Session-Id from the headers>
+# 2. list the tools this agent could ever be allowed
+curl -s -XPOST $PAM/mcp -H "Authorization: Bearer $AGENT" -H "Mcp-Session-Id: $SID" -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+# 3. call one
+curl -s -XPOST $PAM/mcp -H "Authorization: Bearer $AGENT" -H "Mcp-Session-Id: $SID" -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_credentials","arguments":{"target":"web-01"}}}'
+```
+
 `tools/list` shows the agent only the tools policy could ever allow it, and the inventory tools
-answer only for granted targets. A `tools/call` returns `{status: executed|denied|
+answer only for granted targets. A request without a session is `400`; one with a session
+another agent opened is `404` (re-initialize); an unknown protocol revision is `400`; a
+disabled or expired key is `401` on the next request. A `tools/call` returns `{status: executed|denied|
 pending_approval|failed, result, reason, rule_id, call_id, resume_token?}`; `denied` and
 `failed` set `isError`, `pending_approval` does not.
 
@@ -327,4 +345,5 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | §7 and §9 are live with Phase 2 (v0.1.0); curl recipe for the MCP front door. |
 | 2026-10-19 | First edition, covering Phases 0–1 (install, configuration, humans, inventory, audit) and the fixed designs of §7, §9–§11. |

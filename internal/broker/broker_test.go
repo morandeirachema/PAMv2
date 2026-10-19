@@ -1,0 +1,191 @@
+package broker
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/auditchain"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+)
+
+type echoTool struct {
+	ran  int
+	fail bool
+}
+
+func (t *echoTool) Name() string        { return "echo" }
+func (t *echoTool) Description() string { return "echoes" }
+func (t *echoTool) InputSchema() map[string]string {
+	return map[string]string{"target": "string", "n": "int?", "loud": "bool?"}
+}
+func (t *echoTool) Capability() auth.Capability { return auth.CapCallTool }
+func (t *echoTool) Execute(_ context.Context, _ *auth.Principal, a Args) (Result, error) {
+	t.ran++
+	if t.fail {
+		return Result{}, errors.New("boom")
+	}
+	return Result{Data: map[string]any{"target": a["target"], "output": strings.Repeat("x", 200)}}, nil
+}
+
+type adminTool struct{ *echoTool }
+
+func (adminTool) Name() string                { return "admin_only" }
+func (adminTool) Capability() auth.Capability { return auth.CapManageUsers }
+
+// failingChain refuses every append.
+type failingChain struct{ *memstore.Memstore }
+
+func (failingChain) AppendChainLinked(context.Context, func(*store.ChainEvent) store.ChainEvent) (store.ChainEvent, error) {
+	return store.ChainEvent{}, errors.New("db down")
+}
+
+func newBroker(t *testing.T, yaml string, cs store.ChainStore) (*Broker, *echoTool) {
+	t.Helper()
+	eng, err := policy.Load(strings.NewReader(yaml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kt, _ := auditchain.GenerateKeyText()
+	key, _ := auditchain.ParseKeyText(kt)
+	st, _ := auditchain.GenerateSignSeedText()
+	sk, _ := auditchain.ParseSignSeedText(st)
+	ch, err := auditchain.New(key, sk, cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := NewRegistry()
+	tool := &echoTool{}
+	reg.Register(tool)
+	reg.Register(adminTool{&echoTool{}})
+	return New(eng, reg, ch).WithArgCap(256).WithResultCap(120), tool
+}
+
+const basePolicy = `
+rules:
+  - id: allow-echo
+    tool: echo
+    agents: [bot]
+    when: { args.target: { in: [web] } }
+    effect: allow
+    scope: "echo:{target}"
+  - id: admin-tool
+    tool: admin_only
+    effect: allow
+  - id: approve-db
+    tool: echo
+    when: { args.target: db }
+    effect: require_approval
+    approvers: [sre]
+`
+
+var bot = &agentid.Identity{AgentName: "bot", OnBehalfOf: "alice", KeyID: 1}
+
+func TestLoop(t *testing.T) {
+	ms := memstore.New()
+	b, tool := newBroker(t, basePolicy, ms)
+	ctx := context.Background()
+
+	out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web"}, SessionID: "run-1", Client: "claude-code/2"})
+	if out.Status != StatusExecuted || out.RuleID != "allow-echo" || out.Scope != "echo:web" || tool.ran != 1 {
+		t.Fatalf("%+v", out)
+	}
+	if out.Result["truncated"] != true || len(out.Result["output"].(string)) >= 200 {
+		t.Fatalf("result not capped: %v", out.Result)
+	}
+	// Chain: requested BEFORE executed, both present, with run fields.
+	evs, _ := ms.ListChain(ctx, 0)
+	if len(evs) != 2 || evs[0].Action != ActionToolCallRequested || evs[1].Action != ActionToolCallExecuted {
+		t.Fatalf("chain: %+v", evs)
+	}
+	if !strings.Contains(evs[1].Detail, `session:"run-1"`) || !strings.Contains(evs[1].Detail, "result_sha256:") || evs[1].OnBehalfOf != "alice" || evs[1].Scope != "echo:web" {
+		t.Fatalf("detail: %s", evs[1].Detail)
+	}
+
+	// Denied: other agent; unknown tool; and nothing ran.
+	if out := b.ProcessCall(ctx, &agentid.Identity{AgentName: "other"}, Call{Tool: "echo", Args: Args{"target": "web"}}); out.Status != StatusDenied {
+		t.Fatalf("%+v", out)
+	}
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "ghost"}); out.Status != StatusDenied {
+		t.Fatalf("unknown tool must be a denial: %+v", out)
+	}
+	// Capability backstop: policy allows, the agent role does not hold it.
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "admin_only", Args: Args{"target": "web"}}); out.Status != StatusDenied || !strings.Contains(out.Reason, "capability") {
+		t.Fatalf("%+v", out)
+	}
+	// Schema: undeclared, missing, mistyped, empty.
+	for _, args := range []Args{{"target": "web", "bogus": 1}, {}, {"target": 5}, {"target": ""}, {"target": "web", "n": 1.5}, {"target": "web", "loud": "yes"}} {
+		if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: args}); out.Status != StatusFailed {
+			t.Fatalf("args %v: %+v", args, out)
+		}
+	}
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web", "n": float64(3), "loud": true}}); out.Status != StatusExecuted {
+		t.Fatalf("%+v", out)
+	}
+	// Arg cap.
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": strings.Repeat("a", 300)}}); out.Status != StatusFailed || !strings.Contains(out.Reason, "limit") {
+		t.Fatalf("%+v", out)
+	}
+	// Pending.
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval || out.ApprovalID == "" {
+		t.Fatalf("%+v", out)
+	}
+	if tool.ran != 2 {
+		t.Fatalf("tool ran %d times", tool.ran)
+	}
+	// Tool failure is a failed outcome, chained.
+	tool.fail = true
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web"}}); out.Status != StatusFailed || out.Reason != "boom" {
+		t.Fatalf("%+v", out)
+	}
+	res, _ := b.chain.Verify(ctx, 0)
+	if !res.OK {
+		t.Fatalf("chain broken: %+v", res)
+	}
+	if o, ok := b.Lookup(out.CallID); !ok || o.CallID != out.CallID {
+		t.Fatal("lookup")
+	}
+}
+
+func TestChainDownRefusesExecution(t *testing.T) {
+	b, tool := newBroker(t, basePolicy, failingChain{memstore.New()})
+	out := b.ProcessCall(context.Background(), bot, Call{Tool: "echo", Args: Args{"target": "web"}})
+	if out.Status != StatusFailed || tool.ran != 0 || !strings.Contains(out.Reason, "audit") {
+		t.Fatalf("executed without an audit chain: %+v ran=%d", out, tool.ran)
+	}
+}
+
+func TestToolsFor(t *testing.T) {
+	b, _ := newBroker(t, basePolicy, memstore.New())
+	names := func(ts []Tool) []string {
+		var out []string
+		for _, t := range ts {
+			out = append(out, t.Name())
+		}
+		return out
+	}
+	if got := names(b.ToolsFor(bot)); len(got) != 2 {
+		t.Fatalf("bot sees %v", got)
+	}
+	// "other" cannot match allow-echo (agents) but can match approve-db and admin-tool.
+	if got := names(b.ToolsFor(&agentid.Identity{AgentName: "other"})); len(got) != 2 {
+		t.Fatalf("other sees %v", got)
+	}
+}
+
+func TestFieldEscapes(t *testing.T) {
+	if f := Field("a b:c \"q\" \n", 100); strings.Contains(f, "\n") || !strings.HasPrefix(f, `"`) {
+		t.Fatal(f)
+	}
+	if f := Field(strings.Repeat("x", 10), 3); f != `"xxx…"` {
+		t.Fatal(f)
+	}
+	if s := JSONSchema(&echoTool{}); s["required"].([]string)[0] != "target" {
+		t.Fatal(s)
+	}
+}

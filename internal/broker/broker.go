@@ -1,0 +1,421 @@
+// Package broker is the one decision loop every transport shares. It takes a
+// verified agent identity and a tool call, validates the arguments against the
+// tool's declared schema, asks the policy engine for a decision, and on allow
+// executes the tool server-side — which is where a credential is opened
+// just-in-time — returning ONLY the result. Every outcome is written to the
+// hash-chained audit trail, and a side-effecting execution is chained BEFORE it
+// runs: if the chain cannot be written the call is refused.
+package broker
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/auditchain"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// Status is a tool-call outcome. Callers key on this, never on an HTTP status.
+type Status string
+
+const (
+	StatusExecuted        Status = "executed"
+	StatusPendingApproval Status = "pending_approval"
+	StatusDenied          Status = "denied"
+	StatusFailed          Status = "failed"
+)
+
+// The audit action names of a call's lifecycle, spelled once and used by both
+// trails so a SIEM classifier and the chain agree on the literal.
+const (
+	ActionToolCallRequested = "broker.tool_call.requested"
+	ActionToolCallExecuted  = "broker.tool_call.executed"
+	ActionToolCallPending   = "broker.tool_call.pending_approval"
+	ActionToolCallDenied    = "broker.tool_call.denied"
+	ActionToolCallFailed    = "broker.tool_call.failed"
+	ActionToolCallWithdrawn = "broker.tool_call.withdrawn"
+	ActionToolCallResumed   = "broker.tool_call.resumed"
+)
+
+// ActionFor maps a status to its audit action. An unknown status still yields
+// a well-formed name rather than a lie.
+func ActionFor(s Status) string {
+	switch s {
+	case StatusExecuted:
+		return ActionToolCallExecuted
+	case StatusPendingApproval:
+		return ActionToolCallPending
+	case StatusDenied:
+		return ActionToolCallDenied
+	case StatusFailed:
+		return ActionToolCallFailed
+	}
+	return "broker.tool_call." + string(s)
+}
+
+// Args are a call's arguments as decoded from JSON.
+type Args = map[string]any
+
+// Result is a tool's output. Sensitive marks a result that carries a secret so
+// the broker never retains it in the outcome cache; no shipped tool sets it.
+type Result struct {
+	Data      map[string]any
+	Sensitive bool
+}
+
+// Tool is one brokered operation.
+type Tool interface {
+	Name() string
+	Description() string
+	// InputSchema declares each argument's type: "string", "int" or "bool", with
+	// a trailing "?" marking it optional. This is a contract, not documentation:
+	// ValidateArgs enforces it before policy sees the call, and tools/list renders
+	// the JSON Schema from it. An undeclared argument is refused, not ignored.
+	InputSchema() map[string]string
+	Capability() auth.Capability
+	Execute(ctx context.Context, p *auth.Principal, args Args) (Result, error)
+}
+
+// Registry holds tools by name.
+type Registry struct {
+	mu    sync.RWMutex
+	tools map[string]Tool
+}
+
+// NewRegistry returns an empty registry.
+func NewRegistry() *Registry { return &Registry{tools: map[string]Tool{}} }
+
+// Register adds a tool; the last registration for a name wins.
+func (r *Registry) Register(t Tool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tools[t.Name()] = t
+}
+
+// Unregister removes a tool.
+func (r *Registry) Unregister(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.tools, name)
+}
+
+// Get returns a tool by name.
+func (r *Registry) Get(name string) (Tool, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	t, ok := r.tools[name]
+	return t, ok
+}
+
+// List returns the tools sorted by name.
+func (r *Registry) List() []Tool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Tool, 0, len(r.tools))
+	for _, t := range r.tools {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
+	return out
+}
+
+// Call is a tool-call request. SessionID and Client are DECLARED by the caller
+// and unverified: they exist so an investigator can reassemble one agent run
+// out of a trail of otherwise unrelated rows, and they never influence a
+// decision. They are quoted and bounded before reaching the trail.
+type Call struct {
+	SessionID string
+	Client    string
+	Tool      string
+	Args      Args
+}
+
+// Outcome is the terminal (or pending) result of a call.
+type Outcome struct {
+	CallID      string         `json:"call_id"`
+	Tool        string         `json:"tool,omitempty"`
+	SessionID   string         `json:"session_id,omitempty"`
+	Status      Status         `json:"status"`
+	Result      map[string]any `json:"result,omitempty"`
+	Reason      string         `json:"reason,omitempty"`
+	RuleID      string         `json:"rule_id,omitempty"`
+	Scope       string         `json:"scope,omitempty"`
+	ApprovalID  string         `json:"approval_id,omitempty"`
+	ResumeToken string         `json:"resume_token,omitempty"`
+	ExpiresAt   *time.Time     `json:"expires_at,omitempty"`
+}
+
+const maxRemembered = 4096
+
+// Broker runs the shared policy loop.
+type Broker struct {
+	engine         *policy.Engine
+	registry       *Registry
+	chain          *auditchain.Chain
+	log            *slog.Logger
+	maxArgBytes    int
+	maxResultBytes int
+
+	mu    sync.Mutex
+	calls map[string]Outcome
+	order []string
+}
+
+// New builds a Broker over a policy engine, a tool registry and the chain.
+func New(engine *policy.Engine, reg *Registry, chain *auditchain.Chain) *Broker {
+	return &Broker{engine: engine, registry: reg, chain: chain, log: logging.Component("broker"), calls: map[string]Outcome{}}
+}
+
+// WithArgCap caps a call's serialized arguments (0 = none).
+func (b *Broker) WithArgCap(n int) *Broker { b.maxArgBytes = n; return b }
+
+// WithResultCap caps the result bytes returned to the agent (0 = none). The
+// transcript, where one exists, keeps the full output.
+func (b *Broker) WithResultCap(n int) *Broker { b.maxResultBytes = n; return b }
+
+// Registry exposes the tool registry so the api layer can register tools.
+func (b *Broker) Registry() *Registry { return b.registry }
+
+// ToolsFor lists the tools policy could ever allow this identity: what a
+// listing should return. The full registry would tell every agent which tools
+// exist even when no rule would ever let it near them — a map of the surface,
+// handed out for free. It narrows a LISTING, never a call.
+func (b *Broker) ToolsFor(id *agentid.Identity) []Tool {
+	all := b.registry.List()
+	caller := callerOf(id)
+	out := make([]Tool, 0, len(all))
+	for _, t := range all {
+		if b.engine.MayEverAllow(caller, t.Name()) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ProcessCall runs the loop and returns the outcome.
+func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) Outcome {
+	out := Outcome{CallID: newCallID(), SessionID: c.SessionID, Tool: c.Tool}
+
+	// Oversized arguments are refused before any work: the cap bounds audit-row
+	// bloat and a hostile payload alike.
+	if b.maxArgBytes > 0 {
+		if raw, _ := json.Marshal(c.Args); len(raw) > b.maxArgBytes {
+			return b.finish(ctx, id, c, out, StatusFailed, fmt.Sprintf("arguments exceed %d-byte limit", b.maxArgBytes), false)
+		}
+	}
+	// Schema validation runs BEFORE policy so a rule is evaluated against the
+	// same typed values the tool will act on. Only for a known tool: an unknown
+	// tool must keep falling through to the policy decision so that it stays a
+	// DENIAL rather than becoming a validation failure.
+	if tool, known := b.registry.Get(c.Tool); known {
+		if err := ValidateArgs(tool, c.Args); err != nil {
+			return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
+		}
+	}
+
+	d := b.engine.Evaluate(callerOf(id), c.Tool, c.Args)
+	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
+	switch d.Effect {
+	case policy.EffectDeny:
+		return b.finish(ctx, id, c, out, StatusDenied, d.Reason, false)
+	case policy.EffectRequireApproval:
+		return b.park(ctx, id, c, d, out)
+	case policy.EffectAllow:
+		return b.execute(ctx, id, c, out)
+	}
+	return b.finish(ctx, id, c, out, StatusFailed, "policy returned no effect", false)
+}
+
+// execute runs an allowed call: capability backstop, chain, run, chain.
+func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out Outcome) Outcome {
+	tool, ok := b.registry.Get(c.Tool)
+	if !ok {
+		return b.finish(ctx, id, c, out, StatusFailed, "unknown tool: "+c.Tool, false)
+	}
+	// The principal must hold the tool's capability, so authorization never
+	// rests on the policy YAML alone.
+	if !id.Principal().Can(tool.Capability()) {
+		return b.finish(ctx, id, c, out, StatusDenied, "principal lacks the capability for this tool", false)
+	}
+	// Intent goes to the tamper-evident chain BEFORE a side-effecting action, so
+	// an executed action can never be missing from the authoritative log. If the
+	// chain is unavailable, refuse rather than execute unauditably.
+	if err := b.chainEvent(ctx, id, c, ActionToolCallRequested, out, ""); err != nil {
+		b.log.Error("audit chain unavailable; refusing tool call", "call", out.CallID, "err", err)
+		out.Status, out.Reason = StatusFailed, "audit log unavailable; call refused"
+		b.remember(out)
+		return out
+	}
+	res, err := tool.Execute(ctx, id.Principal(), c.Args)
+	if err != nil {
+		return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
+	}
+	res, cut := capResult(res, b.maxResultBytes)
+	if cut {
+		b.log.Info("result truncated for the agent", "call", out.CallID, "tool", c.Tool, "cap", b.maxResultBytes)
+	}
+	out.Result = res.Data
+	return b.finish(ctx, id, c, out, StatusExecuted, "", res.Sensitive)
+}
+
+// finish records a terminal outcome in the cache and the chain.
+func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out Outcome, st Status, reason string, sensitive bool) Outcome {
+	out.Status = st
+	if reason != "" {
+		out.Reason = reason
+	}
+	stored := out
+	if sensitive {
+		stored.Result = nil // delivered once, never retained
+	}
+	b.remember(stored)
+	if err := b.chainEvent(ctx, id, c, ActionFor(st), out, out.Reason); err != nil {
+		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
+	}
+	return out
+}
+
+// Lookup returns a remembered outcome.
+func (b *Broker) Lookup(callID string) (Outcome, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	o, ok := b.calls[callID]
+	return o, ok
+}
+
+func (b *Broker) remember(out Outcome) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, exists := b.calls[out.CallID]; !exists {
+		b.order = append(b.order, out.CallID)
+	}
+	b.calls[out.CallID] = out
+	for len(b.order) > maxRemembered {
+		delete(b.calls, b.order[0])
+		b.order = b.order[1:]
+	}
+}
+
+// callerOf projects the verified identity onto the policy engine's view of it.
+// Nothing here comes from the call's arguments.
+func callerOf(id *agentid.Identity) policy.Caller {
+	if id == nil {
+		return policy.Caller{}
+	}
+	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: "key"}
+}
+
+// chainEvent writes one lifecycle event to the hash chain.
+func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, action string, out Outcome, reason string) error {
+	detail := fmt.Sprintf("call:%s tool:%s args:%s", out.CallID, Field(c.Tool, 64), argsSummary(c.Args))
+	if out.RuleID != "" {
+		detail += " rule:" + Field(out.RuleID, 64)
+	}
+	if reason != "" {
+		detail += " reason:" + Field(reason, 200)
+	}
+	if out.Result != nil && action == ActionToolCallExecuted {
+		raw, _ := json.Marshal(out.Result)
+		sum := sha256.Sum256(raw)
+		detail += fmt.Sprintf(" result_sha256:%s result_bytes:%d", hex.EncodeToString(sum[:8]), len(raw))
+	}
+	if c.SessionID != "" {
+		detail += " session:" + Field(c.SessionID, 64)
+	}
+	if c.Client != "" {
+		detail += " client:" + Field(c.Client, 64)
+	}
+	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: out.Scope})
+	return err
+}
+
+// Field renders an untrusted value for a `key:value` audit detail: quoted,
+// with quotes, backslashes and control characters escaped, truncated to max
+// runes. Without this a value containing a space and a colon could forge a
+// field in the record.
+func Field(s string, max int) string {
+	s = strings.ToValidUTF8(s, "�")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max]) + "…"
+	}
+	q, _ := json.Marshal(s)
+	return string(q)
+}
+
+// argsSummary renders the arguments as sorted, bounded key=value pairs.
+func argsSummary(args Args) string {
+	if len(args) == 0 {
+		return "{}"
+	}
+	keys := make([]string, 0, len(args))
+	for k := range args {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		v, _ := json.Marshal(args[k])
+		parts = append(parts, Field(k, 32)+"="+Field(string(v), 160))
+	}
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+// capResult bounds a result's serialized size. Truncation, not refusal: by the
+// time a result exists the action has already run, so failing the call would
+// hide the output while keeping the side effect. A Sensitive result is never
+// truncated — half a secret is not a smaller secret, it is a broken one.
+func capResult(res Result, max int) (Result, bool) {
+	if max <= 0 || res.Sensitive || res.Data == nil {
+		return res, false
+	}
+	raw, _ := json.Marshal(res.Data)
+	if len(raw) <= max {
+		return res, false
+	}
+	// Shorten the largest string field until it fits, then mark the result.
+	data := make(map[string]any, len(res.Data)+1)
+	for k, v := range res.Data {
+		data[k] = v
+	}
+	for len(raw) > max {
+		var bigKey string
+		bigLen := -1
+		for k, v := range data {
+			if s, ok := v.(string); ok && len(s) > bigLen {
+				bigKey, bigLen = k, len(s)
+			}
+		}
+		if bigLen <= 0 {
+			break
+		}
+		over := len(raw) - max
+		s := data[bigKey].(string)
+		cut := len(s) - over
+		if cut < 0 {
+			cut = 0
+		}
+		data[bigKey] = s[:cut]
+		raw, _ = json.Marshal(data)
+	}
+	data["truncated"] = true
+	return Result{Data: data}, true
+}
+
+func newCallID() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
