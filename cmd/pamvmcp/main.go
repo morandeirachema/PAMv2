@@ -18,6 +18,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -115,6 +116,18 @@ func runHealthcheck() error {
 	return nil
 }
 
+// sslModeOf reads sslmode from a postgres URL ("prefer" when absent, pgx's default).
+func sslModeOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "unknown"
+	}
+	if m := u.Query().Get("sslmode"); m != "" {
+		return m
+	}
+	return "prefer"
+}
+
 // openStore picks the store implementation from PAM_DATABASE_URL: the
 // in-memory store for demos and tests, PostgreSQL (migrated at open) otherwise.
 func openStore(ctx context.Context, cfg *config.Config) (store.Store, error) {
@@ -154,6 +167,12 @@ func run() error {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
 	} else {
 		log.Info("postgres store ready (migrations applied)")
+		// The control-plane leg carries vault envelopes, token hashes and the
+		// chain; pgx's default sslmode is prefer, which falls back to plaintext
+		// without a word. Say it when it is not verified.
+		if mode := sslModeOf(cfg.DatabaseURL); mode != "verify-full" && mode != "verify-ca" {
+			log.Warn("PAM_DATABASE_URL does not verify the database server's certificate; set sslmode=verify-full in production", "sslmode", mode)
+		}
 	}
 
 	resolver := auth.NewResolver(cfg.APIKey, st)

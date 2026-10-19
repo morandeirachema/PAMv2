@@ -340,10 +340,18 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 	stored := out
 	stored.Result = nil
 	_ = sensitive
-	b.remember(stored)
 	if err := b.chainEvent(ctx, id, c, ActionFor(st), out, out.Reason); err != nil {
 		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
+		// An executed call already has its fail-closed `requested` row and a
+		// result that is true; nothing changes. A verdict that was never written
+		// must not be handed out as if it had been: the agent is told the record
+		// is unavailable rather than "denied" or a reason nobody can later verify.
+		if st != StatusExecuted {
+			out.Status, out.Reason, out.Result = StatusFailed, "audit log unavailable; verdict not recorded", nil
+			stored = out
+		}
 	}
+	b.remember(stored)
 	return out
 }
 

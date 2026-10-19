@@ -174,6 +174,23 @@ func TestLoop(t *testing.T) {
 	}
 }
 
+func TestUnrecordedVerdictIsReportedAsSuch(t *testing.T) {
+	ms := memstore.New()
+	fc := &flakyChain{Memstore: ms}
+	b, tool := newBroker(t, basePolicy, fc)
+	ctx := context.Background()
+	fc.fail = true
+	// A denial that cannot be chained is not handed out as a denial.
+	out := b.ProcessCall(ctx, &agentid.Identity{AgentName: "other"}, Call{Tool: "echo", Args: Args{"target": "web"}})
+	if out.Status != StatusFailed || !strings.Contains(out.Reason, "not recorded") || tool.ran != 0 {
+		t.Fatalf("%+v", out)
+	}
+	fc.fail = false
+	if out := b.ProcessCall(ctx, &agentid.Identity{AgentName: "other"}, Call{Tool: "echo", Args: Args{"target": "web"}}); out.Status != StatusDenied {
+		t.Fatalf("%+v", out)
+	}
+}
+
 func TestChainDownRefusesExecution(t *testing.T) {
 	b, tool := newBroker(t, basePolicy, failingChain{memstore.New()})
 	out := b.ProcessCall(context.Background(), bot, Call{Tool: "echo", Args: Args{"target": "web"}})

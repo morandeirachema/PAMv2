@@ -329,9 +329,9 @@ for `credentials`, `key_material` and sealed outcomes.
 
 ## Hardening
 
-- **Control-plane database TLS is silent.** Any `postgres://` URL is accepted; compose uses
-  `sslmode=disable`; pgx defaults to `prefer` (silent plaintext fallback). Warn when the store
-  URL's sslmode is absent, `disable` or `prefer`.
+- **Control-plane database TLS is silent.** ~~Any `postgres://` URL is accepted silently~~ —
+  closed (Phase 17): startup warns unless the store URL's `sslmode` is `verify-full` or
+  `verify-ca`. Compose still uses `disable` (the bundled Postgres has no certificate) and says so.
 - **`PAM_DB_SSLMODE=require` does not verify the target's certificate.** `verify-full` is the
   safer default for a credential-injecting leg.
 - **`InsecureIgnoreHostKey` without `PAM_SSH_KNOWN_HOSTS`** hands a password to a
@@ -339,9 +339,11 @@ for `credentials`, `key_material` and sealed outcomes.
 - **Rate and budget default to off.** A non-zero default rate costs nothing honest.
 - **Non-transactional credential create.** A crash between insert and seal leaves a row with an
   empty secret that `pickCredential` can select (decrypt then fails loudly).
-- **Denied/failed outcomes are chained best-effort.** Only executions are fail-closed.
-- **`renderScope` splices raw argument values** into the HMAC-covered `scope` column; no field
-  forgery, but control characters reach viewers.
+- **Denied/failed outcomes are chained best-effort.** ~~Only executions are fail-closed~~ —
+  closed (Phase 17): a verdict whose chain row cannot be written is returned as `failed: audit
+  log unavailable; verdict not recorded`, never as a denial nobody can later verify.
+- **`renderScope` splices raw argument values** into the HMAC-covered `scope` column — closed
+  (Phase 17): control characters become spaces and each value is cut at 120 runes.
 - **`initialize` inside a batch on a live session** overwrites client provenance mid-run.
 - **Policy cannot address nested arguments** (`args.a.b` is a literal key), so upstream tools
   with nested inputs can only be matched on the whole object.

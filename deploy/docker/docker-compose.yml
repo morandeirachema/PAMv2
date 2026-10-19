@@ -41,6 +41,8 @@ services:
       db:
         condition: service_healthy
     environment:
+      # sslmode=disable because the bundled Postgres has no certificate; PAMvMCP
+      # warns about it at start. Use verify-full against a real database.
       PAM_DATABASE_URL: postgres://pamvmcp:${PAM_DB_PASSWORD}@db:5432/pamvmcp?sslmode=disable
       PAM_MASTER_KEY: ${PAM_MASTER_KEY:?run `pamvmcp -genkey` and set PAM_MASTER_KEY in .env}
       PAM_API_KEY: ${PAM_API_KEY:?set PAM_API_KEY (>=16 chars) in .env}
