@@ -190,6 +190,9 @@ type AgentKeyStore interface {
 	GetAgentKeyByTokenHash(ctx context.Context, hash string) (*AgentKey, error)
 	ListAgentKeys(ctx context.Context) ([]AgentKey, error)
 	SetAgentKeyDisabled(ctx context.Context, id int64, disabled bool) error
+	// SetAgentKeyToken replaces the key's token hash (rotation, G31); grants,
+	// owner and expiry are untouched.
+	SetAgentKeyToken(ctx context.Context, id int64, tokenHash string) error
 	// TouchAgentKey stamps LastUsedAt; best-effort for callers.
 	TouchAgentKey(ctx context.Context, id int64, at time.Time) error
 	DeleteAgentKey(ctx context.Context, id int64) error
@@ -210,6 +213,8 @@ type UserStore interface {
 	GetUserByName(ctx context.Context, username string) (*User, error)
 	GetUserByTokenHash(ctx context.Context, hash string) (*User, error)
 	ListUsers(ctx context.Context) ([]User, error)
+	// SetUserToken replaces the user's token hash (rotation, G31).
+	SetUserToken(ctx context.Context, id int64, tokenHash string) error
 	DeleteUser(ctx context.Context, id int64) error
 }
 

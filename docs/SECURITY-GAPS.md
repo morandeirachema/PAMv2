@@ -317,10 +317,13 @@ fixed prefix; the driver text goes to the operational log only.
 `alert.Verify` for receivers); events queue into a 256-slot buffer drained by one worker; a full
 queue drops and counts, never blocks.
 
-### G31. No rotation path for any long-lived secret — open
-Agent keys and user tokens rotate only by delete + recreate (which drops grants); the bootstrap
-key is a permanent superuser; the chain signer seed is custody-only with no rotation or overlap
-window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `key_material`.
+### G31. No rotation path for any long-lived secret — partly closed (Phase 17)
+*Closed (Phase 17):* `POST /api/agents/{id}/rotate` and `POST /api/users/{id}/rotate` replace the
+secret in place (returned once; grants, owner, expiry, state kept; audited `agent.rotate` /
+`user.rotate`); console options 6. *Still open:* the bootstrap key is a permanent superuser
+(procedure: mint an admin user, switch, change `PAM_API_KEY`, restart); the chain signer seed is
+custody-only with no rotation or overlap window; a `PAM_MASTER_KEY` rotation has no re-wrap tool
+for `credentials`, `key_material` and sealed outcomes.
 
 ---
 
@@ -359,7 +362,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G20, G21, G22, G23, G24, G25, G26, G27, G28, G29, G30. |
+| 2026-10-19 | Phase 17 (one commit per finding): G20, G21, G22, G23, G24, G25, G26, G27, G28, G29, G30, G31 (agent keys and user tokens). |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |

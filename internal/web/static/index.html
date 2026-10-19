@@ -252,7 +252,7 @@ ${rows}
       const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td class="${a.disabled ? 'red' : ''}">${a.disabled ? 'DISABLED' : 'active'}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
       return header('Work with Agents') + `
  Type options, press Enter.
-   4=Delete   5=Display   8=Disable   9=Enable
+   4=Delete   5=Display   6=Rotate key   8=Disable   9=Enable
 <table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
@@ -262,6 +262,7 @@ ${rows}
         switch (o.v) {
           case '4': if (!confirm(`Delete agent ${a.name}? Prefer Disable while investigating.`)) return; await api('DELETE', `/api/agents/${a.id}`); say(`Agent ${a.name} deleted`); break;
           case '5': return go('display', { title: 'Display Agent', obj: a });
+          case '6': { if (!confirm(`Rotate the key of ${a.name}? The current key stops working at once.`)) return; const r = await api('POST', `/api/agents/${a.id}/rotate`); S.once = { label: `New key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; break; }
           case '8': await api('POST', `/api/agents/${a.id}/disable`); say(`Agent ${a.name} disabled — its next call is refused`); break;
           case '9': await api('POST', `/api/agents/${a.id}/enable`); say(`Agent ${a.name} enabled`); break;
           default: return say('Invalid option', true);
@@ -294,11 +295,21 @@ ${rows}
       const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td>${esc(u.created_at)}</td></tr>`).join('');
       return header('Work with Users') + `
  Type options, press Enter.
-   4=Delete
+   4=Delete   6=Rotate token
 <table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Role</th><th>Groups</th><th>Created</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
-    async enter() { const o = opts(); if (!o) return; const u = S.data.rows[o.i]; if (o.v !== '4') return say('Invalid option', true); if (!confirm(`Delete user ${u.username}?`)) return; try { await api('DELETE', `/api/users/${u.id}`); say('User deleted'); this.load(); } catch (e) { say(e.message, true); } },
+    async enter() {
+      const o = opts(); if (!o) return; const u = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '4': { if (!confirm(`Delete user ${u.username}? The agents they own are suspended.`)) return; const r = await api('DELETE', `/api/users/${u.id}`); say(`User deleted; ${r.agents_suspended} agent(s) suspended`); break; }
+          case '6': { if (!confirm(`Rotate the token of ${u.username}? The current token stops working at once.`)) return; const r = await api('POST', `/api/users/${u.id}/rotate`); S.once = { label: `New token for ${r.user.username} — shown ONCE`, value: r.token }; break; }
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    },
     create() { go('createuser'); }
   },
 

@@ -907,3 +907,32 @@ func (m *Memstore) SweepResumeTokens(_ context.Context, now time.Time) (int, err
 	}
 	return n, nil
 }
+
+func (m *Memstore) SetAgentKeyToken(_ context.Context, id int64, tokenHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.agentKeys[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	for _, other := range m.agentKeys {
+		if other.ID != id && other.TokenHash == tokenHash {
+			return store.ErrConflict
+		}
+	}
+	k.TokenHash = tokenHash
+	m.agentKeys[id] = k
+	return nil
+}
+
+func (m *Memstore) SetUserToken(_ context.Context, id int64, tokenHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	u.TokenHash = tokenHash
+	m.users[id] = u
+	return nil
+}

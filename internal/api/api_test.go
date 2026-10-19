@@ -145,6 +145,27 @@ func TestInventoryLifecycle(t *testing.T) {
 		t.Fatal("not disabled")
 	}
 
+	// Rotation (G31): a new key works, the old one is dead, grants stay.
+	var rot struct {
+		Key string `json:"key"`
+	}
+	h.want(h.do("POST", fmt.Sprintf("/api/agents/%d/rotate", agentID), adminKey, nil, &rot), 200)
+	if rot.Key == "" || rot.Key == agent.Key {
+		t.Fatal("rotation returned no new key")
+	}
+	if _, err := h.st.GetAgentKeyByTokenHash(t.Context(), auth.TokenHash(agent.Key)); err == nil {
+		t.Fatal("old agent key still stored")
+	}
+	if k2, err := h.st.GetAgentKeyByTokenHash(t.Context(), auth.TokenHash(rot.Key)); err != nil || k2.Name != "bot" || k2.Owner != "alice" {
+		t.Fatalf("rotated key: %+v %v", k2, err)
+	}
+	var urot struct {
+		Token string `json:"token"`
+	}
+	h.want(h.do("POST", "/api/users/1/rotate", adminKey, nil, &urot), 200)
+	h.want(h.do("GET", "/api/targets", user.Token, nil, nil), 401) // old token dead
+	user.Token = urot.Token
+
 	// RBAC: an approver may read inventory and audit but not manage.
 	h.want(h.do("GET", "/api/targets", user.Token, nil, nil), 200)
 	h.want(h.do("POST", "/api/targets", user.Token, map[string]any{"name": "x", "host": "y"}, nil), 403)

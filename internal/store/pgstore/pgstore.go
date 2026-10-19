@@ -210,6 +210,10 @@ func (s *Store) SetAgentKeyDisabled(ctx context.Context, id int64, disabled bool
 	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET disabled = $2 WHERE id = $1`, id, disabled))
 }
 
+func (s *Store) SetAgentKeyToken(ctx context.Context, id int64, tokenHash string) error {
+	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET token_hash = $2 WHERE id = $1`, id, tokenHash))
+}
+
 func (s *Store) TouchAgentKey(ctx context.Context, id int64, at time.Time) error {
 	return affected(s.pool.Exec(ctx, `UPDATE agent_keys SET last_used_at = $2 WHERE id = $1`, id, at.UTC()))
 }
@@ -299,6 +303,10 @@ func (s *Store) ListUsers(ctx context.Context) ([]store.User, error) {
 		}
 		return u, err
 	})
+}
+
+func (s *Store) SetUserToken(ctx context.Context, id int64, tokenHash string) error {
+	return affected(s.pool.Exec(ctx, `UPDATE users SET token_hash = $2 WHERE id = $1`, id, tokenHash))
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {

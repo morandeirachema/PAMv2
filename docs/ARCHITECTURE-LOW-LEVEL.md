@@ -133,9 +133,9 @@ audit. Routes (final set grows per phase):
 | `GET/POST /api/targets`, `GET/DELETE /api/targets/{id}` | read_inventory / manage_targets | 1 |
 | `GET/POST /api/targets/{id}/credentials`, `DELETE /api/credentials/{id}` | read_inventory / manage_credentials | 1 |
 | `GET/POST /api/targets/{id}/grants`, `DELETE /api/grants/{id}` | read_inventory / manage_agents | 1 |
-| `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable`, `DELETE /api/agents/{id}` | manage_agents | 1 |
+| `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable\|rotate`, `DELETE /api/agents/{id}` | manage_agents | 1, 17 |
 | `GET /api/targets/{id}` | read_inventory | 1 |
-| `GET/POST /api/users`, `DELETE /api/users/{id}` | manage_users | 1 |
+| `GET/POST /api/users`, `POST /api/users/{id}/rotate`, `DELETE /api/users/{id}` | manage_users | 1, 17 |
 | `GET /api/audit` | read_audit | 1 |
 | `GET /api/me` | any | 1 |
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
@@ -292,9 +292,9 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory |
 | `credential.create` / `credential.delete` | 1 | never carries the secret |
-| `agent.create` / `agent.disable` / `agent.enable` / `agent.delete` | 1 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14) |
+| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14) |
-| `user.create` / `user.delete` | 1 | humans; `user.delete` carries `user:` `role:` (Phase 14) |
+| `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) |
 | `auth.denied` | 1 | a request refused for a missing capability |
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix), `approver:` when a human approved it, `session:`, `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:`; every row carries `args_sha256:` |
