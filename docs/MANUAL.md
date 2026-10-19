@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–9 (v0.1.7). Every section is live.
+> Last updated: 2026-10-19 · Reflects: Phases 0–10 (v0.1.8). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -106,6 +106,9 @@ message naming the variable.
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
+| `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
+| `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
+| `PAM_DB_SSLMODE` | `require` | TLS toward postgres targets: `require`, `verify-full`, `verify-ca`, or `disable` (lab only) |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS |
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext `http://` upstreams. The injected credential would travel in the clear; keep it off outside a lab |
@@ -188,7 +191,14 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/targets
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/targets/1   # cascades credentials + grants
 ```
 
-Upstream MCP targets (`kind: mcp`, with a `url`) arrive in Phase 5.
+A `postgres` target names the database too:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d '{"name":"billing-db","kind":"postgres","host":"10.0.0.20","port":5432,"database":"billing"}'
+```
+
+Upstream MCP targets are `kind: mcp` with a `url` (§11).
 
 ### 6.2 Credentials
 
@@ -263,6 +273,29 @@ or an error message.
 
 Pin host keys in production. Without `PAM_SSH_KNOWN_HOSTS`, a machine-in-the-middle could
 collect the credential PAMvMCP injects.
+
+### 6.6 Querying a database: `db_query`
+
+A `postgres` target takes a `password` credential whose `username` is the database role. The
+agent runs **one statement per call**:
+
+```json
+{"name":"db_query","arguments":{"target":"billing-db","sql":"SELECT id, total FROM invoices WHERE due < now()"}}
+→ {"status":"executed","result":{"mode":"read_only","columns":["id","total"],"rows":[[1,99.5],…],"row_count":120,"truncated":false}}
+```
+
+`mode` is `read_only` by default and the **server** enforces it: the statement runs inside a
+`READ ONLY` transaction, so an UPDATE in read-only mode fails at the database, whatever the
+SQL looked like. `mode: read_write` is what a policy rule parks for a DBA (see the shipped
+example: reads allowed, writes `require_approval`). Because `mode` is optional, a rule for the
+default form uses `args.mode: { present: false }`; a `not:` cannot match an absent argument.
+
+The deny list applies to SQL exactly as to shell commands (`DROP TABLE` patterns and the like
+are refused before any connection); a body with several statements is refused; rows are capped
+at `PAM_DB_MAX_ROWS` and the result at `PAM_MAX_RESULT_BYTES`; a SQL error is a `failed`
+outcome with the server's message. `PAM_DB_SSLMODE` is `require` by default; use `verify-full`
+with a CA in production and `disable` only in a lab, since the injected password would travel
+in the clear.
 
 ## 7. Policy
 
@@ -496,6 +529,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 10 (v0.1.8): §6.1 postgres targets, §6.6 `db_query`, `PAM_DB_*`. |
 | 2026-10-19 | Phase 9 (v0.1.7): §10 approvals are replica-safe. |
 | 2026-10-19 | Phase 8 (v0.1.6): §8 verification and OCSF, §12 bounding and alerts, config table complete. |
 | 2026-10-19 | Phase 7 (v0.1.5): §2 Docker Compose and Kubernetes are the install path; PostgreSQL is the store. |

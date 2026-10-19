@@ -6,6 +6,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.8 — 2026-10-19
+
+- Phase 10 — `db_query` for PostgreSQL targets: one statement per call with the vaulted role
+  password injected just in time; `mode: read_only` enforced by the server, `read_write` for
+  policy to park; deny list applies to SQL; rows and bytes bounded; `PAM_DB_TIMEOUT_SEC`,
+  `PAM_DB_MAX_ROWS`, `PAM_DB_SSLMODE`. pgstore migration 0004 (`targets.database`).
+
 ## v0.1.7 — 2026-10-19
 
 - Phase 9 — HA parked calls: parked `require_approval` calls and their decided outcomes

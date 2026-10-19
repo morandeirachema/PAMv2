@@ -17,6 +17,7 @@ func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&listTargetsTool{s: s})
 	reg.Register(&listCredentialsTool{s: s})
 	reg.Register(&sshExecTool{s: s})
+	reg.Register(&dbQueryTool{s: s})
 }
 
 // errNotAuthorized is the one refusal every tool gives for a target the agent
@@ -89,6 +90,8 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 			row["host"], row["port"] = x.Host, x.Port
 		case store.TargetKindMCP:
 			row["url"] = x.URL
+		case store.TargetKindPostgres:
+			row["host"], row["port"], row["database"] = x.Host, x.Port, x.Database
 		}
 		out = append(out, row)
 	}

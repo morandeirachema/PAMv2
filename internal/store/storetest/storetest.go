@@ -66,6 +66,12 @@ func testTargets(t *testing.T, st store.Store) {
 	if got.URL != "https://up/mcp" || got.Kind != store.TargetKindMCP {
 		t.Fatalf("%+v", got)
 	}
+	pg := &store.Target{Name: "pg-1", Kind: store.TargetKindPostgres, Host: "db", Port: 5432, Database: "billing"}
+	must(t, st.CreateTarget(ctx, pg))
+	if got, _ := st.GetTarget(ctx, pg.ID); got.Database != "billing" {
+		t.Fatalf("%+v", got)
+	}
+	must(t, st.DeleteTarget(ctx, pg.ID))
 	if _, err := st.GetTargetByName(ctx, "alpha"); err != nil {
 		t.Fatal(err)
 	}

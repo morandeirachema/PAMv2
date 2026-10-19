@@ -82,19 +82,19 @@ func affected(tag pgconn.CommandTag, err error) error {
 
 // --- targets ---
 
-const targetCols = "id, name, kind, host, port, url, created_at"
+const targetCols = "id, name, kind, host, port, url, database, created_at"
 
 func scanTarget(row pgx.Row) (*store.Target, error) {
 	var t store.Target
-	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.CreatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.CreatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &t, nil
 }
 
 func (s *Store) CreateTarget(ctx context.Context, t *store.Target) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
-		t.Name, t.Kind, t.Host, t.Port, t.URL).Scan(&t.ID, &t.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url, database) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
+		t.Name, t.Kind, t.Host, t.Port, t.URL, t.Database).Scan(&t.ID, &t.CreatedAt))
 }
 
 func (s *Store) GetTarget(ctx context.Context, id int64) (*store.Target, error) {
@@ -112,7 +112,7 @@ func (s *Store) ListTargets(ctx context.Context) ([]store.Target, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Target, error) {
 		var t store.Target
-		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.CreatedAt)
+		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.CreatedAt)
 		return t, err
 	})
 }

@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–9 shipped (v0.1.7). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–10 shipped (v0.1.8). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -38,6 +38,7 @@ internal/
     mcptest/   # in-process upstream MCP server accepting one bearer (tests only)  ✅
   cmdguard/    # regex command deny list                                            ✅
   sshexec/     # one-shot SSH exec with injected credential                         ✅
+  dbexec/      # one-statement PostgreSQL query with injected role password          ✅
     sshtest/   # in-process sshd accepting one user/password (tests only)          ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
   ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
@@ -70,7 +71,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
-| `Target` | `ID, Name (unique), Kind (ssh\|mcp), Host, Port, URL, CreatedAt` | `Kind=ssh` uses Host/Port; `Kind=mcp` uses URL |
+| `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp), Host, Port, Database, URL, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL |
 | `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header), HeaderName, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, ExpiresAt, LastUsedAt, CreatedAt` | the plaintext key is returned once |
 | `TargetGrant` | `ID, TargetID, Agent (name)` | the only path from an agent to a target |
@@ -213,7 +214,9 @@ is true for `failed` **and `denied`**, and false for `pending_approval`.
 
 Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (the composite must fit 64 chars, else the tool is skipped and counted), so a target name may not contain `_`. `broker.RawSchemaTool` lets a tool carry a real JSON Schema: `ValidateArgs` enforces `required`, `type`, `enum`, nested objects, and refuses undeclared properties unless `additionalProperties: true`; `JSONSchema` advertises it verbatim. `api.upstreamTool.Execute`: grant → `upstreamClient` (decrypt bearer/header into a header; one credential per mcp target) → live `tools/list` → hash compare with the pin (mismatch: unregister, `upstream.tools_drifted`, refuse) → `CallTool` → result `{upstream, tool, is_error, content, structured_content}`. `loadUpstreamTools` registers stored pins at startup.
 
-### 2.10 `sshexec`, `cmdguard` ✅
+### 2.10 `sshexec`, `dbexec`, `cmdguard` ✅
+
+`dbexec.Config{Timeout, MaxRows, SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call, a `;`-separated body refused, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt → Query.
 
 `sshexec.Config{Timeout, HostKeyCallback, MaxOutput}.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
@@ -260,6 +263,9 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
+| `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
+| `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
+| `PAM_DB_SSLMODE` | `require` | `require` \| `verify-full` \| `verify-ca` \| `disable` toward postgres targets |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS |
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers |
@@ -329,6 +335,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 10 (v0.1.8).** `store.TargetKindPostgres`, `Target.Database` (migration `0004_targets_database`), `internal/dbexec`, `api/tool_db.go` (`db_query`), `api.Options.DB`, target/credential validation for `postgres`, config `PAM_DB_*`; CI's Postgres job also runs `dbexec.TestQueryJIT` and `api.TestDBQueryJIT`. |
 | 2026-10-19 | **Phase 9 (v0.1.7).** `store.ParkedCall`, `ParkedCallStore`, `CallOutcomeStore`, `CallOutcomeAAD` (memstore, pgstore + migration `0003_parked_calls`, storetest ×2); `broker/park.go` rewritten over `ApprovalStore` + `Sealer` (`WithApproval(st, sealer, ttl)`, `PendingApprovals(ctx)` now reads the store, `identityOf`/`callOf`/`outcomeOf`, `storeOutcome`); `TestApprovalAcrossReplicas`. `deploy/k8s` replicas 1 → 2. |
 | 2026-10-19 | **Phase 8 (v0.1.6).** `store.ChainStore.CountChainActions` (memstore, pgstore + migration `0002_chain_budget_index`), `ratelimit`, `alert` (`Notifier`, `Noop`, `Webhook`, `Recorder`), `ocsf` (`Map`, `IsFinding`), `api/hardening.go` (`volumeRefusal`, `alert`, `alertOutcome`, `auditRoutes`), `api.Options{Limiter, BudgetPerDay, Alerts}`, `broker.Chain()`, alerts on pending/denied/blocked/drifted, config `PAM_AGENT_BUDGET_PER_DAY` / `PAM_ALERT_WEBHOOK_URL`. Routes 27 → 31. |
 | 2026-10-19 | **Phase 7 (v0.1.5).** `store/pgstore` (`Open`, `migrate`, `Reset`, every method), `migrations/0001_init.sql`, `store/storetest`, `memstore/contract_test.go`, `pgstore/integration_test.go`; `cmd/pamvmcp.openStore` picks pgstore for `postgres://`. `deploy/docker` and `deploy/k8s` (§1 tree). Dependency added: `github.com/jackc/pgx/v5`. CI +3 jobs. |

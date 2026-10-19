@@ -128,7 +128,8 @@ flowchart TB
     subgraph TGT[" Targets "]
         direction LR
         LNX["Machines<br/>SSH"]
-        UP["Upstream MCP servers<br/>databases · clouds · SaaS"]
+        PG["PostgreSQL<br/>databases"]
+        UP["Upstream MCP servers<br/>clouds · SaaS · internal tools"]
     end
 
     AGENT --> MCP --> POL --> BRK
@@ -137,13 +138,16 @@ flowchart TB
     API --> VAULT & AUDIT & DB
     VAULT & AUDIT --> DB
     BRK -->|"JIT credential"| LNX
+    BRK -->|"JIT role password"| PG
     BRK -->|"JIT bearer / header"| UP
 ```
 
 Two ways to broker a privilege:
 
 - **Native tools.** PAMvMCP *is* the tool: `ssh_exec` dials the machine with the vaulted
-  credential and runs exactly the command the policy allowed.
+  credential and runs exactly the command the policy allowed; `db_query` runs one SQL statement
+  on a PostgreSQL database with the vaulted role, read-only unless policy let the agent ask
+  otherwise.
 - **Upstream MCP gateway.** PAMvMCP *fronts* another MCP server that holds a privilege: its
   tools are discovered, **pinned** (so a changed description cannot quietly re-instruct your
   model), namespaced `<target>__<tool>`, and brokered one call at a time with the upstream's
@@ -169,6 +173,7 @@ shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 | 7 | PostgreSQL store behind one conformance suite; Docker Compose and Kubernetes manifests (the only supported deployments) | ✅ v0.1.5 |
 | 8 | Hardening: per-agent rate limit and daily budget, chain verification and signed head, OCSF export, alert webhook | ✅ v0.1.6 |
 | 9 | HA: parked calls and vault-sealed outcomes in the store, decision claim by row delete, any replica decides or collects | ✅ v0.1.7 |
+| 10 | `db_query`: one SQL statement on a PostgreSQL target with the role password injected just in time; read-only enforced by the server, writes park for a DBA | ✅ v0.1.8 |
 
 ## Quick start
 

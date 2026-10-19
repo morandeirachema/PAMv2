@@ -103,12 +103,19 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - pgstore migration 0003; the conformance suite covers both stores; `deploy/k8s` runs two replicas.
 - Proven by a three-broker test over one store: park on A, see and decide on B, collect on C, lose the claim on A, token dead everywhere.
 
-## What is left (after Phase 9)
+### Phase 10 — `db_query`: just-in-time PostgreSQL access ✅ (2026-10-19, v0.1.8)
 
-Every planned phase has shipped (v0.1.7). What follows is the backlog, in rough priority:
+- Target kind `postgres` (host, port, database) with a `password` credential for the role; `internal/dbexec` runs **one statement per connection** with the vaulted role password opened only between decrypt and connect.
+- `mode: read_only` (default) runs inside a `READ ONLY` transaction the **server** enforces; `read_write` is what a policy parks for a DBA. Policy never parses SQL.
+- The same deny list guards SQL (`command.blocked`); multi-statement bodies are refused; rows capped (`PAM_DB_MAX_ROWS`), bytes capped by the broker; `PAM_DB_SSLMODE` defaults to `require`.
+- Proven against a live PostgreSQL (CI service; PostgreSQL 18 locally with scram): the role accepts only the vaulted password the agent never had; a write under read-only is refused by the server; a `read_write` call parks; blocked and multi-statement SQL never reach the database.
+
+## What is left (after Phase 10)
+
+Every planned phase has shipped (v0.1.8). What follows is the backlog, in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
-- **More native tools**: `winrm_exec`, `db_query` (PostgreSQL), `k8s_*`.
+- **More native tools**: `winrm_exec`, `k8s_*`, SQL Server.
 - **Secretless upstreams**: short-lived upstream tokens minted per call where the upstream supports it (Zero Standing Privilege for MCP).
 - **Session recording for agent runs**: a per-run transcript reassembled from the chain, replayable from the console.

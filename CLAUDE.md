@@ -29,7 +29,9 @@ go mod tidy                                          # after changing imports
 The pgstore conformance suite needs a live database and is skipped otherwise:
 
 ```bash
-PAM_TEST_DATABASE_URL='postgres://user@127.0.0.1:5432/pamvmcp_test?sslmode=disable' go test -count=1 -v ./internal/store/pgstore
+PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
+  go test -count=1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api -run 'TestContract|TestQueryJIT|TestDBQuery'
+# the database must use password auth (scram), not trust, or the wrong-password proofs cannot fail
 ```
 
 The console script is parsed by `node --check` inside `go test ./internal/web` (skips without node; CI has it). Validate manifests with `kustomize build deploy/k8s | kubeconform -strict`.
@@ -49,7 +51,7 @@ Single binary `cmd/pamvmcp` (`main.go` wires config → logging → vault → st
 **The one request path.** An agent POSTs JSON-RPC to `/mcp` → `api.agentAuth` (bearer → `agentid.Identity`, opaque 401) → session check (`mcp.Sessions`, bound to `Identity.Subject()`) → `api.mcpDispatcher` → `tools/call` → `broker.ProcessCall`: arg-size cap → `ValidateArgs` against the tool's declared schema (or its raw JSON Schema for upstream tools) → `policy.Engine.Evaluate(caller, tool, args)` → capability backstop → `tool_call.requested` written to `auditchain` **before** execution (refused if the chain cannot be written) → `Tool.Execute` → result cap → `tool_call.<status>`. The primary trail gets a row too (`api.audit`). `require_approval` parks the call (`broker/park.go`); humans decide via `/api/approvals`; the agent collects with `broker/resume` and a single-use token.
 
 **Two brokering modes, one Tool interface** (`broker.Tool`, registered in `api/tools.go`):
-- Native: `ssh_exec` (`api/tool_ssh.go` → `sshexec`): grant → `cmdguard` → pick credential → `vault.Decrypt` → dial. The plaintext lives between those last two lines.
+- Native: `ssh_exec` (`api/tool_ssh.go` → `sshexec`) and `db_query` (`api/tool_db.go` → `dbexec`, one statement, READ ONLY unless `mode: read_write`): grant → `cmdguard` → pick credential → `vault.Decrypt` → dial. The plaintext lives between those last two lines.
 - Upstream gateway (`api/upstream.go`): an `mcp` target's tools are discovered and **pinned** (hash of name+description+schema, `store.UpstreamPin`), registered as `<target>__<tool>`; `Execute` re-lists the upstream and refuses + unregisters on drift, then forwards with the vaulted bearer/header injected via `mcp.Client`.
 
 **Authorization has three layers, all required:** a grant (`store.TargetGrant`, agent → target; no grant = invisible and unreachable), policy (`deploy/policy.example.yaml` shape; first match wins, implicit deny, every value operator requires presence), and the role capability matrix (`auth.roleCaps`). Humans are `admin`/`approver`/`auditor`; `agent` is non-human and assigned only by `agentid`.
