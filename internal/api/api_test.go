@@ -122,6 +122,7 @@ func TestInventoryLifecycle(t *testing.T) {
 		Key   string         `json:"key"`
 		Agent map[string]any `json:"agent"`
 	}
+	h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "bot2", "owner": "alice", "expires_in_days": 999999}, nil), 400) // G28
 	h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "bot", "owner": "alice", "expires_in_days": 30}, &agent), 201)
 	if agent.Key == "" || agent.Agent["expires_at"] == nil {
 		t.Fatalf("agent creation: %+v", agent)
