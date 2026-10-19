@@ -135,7 +135,7 @@ ${rows}
   targets: {
     async load() { try { S.data.rows = await api('GET', '/api/targets'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.host + ':' + t.port)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.host + ':' + t.port + (t.database ? '/' + t.database : ''))}</td></tr>`).join('');
       return header('Work with Targets') + `
  Type options, press Enter.
    2=Credentials   3=Grants   4=Delete   5=Display   7=Upstream tools   8=Pin upstream
@@ -165,15 +165,17 @@ ${rows}
  Type choices, press Enter.
 
    Name . . . . . . . . <input id="f-name" size="30" autocomplete="off">   <span class="dim">lowercase, digits, hyphens</span>
-   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="mcp">mcp</option></select>
-   Host (ssh) . . . . . <input id="f-host" size="40" autocomplete="off">
-   Port (ssh) . . . . . <input id="f-port" size="6" value="22" autocomplete="off">
+   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="postgres">postgres</option><option value="mcp">mcp</option></select>
+   Host (ssh/postgres)  <input id="f-host" size="40" autocomplete="off">
+   Port (ssh/postgres)  <input id="f-port" size="6" autocomplete="off">   <span class="dim">blank = 22 for ssh, 5432 for postgres</span>
+   Database (postgres)  <input id="f-db" size="30" autocomplete="off">
    URL  (mcp) . . . . . <input id="f-url" size="60" autocomplete="off">   <span class="dim">https://…/mcp</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
       const kind = v('f-kind'); const body = { name: v('f-name'), kind };
-      if (kind === 'ssh') { body.host = v('f-host'); body.port = parseInt(v('f-port') || '22', 10); } else { body.url = v('f-url'); }
+      if (kind === 'mcp') { body.url = v('f-url'); }
+      else { body.host = v('f-host'); if (v('f-port')) body.port = parseInt(v('f-port'), 10); if (kind === 'postgres') body.database = v('f-db'); }
       try { const t = await api('POST', '/api/targets', body); back(); say(`Target ${t.name} created (id ${t.id})`); } catch (e) { say(e.message, true); }
     }
   },
@@ -195,12 +197,15 @@ ${rows}
   createcred: {
     load() { render(); },
     render() {
-      const t = S.data.target; const ssh = t.kind === 'ssh';
+      const t = S.data.target;
+      const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option>'
+        : t.kind === 'postgres' ? '<option value="password">password</option>'
+        : '<option value="bearer">bearer</option><option value="header">header</option>';
       return header(`Create Credential — ${esc(t.name)}`) + `
  Type choices, press Enter.
 
-   Kind . . . . . . . . <select id="f-kind">${ssh ? '<option value="password">password</option><option value="ssh_key">ssh_key</option>' : '<option value="bearer">bearer</option><option value="header">header</option>'}</select>
-   Username (ssh) . . . <input id="f-user" size="30" autocomplete="off">
+   Kind . . . . . . . . <select id="f-kind">${kinds}</select>
+   Username . . . . . . <input id="f-user" size="30" autocomplete="off">   <span class="dim">the account (ssh) or the database role (postgres)</span>
    Header name  . . . . <input id="f-hdr" size="30" autocomplete="off">   <span class="dim">header kind only, e.g. X-Api-Key</span>
    Secret . . . . . . . <textarea id="f-secret" autocomplete="off"></textarea>
    <span class="dim">Paste a password, a PEM private key, or a bearer. It is sealed in the vault on Enter.</span>

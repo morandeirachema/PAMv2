@@ -290,9 +290,9 @@ when a decided event precedes a pending one in the same session (latent — the 
 produce it today); chain `ts` is transaction start, taken before the advisory lock, so `ts` can
 disorder against `id` under contention (`clock_timestamp()` or set after the lock).
 
-### G26. The console cannot create `postgres` targets or their credentials — open
-The kind selector offers `ssh`/`mcp`, no `database` field, and the credential screen offers
-`bearer`/`header` for a non-ssh target. REST works.
+### G26. The console cannot create `postgres` targets or their credentials — closed (Phase 17)
+*Closed:* the Create Target screen offers `postgres` with a database field and port defaults per
+kind; the credential screen offers `password` for a postgres target.
 
 ### G27. Policy and deny list are loaded once — open
 A ConfigMap edit is inert until a rollout; what is on disk and what is enforced diverge
@@ -352,7 +352,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G28, G29, G30. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G26, G28, G29, G30. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
