@@ -30,6 +30,18 @@ func TestStaticVerifier(t *testing.T) {
 	if got.LastUsedAt == nil {
 		t.Fatal("last_used_at not stamped")
 	}
+	first := *got.LastUsedAt
+	v.now = func() time.Time { return first.Add(10 * time.Second) }
+	_, _ = v.Verify(ctx, "k1")
+	if again, _ := st.GetAgentKey(ctx, k.ID); !again.LastUsedAt.Equal(first) {
+		t.Fatal("last_used_at rewritten within a minute")
+	}
+	v.now = func() time.Time { return first.Add(2 * time.Minute) }
+	_, _ = v.Verify(ctx, "k1")
+	if again, _ := st.GetAgentKey(ctx, k.ID); again.LastUsedAt.Equal(first) {
+		t.Fatal("last_used_at not refreshed after a minute")
+	}
+	v.now = time.Now
 	for _, bad := range []string{"", "k2"} {
 		if _, err := v.Verify(ctx, bad); err != ErrUnauthenticated {
 			t.Fatalf("%q: %v", bad, err)

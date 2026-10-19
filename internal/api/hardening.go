@@ -37,16 +37,30 @@ const (
 // wrong reason.
 var budgetActions = []string{broker.ActionToolCallExecuted, broker.ActionToolCallResumed}
 
+// rateActions are the rows one call writes at least one of: every call lands as
+// requested (then executed/failed), denied, failed or pending, so counting them
+// over the last minute counts calls, whatever their outcome.
+var rateActions = []string{broker.ActionToolCallRequested, broker.ActionToolCallDenied, broker.ActionToolCallFailed, broker.ActionToolCallPending}
+
 // volumeRefusal applies the rate limit and the daily budget. It returns a
 // refusal outcome, or nil when the call may proceed. A budget count that cannot
 // be read refuses the call: the count comes from the audit chain, so if it is
 // unreadable the call could not have been recorded either.
 func (s *Server) volumeRefusal(ctx context.Context, id *agentid.Identity, tool string) *broker.Outcome {
-	if !s.opts.Limiter.Allow(id.Subject()) {
-		out := &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: "rate limit exceeded; slow down"}
-		s.audit(ctx, id.AgentName, ActionRateLimited, fmt.Sprintf("tool:%s owner:%s", broker.Field(tool, 64), broker.Field(id.OnBehalfOf, 64)))
-		s.alert(ctx, ActionRateLimited, id.AgentName, "tool "+tool)
-		return out
+	// The burst limit is counted from the chain like the budget (gap G16), so
+	// N replicas enforce one limit: every call writes at least one lifecycle row.
+	if s.opts.RatePerMin > 0 {
+		n, err := s.store.CountChainActions(ctx, id.AgentName, rateActions, time.Now().Add(-time.Minute))
+		if err != nil {
+			s.log.Error("rate count failed; refusing call", "agent", id.AgentName, "err", err)
+			return &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: "audit log unavailable; call refused"}
+		}
+		if n >= s.opts.RatePerMin {
+			out := &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: fmt.Sprintf("rate limit of %d calls per minute exceeded; slow down", s.opts.RatePerMin)}
+			s.audit(ctx, id.AgentName, ActionRateLimited, fmt.Sprintf("tool:%s owner:%s rate:%d used:%d", broker.Field(tool, 64), broker.Field(id.OnBehalfOf, 64), s.opts.RatePerMin, n))
+			s.alert(ctx, ActionRateLimited, id.AgentName, "tool "+tool)
+			return out
+		}
 	}
 	if s.opts.BudgetPerDay > 0 {
 		n, err := s.store.CountChainActions(ctx, id.AgentName, budgetActions, time.Now().Add(-24*time.Hour))

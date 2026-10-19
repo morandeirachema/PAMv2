@@ -35,8 +35,13 @@ const (
 	ActionApprovalExpired = store.ActionApprovalExpired
 )
 
-// maxParked bounds simultaneously pending approvals (fail closed, DoS guard).
-const maxParked = 1024
+// maxParked bounds simultaneously pending approvals deployment-wide, and
+// maxParkedPerAgent bounds one agent's share so a single agent cannot fill the
+// queue for everyone (gap G9). Both fail closed.
+const (
+	maxParked         = 1024
+	maxParkedPerAgent = 32
+)
 
 var (
 	ErrNoSuchApproval = errors.New("broker: no such pending approval")
@@ -95,6 +100,17 @@ func (b *Broker) WithApproval(st ApprovalStore, sealer Sealer, ttl time.Duration
 	return b
 }
 
+// WithApprovalGrace is how long after a decision the agent may still collect
+// its outcome, even when the approval window has lapsed (gap G10; default 5m).
+func (b *Broker) WithApprovalGrace(d time.Duration) *Broker { b.approvalGrace = d; return b }
+
+func (b *Broker) grace() time.Duration {
+	if b.approvalGrace <= 0 {
+		return 5 * time.Minute
+	}
+	return b.approvalGrace
+}
+
 // WithRevalidator sets the hook run at decision time to confirm the parked
 // agent still authenticates.
 func (b *Broker) WithRevalidator(fn func(ctx context.Context, id *agentid.Identity) bool) *Broker {
@@ -123,13 +139,20 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 	}
 	now := time.Now().UTC()
 	expires := now.Add(b.effectiveTTL(d.TTL))
-	n, err := b.approvals.CountParkedCalls(ctx, now)
+	n, err := b.approvals.CountParkedCalls(ctx, "", now)
 	if err != nil {
 		return b.finish(ctx, id, c, out, StatusFailed, "cannot park the call; try again", false)
 	}
 	if n >= maxParked {
 		b.log.Warn("parked-approval cap reached; refusing new require_approval call", "cap", maxParked)
 		return b.finish(ctx, id, c, out, StatusFailed, "too many pending approvals; try again later", false)
+	}
+	mine, err := b.approvals.CountParkedCalls(ctx, id.Subject(), now)
+	if err != nil {
+		return b.finish(ctx, id, c, out, StatusFailed, "cannot park the call; try again", false)
+	}
+	if mine >= maxParkedPerAgent {
+		return b.finish(ctx, id, c, out, StatusFailed, fmt.Sprintf("this agent already has %d calls awaiting approval; wait for a decision", maxParkedPerAgent), false)
 	}
 	token := newOpaqueToken()
 	jti := auth.TokenHash(token)
@@ -239,6 +262,7 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if err := b.approvals.DeleteParkedCall(ctx, callID); err != nil {
 		return Outcome{}, ErrNoSuchApproval // another replica or human got there first
 	}
+	b.rememberJTI(callID, p.JTI)
 	if b.revalidate != nil && !b.revalidate(ctx, id) {
 		out := pending
 		out.Status, out.Reason = StatusFailed, "agent no longer valid at decision time"
@@ -278,10 +302,39 @@ type sealedOutcome struct {
 	Client string `json:"client,omitempty"`
 }
 
+// jtis remembers the resume-token hash of each call being decided, so
+// storeOutcome can extend the token after the parked row (which carried it) is
+// gone. Entries live for the length of one Decide/Withdraw/Sweep.
+func (b *Broker) rememberJTI(callID, jti string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.jtis == nil {
+		b.jtis = map[string]string{}
+	}
+	b.jtis[callID] = jti
+}
+
+func (b *Broker) jtiFor(callID string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	j := b.jtis[callID]
+	delete(b.jtis, callID)
+	return j
+}
+
 // storeOutcome seals a decided outcome for collection on any replica, and
 // drops it from the in-memory cache so a secret-bearing result lives in one
 // place: the sealed row, until the token is spent.
 func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, expires time.Time) {
+	// A decision taken late in the window still leaves a grace period to collect
+	// (gap G10): the outcome and the token both live until the later of the
+	// original expiry and now + grace.
+	if g := time.Now().UTC().Add(b.grace()); g.After(expires) {
+		expires = g
+	}
+	if jti := b.jtiFor(out.CallID); jti != "" {
+		_ = b.approvals.ExtendResumeToken(ctx, jti, expires)
+	}
 	out.ResumeToken = ""
 	raw, _ := json.Marshal(sealedOutcome{Outcome: out, Client: client})
 	sealed, err := b.sealer.Encrypt(ctx, string(raw), store.CallOutcomeAAD(out.CallID))
@@ -309,6 +362,7 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 	if err := b.approvals.DeleteParkedCall(ctx, callID); err != nil {
 		return Outcome{}, false
 	}
+	b.rememberJTI(callID, p.JTI)
 	out := outcomeOf(p)
 	out.Status, out.Reason = StatusFailed, "withdrawn by the requesting agent"
 	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
@@ -337,7 +391,10 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 	}
 	sealed, err := b.approvals.GetCallOutcome(ctx, callID)
 	if err != nil {
-		return Outcome{}, false
+		// The token is live but neither the parked row nor an outcome exists:
+		// a human has just claimed the call and it is executing (gap G10). The
+		// honest answer is "still pending", not "your token is dead".
+		return Outcome{CallID: callID, Status: StatusPendingApproval, Reason: "decided; executing — collect again shortly"}, true
 	}
 	if _, err := b.approvals.ConsumeResumeToken(ctx, jti, id.Subject(), now); err != nil {
 		return Outcome{}, false

@@ -9,6 +9,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // Request is a JSON-RPC 2.0 request. One with no id is a notification.
@@ -88,9 +89,15 @@ func (d Dispatcher) Handle(ctx context.Context, body []byte) (Response, bool) {
 	return Response{JSONRPC: "2.0", ID: req.ID, Result: result}, true
 }
 
+// MaxBatch bounds the items one JSON-RPC batch may carry. A 1 MiB body could
+// otherwise hold thousands of tool calls, each a policy evaluation and two
+// inserts under one advisory lock (gap G9).
+const MaxBatch = 32
+
 // HandleBatch dispatches one request or a JSON array of them. It returns what
 // to send (a Response, or []Response with notifications omitted) and whether
-// there is anything to send at all. An empty array is one invalid-request error.
+// there is anything to send at all. An empty array is one invalid-request error;
+// one over MaxBatch items is refused whole.
 func (d Dispatcher) HandleBatch(ctx context.Context, body []byte) (any, bool) {
 	trimmed := trimLeft(body)
 	if len(trimmed) == 0 || trimmed[0] != '[' {
@@ -102,6 +109,9 @@ func (d Dispatcher) HandleBatch(ctx context.Context, body []byte) (any, bool) {
 	}
 	if len(items) == 0 {
 		return errorResponse(nil, Errorf(CodeInvalidRequest, "invalid request: empty batch")), true
+	}
+	if len(items) > MaxBatch {
+		return errorResponse(nil, Errorf(CodeInvalidRequest, fmt.Sprintf("invalid request: batch of %d exceeds %d items", len(items), MaxBatch))), true
 	}
 	out := make([]Response, 0, len(items))
 	for _, item := range items {

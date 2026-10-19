@@ -329,6 +329,9 @@ type ResumeTokenStore interface {
 	// ConsumeResumeToken spends a token atomically: exactly one caller ever gets
 	// the call id back; later callers get ErrTokenSpent.
 	ConsumeResumeToken(ctx context.Context, jti, subject string, now time.Time) (callID string, err error)
+	// ExtendResumeToken moves an unspent token's expiry later (never earlier), so
+	// a decision taken late in the window leaves the agent time to collect.
+	ExtendResumeToken(ctx context.Context, jti string, until time.Time) error
 }
 
 // UpstreamPin is one upstream MCP tool as it was when an administrator pinned
@@ -393,8 +396,9 @@ type ParkedCallStore interface {
 	ListExpiredParkedCalls(ctx context.Context, now time.Time) ([]ParkedCall, error)
 	// DeleteParkedCall removes a call; ErrNotFound when another replica already did.
 	DeleteParkedCall(ctx context.Context, callID string) error
-	// CountParkedCalls reports live parked calls, for the parked-approval cap.
-	CountParkedCalls(ctx context.Context, now time.Time) (int, error)
+	// CountParkedCalls reports live parked calls for one subject ("" = all), for
+	// the global and per-agent parked-approval caps.
+	CountParkedCalls(ctx context.Context, subject string, now time.Time) (int, error)
 }
 
 // CallOutcomeStore holds a decided call's outcome (sealed by the vault) until

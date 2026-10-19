@@ -44,6 +44,13 @@ func TestQueryJIT(t *testing.T) {
 	if err != nil || res.RowCount != 5 || !res.Truncated || res.Columns[1] != "name" || res.Rows[0][1] != "n1" {
 		t.Fatalf("%+v %v", res, err)
 	}
+	// Byte bound: a wide result stops early and says so.
+	small := c
+	small.MaxBytes = 64
+	res, err = small.Query(ctx, host, port, db, "pam_jit_test", "vaulted-db-pw", "SELECT repeat('x', 40) FROM generate_series(1,10)", true)
+	if err != nil || !res.Truncated || res.RowCount != 1 {
+		t.Fatalf("byte bound: %+v %v", res, err)
+	}
 	if _, err := c.Query(ctx, host, port, db, "pam_jit_test", "wrong", "SELECT 1", true); err == nil || !strings.Contains(err.Error(), "auth failed") || strings.Contains(err.Error(), "wrong") {
 		t.Fatalf("wrong password: %v", err)
 	}

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–14 shipped (v0.1.12); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–15 shipped (v0.1.13); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -31,7 +31,7 @@ by *what policy allows*.
 | **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side |
 | **LLM08** | Vector/embedding weaknesses | — | Out of scope |
 | **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8) |
-| **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); per-agent rate limit and daily budget (8); bounded parked-approval set (4) |
+| **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15) |
 
 ## MITRE ATLAS → controls
 
@@ -89,6 +89,7 @@ those caveats.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 15.** LLM10 controls are on by default and hold across replicas; results are bounded in bytes for every tool; an execution's record is independent of the requester's connection. Gaps G5, G8, G9, G10, G16, G17 closed. |
 | 2026-10-19 | **Phase 14.** Containment reaches the owner: deleting a human suspends the agents they own. The rug-pull defence and session binding now hold across replicas. Gaps G2, G3, G4, G11, G12, G15, G19 closed. |
 | 2026-10-19 | **Phase 13.** LLM09 again: a reviewer can now fetch and verify the complete arguments behind any chain row (`args_sha256`) and the full result digest; an approved execution cannot be chained without its decision. Gaps G1 and G7 closed. |
 | 2026-10-19 | **Phase 12.** The run columns a reviewer reads are now themselves HMAC-covered (a review found they were indexes only); a run's pending count settles on decision so a reviewer is not shown a stuck approval that was in fact granted. |

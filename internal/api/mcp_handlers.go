@@ -30,14 +30,21 @@ type agentHandler func(w http.ResponseWriter, r *http.Request, id *agentid.Ident
 // failure is an opaque 401: unknown, disabled and expired keys are the same.
 func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		ip := s.clientIP(r)
+		if s.opts.AuthFailures.Exceeded(ip) {
+			writeError(w, http.StatusTooManyRequests, "too many failed authentications; slow down")
+			return
+		}
 		h := r.Header.Get("Authorization")
 		if !strings.HasPrefix(strings.ToLower(h), "bearer ") {
+			s.opts.AuthFailures.Allow(ip)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="pamvmcp"`)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		id, err := s.opts.Agents.Verify(r.Context(), strings.TrimSpace(h[7:]))
 		if err != nil {
+			s.opts.AuthFailures.Allow(ip) // counts the failure (gap G5)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="pamvmcp", error="invalid_token"`)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return

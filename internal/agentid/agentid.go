@@ -86,8 +86,11 @@ func (v *StaticVerifier) Verify(ctx context.Context, bearer string) (*Identity, 
 	if k.ExpiresAt != nil {
 		id.ExpiresAt = *k.ExpiresAt
 	}
-	// Dormancy stamp: best-effort, never blocks an authentication.
-	_ = v.st.TouchAgentKey(ctx, k.ID, now)
+	// Dormancy stamp: best-effort, never blocks an authentication, and written at
+	// most once a minute per key so the hot path is not one UPDATE per request.
+	if k.LastUsedAt == nil || now.Sub(*k.LastUsedAt) >= time.Minute {
+		_ = v.st.TouchAgentKey(ctx, k.ID, now)
+	}
 	return id, nil
 }
 

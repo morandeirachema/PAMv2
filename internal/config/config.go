@@ -64,9 +64,20 @@ type Config struct {
 	// MaxResultBytes caps the bytes of a result returned to an agent
 	// (0 = no cap); the transcript keeps the full output.
 	MaxResultBytes int
-	// AgentRatePerMin limits brokered calls per agent per minute (0 = off). It
-	// bounds a burst; AgentBudgetPerDay bounds a total.
+	// AgentRatePerMin limits brokered calls per agent per minute (0 = off),
+	// counted from the audit chain so it holds across replicas. It bounds a
+	// burst; AgentBudgetPerDay bounds a total. Default 120.
 	AgentRatePerMin int
+	// AuthRatePerMin limits FAILED authentications per client address per minute
+	// on both surfaces (0 = off). Default 30. Successful requests are free.
+	AuthRatePerMin int
+	// TrustedProxyHops is how many reverse-proxy hops in front of PAMvMCP are
+	// yours: 0 keys the auth limiter on the TCP peer; N takes the client address
+	// from the Nth-from-last X-Forwarded-For entry.
+	TrustedProxyHops int
+	// ApprovalGrace is how long after a human decision the agent may still
+	// collect the outcome, even if the approval window itself has lapsed.
+	ApprovalGrace time.Duration
 	// AgentBudgetPerDay caps the executed + collected calls one agent may make
 	// in a rolling 24 hours (0 = off), counted from the audit chain so the
 	// number an operator reads is the number the gate enforces. Denials and
@@ -126,7 +137,10 @@ func Load() (*Config, error) {
 	cfg.ApprovalTTL = time.Duration(intEnv("PAM_APPROVAL_TTL_MIN", 15, &errs)) * time.Minute
 	cfg.MaxArgBytes = intEnv("PAM_MAX_ARG_BYTES", 16*1024, &errs)
 	cfg.MaxResultBytes = intEnv("PAM_MAX_RESULT_BYTES", 64*1024, &errs)
-	cfg.AgentRatePerMin = intEnv("PAM_AGENT_RATE_PER_MIN", 0, &errs)
+	cfg.AgentRatePerMin = intEnv("PAM_AGENT_RATE_PER_MIN", 120, &errs)
+	cfg.AuthRatePerMin = intEnv("PAM_AUTH_RATE_PER_MIN", 30, &errs)
+	cfg.TrustedProxyHops = intEnv("PAM_TRUSTED_PROXY_HOPS", 0, &errs)
+	cfg.ApprovalGrace = time.Duration(intEnv("PAM_APPROVAL_GRACE_MIN", 5, &errs)) * time.Minute
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
@@ -179,8 +193,8 @@ func validate(cfg *Config) []error {
 	if cfg.ApprovalTTL <= 0 {
 		errs = append(errs, errors.New("PAM_APPROVAL_TTL_MIN must be positive"))
 	}
-	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 {
-		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN and PAM_AGENT_BUDGET_PER_DAY must not be negative"))
+	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 {
+		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS and PAM_APPROVAL_GRACE_MIN must not be negative"))
 	}
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))

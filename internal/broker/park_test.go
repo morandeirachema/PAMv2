@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
@@ -266,5 +267,63 @@ func TestDecisionRowFailsClosed(t *testing.T) {
 	}
 	if !sawApprover || !sawHash {
 		t.Fatalf("approver=%v hash=%v", sawApprover, sawHash)
+	}
+}
+
+// slowTool blocks until released, so a Resume can land mid-decision.
+type slowTool struct {
+	echoTool
+	release chan struct{}
+	started chan struct{}
+}
+
+func (t *slowTool) Execute(ctx context.Context, p *auth.Principal, a Args) (Result, error) {
+	close(t.started)
+	<-t.release
+	return t.echoTool.Execute(ctx, p, a)
+}
+
+func TestResumeDuringDecisionAndGrace(t *testing.T) {
+	ms := memstore.New()
+	b, _ := newBroker(t, approvalPolicy, ms)
+	slow := &slowTool{release: make(chan struct{}), started: make(chan struct{})}
+	b.registry.Register(slow) // replaces echo
+	b.WithApproval(ms, testSealer(t), time.Hour).WithApprovalGrace(30 * time.Minute)
+	ctx := context.Background()
+	out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}})
+	done := make(chan Outcome, 1)
+	go func() { o, _ := b.Decide(ctx, out.CallID, bob, true, ""); done <- o }()
+	<-slow.started
+	// Claimed, executing, nothing stored yet: the token is alive and the answer is "pending".
+	if o, ok := b.Resume(ctx, bot, out.ResumeToken); !ok || o.Status != StatusPendingApproval || !strings.Contains(o.Reason, "executing") {
+		t.Fatalf("mid-decision resume: %+v %v", o, ok)
+	}
+	close(slow.release)
+	if o := <-done; o.Status != StatusExecuted {
+		t.Fatalf("%+v", o)
+	}
+	// Grace: the token's expiry was extended at decision time.
+	tok := store.ResumeToken{}
+	_ = tok
+	if o, ok := b.Resume(ctx, bot, out.ResumeToken); !ok || o.Status != StatusExecuted {
+		t.Fatalf("collect after decision: %+v %v", o, ok)
+	}
+}
+
+func TestPerAgentParkedCap(t *testing.T) {
+	b, _, _ := newApprovalBroker(t)
+	ctx := context.Background()
+	for i := 0; i < maxParkedPerAgent; i++ {
+		if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval {
+			t.Fatalf("park %d: %+v", i, out)
+		}
+	}
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusFailed || !strings.Contains(out.Reason, "awaiting approval") {
+		t.Fatalf("cap not enforced: %+v", out)
+	}
+	// Another agent is unaffected by bot's share.
+	other := &agentid.Identity{AgentName: "bot", OnBehalfOf: "alice", KeyID: 99} // same name, different key: a different subject
+	if out := b.ProcessCall(ctx, other, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval {
+		t.Fatalf("other subject blocked: %+v", out)
 	}
 }

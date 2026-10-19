@@ -152,7 +152,12 @@ func run() error {
 	}
 
 	resolver := auth.NewResolver(cfg.APIKey, st)
-	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != ""}
+	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops}
+	if cfg.AuthRatePerMin > 0 {
+		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
+	} else {
+		log.Warn("PAM_AUTH_RATE_PER_MIN=0: failed authentications are not throttled")
+	}
 	if cfg.MCPEnabled() {
 		// The agent front door: policy (fail-loud), the chain under custody, the
 		// broker and the agent verifier.
@@ -195,15 +200,14 @@ func run() error {
 		opts.Agents = agentid.NewStaticVerifier(st)
 		// Containment: a burst limit and a daily budget per agent, and an alert
 		// webhook for the events a human should hear about now.
-		opts.Limiter = ratelimit.New(cfg.AgentRatePerMin, time.Minute)
+		opts.RatePerMin = cfg.AgentRatePerMin
 		opts.BudgetPerDay = cfg.AgentBudgetPerDay
+		opts.Broker.WithApprovalGrace(cfg.ApprovalGrace)
 		if cfg.AlertWebhookURL != "" {
 			opts.Alerts = alert.NewWebhook(cfg.AlertWebhookURL, 5*time.Second)
 			log.Info("alert webhook configured")
 		}
-		if cfg.AgentRatePerMin > 0 || cfg.AgentBudgetPerDay > 0 {
-			log.Info("agent volume controls", "rate_per_min", cfg.AgentRatePerMin, "budget_per_day", cfg.AgentBudgetPerDay)
-		}
+		log.Info("agent volume controls", "rate_per_min", cfg.AgentRatePerMin, "budget_per_day", cfg.AgentBudgetPerDay, "auth_failures_per_min", cfg.AuthRatePerMin)
 		// Command control: a configured deny file that yields no pattern is fatal
 		// rather than a silently disabled control.
 		if cfg.CommandDenyFile != "" {

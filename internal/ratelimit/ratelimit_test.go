@@ -27,7 +27,19 @@ func TestLimiter(t *testing.T) {
 	if len(l.counts) != 1 {
 		t.Fatalf("stale buckets not swept: %d", len(l.counts))
 	}
+	if l.Exceeded("a") {
+		t.Fatal("fresh window exceeded")
+	}
+	for i := 0; i < 2; i++ {
+		l.Allow("a")
+	}
+	if !l.Exceeded("a") || l.Exceeded("b") {
+		t.Fatal("exceeded after the window is used up, only for that key")
+	}
 	var off *Limiter
+	if off.Exceeded("x") {
+		t.Fatal("nil limiter never exceeded")
+	}
 	if !off.Allow("x") || !New(0, time.Minute).Allow("x") {
 		t.Fatal("disabled limiter must allow")
 	}
