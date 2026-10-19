@@ -50,6 +50,9 @@ func (s *Store) Close() error {
 	return nil
 }
 
+// Ping reports whether the database answers.
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
 // mapErr translates pgx/pgconn errors to the store sentinels.
 func mapErr(err error) error {
 	if err == nil {
@@ -392,6 +395,10 @@ func (s *Store) queryChain(ctx context.Context, where string, limit int, args ..
 
 func (s *Store) ListChain(ctx context.Context, limit int) ([]store.ChainEvent, error) {
 	return s.queryChain(ctx, "", limit)
+}
+
+func (s *Store) ListChainAfter(ctx context.Context, afterID int64, limit int) ([]store.ChainEvent, error) {
+	return s.queryChain(ctx, "id > $1", limit, afterID)
 }
 
 func (s *Store) GetChainHead(ctx context.Context) (*store.ChainEvent, error) {

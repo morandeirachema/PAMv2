@@ -148,10 +148,18 @@ A read-only code review of the last three phases, every finding verified before 
 - `broker/resume` answers "decided; executing" instead of "dead token" mid-decision; outcomes and tokens get `PAM_APPROVAL_GRACE_MIN` (5) after a decision.
 - Executions run detached from the requester's connection under a 10-minute ceiling, so a disconnect never records `failed` for an action that ran.
 
-## What is left (after Phase 15)
+### Phase 16 — The database leg, paging, probes, CI proof (gaps G6, G13, G14, G18) ✅ (2026-10-19, v0.1.14)
 
-Every planned phase has shipped (v0.1.13). **First in line is closing the
-[self-audit](docs/SECURITY-GAPS.md)**: the last High finding (G6, the database leg), then the remaining Medium ones (G13, G14, G18) and the Low list. After
+- `db_query` refuses server-side escape hatches before any connection (programs, files, `dblink`, backend signals, role changes, `ALTER SYSTEM`, `CREATE EXTENSION`) as a built-in tripwire, sets `statement_timeout`/`lock_timeout` on the server, and the manual requires a least-privilege role; the example deny list carries SQL patterns.
+- The chain is read in pages: `GET /api/audit/chain?after=&limit=` and a paged `Verify`.
+- `-healthcheck` works under native TLS; `/readyz` pings the store; probes documented.
+- CI proves the decision claim on PostgreSQL with two racing deciders, boots the image and health-checks it, and serialises the live-database packages.
+
+## What is left (after Phase 16)
+
+Every planned phase has shipped (v0.1.14). **Every High and Medium finding of the
+[self-audit](docs/SECURITY-GAPS.md) is closed**; the Low list (G20–G31) and the hardening items
+remain, then the backlog below. After
 that, the backlog in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).

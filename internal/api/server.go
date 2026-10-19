@@ -133,7 +133,7 @@ func (s *Server) MCPHandler() http.Handler { return s.logRequests(s.mcpMux) }
 func (s *Server) routes() {
 	m := s.mux
 	m.HandleFunc("GET /healthz", s.healthz)
-	m.HandleFunc("GET /readyz", s.healthz)
+	m.HandleFunc("GET /readyz", s.readyz)
 	// The console: administration listener only, never the agent front door.
 	m.Handle("GET /{$}", web.Handler())
 	m.Handle("GET /console", web.Handler())
@@ -320,6 +320,18 @@ func storeStatus(err error) int {
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.opts.Version})
+}
+
+// readyz is liveness plus the store: a replica whose database is gone must
+// leave the Service rather than answer 503 to agents (gap G14).
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "store unreachable", "version": s.opts.Version})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ready", "version": s.opts.Version})
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {

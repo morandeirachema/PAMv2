@@ -59,6 +59,9 @@ func (m *Memstore) id() int64 {
 // Close implements store.Store.
 func (m *Memstore) Close() error { return nil }
 
+// Ping implements store.Store.
+func (m *Memstore) Ping(context.Context) error { return nil }
+
 // --- targets ---
 
 func (m *Memstore) CreateTarget(_ context.Context, t *store.Target) error {
@@ -870,4 +873,19 @@ func (m *Memstore) ExtendResumeToken(_ context.Context, jti string, until time.T
 		m.tokens[jti] = t
 	}
 	return nil
+}
+
+func (m *Memstore) ListChainAfter(_ context.Context, afterID int64, limit int) ([]store.ChainEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []store.ChainEvent{}
+	for _, ev := range m.chain {
+		if ev.ID > afterID {
+			out = append(out, ev)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
 }

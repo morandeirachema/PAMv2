@@ -179,6 +179,7 @@ shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 | 13 | Chain fidelity: full argument and result digests, complete arguments stored by digest before policy, fail-closed approval rows | ✅ v0.1.11 |
 | 14 | HA and lifecycle: upstream tools follow the store on every replica, stateless signed sessions, owner offboarding suspends agents, reserved usernames | ✅ v0.1.12 |
 | 15 | Bounding and throttling: failed-auth throttling, chain-counted rate on by default, batch and per-agent parked caps, byte-bounded results, collection grace, detached execution | ✅ v0.1.13 |
+| 16 | Database leg tripwire and server-side timeout, paged chain, readiness pings the store, CI proves the HA claim on Postgres and boots the image | ✅ v0.1.14 |
 
 ## Quick start
 

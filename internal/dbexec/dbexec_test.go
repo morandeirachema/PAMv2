@@ -2,6 +2,7 @@ package dbexec
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -66,6 +67,18 @@ func TestQueryJIT(t *testing.T) {
 	}
 	if _, err := c.Query(ctx, host, port, db, "pam_jit_test", "vaulted-db-pw", "SELECT * FROM nope", true); err == nil {
 		t.Fatal("sql error must be an error")
+	}
+	// Escape hatches are refused before any connection, whatever the role could do.
+	for _, sql := range []string{"COPY (SELECT 1) TO PROGRAM 'id'", "select pg_read_file('/etc/passwd')", "SELECT dblink_exec('x','y')", "select pg_terminate_backend(1)", "SET ROLE postgres", "ALTER SYSTEM SET x = 1", "create extension dblink"} {
+		if _, err := c.Query(ctx, host, port, db, "pam_jit_test", "WRONG-PASSWORD-NEVER-USED", sql, true); !errors.Is(err, ErrEscapeHatch) {
+			t.Fatalf("%q: %v", sql, err)
+		}
+	}
+	// The server-side statement timeout is set: a long sleep is cut by the server.
+	quick := c
+	quick.Timeout = time.Second
+	if _, err := quick.Query(ctx, host, port, db, "pam_jit_test", "vaulted-db-pw", "SELECT pg_sleep(5)", true); err == nil || !strings.Contains(strings.ToLower(err.Error()), "timeout") && !strings.Contains(err.Error(), "canceling") {
+		t.Fatalf("timeout not enforced: %v", err)
 	}
 	weird := Config{SSLMode: "weird"}
 	if _, err := weird.Query(ctx, host, port, db, "u", "p", "SELECT 1", true); err == nil {

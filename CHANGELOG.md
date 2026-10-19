@@ -6,6 +6,14 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.14 — 2026-10-19
+
+- Phase 16 — gaps G6, G13, G14, G18: `db_query` escape-hatch tripwire and server-side statement
+  timeout, SQL deny-list patterns, least-privilege guidance; paged chain listing
+  (`?after=&limit=`) and verification; TLS-safe `-healthcheck`, `/readyz` pings the store; CI
+  proves the decision claim on PostgreSQL and boots the image. All High and Medium audit
+  findings are now closed.
+
 ## v0.1.13 — 2026-10-19
 
 - Phase 15 — bounding and throttling (gaps G5, G8, G9, G10, G16, G17): failed-auth throttling

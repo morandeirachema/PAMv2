@@ -70,7 +70,9 @@ jobs:
       - name: pgstore contract suite
         env:
           PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
-        run: go test -race -count=1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api -run 'TestContract|TestQueryJIT|TestDBQuery'
+        # -p 1: these packages share one database and each Reset()s it, so they
+        # must not run in parallel processes.
+        run: go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres'
 
 
   image:
@@ -82,6 +84,17 @@ jobs:
       - name: image smoke
         # The binary answers -version from inside the distroless image.
         run: docker run --rm pamvmcp:ci -version
+      - name: image boots
+        # Start it for real on the memory store and let the HEALTHCHECK command
+        # (the binary's own -healthcheck, there is no shell or curl) prove it
+        # serves; then a second exec proves readyz answers.
+        run: |
+          KEY=$(docker run --rm pamvmcp:ci -genkey)
+          CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:ci)
+          for i in $(seq 1 20); do docker exec "$CID" /pamvmcp -healthcheck && break || sleep 1; done
+          docker exec "$CID" /pamvmcp -healthcheck
+          docker logs "$CID" | grep -q "mcp listening"
+          docker rm -f "$CID"
 
   manifests:
     runs-on: ubuntu-latest

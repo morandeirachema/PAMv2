@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–15 shipped (v0.1.13). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–16 shipped (v0.1.14). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -128,7 +128,7 @@ audit. Routes (final set grows per phase):
 
 | Route | Capability | Phase |
 |---|---|---|
-| `GET /healthz`, `GET /readyz` | — | 0/1 |
+| `GET /healthz` (liveness), `GET /readyz` (liveness + store ping; 503 when unreachable) | — | 0/1, 16 |
 | `GET /`, `GET /console` (the 5250 console; admin listener only) | — (the page; its API calls carry the key) | 6 |
 | `GET/POST /api/targets`, `GET/DELETE /api/targets/{id}` | read_inventory / manage_targets | 1 |
 | `GET/POST /api/targets/{id}/credentials`, `DELETE /api/credentials/{id}` | read_inventory / manage_credentials | 1 |
@@ -141,7 +141,7 @@ audit. Routes (final set grows per phase):
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` (`{"reason"}` optional) | approve | 4 |
 | `POST /api/targets/{id}/pin` (discover + pin; 502 when the upstream refuses), `GET /api/targets/{id}/tools` | manage_targets / read_inventory | 5 |
-| `GET /api/audit/verify[?min_last_id=]` (409 when not OK), `GET /api/audit/head`, `GET /api/audit/chain`, `GET /api/audit/ocsf` | read_audit | 8 |
+| `GET /api/audit/verify[?min_last_id=]` (409 when not OK; paged walk), `GET /api/audit/head`, `GET /api/audit/chain?after=<id>&limit=` (clamped, oldest-first), `GET /api/audit/ocsf` | read_audit | 8, 16 |
 | `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
 | `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
 
@@ -155,7 +155,7 @@ return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best
 
 `HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written before Phase 11 keep their five-field form and a seven-field array never collides with a five-field one. The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`, Phase 8);
-`Verify` walks oldest-first and reports the first broken id. The HMAC key and the signer seed
+`Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
 come from custody (`cmd/pamvmcp/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
 
 ### 2.7 `policy` ✅
@@ -226,7 +226,7 @@ Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (t
 
 ### 2.10 `sshexec`, `dbexec`, `cmdguard` ✅
 
-`dbexec.Config{Timeout, MaxRows, MaxBytes (1 MiB), SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call, a `;`-separated body refused, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt → Query.
+`dbexec.Config{Timeout, MaxRows, MaxBytes (1 MiB), SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call; before any connection a `;`-separated body is refused and `RefusedByTripwire` refuses the built-in escape hatches (`COPY … PROGRAM`, `pg_read_file`/`pg_ls_dir`/…, `dblink*`, `pg_terminate_backend`/`pg_cancel_backend`, `pg_reload_conf`, `lo_import`/`lo_export`, `SET ROLE`/`SESSION AUTHORIZATION`, `ALTER SYSTEM`, `CREATE EXTENSION`) with `ErrEscapeHatch`; then `SET LOCAL statement_timeout`/`lock_timeout` = the connector timeout, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt → Query.
 
 `sshexec.Config{Timeout, HostKeyCallback, MaxOutput}.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
@@ -347,6 +347,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 16 (v0.1.14).** `store.Store.Ping`, `ChainStore.ListChainAfter` (both stores, suite), `auditchain.Verify` paged (`verifyPage`), `dbexec.escapeHatches`/`RefusedByTripwire`/`ErrEscapeHatch` + `SET LOCAL` timeouts, `api.readyz`, `listChain` cursor, `-healthcheck` TLS loopback, `broker/park_pg_test.go`, CI `-p 1` + image boot, deny-list SQL patterns, k8s probe note, image tag v0.1.14. No schema change. |
 | 2026-10-19 | **Phase 15 (v0.1.13).** `ratelimit.Exceeded`, `api.Options{RatePerMin, AuthFailures, TrustedProxyHops}` (replacing `Limiter`), `api.clientIP`, throttling in `authz` and `agentAuth`, `rateActions`; `mcp.MaxBatch`; `store.CountParkedCalls(subject)`, `ExtendResumeToken`; `broker.maxParkedPerAgent`, `WithApprovalGrace`, `WithExecTimeout`, `rememberJTI/jtiFor`, array-aware `capResult`, no cached results, detached `Execute`; `dbexec.MaxBytes`; `agentid` touches once a minute; config `PAM_AUTH_RATE_PER_MIN`, `PAM_TRUSTED_PROXY_HOPS`, `PAM_APPROVAL_GRACE_MIN`, `PAM_AGENT_RATE_PER_MIN` default 120. No route or schema change. |
 | 2026-10-19 | **Phase 14 (v0.1.12).** `store.UpstreamPinStore.DeletePin/PinsVersion` (memstore `pinsGen`, pgstore aggregate), `mcp.Sessions` rewritten stateless (`Open`, `Get(id, subject)`, `SetClient`, `Close`), `api.Options.SessionKey`, `api.New` returns `error`, `api.syncUpstreamTools` + `pinsVersion`, drift calls `DeletePin`, `Execute` id check, `deleteTarget` drops tools, `deleteUser` suspends owned agents, `reservedNames`, `grant.delete` detail, `api/ha_test.go`. `deploy/k8s` image tag v0.1.12. No route or schema change. |
 | 2026-10-19 | **Phase 13 (v0.1.11).** `store.CallArgsStore` (memstore, pgstore + migration `0006_call_args`, storetest), `broker.canonicalArgs`, `WithArgsStore`, args stored in `ProcessCall` before policy (fail closed), full digests in `chainEvent`, `approver:` from `ApprovedBy(ctx)`, `chainApproval` returns its error and `Decide` fails closed with `ErrAuditUnavailable` (api → 503), `GET /api/runs/args/{hash}`. Routes 33 → 34. |

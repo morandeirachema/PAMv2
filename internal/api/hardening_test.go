@@ -121,6 +121,19 @@ func TestChainVerificationEndpoints(t *testing.T) {
 	if len(chain) != 2 || chain[0]["hmac"] == nil {
 		t.Fatalf("%v", chain)
 	}
+	// Cursor: the next page starts after the last id; limit=0 is clamped, never "all".
+	var next []map[string]any
+	h.want(h.do("GET", fmt.Sprintf("/api/audit/chain?after=%v&limit=2", chain[1]["id"]), adminKey, nil, &next), 200)
+	if len(next) != 2 || next[0]["id"].(float64) <= chain[1]["id"].(float64) {
+		t.Fatalf("cursor: %v", next)
+	}
+	var all []map[string]any
+	h.want(h.do("GET", "/api/audit/chain?limit=0", adminKey, nil, &all), 200)
+	if len(all) > 100 {
+		t.Fatal("limit=0 must clamp to the default page")
+	}
+	// readyz reflects the store.
+	h.want(h.do("GET", "/readyz", "", nil, nil), 200)
 	var ocsfOut []map[string]any
 	h.want(h.do("GET", "/api/audit/ocsf?limit=50", adminKey, nil, &ocsfOut), 200)
 	if len(ocsfOut) == 0 || ocsfOut[0]["class_uid"] == nil || ocsfOut[0]["metadata"].(map[string]any)["product"].(map[string]any)["vendor_name"] != "PAMvMCP" {
