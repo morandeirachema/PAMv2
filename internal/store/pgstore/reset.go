@@ -1,0 +1,11 @@
+package pgstore
+
+import "context"
+
+// Reset empties every table and restarts the sequences. It exists for the
+// conformance suite and is never called by the server: an administrator who
+// wants a clean database drops it.
+func (s *Store) Reset(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `TRUNCATE targets, credentials, agent_keys, target_grants, users, audit_events, chain_events, resume_tokens, upstream_pins, key_material RESTART IDENTITY CASCADE`)
+	return err
+}

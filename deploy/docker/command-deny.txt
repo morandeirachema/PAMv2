@@ -1,0 +1,14 @@
+# PAMvMCP command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
+# per line, matched against every ssh_exec command BEFORE any credential is
+# opened. A match is refused and audited as command.blocked. This is a tripwire
+# for the obviously destructive shape, not a containment boundary: policy
+# decides who may run what; this refuses what nobody should.
+\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\b
+\bmkfs(\.[a-z0-9]+)?\b
+\bdd\s+.*of=/dev/
+>\s*/dev/sd[a-z]
+\bshutdown\b|\breboot\b|\bhalt\b|\bpoweroff\b
+\bchmod\s+(-R\s+)?0?777\s+/
+\bcurl\b.*\|\s*(ba)?sh\b
+\bwget\b.*\|\s*(ba)?sh\b
+\buserdel\b|\bpasswd\b

@@ -6,6 +6,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.5 — 2026-10-19
+
+- Phase 7 — PostgreSQL and deployment: `pgstore` (pgx, embedded migrations applied at start,
+  advisory-locked chain appends, atomic token spend), the `storetest` conformance suite run
+  against memstore and live PostgreSQL, `deploy/docker` (distroless non-root image with
+  `-healthcheck`, Compose with hardened Postgres) and `deploy/k8s` (restricted Pod Security,
+  two Services, NetworkPolicy, ConfigMap for policy + deny list, kustomization). Docker and
+  Kubernetes are the only supported deployments.
+
 ## v0.1.4 — 2026-10-19
 
 - Phase 6 — the 5250 console: an embedded AS/400-style green-screen for administrators,

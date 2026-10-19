@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–6 (v0.1.4). Sections for later phases say so in their
+> Last updated: 2026-10-19 · Reflects: Phases 0–7 (v0.1.5). Sections for later phases say so in their
 > heading and describe the shipped design; their recipes become live as each phase lands.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
@@ -28,9 +28,31 @@ the audit trail. For *why* it is built this way read the
 ## 2. Install and run
 
 **PAMvMCP runs as a container, under Docker or Kubernetes.** Those are the only supported
-deployments; there is no virtual appliance and no host installation. The images, compose file
-and manifests arrive with Phase 7 (`deploy/docker`, `deploy/k8s`). Until then, and for
-development, build and run the binary directly with the in-memory store:
+deployments; there is no virtual appliance and no host installation.
+
+**Docker Compose** (PAMvMCP + a hardened PostgreSQL):
+
+```bash
+cd deploy/docker
+cp .env.example .env            # set PAM_DB_PASSWORD, PAM_API_KEY, and PAM_MASTER_KEY from `pamvmcp -genkey`
+$EDITOR policy.yaml command-deny.txt
+docker compose up --build       # console + REST on :8080, MCP front door on :8443
+```
+
+**Kubernetes** (bring your own PostgreSQL):
+
+```bash
+kubectl apply -k deploy/k8s
+kubectl -n pamvmcp create secret generic pamvmcp-secrets \
+  --from-literal=PAM_MASTER_KEY="$(pamvmcp -genkey)" --from-literal=PAM_API_KEY='…' \
+  --from-literal=PAM_DATABASE_URL='postgres://…?sslmode=require'
+```
+
+Two Services come out: `pamvmcp-admin:8080` and `pamvmcp-mcp:8443`. Read
+[deploy/docker/README.md](../deploy/docker/README.md) and
+[deploy/k8s/README.md](../deploy/k8s/README.md) for what each manifest hardens and why.
+
+**For development only**, build and run the binary directly with the in-memory store:
 
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH      # wherever your Go lives
@@ -68,7 +90,7 @@ message naming the variable.
 |---|---|---|
 | `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
 | `PAM_MCP_ADDR` | *(empty)* | Separate listener for the agent front door `/mcp`; `off` disables it |
-| `PAM_DATABASE_URL` | — | `memory`, or `postgres://…` (Phase 7) |
+| `PAM_DATABASE_URL` | — | `postgres://…` (migrated at start), or `memory` for demos and tests |
 | `PAM_MASTER_KEY` | — | Vault root key from `-genkey`. Back it up separately from the database |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
@@ -447,6 +469,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 7 (v0.1.5): §2 Docker Compose and Kubernetes are the install path; PostgreSQL is the store. |
 | 2026-10-19 | Phase 6 (v0.1.4): §4.1 the console. |
 | 2026-10-19 | Phase 5 (v0.1.3): §11 upstream gateway is live. |
 | 2026-10-19 | Phase 4 (v0.1.2): §10 approvals and resume are live. |

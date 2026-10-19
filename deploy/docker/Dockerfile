@@ -1,0 +1,26 @@
+# PAMvMCP container image. Two stages: build a static binary, ship it on a
+# distroless, non-root base with no shell. The HEALTHCHECK uses the binary's
+# own -healthcheck flag because there is no curl or wget in the image.
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG VERSION=dev
+ARG COMMIT=none
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+    -o /out/pamvmcp ./cmd/pamvmcp
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/pamvmcp /pamvmcp
+COPY deploy/policy.example.yaml /etc/pamvmcp/policy.yaml
+COPY deploy/command-deny.example.txt /etc/pamvmcp/command-deny.txt
+USER nonroot:nonroot
+EXPOSE 8080 8443
+ENV PAM_LISTEN_ADDR=:8080 \
+    PAM_MCP_ADDR=:8443 \
+    PAM_POLICY_FILE=/etc/pamvmcp/policy.yaml \
+    PAM_COMMAND_DENY_FILE=/etc/pamvmcp/command-deny.txt
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s CMD ["/pamvmcp", "-healthcheck"]
+ENTRYPOINT ["/pamvmcp"]

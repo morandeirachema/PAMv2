@@ -1,0 +1,21 @@
+# Two Services, one per surface, so the agent front door and administration can
+# be exposed on different paths (different ingresses, different NetworkPolicies).
+apiVersion: v1
+kind: Service
+metadata:
+  name: pamvmcp-admin
+  namespace: pamvmcp
+spec:
+  selector: { app: pamvmcp }
+  ports:
+    - { name: admin, port: 8080, targetPort: admin }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pamvmcp-mcp
+  namespace: pamvmcp
+spec:
+  selector: { app: pamvmcp }
+  ports:
+    - { name: mcp, port: 8443, targetPort: mcp }

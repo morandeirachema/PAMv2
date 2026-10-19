@@ -33,6 +33,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamvmcp/internal/store/pgstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -104,12 +105,15 @@ func runHealthcheck() error {
 	return nil
 }
 
-// openStore picks the store implementation from PAM_DATABASE_URL.
-func openStore(cfg *config.Config) (store.Store, error) {
+// openStore picks the store implementation from PAM_DATABASE_URL: the
+// in-memory store for demos and tests, PostgreSQL (migrated at open) otherwise.
+func openStore(ctx context.Context, cfg *config.Config) (store.Store, error) {
 	if cfg.DatabaseURL == "memory" {
 		return memstore.New(), nil
 	}
-	return nil, errors.New("PostgreSQL store arrives in Phase 7; use PAM_DATABASE_URL=memory")
+	octx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return pgstore.Open(octx, cfg.DatabaseURL)
 }
 
 // run builds and starts the server, blocking until SIGINT/SIGTERM. The order
@@ -128,17 +132,19 @@ func run() error {
 	}
 	log.Info("vault ready", "kek", v.KEKID())
 
-	st, err := openStore(cfg)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	if cfg.DatabaseURL == "memory" {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
+	} else {
+		log.Info("postgres store ready (migrations applied)")
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	resolver := auth.NewResolver(cfg.APIKey, st)
 	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != ""}

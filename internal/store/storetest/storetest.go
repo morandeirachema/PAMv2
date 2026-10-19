@@ -1,0 +1,346 @@
+// Package storetest is the store conformance suite: one set of behavioural
+// tests every store.Store implementation must pass. It is the only thing
+// holding memstore and pgstore to identical semantics — when it misses a case
+// the two can silently diverge, so every Store method is exercised here.
+package storetest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// Run executes the suite against a fresh, empty store produced by open.
+func Run(t *testing.T, open func(t *testing.T) store.Store) {
+	t.Helper()
+	cases := []struct {
+		name string
+		fn   func(t *testing.T, st store.Store)
+	}{
+		{"targets", testTargets}, {"credentials", testCredentials}, {"agentKeys", testAgentKeys},
+		{"grants", testGrants}, {"users", testUsers}, {"audit", testAudit}, {"chain", testChain},
+		{"resumeTokens", testResumeTokens}, {"pins", testPins}, {"keyMaterial", testKeyMaterial},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantErr(t *testing.T, err, want error) {
+	t.Helper()
+	if !errors.Is(err, want) {
+		t.Fatalf("got %v, want %v", err, want)
+	}
+}
+
+func mkTarget(t *testing.T, st store.Store, name string) *store.Target {
+	t.Helper()
+	tg := &store.Target{Name: name, Kind: store.TargetKindSSH, Host: "h", Port: 22}
+	must(t, st.CreateTarget(context.Background(), tg))
+	return tg
+}
+
+func testTargets(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	a := mkTarget(t, st, "alpha")
+	if a.ID == 0 || a.CreatedAt.IsZero() {
+		t.Fatal("id/created_at not assigned")
+	}
+	wantErr(t, st.CreateTarget(ctx, &store.Target{Name: "Alpha", Kind: "ssh", Host: "h", Port: 22}), store.ErrConflict)
+	m := &store.Target{Name: "mcp-1", Kind: store.TargetKindMCP, URL: "https://up/mcp"}
+	must(t, st.CreateTarget(ctx, m))
+	got, err := st.GetTarget(ctx, m.ID)
+	must(t, err)
+	if got.URL != "https://up/mcp" || got.Kind != store.TargetKindMCP {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := st.GetTargetByName(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.GetTargetByName(ctx, "nope")
+	wantErr(t, err, store.ErrNotFound)
+	list, err := st.ListTargets(ctx)
+	must(t, err)
+	if len(list) != 2 || list[0].ID != a.ID {
+		t.Fatalf("list %+v", list)
+	}
+	must(t, st.DeleteTarget(ctx, a.ID))
+	wantErr(t, st.DeleteTarget(ctx, a.ID), store.ErrNotFound)
+	_, err = st.GetTarget(ctx, a.ID)
+	wantErr(t, err, store.ErrNotFound)
+}
+
+func testCredentials(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	tg := mkTarget(t, st, "t1")
+	c := &store.Credential{TargetID: tg.ID, Username: "root", Kind: store.CredPassword}
+	must(t, st.CreateCredential(ctx, c))
+	wantErr(t, st.CreateCredential(ctx, &store.Credential{TargetID: 9999, Kind: "password"}), store.ErrNotFound)
+	must(t, st.SetCredentialSecret(ctx, c.ID, "v1:abc"))
+	wantErr(t, st.SetCredentialSecret(ctx, 9999, "x"), store.ErrNotFound)
+	got, err := st.GetCredential(ctx, c.ID)
+	must(t, err)
+	if got.SecretEnc != "v1:abc" || got.Username != "root" {
+		t.Fatalf("%+v", got)
+	}
+	h := &store.Credential{TargetID: tg.ID, Kind: store.CredHeader, HeaderName: "X-Api-Key"}
+	must(t, st.CreateCredential(ctx, h))
+	list, err := st.ListCredentials(ctx, tg.ID)
+	must(t, err)
+	if len(list) != 2 || list[0].SecretEnc != "v1:abc" || list[1].HeaderName != "X-Api-Key" {
+		t.Fatalf("%+v", list)
+	}
+	all, _ := st.ListCredentials(ctx, 0)
+	if len(all) != 2 {
+		t.Fatal("list all")
+	}
+	must(t, st.DeleteCredential(ctx, h.ID))
+	wantErr(t, st.DeleteCredential(ctx, h.ID), store.ErrNotFound)
+	// Cascade on target delete.
+	must(t, st.DeleteTarget(ctx, tg.ID))
+	_, err = st.GetCredential(ctx, c.ID)
+	wantErr(t, err, store.ErrNotFound)
+}
+
+func testAgentKeys(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	exp := time.Now().Add(time.Hour).UTC().Truncate(time.Microsecond)
+	k := &store.AgentKey{Name: "bot", Owner: "alice", TokenHash: "h1", ExpiresAt: &exp}
+	must(t, st.CreateAgentKey(ctx, k))
+	wantErr(t, st.CreateAgentKey(ctx, &store.AgentKey{Name: "BOT", Owner: "a", TokenHash: "h2"}), store.ErrConflict)
+	got, err := st.GetAgentKeyByTokenHash(ctx, "h1")
+	must(t, err)
+	if got.Name != "bot" || got.ExpiresAt == nil || !got.ExpiresAt.Equal(exp) || got.LastUsedAt != nil {
+		t.Fatalf("%+v", got)
+	}
+	// Mutating the returned row must not touch the stored one.
+	*got.ExpiresAt = time.Time{}
+	again, _ := st.GetAgentKey(ctx, k.ID)
+	if again.ExpiresAt.IsZero() {
+		t.Fatal("stored row mutated through the returned pointer")
+	}
+	if _, err := st.GetAgentKeyByName(ctx, "bot"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.GetAgentKeyByTokenHash(ctx, "nope")
+	wantErr(t, err, store.ErrNotFound)
+	must(t, st.SetAgentKeyDisabled(ctx, k.ID, true))
+	// Disabled keys are still returned by hash; the verifier decides.
+	got, _ = st.GetAgentKeyByTokenHash(ctx, "h1")
+	if !got.Disabled {
+		t.Fatal("disabled not persisted")
+	}
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	must(t, st.TouchAgentKey(ctx, k.ID, at))
+	got, _ = st.GetAgentKey(ctx, k.ID)
+	if got.LastUsedAt == nil || !got.LastUsedAt.Equal(at) {
+		t.Fatalf("touch: %+v", got.LastUsedAt)
+	}
+	wantErr(t, st.TouchAgentKey(ctx, 9999, at), store.ErrNotFound)
+	list, _ := st.ListAgentKeys(ctx)
+	if len(list) != 1 {
+		t.Fatal("list")
+	}
+	must(t, st.DeleteAgentKey(ctx, k.ID))
+	wantErr(t, st.DeleteAgentKey(ctx, k.ID), store.ErrNotFound)
+}
+
+func testGrants(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	t1, t2 := mkTarget(t, st, "g1"), mkTarget(t, st, "g2")
+	must(t, st.CreateAgentKey(ctx, &store.AgentKey{Name: "bot", Owner: "a", TokenHash: "h"}))
+	g := &store.TargetGrant{TargetID: t1.ID, Agent: "bot"}
+	must(t, st.CreateGrant(ctx, g))
+	wantErr(t, st.CreateGrant(ctx, &store.TargetGrant{TargetID: t1.ID, Agent: "bot"}), store.ErrConflict)
+	wantErr(t, st.CreateGrant(ctx, &store.TargetGrant{TargetID: 9999, Agent: "bot"}), store.ErrNotFound)
+	must(t, st.CreateGrant(ctx, &store.TargetGrant{TargetID: t2.ID, Agent: "bot"}))
+	must(t, st.CreateGrant(ctx, &store.TargetGrant{TargetID: t2.ID, Agent: "other"}))
+	one, _ := st.ListGrants(ctx, t1.ID)
+	all, _ := st.ListGrants(ctx, 0)
+	if len(one) != 1 || len(all) != 3 || all[0].ID != g.ID {
+		t.Fatalf("%d %d", len(one), len(all))
+	}
+	must(t, st.DeleteGrant(ctx, g.ID))
+	wantErr(t, st.DeleteGrant(ctx, g.ID), store.ErrNotFound)
+	// Deleting an agent key drops its grants; deleting a target drops its grants.
+	k, _ := st.GetAgentKeyByName(ctx, "bot")
+	must(t, st.DeleteAgentKey(ctx, k.ID))
+	all, _ = st.ListGrants(ctx, 0)
+	if len(all) != 1 || all[0].Agent != "other" {
+		t.Fatalf("agent cascade: %+v", all)
+	}
+	must(t, st.DeleteTarget(ctx, t2.ID))
+	all, _ = st.ListGrants(ctx, 0)
+	if len(all) != 0 {
+		t.Fatal("target cascade")
+	}
+}
+
+func testUsers(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	u := &store.User{Username: "alice", Role: "approver", Groups: []string{"sre"}, TokenHash: "t1"}
+	must(t, st.CreateUser(ctx, u))
+	wantErr(t, st.CreateUser(ctx, &store.User{Username: "Alice", Role: "auditor", TokenHash: "t2"}), store.ErrConflict)
+	must(t, st.CreateUser(ctx, &store.User{Username: "bob", Role: "auditor", TokenHash: "t3"}))
+	got, err := st.GetUserByTokenHash(ctx, "t1")
+	must(t, err)
+	if got.Username != "alice" || len(got.Groups) != 1 || got.Groups[0] != "sre" {
+		t.Fatalf("%+v", got)
+	}
+	got.Groups[0] = "mutated"
+	again, _ := st.GetUserByName(ctx, "ALICE")
+	if again.Groups[0] != "sre" {
+		t.Fatal("groups mutated through the returned slice")
+	}
+	bob, _ := st.GetUserByName(ctx, "bob")
+	if len(bob.Groups) != 0 {
+		t.Fatalf("empty groups: %v", bob.Groups)
+	}
+	_, err = st.GetUserByTokenHash(ctx, "nope")
+	wantErr(t, err, store.ErrNotFound)
+	list, _ := st.ListUsers(ctx)
+	if len(list) != 2 {
+		t.Fatal("list")
+	}
+	must(t, st.DeleteUser(ctx, u.ID))
+	wantErr(t, st.DeleteUser(ctx, u.ID), store.ErrNotFound)
+}
+
+func testAudit(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		must(t, st.AppendAudit(ctx, &store.AuditEvent{Actor: "admin", Action: "x", Detail: "n"}))
+	}
+	ev := &store.AuditEvent{Actor: "admin", Action: "last", Detail: "d"}
+	must(t, st.AppendAudit(ctx, ev))
+	if ev.ID == 0 || ev.TS.IsZero() {
+		t.Fatal("id/ts not assigned")
+	}
+	newest, err := st.ListAudit(ctx, 2)
+	must(t, err)
+	if len(newest) != 2 || newest[0].Action != "last" {
+		t.Fatalf("%+v", newest)
+	}
+	all, _ := st.ListAudit(ctx, 0)
+	if len(all) != 6 {
+		t.Fatal("default page")
+	}
+}
+
+func testChain(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	head, err := st.GetChainHead(ctx)
+	must(t, err)
+	if head != nil {
+		t.Fatal("genesis head not nil")
+	}
+	var seenHeads []*store.ChainEvent
+	for i := 0; i < 3; i++ {
+		ev, err := st.AppendChainLinked(ctx, func(h *store.ChainEvent) store.ChainEvent {
+			seenHeads = append(seenHeads, h)
+			prev := []byte{}
+			if h != nil {
+				prev = h.HMAC
+			}
+			return store.ChainEvent{Actor: "bot", OnBehalfOf: "alice", Action: "a", Detail: "d", Scope: "s", PrevHash: prev, HMAC: []byte{byte(i + 1)}}
+		})
+		must(t, err)
+		if ev.ID == 0 || ev.TS.IsZero() || ev.HMAC[0] != byte(i+1) {
+			t.Fatalf("%+v", ev)
+		}
+	}
+	if seenHeads[0] != nil || seenHeads[1] == nil || seenHeads[1].HMAC[0] != 1 || seenHeads[2].HMAC[0] != 2 {
+		t.Fatal("link did not see the running head")
+	}
+	all, _ := st.ListChain(ctx, 0)
+	two, _ := st.ListChain(ctx, 2)
+	if len(all) != 3 || len(two) != 2 || all[0].HMAC[0] != 1 || len(all[0].PrevHash) != 0 || all[1].PrevHash[0] != 1 {
+		t.Fatalf("%+v", all)
+	}
+	head, _ = st.GetChainHead(ctx)
+	if head == nil || head.HMAC[0] != 3 || head.OnBehalfOf != "alice" || head.Scope != "s" {
+		t.Fatalf("%+v", head)
+	}
+}
+
+func testResumeTokens(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	tok := &store.ResumeToken{JTI: "j1", CallID: "c1", Subject: "agent-key:1", ExpiresAt: now.Add(time.Minute)}
+	must(t, st.CreateResumeToken(ctx, tok))
+	wantErr(t, st.CreateResumeToken(ctx, tok), store.ErrConflict)
+	id, err := st.PeekResumeToken(ctx, "j1", "agent-key:1", now)
+	must(t, err)
+	if id != "c1" {
+		t.Fatal(id)
+	}
+	_, err = st.PeekResumeToken(ctx, "j1", "agent-key:2", now)
+	wantErr(t, err, store.ErrNotFound) // foreign subject
+	_, err = st.PeekResumeToken(ctx, "j1", "agent-key:1", now.Add(2*time.Minute))
+	wantErr(t, err, store.ErrNotFound) // expired
+	_, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:2", now)
+	wantErr(t, err, store.ErrNotFound)
+	id, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:1", now)
+	must(t, err)
+	if id != "c1" {
+		t.Fatal(id)
+	}
+	_, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:1", now)
+	wantErr(t, err, store.ErrTokenSpent)
+	_, err = st.PeekResumeToken(ctx, "j1", "agent-key:1", now)
+	wantErr(t, err, store.ErrTokenSpent)
+}
+
+func testPins(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	tg := mkTarget(t, st, "up")
+	wantErr(t, st.ReplacePins(ctx, 9999, nil), store.ErrNotFound)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pins := []store.UpstreamPin{
+		{TargetID: tg.ID, ToolName: "zeta", Hash: "h2", Description: "z", Schema: []byte(`{"type":"object"}`), PinnedAt: now, PinnedBy: "admin"},
+		{TargetID: tg.ID, ToolName: "alpha", Hash: "h1", Description: "a", Schema: []byte(`{"type":"object","properties":{"sql":{"type":"string"}}}`), PinnedAt: now, PinnedBy: "admin"},
+	}
+	must(t, st.ReplacePins(ctx, tg.ID, pins))
+	got, err := st.ListPins(ctx, tg.ID)
+	must(t, err)
+	if len(got) != 2 || got[0].ToolName != "alpha" || got[1].ToolName != "zeta" || string(got[0].Schema) == "" || got[0].PinnedBy != "admin" {
+		t.Fatalf("%+v", got)
+	}
+	must(t, st.ReplacePins(ctx, tg.ID, pins[:1]))
+	got, _ = st.ListPins(ctx, tg.ID)
+	if len(got) != 1 || got[0].ToolName != "zeta" {
+		t.Fatalf("replace: %+v", got)
+	}
+	all, _ := st.ListPins(ctx, 0)
+	if len(all) != 1 {
+		t.Fatal("list all")
+	}
+	must(t, st.DeleteTarget(ctx, tg.ID))
+	all, _ = st.ListPins(ctx, 0)
+	if len(all) != 0 {
+		t.Fatal("pins not cascaded")
+	}
+}
+
+func testKeyMaterial(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	_, err := st.GetKeyMaterial(ctx, "k")
+	wantErr(t, err, store.ErrNotFound)
+	must(t, st.PutKeyMaterial(ctx, "k", "v1:sealed"))
+	wantErr(t, st.PutKeyMaterial(ctx, "k", "v1:other"), store.ErrConflict)
+	v, err := st.GetKeyMaterial(ctx, "k")
+	must(t, err)
+	if v != "v1:sealed" {
+		t.Fatal(v)
+	}
+}
