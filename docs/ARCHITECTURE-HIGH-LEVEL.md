@@ -1,0 +1,275 @@
+# PAMvMCP — High-Level Architecture
+
+> **Living document.** Update this on every change that alters components, boundaries, data
+> flows or trust zones. Keep it conceptual — implementation detail belongs in
+> [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
+>
+> Last updated: 2026-10-19 · Reflects: Phase 0 shipped; Phases 1–8 designed (status column below).
+
+> ⚠️ Educational project — see the note at the top of the [README](../README.md).
+
+## 1. Purpose and the one idea
+
+PAMvMCP is a Privileged Access Management system whose **only requesters are AI agents**. An
+agent reaches privileged things — a machine, a database, a cloud account held behind another
+MCP server — exclusively through PAMvMCP, which speaks the
+[Model Context Protocol](https://modelcontextprotocol.io) to the agent and holds every
+credential itself.
+
+> **Trust the chokepoint, not the agent.**
+
+An agent is assumed fallible or actively subverted (prompt injection, a poisoned tool
+description, a compromised upstream model, a malicious operator of the agent). PAMvMCP never
+relies on the agent behaving well. Every privileged action is funnelled through one
+server-side broker that
+
+1. holds **only an identity key** for the agent — never a target credential;
+2. decides `allow / deny / require_approval` from **policy over the verified caller, the tool
+   and its arguments**, first match wins, default deny;
+3. executes an approved action **server-side**, injecting the credential just-in-time, and
+   returns **only the result**; and
+4. writes every step to a **keyed-HMAC hash-chained, signed** audit log.
+
+The agent's compromise is therefore bounded by *what policy allows*, not by what the agent
+decides to attempt.
+
+### How this differs from PAMv1
+
+[PAMv1](https://github.com/morandeirachema/PAMv1) is a general PAM: a human's SSH, RDP, WinRM or
+database **session** is brokered through a proxy, with an AI-agent broker added alongside.
+PAMvMCP inverts the proportions: the agent broker **is** the product, and there is no human
+session path at all. Consequences:
+
+- **No session proxy, no recordings of a terminal.** The unit of privilege is a *tool call*,
+  typed and bounded, never an interactive stream a human types into. What a human recording
+  gives PAMv1, the per-call audit chain gives PAMvMCP.
+- **Humans have three roles — administrator, approver, auditor — and no "user".** Nobody
+  connects through PAMvMCP except an agent.
+- **Two brokering modes** (§5): PAMvMCP can *be* the tool (execute a command on a machine
+  with a JIT credential) or *front* another MCP server that holds the privilege.
+- **Zero standing access by default.** A target with no grant is reachable by no agent. There
+  is no "ungated target is open to everyone" convenience.
+
+## 2. Actors and trust zones
+
+```mermaid
+flowchart TB
+    subgraph Z0["Zone 0: agents (untrusted)"]
+        AG["AI agent · MCP client<br/>Claude Code, IDE agents, orchestrators"]
+        SUB["Sub-agent<br/>(delegated identity, later phase)"]
+    end
+
+    subgraph ZH["Zone H: humans (semi-trusted, authenticated)"]
+        ADM["Administrator"]
+        APR["Approver"]
+        AUD["Auditor"]
+    end
+
+    subgraph Z1["Zone 1: PAMvMCP control plane (trusted)"]
+        FD["MCP front door<br/>Streamable HTTP"]
+        PE["Policy engine"]
+        BR["Broker"]
+        VT["Vault"]
+        AC["Audit chain"]
+        API["Admin REST API + 5250 console"]
+    end
+
+    subgraph Z2["Zone 2: data (restricted)"]
+        DB[("PostgreSQL")]
+    end
+
+    subgraph Z3["Zone 3: targets (privileged)"]
+        LNX["Machines (SSH)"]
+        UP["Upstream MCP servers<br/>DB · cloud · SaaS · internal tools"]
+    end
+
+    AG -->|"Bearer agent key"| FD
+    SUB -->|"Bearer agent key"| FD
+    ADM -->|"X-API-Key / token"| API
+    APR --> API
+    AUD --> API
+    FD --> PE --> BR
+    BR --> VT
+    BR --> AC
+    API --> VT
+    API --> AC
+    VT --> DB
+    AC --> DB
+    API --> DB
+    BR -->|"JIT credential"| LNX
+    BR -->|"JIT bearer / header"| UP
+```
+
+| Zone | Trust | What crosses the boundary |
+|---|---|---|
+| **0 · agents** | none | MCP over HTTPS with an agent bearer key; receives results only, never a credential |
+| **H · humans** | authenticated, role-bound | REST/console with an admin key or per-user token; approvers decide parked calls; auditors read |
+| **1 · control plane** | trusted; the only place a plaintext secret ever exists, transiently | — |
+| **2 · data** | restricted; holds ciphertext and the audit trail | the vault KEK is **not** here — a database dump alone yields nothing |
+| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header |
+
+The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
+network interface than Zone H traffic: agents never see the administration surface.
+
+## 3. Components (responsibility view)
+
+| Component | Responsibility | Status |
+|---|---|---|
+| **Vault** | Envelope encryption of every secret; pluggable KEK; AAD bound to the owning record | ✅ Phase 0 |
+| **Configuration** | Strict `PAM_*` parsing, fail-loud, cross-field validation | ✅ Phase 0 |
+| **Inventory + Admin API** | Targets, credentials (vaulted on write), agent keys, grants, human users; `authz` by capability; audit on every sensitive action | ⬜ Phase 1 |
+| **Audit trail** | Append-only, actor on every row; readable by auditors | ⬜ Phase 1 |
+| **Agent identity** | Static bearer keys with a mandatory accountable human owner, expiry, disable | ⬜ Phase 2 |
+| **Policy engine** | YAML rules over caller + tool + arguments; first match wins; implicit deny; `require_approval` with approver groups | ⬜ Phase 2 |
+| **Broker** | The one decision loop: validate → policy → capability backstop → chain → execute → chain; parks approvals; caps results | ⬜ Phase 2 |
+| **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ⬜ Phase 2 |
+| **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ⬜ Phase 2 |
+| **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ⬜ Phase 3 |
+| **Human in the loop** | Parked calls, four-eyes, approver groups, single-use resume tokens, re-validation at decision time | ⬜ Phase 4 |
+| **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, credential injected per call | ⬜ Phase 5 |
+| **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors | ⬜ Phase 6 |
+| **PostgreSQL store + deploy** | pgstore with migrations; container deploy | ⬜ Phase 7 |
+| **Hardening** | Rate limits, budgets, chain verification endpoints, OCSF export, alerting | ⬜ Phase 8 |
+
+## 4. Identities and roles
+
+| Identity | Kind | Authenticates with | May |
+|---|---|---|---|
+| **agent** | non-human | `Authorization: Bearer <agent key>` on `/mcp` | call brokered tools; list the targets it is granted |
+| **admin** | human | `X-API-Key` (bootstrap) or a per-user token | manage targets, credentials, agents, grants, users; read audit; approve (superuser) |
+| **approver** | human | per-user token | read inventory and audit; decide parked calls |
+| **auditor** | human | per-user token | read inventory and audit |
+
+An **agent key carries an accountable human owner**, mandatory at creation. Separation of
+duties rests on it: the owner may not approve their own agent's call. Later phases add SPIFFE
+JWT-SVIDs and RFC 8693 delegation so a sub-agent's call carries its whole actor chain.
+
+**Grants** bind an agent to a target. A target with no grant for the calling agent is invisible
+to it (inventory tools answer for granted targets only) and unreachable by every acting tool.
+Policy decides *what* may be done; grants decide *where*.
+
+## 5. The two brokering modes
+
+### 5.1 Native tools — PAMvMCP is the tool
+
+The broker itself performs the privileged action with the vaulted credential. `ssh_exec` is
+the first: the agent asks for `{target, command}`; PAMvMCP checks the grant, runs the command
+guard, writes the chain event, decrypts the credential, dials the machine, runs exactly that
+command, and returns `{output, exit_code, truncated}`. The credential exists in memory for the
+length of the dial and appears in no result, log or audit row.
+
+### 5.2 Upstream MCP gateway — PAMvMCP fronts the tool
+
+Many privileged capabilities already come as MCP servers (a database server, a cloud
+provider's server, an internal tools server) and each wants a credential the agent should not
+hold. An administrator registers such a server as a **target of kind `mcp`** with its
+credential vaulted. PAMvMCP connects to it as an MCP client, discovers its tools and **pins**
+them (a hash of names, descriptions and input schemas). Each upstream tool becomes a brokered
+tool named `<target>__<tool>`, listed to agents that are granted the target and that policy
+could ever allow, and governed by the same rule engine as a native tool. On an allowed call the
+broker forwards the arguments to the upstream with the vaulted credential injected as a header
+and returns the upstream's result.
+
+Pinning matters: a tool description is an instruction the agent's model reads. An upstream
+that changes a description or schema after onboarding (the "rug pull") has its changed tool
+hidden and the drift audited until an administrator re-pins. Namespacing matters: two upstreams
+cannot shadow each other's tool names.
+
+## 6. Data flows
+
+### 6.1 An allowed tool call
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Ag as Agent (MCP client)
+    participant FD as MCP front door
+    participant ID as agentid
+    participant PE as policy
+    participant BR as broker
+    participant AC as audit chain
+    participant VT as vault
+    participant T as Target
+
+    Ag->>FD: POST /mcp tools/call {name, arguments}
+    FD->>ID: verify bearer → Identity{agent, owner}
+    FD->>BR: ProcessCall(identity, call)
+    BR->>BR: validate arguments against the tool's declared schema
+    BR->>PE: Evaluate(caller, tool, args)
+    PE-->>BR: allow (rule id)
+    BR->>BR: capability backstop (agent role holds call_tool)
+    BR->>AC: tool_call.requested — refused if the chain cannot be written
+    BR->>VT: decrypt credential (AAD = target/credential)
+    BR->>T: act with the credential
+    T-->>BR: result
+    BR->>AC: tool_call.executed (result hash, bytes, truncated)
+    BR-->>Ag: result only
+```
+
+### 6.2 A call that needs a human
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Ag as Agent
+    participant BR as broker
+    actor Ap as Approver (console)
+    participant AC as audit chain
+
+    Ag->>BR: tools/call → policy says require_approval
+    BR->>AC: tool_call.pending_approval
+    BR-->>Ag: {status: pending_approval, call_id, resume_token, expires_at}
+    Ap->>BR: GET /api/approvals · POST /api/approvals/{id}/approve
+    BR->>BR: approver ∈ rule's groups · approver ≠ agent owner · agent still valid
+    BR->>AC: approval.granted
+    BR->>BR: execute (JIT) and remember the outcome
+    Ag->>BR: broker/resume {resume_token} (single use, bound to this agent)
+    BR->>AC: tool_call.resumed
+    BR-->>Ag: result
+```
+
+### 6.3 An upstream MCP call
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Ag as Agent
+    participant BR as broker
+    participant VT as vault
+    participant UP as Upstream MCP server
+
+    Ag->>BR: tools/call billing-db__query {sql}
+    BR->>BR: grant · policy · pin check (tool unchanged since onboarding)
+    BR->>VT: decrypt the upstream's bearer
+    BR->>UP: POST /mcp tools/call query {sql} · Authorization: Bearer ‹vaulted›
+    UP-->>BR: result
+    BR-->>Ag: result (the bearer never leaves the broker)
+```
+
+## 7. Policy model
+
+A rule names **who** (`agents`, `not_agents`), **what** (`tool`, `when` conditions over
+`args.*` and `caller.*`) and the **effect** (`allow`, `deny`, `require_approval` with
+`approvers`). Rules are ordered; the first match wins; no match is a deny. Every value operator
+requires the argument to be present — a guard can never be defeated by sending less — and
+`present: false` is the one way to speak about absence. Arguments are validated against the
+tool's declared schema *before* policy sees them, so an undeclared, missing or mistyped
+argument is refused rather than silently unmatched. `ttl_seconds` narrows the deployment's
+approval window and is refused on an `allow` or `deny`, where it would mean nothing.
+
+## 8. Deployment shapes
+
+- **One binary, one database.** `pamvmcp` + PostgreSQL. The in-memory store is for demos and
+  tests only.
+- **Split listeners.** `PAM_LISTEN_ADDR` (admin + console) and `PAM_MCP_ADDR` (agents) can
+  sit on different interfaces; `PAM_MCP_ADDR=off` runs an administration-only instance.
+- **TLS** natively (`PAM_TLS_CERT/KEY`) or terminated in front; `PAM_REQUIRE_HTTPS` refuses
+  plaintext. Upstream MCP servers must be `https://` unless explicitly allowed.
+- **KEK outside the database.** `PAM_MASTER_KEY` for development; a KMS/HSM KEK is the
+  intended production shape.
+
+## 9. Change log
+
+| Date | Change |
+| --- | --- |
+| 2026-10-19 | **Phase 0.** Initial design: agent-only PAM, two brokering modes (native tools, upstream MCP gateway), three human roles, zero standing access by default, split listeners. Vault, config, logging and the binary ship; Phases 1–8 documented as the build plan. |

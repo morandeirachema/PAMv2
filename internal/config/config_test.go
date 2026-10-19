@@ -1,0 +1,83 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func setMinimal(t *testing.T) {
+	t.Helper()
+	t.Setenv("PAM_DATABASE_URL", "memory")
+	t.Setenv("PAM_MASTER_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+	t.Setenv("PAM_API_KEY", "0123456789abcdef0123")
+	t.Setenv("PAM_POLICY_FILE", "policy.yaml")
+}
+
+func TestLoadDefaults(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ListenAddr != ":8080" || !cfg.MCPEnabled() || cfg.ApprovalTTL.Minutes() != 15 || cfg.MaxArgBytes != 16384 {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+}
+
+func TestMissingRequired(t *testing.T) {
+	t.Setenv("PAM_DATABASE_URL", "")
+	t.Setenv("PAM_MASTER_KEY", "")
+	t.Setenv("PAM_API_KEY", "")
+	t.Setenv("PAM_POLICY_FILE", "")
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"PAM_DATABASE_URL", "PAM_MASTER_KEY", "PAM_API_KEY", "PAM_POLICY_FILE"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not name %s: %v", want, err)
+		}
+	}
+}
+
+func TestStrictBool(t *testing.T) {
+	setMinimal(t)
+	t.Setenv("PAM_REQUIRE_HTTPS", "yes")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_REQUIRE_HTTPS") {
+		t.Fatalf("garbage boolean accepted: %v", err)
+	}
+}
+
+func TestTLSAllOrNothing(t *testing.T) {
+	setMinimal(t)
+	t.Setenv("PAM_TLS_CERT", "cert.pem")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_TLS_KEY") {
+		t.Fatalf("half TLS config accepted: %v", err)
+	}
+	t.Setenv("PAM_TLS_CERT", "")
+	t.Setenv("PAM_REQUIRE_HTTPS", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("require-https without TLS accepted")
+	}
+}
+
+func TestMCPOffNeedsNoPolicy(t *testing.T) {
+	setMinimal(t)
+	t.Setenv("PAM_POLICY_FILE", "")
+	t.Setenv("PAM_MCP_ADDR", "off")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MCPEnabled() {
+		t.Fatal("MCP should be off")
+	}
+}
+
+func TestBadHMACKey(t *testing.T) {
+	setMinimal(t)
+	t.Setenv("PAM_AUDIT_HMAC_KEY", "dG9vc2hvcnQ=")
+	if _, err := Load(); err == nil {
+		t.Fatal("short HMAC key accepted")
+	}
+}
