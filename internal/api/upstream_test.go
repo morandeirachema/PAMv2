@@ -40,6 +40,7 @@ func TestUpstreamGateway(t *testing.T) {
 		mcptest.Tool{Name: "leak", Description: "echoes its request", Schema: map[string]any{"type": "object"}},
 		mcptest.Tool{Name: "drop", Description: "Drop a table", Schema: map[string]any{"type": "object"}},
 		mcptest.Tool{Name: "bad name!", Description: "unbrokerable", Schema: map[string]any{"type": "object"}},
+		mcptest.Tool{Name: "fancy", Description: "uses a combinator", Schema: map[string]any{"type": "object", "properties": map[string]any{"q": map[string]any{"oneOf": []any{map[string]any{"type": "string"}}}}}},
 	)
 	h := newMCPHarnessWith(t, gatewayPolicy, func(o *api.Options) { o.Upstream = mcp.ClientConfig{AllowHTTP: true} })
 
@@ -57,7 +58,7 @@ func TestUpstreamGateway(t *testing.T) {
 
 	var pinned map[string]any
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, &pinned), 200)
-	if len(pinned["pinned"].([]any)) != 3 || pinned["skipped"].(float64) != 1 {
+	if len(pinned["pinned"].([]any)) != 3 || pinned["skipped"].(float64) != 2 { // bad name + unsupported schema
 		t.Fatalf("pins: %v", pinned)
 	}
 	var pins []map[string]any
@@ -166,7 +167,7 @@ func TestUpstreamGateway(t *testing.T) {
 			t.Fatal("upstream secret in audit")
 		}
 	}
-	if seen["upstream.pinned"] != 3 || seen["upstream.pin_failed"] != 1 || seen["upstream.tools_drifted"] != 1 || seen["upstream.call"] != 3 {
+	if seen["upstream.pinned"] != 3 || seen["upstream.pin_failed"] != 1 || seen["upstream.tools_drifted"] != 1 || seen["upstream.call"] != 3 || seen["upstream.tool_skipped"] < 1 {
 		t.Fatalf("trail: %v", seen)
 	}
 }

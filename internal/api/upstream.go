@@ -199,6 +199,19 @@ func (s *Server) discoverPins(ctx context.Context, t *store.Target, by string) (
 		if len(schema) == 0 {
 			schema = json.RawMessage(`{"type":"object"}`)
 		}
+		// A schema the gate cannot evaluate is not pinned (gap G20): the agent
+		// would otherwise reach the upstream with arguments nothing checked.
+		var parsed map[string]any
+		if json.Unmarshal(schema, &parsed) != nil {
+			skipped++
+			s.audit(ctx, by, "upstream.tool_skipped", fmt.Sprintf("target:%s tool:%s reason:schema-not-an-object", t.Name, broker.Field(tl.Name, 64)))
+			continue
+		}
+		if k := broker.UnsupportedSchema(parsed); k != "" {
+			skipped++
+			s.audit(ctx, by, "upstream.tool_skipped", fmt.Sprintf("target:%s tool:%s reason:unsupported-schema-keyword keyword:%s", t.Name, broker.Field(tl.Name, 64), k))
+			continue
+		}
 		pins = append(pins, store.UpstreamPin{TargetID: t.ID, ToolName: tl.Name, Hash: pinHash(tl.Name, tl.Description, schema), Description: tl.Description, Schema: schema, PinnedAt: now, PinnedBy: by})
 	}
 	return pins, skipped, nil

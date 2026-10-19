@@ -251,6 +251,41 @@ func TestRawSchemaValidation(t *testing.T) {
 	if err := validateRaw("t", open, Args{"a": "x", "b": 1}); err != nil {
 		t.Fatal(err)
 	}
+	// additionalProperties as a sub-schema validates the undeclared keys (G20).
+	typed := map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}}, "additionalProperties": map[string]any{"type": "integer"}}
+	if err := validateRaw("t", typed, Args{"a": "x", "b": float64(2)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRaw("t", typed, Args{"a": "x", "b": "two"}); err == nil {
+		t.Fatal("undeclared key not validated against additionalProperties")
+	}
+	// items, bounds.
+	arr := map[string]any{"type": "object", "properties": map[string]any{
+		"ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": float64(1)}, "maxItems": float64(2)},
+		"n":   map[string]any{"type": "integer", "maximum": float64(10)},
+		"s":   map[string]any{"type": "string", "maxLength": float64(3)},
+	}}
+	if err := validateRaw("t", arr, Args{"ids": []any{float64(1), float64(2)}, "n": float64(10), "s": "abc"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []Args{{"ids": []any{"x"}}, {"ids": []any{float64(0)}}, {"ids": []any{float64(1), float64(2), float64(3)}}, {"n": float64(11)}, {"s": "abcd"}} {
+		if err := validateRaw("t", arr, bad); err == nil {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+	// Unsupported keywords are named, at any depth.
+	for _, sch := range []map[string]any{
+		{"type": "object", "oneOf": []any{}},
+		{"type": "object", "properties": map[string]any{"a": map[string]any{"$ref": "#/x"}}},
+		{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "array", "items": map[string]any{"anyOf": []any{}}}}},
+	} {
+		if UnsupportedSchema(sch) == "" {
+			t.Fatalf("%v not flagged", sch)
+		}
+	}
+	if UnsupportedSchema(arr) != "" {
+		t.Fatal("supported schema flagged")
+	}
 }
 
 func TestCapDropsArrays(t *testing.T) {
