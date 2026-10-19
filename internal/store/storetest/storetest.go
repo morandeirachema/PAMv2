@@ -101,8 +101,18 @@ func testCredentials(t *testing.T, st store.Store) {
 	if got.SecretEnc != "v1:abc" || got.Username != "root" {
 		t.Fatalf("%+v", got)
 	}
-	h := &store.Credential{TargetID: tg.ID, Kind: store.CredHeader, HeaderName: "X-Api-Key"}
+	// Reserved id, inserted sealed in one write; reusing the id conflicts.
+	rid, err := st.ReserveCredentialID(ctx)
+	must(t, err)
+	if rid <= c.ID {
+		t.Fatalf("reserved id %d not after %d", rid, c.ID)
+	}
+	h := &store.Credential{ID: rid, TargetID: tg.ID, Kind: store.CredHeader, HeaderName: "X-Api-Key", SecretEnc: "v1:sealed-at-insert"}
 	must(t, st.CreateCredential(ctx, h))
+	wantErr(t, st.CreateCredential(ctx, &store.Credential{ID: rid, TargetID: tg.ID, Kind: store.CredHeader}), store.ErrConflict)
+	if got, _ := st.GetCredential(ctx, rid); got.SecretEnc != "v1:sealed-at-insert" {
+		t.Fatalf("%+v", got)
+	}
 	list, err := st.ListCredentials(ctx, tg.ID)
 	must(t, err)
 	if len(list) != 2 || list[0].SecretEnc != "v1:abc" || list[1].HeaderName != "X-Api-Key" {

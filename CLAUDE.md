@@ -61,7 +61,7 @@ Single binary `cmd/pamvmcp` (`main.go` wires config → logging → vault → st
 **Store.** `store.Store` is composed of per-area interfaces; `memstore` (tests/demo) and `pgstore` (pgx, embedded `migrations/NNNN_*.sql` applied at `Open`) must both pass `store/storetest`. Add a method → add it to the suite. IDs in memstore are shared across tables (audit rows consume ids), so tests must read ids from responses.
 
 Load-bearing couplings:
-1. **Vault AAD parity.** `store.CredentialAAD(targetID, credentialID)` on encrypt (api) and decrypt (tools). A credential is inserted first to get its id, then sealed. Never inline the string.
+1. **Vault AAD parity.** `store.CredentialAAD(targetID, credentialID)` on encrypt (api) and decrypt (tools). The api reserves the id (`ReserveCredentialID`), seals under it, and inserts the row already sealed. Never inline the string.
 2. **Secrets never leave as data.** `Credential.SecretEnc` is `json:"-"`; plaintext exists only inside `Execute`. Untrusted strings reach audit details only through `broker.Field` (quoted, bounded).
 3. **Action names are constants** in `store/actions.go` (re-exported by `broker` as `ActionToolCall*`, `ActionApproval*`); both stores aggregate runs by them and `ocsf` classifies on the literal. Never re-type one.
 

@@ -130,7 +130,17 @@ func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
 
 const credCols = "id, target_id, username, kind, header_name, secret_enc, created_at"
 
+func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('credentials', 'id'))`).Scan(&id)
+	return id, err
+}
+
 func (s *Store) CreateCredential(ctx context.Context, c *store.Credential) error {
+	if c.ID > 0 {
+		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, secret_enc) VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`,
+			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.SecretEnc).Scan(&c.CreatedAt))
+	}
 	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, secret_enc) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
 		c.TargetID, c.Username, c.Kind, c.HeaderName, c.SecretEnc).Scan(&c.ID, &c.CreatedAt))
 }
