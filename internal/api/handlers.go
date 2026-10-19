@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -24,6 +25,20 @@ var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // headerNameRE is the shape of an HTTP header name for a header credential.
 var headerNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// storeErrorMessage renders a store failure for a client: the sentinel cases
+// get their meaning, anything else is logged and answered with the fixed prefix
+// alone, so driver text never reaches a caller (gap G29).
+func (s *Server) storeErrorMessage(err error, prefix string) string {
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return prefix + ": already exists"
+	case errors.Is(err, store.ErrNotFound):
+		return prefix + ": not found"
+	}
+	s.log.Error("store error", "op", prefix, "err", err)
+	return prefix
+}
 
 // maxAgentKeyDays bounds an agent key's lifetime (ten years).
 const maxAgentKeyDays = 3650
@@ -135,7 +150,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
-		writeError(w, storeStatus(err), "cannot create target: "+err.Error())
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create target"))
 		return
 	}
 	p := principalFrom(r.Context())
@@ -356,7 +371,7 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	g := store.TargetGrant{TargetID: t.ID, Agent: in.Agent}
 	if err := s.store.CreateGrant(r.Context(), &g); err != nil {
-		writeError(w, storeStatus(err), "cannot create grant: "+err.Error())
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create grant"))
 		return
 	}
 	p := principalFrom(r.Context())
@@ -442,7 +457,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		k.ExpiresAt = &exp
 	}
 	if err := s.store.CreateAgentKey(r.Context(), &k); err != nil {
-		writeError(w, storeStatus(err), "cannot create agent: "+err.Error())
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create agent"))
 		return
 	}
 	p := principalFrom(r.Context())
@@ -553,7 +568,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u := store.User{Username: in.Username, Role: string(role), Groups: in.Groups, TokenHash: auth.TokenHash(token)}
 	if err := s.store.CreateUser(r.Context(), &u); err != nil {
-		writeError(w, storeStatus(err), "cannot create user: "+err.Error())
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create user"))
 		return
 	}
 	p := principalFrom(r.Context())

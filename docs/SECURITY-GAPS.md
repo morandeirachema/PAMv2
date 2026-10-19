@@ -301,9 +301,9 @@ silently. *Fix:* document "edit → `kubectl rollout restart`", or detect the ch
 ### G28. `expires_in_days` overflows `time.Duration` — closed (Phase 17)
 *Closed:* capped at 3650 days.
 
-### G29. Store error text reaches clients on 500s — open
-Several handlers append `err.Error()` for non-sentinel store errors. *Fix:* log it, return a
-fixed message.
+### G29. Store error text reaches clients on 500s — closed (Phase 17)
+*Closed:* the create handlers answer the sentinel meaning (`already exists`, `not found`) or a
+fixed prefix; the driver text goes to the operational log only.
 
 ### G30. The alert webhook is unauthenticated and unbounded — open
 No signature or shared secret for the receiver to verify origin; one goroutine per event with no
@@ -351,7 +351,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G28. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G28, G29. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
