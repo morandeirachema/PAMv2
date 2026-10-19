@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 
@@ -56,7 +57,7 @@ func custody(ctx context.Context, st store.KeyMaterialStore, v *vault.Vault, nam
 			if err != nil {
 				return "", fmt.Errorf("custody: cannot open %s (wrong PAM_MASTER_KEY?): %w", name, err)
 			}
-			if explicit != "" && explicit != plain {
+			if explicit != "" && subtle.ConstantTimeCompare([]byte(explicit), []byte(plain)) != 1 {
 				return "", fmt.Errorf("custody: the explicit value for %s disagrees with the key under custody; refusing to fork the audit chain", name)
 			}
 			return plain, nil

@@ -164,6 +164,8 @@ func TestMCPFrontDoor(t *testing.T) {
 	// Transport rules.
 	resp, _ = h.rpc(h.botKey, "", "", "tools/list", nil)
 	h.want(resp, 400) // session required after initialize
+	resp, _ = h.rpc(h.botKey, sid, "", "initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	h.want(resp, 400) // a live session cannot re-initialize
 	resp, _ = h.rpc(h.botKey, sid, "1999-01-01", "tools/list", nil)
 	h.want(resp, 400) // unsupported revision
 	resp, _ = h.rpc(h.rogueKey, sid, "", "tools/list", nil)
