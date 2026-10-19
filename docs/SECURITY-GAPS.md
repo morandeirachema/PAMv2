@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–14 (v0.1.12). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-19 · Reflects: Phases 0–15 (v0.1.13). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -101,7 +101,7 @@ derived from the chain key under custody, bound to the identity's subject — so
 verifies any other's id with no shared table. Declared client provenance is a per-replica cache.
 A client `DELETE` therefore only forgets that cache; the id expires on its own (documented).
 
-### G5. Failed authentication is not throttled on either surface — open
+### G5. Failed authentication is not throttled on either surface — closed (Phase 15)
 
 `PAM_AGENT_RATE_PER_MIN` applies after a successful bearer verification and only inside
 `tools/call`; nothing limits failed bearers on `/mcp` or failed keys on `/api/*`. Agent keys
@@ -109,8 +109,10 @@ and user tokens are 256-bit random (online guessing is infeasible), but the boot
 `PAM_API_KEY` is operator-chosen with a 16-character floor, and unthrottled failures are also a
 cheap way to load the store (`GetAgentKeyByTokenHash` per attempt).
 
-*Fix:* a per-source-IP fixed window on failed authentications for both `authz` and `agentAuth`
-(PAMv1's `PAM_AUTH_RATE_PER_MIN`), with `PAM_TRUSTED_PROXY_HOPS` for the client address.
+*Closed:* `PAM_AUTH_RATE_PER_MIN` (default 30) counts failed authentications per client address
+on both surfaces; once the window is used up every request from that address, valid key or not,
+is 429 until it resets. `PAM_TRUSTED_PROXY_HOPS` picks the client from `X-Forwarded-For` behind
+proxies you control; a spoofed leading entry does not move the key. Per replica (documented).
 
 ### G6. `db_query` read-only mode does not stop server-side side effects; no SQL tripwires ship; least privilege is not required — open
 
@@ -144,7 +146,7 @@ showing a `require_approval` call executing with no human decision row.
 execute, the approver gets 503 and the agent a stored `failed` outcome saying so — and the
 execution's `tool_call.requested` row names `approver:`.
 
-### G8. The result byte cap is ineffective for array-shaped data; `dbexec` bounds rows, not bytes; results are retained in a cache nothing reads — open
+### G8. The result byte cap is ineffective for array-shaped data; `dbexec` bounds rows, not bytes; results are retained in a cache nothing reads — closed (Phase 15)
 
 `capResult` shortens only top-level string fields and otherwise returns the oversized data with
 `truncated: true`; `db_query` rows (`[][]any`) and upstream `content` are never shortened;
@@ -153,28 +155,31 @@ stores results in `b.calls`, which no route reads. `SELECT repeat('x', 5e7) FROM
 generate_series(1,500)` under a read-only allow pulls 25 GB-shaped data into the broker and past
 the 64 KiB cap.
 
-*Fix:* count encoded bytes in the `dbexec` loop and stop at a `MaxBytes`; make `capResult` fail
-closed for non-string overflow (drop `rows`/`content`, keep metadata); stop caching results.
+*Closed:* `dbexec` stops at `MaxBytes` (1 MiB default) as well as `MaxRows`; `capResult` drops
+array and object fields that still overflow after string shortening, lists them under `dropped`
+and keeps the scalars; the outcome cache never holds a result.
 
-### G9. One agent can exhaust shared capacity — open
+### G9. One agent can exhaust shared capacity — closed (Phase 15)
 
 `maxParked` (1024) is deployment-wide; `HandleBatch` has no item cap (a 1 MiB body is ~15k
 `tools/call` items, each a policy evaluation and two inserts under one advisory lock);
 `PAM_AGENT_RATE_PER_MIN` and `PAM_AGENT_BUDGET_PER_DAY` default to off; `volumeRefusal` runs
 only inside `tools/call`; every authenticated request writes `last_used_at`.
 
-*Fix:* a per-subject parked cap beside the global one; cap batch items (e.g. 32) and count each
-against the limiter; a non-zero default rate; throttle `TouchAgentKey` to once a minute.
+*Closed:* 32 parked calls per agent beside the global 1024; a JSON-RPC batch over 32 items is
+refused whole before any work; `PAM_AGENT_RATE_PER_MIN` defaults to 120 and each batch item is
+a counted call; `last_used_at` is written at most once a minute per key.
 
-### G10. `broker/resume` misreports during and after a decision — open
+### G10. `broker/resume` misreports during and after a decision — closed (Phase 15)
 
 Between the claim (`DeleteParkedCall`) and `PutCallOutcome`, a live token finds neither row and
 is reported as "invalid, expired or already-used", so a polling agent stops polling during a
 long execution and the sealed output is never collected. A decision at T+14:59 of a 15-minute
 window stores the outcome with the same expiry as the token: one second to collect.
 
-*Fix:* when the peek succeeds but nothing is stored yet, answer `pending_approval`; give the
-stored outcome and the token a grace window measured from the decision.
+*Closed:* a live token with neither a parked row nor a stored outcome answers `pending_approval`
+("decided; executing"); the stored outcome and the token live until at least decision time +
+`PAM_APPROVAL_GRACE_MIN` (default 5).
 
 ### G11. Deleting a user orphans the agents they own; delete audit rows carry only ids — closed (Phase 14)
 
@@ -217,19 +222,21 @@ loopback SAN); the Kubernetes probes use `httpGet` without `scheme: HTTPS`; `/re
 *Closed:* `api.New` returns the error and the process does not start; at request time a failed
 sync refuses the request with 503 rather than serving a stale registry.
 
-### G16. The per-agent rate limit is per replica — open
+### G16. The per-agent rate limit is per replica — closed (Phase 15)
 
-With N replicas the effective limit is N× `PAM_AGENT_RATE_PER_MIN`; the budget is chain-backed
-and correct. *Fix:* document, or count the last minute from the chain like the budget.
+*Closed:* the rate is counted from the chain (requested, denied, failed or pending rows in the
+last minute) like the budget, so N replicas enforce one limit; a refusal writes no chain row and
+therefore costs nothing.
 
-### G17. Request-context cancellation records `failed` for side effects that ran — open
+### G17. Request-context cancellation records `failed` for side effects that ran — closed (Phase 15)
 
 `Execute` runs on the agent's (or approver's) HTTP context; `sshexec` closes the session on
 cancellation and returns an error although the remote command may have completed or continues.
 The chain row exists (invariant 5 holds) but reads `failed: context canceled`.
 
-*Fix:* run `Execute` under `context.WithoutCancel` plus the tool timeout so the real exit
-status is what gets chained.
+*Closed:* `Execute` runs under `context.WithoutCancel` with a ceiling (10 minutes) on top of the
+tools' own timeouts; an agent or approver that disconnects no longer turns a completed action
+into `failed: context canceled`.
 
 ### G18. CI does not prove the HA claim on PostgreSQL, never boots the image, and the manifests pin a stale image — open
 
@@ -337,6 +344,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
 | 2026-10-19 | Phase 13 closes G1 and G7. |
 | 2026-10-19 | First audit (Phases 0–12, v0.1.10): 6 High, 12 Medium, 13 Low, 15 Hardening, all open. |

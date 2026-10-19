@@ -169,15 +169,18 @@ type Broker struct {
 	maxArgBytes    int
 	maxResultBytes int
 
-	approvals   ApprovalStore
-	args        store.CallArgsStore
-	sealer      Sealer
-	approvalTTL time.Duration
-	revalidate  func(ctx context.Context, id *agentid.Identity) bool
+	approvals     ApprovalStore
+	args          store.CallArgsStore
+	sealer        Sealer
+	approvalTTL   time.Duration
+	approvalGrace time.Duration
+	execTimeout   time.Duration
+	revalidate    func(ctx context.Context, id *agentid.Identity) bool
 
 	mu    sync.Mutex
 	calls map[string]Outcome
 	order []string
+	jtis  map[string]string // call id -> resume-token hash, for the length of a decision
 }
 
 // New builds a Broker over a policy engine, a tool registry and the chain.
@@ -191,6 +194,17 @@ func (b *Broker) WithArgCap(n int) *Broker { b.maxArgBytes = n; return b }
 // WithResultCap caps the result bytes returned to the agent (0 = none). The
 // transcript, where one exists, keeps the full output.
 func (b *Broker) WithResultCap(n int) *Broker { b.maxResultBytes = n; return b }
+
+// WithExecTimeout caps one tool execution regardless of the requester's
+// connection (default 10 minutes).
+func (b *Broker) WithExecTimeout(d time.Duration) *Broker { b.execTimeout = d; return b }
+
+func (b *Broker) execCeiling() time.Duration {
+	if b.execTimeout <= 0 {
+		return 10 * time.Minute
+	}
+	return b.execTimeout
+}
 
 // WithArgsStore persists every call's full arguments by digest (gap G1). Without
 // it the chain still carries args_sha256, but nothing resolves the digest.
@@ -286,7 +300,13 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 		b.remember(out)
 		return out
 	}
-	res, err := tool.Execute(ctx, id.Principal(), c.Args)
+	// The execution outlives the requester's connection (gap G17): once the
+	// chain says "requested", the outcome recorded must be what the target did,
+	// not "context canceled" because an agent or approver went away. The tools'
+	// own timeouts bound it, and this ceiling is the belt.
+	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), b.execCeiling())
+	defer cancel()
+	res, err := tool.Execute(ectx, id.Principal(), c.Args)
 	if err != nil {
 		return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
 	}
@@ -304,10 +324,12 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 	if reason != "" {
 		out.Reason = reason
 	}
+	// The outcome cache holds status, never results (gap G8): nothing reads a
+	// cached result, and a cache is one more place a secret-bearing or oversized
+	// output would rest.
 	stored := out
-	if sensitive {
-		stored.Result = nil // delivered once, never retained
-	}
+	stored.Result = nil
+	_ = sensitive
 	b.remember(stored)
 	if err := b.chainEvent(ctx, id, c, ActionFor(st), out, out.Reason); err != nil {
 		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
@@ -422,6 +444,11 @@ func argsSummary(args Args) string {
 // time a result exists the action has already run, so failing the call would
 // hide the output while keeping the side effect. A Sensitive result is never
 // truncated — half a secret is not a smaller secret, it is a broken one.
+//
+// Strings are shortened first. If the result is still over the cap — rows,
+// content arrays, nested objects — the non-scalar fields are DROPPED rather
+// than returned oversized (gap G8), their names listed under `dropped` so the
+// agent knows what it did not get; scalars (counts, flags, names) stay.
 func capResult(res Result, max int) (Result, bool) {
 	if max <= 0 || res.Sensitive || res.Data == nil {
 		return res, false
@@ -430,8 +457,7 @@ func capResult(res Result, max int) (Result, bool) {
 	if len(raw) <= max {
 		return res, false
 	}
-	// Shorten the largest string field until it fits, then mark the result.
-	data := make(map[string]any, len(res.Data)+1)
+	data := make(map[string]any, len(res.Data)+2)
 	for k, v := range res.Data {
 		data[k] = v
 	}
@@ -454,6 +480,20 @@ func capResult(res Result, max int) (Result, bool) {
 		}
 		data[bigKey] = s[:cut]
 		raw, _ = json.Marshal(data)
+	}
+	if len(raw) > max {
+		var dropped []string
+		for k, v := range data {
+			switch v.(type) {
+			case []any, [][]any, map[string]any, []map[string]any:
+				dropped = append(dropped, k)
+			}
+		}
+		sort.Strings(dropped)
+		for _, k := range dropped {
+			delete(data, k)
+		}
+		data["dropped"] = dropped
 	}
 	data["truncated"] = true
 	return Result{Data: data}, true

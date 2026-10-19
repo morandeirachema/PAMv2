@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–14 shipped (v0.1.12). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–15 shipped (v0.1.13). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -185,15 +185,22 @@ rules:
 `Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
 `"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
 `ProcessCall` order: arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
-string refused) → `policy.Evaluate` → capability backstop → `tool_call.requested` to the chain
-(fail closed) → `Execute` → result cap → `tool_call.<status>`. Status vocabulary: `executed`,
+string refused) → full arguments stored by digest (fail closed) → `policy.Evaluate` → capability
+backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
+`context.WithoutCancel` + `WithExecTimeout` (10m) → `capResult` (strings shortened, then
+array/object fields dropped and listed under `dropped`) → `tool_call.<status>`. The outcome cache
+keeps status only, never results. Status vocabulary: `executed`,
 `denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls live
 in the store (`broker.ApprovalStore` = resume tokens + parked calls + outcomes; `maxParked` 1024
 via `CountParkedCalls`; `SweepExpiredParked` on every replica); resume tokens are stored by hash
 (`store.ResumeToken{JTI, CallID, Subject, ExpiresAt, UsedAt}`), bound to `Identity.Subject()`,
 peeked while the call is parked and consumed atomically once decided. A decided outcome is
 sealed by the `Sealer` (the vault) under `CallOutcomeAAD` and stored until collected; `Resume`
-opens it, consumes the token, deletes the row (delivered once). `Decide(callID, Approver,
+opens it, consumes the token, deletes the row (delivered once). Between the claim and the stored
+outcome `Resume` answers `pending_approval` ("decided; executing"); `storeOutcome` extends both
+the outcome and the token (`ExtendResumeToken`, never earlier) to at least now + grace
+(`WithApprovalGrace`, 5m). `maxParkedPerAgent` (32) beside `maxParked` via
+`CountParkedCalls(subject)`. `Decide(callID, Approver,
 approve, note)` gates in order: live → `approverPermitted` (admin, or a group of the rule's) →
 four-eyes (`EqualFold(approver, owner)`, no admin exception) → **claim** (`DeleteParkedCall`;
 `ErrNotFound` = another decider won) → `revalidate` → execute via the same `execute` path an
@@ -209,7 +216,7 @@ allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
 forgets the replica's cached client provenance. A non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless (Phase 14):** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (bounded). Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
-`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), and the `notifications/initialized` notification. A `tools/call` result is
+`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), and the `notifications/initialized` notification. A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`.
 
@@ -219,7 +226,7 @@ Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (t
 
 ### 2.10 `sshexec`, `dbexec`, `cmdguard` ✅
 
-`dbexec.Config{Timeout, MaxRows, SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call, a `;`-separated body refused, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt → Query.
+`dbexec.Config{Timeout, MaxRows, MaxBytes (1 MiB), SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call, a `;`-separated body refused, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt → Query.
 
 `sshexec.Config{Timeout, HostKeyCallback, MaxOutput}.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
@@ -233,9 +240,8 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 
 ## 3. Front-door wire flow (per tool call)
 
-1. `agentAuth`: `Authorization: Bearer` → `agentid.Verify` → `Identity`; 401 with no detail on
-   failure.
-1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `ratelimit.Limiter.Allow(subject)`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
+1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity`; a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
+1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `CountChainActions(agent, {requested, denied, failed, pending}, now-1m) >= PAM_AGENT_RATE_PER_MIN`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
 2. Transport checks: body ≤ 1 MiB; `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
    by this identity.
 3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8).
@@ -261,7 +267,10 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 | `PAM_APPROVAL_TTL_MIN` | `15` | Parked-call / resume-token window; rules may narrow it |
 | `PAM_MAX_ARG_BYTES` | `16384` | Tool-call argument cap (0 = none) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Result bytes returned to the agent (0 = none) |
-| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit, fixed one-minute window (0 = off) |
+| `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the chain (one limit across replicas; 0 = off) |
+| `PAM_AUTH_RATE_PER_MIN` | `30` | Failed authentications per client address per minute on both surfaces; the window then refuses everything from that address with 429 (0 = off; per replica) |
+| `PAM_TRUSTED_PROXY_HOPS` | `0` | Reverse-proxy hops you control; the client address is that entry from the end of `X-Forwarded-For` |
+| `PAM_APPROVAL_GRACE_MIN` | `5` | How long after a decision the agent may still collect its outcome |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
@@ -338,6 +347,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 15 (v0.1.13).** `ratelimit.Exceeded`, `api.Options{RatePerMin, AuthFailures, TrustedProxyHops}` (replacing `Limiter`), `api.clientIP`, throttling in `authz` and `agentAuth`, `rateActions`; `mcp.MaxBatch`; `store.CountParkedCalls(subject)`, `ExtendResumeToken`; `broker.maxParkedPerAgent`, `WithApprovalGrace`, `WithExecTimeout`, `rememberJTI/jtiFor`, array-aware `capResult`, no cached results, detached `Execute`; `dbexec.MaxBytes`; `agentid` touches once a minute; config `PAM_AUTH_RATE_PER_MIN`, `PAM_TRUSTED_PROXY_HOPS`, `PAM_APPROVAL_GRACE_MIN`, `PAM_AGENT_RATE_PER_MIN` default 120. No route or schema change. |
 | 2026-10-19 | **Phase 14 (v0.1.12).** `store.UpstreamPinStore.DeletePin/PinsVersion` (memstore `pinsGen`, pgstore aggregate), `mcp.Sessions` rewritten stateless (`Open`, `Get(id, subject)`, `SetClient`, `Close`), `api.Options.SessionKey`, `api.New` returns `error`, `api.syncUpstreamTools` + `pinsVersion`, drift calls `DeletePin`, `Execute` id check, `deleteTarget` drops tools, `deleteUser` suspends owned agents, `reservedNames`, `grant.delete` detail, `api/ha_test.go`. `deploy/k8s` image tag v0.1.12. No route or schema change. |
 | 2026-10-19 | **Phase 13 (v0.1.11).** `store.CallArgsStore` (memstore, pgstore + migration `0006_call_args`, storetest), `broker.canonicalArgs`, `WithArgsStore`, args stored in `ProcessCall` before policy (fail closed), full digests in `chainEvent`, `approver:` from `ApprovedBy(ctx)`, `chainApproval` returns its error and `Decide` fails closed with `ErrAuditUnavailable` (api → 503), `GET /api/runs/args/{hash}`. Routes 33 → 34. |
 | 2026-10-19 | **Phase 12 (v0.1.10).** Review of 9–11: `store/actions.go` (lifecycle action constants + `RunDecidedActions`; `broker` aliases them), `auditchain.mac` covers `SessionID`/`Client` when set, `broker.sealedOutcome` carries the client to the resumed row, `summarizeRuns`/`pgstore.ListRuns` settle Pending and tiebreak on session id, `pgstore.queryChain`, `ListChainBySession(ctx, session)` (no limit), `/api/runs` clamps `limit` via `ClampAuditLimit`. No route, schema or env change. |

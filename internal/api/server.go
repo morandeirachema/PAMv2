@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,8 +58,14 @@ type Options struct {
 	DB dbexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
-	// Limiter bounds brokered calls per agent per minute; nil = no limit.
-	Limiter *ratelimit.Limiter
+	// RatePerMin bounds brokered calls per agent per minute, counted from the
+	// chain so it holds across replicas (0 = off).
+	RatePerMin int
+	// AuthFailures throttles FAILED authentications per client address on both
+	// surfaces; nil = off. TrustedProxyHops says which X-Forwarded-For entry is
+	// the client when PAMvMCP sits behind proxies you control.
+	AuthFailures     *ratelimit.Limiter
+	TrustedProxyHops int
 	// BudgetPerDay caps executed + collected calls per agent per rolling day
 	// (0 = off), counted from the chain.
 	BudgetPerDay int
@@ -176,6 +183,11 @@ func principalFrom(ctx context.Context) *auth.Principal {
 // denial is audited under their real name.
 func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := s.clientIP(r)
+		if s.opts.AuthFailures.Exceeded(ip) {
+			writeError(w, http.StatusTooManyRequests, "too many failed authentications; slow down")
+			return
+		}
 		key := r.Header.Get("X-API-Key")
 		if key == "" {
 			if h := r.Header.Get("Authorization"); strings.HasPrefix(strings.ToLower(h), "bearer ") {
@@ -184,6 +196,7 @@ func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler 
 		}
 		p, err := s.resolver.Resolve(r.Context(), key)
 		if err != nil {
+			s.opts.AuthFailures.Allow(ip) // counts the failure (gap G5)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -194,6 +207,31 @@ func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler 
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 	})
+}
+
+// clientIP is the address the failed-authentication limiter keys on: the TCP
+// peer, or — behind TrustedProxyHops reverse proxies you control — the entry
+// that many hops from the end of X-Forwarded-For, so a client cannot choose
+// its own key by adding entries.
+func (s *Server) clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if hops := s.opts.TrustedProxyHops; hops > 0 {
+		var entries []string
+		for _, h := range r.Header.Values("X-Forwarded-For") {
+			for _, e := range strings.Split(h, ",") {
+				if e = strings.TrimSpace(e); e != "" {
+					entries = append(entries, e)
+				}
+			}
+		}
+		if len(entries) >= hops {
+			return entries[len(entries)-hops]
+		}
+	}
+	return host
 }
 
 // logRequests writes one operational log line per request. Never the body,

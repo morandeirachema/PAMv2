@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–14 shipped (v0.1.12) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–15 shipped (v0.1.13) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -281,6 +281,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 15 (v0.1.13).** Bounding: every door throttles failures, every result is bounded for real, one agent cannot fill the shared queue, and an execution is recorded as what the target did regardless of who stayed connected. |
 | 2026-10-19 | **Phase 14 (v0.1.12).** The HA claim holds for the two things that still lived in one process: the upstream tool registry and MCP sessions. Owner offboarding reaches the agents. |
 | 2026-10-19 | **Phase 13 (v0.1.11).** Chain fidelity: the authoritative record now binds the complete arguments and result of every call, and no approved execution can appear without its decision row. |
 | 2026-10-19 | **Phase 12 (v0.1.10).** Review pass; no change to zones or flows. Run provenance is now inside the tamper-evident chain. |

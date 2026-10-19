@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -249,5 +250,34 @@ func TestRawSchemaValidation(t *testing.T) {
 	open := map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}}, "additionalProperties": true}
 	if err := validateRaw("t", open, Args{"a": "x", "b": 1}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCapDropsArrays(t *testing.T) {
+	rows := make([][]any, 0, 100)
+	for i := 0; i < 100; i++ {
+		rows = append(rows, []any{i, strings.Repeat("x", 50)})
+	}
+	res, cut := capResult(Result{Data: map[string]any{"target": "db", "row_count": 100, "rows": rows}}, 200)
+	if !cut || res.Data["truncated"] != true || res.Data["rows"] != nil || res.Data["row_count"] != 100 || res.Data["dropped"].([]string)[0] != "rows" {
+		t.Fatalf("%+v", res.Data)
+	}
+	if raw, _ := json.Marshal(res.Data); len(raw) > 200 {
+		t.Fatalf("still over the cap: %d", len(raw))
+	}
+}
+
+func TestExecutionSurvivesCancel(t *testing.T) {
+	ms := memstore.New()
+	b, tool := newBroker(t, basePolicy, ms)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web"}})
+	if out.Status != StatusExecuted || tool.ran != 1 {
+		t.Fatalf("a cancelled requester must not turn the execution into a failure: %+v", out)
+	}
+	// Results are not cached.
+	if o, ok := b.Lookup(out.CallID); !ok || o.Result != nil {
+		t.Fatal("result retained in the cache")
 	}
 }

@@ -358,6 +358,16 @@ func testResumeTokens(t *testing.T, st store.Store) {
 	wantErr(t, err, store.ErrNotFound) // foreign subject
 	_, err = st.PeekResumeToken(ctx, "j1", "agent-key:1", now.Add(2*time.Minute))
 	wantErr(t, err, store.ErrNotFound) // expired
+	// Extending moves the expiry later, never earlier.
+	must(t, st.ExtendResumeToken(ctx, "j1", now.Add(10*time.Minute)))
+	if _, err := st.PeekResumeToken(ctx, "j1", "agent-key:1", now.Add(2*time.Minute)); err != nil {
+		t.Fatalf("extended token should be live: %v", err)
+	}
+	must(t, st.ExtendResumeToken(ctx, "j1", now))
+	if _, err := st.PeekResumeToken(ctx, "j1", "agent-key:1", now.Add(2*time.Minute)); err != nil {
+		t.Fatal("extend must never shorten")
+	}
+	wantErr(t, st.ExtendResumeToken(ctx, "nope", now), store.ErrNotFound)
 	_, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:2", now)
 	wantErr(t, err, store.ErrNotFound)
 	id, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:1", now)
@@ -460,8 +470,14 @@ func testParkedCalls(t *testing.T, st store.Store) {
 	if len(live) != 1 || live[0].CallID != "c1" || len(expired) != 1 || expired[0].CallID != "c0" {
 		t.Fatalf("live %+v expired %+v", live, expired)
 	}
-	if n, _ := st.CountParkedCalls(ctx, now); n != 1 {
+	if n, _ := st.CountParkedCalls(ctx, "", now); n != 1 {
 		t.Fatal(n)
+	}
+	if n, _ := st.CountParkedCalls(ctx, "agent-key:7", now); n != 1 {
+		t.Fatal("per-subject count")
+	}
+	if n, _ := st.CountParkedCalls(ctx, "agent-key:8", now); n != 0 {
+		t.Fatal("foreign subject counted")
 	}
 	must(t, st.DeleteParkedCall(ctx, "c1"))
 	wantErr(t, st.DeleteParkedCall(ctx, "c1"), store.ErrNotFound) // the claim went to someone else

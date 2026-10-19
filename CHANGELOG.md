@@ -6,6 +6,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.13 — 2026-10-19
+
+- Phase 15 — bounding and throttling (gaps G5, G8, G9, G10, G16, G17): failed-auth throttling
+  per client address (`PAM_AUTH_RATE_PER_MIN`, `PAM_TRUSTED_PROXY_HOPS`), chain-counted per-agent
+  rate (default 120/min), batch cap of 32, per-agent parked cap of 32, throttled `last_used_at`,
+  byte-bounded database results, array-aware result cap, no result caching, resume reports
+  "executing" mid-decision with a collection grace (`PAM_APPROVAL_GRACE_MIN`), executions
+  detached from the requester's connection.
+
 ## v0.1.12 — 2026-10-19
 
 - Phase 14 — HA and lifecycle (gaps G2, G3, G4, G11, G12, G15, G19): upstream tool registry

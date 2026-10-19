@@ -19,7 +19,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ListenAddr != ":8080" || !cfg.MCPEnabled() || cfg.ApprovalTTL.Minutes() != 15 || cfg.MaxArgBytes != 16384 {
+	if cfg.ListenAddr != ":8080" || !cfg.MCPEnabled() || cfg.ApprovalTTL.Minutes() != 15 || cfg.MaxArgBytes != 16384 || cfg.AgentRatePerMin != 120 || cfg.AuthRatePerMin != 30 || cfg.ApprovalGrace.Minutes() != 5 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }

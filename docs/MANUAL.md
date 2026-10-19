@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–14 (v0.1.12). Every section is live.
+> Last updated: 2026-10-19 · Reflects: Phases 0–15 (v0.1.13). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -101,7 +101,10 @@ message naming the variable.
 | `PAM_APPROVAL_TTL_MIN` | `15` | How long a parked call waits for a human (Phase 4) |
 | `PAM_MAX_ARG_BYTES` | `16384` | Cap on a tool call's arguments (Phase 2) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Cap on a result returned to an agent (Phase 2) |
-| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent calls per minute, 0 = off. Bounds a burst |
+| `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the audit chain so it holds across replicas; 0 = off. Bounds a burst |
+| `PAM_AUTH_RATE_PER_MIN` | `30` | Failed sign-ins per client address per minute, on both surfaces; after that the address gets 429 until the minute passes. 0 = off |
+| `PAM_TRUSTED_PROXY_HOPS` | `0` | Behind N reverse proxies you control, the client address is the Nth-from-last `X-Forwarded-For` entry |
+| `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
@@ -453,11 +456,13 @@ never the result. On deny, the `reason` you give is what the agent reads.
 The agent collects with `broker/resume {"token": "<resume_token>"}` over MCP:
 
 - while the call is parked it answers `pending_approval` and the token stays alive, so the
-  agent may poll;
+  agent may poll; in the moment between a human's decision and the result being stored it still
+  answers `pending_approval` with "decided; executing";
 - once decided, the first spend returns the outcome and kills the token; a second spend, or a
   spend by any other agent, is an error;
 - after `expires_at` (the deployment's `PAM_APPROVAL_TTL_MIN`, narrowed by the rule's
-  `ttl_seconds`) the call is swept, the token dies, and the agent must ask again.
+  `ttl_seconds`) an undecided call is swept and the token dies; a call decided late still leaves
+  `PAM_APPROVAL_GRACE_MIN` to collect. One agent may hold at most 32 parked calls.
 
 Every decision lands in the audit trail under the human's name, with `reason:` on refusals
 (`not-an-approver`, `four-eyes`, `agent-invalid`).
@@ -517,7 +522,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
   disable the agents they own.
 - **Reading logs.** One `request` line per HTTP call with method, path, status and latency; no
   bodies, no headers.
-- **Bounding an agent.** `PAM_AGENT_RATE_PER_MIN` stops a runaway loop within a minute;
+- **Bounding an agent.** `PAM_AGENT_RATE_PER_MIN` (on by default) stops a runaway loop within a minute;
   `PAM_AGENT_BUDGET_PER_DAY` answers the question an operator actually asks, "how much may this
   agent do in total today". Both refuse with a reason the agent reads and audit under the
   agent's name.
@@ -550,6 +555,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
 | 2026-10-19 | Phase 14 (v0.1.12): §5 offboarding and reserved names, §9 stateless sessions, §11 pins follow the store. |
 | 2026-10-19 | Phase 13 (v0.1.11): §8 full arguments behind a chain row. |
 | 2026-10-19 | Phase 11 (v0.1.9): §4.1 menu 6, §8 reading one agent run. |

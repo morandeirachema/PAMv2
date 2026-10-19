@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -58,6 +59,10 @@ func TestBatch(t *testing.T) {
 	}
 	if out, ok := d.HandleBatch(ctx, []byte(`[]`)); !ok || out.(Response).Error.Code != CodeInvalidRequest {
 		t.Fatalf("%+v", out)
+	}
+	big := "[" + strings.Repeat(`{"jsonrpc":"2.0","id":1,"method":"ping"},`, MaxBatch) + `{"jsonrpc":"2.0","id":1,"method":"ping"}]`
+	if out, ok := d.HandleBatch(ctx, []byte(big)); !ok || out.(Response).Error.Code != CodeInvalidRequest {
+		t.Fatalf("oversized batch accepted: %+v", out)
 	}
 	if m := MethodOf([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)); m != "initialize" {
 		t.Fatal(m)

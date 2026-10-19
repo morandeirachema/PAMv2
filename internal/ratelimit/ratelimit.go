@@ -48,6 +48,19 @@ func (l *Limiter) Allow(key string) bool {
 	return true
 }
 
+// Exceeded reports whether key has already used up its window, without
+// counting anything. Used for failure throttling: Allow counts a failure, and
+// Exceeded refuses before the next attempt is even tried.
+func (l *Limiter) Exceeded(key string) bool {
+	if l == nil || l.n <= 0 {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.counts[key]
+	return b != nil && l.now().Sub(b.start) < l.window && b.count >= l.n
+}
+
 func (l *Limiter) sweepLocked(now time.Time) {
 	for k, b := range l.counts {
 		if now.Sub(b.start) >= l.window {

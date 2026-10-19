@@ -490,6 +490,22 @@ func (s *Store) ConsumeResumeToken(ctx context.Context, jti, subject string, now
 	return callID, nil
 }
 
+func (s *Store) ExtendResumeToken(ctx context.Context, jti string, until time.Time) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE resume_tokens SET expires_at = GREATEST(expires_at, $2) WHERE jti = $1 AND used_at IS NULL`, jti, until.UTC())
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		// Unknown, or already spent: spent is not an error for the caller's purpose.
+		var exists bool
+		_ = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM resume_tokens WHERE jti = $1)`, jti).Scan(&exists)
+		if !exists {
+			return store.ErrNotFound
+		}
+	}
+	return nil
+}
+
 // --- parked calls ---
 
 const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at"
@@ -551,9 +567,9 @@ func (s *Store) DeleteParkedCall(ctx context.Context, callID string) error {
 	return affected(s.pool.Exec(ctx, `DELETE FROM parked_calls WHERE call_id = $1`, callID))
 }
 
-func (s *Store) CountParkedCalls(ctx context.Context, now time.Time) (int, error) {
+func (s *Store) CountParkedCalls(ctx context.Context, subject string, now time.Time) (int, error) {
 	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM parked_calls WHERE expires_at > $1`, now.UTC()).Scan(&n)
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM parked_calls WHERE expires_at > $1 AND ($2 = '' OR subject = $2)`, now.UTC(), subject).Scan(&n)
 	return n, err
 }
 

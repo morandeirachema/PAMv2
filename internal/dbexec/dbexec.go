@@ -22,9 +22,12 @@ import (
 type Config struct {
 	// Timeout bounds the connect and the statement together (default 15s).
 	Timeout time.Duration
-	// MaxRows caps the rows returned (default 500); the statement is cancelled
-	// past it and the result marked truncated.
+	// MaxRows caps the rows returned (default 500); reading stops past it and
+	// the result is marked truncated.
 	MaxRows int
+	// MaxBytes caps the encoded size of the rows kept (default 1 MiB); reading
+	// stops past it and the result is marked truncated (gap G8).
+	MaxBytes int
 	// SSLMode is the libpq sslmode for the target leg (default "require").
 	SSLMode string
 }
@@ -51,6 +54,13 @@ func (c Config) maxRows() int {
 		return 500
 	}
 	return c.MaxRows
+}
+
+func (c Config) maxBytes() int {
+	if c.MaxBytes <= 0 {
+		return 1 << 20
+	}
+	return c.MaxBytes
 }
 
 func (c Config) sslmode() string {
@@ -107,6 +117,7 @@ func (c Config) Query(ctx context.Context, host string, port int, dbname, user, 
 	for _, fd := range rows.FieldDescriptions() {
 		res.Columns = append(res.Columns, fd.Name)
 	}
+	kept := 0
 	for rows.Next() {
 		if res.RowCount >= c.maxRows() {
 			res.Truncated = true
@@ -118,7 +129,14 @@ func (c Config) Query(ctx context.Context, host string, port int, dbname, user, 
 			_ = tx.Rollback(context.Background())
 			return Result{}, fmt.Errorf("db read failed: %w", err)
 		}
-		res.Rows = append(res.Rows, jsonSafe(vals))
+		row := jsonSafe(vals)
+		enc, _ := json.Marshal(row)
+		if kept+len(enc) > c.maxBytes() {
+			res.Truncated = true
+			break
+		}
+		kept += len(enc)
+		res.Rows = append(res.Rows, row)
 		res.RowCount++
 	}
 	rows.Close()

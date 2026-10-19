@@ -675,10 +675,16 @@ func (m *Memstore) DeleteParkedCall(_ context.Context, callID string) error {
 	return nil
 }
 
-func (m *Memstore) CountParkedCalls(_ context.Context, now time.Time) (int, error) {
+func (m *Memstore) CountParkedCalls(_ context.Context, subject string, now time.Time) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.listParked(now, false)), nil
+	n := 0
+	for _, p := range m.listParked(now, false) {
+		if subject == "" || p.Subject == subject {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // --- call outcomes ---
@@ -850,4 +856,18 @@ func (m *Memstore) PinsVersion(_ context.Context) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%d/%d/%d", n, latest.UnixNano(), m.pinsGen), nil
+}
+
+func (m *Memstore) ExtendResumeToken(_ context.Context, jti string, until time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tokens[jti]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if t.UsedAt == nil && until.After(t.ExpiresAt) {
+		t.ExpiresAt = until.UTC()
+		m.tokens[jti] = t
+	}
+	return nil
 }

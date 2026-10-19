@@ -140,10 +140,18 @@ A read-only code review of the last three phases, every finding verified before 
 - A replica that cannot load its pinned tools does not start; a failed sync refuses the request.
 - Proven by `TestTwoReplicas`: two servers over one store — a session minted on A used on B, a pin on A served by B, drift seen on B hidden on A, a delete on A gone from B, a same-named recreation answered by no stale tool, offboarding suspending agents everywhere at once.
 
-## What is left (after Phase 14)
+### Phase 15 — Bounding and throttling (gaps G5, G8, G9, G10, G16, G17) ✅ (2026-10-19, v0.1.13)
 
-Every planned phase has shipped (v0.1.12). **First in line is closing the
-[self-audit](docs/SECURITY-GAPS.md)**: the remaining High findings (G5, G6), then the Medium ones. After
+- Failed authentications are throttled per client address on both surfaces (`PAM_AUTH_RATE_PER_MIN`, default 30; `PAM_TRUSTED_PROXY_HOPS` behind your proxies), 429 once the window is spent.
+- The per-agent rate is counted from the chain (one limit across replicas) and defaults to 120/min; a batch over 32 items is refused whole; 32 parked calls per agent beside the global cap; `last_used_at` written at most once a minute.
+- Results are bounded for real: `db_query` stops at `PAM_DB_MAX_BYTES`-shaped `MaxBytes` (1 MiB) as well as rows; the per-agent cap drops array/object fields it cannot shorten and says which; the outcome cache never holds a result.
+- `broker/resume` answers "decided; executing" instead of "dead token" mid-decision; outcomes and tokens get `PAM_APPROVAL_GRACE_MIN` (5) after a decision.
+- Executions run detached from the requester's connection under a 10-minute ceiling, so a disconnect never records `failed` for an action that ran.
+
+## What is left (after Phase 15)
+
+Every planned phase has shipped (v0.1.13). **First in line is closing the
+[self-audit](docs/SECURITY-GAPS.md)**: the last High finding (G6, the database leg), then the remaining Medium ones (G13, G14, G18) and the Low list. After
 that, the backlog in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
