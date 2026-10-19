@@ -176,6 +176,7 @@ shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 | 10 | `db_query`: one SQL statement on a PostgreSQL target with the role password injected just in time; read-only enforced by the server, writes park for a DBA | ✅ v0.1.8 |
 | 11 | Agent runs: one MCP session reassembled from the hash chain, as REST and a console screen | ✅ v0.1.9 |
 | 12 | Review of 9–11: settled run counts, run provenance inside the HMAC, one home for action names | ✅ v0.1.10 |
+| 13 | Chain fidelity: full argument and result digests, complete arguments stored by digest before policy, fail-closed approval rows | ✅ v0.1.11 |
 
 ## Quick start
 

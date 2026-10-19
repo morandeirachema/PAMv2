@@ -370,7 +370,10 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/ocsf?limit=500"    # OCSF for your 
 agent, its owner, the client it declared, and counts of executed, denied and pending calls;
 `GET /api/runs/<session>` returns that conversation's chain events oldest-first: each request,
 each decision, each execution with the result's digest, each human approval or denial, each
-collection. Console menu 6 shows the same. The run id is the `Mcp-Session-Id` PAMvMCP minted, so
+collection. Console menu 6 shows the same. Each row's `args:` is a bounded prefix for
+reading; its `args_sha256:` is the full digest, and `GET /api/runs/args/<hash>` returns the
+complete arguments with the digest re-checked, so a long command cannot hide its tail from a
+reviewer. The run id is the `Mcp-Session-Id` PAMvMCP minted, so
 an agent cannot pick it; the client name is what the agent declared and is never trusted for a
 decision.
 
@@ -538,6 +541,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 13 (v0.1.11): §8 full arguments behind a chain row. |
 | 2026-10-19 | Phase 11 (v0.1.9): §4.1 menu 6, §8 reading one agent run. |
 | 2026-10-19 | Phase 10 (v0.1.8): §6.1 postgres targets, §6.6 `db_query`, `PAM_DB_*`. |
 | 2026-10-19 | Phase 9 (v0.1.7): §10 approvals are replica-safe. |
