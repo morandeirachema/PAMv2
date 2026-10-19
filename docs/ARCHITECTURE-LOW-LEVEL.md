@@ -272,7 +272,8 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Reverse-proxy hops you control; the client address is that entry from the end of `X-Forwarded-For` |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | How long after a decision the agent may still collect its outcome |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
-| `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort |
+| `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort, 256-event queue, one worker |
+| `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |

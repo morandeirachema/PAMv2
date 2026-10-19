@@ -305,9 +305,10 @@ silently. *Fix:* document "edit → `kubectl rollout restart`", or detect the ch
 *Closed:* the create handlers answer the sentinel meaning (`already exists`, `not found`) or a
 fixed prefix; the driver text goes to the operational log only.
 
-### G30. The alert webhook is unauthenticated and unbounded — open
-No signature or shared secret for the receiver to verify origin; one goroutine per event with no
-bound. *Fix:* HMAC signature header; a bounded worker with a dropped-events counter.
+### G30. The alert webhook is unauthenticated and unbounded — closed (Phase 17)
+*Closed:* `PAM_ALERT_WEBHOOK_SECRET` signs every delivery (`X-PAMvMCP-Signature: sha256=…`,
+`alert.Verify` for receivers); events queue into a 256-slot buffer drained by one worker; a full
+queue drops and counts, never blocks.
 
 ### G31. No rotation path for any long-lived secret — open
 Agent keys and user tokens rotate only by delete + recreate (which drops grants); the bootstrap
@@ -351,7 +352,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G28, G29. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24, G28, G29, G30. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
