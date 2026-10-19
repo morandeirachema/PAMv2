@@ -280,8 +280,8 @@ and every string in structured content before anything reaches the agent or the 
 *Closed:* `broker/withdraw {token}` cancels the caller's own parked call (peeks the token, does
 not spend it, so the withdrawn outcome is still collectable); a stranger's token is refused.
 
-### G24. `resume_tokens` is never pruned — open
-The only table with an expiry and no sweeper. *Fix:* delete expired rows in `SweepExpiredParked`.
+### G24. `resume_tokens` is never pruned — closed (Phase 17)
+*Closed:* `SweepResumeTokens` runs with the parked-call sweep on every replica.
 
 ### G25. Store divergences the suite does not catch — partly closed (Phase 14)
 `memstore.ListPins` returned `nil` where pgstore returns `[]` — closed, with the suite asserting
@@ -351,7 +351,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22, G23, G24. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |

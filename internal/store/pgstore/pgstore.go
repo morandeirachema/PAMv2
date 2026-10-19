@@ -513,6 +513,14 @@ func (s *Store) ExtendResumeToken(ctx context.Context, jti string, until time.Ti
 	return nil
 }
 
+func (s *Store) SweepResumeTokens(ctx context.Context, now time.Time) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM resume_tokens WHERE expires_at <= $1`, now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // --- parked calls ---
 
 const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at"

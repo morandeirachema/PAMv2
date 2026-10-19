@@ -889,3 +889,16 @@ func (m *Memstore) ListChainAfter(_ context.Context, afterID int64, limit int) (
 	}
 	return out, nil
 }
+
+func (m *Memstore) SweepResumeTokens(_ context.Context, now time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for jti, t := range m.tokens {
+		if !now.Before(t.ExpiresAt) {
+			delete(m.tokens, jti)
+			n++
+		}
+	}
+	return n, nil
+}
