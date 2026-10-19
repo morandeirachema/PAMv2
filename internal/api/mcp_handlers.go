@@ -162,6 +162,25 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			s.audit(ctx, id.AgentName, broker.ActionFor(out.Status), callDetail(id, call, out)+" via:mcp")
 			return toolResult(out), nil
 		},
+		// broker/resume collects a parked call's outcome with its single-use token.
+		// A PAMvMCP extension method: the result belongs to the token, so it is
+		// not reachable through tools/call.
+		"broker/resume": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
+			var p struct {
+				Token string `json:"token"`
+			}
+			if err := json.Unmarshal(params, &p); err != nil || p.Token == "" {
+				return nil, mcp.Errorf(mcp.CodeInvalidParams, "broker/resume requires a token")
+			}
+			out, ok := s.opts.Broker.Resume(ctx, id, p.Token)
+			if !ok {
+				return nil, mcp.Errorf(mcp.CodeInvalidParams, "invalid, expired or already-used resume token")
+			}
+			if out.Status != broker.StatusPendingApproval {
+				s.audit(ctx, id.AgentName, broker.ActionToolCallResumed, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
+			}
+			return toolResult(out), nil
+		},
 	}
 }
 

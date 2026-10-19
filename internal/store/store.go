@@ -141,6 +141,7 @@ type Store interface {
 	UserStore
 	AuditStore
 	ChainStore
+	ResumeTokenStore
 	KeyMaterialStore
 	Close() error
 }
@@ -267,4 +268,30 @@ type ChainStore interface {
 	ListChain(ctx context.Context, limit int) ([]ChainEvent, error)
 	// GetChainHead returns the latest event, or nil at genesis.
 	GetChainHead(ctx context.Context) (*ChainEvent, error)
+}
+
+// ResumeToken is the single-use ticket an agent spends to collect the result
+// of a call a human approved. Only the token's hash (JTI) is stored; Subject is
+// the parking agent's identity subject so a stranger holding a leaked token
+// spends nothing.
+type ResumeToken struct {
+	JTI       string     `json:"jti"`
+	CallID    string     `json:"call_id"`
+	Subject   string     `json:"subject"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
+}
+
+// ErrTokenSpent is returned when a resume token was already consumed.
+var ErrTokenSpent = errors.New("store: resume token already used")
+
+// ResumeTokenStore persists resume tokens.
+type ResumeTokenStore interface {
+	CreateResumeToken(ctx context.Context, t *ResumeToken) error
+	// PeekResumeToken returns the call a live token refers to without spending
+	// it; ErrNotFound for an unknown, expired or foreign-subject token.
+	PeekResumeToken(ctx context.Context, jti, subject string, now time.Time) (callID string, err error)
+	// ConsumeResumeToken spends a token atomically: exactly one caller ever gets
+	// the call id back; later callers get ErrTokenSpent.
+	ConsumeResumeToken(ctx context.Context, jti, subject string, now time.Time) (callID string, err error)
 }

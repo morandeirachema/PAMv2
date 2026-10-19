@@ -157,7 +157,23 @@ func run() error {
 			return err
 		}
 		log.Info("audit chain ready", "signer_kid", auditchain.KeyID(chain.PublicKey()))
-		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes)
+		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes).WithApproval(st, cfg.ApprovalTTL)
+		// Parked calls past their window are swept so a stale entry can neither
+		// be decided nor hold a slot of the parked-approval budget.
+		go func() {
+			tick := time.NewTicker(time.Minute)
+			defer tick.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-tick.C:
+					if ids := opts.Broker.SweepExpiredParked(ctx, now); len(ids) > 0 {
+						log.Info("expired parked approvals swept", "count", len(ids))
+					}
+				}
+			}
+		}()
 		opts.Agents = agentid.NewStaticVerifier(st)
 		// Command control: a configured deny file that yields no pattern is fatal
 		// rather than a silently disabled control.

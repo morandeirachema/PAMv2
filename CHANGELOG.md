@@ -6,6 +6,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.2 — 2026-10-19
+
+- Phase 4 — human in the loop: `require_approval` parks the call with a single-use resume token
+  (stored as a hash, bound to the parking agent); `GET /api/approvals`,
+  `POST /api/approvals/{id}/approve|deny`; approver-group separation of duties; four-eyes with no
+  administrator exception; re-validation of the agent at decision time (409); expiry sweep;
+  `broker/resume` over MCP; withdraw. Results are delivered once to the agent, never to the
+  approver. Fixed: a parked outcome was cached before its status was set.
+
 ## v0.1.1 — 2026-10-19
 
 - Phase 3 — just-in-time SSH execution: `ssh_exec` runs one command on a granted ssh target with

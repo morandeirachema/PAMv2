@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–3 shipped (v0.1.1); Phases 4–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–4 shipped (v0.1.2); Phases 5–8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -33,7 +33,7 @@ internal/
   agentid/     # agent identity: static keys -> Identity                            ✅
   policy/      # decision engine over caller + tool + args                          ✅
   auditchain/  # keyed-HMAC chain + ed25519 signed head                             ✅
-  broker/      # the shared decision loop, registry, parking, resume                ✅ (resume in 4)
+  broker/      # the shared decision loop, registry, parking, decide, resume        ✅
   mcp/         # JSON-RPC 2.0 core, versions, sessions; MCP client in 5            ✅
   cmdguard/    # regex command deny list                                            ✅
   sshexec/     # one-shot SSH exec with injected credential                         ✅
@@ -117,7 +117,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/audit` | read_audit | 1 |
 | `GET /api/me` | any | 1 |
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
-| `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` | approve | 4 |
+| `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` (`{"reason"}` optional) | approve | 4 |
 | `POST /api/targets/{id}/pin` (re-pin upstream tools) | manage_targets | 5 |
 | `GET /api/audit/verify`, `GET /api/audit/head` | read_audit | 8 |
 
@@ -157,7 +157,7 @@ rules:
 `ttl_seconds` on any other effect, and a `when` naming an unknown `caller.*` attribute.
 `Evaluate(caller, tool, args) Decision`. `MayEverAllow(caller, tool)` drives `tools/list`.
 
-### 2.8 `broker` ✅ (parking/resume in Phase 4)
+### 2.8 `broker` ✅
 
 `Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
 `"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
@@ -165,8 +165,14 @@ rules:
 string refused) → `policy.Evaluate` → capability backstop → `tool_call.requested` to the chain
 (fail closed) → `Execute` → result cap → `tool_call.<status>`. Status vocabulary: `executed`,
 `denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls are
-in memory (bounded, swept by TTL); resume tokens are stored by hash, bound to the parking
-agent's subject, and spent atomically.
+in memory (`maxParked` 1024, swept by `SweepExpiredParked`); resume tokens are stored by hash
+(`store.ResumeToken{JTI, CallID, Subject, ExpiresAt, UsedAt}`), bound to `Identity.Subject()`,
+peeked while the call is parked and consumed atomically once decided. `Decide(callID, Approver,
+approve, note)` gates in order: live → `approverPermitted` (admin, or a group of the rule's) →
+four-eyes (`EqualFold(approver, owner)`, no admin exception) → `revalidate` → execute via the
+same `execute` path an allow takes, with `WithApproved(ctx, approver)`. Errors:
+`ErrNoSuchApproval` 404, `ErrNotApprover` / `ErrFourEyes` 403, `ErrAgentInvalid` 409.
+`effectiveTTL` = `PAM_APPROVAL_TTL_MIN` narrowed by the rule's `ttl_seconds`.
 
 ### 2.9 `mcp` ✅ (client in Phase 5)
 
@@ -176,7 +182,7 @@ agent's subject, and spent atomically.
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
 ends the session. A non-`initialize` request without a session is 400; one naming a session another identity opened is 404 (re-initialize), so a leaked id is useless. Sessions are bound to `Identity.Subject()`, capped at 4096 (stalest evicted) and expire after 24h idle. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
-and the `notifications/initialized` notification. A `tools/call` result is
+`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), and the `notifications/initialized` notification. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`.
 
@@ -243,8 +249,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `auth.denied` | 1 | a request refused for a missing capability |
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args:` (quoted, bounded), `session:`, `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds `result_sha256:` + `result_bytes:` |
-| `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected |
-| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions |
+| `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
+| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`, `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `upstream.pinned` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway |
 | `agent.quarantine_refused`, `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment |
@@ -280,6 +286,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `api`: integration over the real handlers — 401/403/409/400 paths, vaulted credential never serialized or audited, owner/agent existence checks, RBAC per role, audit actors, cascade delete, bearer header for humans. ✅
 - `agentid`, `policy` (omission bypass, presence, caller attributes, MayEverAllow, 14 load rejections), `auditchain` (edit, truncation, stranger key), `mcp` (dispatch, batch, negotiation, session eviction/expiry), `broker` (ordering, fail-closed chain, schema, capability backstop, caps), and the `/mcp` integration test in `api`. ✅
 - `cmdguard` (parse, nil guard, empty file fatal); `sshexec` under `-race -count=10` (exec, exit status, wrong secret refused, output cap, host-key pin right/wrong, garbage key, cancelled context); `api.TestSSHExecJIT` end to end through `/mcp`. ✅
+- `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
 - Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
   the real handlers; `policy` table tests including the omission bypass; `broker` ordering
   (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
@@ -290,6 +297,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 4 (v0.1.2).** `store.ResumeToken` + `ResumeTokenStore` (`Create`, `Peek`, `Consume`; `ErrTokenSpent`), `broker/park.go` (`WithApproval`, `WithRevalidator`, `PendingApprovals`, `Decide`, `Withdraw`, `Resume`, `SweepExpiredParked`, `WithApproved`/`ApprovedBy`), `api/approvals.go` (routes, `revalidateAgent`), `broker/resume` in the MCP dispatcher, main wires `WithApproval(st, PAM_APPROVAL_TTL_MIN)` and the sweeper. Routes 20 → 23. |
 | 2026-10-19 | **Phase 3 (v0.1.1).** `cmdguard` (`Load`, `Parse`, `Blocked`, nil-safe), `sshexec` (`Config.Exec`, `limitedBuffer`), `sshexec/sshtest`, `api/tool_ssh.go` (`ssh_exec`), `api.Options{Guard, SSH}`, main wires the deny file (fatal when empty), `knownhosts` or a logged trust-any callback. Dependency added: `golang.org/x/crypto`. Deployment fixed to Docker and Kubernetes only (§1 tree). |
 | 2026-10-19 | **Phase 2 (v0.1.0).** `agentid`, `policy`, `auditchain`, `broker` (`broker.Field` is the audit-detail sanitiser), `mcp` (`Dispatcher`, `MethodOf`, `Negotiate`, `Sessions`), `store.ChainEvent` + `ChainStore` (memstore), `api` gains `Options{Agents, Broker, SplitMCP}`, `agentAuth`, `/mcp` POST/GET/DELETE, `MCPHandler()`, `tools.go` (`list_targets`, `list_credentials`), `cmd/pamvmcp/custody.go`. Dependency added: `gopkg.in/yaml.v3`. |
 | 2026-10-19 | **Phase 1.** `store` (contract, types, `CredentialAAD`, `KeyMaterialAAD`, audit paging), `memstore`, `auth` (matrix, `Principal`, `Resolver`, `TokenHash`), `api` (route table in `server.go`, `authz`, request log, bounded strict JSON decoding, handlers for targets / credentials / grants / agents / users / audit / me). `cmd/pamvmcp` opens the store and serves the API. Names: targets and agents `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, see §2.9), usernames `^[a-z0-9][a-z0-9._-]{0,62}$`. Agent owner must be an existing user; a grant must name an existing agent. |

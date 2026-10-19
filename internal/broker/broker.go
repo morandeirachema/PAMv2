@@ -169,14 +169,19 @@ type Broker struct {
 	maxArgBytes    int
 	maxResultBytes int
 
-	mu    sync.Mutex
-	calls map[string]Outcome
-	order []string
+	tokens      TokenStore
+	approvalTTL time.Duration
+	revalidate  func(ctx context.Context, id *agentid.Identity) bool
+
+	mu     sync.Mutex
+	calls  map[string]Outcome
+	order  []string
+	parked map[string]*parkedCall
 }
 
 // New builds a Broker over a policy engine, a tool registry and the chain.
 func New(engine *policy.Engine, reg *Registry, chain *auditchain.Chain) *Broker {
-	return &Broker{engine: engine, registry: reg, chain: chain, log: logging.Component("broker"), calls: map[string]Outcome{}}
+	return &Broker{engine: engine, registry: reg, chain: chain, log: logging.Component("broker"), calls: map[string]Outcome{}, parked: map[string]*parkedCall{}}
 }
 
 // WithArgCap caps a call's serialized arguments (0 = none).
