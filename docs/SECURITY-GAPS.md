@@ -345,10 +345,11 @@ for `credentials`, `key_material` and sealed outcomes.
   log unavailable; verdict not recorded`, never as a denial nobody can later verify.
 - **`renderScope` splices raw argument values** into the HMAC-covered `scope` column — closed
   (Phase 17): control characters become spaces and each value is cut at 120 runes.
-- **`initialize` inside a batch on a live session** overwrites client provenance mid-run.
+- **`initialize` inside a batch on a live session** ~~overwrites client provenance mid-run~~ —
+  closed (Phase 17): an `initialize` carrying a live `Mcp-Session-Id` is refused with 400.
 - **Policy cannot address nested arguments** (`args.a.b` is a literal key), so upstream tools
   with nested inputs can only be matched on the whole object.
-- **`custody` compares the explicit HMAC key with `!=`** (startup-only, operator-supplied).
+- **`custody` compares the explicit HMAC key with `!=`** — closed (Phase 17): constant-time.
 - **CI supply chain:** ~~kustomize via `curl … | bash` from `master`, kubeconform from `latest`~~ —
   closed (Phase 17): both are pinned releases verified by SHA-256. The Go linters stay `@latest`
   on purpose: a pinned older `staticcheck` may not parse a new Go release, and they run on CI's

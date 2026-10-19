@@ -70,6 +70,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 	}
 	var sess *mcp.Session
 	if mcp.MethodOf(body) == "initialize" {
+		// A live session re-initializing would overwrite the client provenance the
+		// run was recorded under. A client that wants a new run drops the header.
+		if sid := r.Header.Get("Mcp-Session-Id"); sid != "" && s.sessions.Get(sid, id.Subject()) != nil {
+			writeError(w, http.StatusBadRequest, "session already initialized; drop Mcp-Session-Id to start a new run")
+			return
+		}
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
