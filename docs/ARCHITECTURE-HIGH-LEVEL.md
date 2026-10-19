@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–13 shipped (v0.1.11) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–14 shipped (v0.1.12) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -268,7 +268,8 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 - **N containers, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
   no virtual appliance and no host installation are offered. Replicas share nothing but the
   database: chain keys under custody, parked calls and sealed outcomes in the store, the chain
-  append advisory-locked. The in-memory store is for demos and tests only.
+  append advisory-locked, upstream pins read through the store at every request, and MCP
+  session ids signed under a shared key so no replica needs affinity. The in-memory store is for demos and tests only.
 - **Split listeners.** `PAM_LISTEN_ADDR` (admin + console) and `PAM_MCP_ADDR` (agents) can
   sit on different interfaces; `PAM_MCP_ADDR=off` runs an administration-only instance.
 - **TLS** natively (`PAM_TLS_CERT/KEY`) or terminated in front; `PAM_REQUIRE_HTTPS` refuses
@@ -280,6 +281,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 14 (v0.1.12).** The HA claim holds for the two things that still lived in one process: the upstream tool registry and MCP sessions. Owner offboarding reaches the agents. |
 | 2026-10-19 | **Phase 13 (v0.1.11).** Chain fidelity: the authoritative record now binds the complete arguments and result of every call, and no approved execution can appear without its decision row. |
 | 2026-10-19 | **Phase 12 (v0.1.10).** Review pass; no change to zones or flows. Run provenance is now inside the tamper-evident chain. |
 | 2026-10-19 | **Phase 11 (v0.1.9).** Runs: what a human session recording gives PAMv1, the per-session chain view gives PAMvMCP (§1 "How this differs"). |

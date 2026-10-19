@@ -643,6 +643,31 @@ func (s *Store) ListPins(ctx context.Context, targetID int64) ([]store.UpstreamP
 	})
 }
 
+func (s *Store) DeletePin(ctx context.Context, targetID int64, toolName string) error {
+	return affected(s.pool.Exec(ctx, `DELETE FROM upstream_pins WHERE target_id = $1 AND tool_name = $2`, targetID, toolName))
+}
+
+// PinsVersion: count plus the latest pin time plus a sum of the pin ids (so a
+// replace that keeps count and time but changes content still moves it).
+func (s *Store) PinsVersion(ctx context.Context) (string, error) {
+	var n int64
+	var latest *time.Time
+	var sum *int64
+	err := s.pool.QueryRow(ctx, `SELECT count(*), max(pinned_at), sum(hashtext(target_id::text || '/' || tool_name || '/' || hash)) FROM upstream_pins`).Scan(&n, &latest, &sum)
+	if err != nil {
+		return "", err
+	}
+	var ts int64
+	if latest != nil {
+		ts = latest.UnixNano()
+	}
+	var h int64
+	if sum != nil {
+		h = *sum
+	}
+	return fmt.Sprintf("%d/%d/%d", n, ts, h), nil
+}
+
 // --- key material ---
 
 func (s *Store) GetKeyMaterial(ctx context.Context, name string) (string, error) {

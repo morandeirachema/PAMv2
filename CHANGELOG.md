@@ -6,6 +6,14 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.12 — 2026-10-19
+
+- Phase 14 — HA and lifecycle (gaps G2, G3, G4, G11, G12, G15, G19): upstream tool registry
+  follows the store (pin fingerprint, drift deletes the pin, deleted targets drop their tools,
+  pinned-target id check); stateless HMAC-signed MCP session ids any replica accepts; deleting a
+  user suspends their agents; reserved usernames; fail-loud tool load. `api.New` now returns an
+  error; `Options.SessionKey` is required with the MCP front door.
+
 ## v0.1.11 — 2026-10-19
 
 - Phase 13 — chain fidelity (gaps G1, G7): full argument and result digests on every chain row,

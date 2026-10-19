@@ -351,6 +351,13 @@ type UpstreamPinStore interface {
 	ReplacePins(ctx context.Context, targetID int64, pins []UpstreamPin) error
 	// ListPins returns one target's pins (targetID > 0) or all (0), by tool name.
 	ListPins(ctx context.Context, targetID int64) ([]UpstreamPin, error)
+	// DeletePin removes one pinned tool (drift hides it everywhere, Phase 14).
+	DeletePin(ctx context.Context, targetID int64, toolName string) error
+	// PinsVersion is a cheap fingerprint of the whole pin set (count and latest
+	// pin time) that changes whenever a pin is added, replaced or removed —
+	// including through a target's deletion — so a replica can tell its
+	// in-memory tool registry is stale without reading every row.
+	PinsVersion(ctx context.Context) (string, error)
 }
 
 // ParkedCall is a require_approval call waiting for a human, held in the store

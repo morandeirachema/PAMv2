@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
@@ -62,6 +64,9 @@ type Options struct {
 	BudgetPerDay int
 	// Alerts receives security events; nil drops them.
 	Alerts alert.Notifier
+	// SessionKey signs MCP session ids so every replica accepts the ids the
+	// others mint (Phase 14). main derives it from the chain key under custody.
+	SessionKey []byte
 }
 
 // Server holds the wired dependencies and the route table.
@@ -74,22 +79,30 @@ type Server struct {
 	mux      *http.ServeMux
 	mcpMux   *http.ServeMux
 	sessions *mcp.Sessions
+	// pinsVersion is the store's pin fingerprint this replica's registry reflects.
+	pinsVersion atomic.Value // string
+	syncMu      sync.Mutex
 }
 
-// New wires the REST API over a store, a vault and a human-key resolver.
-func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) *Server {
+// New wires the REST API over a store, a vault and a human-key resolver. It
+// fails rather than start with a narrowed toolset: a replica that cannot read
+// its pinned upstream tools would silently answer "unknown tool" (gap G15).
+func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) (*Server, error) {
 	s := &Server{store: st, vault: v, resolver: resolver, opts: opts, log: logging.Component("api"), mux: http.NewServeMux(), mcpMux: http.NewServeMux()}
 	s.routes()
 	if s.mcpEnabled() {
-		s.sessions = mcp.NewSessions(4096, 24*time.Hour)
+		if len(opts.SessionKey) < 16 {
+			return nil, errors.New("api: Options.SessionKey must be at least 16 bytes when the MCP front door is on")
+		}
+		s.sessions = mcp.NewSessions(opts.SessionKey, 24*time.Hour)
 		s.registerTools(opts.Broker.Registry())
 		opts.Broker.WithArgsStore(st)
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		s.approvalRoutes()
 		s.upstreamRoutes()
 		s.auditRoutes()
-		if err := s.loadUpstreamTools(context.Background()); err != nil {
-			s.log.Error("loading pinned upstream tools failed", "err", err)
+		if err := s.syncUpstreamTools(context.Background()); err != nil {
+			return nil, fmt.Errorf("api: loading pinned upstream tools: %w", err)
 		}
 		target := s.mux
 		if opts.SplitMCP {
@@ -97,7 +110,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		}
 		s.mcpRoutes(target)
 	}
-	return s
+	return s, nil
 }
 
 func (s *Server) mcpEnabled() bool { return s.opts.Agents != nil && s.opts.Broker != nil }

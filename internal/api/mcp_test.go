@@ -37,6 +37,8 @@ type mcpHarness struct {
 	*harness
 	broker   *broker.Broker
 	vault    *vault.Vault
+	verifier agentid.Verifier
+	resolver *auth.Resolver
 	botKey   string
 	rogueKey string
 }
@@ -51,24 +53,20 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
 	st := memstore.New()
-	eng, err := policy.Load(strings.NewReader(policyYAML))
-	if err != nil {
-		t.Fatal(err)
-	}
-	kt, _ := auditchain.GenerateKeyText()
-	key, _ := auditchain.ParseKeyText(kt)
-	seed, _ := auditchain.GenerateSignSeedText()
-	sk, _ := auditchain.ParseSignSeedText(seed)
-	chain, _ := auditchain.New(key, sk, st)
-	b := broker.New(eng, broker.NewRegistry(), chain).WithArgCap(16384).WithResultCap(65536)
-	opts := api.Options{Version: "test", Agents: agentid.NewStaticVerifier(st), Broker: b}
+	b := newBrokerOver(t, st, policyYAML)
+	verifier := agentid.NewStaticVerifier(st)
+	resolver := auth.NewResolver(adminKey, st)
+	opts := api.Options{Version: "test", Agents: verifier, Broker: b, SessionKey: []byte("0123456789abcdef0123456789abcdef")}
 	if tweak != nil {
 		tweak(&opts)
 	}
-	s := api.New(st, v, auth.NewResolver(adminKey, st), opts)
+	s, err := api.New(st, v, resolver, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, broker: b, vault: v}
+	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, broker: b, vault: v, verifier: verifier, resolver: resolver}
 
 	// Inventory: alice owns two agents; bot is granted web-01 only.
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver"}, nil), 201)
@@ -86,6 +84,24 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", webID), adminKey, map[string]any{"username": "root", "secret": "hunter2"}, nil), 201)
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/grants", webID), adminKey, map[string]any{"agent": "bot"}, nil), 201)
 	return h
+}
+
+// newBrokerOver builds a broker (its own registry and chain writer) over st,
+// the way each replica does; the chain key is fresh per broker, which the
+// memstore chain tolerates because nothing in these tests verifies it across
+// brokers.
+func newBrokerOver(t *testing.T, st *memstore.Memstore, policyYAML string) *broker.Broker {
+	t.Helper()
+	eng, err := policy.Load(strings.NewReader(policyYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kt, _ := auditchain.GenerateKeyText()
+	key, _ := auditchain.ParseKeyText(kt)
+	seed, _ := auditchain.GenerateSignSeedText()
+	sk, _ := auditchain.ParseSignSeedText(seed)
+	chain, _ := auditchain.New(key, sk, st)
+	return broker.New(eng, broker.NewRegistry(), chain).WithArgCap(16384).WithResultCap(65536)
 }
 
 // rpc posts one JSON-RPC request as the given agent and returns the HTTP
@@ -228,7 +244,12 @@ func TestMCPFrontDoor(t *testing.T) {
 	if dresp.StatusCode != 204 {
 		t.Fatalf("DELETE /mcp: %d", dresp.StatusCode)
 	}
+	// Session ids are self-authenticating (Phase 14): DELETE forgets the cached
+	// client provenance, the id itself stays valid until its expiry, and no
+	// replica needs to be told. A forged or foreign id is still refused.
 	resp, _ = h.rpc(h.botKey, sid, "", "ping", nil)
+	h.want(resp, 200)
+	resp, _ = h.rpc(h.botKey, sid[:len(sid)-2]+"zz", "", "ping", nil)
 	h.want(resp, 404)
 
 	// A disabled agent is 401 at once.

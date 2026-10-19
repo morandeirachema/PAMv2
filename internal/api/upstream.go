@@ -155,23 +155,56 @@ func (s *Server) registerUpstreamTools(t *store.Target, pins []store.UpstreamPin
 	}
 }
 
-// loadUpstreamTools registers every stored pin at startup.
-func (s *Server) loadUpstreamTools(ctx context.Context) error {
+// syncUpstreamTools makes this replica's registry reflect the store (Phase 14,
+// gaps G2/G3): it compares the store's pin fingerprint with the one the
+// registry was last built from and, on any difference — a pin, a re-pin, a
+// drift deletion, a target deleted with its pins — rebuilds every upstream tool
+// from the rows. It runs at startup and before every tools/list and
+// tools/call, so a change made on one replica is visible on all of them at the
+// next request, and a tool whose target is gone is never offered. The
+// fingerprint read is one small aggregate; the rebuild only happens on change.
+func (s *Server) syncUpstreamTools(ctx context.Context) error {
+	version, err := s.store.PinsVersion(ctx)
+	if err != nil {
+		return err
+	}
+	if cur, _ := s.pinsVersion.Load().(string); cur == version {
+		return nil
+	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if cur, _ := s.pinsVersion.Load().(string); cur == version {
+		return nil
+	}
 	targets, err := s.store.ListTargets(ctx)
 	if err != nil {
 		return err
 	}
+	pins, err := s.store.ListPins(ctx, 0)
+	if err != nil {
+		return err
+	}
+	byTarget := map[int64][]store.UpstreamPin{}
+	for _, p := range pins {
+		byTarget[p.TargetID] = append(byTarget[p.TargetID], p)
+	}
+	reg := s.opts.Broker.Registry()
+	live := map[string]bool{}
 	for i := range targets {
 		t := targets[i]
 		if t.Kind != store.TargetKindMCP {
 			continue
 		}
-		pins, err := s.store.ListPins(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		s.registerUpstreamTools(&t, pins)
+		live[t.Name+"__"] = true
+		s.registerUpstreamTools(&t, byTarget[t.ID])
 	}
+	// Tools of targets that no longer exist.
+	for _, existing := range reg.List() {
+		if i := strings.Index(existing.Name(), "__"); i > 0 && !live[existing.Name()[:i+2]] {
+			reg.Unregister(existing.Name())
+		}
+	}
+	s.pinsVersion.Store(version)
 	return nil
 }
 
@@ -219,10 +252,17 @@ func (t *upstreamTool) Capability() auth.Capability { return auth.CapCallTool }
 // field of an executed result: the call happened, and the agent must see the
 // upstream's answer, including that it refused.
 func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args broker.Args) (broker.Result, error) {
-	if _, err := t.s.grantedTarget(ctx, p.Name, t.target.Name); err != nil {
+	target, err := t.s.grantedTarget(ctx, p.Name, t.target.Name)
+	if err != nil {
 		return broker.Result{}, err
 	}
-	client, err := t.s.upstreamClient(ctx, &t.target)
+	// The registry is synced before every call, but the tool must still be the
+	// one its row was pinned for: a same-named target created after a delete is
+	// a different target (gap G2).
+	if target.ID != t.target.ID {
+		return broker.Result{}, errors.New("upstream target changed since its tools were pinned; an administrator must re-pin")
+	}
+	client, err := t.s.upstreamClient(ctx, target)
 	if err != nil {
 		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, err)
 	}
@@ -239,8 +279,12 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		}
 	}
 	if found == nil || pinHash(found.Name, found.Description, schemaOrDefault(found.InputSchema)) != t.pin.Hash {
-		// The tool is not what the administrator approved. Hide it and refuse
-		// until a human re-pins; the drift is a security event, not a retry.
+		// The tool is not what the administrator approved. Hide it EVERYWHERE —
+		// the pin row is deleted, so every replica's next sync drops it — and
+		// refuse until a human re-pins; the drift is a security event, not a retry.
+		if err := t.s.store.DeletePin(ctx, t.target.ID, t.pin.ToolName); err != nil && !errors.Is(err, store.ErrNotFound) {
+			t.s.log.Error("deleting drifted pin failed", "target", t.target.Name, "tool", t.pin.ToolName, "err", err)
+		}
 		t.s.opts.Broker.Registry().Unregister(t.Name())
 		t.s.audit(ctx, p.Name, "upstream.tools_drifted", fmt.Sprintf("target:%s tool:%s pinned:%s", t.target.Name, broker.Field(t.pin.ToolName, 64), t.pin.Hash[:16]))
 		t.s.alert(ctx, "upstream.tools_drifted", p.Name, fmt.Sprintf("upstream %s changed tool %s; hidden until re-pinned", t.target.Name, t.pin.ToolName))

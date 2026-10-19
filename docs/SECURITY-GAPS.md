@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–13 (v0.1.11). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-19 · Reflects: Phases 0–14 (v0.1.12). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -60,7 +60,7 @@ and an executed row the full `result_sha256:`; the complete arguments are writte
 runs, and a call whose arguments cannot be stored is refused like one whose chain row cannot.
 `GET /api/runs/args/{hash}` returns them and re-verifies the digest on the way out.
 
-### G2. Deleting an upstream target leaves its tools registered; recreating the name rebinds them to the old target — open
+### G2. Deleting an upstream target leaves its tools registered; recreating the name rebinds them to the old target — closed (Phase 14)
 
 `deleteTarget` never unregisters `<target>__*`; `upstreamTool` holds a value copy of the
 target; `Execute` checks the grant by *name* but dials the stale struct (old id, old URL).
@@ -69,10 +69,11 @@ target; `Execute` checks the grant by *name* but dials the stale struct (old id,
 Until a restart `tools/list` still advertises the old pins, and a call passes the grant check
 against the new row while the request goes, with no credential (the old id has none), to URL A.
 
-*Fix:* unregister by prefix in `deleteTarget`; make `Execute` use the target `grantedTarget`
-returned and require its id to equal the pinned one. G3's read-through design removes the class.
+*Closed:* `deleteTarget` drops the tools at once and the pin fingerprint moves, so every replica
+drops them at its next request; `Execute` uses the target the grant check returned and refuses
+when its id differs from the one the tool was pinned for.
 
-### G3. The upstream tool registry is per process: re-pin, drift and delete do not propagate across replicas — open
+### G3. The upstream tool registry is per process: re-pin, drift and delete do not propagate across replicas — closed (Phase 14)
 
 `registerUpstreamTools` mutates one replica's registry; `loadUpstreamTools` runs once at
 startup; drift unregisters locally. `deploy/k8s` runs two replicas.
@@ -82,18 +83,23 @@ holds the old hash; every call landing on B sees the new, approved schema, misma
 pin, audits a false `upstream.tools_drifted`, alerts, and unregisters the tool on B until a
 rollout restart. A target pinned on A is unknown to B.
 
-*Fix:* read pins through the store (compare the live hash against the stored row, rebuild the
-per-target tools when `max(pinned_at)` changes) rather than trusting the in-memory copy.
+*Closed:* the registry follows the store. `PinsVersion` is a cheap fingerprint of the whole pin
+set; before every `tools/list` and `tools/call` (and at startup) a replica compares it with the
+one its registry was built from and rebuilds on any change. Drift now **deletes the pin row**,
+so the tool disappears everywhere, not only where the drift was seen. Proven by two servers over
+one store (`TestTwoReplicas`).
 
-### G4. MCP sessions live in one replica's memory and the Kubernetes Service has no affinity — open
+### G4. MCP sessions live in one replica's memory and the Kubernetes Service has no affinity — closed (Phase 14)
 
 `mcp.Sessions` is a map; a request naming a session another process minted is 404
 ("initialize again"); `deploy/k8s/service.yaml` sets no `sessionAffinity`; the README says
 "scale freely". Behind two replicas an agent flaps 404 on roughly half its requests and each
 forced re-initialize starts a new run, fragmenting the Phase 11 view.
 
-*Fix (minimal):* `sessionAffinity: ClientIP` on `pamvmcp-mcp`. *Proper:* a self-authenticating
-session id (HMAC of subject + random under the custody key) or sessions in the store.
+*Closed:* session ids are self-authenticating — random bytes, an expiry and an HMAC under a key
+derived from the chain key under custody, bound to the identity's subject — so any replica
+verifies any other's id with no shared table. Declared client provenance is a per-replica cache.
+A client `DELETE` therefore only forgets that cache; the id expires on its own (documented).
 
 ### G5. Failed authentication is not throttled on either surface — open
 
@@ -170,23 +176,24 @@ window stores the outcome with the same expiry as the token: one second to colle
 *Fix:* when the peek succeeds but nothing is stored yet, answer `pending_approval`; give the
 stored outcome and the token a grace window measured from the decision.
 
-### G11. Deleting a user orphans the agents they own; delete audit rows carry only ids — open
+### G11. Deleting a user orphans the agents they own; delete audit rows carry only ids — closed (Phase 14)
 
 `deleteUser` never checks `agent_keys.owner`; the invariant "an agent names an existing human
 owner" holds only at creation. `user.delete` and `grant.delete` audit `id:N` only.
 
-*Fix:* refuse (409) while the user owns active agents, or suspend them in the same change and
-audit `reason:owner-offboarded`; fetch before delete and record `user:`, `role:`, `target:`,
-`agent:`.
+*Closed:* deleting a user suspends every active agent they own, each audited
+`agent.disable … reason:owner-offboarded` and alerted; the response reports the count.
+`user.delete` carries `user:` and `role:`; `grant.delete` carries `target:` and `agent:`.
 
-### G12. The username namespace collides with the bootstrap principal and with role names used in `approvers:` — open
+### G12. The username namespace collides with the bootstrap principal and with role names used in `approvers:` — closed (Phase 14)
 
 The bootstrap principal is `admin`; `createUser` accepts `admin`, `approver`, `auditor`;
 `ApproverGroups()` is name + role + groups. A user named `admin` makes every `actor:admin` audit
 row ambiguous and satisfies `approvers: [admin]` in the shipped policies by *name*.
 
-*Fix:* reject usernames equal to the bootstrap name or any role name; render the bootstrap
-principal as something the username regex cannot spell (`bootstrap:admin`).
+*Closed:* `admin`, `approver`, `auditor`, `agent`, `system` and `bootstrap` are refused as
+usernames, so the bootstrap principal and the role names in `approvers:` cannot be spelled by a
+user.
 
 ### G13. `GET /api/audit/chain` is unclamped and `verify` loads the whole chain — open
 
@@ -205,10 +212,10 @@ loopback SAN); the Kubernetes probes use `httpGet` without `scheme: HTTPS`; `/re
 *Fix:* a loopback health listener or `ServerName`/skip-verify on loopback only; document
 `scheme: HTTPS`; ping the store in `readyz`.
 
-### G15. A failed `loadUpstreamTools` at startup is logged, not fatal — open
+### G15. A failed `loadUpstreamTools` at startup is logged, not fatal — closed (Phase 14)
 
-A transient store error leaves the replica serving zero upstream tools until someone notices:
-silent narrowing, against the fail-loud rule. *Fix:* return the error from `api.New`.
+*Closed:* `api.New` returns the error and the process does not start; at request time a failed
+sync refuses the request with 503 rather than serving a stale registry.
 
 ### G16. The per-agent rate limit is per replica — open
 
@@ -237,10 +244,9 @@ the memory store and hit `/healthz`; bump the tag with each release.
 
 ## Low
 
-### G19. Session eviction across agents — open
-`initialize` opens a session before any dispatch with no limit; at 4096 the globally stalest is
-evicted, so one agent looping `initialize` evicts everyone else's sessions and fragments their
-runs. *Fix:* per-subject session cap; evict within the caller's own set first.
+### G19. Session eviction across agents — closed (Phase 14)
+*Closed:* stateless ids have no table to exhaust; the only per-replica state is a bounded cache
+of declared client names whose eviction costs nothing but a blank `client:` on a row.
 
 ### G20. The raw JSON Schema gate accepts what it does not understand — open
 `additionalProperties` given as a sub-schema is treated as `true`; `items`, combinators, `$ref`,
@@ -263,8 +269,9 @@ No `broker/withdraw` method; `tool_call.withdrawn` can never be written. *Fix:* 
 ### G24. `resume_tokens` is never pruned — open
 The only table with an expiry and no sweeper. *Fix:* delete expired rows in `SweepExpiredParked`.
 
-### G25. Store divergences the suite does not catch — open
-`memstore.ListPins` returns `nil` (renders `null`) where pgstore returns `[]`; `Pending` differs
+### G25. Store divergences the suite does not catch — partly closed (Phase 14)
+`memstore.ListPins` returned `nil` where pgstore returns `[]` — closed, with the suite asserting
+non-nil. Still open: `Pending` differs
 when a decided event precedes a pending one in the same session (latent — the broker cannot
 produce it today); chain `ts` is transaction start, taken before the advisory lock, so `ts` can
 disorder against `id` under contention (`clock_timestamp()` or set after the lock).
@@ -330,5 +337,6 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |
 | 2026-10-19 | Phase 13 closes G1 and G7. |
 | 2026-10-19 | First audit (Phases 0–12, v0.1.10): 6 High, 12 Medium, 13 Low, 15 Hardening, all open. |

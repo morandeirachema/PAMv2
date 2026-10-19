@@ -25,6 +25,10 @@ var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // headerNameRE is the shape of an HTTP header name for a header credential.
 var headerNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
+// reservedNames cannot be usernames: they collide with the bootstrap
+// principal, a role name an `approvers:` list resolves by role, or a system actor.
+var reservedNames = map[string]bool{"admin": true, "approver": true, "auditor": true, "agent": true, "system": true, "bootstrap": true}
+
 // usernameRE is the shape of a human username.
 var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
@@ -151,8 +155,13 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "cannot delete target")
 		return
 	}
+	// Its brokered tools go with it on this replica now; the pin fingerprint
+	// moved, so every other replica drops them at its next request (gap G2).
+	if t.Kind == store.TargetKindMCP && s.opts.Broker != nil {
+		s.registerUpstreamTools(t, nil)
+	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "target.delete", fmt.Sprintf("target:%s id:%d", t.Name, id))
+	s.audit(r.Context(), p.Name, "target.delete", fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, id))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -358,12 +367,21 @@ func (s *Server) deleteGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	grants, _ := s.store.ListGrants(r.Context(), 0)
+	detail := fmt.Sprintf("id:%d", id)
+	for _, g := range grants {
+		if g.ID == id {
+			if t, err := s.store.GetTarget(r.Context(), g.TargetID); err == nil {
+				detail = fmt.Sprintf("target:%s agent:%s id:%d", t.Name, g.Agent, id)
+			}
+		}
+	}
 	if err := s.store.DeleteGrant(r.Context(), id); err != nil {
 		writeError(w, storeStatus(err), "grant not found")
 		return
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "grant.delete", fmt.Sprintf("id:%d", id))
+	s.audit(r.Context(), p.Name, "grant.delete", detail)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -510,6 +528,13 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Names that already mean something are not usernames (gap G12): the
+	// bootstrap principal, the roles a policy's `approvers:` may name, the
+	// non-human role and the sweeper's actor.
+	if reservedNames[in.Username] {
+		writeError(w, http.StatusBadRequest, "username is reserved")
+		return
+	}
 	for _, g := range in.Groups {
 		if !nameRE.MatchString(g) {
 			writeError(w, http.StatusBadRequest, "group names must match ^[a-z0-9][a-z0-9-]{0,62}$")
@@ -531,10 +556,28 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "token": token})
 }
 
+// deleteUser removes a human and SUSPENDS every agent they owned (gap G11): the
+// accountable person is gone, so the agents must stop, but the rows stay for the
+// record. Each suspension is audited with its reason.
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	users, err := s.store.ListUsers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	var u *store.User
+	for i := range users {
+		if users[i].ID == id {
+			u = &users[i]
+		}
+	}
+	if u == nil {
+		writeError(w, http.StatusNotFound, "user not found")
 		return
 	}
 	if err := s.store.DeleteUser(r.Context(), id); err != nil {
@@ -542,8 +585,25 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "user.delete", fmt.Sprintf("id:%d", id))
-	w.WriteHeader(http.StatusNoContent)
+	s.audit(r.Context(), p.Name, "user.delete", fmt.Sprintf("user:%s role:%s id:%d", u.Username, u.Role, id))
+	keys, err := s.store.ListAgentKeys(r.Context())
+	if err != nil {
+		s.log.Error("owner offboarding: listing agents failed; agents owned by the deleted user may still be active", "user", u.Username, "err", err)
+	}
+	suspended := 0
+	for _, k := range keys {
+		if !strings.EqualFold(k.Owner, u.Username) || k.Disabled {
+			continue
+		}
+		if err := s.store.SetAgentKeyDisabled(r.Context(), k.ID, true); err != nil {
+			s.log.Error("owner offboarding: suspending agent failed", "agent", k.Name, "err", err)
+			continue
+		}
+		s.audit(r.Context(), p.Name, "agent.disable", fmt.Sprintf("agent:%s id:%d reason:owner-offboarded owner:%s", k.Name, k.ID, u.Username))
+		s.alert(r.Context(), "agent.disable", p.Name, fmt.Sprintf("agent %s suspended: owner %s offboarded", k.Name, u.Username))
+		suspended++
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": u.Username, "agents_suspended": suspended})
 }
 
 // --- audit ---

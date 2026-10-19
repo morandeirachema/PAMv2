@@ -386,13 +386,29 @@ func testPins(t *testing.T, st store.Store) {
 	if len(got) != 2 || got[0].ToolName != "alpha" || got[1].ToolName != "zeta" || string(got[0].Schema) == "" || got[0].PinnedBy != "admin" {
 		t.Fatalf("%+v", got)
 	}
+	v1, err := st.PinsVersion(ctx)
+	must(t, err)
 	must(t, st.ReplacePins(ctx, tg.ID, pins[:1]))
 	got, _ = st.ListPins(ctx, tg.ID)
 	if len(got) != 1 || got[0].ToolName != "zeta" {
 		t.Fatalf("replace: %+v", got)
 	}
+	v2, _ := st.PinsVersion(ctx)
+	if v1 == v2 {
+		t.Fatal("version must change on replace")
+	}
+	wantErr(t, st.DeletePin(ctx, tg.ID, "nope"), store.ErrNotFound)
+	must(t, st.DeletePin(ctx, tg.ID, "zeta"))
+	if got, _ := st.ListPins(ctx, tg.ID); got == nil || len(got) != 0 {
+		t.Fatalf("delete pin: %+v (must be an empty non-nil slice)", got)
+	}
+	v3, _ := st.PinsVersion(ctx)
+	if v3 == v2 {
+		t.Fatal("version must change on delete")
+	}
+	must(t, st.ReplacePins(ctx, tg.ID, pins))
 	all, _ := st.ListPins(ctx, 0)
-	if len(all) != 1 {
+	if len(all) != 2 {
 		t.Fatal("list all")
 	}
 	must(t, st.DeleteTarget(ctx, tg.ID))

@@ -10,6 +10,8 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"flag"
@@ -163,6 +165,11 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		// MCP session ids are signed under a key derived from the chain key, so
+		// every replica mints and verifies the same ids (Phase 14).
+		sk := hmac.New(sha256.New, hmacKey)
+		sk.Write([]byte("pamvmcp-mcp-session"))
+		opts.SessionKey = sk.Sum(nil)
 		chain, err := auditchain.New(hmacKey, signKey, st)
 		if err != nil {
 			return err
@@ -243,7 +250,10 @@ func run() error {
 	} else {
 		log.Warn("MCP front door is off (PAM_MCP_ADDR=off): administration-only instance")
 	}
-	srv := api.New(st, v, resolver, opts)
+	srv, err := api.New(st, v, resolver, opts)
+	if err != nil {
+		return err
+	}
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
