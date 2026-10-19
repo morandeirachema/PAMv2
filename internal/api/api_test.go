@@ -113,6 +113,9 @@ func TestInventoryLifecycle(t *testing.T) {
 	h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "bot", "owner": "ghost"}, nil), 400)
 	var user struct {
 		Token string `json:"token"`
+		User  struct {
+			ID int `json:"id"`
+		} `json:"user"`
 	}
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver", "groups": []string{"sre-oncall"}}, &user), 201)
 	if user.Token == "" {
@@ -162,7 +165,7 @@ func TestInventoryLifecycle(t *testing.T) {
 	var urot struct {
 		Token string `json:"token"`
 	}
-	h.want(h.do("POST", "/api/users/1/rotate", adminKey, nil, &urot), 200)
+	h.want(h.do("POST", fmt.Sprintf("/api/users/%d/rotate", user.User.ID), adminKey, nil, &urot), 200)
 	h.want(h.do("GET", "/api/targets", user.Token, nil, nil), 401) // old token dead
 	user.Token = urot.Token
 
