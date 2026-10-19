@@ -55,7 +55,7 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	v, _ := vault.New(mk)
 	st := memstore.New()
 	b := newBrokerOver(t, st, policyYAML)
-	verifier := agentid.NewStaticVerifier(st)
+	verifier := newVerifier(st)
 	resolver := auth.NewResolver(adminKey, st)
 	opts := api.Options{Version: "test", Agents: verifier, Broker: b, SessionKey: []byte("0123456789abcdef0123456789abcdef")}
 	if tweak != nil {
@@ -86,6 +86,8 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/grants", webID), adminKey, map[string]any{"agent": "bot"}, nil), 201)
 	return h
 }
+
+func newVerifier(st *memstore.Memstore) agentid.Verifier { return agentid.NewStaticVerifier(st) }
 
 // newBrokerOver builds a broker (its own registry and chain writer) over st,
 // the way each replica does; the chain key is fresh per broker, which the
