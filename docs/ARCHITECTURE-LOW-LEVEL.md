@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phase 0 shipped; Phases 1–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–1 shipped; Phases 2–8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -23,12 +23,12 @@ internal/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
   vault/       # envelope encryption, KEK interface, local KEK                      ✅
-  store/       # Store interface + domain types + CredentialAAD                     (Phase 1)
-    memstore/  # in-memory impl (tests, demo)                                       (Phase 1)
+  store/       # Store interface + domain types + CredentialAAD                     ✅
+    memstore/  # in-memory impl (tests, demo)                                       ✅
     pgstore/   # PostgreSQL impl + embedded versioned migrations                    (Phase 7)
     storetest/ # shared conformance suite run against both                          (Phase 7)
-  auth/        # roles, capabilities, Principal, Resolver (humans)                  (Phase 1)
-  api/         # admin REST handlers, authz middleware, MCP wiring, tools           (Phase 1–5)
+  auth/        # roles, capabilities, Principal, Resolver (humans)                  ✅
+  api/         # admin REST handlers, authz middleware, MCP wiring, tools           ✅ (admin REST; MCP in 2–5)
   agentid/     # agent identity: static keys -> Identity                            (Phase 2)
   policy/      # decision engine over caller + tool + args                          (Phase 2)
   auditchain/  # keyed-HMAC chain + ed25519 signed head                             (Phase 2)
@@ -56,7 +56,7 @@ deploy/
   32 bytes raw-urlsafe-base64) is dev/test; KMS/HSM providers are the production shape.
 - AAD strings are produced by `store` helpers (§2.2) — never inlined.
 
-### 2.2 `store` *(planned, Phase 1)*
+### 2.2 `store` ✅
 
 Domain types (JSON tags are the API contract; `json:"-"` fields never leave the process):
 
@@ -78,7 +78,7 @@ Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
 `AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
 under one serialization so two writers cannot fork the chain.
 
-### 2.3 `auth` *(planned, Phase 1)*
+### 2.3 `auth` ✅
 
 Roles `admin`, `approver`, `auditor` (humans; `ParseRole`) and `agent` (non-human; assigned only by
 `agentid`). Capabilities: `read_inventory`, `manage_targets`, `manage_credentials`,
@@ -91,11 +91,11 @@ Roles `admin`, `approver`, `auditor` (humans; `ParseRole`) and `agent` (non-huma
 | auditor | read_inventory, read_audit |
 | agent | read_inventory, call_tool |
 
-`Principal{Name, Role, Groups}`; `Can(cap)`. `Resolver.Resolve(ctx, key)` accepts the bootstrap
+`Principal{Name, Role, Groups, Bootstrap}`; `Can(cap)`; `ApproverGroups()` = name + role + groups. `Resolver.Resolve(ctx, key)` accepts the bootstrap
 `PAM_API_KEY` (constant-time compare → admin) or a per-user token looked up by SHA-256.
 `TokenHash(s)` is the one hashing function for every bearer PAMvMCP stores.
 
-### 2.4 `api` *(planned, Phase 1 onward)*
+### 2.4 `api` ✅ (admin REST; agent surface from Phase 2)
 
 `http.ServeMux` method patterns. `authz(cap, handler)` resolves `X-API-Key` (or
 `Authorization: Bearer` for human tokens), checks `principal.Can(cap)`, and sets the actor for
@@ -108,6 +108,7 @@ audit. Routes (final set grows per phase):
 | `GET/POST /api/targets/{id}/credentials`, `DELETE /api/credentials/{id}` | read_inventory / manage_credentials | 1 |
 | `GET/POST /api/targets/{id}/grants`, `DELETE /api/grants/{id}` | read_inventory / manage_agents | 1 |
 | `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable`, `DELETE /api/agents/{id}` | manage_agents | 1 |
+| `GET /api/targets/{id}` | read_inventory | 1 |
 | `GET/POST /api/users`, `DELETE /api/users/{id}` | manage_users | 1 |
 | `GET /api/audit` | read_audit | 1 |
 | `GET /api/me` | any | 1 |
@@ -273,6 +274,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 - `vault`: round trip, AAD binding, tamper and version rejection, distinct tokens, bad master keys. ✅
 - `config`: defaults, required variables, strict booleans, TLS all-or-nothing, MCP-off needs no policy. ✅
+- `auth`: the matrix, agent not provisionable as a human, resolver over bootstrap + user tokens. ✅
+- `api`: integration over the real handlers — 401/403/409/400 paths, vaulted credential never serialized or audited, owner/agent existence checks, RBAC per role, audit actors, cascade delete, bearer header for humans. ✅
 - Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
   the real handlers; `policy` table tests including the omission bypass; `broker` ordering
   (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
@@ -283,4 +286,5 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 1.** `store` (contract, types, `CredentialAAD`, `KeyMaterialAAD`, audit paging), `memstore`, `auth` (matrix, `Principal`, `Resolver`, `TokenHash`), `api` (route table in `server.go`, `authz`, request log, bounded strict JSON decoding, handlers for targets / credentials / grants / agents / users / audit / me). `cmd/pamvmcp` opens the store and serves the API. Names: targets and agents `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, see §2.9), usernames `^[a-z0-9][a-z0-9._-]{0,62}$`. Agent owner must be an existing user; a grant must name an existing agent. |
 | 2026-10-19 | **Phase 0.** Initial map: `vault`, `config`, `logging`, `cmd/pamvmcp` shipped; §2–§6 lay down the contracts Phases 1–8 build to. |

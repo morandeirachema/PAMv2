@@ -1,0 +1,239 @@
+// Package store defines the persistence contract for PAMvMCP: the inventory of
+// targets an agent may be brokered to, their vaulted credentials, the agent
+// identities and their grants, the humans who administer, approve and audit,
+// and the audit trail. The production implementation is PostgreSQL (pgstore,
+// Phase 7); memstore backs tests and ephemeral demos.
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var (
+	ErrNotFound = errors.New("store: not found")
+	ErrConflict = errors.New("store: already exists")
+)
+
+// CredentialAAD is the additional-authenticated-data string that binds a
+// vaulted secret to its owning target AND its specific credential row, so a
+// ciphertext copied onto another credential (even on the same target) fails to
+// decrypt. The API encrypts with it and every tool decrypts with it; both sides
+// must call this function. Because it needs the credential's ID, a credential is
+// inserted first (to assign the ID) and its secret sealed and stored second.
+func CredentialAAD(targetID, credentialID int64) string {
+	return fmt.Sprintf("target:%d/cred:%d", targetID, credentialID)
+}
+
+// KeyMaterialAAD binds a vault-sealed long-lived key to its name, so one key's
+// envelope cannot be swapped in for another's.
+func KeyMaterialAAD(name string) string { return "keymaterial:" + name }
+
+// Target kinds.
+const (
+	TargetKindSSH = "ssh" // a machine reached over SSH by the ssh_exec tool
+	TargetKindMCP = "mcp" // an upstream MCP server fronted by the gateway (Phase 5)
+)
+
+// Target is something privileged an agent may be brokered to. It is never
+// reached by the agent directly: a tool executes against it with a credential
+// the vault opens just-in-time.
+type Target struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"` // unique; also the policy's `args.target` value
+	Kind string `json:"kind"` // ssh | mcp
+	// Host/Port apply to Kind=ssh.
+	Host string `json:"host,omitempty"`
+	Port int    `json:"port,omitempty"`
+	// URL applies to Kind=mcp: the upstream server's Streamable HTTP endpoint.
+	URL       string    `json:"url,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Credential kinds.
+const (
+	CredPassword = "password" // ssh password
+	CredSSHKey   = "ssh_key"  // OpenSSH PEM private key
+	CredBearer   = "bearer"   // Authorization: Bearer <secret> toward an upstream MCP server
+	CredHeader   = "header"   // <HeaderName>: <secret> toward an upstream MCP server
+)
+
+// Credential is a vaulted secret for a target. SecretEnc is the vault token and
+// is NEVER serialized: the JSON model cannot carry the ciphertext, let alone the
+// plaintext, which exists only inside a tool's Execute.
+type Credential struct {
+	ID       int64  `json:"id"`
+	TargetID int64  `json:"target_id"`
+	Username string `json:"username"` // the account (ssh) — empty for bearer/header
+	Kind     string `json:"kind"`
+	// HeaderName applies to Kind=header (e.g. "X-Api-Key").
+	HeaderName string    `json:"header_name,omitempty"`
+	SecretEnc  string    `json:"-"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// AgentKey is an AI agent's identity: an opaque bearer stored only as its
+// SHA-256. Owner is the accountable human and is mandatory — separation of
+// duties (the owner may not approve the agent's own calls) rests on it.
+type AgentKey struct {
+	ID         int64      `json:"id"`
+	Name       string     `json:"name"`  // unique; the policy's caller.agent
+	Owner      string     `json:"owner"` // a User.Username
+	TokenHash  string     `json:"-"`
+	Disabled   bool       `json:"disabled"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// Active is the single definition of "this key may still authenticate": not
+// suspended and not past its expiry.
+func (k AgentKey) Active(now time.Time) bool {
+	if k.Disabled {
+		return false
+	}
+	if k.ExpiresAt != nil && !now.Before(*k.ExpiresAt) {
+		return false
+	}
+	return true
+}
+
+// TargetGrant is the only path from an agent to a target: it names the agent
+// that may be brokered to the target. A target with no grant for an agent is
+// invisible to it and unreachable by every tool (zero standing access).
+type TargetGrant struct {
+	ID        int64     `json:"id"`
+	TargetID  int64     `json:"target_id"`
+	Agent     string    `json:"agent"` // AgentKey.Name
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// User is a human: an administrator, an approver or an auditor. Groups are the
+// approver groups a policy rule may name. The token is stored only as its hash
+// and returned once at creation.
+type User struct {
+	ID        int64     `json:"id"`
+	Username  string    `json:"username"`
+	Role      string    `json:"role"`
+	Groups    []string  `json:"groups,omitempty"`
+	TokenHash string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// AuditEvent is one row of the primary audit trail: who did what, with enough
+// detail to reconstruct it and never a secret.
+type AuditEvent struct {
+	ID     int64     `json:"id"`
+	TS     time.Time `json:"ts"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Detail string    `json:"detail"`
+}
+
+// Store is the persistence contract. Every method is safe for concurrent use.
+type Store interface {
+	TargetStore
+	CredentialStore
+	AgentKeyStore
+	GrantStore
+	UserStore
+	AuditStore
+	KeyMaterialStore
+	Close() error
+}
+
+// TargetStore manages the inventory.
+type TargetStore interface {
+	// CreateTarget assigns ID and CreatedAt; ErrConflict on a duplicate name.
+	CreateTarget(ctx context.Context, t *Target) error
+	GetTarget(ctx context.Context, id int64) (*Target, error)
+	GetTargetByName(ctx context.Context, name string) (*Target, error)
+	ListTargets(ctx context.Context) ([]Target, error)
+	// DeleteTarget removes the target and cascades its credentials and grants.
+	DeleteTarget(ctx context.Context, id int64) error
+}
+
+// CredentialStore manages vaulted credentials.
+type CredentialStore interface {
+	// CreateCredential assigns ID and CreatedAt. SecretEnc may be empty at
+	// insert; the caller seals the secret under CredentialAAD and stores it with
+	// SetCredentialSecret, because the AAD needs the row's ID.
+	CreateCredential(ctx context.Context, c *Credential) error
+	SetCredentialSecret(ctx context.Context, id int64, secretEnc string) error
+	GetCredential(ctx context.Context, id int64) (*Credential, error)
+	// ListCredentials returns the credentials of one target (targetID > 0) or
+	// all of them (0), with SecretEnc populated — callers must not serialize it.
+	ListCredentials(ctx context.Context, targetID int64) ([]Credential, error)
+	DeleteCredential(ctx context.Context, id int64) error
+}
+
+// AgentKeyStore manages agent identities.
+type AgentKeyStore interface {
+	CreateAgentKey(ctx context.Context, k *AgentKey) error
+	GetAgentKey(ctx context.Context, id int64) (*AgentKey, error)
+	GetAgentKeyByName(ctx context.Context, name string) (*AgentKey, error)
+	// GetAgentKeyByTokenHash returns the key whatever its state; the verifier
+	// applies Active so the rule lives in one place.
+	GetAgentKeyByTokenHash(ctx context.Context, hash string) (*AgentKey, error)
+	ListAgentKeys(ctx context.Context) ([]AgentKey, error)
+	SetAgentKeyDisabled(ctx context.Context, id int64, disabled bool) error
+	// TouchAgentKey stamps LastUsedAt; best-effort for callers.
+	TouchAgentKey(ctx context.Context, id int64, at time.Time) error
+	DeleteAgentKey(ctx context.Context, id int64) error
+}
+
+// GrantStore manages agent → target grants.
+type GrantStore interface {
+	// CreateGrant assigns ID; ErrConflict when the (target, agent) pair exists.
+	CreateGrant(ctx context.Context, g *TargetGrant) error
+	// ListGrants returns one target's grants (targetID > 0) or all (0).
+	ListGrants(ctx context.Context, targetID int64) ([]TargetGrant, error)
+	DeleteGrant(ctx context.Context, id int64) error
+}
+
+// UserStore manages humans.
+type UserStore interface {
+	CreateUser(ctx context.Context, u *User) error
+	GetUserByName(ctx context.Context, username string) (*User, error)
+	GetUserByTokenHash(ctx context.Context, hash string) (*User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+	DeleteUser(ctx context.Context, id int64) error
+}
+
+// AuditStore is the primary trail.
+type AuditStore interface {
+	// AppendAudit assigns ID and TS.
+	AppendAudit(ctx context.Context, ev *AuditEvent) error
+	// ListAudit returns the newest events first, at most limit (clamped to
+	// [1, MaxAuditPage]; non-positive means DefaultAuditPage).
+	ListAudit(ctx context.Context, limit int) ([]AuditEvent, error)
+}
+
+// Audit paging bounds; part of the contract so every implementation agrees.
+const (
+	DefaultAuditPage = 100
+	MaxAuditPage     = 5000
+)
+
+// ClampAuditLimit applies the ListAudit limit contract.
+func ClampAuditLimit(limit int) int {
+	switch {
+	case limit <= 0:
+		return DefaultAuditPage
+	case limit > MaxAuditPage:
+		return MaxAuditPage
+	}
+	return limit
+}
+
+// KeyMaterialStore holds vault-sealed long-lived keys under shared custody so
+// every replica converges on the same key (the audit chain HMAC key, the
+// checkpoint signer seed). Values are vault envelopes, never plaintext.
+type KeyMaterialStore interface {
+	GetKeyMaterial(ctx context.Context, name string) (string, error)
+	// PutKeyMaterial stores value under name only if absent (ErrConflict
+	// otherwise), so two replicas racing to generate a key cannot both win.
+	PutKeyMaterial(ctx context.Context, name, value string) error
+}

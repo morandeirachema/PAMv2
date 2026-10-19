@@ -1,0 +1,219 @@
+// Package api is PAMvMCP's HTTP surface: the administration REST API humans
+// use (targets, credentials, agents, grants, users, audit), the authz
+// middleware that gates every route on a capability, and — from Phase 2 — the
+// MCP front door agents speak to. Every sensitive action appends an audit event
+// with the acting principal.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamvmcp/internal/vault"
+)
+
+// maxBodyBytes bounds every request body the API decodes.
+const maxBodyBytes = 1 << 20
+
+// Options are the knobs main passes in.
+type Options struct {
+	// Version is reported by /healthz.
+	Version string
+}
+
+// Server holds the wired dependencies and the route table.
+type Server struct {
+	store    store.Store
+	vault    *vault.Vault
+	resolver *auth.Resolver
+	opts     Options
+	log      *slog.Logger
+	mux      *http.ServeMux
+}
+
+// New wires the REST API over a store, a vault and a human-key resolver.
+func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) *Server {
+	s := &Server{store: st, vault: v, resolver: resolver, opts: opts, log: logging.Component("api"), mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+// Handler returns the HTTP handler: the route table behind a request logger.
+func (s *Server) Handler() http.Handler { return s.logRequests(s.mux) }
+
+// routes is the whole route table, in one place so a reader (and a reviewer)
+// can see every door and the capability behind it.
+func (s *Server) routes() {
+	m := s.mux
+	m.HandleFunc("GET /healthz", s.healthz)
+	m.HandleFunc("GET /readyz", s.healthz)
+
+	m.Handle("GET /api/me", s.authz(auth.CapReadInventory, s.me))
+
+	m.Handle("GET /api/targets", s.authz(auth.CapReadInventory, s.listTargets))
+	m.Handle("POST /api/targets", s.authz(auth.CapManageTargets, s.createTarget))
+	m.Handle("GET /api/targets/{id}", s.authz(auth.CapReadInventory, s.getTarget))
+	m.Handle("DELETE /api/targets/{id}", s.authz(auth.CapManageTargets, s.deleteTarget))
+
+	m.Handle("GET /api/targets/{id}/credentials", s.authz(auth.CapReadInventory, s.listCredentials))
+	m.Handle("POST /api/targets/{id}/credentials", s.authz(auth.CapManageCredentials, s.createCredential))
+	m.Handle("DELETE /api/credentials/{id}", s.authz(auth.CapManageCredentials, s.deleteCredential))
+
+	m.Handle("GET /api/targets/{id}/grants", s.authz(auth.CapReadInventory, s.listGrants))
+	m.Handle("POST /api/targets/{id}/grants", s.authz(auth.CapManageAgents, s.createGrant))
+	m.Handle("DELETE /api/grants/{id}", s.authz(auth.CapManageAgents, s.deleteGrant))
+
+	m.Handle("GET /api/agents", s.authz(auth.CapManageAgents, s.listAgents))
+	m.Handle("POST /api/agents", s.authz(auth.CapManageAgents, s.createAgent))
+	m.Handle("POST /api/agents/{id}/disable", s.authz(auth.CapManageAgents, s.setAgentDisabled(true)))
+	m.Handle("POST /api/agents/{id}/enable", s.authz(auth.CapManageAgents, s.setAgentDisabled(false)))
+	m.Handle("DELETE /api/agents/{id}", s.authz(auth.CapManageAgents, s.deleteAgent))
+
+	m.Handle("GET /api/users", s.authz(auth.CapManageUsers, s.listUsers))
+	m.Handle("POST /api/users", s.authz(auth.CapManageUsers, s.createUser))
+	m.Handle("DELETE /api/users/{id}", s.authz(auth.CapManageUsers, s.deleteUser))
+
+	m.Handle("GET /api/audit", s.authz(auth.CapReadAudit, s.listAudit))
+}
+
+// --- middleware ---
+
+type principalKey struct{}
+
+// principalFrom returns the authenticated principal set by authz.
+func principalFrom(ctx context.Context) *auth.Principal {
+	p, _ := ctx.Value(principalKey{}).(*auth.Principal)
+	return p
+}
+
+// authz resolves the human key (X-API-Key, or Authorization: Bearer), checks the
+// capability and sets the principal on the context. A missing or bad key is
+// 401 with no detail; a known principal lacking the capability is 403 and the
+// denial is audited under their real name.
+func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("X-API-Key")
+		if key == "" {
+			if h := r.Header.Get("Authorization"); strings.HasPrefix(strings.ToLower(h), "bearer ") {
+				key = strings.TrimSpace(h[7:])
+			}
+		}
+		p, err := s.resolver.Resolve(r.Context(), key)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if !p.Can(cap) {
+			s.audit(r.Context(), p.Name, "auth.denied", fmt.Sprintf("capability:%s method:%s path:%s", cap, r.Method, r.URL.Path))
+			writeError(w, http.StatusForbidden, "forbidden: requires "+cap.String())
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	})
+}
+
+// logRequests writes one operational log line per request. Never the body,
+// never a header value: secrets travel in both.
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// --- audit ---
+
+// audit appends a best-effort audit event; a failure is logged, never hidden.
+func (s *Server) audit(ctx context.Context, actor, action, detail string) {
+	if err := s.store.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail}); err != nil {
+		s.log.Error("audit append failed", "action", action, "err", err)
+	}
+}
+
+// mustAudit appends an audit event and returns the error, for paths where an
+// unrecorded action must not stand (credential and agent lifecycle).
+func (s *Server) mustAudit(ctx context.Context, actor, action, detail string) error {
+	return s.store.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail})
+}
+
+// --- JSON helpers ---
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// decodeJSON reads a bounded body into v, refusing unknown fields so a typo in a
+// request (e.g. "secrett") is an error and not a silently ignored field.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("invalid JSON body: %w", err)
+	}
+	if dec.More() {
+		return errors.New("invalid JSON body: trailing data")
+	}
+	_, _ = io.Copy(io.Discard, r.Body)
+	return nil
+}
+
+// pathID parses the {id} path value.
+func pathID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, errors.New("invalid id")
+	}
+	return id, nil
+}
+
+// storeStatus maps store sentinels to HTTP statuses.
+func storeStatus(err error) int {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, store.ErrConflict):
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
+}
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.opts.Version})
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": p.Name, "role": p.Role, "groups": p.Groups, "capabilities": p.Role.Capabilities(),
+	})
+}

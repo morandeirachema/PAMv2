@@ -1,0 +1,330 @@
+# PAMvMCP — Manual
+
+> 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
+>
+> Last updated: 2026-10-19 · Reflects: Phases 0–1. Sections for later phases say so in their
+> heading and describe the shipped design; their recipes become live as each phase lands.
+
+This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
+targets and credentials in it, give an AI agent an identity and a grant, write the policy that
+decides what the agent may do, point an MCP client at it, approve what needs a human, and read
+the audit trail. For *why* it is built this way read the
+[High-Level Architecture](ARCHITECTURE-HIGH-LEVEL.md); for the engineer's map read the
+[Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md).
+
+## 1. The mental model in one minute
+
+- **Agents are the only requesters.** An agent is an MCP client. It authenticates to PAMvMCP
+  with its own bearer key and sees a list of tools. It never sees a credential.
+- **Humans administer, approve and audit.** Three roles: `admin`, `approver`, `auditor`.
+  Nobody connects *through* PAMvMCP.
+- **A target** is something privileged: a machine (SSH, Phase 3) or an upstream MCP server
+  (Phase 5). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
+  reach one target. No grant, no access.
+- **Policy** decides every call: first matching rule wins, no match is a deny. A rule may
+  `allow`, `deny` or `require_approval` (a human decides; the agent collects the result later).
+- **Everything is audited**, with an actor, and the broker's events are hash-chained.
+
+## 2. Install and run
+
+Requirements: Go 1.26+ to build; nothing else for the in-memory demo. PostgreSQL arrives in
+Phase 7.
+
+```bash
+export PATH=$HOME/.local/go/bin:$PATH      # wherever your Go lives
+git clone https://github.com/morandeirachema/PAMvMCP && cd PAMvMCP
+go build ./cmd/pamvmcp
+
+export PAM_MASTER_KEY=$(./pamvmcp -genkey)   # keep this: it is the vault's root key
+export PAM_API_KEY=change-me-to-16-plus-chars # the bootstrap administrator key
+export PAM_DATABASE_URL=memory               # demo store; nothing survives a restart
+export PAM_POLICY_FILE=deploy/policy.example.yaml
+./pamvmcp
+```
+
+Check it is alive:
+
+```bash
+./pamvmcp -healthcheck && echo healthy
+curl -s localhost:8080/healthz
+```
+
+Utility flags: `-genkey` prints a new master key; `-healthcheck` probes `/healthz` (the
+container HEALTHCHECK); `-version` prints build metadata.
+
+Operational logs go to stdout as JSON (`PAM_LOG_FORMAT=text` for humans). They never carry a
+secret or a header value. The **audit trail** is a different thing: it lives in the store and
+is read through the API (§8).
+
+## 3. Configuration
+
+Everything is a `PAM_*` environment variable. Parsing is strict: a boolean must be
+`true|false|1|0`, a half-set TLS pair or a missing required variable stops the server with a
+message naming the variable.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
+| `PAM_MCP_ADDR` | *(empty)* | Separate listener for the agent front door `/mcp`; `off` disables it |
+| `PAM_DATABASE_URL` | — | `memory`, or `postgres://…` (Phase 7) |
+| `PAM_MASTER_KEY` | — | Vault root key from `-genkey`. Back it up separately from the database |
+| `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
+| `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
+| `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands (Phase 3) |
+| `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
+| `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS; set both |
+| `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
+| `PAM_AUDIT_HMAC_KEY` | *(custody)* | base64 of 32 bytes; else generated once and sealed in the store (Phase 2) |
+| `PAM_APPROVAL_TTL_MIN` | `15` | How long a parked call waits for a human (Phase 4) |
+| `PAM_MAX_ARG_BYTES` | `16384` | Cap on a tool call's arguments (Phase 2) |
+| `PAM_MAX_RESULT_BYTES` | `65536` | Cap on a result returned to an agent (Phase 2) |
+| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit, 0 = off (Phase 8) |
+| `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys (Phase 3) |
+| `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command (Phase 3) |
+| `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call (Phase 5) |
+| `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS (Phase 5) |
+| `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers (Phase 5) |
+
+**Separate the two surfaces in production.** `PAM_MCP_ADDR=10.1.0.5:8443` puts the agent front
+door on one interface and leaves administration on `PAM_LISTEN_ADDR`; agents then never see the
+admin API.
+
+## 4. Authenticating as a human
+
+Every `/api/*` call carries either `X-API-Key: <key>` or `Authorization: Bearer <key>`. The key
+is the bootstrap `PAM_API_KEY` (→ `admin`) or a user token minted in §5. Find out who you are:
+
+```bash
+export PAM=http://localhost:8080
+export KEY=$PAM_API_KEY
+curl -s -H "X-API-Key: $KEY" $PAM/api/me
+# {"name":"admin","role":"admin","groups":null,"capabilities":["read_inventory",...]}
+```
+
+A wrong key is `401` with no detail. A valid key without the capability is `403`, and the
+denial is audited under your name.
+
+## 5. Humans: users, roles, approver groups
+
+Create a user; the token is returned **once** and stored only as a hash.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users \
+  -d '{"username":"alice","role":"approver","groups":["sre-oncall"]}'
+# {"user":{"id":1,"username":"alice","role":"approver","groups":["sre-oncall"],...},"token":"<once>"}
+```
+
+| Role | Can | Cannot |
+|---|---|---|
+| `admin` | everything: targets, credentials, agents, grants, users, audit, approve | — |
+| `approver` | read inventory and audit; decide parked calls | manage anything |
+| `auditor` | read inventory and audit | manage, approve |
+
+`groups` are the names a policy rule's `approvers:` list may use (§7). A user's effective
+approver set is their username, their role name and their groups.
+
+List and delete: `GET /api/users`, `DELETE /api/users/{id}`.
+
+## 6. Inventory: targets, credentials, agents, grants
+
+### 6.1 Targets
+
+A target name is lowercase letters, digits and hyphens (it is also the value policy matches on
+and, for upstream servers, half of a tool name). An `ssh` target needs a host; the port
+defaults to 22.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d '{"name":"web-01","kind":"ssh","host":"10.0.0.5","port":22}'
+curl -s -H "X-API-Key: $KEY" $PAM/api/targets
+curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/targets/1   # cascades credentials + grants
+```
+
+Upstream MCP targets (`kind: mcp`, with a `url`) arrive in Phase 5.
+
+### 6.2 Credentials
+
+The secret is sealed in the vault on write, bound to the target and the credential row, and
+**never returned by any endpoint**. Listings carry metadata only.
+
+```bash
+# password
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
+  -d '{"username":"root","kind":"password","secret":"…"}'
+# ssh key (OpenSSH PEM)
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
+  -d "{\"username\":\"deploy\",\"kind\":\"ssh_key\",\"secret\":$(jq -Rs . < id_ed25519)}"
+curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials
+curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/credentials/2
+```
+
+If the audit row for a new credential cannot be written the credential is rolled back and the
+call fails: a secret nobody can account for must not exist.
+
+### 6.3 Agents
+
+An agent key is the agent's identity. It needs a **name** (same shape as a target name) and an
+**owner**, an existing user who is held accountable and who may not approve this agent's own
+calls. The key is returned once.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
+  -d '{"name":"sre-copilot","owner":"alice","expires_in_days":90}'
+# {"agent":{"id":3,"name":"sre-copilot","owner":"alice","disabled":false,"expires_at":"…"},"key":"<once>"}
+
+curl -s -H "X-API-Key: $KEY" $PAM/api/agents
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/disable    # reversible stop
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/enable
+curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/agents/3           # also drops its grants
+```
+
+Disable, don't delete, while investigating: the row is the evidence. `last_used_at` tells you
+whether an identity is dormant.
+
+### 6.4 Grants
+
+A grant lets one named, existing agent reach one target. Without it the target is invisible to
+the agent and every tool refuses it.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/grants -d '{"agent":"sre-copilot"}'
+curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/grants
+curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/grants/4
+```
+
+Grants say **where**; policy (§7) says **what**.
+
+## 7. Policy *(engine ships in Phase 2; the format is fixed now)*
+
+`PAM_POLICY_FILE` is YAML. Rules are evaluated top to bottom; the first match wins; **no match
+is a deny**. The shipped [`deploy/policy.example.yaml`](../deploy/policy.example.yaml) is a
+complete, commented example.
+
+```yaml
+rules:
+  - id: staging-readonly
+    tool: ssh_exec
+    agents: [sre-copilot]                 # who (the presenting agent); omit = every agent
+    when:                                 # what (all conditions must hold)
+      args.target: { in: [stg-web-01] }
+      args.command: { in: ["uptime", "df -h"] }
+    effect: allow
+    scope: "ssh:{target}"                 # a label rendered into the audit record
+
+  - id: prod-needs-a-human
+    tool: ssh_exec
+    when: { args.target: { in: [prd-db-01] } }
+    effect: require_approval
+    approvers: [sre-oncall, admin]        # groups/roles/usernames that may decide
+    ttl_seconds: 300                      # narrows PAM_APPROVAL_TTL_MIN; only valid here
+    reason: "production change"
+```
+
+Operators on a condition: a bare value (equals), `not`, `in`, `not_in`, `present`, `gte`,
+`gt`, `lte`, `lt`. **Every value operator requires the argument to be present** — a block list
+cannot be satisfied by leaving the argument out. Use `{ present: false }` to say "this argument
+must not be supplied". Conditions may also read the verified caller: `caller.agent`,
+`caller.on_behalf_of`, `caller.identity_kind`.
+
+Writing good policy:
+
+- Prefer `in:` allow-lists over `not_in:` block-lists; an allow-list bounds what it admits.
+- Put `deny` rules for the dangerous shape first, then narrow `allow`s, then
+  `require_approval` as the fallback for anything else you want possible at all.
+- Name `agents:` on every `allow`. An `allow` with no agents applies to everyone who can
+  authenticate.
+- A rule with `require_approval` must list `approvers`; `ttl_seconds` on an `allow` or `deny`
+  is a load error, not a no-op.
+
+A bad policy file stops the server at startup with the rule id and the problem.
+
+## 8. Audit
+
+Every sensitive action — creating or deleting a target, credential, agent, grant or user;
+disabling an agent; a refused request; every brokered tool call — is a row with an actor.
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/audit?limit=50"
+# [{"id":9,"ts":"…","actor":"admin","action":"grant.create","detail":"target:web-01 agent:sre-copilot id:8"}, …]
+```
+
+`limit` defaults to 100 and is capped at 5000; newest first. Auditors and approvers can read
+it; nobody can write or delete through the API. The vocabulary of `action` names is in the
+[Low-Level Architecture §5](ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary-planned-grows-per-phase).
+From Phase 2 the broker's events are additionally hash-chained and the head is signed, so an
+auditor can prove the record was not edited (`/api/audit/verify`, Phase 8).
+
+## 9. Connecting an MCP client *(Phase 2)*
+
+The front door is Streamable HTTP at `/mcp`. The agent authenticates with
+`Authorization: Bearer <agent key>`. A Claude Code configuration, for example:
+
+```json
+{
+  "mcpServers": {
+    "pam": {
+      "type": "http",
+      "url": "https://pam.example.internal:8443/mcp",
+      "headers": { "Authorization": "Bearer <agent key>" }
+    }
+  }
+}
+```
+
+`tools/list` shows the agent only the tools policy could ever allow it, and the inventory tools
+answer only for granted targets. A `tools/call` returns `{status: executed|denied|
+pending_approval|failed, result, reason, rule_id, call_id, resume_token?}`; `denied` and
+`failed` set `isError`, `pending_approval` does not.
+
+## 10. Approving a parked call *(Phase 4)*
+
+```bash
+curl -s -H "X-API-Key: $ALICE" $PAM/api/approvals
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/approve
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/deny -d '{"reason":"not now"}'
+```
+
+The approver must belong to one of the rule's `approvers`, may not be the agent's owner, and
+the agent is re-validated at decision time (a disabled or expired key is refused). The agent
+collects the result with `broker/resume {token}`: once, and only the agent that parked it.
+
+## 11. Fronting an upstream MCP server *(Phase 5)*
+
+Register the server as a target of kind `mcp` with a `bearer` or `header` credential; PAMvMCP
+discovers and **pins** its tools and lists them to granted agents as `<target>__<tool>`. Write
+policy per tool. If the upstream later changes a tool's description or schema, the tool
+disappears from listings and the drift is audited until you re-pin:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
+```
+
+## 12. Operations
+
+- **Backups.** The database and `PAM_MASTER_KEY` are backed up **separately**; a dump without
+  the key yields ciphertext only. Losing the key loses every credential.
+- **Rotating the bootstrap key.** Mint an `admin` user, switch your tooling to its token,
+  change `PAM_API_KEY`, restart.
+- **Containing an agent.** `POST /api/agents/{id}/disable` stops it at once (its next call is
+  401). Delete its grants to narrow it instead. Offboarding a human: delete their user and
+  disable the agents they own.
+- **Reading logs.** One `request` line per HTTP call with method, path, status and latency; no
+  bodies, no headers.
+
+## 13. Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| Startup error naming `PAM_POLICY_FILE` | The MCP front door is on and no policy is set. Set it, or `PAM_MCP_ADDR=off` |
+| `401` on every call | Wrong key, or the user was deleted |
+| `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
+| `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
+| `400 unknown agent` on a grant | Grants name existing agents only |
+| `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
+| `503 audit unavailable` | The store refused the audit row; the create was rolled back |
+
+## Change log
+
+| Date | Change |
+| --- | --- |
+| 2026-10-19 | First edition, covering Phases 0–1 (install, configuration, humans, inventory, audit) and the fixed designs of §7, §9–§11. |

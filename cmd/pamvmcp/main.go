@@ -19,8 +19,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/morandeirachema/pamvmcp/internal/api"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/config"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
 
@@ -90,7 +94,16 @@ func runHealthcheck() error {
 	return nil
 }
 
-// run builds and starts the server, blocking until SIGINT/SIGTERM.
+// openStore picks the store implementation from PAM_DATABASE_URL.
+func openStore(cfg *config.Config) (store.Store, error) {
+	if cfg.DatabaseURL == "memory" {
+		return memstore.New(), nil
+	}
+	return nil, errors.New("PostgreSQL store arrives in Phase 7; use PAM_DATABASE_URL=memory")
+}
+
+// run builds and starts the server, blocking until SIGINT/SIGTERM. The order
+// matters: config → logging → vault → store → resolver → API → listeners.
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -105,17 +118,24 @@ func run() error {
 	}
 	log.Info("vault ready", "kek", v.KEKID())
 
+	st, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if cfg.DatabaseURL == "memory" {
+		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
+	}
+
+	resolver := auth.NewResolver(cfg.APIKey, st)
+	srv := api.New(st, v, resolver, api.Options{Version: buildInfo()})
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
-	srv := &http.Server{
+	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           mux,
+		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -123,9 +143,9 @@ func run() error {
 		log.Info("http listening", "addr", cfg.ListenAddr, "tls", cfg.TLSEnabled())
 		var err error
 		if cfg.TLSEnabled() {
-			err = srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+			err = httpSrv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
 		} else {
-			err = srv.ListenAndServe()
+			err = httpSrv.ListenAndServe()
 		}
 		if !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
@@ -140,5 +160,5 @@ func run() error {
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return httpSrv.Shutdown(shutdownCtx)
 }

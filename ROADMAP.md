@@ -20,12 +20,14 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - `cmd/pamvmcp`: `-genkey`, `-version`, `-healthcheck`, and a server that starts and answers `/healthz`.
 - The living docs: README, this roadmap, [high-level](docs/ARCHITECTURE-HIGH-LEVEL.md) and [low-level](docs/ARCHITECTURE-LOW-LEVEL.md) architecture, the [agent threat model](docs/AGENT-THREAT-MODEL.md).
 
-### Phase 1 — Inventory, vault, administration API, audit trail ⬜
+### Phase 1 — Inventory, vault, administration API, audit trail ✅ (2026-10-19)
 
 - `internal/store`: `Store` interface + domain types (`Target`, `Credential`, `AgentKey`, `TargetGrant`, `User`, `AuditEvent`, `KeyMaterial`); `memstore`.
+- Zero standing access: a grant names an existing agent; an agent key names an existing human owner (four-eyes rests on it).
 - `internal/auth`: three human roles (`admin`, `approver`, `auditor`) and the non-human `agent` role; capability matrix; `Principal`; `Resolver` over the bootstrap key and per-user tokens (SHA-256 stored).
 - `internal/api`: REST for targets, credentials (vaulted on write, never serialized), users, agent keys, grants, audit; `authz(cap, handler)` middleware; every sensitive action audited with an actor.
-- Audit trail with an actor on every row; `GET /api/audit`.
+- Audit trail with an actor on every row; `GET /api/audit`. Credential and agent creation are audit-or-rollback.
+- Proven by an integration test over the real handlers: the secret never appears in a listing, an audit row or the stored model beyond its vault token; denials audit under the real user; deletes cascade.
 
 ### Phase 2 — Agent identity, policy, broker, audit chain, MCP front door ⬜
 
