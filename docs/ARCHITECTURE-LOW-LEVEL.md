@@ -97,7 +97,7 @@ file order each in its own transaction under `pg_advisory_lock(7431002)`. Tables
 `credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
 `chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`.
 Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs in a
-transaction under `pg_advisory_xact_lock(7431001)`; `ConsumeResumeToken` is one conditional
+transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_timestamp()`, taken after the lock, so it orders with `id`); `ConsumeResumeToken` is one conditional
 `UPDATE … WHERE used_at IS NULL RETURNING`; `PutKeyMaterial` is `ON CONFLICT DO NOTHING` →
 `ErrConflict` on zero rows; `DeleteAgentKey` drops the key and its grants in one transaction;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the

@@ -312,6 +312,8 @@ func testChain(t *testing.T, st store.Store) {
 		{"run-b", store.ActionToolCallDenied},
 		{"run-c", store.ActionToolCallPending}, {"run-c", store.ActionApprovalGranted}, {"run-c", store.ActionToolCallRequested}, {"run-c", store.ActionToolCallExecuted}, {"run-c", store.ActionToolCallResumed},
 		{"run-d", store.ActionToolCallPending},
+		// decided rows BEFORE the pending one: both stores must floor the total, not the running value
+		{"run-e", store.ActionApprovalGranted}, {"run-e", store.ActionApprovalExpired}, {"run-e", store.ActionToolCallPending},
 	} {
 		ev := ev
 		_, err := st.AppendChainLinked(ctx, func(h *store.ChainEvent) store.ChainEvent {
@@ -333,8 +335,11 @@ func testChain(t *testing.T, st store.Store) {
 	for _, r := range runs {
 		byID[r.SessionID] = r
 	}
-	if len(runs) != 4 || runs[0].SessionID != "run-d" {
+	if len(runs) != 5 || runs[0].SessionID != "run-e" {
 		t.Fatalf("runs order: %+v", runs)
+	}
+	if e := byID["run-e"]; e.Pending != 0 {
+		t.Fatalf("run-e pending must floor the total: %+v", e)
 	}
 	if a := byID["run-a"]; a.Events != 2 || a.Executed != 1 || a.Owner != "alice" || a.Client != "cc/1" {
 		t.Fatalf("run-a: %+v", a)

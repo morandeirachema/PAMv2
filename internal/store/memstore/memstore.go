@@ -760,6 +760,7 @@ func (m *Memstore) ListRuns(_ context.Context, limit int) ([]store.RunSummary, e
 // definition in SQL. Pending is parked minus decided, never below zero.
 func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
 	byID := map[string]*store.RunSummary{}
+	decidedCount := map[string]int{}
 	decided := map[string]bool{}
 	for _, a := range store.RunDecidedActions {
 		decided[a] = true
@@ -786,13 +787,17 @@ func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
 		case ev.Action == store.ActionToolCallPending:
 			r.Pending++
 		case decided[ev.Action]:
-			if r.Pending > 0 {
-				r.Pending--
-			}
+			decidedCount[ev.SessionID]++
 		}
 	}
 	out := make([]store.RunSummary, 0, len(byID))
 	for _, r := range byID {
+		// The same definition as pgstore's GREATEST(parked - decided, 0) over the
+		// whole run, whatever order the rows arrived in (gap G25).
+		r.Pending -= decidedCount[r.SessionID]
+		if r.Pending < 0 {
+			r.Pending = 0
+		}
 		out = append(out, *r)
 	}
 	sort.Slice(out, func(i, j int) bool {
