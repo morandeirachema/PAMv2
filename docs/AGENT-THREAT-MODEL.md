@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phase 0 shipped; controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–2 shipped (v0.1.0); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -80,4 +80,5 @@ shaped the way it is.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 2.** Controls marked (2) are live: policy over caller + tool + args, schema validation before policy, presence-safe operators, bounded sessions bound to the identity, argument and result caps, chain-before-execute. |
 | 2026-10-19 | **Phase 0.** Initial threat model: OWASP LLM Top 10 and MITRE ATLAS mappings carried over from PAMv1's broker model and re-stated for an agent-only PAM; an MCP-specific table (tool poisoning, shadowing, confused deputy, session hijack, argument smuggling, omission bypass, approval by the requester, stale approval, resume-token theft, plaintext upstream); known boundaries. |

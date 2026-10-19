@@ -22,6 +22,7 @@ type Memstore struct {
 	grants      map[int64]store.TargetGrant
 	users       map[int64]store.User
 	audit       []store.AuditEvent
+	chain       []store.ChainEvent
 	keyMaterial map[string]string
 }
 
@@ -447,4 +448,42 @@ func sortedByID[T any](mp map[int64]T, id func(T) int64) []T {
 	}
 	sort.Slice(out, func(i, j int) bool { return id(out[i]) < id(out[j]) })
 	return out
+}
+
+// --- chain ---
+
+func (m *Memstore) AppendChainLinked(_ context.Context, link func(head *store.ChainEvent) store.ChainEvent) (store.ChainEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var head *store.ChainEvent
+	if n := len(m.chain); n > 0 {
+		h := m.chain[n-1]
+		head = &h
+	}
+	ev := link(head)
+	ev.ID, ev.TS = m.id(), time.Now().UTC()
+	m.chain = append(m.chain, ev)
+	return ev, nil
+}
+
+func (m *Memstore) ListChain(_ context.Context, limit int) ([]store.ChainEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := len(m.chain)
+	if limit > 0 && limit < n {
+		n = limit
+	}
+	out := make([]store.ChainEvent, n)
+	copy(out, m.chain[:n])
+	return out, nil
+}
+
+func (m *Memstore) GetChainHead(_ context.Context) (*store.ChainEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.chain) == 0 {
+		return nil, nil
+	}
+	h := m.chain[len(m.chain)-1]
+	return &h, nil
 }

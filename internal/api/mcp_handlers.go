@@ -1,0 +1,199 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/mcp"
+)
+
+// mcpRoutes is the agent front door: the Streamable HTTP transport at /mcp.
+func (s *Server) mcpRoutes(m *http.ServeMux) {
+	m.HandleFunc("POST /mcp", s.agentAuth(s.serveMCP))
+	m.HandleFunc("DELETE /mcp", s.agentAuth(s.closeMCP))
+	// No server-initiated stream is offered; the revision allows a 405 here.
+	m.HandleFunc("GET /mcp", s.agentAuth(func(w http.ResponseWriter, _ *http.Request, _ *agentid.Identity) {
+		w.Header().Set("Allow", "POST, DELETE")
+		writeError(w, http.StatusMethodNotAllowed, "this server does not open server-initiated streams")
+	}))
+}
+
+type agentHandler func(w http.ResponseWriter, r *http.Request, id *agentid.Identity)
+
+// agentAuth verifies `Authorization: Bearer <agent key>` into an Identity. A
+// failure is an opaque 401: unknown, disabled and expired keys are the same.
+func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h := r.Header.Get("Authorization")
+		if !strings.HasPrefix(strings.ToLower(h), "bearer ") {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="pamvmcp"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		id, err := s.opts.Agents.Verify(r.Context(), strings.TrimSpace(h[7:]))
+		if err != nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="pamvmcp", error="invalid_token"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		next(w, r, id)
+	}
+}
+
+// serveMCP handles POST /mcp. The flow per request: bound the body; check the
+// protocol-version header; `initialize` opens a session, every other request
+// must present the Mcp-Session-Id of a session THIS identity opened (a leaked
+// id is useless to anyone else); dispatch; answer as application/json.
+func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Identity) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body too large or unreadable")
+		return
+	}
+	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcp.IsSupported(v) {
+		writeError(w, http.StatusBadRequest, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(mcp.Supported, ", "))
+		return
+	}
+	var sess *mcp.Session
+	if mcp.MethodOf(body) == "initialize" {
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		var req struct {
+			Params json.RawMessage `json:"params"`
+		}
+		_ = json.Unmarshal(body, &req)
+		_ = json.Unmarshal(req.Params, &p)
+		sess = s.sessions.Open(id.Subject(), mcp.Negotiate(p.ProtocolVersion))
+		if sess == nil {
+			writeError(w, http.StatusInternalServerError, "cannot open session")
+			return
+		}
+		w.Header().Set("Mcp-Session-Id", sess.ID)
+	} else {
+		sid := r.Header.Get("Mcp-Session-Id")
+		if sid == "" {
+			writeError(w, http.StatusBadRequest, "Mcp-Session-Id is required after initialize")
+			return
+		}
+		sess = s.sessions.Get(sid)
+		if sess == nil || !sess.OwnedBy(id.Subject()) {
+			// 404 tells a well-behaved client to re-initialize; a stranger learns
+			// nothing about whether the id exists.
+			writeError(w, http.StatusNotFound, "unknown session; initialize again")
+			return
+		}
+	}
+	resp, ok := s.mcpDispatcher(id, sess).HandleBatch(r.Context(), body)
+	if !ok {
+		w.WriteHeader(http.StatusAccepted) // notification(s): nothing to send
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// closeMCP handles DELETE /mcp: the client ends its session.
+func (s *Server) closeMCP(w http.ResponseWriter, r *http.Request, id *agentid.Identity) {
+	sid := r.Header.Get("Mcp-Session-Id")
+	if sess := s.sessions.Get(sid); sess != nil && sess.OwnedBy(id.Subject()) {
+		s.sessions.Close(sid)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeError(w, http.StatusNotFound, "unknown session")
+}
+
+// mcpDispatcher is the JSON-RPC method table bound to one authenticated agent
+// and its session.
+func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Dispatcher {
+	return mcp.Dispatcher{
+		"initialize": func(_ context.Context, params json.RawMessage) (any, *mcp.Error) {
+			var p struct {
+				ProtocolVersion string `json:"protocolVersion"`
+				ClientInfo      struct {
+					Name    string `json:"name"`
+					Version string `json:"version"`
+				} `json:"clientInfo"`
+			}
+			_ = json.Unmarshal(params, &p) // a malformed initialize negotiates as an empty one
+			// The client's self-description is provenance for the trail: recorded
+			// as declared, never checked, never consulted for a decision.
+			if p.ClientInfo.Name != "" {
+				sess.SetClient(strings.TrimSuffix(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"))
+			}
+			return map[string]any{
+				"protocolVersion": sess.Version,
+				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+				"serverInfo":      map[string]any{"name": "pamvmcp", "version": s.opts.Version},
+				"instructions": "Every tool call is authorized against policy and audited. A result with status " +
+					"pending_approval is waiting for a human approver; denied and failed are final.",
+			}, nil
+		},
+		"notifications/initialized": func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil },
+		"ping":                      func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil },
+		"tools/list": func(context.Context, json.RawMessage) (any, *mcp.Error) {
+			tools := s.opts.Broker.ToolsFor(id)
+			out := make([]map[string]any, 0, len(tools))
+			for _, t := range tools {
+				out = append(out, map[string]any{"name": t.Name(), "description": t.Description(), "inputSchema": broker.JSONSchema(t)})
+			}
+			return map[string]any{"tools": out}, nil
+		},
+		"tools/call": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
+			var p struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			}
+			if err := json.Unmarshal(params, &p); err != nil || p.Name == "" {
+				return nil, mcp.Errorf(mcp.CodeInvalidParams, "tools/call requires a name")
+			}
+			if p.Arguments == nil {
+				p.Arguments = map[string]any{}
+			}
+			call := broker.Call{SessionID: sess.ID, Client: sess.Client(), Tool: p.Name, Args: p.Arguments}
+			out := s.opts.Broker.ProcessCall(ctx, id, call)
+			s.audit(ctx, id.AgentName, broker.ActionFor(out.Status), callDetail(id, call, out)+" via:mcp")
+			return toolResult(out), nil
+		},
+	}
+}
+
+// callDetail is the primary-trail detail for a brokered call. Untrusted values
+// go through broker.Field so they cannot forge a key:value pair.
+func callDetail(id *agentid.Identity, c broker.Call, out broker.Outcome) string {
+	d := fmt.Sprintf("tool:%s call:%s status:%s owner:%s", broker.Field(c.Tool, 64), out.CallID, out.Status, broker.Field(id.OnBehalfOf, 64))
+	if out.RuleID != "" {
+		d += " rule:" + broker.Field(out.RuleID, 64)
+	}
+	if out.Reason != "" {
+		d += " reason:" + broker.Field(out.Reason, 160)
+	}
+	if c.SessionID != "" {
+		d += " session:" + broker.Field(c.SessionID, 64)
+	}
+	if c.Client != "" {
+		d += " client:" + broker.Field(c.Client, 64)
+	}
+	return d
+}
+
+// toolResult renders an outcome as a tools/call result: the outcome as a text
+// block plus structured content, with isError true when the tool did not do the
+// thing. A DENIAL counts: a client that trusts the flag would otherwise read a
+// refusal as a successful call that returned some text. pending_approval is
+// deliberately NOT an error — the call is waiting for a human.
+func toolResult(out broker.Outcome) map[string]any {
+	raw, _ := json.Marshal(out)
+	return map[string]any{
+		"content":           []map[string]any{{"type": "text", "text": string(raw)}},
+		"structuredContent": out,
+		"isError":           out.Status == broker.StatusFailed || out.Status == broker.StatusDenied,
+	}
+}

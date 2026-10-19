@@ -140,6 +140,7 @@ type Store interface {
 	GrantStore
 	UserStore
 	AuditStore
+	ChainStore
 	KeyMaterialStore
 	Close() error
 }
@@ -236,4 +237,34 @@ type KeyMaterialStore interface {
 	// PutKeyMaterial stores value under name only if absent (ErrConflict
 	// otherwise), so two replicas racing to generate a key cannot both win.
 	PutKeyMaterial(ctx context.Context, name, value string) error
+}
+
+// ChainEvent is one row of the broker's tamper-evident trail (§2.6 of the
+// low-level doc). HMAC covers the previous row's HMAC and this row's semantic
+// content; TS is recorded but not covered so a timestamp-precision round-trip
+// through a database cannot break the chain.
+type ChainEvent struct {
+	ID         int64     `json:"id"`
+	TS         time.Time `json:"ts"`
+	Actor      string    `json:"actor"`        // the agent
+	OnBehalfOf string    `json:"on_behalf_of"` // its accountable owner
+	Action     string    `json:"action"`
+	Detail     string    `json:"detail"`
+	Scope      string    `json:"scope"`
+	PrevHash   []byte    `json:"-"`    // previous row's HMAC; derivable, not exposed
+	HMAC       []byte    `json:"hmac"` // HMAC-SHA256(key, prev || canonical(event))
+}
+
+// ChainStore persists the broker chain.
+type ChainStore interface {
+	// AppendChainLinked appends one event whose link is computed from the
+	// CURRENT persisted head under a serialization that holds across processes
+	// (an advisory lock in pgstore), so two writers cannot fork the chain. link
+	// receives the head (nil at genesis) and returns the fully-linked event; the
+	// store assigns ID and TS and returns the stored row.
+	AppendChainLinked(ctx context.Context, link func(head *ChainEvent) ChainEvent) (ChainEvent, error)
+	// ListChain returns events oldest-first; limit <= 0 returns all.
+	ListChain(ctx context.Context, limit int) ([]ChainEvent, error)
+	// GetChainHead returns the latest event, or nil at genesis.
+	GetChainHead(ctx context.Context) (*ChainEvent, error)
 }

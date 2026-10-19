@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–1 shipped; Phases 2–8 designed (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–2 shipped (v0.1.0); Phases 3–8 designed (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -119,11 +119,11 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Configuration** | Strict `PAM_*` parsing, fail-loud, cross-field validation | ✅ Phase 0 |
 | **Inventory + Admin API** | Targets, credentials (vaulted on write), agent keys, grants, human users; `authz` by capability; audit on every sensitive action | ✅ Phase 1 |
 | **Audit trail** | Append-only, actor on every row; readable by auditors | ✅ Phase 1 |
-| **Agent identity** | Static bearer keys with a mandatory accountable human owner, expiry, disable | ⬜ Phase 2 |
-| **Policy engine** | YAML rules over caller + tool + arguments; first match wins; implicit deny; `require_approval` with approver groups | ⬜ Phase 2 |
-| **Broker** | The one decision loop: validate → policy → capability backstop → chain → execute → chain; parks approvals; caps results | ⬜ Phase 2 |
-| **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ⬜ Phase 2 |
-| **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ⬜ Phase 2 |
+| **Agent identity** | Static bearer keys with a mandatory accountable human owner, expiry, disable | ✅ Phase 2 |
+| **Policy engine** | YAML rules over caller + tool + arguments; first match wins; implicit deny; `require_approval` with approver groups | ✅ Phase 2 |
+| **Broker** | The one decision loop: validate → policy → capability backstop → chain → execute → chain; parks approvals; caps results | ✅ Phase 2 |
+| **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
+| **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ⬜ Phase 3 |
 | **Human in the loop** | Parked calls, four-eyes, approver groups, single-use resume tokens, re-validation at decision time | ⬜ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, credential injected per call | ⬜ Phase 5 |
@@ -272,5 +272,6 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 2 (v0.1.0).** The agent front door ships: identity, policy, broker, chain, Streamable HTTP. Zones unchanged; §6.1 is now the live flow. |
 | 2026-10-19 | **Phase 1.** Inventory, vaulted credentials, agent keys with a mandatory human owner, grants, three human roles and the admin API ship. No change to zones or flows. |
 | 2026-10-19 | **Phase 0.** Initial design: agent-only PAM, two brokering modes (native tools, upstream MCP gateway), three human roles, zero standing access by default, split listeners. Vault, config, logging and the binary ship; Phases 1–8 documented as the build plan. |

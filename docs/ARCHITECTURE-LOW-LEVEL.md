@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–1 shipped; Phases 2–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–2 shipped (v0.1.0); Phases 3–8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -19,6 +19,7 @@
 
 ```
 cmd/pamvmcp/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
+cmd/pamvmcp/custody.go    # chain HMAC key + signer seed under vault-sealed custody in the store
 internal/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
@@ -29,11 +30,11 @@ internal/
     storetest/ # shared conformance suite run against both                          (Phase 7)
   auth/        # roles, capabilities, Principal, Resolver (humans)                  ✅
   api/         # admin REST handlers, authz middleware, MCP wiring, tools           ✅ (admin REST; MCP in 2–5)
-  agentid/     # agent identity: static keys -> Identity                            (Phase 2)
-  policy/      # decision engine over caller + tool + args                          (Phase 2)
-  auditchain/  # keyed-HMAC chain + ed25519 signed head                             (Phase 2)
-  broker/      # the shared decision loop, registry, parking, resume                (Phase 2, 4)
-  mcp/         # JSON-RPC 2.0 core, Streamable HTTP server, MCP client             (Phase 2, 5)
+  agentid/     # agent identity: static keys -> Identity                            ✅
+  policy/      # decision engine over caller + tool + args                          ✅
+  auditchain/  # keyed-HMAC chain + ed25519 signed head                             ✅
+  broker/      # the shared decision loop, registry, parking, resume                ✅ (resume in 4)
+  mcp/         # JSON-RPC 2.0 core, versions, sessions; MCP client in 5            ✅
   cmdguard/    # regex command deny list                                            (Phase 3)
   sshexec/     # one-shot SSH exec with injected credential                         (Phase 3)
   web/         # embedded 5250 console                                              (Phase 6)
@@ -117,22 +118,21 @@ audit. Routes (final set grows per phase):
 | `POST /api/targets/{id}/pin` (re-pin upstream tools) | manage_targets | 5 |
 | `GET /api/audit/verify`, `GET /api/audit/head` | read_audit | 8 |
 
-### 2.5 `agentid` *(planned, Phase 2)*
+### 2.5 `agentid` ✅
 
-`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt}`; `Verifier.Verify(ctx, bearer)`.
+`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt}`; `Subject()` = `agent-key:<id>` (what sessions and resume tokens bind to); `Verifier.Verify(ctx, bearer)`.
 `StaticVerifier` hashes the bearer and looks it up; disabled, expired and unknown keys all
 return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best-effort.
 
-### 2.6 `auditchain` *(planned, Phase 2)*
+### 2.6 `auditchain` ✅
 
 `HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope))`. The
 timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`, Phase 8);
 `Verify` walks oldest-first and reports the first broken id. The HMAC key and the signer seed
-come from `PAM_AUDIT_HMAC_KEY` / `PAM_AUDIT_SIGN_SEED` or, when unset, are generated once and
-stored as `KeyMaterial` sealed by the vault.
+come from custody (`cmd/pamvmcp/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
 
-### 2.7 `policy` *(planned, Phase 2)*
+### 2.7 `policy` ✅
 
 ```yaml
 rules:
@@ -154,7 +154,7 @@ rules:
 `ttl_seconds` on any other effect, and a `when` naming an unknown `caller.*` attribute.
 `Evaluate(caller, tool, args) Decision`. `MayEverAllow(caller, tool)` drives `tools/list`.
 
-### 2.8 `broker` *(planned, Phases 2 and 4)*
+### 2.8 `broker` ✅ (parking/resume in Phase 4)
 
 `Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
 `"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
@@ -165,14 +165,14 @@ string refused) → `policy.Evaluate` → capability backstop → `tool_call.req
 in memory (bounded, swept by TTL); resume tokens are stored by hash, bound to the parking
 agent's subject, and spent atomically.
 
-### 2.9 `mcp` *(planned, Phases 2 and 5)*
+### 2.9 `mcp` ✅ (client in Phase 5)
 
 **Server (Streamable HTTP, revisions 2025-06-18 / 2025-03-26 / 2024-11-05 negotiated):**
 `POST /mcp` with a JSON-RPC request or batch; `Accept` may name `application/json` and/or
 `text/event-stream` — the server answers `application/json` (a server MAY). `initialize` returns
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
-ends the session. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
+ends the session. A non-`initialize` request without a session is 400; one naming a session another identity opened is 404 (re-initialize), so a leaked id is useless. Sessions are bound to `Identity.Subject()`, capped at 4096 (stalest evicted) and expire after 24h idle. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
 and the `notifications/initialized` notification. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`.
@@ -239,8 +239,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `grant.create` / `grant.delete` | 1 | agent ↔ target |
 | `user.create` / `user.delete` | 1 | humans |
 | `auth.denied` | 1 | a request refused for a missing capability |
-| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution |
-| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker` |
+| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args:` (quoted, bounded), `session:`, `client:` |
+| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds `result_sha256:` + `result_bytes:` |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected |
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions |
 | `command.blocked` | 3 | the command guard refused |
@@ -276,6 +276,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `config`: defaults, required variables, strict booleans, TLS all-or-nothing, MCP-off needs no policy. ✅
 - `auth`: the matrix, agent not provisionable as a human, resolver over bootstrap + user tokens. ✅
 - `api`: integration over the real handlers — 401/403/409/400 paths, vaulted credential never serialized or audited, owner/agent existence checks, RBAC per role, audit actors, cascade delete, bearer header for humans. ✅
+- `agentid`, `policy` (omission bypass, presence, caller attributes, MayEverAllow, 14 load rejections), `auditchain` (edit, truncation, stranger key), `mcp` (dispatch, batch, negotiation, session eviction/expiry), `broker` (ordering, fail-closed chain, schema, capability backstop, caps), and the `/mcp` integration test in `api`. ✅
 - Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
   the real handlers; `policy` table tests including the omission bypass; `broker` ordering
   (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
@@ -286,5 +287,6 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 2 (v0.1.0).** `agentid`, `policy`, `auditchain`, `broker` (`broker.Field` is the audit-detail sanitiser), `mcp` (`Dispatcher`, `MethodOf`, `Negotiate`, `Sessions`), `store.ChainEvent` + `ChainStore` (memstore), `api` gains `Options{Agents, Broker, SplitMCP}`, `agentAuth`, `/mcp` POST/GET/DELETE, `MCPHandler()`, `tools.go` (`list_targets`, `list_credentials`), `cmd/pamvmcp/custody.go`. Dependency added: `gopkg.in/yaml.v3`. |
 | 2026-10-19 | **Phase 1.** `store` (contract, types, `CredentialAAD`, `KeyMaterialAAD`, audit paging), `memstore`, `auth` (matrix, `Principal`, `Resolver`, `TokenHash`), `api` (route table in `server.go`, `authz`, request log, bounded strict JSON decoding, handlers for targets / credentials / grants / agents / users / audit / me). `cmd/pamvmcp` opens the store and serves the API. Names: targets and agents `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, see §2.9), usernames `^[a-z0-9][a-z0-9._-]{0,62}$`. Agent owner must be an existing user; a grant must name an existing agent. |
 | 2026-10-19 | **Phase 0.** Initial map: `vault`, `config`, `logging`, `cmd/pamvmcp` shipped; §2–§6 lay down the contracts Phases 1–8 build to. |

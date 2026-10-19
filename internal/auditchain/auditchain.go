@@ -1,0 +1,207 @@
+// Package auditchain is the broker's tamper-evident trail: a keyed-HMAC hash
+// chain over every brokered event plus an ed25519-signed head. Each row's HMAC
+// covers the previous row's HMAC and the row's semantic content, so an edit, a
+// reorder or a mid-history deletion breaks the chain; the signed head, archived
+// out of band, catches tail truncation, which a chain alone cannot.
+//
+// The timestamp is recorded but deliberately NOT covered, so a database
+// precision round-trip cannot make honest history read as tampering.
+package auditchain
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// KeySize is the HMAC key length.
+const KeySize = 32
+
+// GenerateKeyText returns a fresh HMAC key as standard-base64 text, the form
+// PAM_AUDIT_HMAC_KEY carries and key custody stores.
+func GenerateKeyText() (string, error) { return generateB64(KeySize) }
+
+// GenerateSignSeedText returns a fresh ed25519 seed as standard-base64 text.
+func GenerateSignSeedText() (string, error) { return generateB64(ed25519.SeedSize) }
+
+func generateB64(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}
+
+// ParseKeyText decodes a base64 HMAC key and checks its size.
+func ParseKeyText(s string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != KeySize {
+		return nil, fmt.Errorf("auditchain: HMAC key must be the base64 of %d bytes", KeySize)
+	}
+	return b, nil
+}
+
+// ParseSignSeedText decodes a base64 ed25519 seed into a private key.
+func ParseSignSeedText(s string) (ed25519.PrivateKey, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != ed25519.SeedSize {
+		return nil, fmt.Errorf("auditchain: sign seed must be the base64 of %d bytes", ed25519.SeedSize)
+	}
+	return ed25519.NewKeyFromSeed(b), nil
+}
+
+// Chain appends and verifies events against a store.
+type Chain struct {
+	mu      sync.Mutex
+	key     []byte
+	signKey ed25519.PrivateKey
+	st      store.ChainStore
+}
+
+// New builds a Chain. The HMAC key must be KeySize bytes.
+func New(key []byte, signKey ed25519.PrivateKey, st store.ChainStore) (*Chain, error) {
+	if len(key) != KeySize {
+		return nil, fmt.Errorf("auditchain: HMAC key must be %d bytes, got %d", KeySize, len(key))
+	}
+	if len(signKey) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("auditchain: invalid ed25519 signing key")
+	}
+	return &Chain{key: key, signKey: signKey, st: st}, nil
+}
+
+// PublicKey is the head signer's public key, for out-of-band verifiers.
+func (c *Chain) PublicKey() ed25519.PublicKey { return c.signKey.Public().(ed25519.PublicKey) }
+
+// KeyID is the short fingerprint of a public key used in signed heads.
+func KeyID(pub ed25519.PublicKey) string {
+	sum := sha256.Sum256(pub)
+	return hex.EncodeToString(sum[:8])
+}
+
+// Append chains and persists ev. The HMAC is computed from the head the store
+// reads back under its own append lock, never from a cached value, so
+// concurrent writers cannot fork the chain.
+func (c *Chain) Append(ctx context.Context, ev store.ChainEvent) (store.ChainEvent, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.st.AppendChainLinked(ctx, func(head *store.ChainEvent) store.ChainEvent {
+		var prev []byte
+		if head != nil {
+			prev = head.HMAC
+		}
+		ev.HMAC = c.mac(prev, ev)
+		ev.PrevHash = prev
+		if ev.PrevHash == nil {
+			ev.PrevHash = []byte{}
+		}
+		return ev
+	})
+}
+
+// mac computes HMAC-SHA256(key, prev || canonical(ev)). The canonical form is a
+// JSON array of the covered fields in fixed order; the timestamp and id are not
+// covered (see the package comment).
+func (c *Chain) mac(prev []byte, ev store.ChainEvent) []byte {
+	m := hmac.New(sha256.New, c.key)
+	m.Write(prev)
+	canon, _ := json.Marshal([]string{ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope})
+	m.Write(canon)
+	return m.Sum(nil)
+}
+
+// VerifyResult reports a full chain verification.
+type VerifyResult struct {
+	OK        bool  `json:"ok"`
+	BrokeAtID int64 `json:"broke_at_id"` // first event whose HMAC did not reproduce (0 = none)
+	Count     int64 `json:"count"`
+	// Truncated is set when a floor was requested and the highest id is below it.
+	Truncated bool `json:"truncated"`
+}
+
+// Verify walks the chain oldest-first, recomputing every HMAC. With
+// minLastID > 0 (an archived signed head's LastID) it also reports Truncated
+// when the chain's highest id is below it.
+func (c *Chain) Verify(ctx context.Context, minLastID int64) (VerifyResult, error) {
+	events, err := c.st.ListChain(ctx, 0)
+	if err != nil {
+		return VerifyResult{}, err
+	}
+	res := VerifyResult{OK: true, Count: int64(len(events))}
+	var head []byte
+	var maxID int64
+	for _, ev := range events {
+		if !hmac.Equal(c.mac(head, ev), ev.HMAC) {
+			res.OK, res.BrokeAtID = false, ev.ID
+			return res, nil
+		}
+		head = ev.HMAC
+		if ev.ID > maxID {
+			maxID = ev.ID
+		}
+	}
+	if minLastID > 0 && maxID < minLastID {
+		res.OK, res.Truncated = false, true
+	}
+	return res, nil
+}
+
+// SignedHead is the chain's current head, signed, for out-of-band archiving.
+type SignedHead struct {
+	LastID int64  `json:"last_id"`
+	Head   string `json:"head"` // hex HMAC of the last event ("" at genesis)
+	KID    string `json:"kid"`
+	Sig    string `json:"sig"` // base64 ed25519 over headMsg(last_id, head)
+	TS     string `json:"ts"`
+}
+
+// Head returns the current signed head.
+func (c *Chain) Head(ctx context.Context) (SignedHead, error) {
+	h, err := c.st.GetChainHead(ctx)
+	if err != nil {
+		return SignedHead{}, err
+	}
+	var lastID int64
+	var head []byte
+	if h != nil {
+		lastID, head = h.ID, h.HMAC
+	}
+	return SignedHead{
+		LastID: lastID,
+		Head:   hex.EncodeToString(head),
+		KID:    KeyID(c.PublicKey()),
+		Sig:    base64.StdEncoding.EncodeToString(ed25519.Sign(c.signKey, headMsg(lastID, head))),
+		TS:     time.Now().UTC().Format(time.RFC3339),
+	}, nil
+}
+
+// VerifyHead checks a signed head against a public key.
+func VerifyHead(pub ed25519.PublicKey, sh SignedHead) bool {
+	head, err := hex.DecodeString(sh.Head)
+	if err != nil {
+		return false
+	}
+	sig, err := base64.StdEncoding.DecodeString(sh.Sig)
+	if err != nil {
+		return false
+	}
+	return ed25519.Verify(pub, headMsg(sh.LastID, head), sig)
+}
+
+// headMsg is the domain-separated message a head signature covers.
+func headMsg(lastID int64, head []byte) []byte {
+	msg := make([]byte, 0, 24+len(head))
+	msg = append(msg, "pamvmcp-chain-head\x00"...)
+	msg = binary.BigEndian.AppendUint64(msg, uint64(lastID)) // #nosec G115 -- ids are non-negative
+	return append(msg, head...)
+}

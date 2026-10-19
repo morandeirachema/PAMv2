@@ -1,0 +1,405 @@
+// Package policy is the broker's decision engine. It matches a tool call — the
+// verified caller, the tool name and the arguments — against an ordered rule
+// set and returns allow / deny / require_approval. The first matching rule
+// wins; no match is an implicit deny (fail closed). Conditions compare argument
+// values; there is deliberately no regex, OR or nesting.
+//
+// Every value operator requires the argument to be PRESENT, including the
+// negative `not` and `not_in`, so a rule can never be defeated by omitting the
+// argument it names: a block list satisfied by absence is a control that reads
+// as a restriction and is bypassed by sending less data. `present: true|false`
+// is the one operator that speaks about presence itself.
+package policy
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Effect is a rule outcome.
+type Effect string
+
+const (
+	EffectAllow           Effect = "allow"
+	EffectDeny            Effect = "deny"
+	EffectRequireApproval Effect = "require_approval"
+)
+
+// toolNameRE is the MCP tool-name shape; a rule's `tool` must match it.
+var toolNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// Condition is a single matcher; exactly one field is set (enforced at load).
+// All conditions on a rule must hold (AND).
+type Condition struct {
+	Eq      *string
+	Not     *string
+	In      []string
+	NotIn   []string
+	Present *bool
+	Gte     *float64
+	Gt      *float64
+	Lte     *float64
+	Lt      *float64
+}
+
+// UnmarshalYAML accepts a scalar (equality) or a one-key mapping with one of
+// not/in/not_in/present/gte/gt/lte/lt, and refuses anything else loudly — a
+// typo'd operator must not load as "no condition".
+func (c *Condition) UnmarshalYAML(value *yaml.Node) error {
+	switch value.Kind {
+	case yaml.ScalarNode:
+		s := value.Value
+		c.Eq = &s
+		return nil
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(value.Content); i += 2 {
+			switch value.Content[i].Value {
+			case "not", "in", "not_in", "present", "gte", "gt", "lte", "lt":
+			default:
+				return fmt.Errorf("policy: unknown condition operator %q (want not|in|not_in|present|gte|gt|lte|lt)", value.Content[i].Value)
+			}
+		}
+		var m struct {
+			Not     *string  `yaml:"not"`
+			In      []string `yaml:"in"`
+			NotIn   []string `yaml:"not_in"`
+			Present *bool    `yaml:"present"`
+			Gte     *float64 `yaml:"gte"`
+			Gt      *float64 `yaml:"gt"`
+			Lte     *float64 `yaml:"lte"`
+			Lt      *float64 `yaml:"lt"`
+		}
+		if err := value.Decode(&m); err != nil {
+			return err
+		}
+		set := 0
+		for _, present := range []bool{m.Not != nil, m.In != nil, m.NotIn != nil, m.Present != nil, m.Gte != nil, m.Gt != nil, m.Lte != nil, m.Lt != nil} {
+			if present {
+				set++
+			}
+		}
+		if set != 1 {
+			return fmt.Errorf("policy: a condition must have exactly one of not/in/not_in/present/gte/gt/lte/lt")
+		}
+		c.Not, c.In, c.NotIn, c.Present, c.Gte, c.Gt, c.Lte, c.Lt = m.Not, m.In, m.NotIn, m.Present, m.Gte, m.Gt, m.Lte, m.Lt
+		return nil
+	}
+	return fmt.Errorf("policy: condition must be a value or a {not|in|not_in|present|gte|gt|lte|lt} map")
+}
+
+// match reports whether the condition holds for (val, present). present means
+// the caller SUPPLIED the argument; an empty string is present.
+func (c Condition) match(val string, present bool) bool {
+	switch {
+	case c.Eq != nil:
+		return present && val == *c.Eq
+	case c.Not != nil:
+		return present && val != *c.Not
+	case c.In != nil:
+		return present && slices.Contains(c.In, val)
+	case c.NotIn != nil:
+		return present && !slices.Contains(c.NotIn, val)
+	case c.Present != nil:
+		return present == *c.Present
+	case c.Gte != nil:
+		n, ok := numeric(val, present)
+		return ok && n >= *c.Gte
+	case c.Gt != nil:
+		n, ok := numeric(val, present)
+		return ok && n > *c.Gt
+	case c.Lte != nil:
+		n, ok := numeric(val, present)
+		return ok && n <= *c.Lte
+	case c.Lt != nil:
+		n, ok := numeric(val, present)
+		return ok && n < *c.Lt
+	}
+	return false
+}
+
+func numeric(val string, present bool) (float64, bool) {
+	if !present {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(val, 64)
+	return n, err == nil
+}
+
+// Caller is the VERIFIED identity behind a call, as agentid established it —
+// never anything the agent asserted in its arguments. Kind is the identity
+// mechanism ("key" today; "spiffe" on the roadmap).
+type Caller struct {
+	Agent      string
+	OnBehalfOf string
+	Kind       string
+}
+
+// callerFields are the `caller.*` attributes a condition may read, listed once
+// so Load can refuse a rule naming one that does not exist.
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind"}
+
+func (c Caller) attr(field string) (string, bool) {
+	switch field {
+	case "agent":
+		return c.Agent, c.Agent != ""
+	case "on_behalf_of":
+		return c.OnBehalfOf, c.OnBehalfOf != ""
+	case "identity_kind":
+		if c.Kind == "" {
+			return "key", true
+		}
+		return c.Kind, true
+	}
+	return "", false
+}
+
+// Rule is one policy entry. A missing Tool matches every tool.
+//
+// Scope is a TEMPLATE RENDERED INTO THE AUDIT RECORD, not an execution
+// constraint: the arguments are fixed before policy runs and the broker executes
+// exactly those. It does assert presence — a template naming {target} fails to
+// render for a call with no `target`, and a render failure is a DENY.
+// TTLSeconds narrows the deployment-wide approval window on a require_approval
+// rule; on any other effect it bounds nothing, so Load refuses it there.
+type Rule struct {
+	ID         string               `yaml:"id"`
+	Tool       string               `yaml:"tool"`
+	Agents     []string             `yaml:"agents"`
+	NotAgents  []string             `yaml:"not_agents"`
+	When       map[string]Condition `yaml:"when"`
+	Effect     Effect               `yaml:"effect"`
+	Approvers  []string             `yaml:"approvers"`
+	Scope      string               `yaml:"scope"`
+	TTLSeconds int                  `yaml:"ttl_seconds"`
+	Reason     string               `yaml:"reason"`
+}
+
+// matchesCaller reports whether the rule's principal side admits the caller.
+// Agents matches the presenter; NotAgents excludes the presenter or the
+// accountable party, because an exclusion that only looked at the presenter
+// would be escaped by delegating.
+func (r Rule) matchesCaller(c Caller) bool {
+	if len(r.Agents) > 0 && !slices.Contains(r.Agents, c.Agent) {
+		return false
+	}
+	for _, id := range []string{c.Agent, c.OnBehalfOf} {
+		if id != "" && slices.Contains(r.NotAgents, id) {
+			return false
+		}
+	}
+	return true
+}
+
+// Decision is the engine's verdict.
+type Decision struct {
+	RuleID    string
+	Effect    Effect
+	Scope     string
+	TTL       time.Duration // the rule's ttl_seconds, zero when unset
+	Approvers []string
+	Reason    string
+}
+
+// Engine holds an ordered, validated rule set.
+type Engine struct {
+	rules []Rule
+}
+
+type policyFile struct {
+	Rules []Rule `yaml:"rules"`
+}
+
+// LoadFile loads a policy from disk.
+func LoadFile(path string) (*Engine, error) {
+	f, err := os.Open(path) // #nosec G304 -- operator-configured policy path
+	if err != nil {
+		return nil, fmt.Errorf("policy: %w", err)
+	}
+	defer f.Close()
+	return Load(f)
+}
+
+// Load parses a YAML policy, rejecting unknown keys and every shape that would
+// load as something other than what the operator wrote.
+func Load(r io.Reader) (*Engine, error) {
+	dec := yaml.NewDecoder(r)
+	dec.KnownFields(true)
+	var f policyFile
+	if err := dec.Decode(&f); err != nil && err != io.EOF {
+		return nil, fmt.Errorf("policy: parse: %w", err)
+	}
+	if len(f.Rules) == 0 {
+		return nil, fmt.Errorf("policy: no rules defined")
+	}
+	seen := map[string]bool{}
+	for i := range f.Rules {
+		r := &f.Rules[i]
+		if r.ID == "" {
+			return nil, fmt.Errorf("policy: rule at index %d has no id", i)
+		}
+		if seen[r.ID] {
+			return nil, fmt.Errorf("policy: duplicate rule id %q", r.ID)
+		}
+		seen[r.ID] = true
+		if r.Tool != "" && !toolNameRE.MatchString(r.Tool) {
+			return nil, fmt.Errorf("policy: rule %q: tool %q is not a valid tool name", r.ID, r.Tool)
+		}
+		switch r.Effect {
+		case EffectAllow, EffectDeny, EffectRequireApproval:
+		default:
+			return nil, fmt.Errorf("policy: rule %q has invalid effect %q", r.ID, r.Effect)
+		}
+		if r.Effect == EffectRequireApproval && len(r.Approvers) == 0 {
+			return nil, fmt.Errorf("policy: rule %q requires approval but lists no approvers", r.ID)
+		}
+		if r.Effect != EffectRequireApproval && len(r.Approvers) > 0 {
+			return nil, fmt.Errorf("policy: rule %q lists approvers but its effect is %s", r.ID, r.Effect)
+		}
+		if r.TTLSeconds < 0 {
+			return nil, fmt.Errorf("policy: rule %q has a negative ttl_seconds", r.ID)
+		}
+		if r.TTLSeconds > 0 && r.Effect != EffectRequireApproval {
+			return nil, fmt.Errorf("policy: rule %q sets ttl_seconds on a %s rule, where it bounds nothing", r.ID, r.Effect)
+		}
+		for key := range r.When {
+			switch {
+			case strings.HasPrefix(key, "args."):
+				if len(key) == len("args.") {
+					return nil, fmt.Errorf("policy: rule %q: empty argument name in %q", r.ID, key)
+				}
+			case strings.HasPrefix(key, "caller."):
+				if !slices.Contains(callerFields, strings.TrimPrefix(key, "caller.")) {
+					return nil, fmt.Errorf("policy: rule %q: unknown caller attribute %q (want caller.%s)", r.ID, key, strings.Join(callerFields, "|caller."))
+				}
+			default:
+				return nil, fmt.Errorf("policy: rule %q: condition key %q must start with \"args.\" or \"caller.\"", r.ID, key)
+			}
+		}
+		if _, err := renderScope(r.Scope, nil, true); err != nil {
+			return nil, fmt.Errorf("policy: rule %q: %w", r.ID, err)
+		}
+	}
+	return &Engine{rules: f.Rules}, nil
+}
+
+// Rules returns a copy of the rule set, for display.
+func (e *Engine) Rules() []Rule { return append([]Rule(nil), e.rules...) }
+
+// Evaluate returns the first matching rule's decision, or an implicit deny.
+func (e *Engine) Evaluate(c Caller, tool string, args map[string]any) Decision {
+	for _, r := range e.rules {
+		if r.Tool != "" && r.Tool != tool {
+			continue
+		}
+		if !r.matchesCaller(c) || !r.matchesArgs(c, args) {
+			continue
+		}
+		d := Decision{RuleID: r.ID, Effect: r.Effect, Approvers: r.Approvers, Reason: r.Reason, TTL: time.Duration(r.TTLSeconds) * time.Second}
+		if r.Effect != EffectDeny && r.Scope != "" {
+			scope, err := renderScope(r.Scope, args, false)
+			if err != nil {
+				// The rule asserts an argument the call did not carry: fail closed.
+				return Decision{RuleID: r.ID, Effect: EffectDeny, Reason: err.Error()}
+			}
+			d.Scope = scope
+		}
+		return d
+	}
+	return Decision{Effect: EffectDeny, Reason: "no matching policy rule"}
+}
+
+// MayEverAllow reports whether some rule could, for some arguments, admit this
+// caller to this tool. It narrows a LISTING, never a call: tools/call still
+// evaluates policy in full. A rule with no conditions is decisive in order; a
+// conditional non-deny rule means "possibly".
+func (e *Engine) MayEverAllow(c Caller, tool string) bool {
+	for _, r := range e.rules {
+		if (r.Tool != "" && r.Tool != tool) || !r.matchesCaller(c) {
+			continue
+		}
+		if len(r.When) == 0 {
+			return r.Effect != EffectDeny
+		}
+		if r.Effect != EffectDeny {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Rule) matchesArgs(c Caller, args map[string]any) bool {
+	for key, cond := range r.When {
+		var val string
+		var present bool
+		switch {
+		case strings.HasPrefix(key, "args."):
+			v, ok := args[strings.TrimPrefix(key, "args.")]
+			val, present = argString(v), ok
+		case strings.HasPrefix(key, "caller."):
+			val, present = c.attr(strings.TrimPrefix(key, "caller."))
+		}
+		if !cond.match(val, present) {
+			return false
+		}
+	}
+	return true
+}
+
+// argString renders an argument value the way a rule compares it: strings as
+// they are, numbers without exponent noise, everything else as JSON.
+func argString(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case bool:
+		return strconv.FormatBool(x)
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+var scopeVarRE = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
+
+// renderScope substitutes {arg} placeholders. In validate mode it only checks
+// the template's shape; otherwise a placeholder with no argument is an error.
+func renderScope(tmpl string, args map[string]any, validate bool) (string, error) {
+	if tmpl == "" {
+		return "", nil
+	}
+	if strings.Count(tmpl, "{") != strings.Count(tmpl, "}") {
+		return "", fmt.Errorf("scope template %q has unbalanced braces", tmpl)
+	}
+	if validate {
+		return tmpl, nil
+	}
+	var missing string
+	out := scopeVarRE.ReplaceAllStringFunc(tmpl, func(m string) string {
+		name := m[1 : len(m)-1]
+		v, ok := args[name]
+		if !ok && missing == "" {
+			missing = name
+		}
+		return argString(v)
+	})
+	if missing != "" {
+		return "", fmt.Errorf("scope requires argument %q, which the call did not supply", missing)
+	}
+	return out, nil
+}

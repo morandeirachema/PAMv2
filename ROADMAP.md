@@ -29,7 +29,7 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - Audit trail with an actor on every row; `GET /api/audit`. Credential and agent creation are audit-or-rollback.
 - Proven by an integration test over the real handlers: the secret never appears in a listing, an audit row or the stored model beyond its vault token; denials audit under the real user; deletes cascade.
 
-### Phase 2 — Agent identity, policy, broker, audit chain, MCP front door ⬜
+### Phase 2 — Agent identity, policy, broker, audit chain, MCP front door ✅ (2026-10-19, v0.1.0)
 
 - `internal/agentid`: static agent keys (owner mandatory, expiry, disable), `Verifier`.
 - `internal/policy`: YAML rules, first match wins, default deny; conditions over `args.*` and `caller.*`; `present`; `agents`/`not_agents`; `require_approval` with approver groups; `ttl_seconds` only where it means something.
@@ -38,6 +38,9 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - `internal/mcp`: JSON-RPC 2.0 core + **Streamable HTTP** server transport (`POST /mcp`, `Mcp-Session-Id`, `MCP-Protocol-Version`, batches), `initialize`/`ping`/`tools/list`/`tools/call`.
 - Tools: `list_targets`, `list_credentials` — answering only for the targets the calling agent is granted.
 - `tools/list` narrowed to what policy could ever allow this agent.
+- Chain keys under **custody**: the HMAC key and the head-signer seed are generated once, sealed by the vault into the store, and converge across restarts and replicas; an explicit `PAM_AUDIT_HMAC_KEY` that disagrees with custody refuses to start.
+- `require_approval` parks and chains the call as `pending_approval`; the human decision and resume arrive in Phase 4.
+- Proven by an integration test over the live front door: opaque 401s, session ownership, version refusal, listing narrowed per agent, inventory answering for granted targets only, schema refusal before policy, unknown tool = denial, batch + notification, DELETE, a disabled agent refused at once, the primary trail carrying owner, client and transport.
 
 ### Phase 3 — Just-in-time SSH execution ⬜
 
