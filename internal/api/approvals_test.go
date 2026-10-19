@@ -139,6 +139,21 @@ func TestHumanInTheLoop(t *testing.T) {
 	if res["status"] != "denied" || res["isError"] != true || res["reason"] != "no reboots on a Friday" {
 		t.Fatalf("%v", res)
 	}
+	// Withdraw (G23): the agent cancels its own parked call by token; the queue
+	// empties, the approver finds nothing to decide, and the outcome says why.
+	call4 := callResult(t, mustRPC(h, h.botKey, sid, "tools/call", map[string]any{"name": "ssh_exec", "arguments": map[string]any{"target": "prd", "command": "ls"}}))
+	w := callResult(t, mustRPC(h, h.botKey, sid, "broker/withdraw", map[string]any{"token": call4["resume_token"].(string)}))
+	if w["status"] != "failed" || !strings.Contains(w["reason"].(string), "withdrawn") {
+		t.Fatalf("withdraw: %v", w)
+	}
+	h.want(h.do("POST", "/api/approvals/"+call4["call_id"].(string)+"/approve", bob.Token, nil, nil), 404)
+	_, wout := h.rpc(h.rogueKey, rsid, "", "broker/withdraw", map[string]any{"token": call4["resume_token"].(string)})
+	if wout["error"] == nil {
+		t.Fatal("a stranger withdrew another agent's call")
+	}
+	if res := callResult(t, mustRPC(h, h.botKey, sid, "broker/resume", map[string]any{"token": call4["resume_token"].(string)})); res["status"] != "failed" {
+		t.Fatalf("withdrawn outcome: %v", res)
+	}
 	// Stale approval: disable bot after parking, then approve → 409, nothing runs.
 	call3 := callResult(t, mustRPC(h, h.botKey, sid, "tools/call", map[string]any{"name": "ssh_exec", "arguments": map[string]any{"target": "prd", "command": "rm -rf /"}}))
 	k, _ := h.st.GetAgentKeyByName(t.Context(), "bot")
@@ -158,7 +173,7 @@ func TestHumanInTheLoop(t *testing.T) {
 			t.Fatalf("secret or token in audit: %v", e)
 		}
 	}
-	if !contains(seen["broker.approval.granted"], "bob") || !contains(seen["broker.approval.denied"], "bob") || !contains(seen["broker.approval.refused"], "alice") || !contains(seen["auth.denied"], "carol") || !contains(seen["broker.tool_call.resumed"], "bot") || !contains(seen["broker.tool_call.pending_approval"], "bot") {
+	if !contains(seen["broker.approval.granted"], "bob") || !contains(seen["broker.approval.denied"], "bob") || !contains(seen["broker.approval.refused"], "alice") || !contains(seen["auth.denied"], "carol") || !contains(seen["broker.tool_call.resumed"], "bot") || !contains(seen["broker.tool_call.pending_approval"], "bot") || !contains(seen["broker.tool_call.withdrawn"], "bot") {
 		t.Fatalf("trail: %v", seen)
 	}
 }

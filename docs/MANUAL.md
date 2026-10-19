@@ -464,7 +464,9 @@ parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs t
 right then, with the just-in-time credential; the approver's response carries the status and
 never the result. On deny, the `reason` you give is what the agent reads.
 
-The agent collects with `broker/resume {"token": "<resume_token>"}` over MCP:
+The agent may cancel what it asked for with `broker/withdraw {"token": "<resume_token>"}` (no
+approver needed; the call leaves the queue and its outcome reads "withdrawn"), and collects
+with `broker/resume {"token": "<resume_token>"}` over MCP:
 
 - while the call is parked it answers `pending_approval` and the token stays alive, so the
   agent may poll; in the moment between a human's decision and the result being stored it still

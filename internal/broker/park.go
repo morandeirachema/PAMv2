@@ -368,6 +368,20 @@ func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, e
 	b.mu.Unlock()
 }
 
+// WithdrawByToken is Withdraw addressed the way an agent can address it: by the
+// resume token it holds (gap G23). The token is peeked, not spent — a withdrawn
+// call's outcome is still collectable, so the agent learns the cancellation took.
+func (b *Broker) WithdrawByToken(ctx context.Context, requester *agentid.Identity, token string) (Outcome, bool) {
+	if b.approvals == nil || token == "" {
+		return Outcome{}, false
+	}
+	callID, err := b.approvals.PeekResumeToken(ctx, auth.TokenHash(token), requester.Subject(), time.Now().UTC())
+	if err != nil {
+		return Outcome{}, false
+	}
+	return b.Withdraw(ctx, callID, requester)
+}
+
 // Withdraw lets the REQUESTING agent cancel its own parked call.
 func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid.Identity) (Outcome, bool) {
 	if b.approvals == nil {
