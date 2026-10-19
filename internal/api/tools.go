@@ -16,6 +16,7 @@ import (
 func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&listTargetsTool{s: s})
 	reg.Register(&listCredentialsTool{s: s})
+	reg.Register(&sshExecTool{s: s})
 }
 
 // errNotAuthorized is the one refusal every tool gives for a target the agent

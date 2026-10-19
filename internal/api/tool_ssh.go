@@ -1,0 +1,94 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// sshExecTool runs one command on a granted ssh target with the vaulted
+// credential injected just in time. The order inside Execute is the security
+// argument: grant → command guard → credential selection → decrypt → dial.
+// Nothing is decrypted until every refusal that needs no secret has had its
+// chance, and the plaintext lives only between Decrypt and Exec.
+type sshExecTool struct{ s *Server }
+
+func (t *sshExecTool) Name() string { return "ssh_exec" }
+func (t *sshExecTool) Description() string {
+	return "Run one non-interactive command on a granted ssh target. PAMvMCP authenticates to the host " +
+		"with the vaulted credential; the agent receives output, exit_code and truncated, never the credential."
+}
+func (t *sshExecTool) InputSchema() map[string]string {
+	return map[string]string{"target": "string", "command": "string", "username": "string?"}
+}
+func (t *sshExecTool) Capability() auth.Capability { return auth.CapCallTool }
+
+func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args broker.Args) (broker.Result, error) {
+	name, _ := args["target"].(string)
+	command, _ := args["command"].(string)
+	username, _ := args["username"].(string)
+
+	target, err := t.s.grantedTarget(ctx, p.Name, name)
+	if err != nil {
+		return broker.Result{}, err
+	}
+	if target.Kind != store.TargetKindSSH {
+		return broker.Result{}, fmt.Errorf("target %s is not an ssh target", target.Name)
+	}
+	// Command control runs BEFORE the credential is fetched, and a refusal is
+	// audited under the same action an operator's blocked command would be.
+	if pattern, blocked := t.s.opts.Guard.Blocked(command); blocked {
+		t.s.audit(ctx, p.Name, "command.blocked", fmt.Sprintf("target:%s tool:ssh_exec pattern:%s command:%s",
+			broker.Field(target.Name, 64), broker.Field(pattern, 80), broker.Field(command, 160)))
+		return broker.Result{}, errors.New("command blocked by the deny list")
+	}
+	cred, err := t.pickCredential(ctx, target.ID, username)
+	if err != nil {
+		return broker.Result{}, err
+	}
+	secret, err := t.s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	if err != nil {
+		return broker.Result{}, errors.New("credential cannot be opened")
+	}
+	res, err := t.s.opts.SSH.Exec(ctx, target.Host, target.Port, cred.Username, secret, command)
+	secret = "" //nolint:ineffassign // the plaintext's scope ends here, on purpose
+	_ = secret
+	if err != nil {
+		// Error text from the ssh library never carries the secret; the host and
+		// user it names are not secrets either.
+		return broker.Result{}, err
+	}
+	return broker.Result{Data: map[string]any{
+		"target": target.Name, "username": cred.Username, "output": res.Output,
+		"exit_code": res.ExitCode, "truncated": res.Truncated,
+	}}, nil
+}
+
+// pickCredential chooses the account to run as: the named username, or the
+// target's only credential. Several credentials and no username is a refusal,
+// not a guess — the account a command runs as is a policy matter.
+func (t *sshExecTool) pickCredential(ctx context.Context, targetID int64, username string) (*store.Credential, error) {
+	creds, err := t.s.store.ListCredentials(ctx, targetID)
+	if err != nil {
+		return nil, fmt.Errorf("inventory unavailable: %w", err)
+	}
+	var out []store.Credential
+	for _, c := range creds {
+		if (c.Kind == store.CredPassword || c.Kind == store.CredSSHKey) && (username == "" || c.Username == username) {
+			out = append(out, c)
+		}
+	}
+	switch {
+	case len(out) == 0 && username != "":
+		return nil, fmt.Errorf("no credential for username %q on this target", username)
+	case len(out) == 0:
+		return nil, errors.New("target has no ssh credential")
+	case len(out) > 1:
+		return nil, errors.New("target has several credentials; name one with the username argument")
+	}
+	return &out[0], nil
+}

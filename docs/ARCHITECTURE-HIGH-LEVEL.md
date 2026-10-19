@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–2 shipped (v0.1.0); Phases 3–8 designed (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–3 shipped (v0.1.1); Phases 4–8 designed (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -124,11 +124,11 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Broker** | The one decision loop: validate → policy → capability backstop → chain → execute → chain; parks approvals; caps results | ✅ Phase 2 |
 | **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
-| **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ⬜ Phase 3 |
+| **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
 | **Human in the loop** | Parked calls, four-eyes, approver groups, single-use resume tokens, re-validation at decision time | ⬜ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, credential injected per call | ⬜ Phase 5 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors | ⬜ Phase 6 |
-| **PostgreSQL store + deploy** | pgstore with migrations; container deploy | ⬜ Phase 7 |
+| **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ⬜ Phase 7 |
 | **Hardening** | Rate limits, budgets, chain verification endpoints, OCSF export, alerting | ⬜ Phase 8 |
 
 ## 4. Identities and roles
@@ -259,8 +259,9 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 ## 8. Deployment shapes
 
-- **One binary, one database.** `pamvmcp` + PostgreSQL. The in-memory store is for demos and
-  tests only.
+- **One container, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
+  no virtual appliance and no host installation are offered. The in-memory store is for demos
+  and tests only.
 - **Split listeners.** `PAM_LISTEN_ADDR` (admin + console) and `PAM_MCP_ADDR` (agents) can
   sit on different interfaces; `PAM_MCP_ADDR=off` runs an administration-only instance.
 - **TLS** natively (`PAM_TLS_CERT/KEY`) or terminated in front; `PAM_REQUIRE_HTTPS` refuses
@@ -272,6 +273,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 3 (v0.1.1).** The first native tool ships: `ssh_exec` with just-in-time injection and the command guard; §5.1 is live. Deployment shape fixed to Docker/Kubernetes only (§8). |
 | 2026-10-19 | **Phase 2 (v0.1.0).** The agent front door ships: identity, policy, broker, chain, Streamable HTTP. Zones unchanged; §6.1 is now the live flow. |
 | 2026-10-19 | **Phase 1.** Inventory, vaulted credentials, agent keys with a mandatory human owner, grants, three human roles and the admin API ship. No change to zones or flows. |
 | 2026-10-19 | **Phase 0.** Initial design: agent-only PAM, two brokering modes (native tools, upstream MCP gateway), three human roles, zero standing access by default, split listeners. Vault, config, logging and the binary ship; Phases 1–8 documented as the build plan. |
