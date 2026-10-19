@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–17 (v0.1.15). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-19 · Reflects: Phases 0–17 (v0.1.16). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -332,8 +332,9 @@ for `credentials`, `key_material` and sealed outcomes.
 - **Control-plane database TLS is silent.** ~~Any `postgres://` URL is accepted silently~~ —
   closed (Phase 17): startup warns unless the store URL's `sslmode` is `verify-full` or
   `verify-ca`. Compose still uses `disable` (the bundled Postgres has no certificate) and says so.
-- **`PAM_DB_SSLMODE=require` does not verify the target's certificate.** `verify-full` is the
-  safer default for a credential-injecting leg.
+- **`PAM_DB_SSLMODE=require` does not verify the target's certificate.** Kept as the default
+  (verification needs a CA the operator must provide) but logged as a warning at startup since
+  Phase 17; the manual recommends `verify-full`.
 - **`InsecureIgnoreHostKey` without `PAM_SSH_KNOWN_HOSTS`** hands a password to a
   machine-in-the-middle. Logged; consider refusing password credentials without a pin.
 - **Rate and budget default to off.** A non-zero default rate costs nothing honest.
@@ -370,6 +371,7 @@ for `credentials`, `key_material` and sealed outcomes.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 17 hardening commits (v0.1.16): pinned CI tools, DB TLS warnings, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers. |
 | 2026-10-19 | Phase 17 (one commit per finding): G20, G21, G22, G23, G24, G25, G26, G27, G28, G29, G30, G31 (agent keys and user tokens). |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |

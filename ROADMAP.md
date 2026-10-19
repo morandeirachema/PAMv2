@@ -158,7 +158,8 @@ A read-only code review of the last three phases, every finding verified before 
 ### Phase 17 — The Low findings, one commit each (gaps G20–G31) ✅ (2026-10-19, v0.1.15)
 
 - G21 upstream credentials redacted from upstream errors and content · G22 approvers see only what they may decide · G23 `broker/withdraw` · G24 expired resume tokens swept · G25 one `pending` definition and chain `ts` after the lock · G26 console postgres targets · G27 policy and deny list reloaded on change, bad files refused · G28 `expires_in_days` capped · G29 store errors stay in the log · G30 signed, bounded alert webhook · G20 the JSON-Schema gate validates what it understands and refuses the rest · G31 agent keys and user tokens rotate in place.
-- Still open from the audit: the bootstrap key as a permanent superuser, chain-signer rotation and a KEK re-wrap tool (G31 remainder), and the hardening list.
+- Hardening commits after the v0.1.15 tag (v0.1.16): pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers.
+- Still open from the audit: the bootstrap key as a permanent superuser, chain-signer rotation and a KEK re-wrap tool (G31 remainder); trust-any host keys without `PAM_SSH_KNOWN_HOSTS` (warned, not refused); nested arguments in policy; `pattern` in upstream schemas.
 
 ## What is left (after Phase 17)
 

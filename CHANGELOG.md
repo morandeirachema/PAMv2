@@ -6,6 +6,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.16 — 2026-10-19
+
+- Phase 17 hardening, one commit each: CI tools pinned and checksum-verified; warnings when the
+  control-plane or target database leg is not TLS-verified; a verdict that cannot be chained is
+  reported as unrecorded; scope values sanitised; credentials inserted already sealed; Kubernetes
+  egress for database targets, PodDisruptionBudget and topology spread; no `initialize` on a live
+  session; constant-time custody compare; tests for custody, the remaining admin handlers and
+  split listeners.
+
 ## v0.1.15 — 2026-10-19
 
 - Phase 17 — the Low audit findings, one commit each: redacted upstream credentials, approver-
