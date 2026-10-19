@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–15 shipped (v0.1.13); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–16 shipped (v0.1.14); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -64,11 +64,9 @@ shaped the way it is.
 
 ## Known gaps
 
-The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md): no
-Critical finding, six High (chain argument fidelity, stale upstream tools after a delete,
-per-replica tool registry and sessions, unthrottled authentication, database side effects under
-read-only), twelve Medium, thirteen Low. Until they are closed, the controls above hold with
-those caveats.
+The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every High
+and Medium finding is closed (Phases 13–16); what remains is the Low list and the hardening
+items, each still stated there.
 
 ## Known boundaries (stated, not hidden)
 
@@ -89,6 +87,7 @@ those caveats.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |
 | 2026-10-19 | **Phase 15.** LLM10 controls are on by default and hold across replicas; results are bounded in bytes for every tool; an execution's record is independent of the requester's connection. Gaps G5, G8, G9, G10, G16, G17 closed. |
 | 2026-10-19 | **Phase 14.** Containment reaches the owner: deleting a human suspends the agents they own. The rug-pull defence and session binding now hold across replicas. Gaps G2, G3, G4, G11, G12, G15, G19 closed. |
 | 2026-10-19 | **Phase 13.** LLM09 again: a reviewer can now fetch and verify the complete arguments behind any chain row (`args_sha256`) and the full result digest; an approved execution cannot be chained without its decision. Gaps G1 and G7 closed. |

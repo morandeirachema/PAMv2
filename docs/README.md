@@ -1,6 +1,6 @@
 # PAMvMCP — documentation
 
-> Last updated: 2026-10-19 · Reflects: Phases 0–15 (v0.1.13).
+> Last updated: 2026-10-19 · Reflects: Phases 0–16 (v0.1.14).
 
 > **Living docs, kept in step with the code.** Every doc here carries a `Last updated ·
 > Reflects Phase N` line and, where it tracks change, a change-log table at the foot.

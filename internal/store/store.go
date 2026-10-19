@@ -150,6 +150,8 @@ type Store interface {
 	CallArgsStore
 	UpstreamPinStore
 	KeyMaterialStore
+	// Ping reports whether the store can be reached right now (readiness).
+	Ping(ctx context.Context) error
 	Close() error
 }
 
@@ -292,6 +294,9 @@ type ChainStore interface {
 	AppendChainLinked(ctx context.Context, link func(head *ChainEvent) ChainEvent) (ChainEvent, error)
 	// ListChain returns events oldest-first; limit <= 0 returns all.
 	ListChain(ctx context.Context, limit int) ([]ChainEvent, error)
+	// ListChainAfter returns up to limit events with id > afterID, oldest-first:
+	// the cursor every paged reader (verification, the API) walks with.
+	ListChainAfter(ctx context.Context, afterID int64, limit int) ([]ChainEvent, error)
 	// GetChainHead returns the latest event, or nil at genesis.
 	GetChainHead(ctx context.Context) (*ChainEvent, error)
 	// ListChainBySession returns one run's events oldest-first (Phase 11).

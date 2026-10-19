@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.13
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.14
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }
@@ -39,6 +39,7 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+          # With native TLS (PAM_TLS_CERT/KEY) add `scheme: HTTPS` to both probes.
           livenessProbe:
             httpGet: { path: /healthz, port: admin }
             initialDelaySeconds: 5

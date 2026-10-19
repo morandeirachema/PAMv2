@@ -129,6 +129,9 @@ func (c *Chain) mac(prev []byte, ev store.ChainEvent) []byte {
 	return m.Sum(nil)
 }
 
+// verifyPage is how many rows Verify reads per store round trip.
+const verifyPage = 1000
+
 // VerifyResult reports a full chain verification.
 type VerifyResult struct {
 	OK        bool  `json:"ok"`
@@ -142,21 +145,32 @@ type VerifyResult struct {
 // minLastID > 0 (an archived signed head's LastID) it also reports Truncated
 // when the chain's highest id is below it.
 func (c *Chain) Verify(ctx context.Context, minLastID int64) (VerifyResult, error) {
-	events, err := c.st.ListChain(ctx, 0)
-	if err != nil {
-		return VerifyResult{}, err
-	}
-	res := VerifyResult{OK: true, Count: int64(len(events))}
+	// Walked in pages (gap G13), so a long chain never has to fit in memory and
+	// a slow one does not hit a statement timeout in one query.
+	res := VerifyResult{OK: true}
 	var head []byte
 	var maxID int64
-	for _, ev := range events {
-		if !hmac.Equal(c.mac(head, ev), ev.HMAC) {
-			res.OK, res.BrokeAtID = false, ev.ID
-			return res, nil
+	for {
+		events, err := c.st.ListChainAfter(ctx, maxID, verifyPage)
+		if err != nil {
+			return VerifyResult{}, err
 		}
-		head = ev.HMAC
-		if ev.ID > maxID {
-			maxID = ev.ID
+		if len(events) == 0 {
+			break
+		}
+		for _, ev := range events {
+			res.Count++
+			if !hmac.Equal(c.mac(head, ev), ev.HMAC) {
+				res.OK, res.BrokeAtID = false, ev.ID
+				return res, nil
+			}
+			head = ev.HMAC
+			if ev.ID > maxID {
+				maxID = ev.ID
+			}
+		}
+		if len(events) < verifyPage {
+			break
 		}
 	}
 	if minLastID > 0 && maxID < minLastID {

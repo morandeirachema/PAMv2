@@ -204,9 +204,12 @@ func (s *Server) exportOCSF(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ocsf.Map(evs, "pamvmcp "+s.opts.Version))
 }
 
+// listChain pages the chain: ?after=<id>&limit=<n>, oldest-first, limit clamped
+// (gap G13). The last row's id is the next page's cursor.
 func (s *Server) listChain(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	evs, err := s.store.ListChain(r.Context(), limit)
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	evs, err := s.store.ListChainAfter(r.Context(), after, store.ClampAuditLimit(limit))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return

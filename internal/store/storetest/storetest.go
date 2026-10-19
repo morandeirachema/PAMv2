@@ -279,6 +279,16 @@ func testChain(t *testing.T, st store.Store) {
 	if head == nil || head.HMAC[0] != 3 || head.OnBehalfOf != "alice" || head.Scope != "s" {
 		t.Fatalf("%+v", head)
 	}
+	// Cursor paging.
+	page, err := st.ListChainAfter(ctx, all[0].ID, 1)
+	must(t, err)
+	if len(page) != 1 || page[0].ID != all[1].ID {
+		t.Fatalf("after: %+v", page)
+	}
+	if rest, _ := st.ListChainAfter(ctx, all[2].ID, 0); len(rest) != 0 {
+		t.Fatal("past the end must be empty")
+	}
+	must(t, st.Ping(ctx))
 	n, err := st.CountChainActions(ctx, "bot", []string{"a", "other"}, time.Now().Add(-time.Minute))
 	must(t, err)
 	if n != 3 {

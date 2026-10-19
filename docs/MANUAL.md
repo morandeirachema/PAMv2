@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–15 (v0.1.13). Every section is live.
+> Last updated: 2026-10-19 · Reflects: Phases 0–16 (v0.1.14). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -65,11 +65,11 @@ export PAM_POLICY_FILE=deploy/policy.example.yaml
 ./pamvmcp
 ```
 
-Check it is alive:
+Check it is alive and ready:
 
 ```bash
-./pamvmcp -healthcheck && echo healthy
-curl -s localhost:8080/healthz
+./pamvmcp -healthcheck && echo healthy     # liveness, works under native TLS too
+curl -s localhost:8080/readyz              # liveness plus a database ping; 503 when the store is gone
 ```
 
 Utility flags: `-genkey` prints a new master key; `-healthcheck` probes `/healthz` (the
@@ -297,8 +297,19 @@ SQL looked like. `mode: read_write` is what a policy rule parks for a DBA (see t
 example: reads allowed, writes `require_approval`). Because `mode` is optional, a rule for the
 default form uses `args.mode: { present: false }`; a `not:` cannot match an absent argument.
 
-The deny list applies to SQL exactly as to shell commands (`DROP TABLE` patterns and the like
-are refused before any connection); a body with several statements is refused; rows are capped
+**The role is the control.** READ ONLY stops writes to tables; it does not stop what a privileged
+role can do on the server. Vault a role that is **not** a superuser, has no `CREATEROLE`,
+`BYPASSRLS` or `REPLICATION`, and is not a member of `pg_read_server_files`,
+`pg_write_server_files`, `pg_execute_server_program` or `pg_signal_backend`; grant it only the
+schemas and tables the agent needs. PAMvMCP adds a tripwire: statements reaching for `COPY …
+PROGRAM`, `pg_read_file`/`pg_ls_dir`, `dblink`, `pg_terminate_backend`, `pg_reload_conf`,
+`lo_import`/`lo_export`, `SET ROLE`, `ALTER SYSTEM` or `CREATE EXTENSION` are refused before
+any connection, whatever the role could do. It also sets `statement_timeout` on the server, so a
+statement cannot outlive the connector's timeout.
+
+The deny list applies to SQL exactly as to shell commands (the shipped example refuses `DROP`,
+`TRUNCATE`, privilege grants and role changes before any connection); a body with several
+statements is refused; rows are capped
 at `PAM_DB_MAX_ROWS` and the result at `PAM_MAX_RESULT_BYTES`; a SQL error is a `failed`
 outcome with the server's message. `PAM_DB_SSLMODE` is `require` by default; use `verify-full`
 with a CA in production and `disable` only in a lab, since the injected password would travel
@@ -368,7 +379,7 @@ record was not edited or shortened:
 curl -s -H "X-API-Key: $KEY" $PAM/api/audit/verify              # {"ok":true,"count":…}; 409 if not ok
 curl -s -H "X-API-Key: $KEY" $PAM/api/audit/head                # {"head":{last_id, head, kid, sig, ts}, "public_key": …}
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/verify?min_last_id=<last_id from an archived head>"   # truncation check
-curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/chain?limit=100"   # the chain rows themselves
+curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/chain?limit=100"   # the chain rows, oldest first; page with ?after=<last id>
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/ocsf?limit=500"    # OCSF for your SIEM
 ```
 
@@ -555,6 +566,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
 | 2026-10-19 | Phase 14 (v0.1.12): §5 offboarding and reserved names, §9 stateless sessions, §11 pins follow the store. |
 | 2026-10-19 | Phase 13 (v0.1.11): §8 full arguments behind a chain row. |

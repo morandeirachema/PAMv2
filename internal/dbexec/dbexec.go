@@ -12,11 +12,44 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// escapeHatches are server-side capabilities a READ ONLY transaction does not
+// stop and a brokered agent has no business reaching: executing programs or
+// reading files on the database host, cross-database links, signalling other
+// backends, reloading configuration, large-object import/export, and changing
+// the role the statement runs as. They are refused before the statement is sent
+// (gap G6). This is a tripwire for the obvious shape; the real control is a
+// least-privilege role, which the manual requires.
+var escapeHatches = []*regexp.Regexp{
+	regexp.MustCompile(`(?is)\bCOPY\b.*\b(PROGRAM|FROM\s+PROGRAM|TO\s+PROGRAM)\b`),
+	regexp.MustCompile(`(?i)\bpg_(read_file|read_binary_file|ls_dir|ls_logdir|ls_waldir|stat_file)\s*\(`),
+	regexp.MustCompile(`(?i)\bdblink(_exec|_connect|_send_query)?\s*\(`),
+	regexp.MustCompile(`(?i)\bpg_(terminate|cancel)_backend\s*\(`),
+	regexp.MustCompile(`(?i)\bpg_reload_conf\s*\(`),
+	regexp.MustCompile(`(?i)\blo_(import|export)\s*\(`),
+	regexp.MustCompile(`(?i)\bSET\s+(LOCAL\s+|SESSION\s+)?(ROLE|SESSION\s+AUTHORIZATION)\b`),
+	regexp.MustCompile(`(?i)\bALTER\s+SYSTEM\b`),
+	regexp.MustCompile(`(?i)\bCREATE\s+EXTENSION\b`),
+}
+
+// ErrEscapeHatch is returned for a statement that matches escapeHatches.
+var ErrEscapeHatch = errors.New("statement uses a server-side capability PAMvMCP does not broker (file, program, link, signal, role or configuration access)")
+
+// RefusedByTripwire reports whether sql hits a built-in escape hatch.
+func RefusedByTripwire(sql string) bool {
+	for _, re := range escapeHatches {
+		if re.MatchString(sql) {
+			return true
+		}
+	}
+	return false
+}
 
 // Config holds the connector settings.
 type Config struct {
@@ -76,6 +109,14 @@ func (c Config) sslmode() string {
 // unlike a shell command's exit code, a failed statement did nothing the agent
 // should read a result from.
 func (c Config) Query(ctx context.Context, host string, port int, dbname, user, secret, sql string, readOnly bool) (Result, error) {
+	// Refusals that need no connection come first: exactly one statement (the
+	// simple protocol would happily run several) and no server-side escape hatch.
+	if strings.Count(strings.TrimRight(strings.TrimSpace(sql), ";"), ";") > 0 {
+		return Result{}, errors.New("db_query runs exactly one statement")
+	}
+	if RefusedByTripwire(sql) {
+		return Result{}, ErrEscapeHatch
+	}
 	cfg, err := pgx.ParseConfig("")
 	if err != nil {
 		return Result{}, err
@@ -96,10 +137,6 @@ func (c Config) Query(ctx context.Context, host string, port int, dbname, user, 
 	}
 	defer conn.Close(context.Background())
 
-	// Exactly one statement: the simple protocol would happily run several.
-	if strings.Count(strings.TrimRight(strings.TrimSpace(sql), ";"), ";") > 0 {
-		return Result{}, errors.New("db_query runs exactly one statement")
-	}
 	access := "READ WRITE"
 	if readOnly {
 		access = "READ ONLY"
@@ -107,6 +144,13 @@ func (c Config) Query(ctx context.Context, host string, port int, dbname, user, 
 	tx, err := conn.BeginTx(qctx, pgx.TxOptions{AccessMode: pgx.TxAccessMode(access)})
 	if err != nil {
 		return Result{}, fmt.Errorf("db begin: %w", err)
+	}
+	// The SERVER enforces the time bound too, so a statement that ignores the
+	// client's cancel (or a connection that dies) does not keep running (gap G6).
+	ms := c.timeout().Milliseconds()
+	if _, err := tx.Exec(qctx, fmt.Sprintf("SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = %d", ms, ms)); err != nil {
+		_ = tx.Rollback(context.Background())
+		return Result{}, fmt.Errorf("db setup: %w", err)
 	}
 	rows, err := tx.Query(qctx, sql)
 	if err != nil {

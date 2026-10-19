@@ -30,8 +30,10 @@ The pgstore conformance suite needs a live database and is skipped otherwise:
 
 ```bash
 PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
-  go test -count=1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api -run 'TestContract|TestQueryJIT|TestDBQuery'
-# the database must use password auth (scram), not trust, or the wrong-password proofs cannot fail
+  go test -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
+  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres'
+# -p 1: the packages share the database and Reset() it; the database must use password auth
+# (scram), not trust, or the wrong-password proofs cannot fail
 ```
 
 The console script is parsed by `node --check` inside `go test ./internal/web` (skips without node; CI has it). Validate manifests with `kustomize build deploy/k8s | kubeconform -strict`.

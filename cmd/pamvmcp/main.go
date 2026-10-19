@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"flag"
@@ -95,10 +96,14 @@ func runHealthcheck() error {
 		addr = "127.0.0.1" + addr
 	}
 	scheme := "http"
+	client := &http.Client{Timeout: 3 * time.Second}
 	if os.Getenv("PAM_TLS_CERT") != "" {
 		scheme = "https"
+		// The probe talks to its own process over loopback; the certificate is
+		// for the service's name, not 127.0.0.1, and liveness is what is being
+		// asked. Skipping verification here never touches a request from outside.
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // #nosec G402 -- loopback liveness probe of our own process (gap G14)
 	}
-	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Get(scheme + "://" + addr + "/healthz")
 	if err != nil {
 		return err
