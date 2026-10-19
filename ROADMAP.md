@@ -52,11 +52,15 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - Proven by an **in-process sshd that accepts only the vaulted password** the agent never possessed: the host saw exactly the allowed commands, the blocked one never reached it, and the secret appears in no result, audit row or chain event.
 - `deploy/command-deny.example.txt` ships as the starting deny list.
 
-### Phase 4 — Human in the loop ⬜
+### Phase 4 — Human in the loop ✅ (2026-10-19, v0.1.2)
 
 - Parked calls, single-use resume tokens (hash stored, bound to the parking agent), `GET /api/approvals`, `POST /api/approvals/{id}/approve|deny`.
 - Four-eyes: the agent's owner may not approve; approver-group separation of duties; re-validation of the agent at decision time; expiry sweep.
-- `broker/resume` over MCP; `pending_approval` is not an error, `denied` is.
+- `broker/resume` over MCP; `pending_approval` is not an error, `denied` is. Polling before the decision returns `pending_approval` without spending the token; once decided, the first spend wins and an executed result leaves the cache with it.
+- Four-eyes has **no administrator exception**: the accountable owner of an agent never approves its call, whatever their role. Administrators do bypass the approver-group check.
+- The approver sees the outcome's status, never the result; results belong to the agent that asked.
+- A stale approval (agent disabled after parking) is `409` and nothing runs; a minute-ticker sweeps expired parked calls.
+- Proven end to end: the agent parks over MCP, humans decide over REST (auditor 403, owner 403, group member 200), the host ran the command exactly once, the agent collected once, the token died, a stranger could not spend a fresh one, deny carries the reason, and the trail names the humans.
 
 ### Phase 5 — Upstream MCP gateway ⬜
 

@@ -23,6 +23,7 @@ type Memstore struct {
 	users       map[int64]store.User
 	audit       []store.AuditEvent
 	chain       []store.ChainEvent
+	tokens      map[string]store.ResumeToken
 	keyMaterial map[string]string
 }
 
@@ -35,6 +36,7 @@ func New() *Memstore {
 		grants:      map[int64]store.TargetGrant{},
 		users:       map[int64]store.User{},
 		keyMaterial: map[string]string{},
+		tokens:      map[string]store.ResumeToken{},
 	}
 }
 
@@ -486,4 +488,55 @@ func (m *Memstore) GetChainHead(_ context.Context) (*store.ChainEvent, error) {
 	}
 	h := m.chain[len(m.chain)-1]
 	return &h, nil
+}
+
+// --- resume tokens ---
+
+func (m *Memstore) CreateResumeToken(_ context.Context, t *store.ResumeToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.tokens[t.JTI]; ok {
+		return store.ErrConflict
+	}
+	m.tokens[t.JTI] = *t
+	return nil
+}
+
+// liveToken is the one definition of a spendable token: known, this subject's,
+// unexpired. Unknown, foreign and expired are indistinguishable (no oracle).
+func (m *Memstore) liveToken(jti, subject string, now time.Time) (store.ResumeToken, error) {
+	t, ok := m.tokens[jti]
+	if !ok || t.Subject != subject || !now.Before(t.ExpiresAt) {
+		return store.ResumeToken{}, store.ErrNotFound
+	}
+	return t, nil
+}
+
+func (m *Memstore) PeekResumeToken(_ context.Context, jti, subject string, now time.Time) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, err := m.liveToken(jti, subject, now)
+	if err != nil {
+		return "", err
+	}
+	if t.UsedAt != nil {
+		return "", store.ErrTokenSpent
+	}
+	return t.CallID, nil
+}
+
+func (m *Memstore) ConsumeResumeToken(_ context.Context, jti, subject string, now time.Time) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, err := m.liveToken(jti, subject, now)
+	if err != nil {
+		return "", err
+	}
+	if t.UsedAt != nil {
+		return "", store.ErrTokenSpent
+	}
+	used := now.UTC()
+	t.UsedAt = &used
+	m.tokens[jti] = t
+	return t.CallID, nil
 }

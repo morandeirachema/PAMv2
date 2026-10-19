@@ -68,6 +68,8 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	if s.mcpEnabled() {
 		s.sessions = mcp.NewSessions(4096, 24*time.Hour)
 		s.registerTools(opts.Broker.Registry())
+		opts.Broker.WithRevalidator(s.revalidateAgent)
+		s.approvalRoutes()
 		target := s.mux
 		if opts.SplitMCP {
 			target = s.mcpMux

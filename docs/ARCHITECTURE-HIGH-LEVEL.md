@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–3 shipped (v0.1.1); Phases 4–8 designed (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–4 shipped (v0.1.2); Phases 5–8 designed (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -125,7 +125,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
-| **Human in the loop** | Parked calls, four-eyes, approver groups, single-use resume tokens, re-validation at decision time | ⬜ Phase 4 |
+| **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, credential injected per call | ⬜ Phase 5 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors | ⬜ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ⬜ Phase 7 |
@@ -273,6 +273,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 4 (v0.1.2).** The human in the loop ships; §6.2 is live. Four-eyes binds administrators too. |
 | 2026-10-19 | **Phase 3 (v0.1.1).** The first native tool ships: `ssh_exec` with just-in-time injection and the command guard; §5.1 is live. Deployment shape fixed to Docker/Kubernetes only (§8). |
 | 2026-10-19 | **Phase 2 (v0.1.0).** The agent front door ships: identity, policy, broker, chain, Streamable HTTP. Zones unchanged; §6.1 is now the live flow. |
 | 2026-10-19 | **Phase 1.** Inventory, vaulted credentials, agent keys with a mandatory human owner, grants, three human roles and the admin API ship. No change to zones or flows. |

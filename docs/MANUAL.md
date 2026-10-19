@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–3 (v0.1.1). Sections for later phases say so in their
+> Last updated: 2026-10-19 · Reflects: Phases 0–4 (v0.1.2). Sections for later phases say so in their
 > heading and describe the shipped design; their recipes become live as each phase lands.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
@@ -318,7 +318,7 @@ disabled or expired key is `401` on the next request. A `tools/call` returns `{s
 pending_approval|failed, result, reason, rule_id, call_id, resume_token?}`; `denied` and
 `failed` set `isError`, `pending_approval` does not.
 
-## 10. Approving a parked call *(Phase 4)*
+## 10. Approving a parked call
 
 ```bash
 curl -s -H "X-API-Key: $ALICE" $PAM/api/approvals
@@ -326,9 +326,31 @@ curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/approve
 curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/deny -d '{"reason":"not now"}'
 ```
 
-The approver must belong to one of the rule's `approvers`, may not be the agent's owner, and
-the agent is re-validated at decision time (a disabled or expired key is refused). The agent
-collects the result with `broker/resume {token}`: once, and only the agent that parked it.
+When a rule says `require_approval`, the agent's call is **parked**: nothing runs, the agent
+gets `{status: pending_approval, call_id, resume_token, expires_at}`, and the call appears in
+the queue above for every human holding `approve`. Who may decide:
+
+- someone in one of the rule's `approvers` (matched against the human's username, role and
+  groups), or an `admin`, who may decide any rule;
+- **never the agent's owner**, whatever their role. The accountable human and the approving
+  human are two people, always.
+
+At decision time the agent is checked again: a key disabled, expired or deleted since the call
+parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs the call itself,
+right then, with the just-in-time credential; the approver's response carries the status and
+never the result. On deny, the `reason` you give is what the agent reads.
+
+The agent collects with `broker/resume {"token": "<resume_token>"}` over MCP:
+
+- while the call is parked it answers `pending_approval` and the token stays alive, so the
+  agent may poll;
+- once decided, the first spend returns the outcome and kills the token; a second spend, or a
+  spend by any other agent, is an error;
+- after `expires_at` (the deployment's `PAM_APPROVAL_TTL_MIN`, narrowed by the rule's
+  `ttl_seconds`) the call is swept, the token dies, and the agent must ask again.
+
+Every decision lands in the audit trail under the human's name, with `reason:` on refusals
+(`not-an-approver`, `four-eyes`, `agent-invalid`).
 
 ## 11. Fronting an upstream MCP server *(Phase 5)*
 
@@ -367,11 +389,15 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 | `ssh_exec` → `failed: target has several credentials` | Pass `username` to pick the account |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
+| `403 the agent's owner may not approve its own call` | Four-eyes: ask another approver |
+| `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
+| `broker/resume` → invalid token | Spent already, expired, or you are not the agent that parked it |
 
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 4 (v0.1.2): §10 approvals and resume are live. |
 | 2026-10-19 | Phase 3 (v0.1.1): §6.5 `ssh_exec`, deny list and host-key pinning; §2 states the Docker/Kubernetes-only deployment. |
 | 2026-10-19 | §7 and §9 are live with Phase 2 (v0.1.0); curl recipe for the MCP front door. |
 | 2026-10-19 | First edition, covering Phases 0–1 (install, configuration, humans, inventory, audit) and the fixed designs of §7, §9–§11. |

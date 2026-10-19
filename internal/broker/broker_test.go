@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/auditchain"
@@ -131,8 +132,9 @@ func TestLoop(t *testing.T) {
 	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": strings.Repeat("a", 300)}}); out.Status != StatusFailed || !strings.Contains(out.Reason, "limit") {
 		t.Fatalf("%+v", out)
 	}
-	// Pending.
-	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval || out.ApprovalID == "" {
+	// Pending (approvals wired through the same store).
+	b.WithApproval(ms, time.Hour)
+	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval || out.ApprovalID == "" || out.ResumeToken == "" {
 		t.Fatalf("%+v", out)
 	}
 	if tool.ran != 2 {

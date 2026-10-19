@@ -163,7 +163,7 @@ source of truth.
 | 1 | Inventory, vaulted credentials, agent keys with an accountable owner, grants, three human roles, admin API, audit | ✅ |
 | 2 | Agent identity, policy engine, broker, audit chain, **MCP front door** | ✅ v0.1.0 |
 | 3 | `ssh_exec`: just-in-time SSH execution, command guard, host-key pinning, proven against an in-process sshd that accepts only the vaulted password | ✅ v0.1.1 |
-| 4 | Human in the loop: parked calls, four-eyes, single-use resume tokens | ⬜ |
+| 4 | Human in the loop: parked calls, approver groups, four-eyes with no admin exception, single-use resume tokens, stale-approval refusal | ✅ v0.1.2 |
 | 5 | Upstream MCP gateway with tool pinning | ⬜ |
 | 6 | The 5250 console | ⬜ |
 | 7 | PostgreSQL store, Docker and Kubernetes manifests (the only supported deployments) | ⬜ |
