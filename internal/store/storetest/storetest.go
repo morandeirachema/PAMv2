@@ -378,6 +378,15 @@ func testResumeTokens(t *testing.T, st store.Store) {
 		t.Fatal("extend must never shorten")
 	}
 	wantErr(t, st.ExtendResumeToken(ctx, "nope", now), store.ErrNotFound)
+	must(t, st.CreateResumeToken(ctx, &store.ResumeToken{JTI: "old", CallID: "c0", Subject: "s", ExpiresAt: now.Add(-time.Hour)}))
+	n, err := st.SweepResumeTokens(ctx, now)
+	must(t, err)
+	if n != 1 {
+		t.Fatalf("swept %d", n)
+	}
+	if _, err := st.PeekResumeToken(ctx, "j1", "agent-key:1", now); err != nil {
+		t.Fatal("live (extended) token swept")
+	}
 	_, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:2", now)
 	wantErr(t, err, store.ErrNotFound)
 	id, err = st.ConsumeResumeToken(ctx, "j1", "agent-key:1", now)

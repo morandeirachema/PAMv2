@@ -474,6 +474,9 @@ func (b *Broker) SweepExpiredParked(ctx context.Context, now time.Time) []string
 	if _, err := b.approvals.SweepCallOutcomes(ctx, now); err != nil {
 		b.log.Error("sweep: expiring stored outcomes failed", "err", err)
 	}
+	if _, err := b.approvals.SweepResumeTokens(ctx, now); err != nil {
+		b.log.Error("sweep: expiring resume tokens failed", "err", err)
+	}
 	return ids
 }
 

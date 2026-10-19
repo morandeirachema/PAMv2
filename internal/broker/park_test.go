@@ -144,6 +144,11 @@ func TestApprovalFlow(t *testing.T) {
 	if _, err := b.Decide(ctx, out5.CallID, bob, true, ""); err != ErrNoSuchApproval {
 		t.Fatalf("expired still decidable: %v", err)
 	}
+	// The sweep also pruned the expired token row (G24): resuming it is refused
+	// as unknown, not as spent, and the store no longer holds it.
+	if _, err := ms.PeekResumeToken(ctx, auth.TokenHash(out5.ResumeToken), bot.Subject(), time.Now().Add(2*time.Minute)); err != store.ErrNotFound {
+		t.Fatalf("expired token still stored: %v", err)
+	}
 
 	// Chain: the whole story, intact, with the right action names.
 	evs, _ := ms.ListChain(ctx, 0)

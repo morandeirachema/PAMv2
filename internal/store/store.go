@@ -337,6 +337,8 @@ type ResumeTokenStore interface {
 	// ExtendResumeToken moves an unspent token's expiry later (never earlier), so
 	// a decision taken late in the window leaves the agent time to collect.
 	ExtendResumeToken(ctx context.Context, jti string, until time.Time) error
+	// SweepResumeTokens drops tokens past their expiry and returns how many (G24).
+	SweepResumeTokens(ctx context.Context, now time.Time) (int, error)
 }
 
 // UpstreamPin is one upstream MCP tool as it was when an administrator pinned
