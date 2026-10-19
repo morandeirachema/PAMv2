@@ -1,0 +1,491 @@
+package api
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// nameRE is the shape of a target or agent name. Lowercase, digits and hyphens
+// only: a target name is also a policy value and half of an upstream tool
+// name (`<target>__<tool>`, Phase 5), so it may not contain `_`, and it must
+// be unambiguous in a YAML file.
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// usernameRE is the shape of a human username.
+var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
+// newToken returns a fresh opaque bearer: 32 random bytes, raw-urlsafe-base64.
+func newToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// --- targets ---
+
+func (s *Server) listTargets(w http.ResponseWriter, r *http.Request) {
+	ts, err := s.store.ListTargets(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ts)
+}
+
+func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	t, err := s.store.GetTarget(r.Context(), id)
+	if err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+		Host string `json:"host"`
+		Port int    `json:"port"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if !nameRE.MatchString(in.Name) {
+		writeError(w, http.StatusBadRequest, "name must match ^[a-z0-9][a-z0-9-]{0,62}$")
+		return
+	}
+	if in.Kind == "" {
+		in.Kind = store.TargetKindSSH
+	}
+	t := store.Target{Name: in.Name, Kind: in.Kind}
+	switch in.Kind {
+	case store.TargetKindSSH:
+		if in.Host == "" {
+			writeError(w, http.StatusBadRequest, "host is required for an ssh target")
+			return
+		}
+		if in.Port == 0 {
+			in.Port = 22
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			writeError(w, http.StatusBadRequest, "port must be 1-65535")
+			return
+		}
+		t.Host, t.Port = in.Host, in.Port
+	default:
+		writeError(w, http.StatusBadRequest, "kind must be ssh")
+		return
+	}
+	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
+		writeError(w, storeStatus(err), "cannot create target: "+err.Error())
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "target.create", fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, t.ID))
+	writeJSON(w, http.StatusCreated, t)
+}
+
+func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	t, err := s.store.GetTarget(r.Context(), id)
+	if err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "cannot delete target")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "target.delete", fmt.Sprintf("target:%s id:%d", t.Name, id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- credentials ---
+
+func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := s.store.GetTarget(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	cs, err := s.store.ListCredentials(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	// Credential.SecretEnc is json:"-": this listing cannot carry the
+	// ciphertext even by mistake.
+	writeJSON(w, http.StatusOK, cs)
+}
+
+func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
+	targetID, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var in struct {
+		Username string `json:"username"`
+		Kind     string `json:"kind"`
+		Secret   string `json:"secret"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	t, err := s.store.GetTarget(r.Context(), targetID)
+	if err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	if in.Kind == "" {
+		in.Kind = store.CredPassword
+	}
+	switch {
+	case t.Kind != store.TargetKindSSH || (in.Kind != store.CredPassword && in.Kind != store.CredSSHKey):
+		writeError(w, http.StatusBadRequest, "an ssh target takes a password or ssh_key credential")
+		return
+	case in.Username == "":
+		writeError(w, http.StatusBadRequest, "username is required")
+		return
+	case in.Secret == "":
+		writeError(w, http.StatusBadRequest, "secret is required")
+		return
+	case in.Kind == store.CredSSHKey && !strings.Contains(in.Secret, "PRIVATE KEY"):
+		writeError(w, http.StatusBadRequest, "an ssh_key credential must be a PEM private key")
+		return
+	}
+	// Insert first to obtain the row ID the AAD binds, then seal and store.
+	c := store.Credential{TargetID: t.ID, Username: in.Username, Kind: in.Kind}
+	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
+		writeError(w, storeStatus(err), "cannot create credential")
+		return
+	}
+	enc, err := s.vault.Encrypt(r.Context(), in.Secret, store.CredentialAAD(t.ID, c.ID))
+	if err != nil {
+		_ = s.store.DeleteCredential(r.Context(), c.ID)
+		writeError(w, http.StatusInternalServerError, "vault error")
+		return
+	}
+	if err := s.store.SetCredentialSecret(r.Context(), c.ID, enc); err != nil {
+		_ = s.store.DeleteCredential(r.Context(), c.ID)
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	p := principalFrom(r.Context())
+	// A credential nobody can account for must not exist: audit or roll back.
+	if err := s.mustAudit(r.Context(), p.Name, "credential.create", fmt.Sprintf("target:%s cred:%d user:%s kind:%s", t.Name, c.ID, c.Username, c.Kind)); err != nil {
+		_ = s.store.DeleteCredential(r.Context(), c.ID)
+		writeError(w, http.StatusServiceUnavailable, "audit unavailable; credential not created")
+		return
+	}
+	writeJSON(w, http.StatusCreated, c)
+}
+
+func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	c, err := s.store.GetCredential(r.Context(), id)
+	if err != nil {
+		writeError(w, storeStatus(err), "credential not found")
+		return
+	}
+	if err := s.store.DeleteCredential(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "cannot delete credential")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "credential.delete", fmt.Sprintf("cred:%d target_id:%d user:%s", id, c.TargetID, c.Username))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- grants ---
+
+func (s *Server) listGrants(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := s.store.GetTarget(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	gs, err := s.store.ListGrants(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, gs)
+}
+
+func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
+	targetID, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var in struct {
+		Agent string `json:"agent"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	t, err := s.store.GetTarget(r.Context(), targetID)
+	if err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	// The agent must exist: a grant to a name nobody holds is a standing
+	// permission waiting for whoever registers the name later.
+	if _, err := s.store.GetAgentKeyByName(r.Context(), in.Agent); err != nil {
+		writeError(w, http.StatusBadRequest, "unknown agent")
+		return
+	}
+	g := store.TargetGrant{TargetID: t.ID, Agent: in.Agent}
+	if err := s.store.CreateGrant(r.Context(), &g); err != nil {
+		writeError(w, storeStatus(err), "cannot create grant: "+err.Error())
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "grant.create", fmt.Sprintf("target:%s agent:%s id:%d", t.Name, g.Agent, g.ID))
+	writeJSON(w, http.StatusCreated, g)
+}
+
+func (s *Server) deleteGrant(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.DeleteGrant(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "grant not found")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "grant.delete", fmt.Sprintf("id:%d", id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- agents ---
+
+func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	ks, err := s.store.ListAgentKeys(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ks)
+}
+
+func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name          string `json:"name"`
+		Owner         string `json:"owner"`
+		ExpiresInDays int    `json:"expires_in_days"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if !nameRE.MatchString(in.Name) {
+		writeError(w, http.StatusBadRequest, "name must match ^[a-z0-9][a-z0-9-]{0,62}$")
+		return
+	}
+	// The owner is the human held accountable and the one person who may NOT
+	// approve this agent's calls. It must be a real user: free text would let a
+	// typo silently orphan the agent and void four-eyes.
+	if in.Owner == "" {
+		writeError(w, http.StatusBadRequest, "owner (an existing user) is required")
+		return
+	}
+	if _, err := s.store.GetUserByName(r.Context(), in.Owner); err != nil {
+		writeError(w, http.StatusBadRequest, "owner must be an existing user")
+		return
+	}
+	if in.ExpiresInDays < 0 {
+		writeError(w, http.StatusBadRequest, "expires_in_days must not be negative")
+		return
+	}
+	token, err := newToken()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "rng error")
+		return
+	}
+	k := store.AgentKey{Name: in.Name, Owner: in.Owner, TokenHash: auth.TokenHash(token)}
+	if in.ExpiresInDays > 0 {
+		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)
+		k.ExpiresAt = &exp
+	}
+	if err := s.store.CreateAgentKey(r.Context(), &k); err != nil {
+		writeError(w, storeStatus(err), "cannot create agent: "+err.Error())
+		return
+	}
+	p := principalFrom(r.Context())
+	if err := s.mustAudit(r.Context(), p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d", k.Name, k.Owner, k.ID)); err != nil {
+		_ = s.store.DeleteAgentKey(r.Context(), k.ID)
+		writeError(w, http.StatusServiceUnavailable, "audit unavailable; agent not created")
+		return
+	}
+	// The plaintext key is returned exactly once; only its hash is stored.
+	writeJSON(w, http.StatusCreated, map[string]any{"agent": k, "key": token})
+}
+
+func (s *Server) setAgentDisabled(disabled bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		k, err := s.store.GetAgentKey(r.Context(), id)
+		if err != nil {
+			writeError(w, storeStatus(err), "agent not found")
+			return
+		}
+		if err := s.store.SetAgentKeyDisabled(r.Context(), id, disabled); err != nil {
+			writeError(w, storeStatus(err), "store error")
+			return
+		}
+		action := "agent.enable"
+		if disabled {
+			action = "agent.disable"
+		}
+		p := principalFrom(r.Context())
+		s.audit(r.Context(), p.Name, action, fmt.Sprintf("agent:%s id:%d", k.Name, id))
+		k.Disabled = disabled
+		writeJSON(w, http.StatusOK, k)
+	}
+}
+
+func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	k, err := s.store.GetAgentKey(r.Context(), id)
+	if err != nil {
+		writeError(w, storeStatus(err), "agent not found")
+		return
+	}
+	if err := s.store.DeleteAgentKey(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "store error")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "agent.delete", fmt.Sprintf("agent:%s id:%d", k.Name, id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- users ---
+
+func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
+	us, err := s.store.ListUsers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, us)
+}
+
+func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string   `json:"username"`
+		Role     string   `json:"role"`
+		Groups   []string `json:"groups"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	in.Username = strings.ToLower(strings.TrimSpace(in.Username))
+	if !usernameRE.MatchString(in.Username) {
+		writeError(w, http.StatusBadRequest, "username must match ^[a-z0-9][a-z0-9._-]{0,62}$")
+		return
+	}
+	role, err := auth.ParseRole(in.Role)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	for _, g := range in.Groups {
+		if !nameRE.MatchString(g) {
+			writeError(w, http.StatusBadRequest, "group names must match ^[a-z0-9][a-z0-9-]{0,62}$")
+			return
+		}
+	}
+	token, err := newToken()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "rng error")
+		return
+	}
+	u := store.User{Username: in.Username, Role: string(role), Groups: in.Groups, TokenHash: auth.TokenHash(token)}
+	if err := s.store.CreateUser(r.Context(), &u); err != nil {
+		writeError(w, storeStatus(err), "cannot create user: "+err.Error())
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "user.create", fmt.Sprintf("user:%s role:%s groups:%s", u.Username, u.Role, strings.Join(u.Groups, ",")))
+	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "token": token})
+}
+
+func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.DeleteUser(r.Context(), id); err != nil {
+		writeError(w, storeStatus(err), "user not found")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "user.delete", fmt.Sprintf("id:%d", id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- audit ---
+
+func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	evs, err := s.store.ListAudit(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, evs)
+}

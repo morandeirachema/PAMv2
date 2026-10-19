@@ -1,0 +1,450 @@
+// Package memstore is an in-memory store.Store for tests and the "memory" demo
+// mode. Nothing survives a restart; production runs on pgstore (Phase 7).
+package memstore
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// Memstore implements store.Store behind one mutex.
+type Memstore struct {
+	mu          sync.Mutex
+	nextID      int64
+	targets     map[int64]store.Target
+	creds       map[int64]store.Credential
+	agentKeys   map[int64]store.AgentKey
+	grants      map[int64]store.TargetGrant
+	users       map[int64]store.User
+	audit       []store.AuditEvent
+	keyMaterial map[string]string
+}
+
+// New returns an empty store.
+func New() *Memstore {
+	return &Memstore{
+		targets:     map[int64]store.Target{},
+		creds:       map[int64]store.Credential{},
+		agentKeys:   map[int64]store.AgentKey{},
+		grants:      map[int64]store.TargetGrant{},
+		users:       map[int64]store.User{},
+		keyMaterial: map[string]string{},
+	}
+}
+
+func (m *Memstore) id() int64 {
+	m.nextID++
+	return m.nextID
+}
+
+// Close implements store.Store.
+func (m *Memstore) Close() error { return nil }
+
+// --- targets ---
+
+func (m *Memstore) CreateTarget(_ context.Context, t *store.Target) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.targets {
+		if strings.EqualFold(e.Name, t.Name) {
+			return store.ErrConflict
+		}
+	}
+	t.ID, t.CreatedAt = m.id(), time.Now().UTC()
+	m.targets[t.ID] = *t
+	return nil
+}
+
+func (m *Memstore) GetTarget(_ context.Context, id int64) (*store.Target, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.targets[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return &t, nil
+}
+
+func (m *Memstore) GetTargetByName(_ context.Context, name string) (*store.Target, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.targets {
+		if t.Name == name {
+			return &t, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (m *Memstore) ListTargets(_ context.Context) ([]store.Target, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return sortedByID(m.targets, func(t store.Target) int64 { return t.ID }), nil
+}
+
+func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.targets[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.targets, id)
+	for cid, c := range m.creds {
+		if c.TargetID == id {
+			delete(m.creds, cid)
+		}
+	}
+	for gid, g := range m.grants {
+		if g.TargetID == id {
+			delete(m.grants, gid)
+		}
+	}
+	return nil
+}
+
+// --- credentials ---
+
+func (m *Memstore) CreateCredential(_ context.Context, c *store.Credential) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.targets[c.TargetID]; !ok {
+		return store.ErrNotFound
+	}
+	c.ID, c.CreatedAt = m.id(), time.Now().UTC()
+	m.creds[c.ID] = *c
+	return nil
+}
+
+func (m *Memstore) SetCredentialSecret(_ context.Context, id int64, secretEnc string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.creds[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	c.SecretEnc = secretEnc
+	m.creds[id] = c
+	return nil
+}
+
+func (m *Memstore) GetCredential(_ context.Context, id int64) (*store.Credential, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.creds[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return &c, nil
+}
+
+func (m *Memstore) ListCredentials(_ context.Context, targetID int64) ([]store.Credential, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := sortedByID(m.creds, func(c store.Credential) int64 { return c.ID })
+	if targetID <= 0 {
+		return all, nil
+	}
+	out := all[:0]
+	for _, c := range all {
+		if c.TargetID == targetID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.creds[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.creds, id)
+	return nil
+}
+
+// --- agent keys ---
+
+func (m *Memstore) CreateAgentKey(_ context.Context, k *store.AgentKey) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.agentKeys {
+		if strings.EqualFold(e.Name, k.Name) {
+			return store.ErrConflict
+		}
+	}
+	k.ID, k.CreatedAt = m.id(), time.Now().UTC()
+	m.agentKeys[k.ID] = cloneKey(*k)
+	return nil
+}
+
+func (m *Memstore) GetAgentKey(_ context.Context, id int64) (*store.AgentKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.agentKeys[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	k = cloneKey(k)
+	return &k, nil
+}
+
+func (m *Memstore) GetAgentKeyByName(_ context.Context, name string) (*store.AgentKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, k := range m.agentKeys {
+		if k.Name == name {
+			k = cloneKey(k)
+			return &k, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (m *Memstore) GetAgentKeyByTokenHash(_ context.Context, hash string) (*store.AgentKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, k := range m.agentKeys {
+		if k.TokenHash == hash {
+			k = cloneKey(k)
+			return &k, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (m *Memstore) ListAgentKeys(_ context.Context) ([]store.AgentKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := sortedByID(m.agentKeys, func(k store.AgentKey) int64 { return k.ID })
+	for i := range out {
+		out[i] = cloneKey(out[i])
+	}
+	return out, nil
+}
+
+func (m *Memstore) SetAgentKeyDisabled(_ context.Context, id int64, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.agentKeys[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	k.Disabled = disabled
+	m.agentKeys[id] = k
+	return nil
+}
+
+func (m *Memstore) TouchAgentKey(_ context.Context, id int64, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.agentKeys[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	at = at.UTC()
+	k.LastUsedAt = &at
+	m.agentKeys[id] = k
+	return nil
+}
+
+func (m *Memstore) DeleteAgentKey(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.agentKeys[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	delete(m.agentKeys, id)
+	for gid, g := range m.grants {
+		if g.Agent == k.Name {
+			delete(m.grants, gid)
+		}
+	}
+	return nil
+}
+
+// cloneKey copies the time pointers so a caller cannot mutate stored rows.
+func cloneKey(k store.AgentKey) store.AgentKey {
+	if k.ExpiresAt != nil {
+		t := *k.ExpiresAt
+		k.ExpiresAt = &t
+	}
+	if k.LastUsedAt != nil {
+		t := *k.LastUsedAt
+		k.LastUsedAt = &t
+	}
+	return k
+}
+
+// --- grants ---
+
+func (m *Memstore) CreateGrant(_ context.Context, g *store.TargetGrant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.targets[g.TargetID]; !ok {
+		return store.ErrNotFound
+	}
+	for _, e := range m.grants {
+		if e.TargetID == g.TargetID && e.Agent == g.Agent {
+			return store.ErrConflict
+		}
+	}
+	g.ID, g.CreatedAt = m.id(), time.Now().UTC()
+	m.grants[g.ID] = *g
+	return nil
+}
+
+func (m *Memstore) ListGrants(_ context.Context, targetID int64) ([]store.TargetGrant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := sortedByID(m.grants, func(g store.TargetGrant) int64 { return g.ID })
+	if targetID <= 0 {
+		return all, nil
+	}
+	out := all[:0]
+	for _, g := range all {
+		if g.TargetID == targetID {
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memstore) DeleteGrant(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.grants[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.grants, id)
+	return nil
+}
+
+// --- users ---
+
+func (m *Memstore) CreateUser(_ context.Context, u *store.User) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.users {
+		if strings.EqualFold(e.Username, u.Username) {
+			return store.ErrConflict
+		}
+	}
+	u.ID, u.CreatedAt = m.id(), time.Now().UTC()
+	m.users[u.ID] = cloneUser(*u)
+	return nil
+}
+
+func (m *Memstore) GetUserByName(_ context.Context, username string) (*store.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if strings.EqualFold(u.Username, username) {
+			u = cloneUser(u)
+			return &u, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (m *Memstore) GetUserByTokenHash(_ context.Context, hash string) (*store.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if u.TokenHash == hash {
+			u = cloneUser(u)
+			return &u, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (m *Memstore) ListUsers(_ context.Context) ([]store.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := sortedByID(m.users, func(u store.User) int64 { return u.ID })
+	for i := range out {
+		out[i] = cloneUser(out[i])
+	}
+	return out, nil
+}
+
+func (m *Memstore) DeleteUser(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.users[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.users, id)
+	return nil
+}
+
+func cloneUser(u store.User) store.User {
+	if u.Groups != nil {
+		u.Groups = append([]string(nil), u.Groups...)
+	}
+	return u
+}
+
+// --- audit ---
+
+func (m *Memstore) AppendAudit(_ context.Context, ev *store.AuditEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ev.ID, ev.TS = m.id(), time.Now().UTC()
+	m.audit = append(m.audit, *ev)
+	return nil
+}
+
+func (m *Memstore) ListAudit(_ context.Context, limit int) ([]store.AuditEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	limit = store.ClampAuditLimit(limit)
+	n := len(m.audit)
+	if limit > n {
+		limit = n
+	}
+	out := make([]store.AuditEvent, 0, limit)
+	for i := n - 1; i >= n-limit; i-- {
+		out = append(out, m.audit[i])
+	}
+	return out, nil
+}
+
+// --- key material ---
+
+func (m *Memstore) GetKeyMaterial(_ context.Context, name string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.keyMaterial[name]
+	if !ok {
+		return "", store.ErrNotFound
+	}
+	return v, nil
+}
+
+func (m *Memstore) PutKeyMaterial(_ context.Context, name, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.keyMaterial[name]; ok {
+		return store.ErrConflict
+	}
+	m.keyMaterial[name] = value
+	return nil
+}
+
+// sortedByID returns a map's values ordered by id ascending.
+func sortedByID[T any](mp map[int64]T, id func(T) int64) []T {
+	out := make([]T, 0, len(mp))
+	for _, v := range mp {
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return id(out[i]) < id(out[j]) })
+	return out
+}

@@ -34,6 +34,7 @@ human session proxy here at all: humans appear only as **administrators**, **app
 
 **[📚 Documentation hub](docs/README.md)** — reading paths by audience. Or jump to:
 
+- **[Manual](docs/MANUAL.md)** — install, configure, onboard targets, mint agents, write policy, connect an MCP client, approve, audit.
 - **[High-Level Architecture](docs/ARCHITECTURE-HIGH-LEVEL.md)** — actors, trust zones, components, the two brokering modes, data flows.
 - **[Low-Level Architecture](docs/ARCHITECTURE-LOW-LEVEL.md)** — the engineer's map: packages, schema, wire formats, every `PAM_*` variable, the audit vocabulary, invariants.
 - **[Agent Threat Model](docs/AGENT-THREAT-MODEL.md)** — OWASP LLM Top 10, MITRE ATLAS and the MCP-specific threats, mapped to controls.
@@ -126,10 +127,16 @@ and the agent gets the upstream's answer.
 
 ## What works today
 
-See the **[roadmap](ROADMAP.md)** for status. Phase 0 (foundations) has shipped: the vault,
-strict configuration, structured logging and a server binary that builds, starts and answers
-`/healthz`. Everything below the roadmap's current phase is design, documented in full so the
-build can follow it.
+See the **[roadmap](ROADMAP.md)** for status.
+
+- **Phase 0 — foundations**: the envelope vault, strict configuration, structured logging, the
+  `pamvmcp` binary.
+- **Phase 1 — inventory and administration**: targets, vaulted credentials (never serialized),
+  agent keys with a mandatory accountable human owner, agent→target grants (zero standing
+  access), three human roles, and an admin REST API where every sensitive action is audited.
+
+Everything above the roadmap's current phase is design, documented in full so the build can
+follow it.
 
 ## Running it
 
