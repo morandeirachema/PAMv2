@@ -86,7 +86,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | call args | `hash (sha256 of canonical JSON), args (JSONB)` | Phase 13; `PutCallArgs` is insert-if-absent, written before policy, fail-closed |
 | `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `DeletePin` (drift); `PinsVersion` fingerprints the set (count, latest, content hash) so a replica can tell its registry is stale; `Hash = sha256(name \0 description \0 canonical(schema))` |
 
-Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
+Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"` (the API reserves the id with `ReserveCredentialID`, seals, then inserts the row already sealed),
 `KeyMaterialAAD(name) = "keymaterial:"+name`. Sentinels `ErrNotFound`, `ErrConflict`.
 `AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
 under one serialization so two writers cannot fork the chain.

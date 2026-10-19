@@ -278,21 +278,22 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Insert first to obtain the row ID the AAD binds, then seal and store.
-	c := store.Credential{TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName}
-	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
-		writeError(w, storeStatus(err), "cannot create credential")
+	// The AAD binds the row id, so the id is reserved first, the secret sealed
+	// under it, and the row inserted already sealed in one write: a crash can
+	// leave an unused id, never a credential with an empty secret.
+	id, err := s.store.ReserveCredentialID(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	enc, err := s.vault.Encrypt(r.Context(), in.Secret, store.CredentialAAD(t.ID, c.ID))
+	enc, err := s.vault.Encrypt(r.Context(), in.Secret, store.CredentialAAD(t.ID, id))
 	if err != nil {
-		_ = s.store.DeleteCredential(r.Context(), c.ID)
 		writeError(w, http.StatusInternalServerError, "vault error")
 		return
 	}
-	if err := s.store.SetCredentialSecret(r.Context(), c.ID, enc); err != nil {
-		_ = s.store.DeleteCredential(r.Context(), c.ID)
-		writeError(w, http.StatusInternalServerError, "store error")
+	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, SecretEnc: enc}
+	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
+		writeError(w, storeStatus(err), "cannot create credential")
 		return
 	}
 	p := principalFrom(r.Context())

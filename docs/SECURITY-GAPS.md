@@ -337,8 +337,9 @@ for `credentials`, `key_material` and sealed outcomes.
 - **`InsecureIgnoreHostKey` without `PAM_SSH_KNOWN_HOSTS`** hands a password to a
   machine-in-the-middle. Logged; consider refusing password credentials without a pin.
 - **Rate and budget default to off.** A non-zero default rate costs nothing honest.
-- **Non-transactional credential create.** A crash between insert and seal leaves a row with an
-  empty secret that `pickCredential` can select (decrypt then fails loudly).
+- **Non-transactional credential create.** ~~A crash between insert and seal leaves a row with
+  an empty secret~~ — closed (Phase 17): the id is reserved from the sequence, the secret sealed
+  under its AAD, and the row inserted already sealed in one write.
 - **Denied/failed outcomes are chained best-effort.** ~~Only executions are fail-closed~~ —
   closed (Phase 17): a verdict whose chain row cannot be written is returned as `failed: audit
   log unavailable; verdict not recorded`, never as a denial nobody can later verify.

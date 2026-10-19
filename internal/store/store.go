@@ -168,9 +168,13 @@ type TargetStore interface {
 
 // CredentialStore manages vaulted credentials.
 type CredentialStore interface {
-	// CreateCredential assigns ID and CreatedAt. SecretEnc may be empty at
-	// insert; the caller seals the secret under CredentialAAD and stores it with
-	// SetCredentialSecret, because the AAD needs the row's ID.
+	// ReserveCredentialID hands out the next credential id without creating a
+	// row, so the caller can seal the secret under CredentialAAD(target, id) and
+	// insert it already sealed in one write (hardening: no half-created row).
+	ReserveCredentialID(ctx context.Context) (int64, error)
+	// CreateCredential inserts the row. With c.ID > 0 (reserved) it is used as
+	// is and SecretEnc should already be sealed; with c.ID == 0 an id is
+	// assigned and SecretEnc may be set later with SetCredentialSecret.
 	CreateCredential(ctx context.Context, c *Credential) error
 	SetCredentialSecret(ctx context.Context, id int64, secretEnc string) error
 	GetCredential(ctx context.Context, id int64) (*Credential, error)

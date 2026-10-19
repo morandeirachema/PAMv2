@@ -130,13 +130,24 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 
 // --- credentials ---
 
+func (m *Memstore) ReserveCredentialID(_ context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.id(), nil
+}
+
 func (m *Memstore) CreateCredential(_ context.Context, c *store.Credential) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.targets[c.TargetID]; !ok {
 		return store.ErrNotFound
 	}
-	c.ID, c.CreatedAt = m.id(), time.Now().UTC()
+	if c.ID == 0 {
+		c.ID = m.id()
+	} else if _, taken := m.creds[c.ID]; taken {
+		return store.ErrConflict
+	}
+	c.CreatedAt = time.Now().UTC()
 	m.creds[c.ID] = *c
 	return nil
 }
