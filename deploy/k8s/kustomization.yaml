@@ -7,4 +7,5 @@ resources:
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
+  - pdb.yaml
 # secret.example.yaml is deliberately NOT listed: create the real Secret out of band.

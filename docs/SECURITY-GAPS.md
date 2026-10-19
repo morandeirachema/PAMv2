@@ -353,9 +353,10 @@ for `credentials`, `key_material` and sealed outcomes.
   closed (Phase 17): both are pinned releases verified by SHA-256. The Go linters stay `@latest`
   on purpose: a pinned older `staticcheck` may not parse a new Go release, and they run on CI's
   copy of the tree, never in the image.
-- **NetworkPolicy egress** allows only 22/443 to `10.0.0.0/8` (no 5432 for `db_query`) and the
-  database rule matches only an in-namespace `app: postgres` pod, contrary to the README's
-  managed-instance guidance. No PodDisruptionBudget or topology spread for two replicas.
+- **NetworkPolicy egress** ~~allows only 22/443 and no managed-database rule; no PDB or
+  spread~~ — closed (Phase 17): egress names 22/5432/443 to the target CIDR and 5432 to a
+  managed-database CIDR beside the in-namespace rule; a PodDisruptionBudget (`minAvailable: 1`)
+  and a hostname topology spread ship in the kustomization.
 - **`govulncheck`:** `GO-2026-5932` (`golang.org/x/crypto/openpgp` unmaintained) is in a
   required module and not imported by this code — informational.
 - **`gosec` at low confidence:** two `G101` hits on constant names (`targetCols`, the capability

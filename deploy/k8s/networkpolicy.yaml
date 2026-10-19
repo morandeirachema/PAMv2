@@ -1,6 +1,9 @@
 # Default-deny for the pod, then: agents reach :8443, administrators reach
-# :8080, and PAMvMCP reaches PostgreSQL, DNS, and its targets. Tighten the
-# target egress to your fleet's CIDRs.
+# :8080, and PAMvMCP reaches its own PostgreSQL, DNS, and its targets. Edit the
+# two CIDR blocks for your estate: the first is the control-plane database when
+# it is a managed instance outside the cluster, the second is the fleet of
+# targets (ssh hosts on 22, postgres targets on 5432, upstream MCP servers on
+# 443). The in-namespace `app: postgres` rule is for the bundled database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -35,7 +38,12 @@ spec:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
     - to:
-        - ipBlock: { cidr: 10.0.0.0/8 }   # your targets: ssh hosts and upstream MCP servers
+        - ipBlock: { cidr: 10.0.0.0/8 }   # a managed control-plane PostgreSQL outside the cluster
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/8 }   # your targets: ssh hosts (22), postgres targets (5432), upstream MCP servers (443)
       ports:
         - { protocol: TCP, port: 22 }
+        - { protocol: TCP, port: 5432 }
         - { protocol: TCP, port: 443 }
