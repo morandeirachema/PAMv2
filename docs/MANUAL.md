@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–5 (v0.1.3). Sections for later phases say so in their
+> Last updated: 2026-10-19 · Reflects: Phases 0–6 (v0.1.4). Sections for later phases say so in their
 > heading and describe the shipped design; their recipes become live as each phase lands.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
@@ -105,6 +105,29 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/me
 
 A wrong key is `401` with no detail. A valid key without the capability is `403`, and the
 denial is audited under your name.
+
+### 4.1 The console
+
+Open `http://<admin listener>/` in a browser. It is an AS/400 / IBM 5250 green screen on
+purpose: touching a PAM should feel serious. Sign on with your key; the main menu shows only
+what your role permits:
+
+| Option | Screen | Who |
+|---|---|---|
+| 1 | Work with Targets → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 2 | Work with Agents → 4=Delete, 5=Display, 8=Disable, 9=Enable; F6=Create (the key is shown once) | admins |
+| 3 | Work with Users → 4=Delete; F6=Create (the token is shown once) | admins |
+| 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
+| 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
+| 90 | Sign off | |
+
+Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
+between rows; **Esc** or **F12** go back; **F3** returns to the main menu; **F5** refreshes;
+**F6** creates. The mouse is optional. Your key lives in the browser session only and leaves
+with the tab. Secrets are typed into fields and never displayed again.
+
+The console is served on the administration listener alone. If you split listeners (§3), an
+agent's network path never carries it.
 
 ## 5. Humans: users, roles, approver groups
 
@@ -424,6 +447,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 6 (v0.1.4): §4.1 the console. |
 | 2026-10-19 | Phase 5 (v0.1.3): §11 upstream gateway is live. |
 | 2026-10-19 | Phase 4 (v0.1.2): §10 approvals and resume are live. |
 | 2026-10-19 | Phase 3 (v0.1.1): §6.5 `ssh_exec`, deny list and host-key pinning; §2 states the Docker/Kubernetes-only deployment. |

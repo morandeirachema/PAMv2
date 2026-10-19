@@ -72,9 +72,11 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - Drift is checked **per call** against the live tool list (one extra round trip, the honest price of a rug-pull defence that cannot go stale).
 - Proven against an in-process upstream MCP server that accepts only the vaulted bearer: the upstream saw the bearer and never the agent's key; a rewritten description was refused, hidden and audited; re-pinning restored it.
 
-### Phase 6 — The 5250 console ⬜
+### Phase 6 — The 5250 console ✅ (2026-10-19, v0.1.4)
 
-- `internal/web`: one embedded page, AS/400 / IBM 5250 green phosphor, keyboard-first; Sign On, main menu, Work with Targets / Credentials / Agents / Grants / Approvals / Audit / Upstream servers.
+- `internal/web`: one embedded page, AS/400 / IBM 5250 green phosphor, keyboard-first (Enter, Esc/F12, F3, F5, F6, ↑/↓, numeric options); Sign On, a role-aware main menu, Work with Targets (credentials, grants, upstream tools, pin), Agents (create with the once-shown key, disable/enable, delete), Users (create with the once-shown token), Approve Agent Tool Calls (approve/deny with a reason), Display Audit Trail (filter).
+- Served at `/` and `/console` on the administration listener only, behind a per-request CSP nonce (`default-src 'none'`); the key lives in `sessionStorage` and travels as `X-API-Key`; secrets are typed into password fields and never displayed back.
+- A Go test extracts the inline script and has `node --check` parse it, so a syntax error cannot ship inside `go:embed`.
 
 ### Phase 7 — PostgreSQL store, Docker and Kubernetes ⬜
 

@@ -182,6 +182,19 @@ func TestInventoryLifecycle(t *testing.T) {
 	}
 }
 
+func TestConsoleServedOnAdminOnly(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do("GET", "/", "", nil, nil)
+	h.want(resp, 200)
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("content-type %q", ct)
+	}
+	if resp.Header.Get("Content-Security-Policy") == "" {
+		t.Fatal("no CSP")
+	}
+	h.want(h.do("GET", "/console", "", nil, nil), 200)
+}
+
 func TestBearerHeaderForHumans(t *testing.T) {
 	h := newHarness(t)
 	req, _ := http.NewRequest("GET", h.srv.URL+"/api/me", nil)

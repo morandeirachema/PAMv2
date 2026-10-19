@@ -165,7 +165,7 @@ source of truth.
 | 3 | `ssh_exec`: just-in-time SSH execution, command guard, host-key pinning, proven against an in-process sshd that accepts only the vaulted password | ✅ v0.1.1 |
 | 4 | Human in the loop: parked calls, approver groups, four-eyes with no admin exception, single-use resume tokens, stale-approval refusal | ✅ v0.1.2 |
 | 5 | Upstream MCP gateway: pinned tools, `<target>__<tool>`, upstream schemas enforced, drift refused per call, credential injected and never returned | ✅ v0.1.3 |
-| 6 | The 5250 console | ⬜ |
+| 6 | The 5250 console: keyboard-first green screen for administrators, approvers and auditors | ✅ v0.1.4 |
 | 7 | PostgreSQL store, Docker and Kubernetes manifests (the only supported deployments) | ⬜ |
 | 8 | Hardening: rate limits, budgets, chain verification endpoints, SIEM export | ⬜ |
 
@@ -184,7 +184,8 @@ export PAM_POLICY_FILE=deploy/policy.example.yaml
 ./pamvmcp                                      # admin API + MCP front door on :8080
 ```
 
-Then follow the **[Manual](docs/MANUAL.md)**: create a human, mint an agent, grant it a target,
+Open `http://localhost:8080/` for the console (sign on with `PAM_API_KEY`), or follow the
+**[Manual](docs/MANUAL.md)** with `curl`: create a human, mint an agent, grant it a target,
 point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <agent key>`.
 
 ```json

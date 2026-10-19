@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–5 shipped (v0.1.3); Phases 6–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–6 shipped (v0.1.4); Phases 7–8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -39,7 +39,7 @@ internal/
   cmdguard/    # regex command deny list                                            ✅
   sshexec/     # one-shot SSH exec with injected credential                         ✅
     sshtest/   # in-process sshd accepting one user/password (tests only)          ✅
-  web/         # embedded 5250 console                                              (Phase 6)
+  web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
 deploy/
   policy.example.yaml   # the shipped example policy
   command-deny.example.txt  # the starting deny list
@@ -109,6 +109,7 @@ audit. Routes (final set grows per phase):
 | Route | Capability | Phase |
 |---|---|---|
 | `GET /healthz`, `GET /readyz` | — | 0/1 |
+| `GET /`, `GET /console` (the 5250 console; admin listener only) | — (the page; its API calls carry the key) | 6 |
 | `GET/POST /api/targets`, `GET/DELETE /api/targets/{id}` | read_inventory / manage_targets | 1 |
 | `GET/POST /api/targets/{id}/credentials`, `DELETE /api/credentials/{id}` | read_inventory / manage_credentials | 1 |
 | `GET/POST /api/targets/{id}/grants`, `DELETE /api/grants/{id}` | read_inventory / manage_agents | 1 |
@@ -197,6 +198,11 @@ Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (t
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
 (`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB (the writer reports the full length so a capped result is never a short-write error), cancelled by context or the timeout (both close the session). `api.sshExecTool` orders its work grant → guard → credential (`username?`, or the only one) → decrypt → Exec, and the plaintext is scoped to those two lines. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
 patterns is fatal at startup.
+
+### 2.11 `web` ✅
+
+One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and sets
+`Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. The page is a screen machine (`screens[name].{load,render,enter,create}`); keys: Enter runs the screen's action, Esc/F12 back, F3 main menu, F5 refresh, F6 create, ↑/↓ select a row. The human key is kept in `sessionStorage` and sent as `X-API-Key`; the menu is built from `/api/me` capabilities. A once-returned token or agent key is rendered once in an amber box and never stored.
 
 ## 3. Front-door wire flow (per tool call)
 
@@ -287,6 +293,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `cmdguard` (parse, nil guard, empty file fatal); `sshexec` under `-race -count=10` (exec, exit status, wrong secret refused, output cap, host-key pin right/wrong, garbage key, cancelled context); `api.TestSSHExecJIT` end to end through `/mcp`. ✅
 - `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
 - `mcp.TestClient` (plaintext refused, bad scheme, initialize/list/call, upstream isError, SSE form, bad bearer 401, close); `broker.TestRawSchemaValidation`; `api.TestUpstreamGateway` end to end (kinds, one credential, 502 before credential, pin + skip, listing narrowed, bearer seen upstream, schema before policy, deny, rug pull refused/hidden/audited, re-pin). ✅
+- `web.TestHandlerNonce` (placeholder rewritten, nonce in header = nonce in body, fresh per request, `default-src 'none'`), `web.TestConsoleScriptParses` (node), `api.TestConsoleServedOnAdminOnly`. ✅
 - Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
   the real handlers; `policy` table tests including the omission bypass; `broker` ordering
   (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
@@ -297,6 +304,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 6 (v0.1.4).** `internal/web` (`Handler`, `Index`, `noncePlaceholder`), `static/index.html` (screens: signon, menu, targets, createtarget, credentials, createcred, grants, upstreamtools, agents, createagent, users, createuser, approvals, audit, display), routes `GET /{$}` and `GET /console` on the admin mux. Routes 25 → 27. |
 | 2026-10-19 | **Phase 5 (v0.1.3).** `mcp/client.go`, `mcp/mcptest`, `store.UpstreamPin` + `UpstreamPinStore` (memstore), `broker.RawSchemaTool` + `validateRaw`, `api/upstream.go` (`upstreamRoutes`, `upstreamClient`, `pinHash`, `discoverPins`, `registerUpstreamTools`, `loadUpstreamTools`, `upstreamTool`), target kind `mcp` (`url`) and credential kinds `bearer`/`header` (`header_name`, not `Authorization`, one per target), `api.Options.Upstream`, main wires `PAM_UPSTREAM_*`. Routes 23 → 25. |
 | 2026-10-19 | **Phase 4 (v0.1.2).** `store.ResumeToken` + `ResumeTokenStore` (`Create`, `Peek`, `Consume`; `ErrTokenSpent`), `broker/park.go` (`WithApproval`, `WithRevalidator`, `PendingApprovals`, `Decide`, `Withdraw`, `Resume`, `SweepExpiredParked`, `WithApproved`/`ApprovedBy`), `api/approvals.go` (routes, `revalidateAgent`), `broker/resume` in the MCP dispatcher, main wires `WithApproval(st, PAM_APPROVAL_TTL_MIN)` and the sweeper. Routes 20 → 23. |
 | 2026-10-19 | **Phase 3 (v0.1.1).** `cmdguard` (`Load`, `Parse`, `Blocked`, nil-safe), `sshexec` (`Config.Exec`, `limitedBuffer`), `sshexec/sshtest`, `api/tool_ssh.go` (`ssh_exec`), `api.Options{Guard, SSH}`, main wires the deny file (fatal when empty), `knownhosts` or a logged trust-any callback. Dependency added: `golang.org/x/crypto`. Deployment fixed to Docker and Kubernetes only (§1 tree). |

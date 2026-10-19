@@ -6,6 +6,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.4 — 2026-10-19
+
+- Phase 6 — the 5250 console: an embedded AS/400-style green-screen for administrators,
+  approvers and auditors at `/` on the administration listener (never the agent front door),
+  keyboard-first, role-aware menu, every shipped capability operable from it; strict per-request
+  CSP nonce; `node --check` of the inline script as a Go test.
+
 ## v0.1.3 — 2026-10-19
 
 - Phase 5 — upstream MCP gateway: targets of kind `mcp` with a vaulted `bearer`/`header`
