@@ -6,6 +6,16 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.15 — 2026-10-19
+
+- Phase 17 — the Low audit findings, one commit each: redacted upstream credentials, approver-
+  scoped queue, `broker/withdraw`, resume-token sweep, aligned run counts and chain timestamps,
+  console postgres targets, hot-reloaded policy and deny list (bad files refused), capped key
+  lifetime, no store error text to clients, signed bounded alert webhook, stricter JSON-Schema
+  gate, in-place rotation of agent keys and user tokens. New: `PAM_CONFIG_RELOAD_SEC`,
+  `PAM_ALERT_WEBHOOK_SECRET`, `POST /api/agents/{id}/rotate`, `POST /api/users/{id}/rotate`.
+  Migration 0007.
+
 ## v0.1.14 — 2026-10-19
 
 - Phase 16 — gaps G6, G13, G14, G18: `db_query` escape-hatch tripwire and server-side statement

@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–16 shipped (v0.1.14). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–17 shipped (v0.1.15). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -351,6 +351,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 17 (v0.1.15).** One commit per Low finding: `api.redactor`, `broker.PendingApprovalsFor`, `WithdrawByToken` + `broker/withdraw`, `SweepResumeTokens`, `summarizeRuns` total floor + migration `0007_chain_clock`, console postgres, `policy.Watch`/`cmdguard.Watch` + `broker.SetEngine`/`api.SetGuard` + `PAM_CONFIG_RELOAD_SEC`, `maxAgentKeyDays`, `storeErrorMessage`, `alert.Webhook` queue + `Sign`/`Verify` + `PAM_ALERT_WEBHOOK_SECRET`, `broker.UnsupportedSchema` + bounds/items/additionalProperties, `SetAgentKeyToken`/`SetUserToken` + rotate routes. Routes 34 → 36. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** `store.Store.Ping`, `ChainStore.ListChainAfter` (both stores, suite), `auditchain.Verify` paged (`verifyPage`), `dbexec.escapeHatches`/`RefusedByTripwire`/`ErrEscapeHatch` + `SET LOCAL` timeouts, `api.readyz`, `listChain` cursor, `-healthcheck` TLS loopback, `broker/park_pg_test.go`, CI `-p 1` + image boot, deny-list SQL patterns, k8s probe note, image tag v0.1.14. No schema change. |
 | 2026-10-19 | **Phase 15 (v0.1.13).** `ratelimit.Exceeded`, `api.Options{RatePerMin, AuthFailures, TrustedProxyHops}` (replacing `Limiter`), `api.clientIP`, throttling in `authz` and `agentAuth`, `rateActions`; `mcp.MaxBatch`; `store.CountParkedCalls(subject)`, `ExtendResumeToken`; `broker.maxParkedPerAgent`, `WithApprovalGrace`, `WithExecTimeout`, `rememberJTI/jtiFor`, array-aware `capResult`, no cached results, detached `Execute`; `dbexec.MaxBytes`; `agentid` touches once a minute; config `PAM_AUTH_RATE_PER_MIN`, `PAM_TRUSTED_PROXY_HOPS`, `PAM_APPROVAL_GRACE_MIN`, `PAM_AGENT_RATE_PER_MIN` default 120. No route or schema change. |
 | 2026-10-19 | **Phase 14 (v0.1.12).** `store.UpstreamPinStore.DeletePin/PinsVersion` (memstore `pinsGen`, pgstore aggregate), `mcp.Sessions` rewritten stateless (`Open`, `Get(id, subject)`, `SetClient`, `Close`), `api.Options.SessionKey`, `api.New` returns `error`, `api.syncUpstreamTools` + `pinsVersion`, drift calls `DeletePin`, `Execute` id check, `deleteTarget` drops tools, `deleteUser` suspends owned agents, `reservedNames`, `grant.delete` detail, `api/ha_test.go`. `deploy/k8s` image tag v0.1.12. No route or schema change. |
