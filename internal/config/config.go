@@ -1,0 +1,209 @@
+// Package config loads the server configuration from PAM_* environment
+// variables (12-factor). Parsing is strict and fails loud: a garbage value on a
+// security toggle is an error, never a silent default, and cross-field
+// constraints (TLS all-or-nothing, a policy file when the MCP front door is on)
+// are validated before anything listens.
+package config
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config is the flat, fully-parsed runtime configuration. The table of every
+// variable, default and meaning lives in docs/ARCHITECTURE-LOW-LEVEL.md §4.
+type Config struct {
+	// ListenAddr serves the administration REST API and the console, and — when
+	// MCPAddr is empty — the MCP front door too.
+	ListenAddr string
+	// MCPAddr, when set, moves the MCP front door (the surface AI agents speak
+	// to) onto its own listener so it can sit on a different network from the
+	// administration surface. "off" disables the front door entirely (an
+	// administration-only instance). Empty serves it on ListenAddr.
+	MCPAddr string
+	// DatabaseURL is a postgres:// URL, or "memory" for the in-memory store
+	// (demo and tests; nothing survives a restart).
+	DatabaseURL string
+	// MasterKey is the local KEK (PAM_MASTER_KEY, from `pamvmcp -genkey`).
+	MasterKey string
+	// APIKey is the bootstrap administrator key presented as X-API-Key.
+	APIKey string
+	// PolicyFile is the YAML broker policy (rules over tool + arguments +
+	// caller). Required unless the MCP front door is off: an agent surface with
+	// no policy would be deny-everything, which is honest but useless, so it is
+	// refused at startup where the operator will see it.
+	PolicyFile string
+	// CommandDenyFile is an optional file of regular expressions (one per line,
+	// '#' comments) refused before any command reaches a target.
+	CommandDenyFile string
+
+	LogLevel  string
+	LogFormat string
+
+	// TLSCert/TLSKey enable HTTPS on both listeners when both are set.
+	TLSCert string
+	TLSKey  string
+	// RequireHTTPS refuses to start over plaintext when TLS is not configured.
+	RequireHTTPS bool
+
+	// AuditHMACKey (base64, 32 bytes) keys the tamper-evident audit chain. When
+	// empty a key is generated once and held under custody in the store, sealed
+	// by the vault, so every restart converges on the same chain key.
+	AuditHMACKey string
+
+	// ApprovalTTL bounds how long a parked (require_approval) call stays
+	// decidable and its resume token spendable.
+	ApprovalTTL time.Duration
+	// MaxArgBytes caps a tool call's serialized arguments (0 = no cap).
+	MaxArgBytes int
+	// MaxResultBytes caps the bytes of a result returned to an agent
+	// (0 = no cap); the transcript keeps the full output.
+	MaxResultBytes int
+	// AgentRatePerMin limits brokered calls per agent per minute (0 = off).
+	AgentRatePerMin int
+
+	// SSHKnownHosts pins target host keys (OpenSSH known_hosts). Empty trusts
+	// any upstream key and is logged loudly at startup.
+	SSHKnownHosts string
+	// SSHTimeout bounds one brokered SSH dial + command.
+	SSHTimeout time.Duration
+
+	// UpstreamTimeout bounds one brokered call to an upstream MCP server.
+	UpstreamTimeout time.Duration
+	// UpstreamCA is a PEM bundle to verify upstream MCP servers' TLS certificates
+	// with instead of the system roots.
+	UpstreamCA string
+	// UpstreamAllowHTTP permits plaintext http:// upstream MCP servers. Off by
+	// default: the credential PAMvMCP injects would travel in the clear.
+	UpstreamAllowHTTP bool
+}
+
+// Load reads and validates the environment.
+func Load() (*Config, error) {
+	var errs []error
+	cfg := &Config{
+		ListenAddr:      envOr("PAM_LISTEN_ADDR", ":8080"),
+		MCPAddr:         strings.TrimSpace(os.Getenv("PAM_MCP_ADDR")),
+		DatabaseURL:     strings.TrimSpace(os.Getenv("PAM_DATABASE_URL")),
+		MasterKey:       strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
+		APIKey:          strings.TrimSpace(os.Getenv("PAM_API_KEY")),
+		PolicyFile:      strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
+		CommandDenyFile: strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
+		LogLevel:        envOr("PAM_LOG_LEVEL", "info"),
+		LogFormat:       envOr("PAM_LOG_FORMAT", "json"),
+		TLSCert:         strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),
+		TLSKey:          strings.TrimSpace(os.Getenv("PAM_TLS_KEY")),
+		AuditHMACKey:    strings.TrimSpace(os.Getenv("PAM_AUDIT_HMAC_KEY")),
+		SSHKnownHosts:   strings.TrimSpace(os.Getenv("PAM_SSH_KNOWN_HOSTS")),
+		UpstreamCA:      strings.TrimSpace(os.Getenv("PAM_UPSTREAM_CA")),
+	}
+	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
+	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
+	cfg.ApprovalTTL = time.Duration(intEnv("PAM_APPROVAL_TTL_MIN", 15, &errs)) * time.Minute
+	cfg.MaxArgBytes = intEnv("PAM_MAX_ARG_BYTES", 16*1024, &errs)
+	cfg.MaxResultBytes = intEnv("PAM_MAX_RESULT_BYTES", 64*1024, &errs)
+	cfg.AgentRatePerMin = intEnv("PAM_AGENT_RATE_PER_MIN", 0, &errs)
+	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
+	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
+
+	errs = append(errs, validate(cfg)...)
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return cfg, nil
+}
+
+// MCPEnabled reports whether the agent-facing front door is served at all.
+func (c *Config) MCPEnabled() bool { return !strings.EqualFold(c.MCPAddr, "off") }
+
+// TLSEnabled reports whether both listeners serve HTTPS natively.
+func (c *Config) TLSEnabled() bool { return c.TLSCert != "" && c.TLSKey != "" }
+
+func validate(cfg *Config) []error {
+	var errs []error
+	if cfg.DatabaseURL == "" {
+		errs = append(errs, errors.New("PAM_DATABASE_URL is required (postgres://... or memory)"))
+	} else if cfg.DatabaseURL != "memory" && !strings.HasPrefix(cfg.DatabaseURL, "postgres://") && !strings.HasPrefix(cfg.DatabaseURL, "postgresql://") {
+		errs = append(errs, errors.New("PAM_DATABASE_URL must be postgres://... or memory"))
+	}
+	if cfg.MasterKey == "" {
+		errs = append(errs, errors.New("PAM_MASTER_KEY is required (generate one with -genkey)"))
+	}
+	if cfg.APIKey == "" {
+		errs = append(errs, errors.New("PAM_API_KEY is required"))
+	} else if len(cfg.APIKey) < 16 {
+		errs = append(errs, errors.New("PAM_API_KEY must be at least 16 characters"))
+	}
+	if cfg.MCPEnabled() && cfg.PolicyFile == "" {
+		errs = append(errs, errors.New("PAM_POLICY_FILE is required while the MCP front door is on (set PAM_MCP_ADDR=off for an administration-only instance)"))
+	}
+	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
+		errs = append(errs, errors.New("PAM_TLS_CERT and PAM_TLS_KEY must be set together"))
+	}
+	if cfg.RequireHTTPS && !cfg.TLSEnabled() {
+		errs = append(errs, errors.New("PAM_REQUIRE_HTTPS=true but PAM_TLS_CERT/PAM_TLS_KEY are not set"))
+	}
+	if cfg.AuditHMACKey != "" {
+		raw, err := base64.StdEncoding.DecodeString(cfg.AuditHMACKey)
+		if err != nil || len(raw) != 32 {
+			errs = append(errs, errors.New("PAM_AUDIT_HMAC_KEY must be the standard base64 of 32 bytes"))
+		}
+	}
+	if cfg.ApprovalTTL <= 0 {
+		errs = append(errs, errors.New("PAM_APPROVAL_TTL_MIN must be positive"))
+	}
+	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 {
+		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES and PAM_AGENT_RATE_PER_MIN must not be negative"))
+	}
+	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 {
+		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC and PAM_UPSTREAM_TIMEOUT_SEC must be positive"))
+	}
+	switch strings.ToLower(cfg.LogFormat) {
+	case "json", "text":
+	default:
+		errs = append(errs, fmt.Errorf("PAM_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
+	}
+	return errs
+}
+
+func envOr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+// boolEnv parses a strict boolean: true|false|1|0 (case-insensitive). Anything
+// else is an error — "yes", "on" or a typo must never silently mean false.
+func boolEnv(key string, def bool, errs *[]error) bool {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	switch strings.ToLower(v) {
+	case "true", "1":
+		return true
+	case "false", "0":
+		return false
+	}
+	*errs = append(*errs, fmt.Errorf("%s must be true or false, got %q", key, v))
+	return def
+}
+
+func intEnv(key string, def int, errs *[]error) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s must be an integer, got %q", key, v))
+		return def
+	}
+	return n
+}

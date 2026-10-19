@@ -1,0 +1,144 @@
+// pamvmcp runs the PAMvMCP server: the MCP front door AI agents speak to, the
+// administration REST API and the console.
+//
+// Utility flags, each doing one job and exiting:
+//
+//	-genkey       print a fresh vault master key (PAM_MASTER_KEY)
+//	-healthcheck  probe the local /healthz and exit 0 if healthy (container HEALTHCHECK)
+//	-version      print the build version and commit
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/config"
+	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/vault"
+)
+
+// Build metadata, set at link time:
+//
+//	go build -ldflags="-X main.version=v0.1.0 -X main.commit=$(git rev-parse --short HEAD)"
+var (
+	version = "dev"
+	commit  = "none"
+)
+
+func buildInfo() string { return version + " (" + commit + ")" }
+
+func main() {
+	genkey := flag.Bool("genkey", false, "print a new vault master key and exit")
+	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit 0 if healthy")
+	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
+	flag.Parse()
+
+	switch {
+	case *showVersion:
+		fmt.Println("pamvmcp", buildInfo())
+	case *genkey:
+		key, err := vault.GenerateMasterKey()
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Println(key)
+	case *healthcheck:
+		if err := runHealthcheck(); err != nil {
+			fatal(err)
+		}
+	default:
+		if err := run(); err != nil {
+			fatal(err)
+		}
+	}
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "pamvmcp:", err)
+	os.Exit(1)
+}
+
+// runHealthcheck probes /healthz on the configured listen address.
+func runHealthcheck() error {
+	addr := os.Getenv("PAM_LISTEN_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	if addr[0] == ':' {
+		addr = "127.0.0.1" + addr
+	}
+	scheme := "http"
+	if os.Getenv("PAM_TLS_CERT") != "" {
+		scheme = "https"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(scheme + "://" + addr + "/healthz")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthz returned %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// run builds and starts the server, blocking until SIGINT/SIGTERM.
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	log := logging.Setup(cfg.LogLevel, cfg.LogFormat).With("service", "server")
+	log.Info("starting", "version", buildInfo())
+
+	v, err := vault.New(cfg.MasterKey)
+	if err != nil {
+		return err
+	}
+	log.Info("vault ready", "kek", v.KEKID())
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	srv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("http listening", "addr", cfg.ListenAddr, "tls", cfg.TLSEnabled())
+		var err error
+		if cfg.TLSEnabled() {
+			err = srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+		} else {
+			err = srv.ListenAndServe()
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		log.Info("shutdown requested")
+	case err := <-errc:
+		return err
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}

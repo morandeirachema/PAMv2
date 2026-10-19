@@ -1,0 +1,286 @@
+# PAMvMCP — Low-Level Architecture
+
+> **Living document.** Update this whenever code structure, packages, schemas, wire formats,
+> env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
+> view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
+>
+> Last updated: 2026-10-19 · Reflects: Phase 0 shipped; Phases 1–8 designed. Items marked
+> *(planned)* describe the contract the build will follow and are revised when the code lands.
+
+## 1. Language, layout, dependencies
+
+- **Go** (module `github.com/morandeirachema/pamvmcp`, `go 1.26`).
+- Standard layout: `cmd/` entrypoints, `internal/` non-exported packages.
+- Direct dependencies, each where a hand-rolled client would be the wrong trade:
+  [`golang.org/x/crypto/ssh`](https://pkg.go.dev/golang.org/x/crypto/ssh) (the `ssh_exec` tool, Phase 3),
+  [`gopkg.in/yaml.v3`](https://github.com/go-yaml/yaml) (policy, Phase 2),
+  [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pgstore, Phase 7). Standard library otherwise —
+  including the MCP/JSON-RPC implementation, which is hand-rolled and small on purpose.
+
+```
+cmd/pamvmcp/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
+internal/
+  config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
+  logging/     # slog setup + per-service loggers                                   ✅
+  vault/       # envelope encryption, KEK interface, local KEK                      ✅
+  store/       # Store interface + domain types + CredentialAAD                     (Phase 1)
+    memstore/  # in-memory impl (tests, demo)                                       (Phase 1)
+    pgstore/   # PostgreSQL impl + embedded versioned migrations                    (Phase 7)
+    storetest/ # shared conformance suite run against both                          (Phase 7)
+  auth/        # roles, capabilities, Principal, Resolver (humans)                  (Phase 1)
+  api/         # admin REST handlers, authz middleware, MCP wiring, tools           (Phase 1–5)
+  agentid/     # agent identity: static keys -> Identity                            (Phase 2)
+  policy/      # decision engine over caller + tool + args                          (Phase 2)
+  auditchain/  # keyed-HMAC chain + ed25519 signed head                             (Phase 2)
+  broker/      # the shared decision loop, registry, parking, resume                (Phase 2, 4)
+  mcp/         # JSON-RPC 2.0 core, Streamable HTTP server, MCP client             (Phase 2, 5)
+  cmdguard/    # regex command deny list                                            (Phase 3)
+  sshexec/     # one-shot SSH exec with injected credential                         (Phase 3)
+  web/         # embedded 5250 console                                              (Phase 6)
+deploy/
+  policy.example.yaml   # the shipped example policy
+  docker/               # Dockerfile + compose                                      (Phase 7)
+```
+
+## 2. Package contracts
+
+### 2.1 `vault` ✅
+
+- `Encrypt(ctx, plaintext, aad string) (token string, error)` →
+  `"v1:" + base64url( uint16(len(wrappedDEK)) || wrappedDEK || nonce(12) || ciphertext )`.
+  A fresh 32-byte data key per call, AES-256-GCM with a random nonce, the AAD authenticated;
+  the DEK wrapped by the `KEK` and zeroed after use.
+- `Decrypt(ctx, token, aad) (string, error)` — any failure is `ErrInvalidToken`; the cause is
+  not distinguished.
+- `KEK` interface: `ID()`, `Wrap(ctx, dek)`, `Unwrap(ctx, wrapped)`. `LocalKEK` (PAM_MASTER_KEY,
+  32 bytes raw-urlsafe-base64) is dev/test; KMS/HSM providers are the production shape.
+- AAD strings are produced by `store` helpers (§2.2) — never inlined.
+
+### 2.2 `store` *(planned, Phase 1)*
+
+Domain types (JSON tags are the API contract; `json:"-"` fields never leave the process):
+
+| Type | Fields (abridged) | Notes |
+|---|---|---|
+| `Target` | `ID, Name (unique), Kind (ssh\|mcp), Host, Port, URL, CreatedAt` | `Kind=ssh` uses Host/Port; `Kind=mcp` uses URL (Phase 5) |
+| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header), HeaderName, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token |
+| `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, ExpiresAt, LastUsedAt, CreatedAt` | the plaintext key is returned once |
+| `TargetGrant` | `ID, TargetID, Agent (name)` | the only path from an agent to a target |
+| `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
+| `AuditEvent` | `ID, TS, Actor, Action, Detail` | the primary trail |
+| `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, PrevHash json:"-", HMAC` | the broker chain (§2.6) |
+| `ResumeToken` | `JTI (sha256 of token), CallID, Subject, ExpiresAt, UsedAt` | single-use, bound to the parking agent |
+| `KeyMaterial` | `Name, Value json:"-"` | vault envelopes of long-lived keys (chain HMAC key, signer seed) |
+| `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema, PinnedAt` | Phase 5 |
+
+Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
+`KeyMaterialAAD(name) = "keymaterial:"+name`. Sentinels `ErrNotFound`, `ErrConflict`.
+`AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
+under one serialization so two writers cannot fork the chain.
+
+### 2.3 `auth` *(planned, Phase 1)*
+
+Roles `admin`, `approver`, `auditor` (humans; `ParseRole`) and `agent` (non-human; assigned only by
+`agentid`). Capabilities: `read_inventory`, `manage_targets`, `manage_credentials`,
+`manage_agents`, `manage_users`, `read_audit`, `approve`, `call_tool`. The matrix:
+
+| Role | Capabilities |
+|---|---|
+| admin | all human capabilities |
+| approver | read_inventory, read_audit, approve |
+| auditor | read_inventory, read_audit |
+| agent | read_inventory, call_tool |
+
+`Principal{Name, Role, Groups}`; `Can(cap)`. `Resolver.Resolve(ctx, key)` accepts the bootstrap
+`PAM_API_KEY` (constant-time compare → admin) or a per-user token looked up by SHA-256.
+`TokenHash(s)` is the one hashing function for every bearer PAMvMCP stores.
+
+### 2.4 `api` *(planned, Phase 1 onward)*
+
+`http.ServeMux` method patterns. `authz(cap, handler)` resolves `X-API-Key` (or
+`Authorization: Bearer` for human tokens), checks `principal.Can(cap)`, and sets the actor for
+audit. Routes (final set grows per phase):
+
+| Route | Capability | Phase |
+|---|---|---|
+| `GET /healthz`, `GET /readyz` | — | 0/1 |
+| `GET/POST /api/targets`, `GET/DELETE /api/targets/{id}` | read_inventory / manage_targets | 1 |
+| `GET/POST /api/targets/{id}/credentials`, `DELETE /api/credentials/{id}` | read_inventory / manage_credentials | 1 |
+| `GET/POST /api/targets/{id}/grants`, `DELETE /api/grants/{id}` | read_inventory / manage_agents | 1 |
+| `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable`, `DELETE /api/agents/{id}` | manage_agents | 1 |
+| `GET/POST /api/users`, `DELETE /api/users/{id}` | manage_users | 1 |
+| `GET /api/audit` | read_audit | 1 |
+| `GET /api/me` | any | 1 |
+| `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
+| `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` | approve | 4 |
+| `POST /api/targets/{id}/pin` (re-pin upstream tools) | manage_targets | 5 |
+| `GET /api/audit/verify`, `GET /api/audit/head` | read_audit | 8 |
+
+### 2.5 `agentid` *(planned, Phase 2)*
+
+`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt}`; `Verifier.Verify(ctx, bearer)`.
+`StaticVerifier` hashes the bearer and looks it up; disabled, expired and unknown keys all
+return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best-effort.
+
+### 2.6 `auditchain` *(planned, Phase 2)*
+
+`HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope))`. The
+timestamp is recorded but not covered, so a database precision round-trip cannot break the
+chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`, Phase 8);
+`Verify` walks oldest-first and reports the first broken id. The HMAC key and the signer seed
+come from `PAM_AUDIT_HMAC_KEY` / `PAM_AUDIT_SIGN_SEED` or, when unset, are generated once and
+stored as `KeyMaterial` sealed by the vault.
+
+### 2.7 `policy` *(planned, Phase 2)*
+
+```yaml
+rules:
+  - id: <string, required>
+    tool: <name | omitted = every tool>
+    agents: [<presenting identity>...]     # optional narrowing
+    not_agents: [<identity>...]            # optional exclusion
+    when:
+      args.<field>: <value> | {not|in|not_in|present|gte|gt|lte|lt}
+      caller.<agent|on_behalf_of|identity_kind>: <same operators>
+    effect: allow | deny | require_approval
+    approvers: [<group>...]                # required on require_approval
+    ttl_seconds: <int>                     # require_approval only; narrows PAM_APPROVAL_TTL_MIN
+    scope: "<template with {arg}>"         # rendered into the audit record; a missing arg denies
+    reason: <string>
+```
+
+`Load` rejects unknown keys and operators, a `require_approval` with no approvers, a
+`ttl_seconds` on any other effect, and a `when` naming an unknown `caller.*` attribute.
+`Evaluate(caller, tool, args) Decision`. `MayEverAllow(caller, tool)` drives `tools/list`.
+
+### 2.8 `broker` *(planned, Phases 2 and 4)*
+
+`Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
+`"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
+`ProcessCall` order: arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
+string refused) → `policy.Evaluate` → capability backstop → `tool_call.requested` to the chain
+(fail closed) → `Execute` → result cap → `tool_call.<status>`. Status vocabulary: `executed`,
+`denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls are
+in memory (bounded, swept by TTL); resume tokens are stored by hash, bound to the parking
+agent's subject, and spent atomically.
+
+### 2.9 `mcp` *(planned, Phases 2 and 5)*
+
+**Server (Streamable HTTP, revisions 2025-06-18 / 2025-03-26 / 2024-11-05 negotiated):**
+`POST /mcp` with a JSON-RPC request or batch; `Accept` may name `application/json` and/or
+`text/event-stream` — the server answers `application/json` (a server MAY). `initialize` returns
+a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
+refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
+ends the session. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
+and the `notifications/initialized` notification. A `tools/call` result is
+`{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
+is true for `failed` **and `denied`**, and false for `pending_approval`.
+
+**Client (Phase 5):** `Dial(url, header)`, `Initialize`, `ListTools`, `CallTool`; TLS verified
+(system roots or `PAM_UPSTREAM_CA`); `http://` refused unless `PAM_UPSTREAM_ALLOW_HTTP`.
+
+Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>`, so a target name
+may not contain `__`.
+
+### 2.10 `sshexec`, `cmdguard` *(planned, Phase 3)*
+
+`sshexec.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
+password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
+(`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB, cancelled by
+context. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
+patterns is fatal at startup.
+
+## 3. Front-door wire flow (per tool call)
+
+1. `agentAuth`: `Authorization: Bearer` → `agentid.Verify` → `Identity`; 401 with no detail on
+   failure; rate limit per agent (`PAM_AGENT_RATE_PER_MIN`, Phase 8).
+2. Transport checks: body ≤ 1 MiB; `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
+   by this identity.
+3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8).
+4. Primary trail: `broker.tool_call.<status>` with `tool:`, `call:`, `agent:`, `owner:`,
+   `rule:`, `via:mcp`.
+5. Response rendered per §2.9.
+
+## 4. Configuration (env `PAM_*`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
+| `PAM_MCP_ADDR` | *(empty)* | Separate listener for `/mcp`; `off` disables the front door |
+| `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
+| `PAM_MASTER_KEY` | — (required) | Local KEK, from `pamvmcp -genkey` |
+| `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
+| `PAM_POLICY_FILE` | — (required unless MCP off) | Broker policy YAML |
+| `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands |
+| `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
+| `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS, set together |
+| `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
+| `PAM_AUDIT_HMAC_KEY` | *(custody)* | base64 of 32 bytes; else generated and sealed in the store |
+| `PAM_APPROVAL_TTL_MIN` | `15` | Parked-call / resume-token window; rules may narrow it |
+| `PAM_MAX_ARG_BYTES` | `16384` | Tool-call argument cap (0 = none) |
+| `PAM_MAX_RESULT_BYTES` | `65536` | Result bytes returned to the agent (0 = none) |
+| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit (0 = off) |
+| `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
+| `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
+| `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
+| `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS |
+| `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers |
+
+Booleans accept only `true|false|1|0`; anything else is a startup error.
+
+## 5. Audit action vocabulary *(planned; grows per phase)*
+
+| Action | Phase | Meaning |
+|---|---|---|
+| `target.create` / `target.delete` | 1 | inventory |
+| `credential.create` / `credential.delete` | 1 | never carries the secret |
+| `agent.create` / `agent.disable` / `agent.enable` / `agent.delete` | 1 | agent key lifecycle |
+| `grant.create` / `grant.delete` | 1 | agent ↔ target |
+| `user.create` / `user.delete` | 1 | humans |
+| `auth.denied` | 1 | a request refused for a missing capability |
+| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution |
+| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker` |
+| `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected |
+| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions |
+| `command.blocked` | 3 | the command guard refused |
+| `upstream.pinned` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway |
+| `agent.quarantine_refused`, `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment |
+
+## 6. Security-relevant invariants (do not regress)
+
+1. `Credential.SecretEnc` must never be serialized to any client (`json:"-"`).
+2. All key/secret comparisons use `crypto/subtle.ConstantTimeCompare`.
+3. Vault AAD on decrypt equals AAD on encrypt (`store.CredentialAAD`); never inline it.
+4. A plaintext secret exists only inside a tool's `Execute`, between decrypt and use; it is never
+   returned, logged, written to the trail or embedded in an error.
+5. The broker writes `tool_call.requested` to the chain **before** executing a side-effecting tool
+   and refuses to execute if the chain cannot be written.
+6. Policy is default-deny; an unknown tool with no matching rule is a denial, not a validation
+   failure; arguments are schema-validated before policy.
+7. An agent reaches only targets it is granted; inventory tools answer for granted targets only.
+8. A resume token is single-use, bound to the parking agent, stored only as a hash, and spent
+   atomically before its outcome is released.
+9. The agent's owner may not approve the agent's parked call (four-eyes); an approver must belong
+   to one of the rule's groups; the agent is re-validated at decision time.
+10. Upstream MCP tools are pinned at onboarding; a changed description or schema hides the tool
+    and audits the drift until an administrator re-pins.
+11. Every bearer PAMvMCP stores (user tokens, agent keys, resume tokens) is stored as SHA-256
+    only and returned once.
+12. Configuration fails loud: a garbage boolean, a half-set TLS pair or a missing policy file is a
+    startup error.
+
+## 7. Testing
+
+- `vault`: round trip, AAD binding, tamper and version rejection, distinct tokens, bad master keys. ✅
+- `config`: defaults, required variables, strict booleans, TLS all-or-nothing, MCP-off needs no policy. ✅
+- Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
+  the real handlers; `policy` table tests including the omission bypass; `broker` ordering
+  (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
+  vaulted password; `mcp` gateway against an in-process upstream accepting only the vaulted
+  bearer; four-eyes and resume-token single use.
+
+## 8. Change log
+
+| Date | Change |
+| --- | --- |
+| 2026-10-19 | **Phase 0.** Initial map: `vault`, `config`, `logging`, `cmd/pamvmcp` shipped; §2–§6 lay down the contracts Phases 1–8 build to. |

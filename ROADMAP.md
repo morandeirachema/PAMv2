@@ -1,0 +1,80 @@
+# PAMvMCP Roadmap
+
+Guiding principle: **fully functional at every step**. Each phase ships something that runs end
+to end, passes tests, and (from Phase 7) deploys as code. Phases build on each other but stay
+independently releasable. This file is the source of truth for phase order and status; it is a
+hard project constraint, not a wishlist.
+
+Status: ✅ done · 🚧 in progress · ⬜ planned
+
+> 🟢 **Living document** — updated in the same change as the code (see the [docs hub](docs/README.md)).
+
+## Phases
+
+### Phase 0 — Foundations ✅ (2026-10-19)
+
+- Go module, layout (`cmd/`, `internal/`), CI gates (gofmt, vet, staticcheck, govulncheck, gosec, race tests).
+- `internal/vault`: envelope encryption (per-secret AES-256-GCM data key wrapped by a pluggable KEK; local KEK; `v1:` versioned tokens; AAD binding).
+- `internal/config`: strict `PAM_*` parsing, cross-field validation, fail-loud.
+- `internal/logging`: slog, per-service tagging.
+- `cmd/pamvmcp`: `-genkey`, `-version`, `-healthcheck`, and a server that starts and answers `/healthz`.
+- The living docs: README, this roadmap, [high-level](docs/ARCHITECTURE-HIGH-LEVEL.md) and [low-level](docs/ARCHITECTURE-LOW-LEVEL.md) architecture, the [agent threat model](docs/AGENT-THREAT-MODEL.md).
+
+### Phase 1 — Inventory, vault, administration API, audit trail ⬜
+
+- `internal/store`: `Store` interface + domain types (`Target`, `Credential`, `AgentKey`, `TargetGrant`, `User`, `AuditEvent`, `KeyMaterial`); `memstore`.
+- `internal/auth`: three human roles (`admin`, `approver`, `auditor`) and the non-human `agent` role; capability matrix; `Principal`; `Resolver` over the bootstrap key and per-user tokens (SHA-256 stored).
+- `internal/api`: REST for targets, credentials (vaulted on write, never serialized), users, agent keys, grants, audit; `authz(cap, handler)` middleware; every sensitive action audited with an actor.
+- Audit trail with an actor on every row; `GET /api/audit`.
+
+### Phase 2 — Agent identity, policy, broker, audit chain, MCP front door ⬜
+
+- `internal/agentid`: static agent keys (owner mandatory, expiry, disable), `Verifier`.
+- `internal/policy`: YAML rules, first match wins, default deny; conditions over `args.*` and `caller.*`; `present`; `agents`/`not_agents`; `require_approval` with approver groups; `ttl_seconds` only where it means something.
+- `internal/auditchain`: keyed-HMAC chain + ed25519 signed head; key custody in the store sealed by the vault.
+- `internal/broker`: registry, schema validation before policy, capability backstop, chain-before-execute, result cap, outcome cache.
+- `internal/mcp`: JSON-RPC 2.0 core + **Streamable HTTP** server transport (`POST /mcp`, `Mcp-Session-Id`, `MCP-Protocol-Version`, batches), `initialize`/`ping`/`tools/list`/`tools/call`.
+- Tools: `list_targets`, `list_credentials` — answering only for the targets the calling agent is granted.
+- `tools/list` narrowed to what policy could ever allow this agent.
+
+### Phase 3 — Just-in-time SSH execution ⬜
+
+- `internal/sshexec`: one-shot `Exec` over `golang.org/x/crypto/ssh`, password or key credential, host-key pinning via known_hosts, bounded output, context-cancellable.
+- `ssh_exec` tool: grant check → command guard → chain → decrypt → dial → result; the credential exists only inside `Execute`.
+- `internal/cmdguard`: regex deny list (`PAM_COMMAND_DENY_FILE`), fatal if it yields no patterns.
+- Proven by an **in-process sshd that accepts only the vaulted password** the agent never possessed.
+
+### Phase 4 — Human in the loop ⬜
+
+- Parked calls, single-use resume tokens (hash stored, bound to the parking agent), `GET /api/approvals`, `POST /api/approvals/{id}/approve|deny`.
+- Four-eyes: the agent's owner may not approve; approver-group separation of duties; re-validation of the agent at decision time; expiry sweep.
+- `broker/resume` over MCP; `pending_approval` is not an error, `denied` is.
+
+### Phase 5 — Upstream MCP gateway ⬜
+
+- Target kind `mcp`: an upstream MCP server (Streamable HTTP) with a vaulted bearer/header credential.
+- `internal/mcp` client; tools discovered at onboarding and **pinned** (hash of names + schemas + descriptions); drift hides the changed tool and audits `upstream.tools_drifted` until an admin re-pins.
+- Dynamic tools `<target>__<tool>` registered per upstream; policy applies per tool; the upstream credential is injected as a header inside `Execute` and never returned.
+- Proven against an in-process upstream MCP server that accepts only the vaulted bearer.
+
+### Phase 6 — The 5250 console ⬜
+
+- `internal/web`: one embedded page, AS/400 / IBM 5250 green phosphor, keyboard-first; Sign On, main menu, Work with Targets / Credentials / Agents / Grants / Approvals / Audit / Upstream servers.
+
+### Phase 7 — PostgreSQL store and container deploy ⬜
+
+- `internal/store/pgstore` with embedded versioned migrations; `storetest` contract suite run against memstore and (gated) live Postgres.
+- `deploy/docker`: Dockerfile (distroless, `-healthcheck`), compose with hardened Postgres.
+
+### Phase 8 — Hardening ⬜
+
+- Per-agent rate limit and daily budget; per-agent result caps; `GET /api/audit/verify` and `/api/audit/head`; OCSF export; alerting webhook on park/deny/drift.
+
+## What is left (after Phase 8)
+
+- **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
+- **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
+- **More native tools**: `winrm_exec`, `db_query` (PostgreSQL), `k8s_*`.
+- **HA**: parked calls in the store rather than memory; leader-locked sweepers.
+- **Secretless upstreams**: short-lived upstream tokens minted per call where the upstream supports it (Zero Standing Privilege for MCP).
+- **Session recording for agent runs**: a per-run transcript reassembled from the chain, replayable from the console.
