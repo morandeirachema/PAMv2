@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–4 shipped (v0.1.2); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–5 shipped (v0.1.3); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -80,6 +80,7 @@ shaped the way it is.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 5.** Controls marked (5) are live: tool pinning with per-call drift refusal, `<target>__<tool>` namespacing, confused-deputy separation (agent key in, vaulted bearer out, never crossing), plaintext upstreams refused, redirects never followed, upstream schemas enforced before policy. |
 | 2026-10-19 | **Phase 4.** Controls marked (4) are live: approval by the requester refused for everyone including administrators; stale approvals refused; resume tokens hashed, subject-bound, single-spend; the approver never receives the result. |
 | 2026-10-19 | **Phase 3.** Controls marked (3) are live: output bounded at the SSH primitive and reported structurally; the command guard runs before any credential is opened; the credential never reaches a result, log, audit row or error. |
 | 2026-10-19 | **Phase 2.** Controls marked (2) are live: policy over caller + tool + args, schema validation before policy, presence-safe operators, bounded sessions bound to the identity, argument and result caps, chain-before-execute. |

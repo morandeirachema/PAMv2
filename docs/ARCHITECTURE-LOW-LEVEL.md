@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–4 shipped (v0.1.2); Phases 5–8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–5 shipped (v0.1.3); Phases 6–8 designed. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -34,7 +34,8 @@ internal/
   policy/      # decision engine over caller + tool + args                          ✅
   auditchain/  # keyed-HMAC chain + ed25519 signed head                             ✅
   broker/      # the shared decision loop, registry, parking, decide, resume        ✅
-  mcp/         # JSON-RPC 2.0 core, versions, sessions; MCP client in 5            ✅
+  mcp/         # JSON-RPC 2.0 core, versions, sessions, Streamable HTTP client     ✅
+    mcptest/   # in-process upstream MCP server accepting one bearer (tests only)  ✅
   cmdguard/    # regex command deny list                                            ✅
   sshexec/     # one-shot SSH exec with injected credential                         ✅
     sshtest/   # in-process sshd accepting one user/password (tests only)          ✅
@@ -66,7 +67,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
-| `Target` | `ID, Name (unique), Kind (ssh\|mcp), Host, Port, URL, CreatedAt` | `Kind=ssh` uses Host/Port; `Kind=mcp` uses URL (Phase 5) |
+| `Target` | `ID, Name (unique), Kind (ssh\|mcp), Host, Port, URL, CreatedAt` | `Kind=ssh` uses Host/Port; `Kind=mcp` uses URL |
 | `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header), HeaderName, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, ExpiresAt, LastUsedAt, CreatedAt` | the plaintext key is returned once |
 | `TargetGrant` | `ID, TargetID, Agent (name)` | the only path from an agent to a target |
@@ -75,7 +76,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, PrevHash json:"-", HMAC` | the broker chain (§2.6) |
 | `ResumeToken` | `JTI (sha256 of token), CallID, Subject, ExpiresAt, UsedAt` | single-use, bound to the parking agent |
 | `KeyMaterial` | `Name, Value json:"-"` | vault envelopes of long-lived keys (chain HMAC key, signer seed) |
-| `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema, PinnedAt` | Phase 5 |
+| `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `Hash = sha256(name \0 description \0 canonical(schema))` |
 
 Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
 `KeyMaterialAAD(name) = "keymaterial:"+name`. Sentinels `ErrNotFound`, `ErrConflict`.
@@ -118,7 +119,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/me` | any | 1 |
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` (`{"reason"}` optional) | approve | 4 |
-| `POST /api/targets/{id}/pin` (re-pin upstream tools) | manage_targets | 5 |
+| `POST /api/targets/{id}/pin` (discover + pin; 502 when the upstream refuses), `GET /api/targets/{id}/tools` | manage_targets / read_inventory | 5 |
 | `GET /api/audit/verify`, `GET /api/audit/head` | read_audit | 8 |
 
 ### 2.5 `agentid` ✅
@@ -174,7 +175,7 @@ same `execute` path an allow takes, with `WithApproved(ctx, approver)`. Errors:
 `ErrNoSuchApproval` 404, `ErrNotApprover` / `ErrFourEyes` 403, `ErrAgentInvalid` 409.
 `effectiveTTL` = `PAM_APPROVAL_TTL_MIN` narrowed by the rule's `ttl_seconds`.
 
-### 2.9 `mcp` ✅ (client in Phase 5)
+### 2.9 `mcp` ✅
 
 **Server (Streamable HTTP, revisions 2025-06-18 / 2025-03-26 / 2024-11-05 negotiated):**
 `POST /mcp` with a JSON-RPC request or batch; `Accept` may name `application/json` and/or
@@ -186,11 +187,9 @@ ends the session. A non-`initialize` request without a session is 400; one namin
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`.
 
-**Client (Phase 5):** `Dial(url, header)`, `Initialize`, `ListTools`, `CallTool`; TLS verified
-(system roots or `PAM_UPSTREAM_CA`); `http://` refused unless `PAM_UPSTREAM_ALLOW_HTTP`.
+**Client:** `NewClient(ClientConfig{Timeout, CA, AllowHTTP}, url, header)`, `Initialize`, `ListTools`, `CallTool`, `Close`; TLS 1.2+ verified against the system roots or `PAM_UPSTREAM_CA`; `http://` refused unless `PAM_UPSTREAM_ALLOW_HTTP`; redirects never followed (a 3xx could move the injected credential); `Accept: application/json, text/event-stream` and both response forms parsed; bodies bounded at 8 MiB; the upstream's `Mcp-Session-Id` kept per client.
 
-Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>`, so a target name
-may not contain `__`.
+Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (the composite must fit 64 chars, else the tool is skipped and counted), so a target name may not contain `_`. `broker.RawSchemaTool` lets a tool carry a real JSON Schema: `ValidateArgs` enforces `required`, `type`, `enum`, nested objects, and refuses undeclared properties unless `additionalProperties: true`; `JSONSchema` advertises it verbatim. `api.upstreamTool.Execute`: grant → `upstreamClient` (decrypt bearer/header into a header; one credential per mcp target) → live `tools/list` → hash compare with the pin (mismatch: unregister, `upstream.tools_drifted`, refuse) → `CallTool` → result `{upstream, tool, is_error, content, structured_content}`. `loadUpstreamTools` registers stored pins at startup.
 
 ### 2.10 `sshexec`, `cmdguard` ✅
 
@@ -252,7 +251,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`, `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
-| `upstream.pinned` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway |
+| `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
 | `agent.quarantine_refused`, `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment |
 
 ## 6. Security-relevant invariants (do not regress)
@@ -287,6 +286,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `agentid`, `policy` (omission bypass, presence, caller attributes, MayEverAllow, 14 load rejections), `auditchain` (edit, truncation, stranger key), `mcp` (dispatch, batch, negotiation, session eviction/expiry), `broker` (ordering, fail-closed chain, schema, capability backstop, caps), and the `/mcp` integration test in `api`. ✅
 - `cmdguard` (parse, nil guard, empty file fatal); `sshexec` under `-race -count=10` (exec, exit status, wrong secret refused, output cap, host-key pin right/wrong, garbage key, cancelled context); `api.TestSSHExecJIT` end to end through `/mcp`. ✅
 - `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
+- `mcp.TestClient` (plaintext refused, bad scheme, initialize/list/call, upstream isError, SSE form, bad bearer 401, close); `broker.TestRawSchemaValidation`; `api.TestUpstreamGateway` end to end (kinds, one credential, 502 before credential, pin + skip, listing narrowed, bearer seen upstream, schema before policy, deny, rug pull refused/hidden/audited, re-pin). ✅
 - Planned per phase: store contract suite (memstore + pgstore); `api` integration tests driving
   the real handlers; `policy` table tests including the omission bypass; `broker` ordering
   (chain before execute, fail closed); `sshexec` against an in-process sshd accepting only the
@@ -297,6 +297,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 5 (v0.1.3).** `mcp/client.go`, `mcp/mcptest`, `store.UpstreamPin` + `UpstreamPinStore` (memstore), `broker.RawSchemaTool` + `validateRaw`, `api/upstream.go` (`upstreamRoutes`, `upstreamClient`, `pinHash`, `discoverPins`, `registerUpstreamTools`, `loadUpstreamTools`, `upstreamTool`), target kind `mcp` (`url`) and credential kinds `bearer`/`header` (`header_name`, not `Authorization`, one per target), `api.Options.Upstream`, main wires `PAM_UPSTREAM_*`. Routes 23 → 25. |
 | 2026-10-19 | **Phase 4 (v0.1.2).** `store.ResumeToken` + `ResumeTokenStore` (`Create`, `Peek`, `Consume`; `ErrTokenSpent`), `broker/park.go` (`WithApproval`, `WithRevalidator`, `PendingApprovals`, `Decide`, `Withdraw`, `Resume`, `SweepExpiredParked`, `WithApproved`/`ApprovedBy`), `api/approvals.go` (routes, `revalidateAgent`), `broker/resume` in the MCP dispatcher, main wires `WithApproval(st, PAM_APPROVAL_TTL_MIN)` and the sweeper. Routes 20 → 23. |
 | 2026-10-19 | **Phase 3 (v0.1.1).** `cmdguard` (`Load`, `Parse`, `Blocked`, nil-safe), `sshexec` (`Config.Exec`, `limitedBuffer`), `sshexec/sshtest`, `api/tool_ssh.go` (`ssh_exec`), `api.Options{Guard, SSH}`, main wires the deny file (fatal when empty), `knownhosts` or a logged trust-any callback. Dependency added: `golang.org/x/crypto`. Deployment fixed to Docker and Kubernetes only (§1 tree). |
 | 2026-10-19 | **Phase 2 (v0.1.0).** `agentid`, `policy`, `auditchain`, `broker` (`broker.Field` is the audit-detail sanitiser), `mcp` (`Dispatcher`, `MethodOf`, `Negotiate`, `Sessions`), `store.ChainEvent` + `ChainStore` (memstore), `api` gains `Options{Agents, Broker, SplitMCP}`, `agentAuth`, `/mcp` POST/GET/DELETE, `MCPHandler()`, `tools.go` (`list_targets`, `list_credentials`), `cmd/pamvmcp/custody.go`. Dependency added: `gopkg.in/yaml.v3`. |

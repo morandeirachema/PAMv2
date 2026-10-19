@@ -24,6 +24,7 @@ type Memstore struct {
 	audit       []store.AuditEvent
 	chain       []store.ChainEvent
 	tokens      map[string]store.ResumeToken
+	pins        map[int64][]store.UpstreamPin
 	keyMaterial map[string]string
 }
 
@@ -37,6 +38,7 @@ func New() *Memstore {
 		users:       map[int64]store.User{},
 		keyMaterial: map[string]string{},
 		tokens:      map[string]store.ResumeToken{},
+		pins:        map[int64][]store.UpstreamPin{},
 	}
 }
 
@@ -97,6 +99,7 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 		return store.ErrNotFound
 	}
 	delete(m.targets, id)
+	delete(m.pins, id)
 	for cid, c := range m.creds {
 		if c.TargetID == id {
 			delete(m.creds, cid)
@@ -539,4 +542,39 @@ func (m *Memstore) ConsumeResumeToken(_ context.Context, jti, subject string, no
 	t.UsedAt = &used
 	m.tokens[jti] = t
 	return t.CallID, nil
+}
+
+// --- upstream pins ---
+
+func (m *Memstore) ReplacePins(_ context.Context, targetID int64, pins []store.UpstreamPin) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.targets[targetID]; !ok {
+		return store.ErrNotFound
+	}
+	cp := make([]store.UpstreamPin, len(pins))
+	copy(cp, pins)
+	sort.Slice(cp, func(i, j int) bool { return cp[i].ToolName < cp[j].ToolName })
+	m.pins[targetID] = cp
+	return nil
+}
+
+func (m *Memstore) ListPins(_ context.Context, targetID int64) ([]store.UpstreamPin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []store.UpstreamPin
+	if targetID > 0 {
+		out = append(out, m.pins[targetID]...)
+	} else {
+		for _, ps := range m.pins {
+			out = append(out, ps...)
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if out[i].TargetID != out[j].TargetID {
+				return out[i].TargetID < out[j].TargetID
+			}
+			return out[i].ToolName < out[j].ToolName
+		})
+	}
+	return out, nil
 }

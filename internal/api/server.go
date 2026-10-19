@@ -47,6 +47,8 @@ type Options struct {
 	Guard *cmdguard.Guard
 	// SSH configures the ssh_exec connector (timeout, host-key pinning, cap).
 	SSH sshexec.Config
+	// Upstream configures how the gateway reaches upstream MCP servers.
+	Upstream mcp.ClientConfig
 }
 
 // Server holds the wired dependencies and the route table.
@@ -70,6 +72,10 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.registerTools(opts.Broker.Registry())
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		s.approvalRoutes()
+		s.upstreamRoutes()
+		if err := s.loadUpstreamTools(context.Background()); err != nil {
+			s.log.Error("loading pinned upstream tools failed", "err", err)
+		}
 		target := s.mux
 		if opts.SplitMCP {
 			target = s.mcpMux
@@ -99,6 +105,7 @@ func (s *Server) routes() {
 	m.Handle("GET /api/targets", s.authz(auth.CapReadInventory, s.listTargets))
 	m.Handle("POST /api/targets", s.authz(auth.CapManageTargets, s.createTarget))
 	m.Handle("GET /api/targets/{id}", s.authz(auth.CapReadInventory, s.getTarget))
+	// POST /api/targets/{id}/pin and GET /api/targets/{id}/tools: upstreamRoutes (MCP on).
 	m.Handle("DELETE /api/targets/{id}", s.authz(auth.CapManageTargets, s.deleteTarget))
 
 	m.Handle("GET /api/targets/{id}/credentials", s.authz(auth.CapReadInventory, s.listCredentials))

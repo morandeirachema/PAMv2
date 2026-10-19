@@ -84,8 +84,11 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 	out := make([]map[string]any, 0, len(ts))
 	for _, x := range ts {
 		row := map[string]any{"name": x.Name, "kind": x.Kind}
-		if x.Kind == store.TargetKindSSH {
+		switch x.Kind {
+		case store.TargetKindSSH:
 			row["host"], row["port"] = x.Host, x.Port
+		case store.TargetKindMCP:
+			row["url"] = x.URL
 		}
 		out = append(out, row)
 	}

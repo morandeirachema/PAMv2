@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/config"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
+	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -186,6 +188,21 @@ func run() error {
 			log.Info("command deny list loaded", "file", cfg.CommandDenyFile, "patterns", guard.Len())
 		} else {
 			log.Warn("no PAM_COMMAND_DENY_FILE: the command guard is off; policy alone decides what runs")
+		}
+		opts.Upstream = mcp.ClientConfig{Timeout: cfg.UpstreamTimeout, AllowHTTP: cfg.UpstreamAllowHTTP}
+		if cfg.UpstreamCA != "" {
+			pem, err := os.ReadFile(cfg.UpstreamCA) // #nosec G304 -- operator-configured CA bundle
+			if err != nil {
+				return fmt.Errorf("PAM_UPSTREAM_CA: %w", err)
+			}
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM(pem) {
+				return errors.New("PAM_UPSTREAM_CA: no certificates found")
+			}
+			opts.Upstream.CA = pool
+		}
+		if cfg.UpstreamAllowHTTP {
+			log.Warn("PAM_UPSTREAM_ALLOW_HTTP: plaintext upstream MCP servers permitted; injected credentials travel in the clear")
 		}
 		opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout}
 		if cfg.SSHKnownHosts != "" {

@@ -191,3 +191,44 @@ func TestFieldEscapes(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+type rawTool struct{ *echoTool }
+
+func (rawTool) Name() string { return "up__query" }
+func (rawTool) RawSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"sql":   map[string]any{"type": "string"},
+			"limit": map[string]any{"type": "integer"},
+			"mode":  map[string]any{"type": "string", "enum": []any{"ro", "rw"}},
+			"opts":  map[string]any{"type": "object", "properties": map[string]any{"dry": map[string]any{"type": "boolean"}}},
+			"any":   map[string]any{},
+		},
+		"required": []any{"sql"},
+	}
+}
+
+func TestRawSchemaValidation(t *testing.T) {
+	tl := rawTool{&echoTool{}}
+	good := []Args{{"sql": "select 1"}, {"sql": "x", "limit": float64(5), "mode": "ro"}, {"sql": "x", "opts": map[string]any{"dry": true}}, {"sql": "x", "any": []any{1}}}
+	for _, a := range good {
+		if err := ValidateArgs(tl, a); err != nil {
+			t.Errorf("%v: %v", a, err)
+		}
+	}
+	bad := []Args{{}, {"sql": ""}, {"sql": 1}, {"sql": "x", "limit": 1.5}, {"sql": "x", "mode": "yolo"}, {"sql": "x", "bogus": 1}, {"sql": "x", "opts": map[string]any{"dry": "yes"}}, {"sql": "x", "opts": map[string]any{"nope": 1}}}
+	for _, a := range bad {
+		if err := ValidateArgs(tl, a); err == nil {
+			t.Errorf("%v accepted", a)
+		}
+	}
+	if s := JSONSchema(tl); s["required"].([]any)[0] != "sql" {
+		t.Fatal("raw schema not advertised verbatim")
+	}
+	// additionalProperties: true opens the door explicitly.
+	open := map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}}, "additionalProperties": true}
+	if err := validateRaw("t", open, Args{"a": "x", "b": 1}); err != nil {
+		t.Fatal(err)
+	}
+}
