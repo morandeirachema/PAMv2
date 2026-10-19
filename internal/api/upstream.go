@@ -38,22 +38,25 @@ func (s *Server) upstreamRoutes() {
 }
 
 // upstreamClient opens a client to an mcp target with its vaulted credential
-// injected. The plaintext is scoped to this function: it becomes a header on
-// the client and is never returned.
-func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Client, error) {
+// injected. The plaintext becomes a header on the client and is returned only
+// as a redactor: everything the upstream says back passes through it, so an
+// upstream that echoes its request cannot hand the agent the credential (G21).
+func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Client, *redactor, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil {
-		return nil, fmt.Errorf("inventory unavailable: %w", err)
+		return nil, nil, fmt.Errorf("inventory unavailable: %w", err)
 	}
 	hdr := http.Header{}
+	red := &redactor{}
 	for _, c := range creds {
 		if c.Kind != store.CredBearer && c.Kind != store.CredHeader {
 			continue
 		}
 		secret, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(t.ID, c.ID))
 		if err != nil {
-			return nil, errors.New("credential cannot be opened")
+			return nil, nil, errors.New("credential cannot be opened")
 		}
+		red.add(secret)
 		if c.Kind == store.CredBearer {
 			hdr.Set("Authorization", "Bearer "+secret)
 		} else {
@@ -62,12 +65,72 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 	}
 	client, err := mcp.NewClient(s.opts.Upstream, t.URL, hdr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := client.Initialize(ctx); err != nil {
-		return nil, err
+		return nil, nil, red.err(err)
 	}
-	return client, nil
+	return client, red, nil
+}
+
+// redactor replaces injected secret values with "[redacted]" in anything an
+// upstream sends back. Secrets shorter than 8 bytes are not redacted (the
+// replacement would mangle ordinary text); such a credential is a misconfiguration.
+type redactor struct{ secrets []string }
+
+func (r *redactor) add(s string) {
+	if len(s) >= 8 {
+		r.secrets = append(r.secrets, s)
+	}
+}
+
+func (r *redactor) text(s string) string {
+	if r == nil {
+		return s
+	}
+	for _, sec := range r.secrets {
+		s = strings.ReplaceAll(s, sec, "[redacted]")
+	}
+	return s
+}
+
+func (r *redactor) err(err error) error {
+	if err == nil || r == nil {
+		return err
+	}
+	if red := r.text(err.Error()); red != err.Error() {
+		return errors.New(red)
+	}
+	return err
+}
+
+// content scrubs the text of upstream content blocks and any string in the
+// structured content.
+func (r *redactor) content(blocks []map[string]any) []map[string]any {
+	for i := range blocks {
+		if t, ok := blocks[i]["text"].(string); ok {
+			blocks[i]["text"] = r.text(t)
+		}
+	}
+	return blocks
+}
+
+func (r *redactor) value(v any) any {
+	switch x := v.(type) {
+	case string:
+		return r.text(x)
+	case map[string]any:
+		for k, val := range x {
+			x[k] = r.value(val)
+		}
+		return x
+	case []any:
+		for i, val := range x {
+			x[i] = r.value(val)
+		}
+		return x
+	}
+	return v
 }
 
 // pinHash is the fingerprint of a tool as advertised: name, description and
@@ -115,14 +178,14 @@ func (s *Server) pinUpstream(w http.ResponseWriter, r *http.Request) {
 // discoverPins lists the upstream's tools and turns them into pins, skipping
 // names the broker cannot carry.
 func (s *Server) discoverPins(ctx context.Context, t *store.Target, by string) ([]store.UpstreamPin, int, error) {
-	client, err := s.upstreamClient(ctx, t)
+	client, red, err := s.upstreamClient(ctx, t)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer client.Close(ctx)
 	tools, err := client.ListTools(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, red.err(err)
 	}
 	now := time.Now().UTC()
 	var pins []store.UpstreamPin
@@ -262,14 +325,14 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 	if target.ID != t.target.ID {
 		return broker.Result{}, errors.New("upstream target changed since its tools were pinned; an administrator must re-pin")
 	}
-	client, err := t.s.upstreamClient(ctx, target)
+	client, red, err := t.s.upstreamClient(ctx, target)
 	if err != nil {
 		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, err)
 	}
 	defer client.Close(ctx)
 	live, err := client.ListTools(ctx)
 	if err != nil {
-		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, err)
+		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
 	}
 	var found *mcp.ToolInfo
 	for i := range live {
@@ -292,12 +355,12 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 	}
 	res, err := client.CallTool(ctx, t.pin.ToolName, args)
 	if err != nil {
-		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, err)
+		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
 	}
 	t.s.audit(ctx, p.Name, "upstream.call", fmt.Sprintf("target:%s tool:%s is_error:%t", t.target.Name, broker.Field(t.pin.ToolName, 64), res.IsError))
-	data := map[string]any{"upstream": t.target.Name, "tool": t.pin.ToolName, "is_error": res.IsError, "content": res.Content}
+	data := map[string]any{"upstream": t.target.Name, "tool": t.pin.ToolName, "is_error": res.IsError, "content": red.content(res.Content)}
 	if res.StructuredContent != nil {
-		data["structured_content"] = res.StructuredContent
+		data["structured_content"] = red.value(res.StructuredContent)
 	}
 	return broker.Result{Data: data}, nil
 }

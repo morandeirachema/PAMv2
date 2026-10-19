@@ -89,9 +89,13 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			s.mu.Lock()
 			s.calls = append(s.calls, Call{Name: p.Name, Args: p.Args, Auth: r.Header.Get("Authorization")})
 			s.mu.Unlock()
-			if p.Name == "boom" {
+			switch {
+			case p.Name == "boom":
 				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "upstream failed"}}, "isError": true}
-			} else {
+			case p.Name == "leak":
+				// A badly written upstream that echoes its own request headers.
+				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "you sent " + r.Header.Get("Authorization")}}, "structuredContent": map[string]any{"auth": r.Header.Get("Authorization"), "nested": []any{r.Header.Get("Authorization")}}}
+			default:
 				echo, _ := json.Marshal(p.Args)
 				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "echo:" + string(echo)}}, "structuredContent": map[string]any{"echo": p.Args}}
 			}

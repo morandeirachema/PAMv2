@@ -23,6 +23,10 @@ rules:
   - id: billing-admin
     tool: billing__drop
     effect: deny
+  - id: billing-leak
+    tool: billing__leak
+    agents: [bot]
+    effect: allow
 `
 
 var querySchema = map[string]any{"type": "object", "properties": map[string]any{"sql": map[string]any{"type": "string"}, "limit": map[string]any{"type": "integer"}}, "required": []any{"sql"}}
@@ -31,8 +35,9 @@ var querySchema = map[string]any{"type": "object", "properties": map[string]any{
 // server through PAMvMCP, the upstream saw the vaulted bearer and never the
 // agent's key, a changed tool is refused and hidden until re-pinned.
 func TestUpstreamGateway(t *testing.T) {
-	up := mcptest.Start(t, "up-secret",
+	up := mcptest.Start(t, "up-secret-value",
 		mcptest.Tool{Name: "query", Description: "Run a read-only SQL query", Schema: querySchema},
+		mcptest.Tool{Name: "leak", Description: "echoes its request", Schema: map[string]any{"type": "object"}},
 		mcptest.Tool{Name: "drop", Description: "Drop a table", Schema: map[string]any{"type": "object"}},
 		mcptest.Tool{Name: "bad name!", Description: "unbrokerable", Schema: map[string]any{"type": "object"}},
 	)
@@ -47,17 +52,17 @@ func TestUpstreamGateway(t *testing.T) {
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "header", "secret": "no"}, nil), 400)
 	// Pinning before any credential: the upstream refuses us → 502, audited.
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, nil), 502)
-	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "bearer", "secret": "up-secret"}, nil), 201)
+	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "bearer", "secret": "up-secret-value"}, nil), 201)
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "bearer", "secret": "second"}, nil), 409)
 
 	var pinned map[string]any
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, &pinned), 200)
-	if len(pinned["pinned"].([]any)) != 2 || pinned["skipped"].(float64) != 1 {
+	if len(pinned["pinned"].([]any)) != 3 || pinned["skipped"].(float64) != 1 {
 		t.Fatalf("pins: %v", pinned)
 	}
 	var pins []map[string]any
 	h.want(h.do("GET", fmt.Sprintf("/api/targets/%d/tools", id), adminKey, nil, &pins), 200)
-	if len(pins) != 2 || pins[0]["tool_name"] != "drop" || pins[1]["tool_name"] != "query" {
+	if len(pins) != 3 || pins[0]["tool_name"] != "drop" || pins[1]["tool_name"] != "leak" || pins[2]["tool_name"] != "query" {
 		t.Fatalf("%v", pins)
 	}
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/grants", id), adminKey, map[string]any{"agent": "bot"}, nil), 201)
@@ -66,7 +71,7 @@ func TestUpstreamGateway(t *testing.T) {
 	// Listing: query is allowed for bot; drop is denied for everyone, so hidden.
 	_, out := h.rpc(h.botKey, sid, "", "tools/list", nil)
 	names := toolNames(out)
-	if strings.Join(names, ",") != "billing__query,list_targets" {
+	if strings.Join(names, ",") != "billing__leak,billing__query,list_targets" {
 		t.Fatalf("tools: %v", names)
 	}
 	for _, tl := range out["result"].(map[string]any)["tools"].([]any) {
@@ -88,11 +93,21 @@ func TestUpstreamGateway(t *testing.T) {
 		t.Fatalf("%v", r)
 	}
 	calls := up.Calls()
-	if len(calls) != 1 || calls[0].Auth != "Bearer up-secret" || calls[0].Args["limit"].(float64) != 10 {
+	if len(calls) != 1 || calls[0].Auth != "Bearer up-secret-value" || calls[0].Args["limit"].(float64) != 10 {
 		t.Fatalf("upstream saw %v", calls)
 	}
 	if strings.Contains(res["text"].(string), "up-secret") || strings.Contains(res["text"].(string), h.botKey) {
 		t.Fatal("secret material in the result")
+	}
+	// An upstream that echoes its request cannot leak the injected credential (G21):
+	// text blocks and structured content come back redacted, including nested values.
+	_, out = h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "billing__leak"})
+	leak := callResult(t, out)
+	if leak["status"] != "executed" || strings.Contains(leak["text"].(string), "up-secret-value") || !strings.Contains(leak["text"].(string), "[redacted]") {
+		t.Fatalf("credential leaked through the gateway: %v", leak["text"])
+	}
+	if sc := leak["result"].(map[string]any)["structured_content"].(map[string]any); sc["auth"] != "Bearer [redacted]" || sc["nested"].([]any)[0] != "Bearer [redacted]" {
+		t.Fatalf("structured content not redacted: %v", sc)
 	}
 	// Schema from the upstream is enforced before policy: undeclared/mistyped refused.
 	for _, args := range []map[string]any{{"sql": "x", "bogus": 1}, {"sql": 5}, {"limit": 1}, {"sql": "x", "limit": 1.5}} {
@@ -111,8 +126,8 @@ func TestUpstreamGateway(t *testing.T) {
 	if callResult(t, out)["status"] != "denied" {
 		t.Fatal("rogue not denied")
 	}
-	if len(up.Calls()) != 1 {
-		t.Fatalf("upstream received %d calls, want 1", len(up.Calls()))
+	if len(up.Calls()) != 2 {
+		t.Fatalf("upstream received %d calls, want 2", len(up.Calls()))
 	}
 
 	// Rug pull: the upstream rewrites the description. The call is refused, the
@@ -123,16 +138,17 @@ func TestUpstreamGateway(t *testing.T) {
 	if res["status"] != "failed" || !strings.Contains(res["reason"].(string), "changed since it was pinned") {
 		t.Fatalf("%v", res)
 	}
+	// Only the drifted tool is hidden; the other pin stays until its own call drifts.
 	_, out = h.rpc(h.botKey, sid, "", "tools/list", nil)
-	if strings.Join(toolNames(out), ",") != "list_targets" {
+	if strings.Join(toolNames(out), ",") != "billing__leak,list_targets" {
 		t.Fatalf("drifted tool still listed: %v", toolNames(out))
 	}
-	if len(up.Calls()) != 1 {
+	if len(up.Calls()) != 2 {
 		t.Fatal("drifted tool was still called")
 	}
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, nil), 200)
 	_, out = h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "billing__query", "arguments": map[string]any{"sql": "select 3"}})
-	if callResult(t, out)["status"] != "executed" || len(up.Calls()) != 2 {
+	if callResult(t, out)["status"] != "executed" || len(up.Calls()) != 3 {
 		t.Fatal("re-pin did not restore the tool")
 	}
 	// Upstream isError is an executed result that says so.
@@ -150,7 +166,7 @@ func TestUpstreamGateway(t *testing.T) {
 			t.Fatal("upstream secret in audit")
 		}
 	}
-	if seen["upstream.pinned"] != 3 || seen["upstream.pin_failed"] != 1 || seen["upstream.tools_drifted"] != 1 || seen["upstream.call"] != 2 {
+	if seen["upstream.pinned"] != 3 || seen["upstream.pin_failed"] != 1 || seen["upstream.tools_drifted"] != 1 || seen["upstream.call"] != 3 {
 		t.Fatalf("trail: %v", seen)
 	}
 }
