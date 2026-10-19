@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,18 @@ func TestAgentRuns(t *testing.T) {
 	if run["agent"] != "bot" || len(evs) != 4 || evs[0].(map[string]any)["action"] != "broker.tool_call.requested" {
 		t.Fatalf("run: %v", run)
 	}
+	// The chained digest resolves to the full arguments, verified on the way out.
+	detail := evs[2].(map[string]any)["detail"].(string)
+	hash := detail[len("call:"+evs[2].(map[string]any)["detail"].(string)[5:29])+1:]
+	hash = hash[strings.Index(hash, "args_sha256:")+len("args_sha256:"):]
+	hash = hash[:64]
+	var full map[string]any
+	h.want(h.do("GET", "/api/runs/args/"+hash, adminKey, nil, &full), 200)
+	if full["args"].(map[string]any)["target"] != "db-01" {
+		t.Fatalf("args: %v", full)
+	}
+	h.want(h.do("GET", "/api/runs/args/"+strings.Repeat("0", 64), adminKey, nil, nil), 404)
+	h.want(h.do("GET", "/api/runs/args/short", adminKey, nil, nil), 400)
 	h.want(h.do("GET", "/api/runs/nope", adminKey, nil, nil), 404)
 	h.want(h.do("GET", "/api/runs", h.botKey, nil, nil), 401)
 }

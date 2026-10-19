@@ -107,6 +107,22 @@ func TestLoop(t *testing.T) {
 	if evs[1].SessionID != "run-1" || evs[1].Client != "claude-code/2" {
 		t.Fatalf("run columns not stamped: %+v", evs[1])
 	}
+	// Full digests (gap G1): a 64-hex args digest on every row that resolves
+	// through the args store to the complete arguments, and a 64-hex result digest.
+	b.WithArgsStore(ms)
+	out = b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "web", "n": float64(2)}})
+	evs, _ = ms.ListChain(ctx, 0)
+	last := evs[len(evs)-1]
+	argsHash := strings.SplitN(strings.SplitN(last.Detail, "args_sha256:", 2)[1], " ", 2)[0]
+	resHash := strings.SplitN(strings.SplitN(last.Detail, "result_sha256:", 2)[1], " ", 2)[0]
+	if len(argsHash) != 64 || len(resHash) != 64 {
+		t.Fatalf("digests not full length: %s", last.Detail)
+	}
+	full, err := ms.GetCallArgs(ctx, argsHash)
+	if err != nil || !strings.Contains(string(full), `"n":2`) || !strings.Contains(string(full), `"target":"web"`) {
+		t.Fatalf("full args not stored under the chained digest: %s %v", full, err)
+	}
+	evs, _ = ms.ListChain(ctx, 0)
 	if !strings.Contains(evs[1].Detail, `session:"run-1"`) || !strings.Contains(evs[1].Detail, "result_sha256:") || evs[1].OnBehalfOf != "alice" || evs[1].Scope != "echo:web" {
 		t.Fatalf("detail: %s", evs[1].Detail)
 	}
@@ -140,7 +156,7 @@ func TestLoop(t *testing.T) {
 	if out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}}); out.Status != StatusPendingApproval || out.ApprovalID == "" || out.ResumeToken == "" {
 		t.Fatalf("%+v", out)
 	}
-	if tool.ran != 2 {
+	if tool.ran != 3 {
 		t.Fatalf("tool ran %d times", tool.ran)
 	}
 	// Tool failure is a failed outcome, chained.

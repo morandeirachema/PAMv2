@@ -4,8 +4,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.1.11 — 2026-10-19
+
+- Phase 13 — chain fidelity (gaps G1, G7): full argument and result digests on every chain row,
+  complete arguments persisted by digest before policy (`call_args`, migration 0006,
+  `GET /api/runs/args/{hash}`), fail-closed approval decision rows naming the approver.
 - Self-audit of Phases 0–12 recorded in `docs/SECURITY-GAPS.md` (0 Critical, 6 High, 12 Medium,
-  13 Low, 15 Hardening; all open). Documentation only, no code change.
+  13 Low, 15 Hardening).
 
 ## v0.1.10 — 2026-10-19
 

@@ -7,6 +7,7 @@ package pgstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -581,6 +582,24 @@ func (s *Store) SweepCallOutcomes(ctx context.Context, now time.Time) (int, erro
 		return 0, err
 	}
 	return int(tag.RowsAffected()), nil
+}
+
+// --- call arguments ---
+
+func (s *Store) PutCallArgs(ctx context.Context, hash string, args json.RawMessage) error {
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO call_args (hash, args) VALUES ($1,$2) ON CONFLICT (hash) DO NOTHING`, hash, []byte(args))
+	return mapErr(err)
+}
+
+func (s *Store) GetCallArgs(ctx context.Context, hash string) (json.RawMessage, error) {
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT args FROM call_args WHERE hash = $1`, hash).Scan(&raw); err != nil {
+		return nil, mapErr(err)
+	}
+	return raw, nil
 }
 
 // --- upstream pins ---

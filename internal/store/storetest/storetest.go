@@ -24,7 +24,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"targets", testTargets}, {"credentials", testCredentials}, {"agentKeys", testAgentKeys},
 		{"grants", testGrants}, {"users", testUsers}, {"audit", testAudit}, {"chain", testChain},
 		{"resumeTokens", testResumeTokens}, {"pins", testPins}, {"keyMaterial", testKeyMaterial},
-		{"parkedCalls", testParkedCalls}, {"callOutcomes", testCallOutcomes},
+		{"parkedCalls", testParkedCalls}, {"callOutcomes", testCallOutcomes}, {"callArgs", testCallArgs},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -475,4 +475,22 @@ func testCallOutcomes(t *testing.T, st store.Store) {
 	wantErr(t, err, store.ErrNotFound)
 	must(t, st.DeleteCallOutcome(ctx, "c1"))
 	wantErr(t, st.DeleteCallOutcome(ctx, "c1"), store.ErrNotFound)
+}
+
+func testCallArgs(t *testing.T, st store.Store) {
+	ctx := context.Background()
+	_, err := st.GetCallArgs(ctx, "h1")
+	wantErr(t, err, store.ErrNotFound)
+	must(t, st.PutCallArgs(ctx, "h1", json.RawMessage(`{"command":"uptime","target":"web"}`)))
+	must(t, st.PutCallArgs(ctx, "h1", json.RawMessage(`{"other":true}`))) // same hash: first write wins, no error
+	got, err := st.GetCallArgs(ctx, "h1")
+	must(t, err)
+	var m map[string]any
+	if err := json.Unmarshal(got, &m); err != nil || m["command"] != "uptime" || m["other"] != nil {
+		t.Fatalf("%s %v", got, err)
+	}
+	must(t, st.PutCallArgs(ctx, "h2", nil))
+	if got, _ := st.GetCallArgs(ctx, "h2"); len(got) == 0 {
+		t.Fatal("empty args must round-trip as an object")
+	}
 }

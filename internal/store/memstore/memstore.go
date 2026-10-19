@@ -28,6 +28,7 @@ type Memstore struct {
 	pins        map[int64][]store.UpstreamPin
 	parked      map[string]store.ParkedCall
 	outcomes    map[string]outcomeRow
+	callArgs    map[string]json.RawMessage
 	keyMaterial map[string]string
 }
 
@@ -44,6 +45,7 @@ func New() *Memstore {
 		pins:        map[int64][]store.UpstreamPin{},
 		parked:      map[string]store.ParkedCall{},
 		outcomes:    map[string]outcomeRow{},
+		callArgs:    map[string]json.RawMessage{},
 	}
 }
 
@@ -788,4 +790,28 @@ func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
 		out = out[:limit]
 	}
 	return out
+}
+
+// --- call arguments ---
+
+func (m *Memstore) PutCallArgs(_ context.Context, hash string, args json.RawMessage) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	if _, ok := m.callArgs[hash]; !ok {
+		m.callArgs[hash] = append(json.RawMessage(nil), args...)
+	}
+	return nil
+}
+
+func (m *Memstore) GetCallArgs(_ context.Context, hash string) (json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.callArgs[hash]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return append(json.RawMessage(nil), a...), nil
 }

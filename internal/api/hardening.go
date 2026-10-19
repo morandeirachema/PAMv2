@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -89,6 +92,37 @@ func (s *Server) auditRoutes() {
 	// Agent runs (Phase 11): one MCP session, reassembled from the chain.
 	s.mux.Handle("GET /api/runs", s.authz(auth.CapReadAudit, s.listRuns))
 	s.mux.Handle("GET /api/runs/{session}", s.authz(auth.CapReadAudit, s.getRun))
+	// The full arguments behind a chain row's args_sha256 (gap G1).
+	s.mux.Handle("GET /api/runs/args/{hash}", s.authz(auth.CapReadAudit, s.getCallArgs))
+}
+
+// getCallArgs resolves a chain row's args_sha256 to the complete arguments and
+// re-verifies the digest on the way out, so a reviewer never has to trust the
+// table over the chain.
+func (s *Server) getCallArgs(w http.ResponseWriter, r *http.Request) {
+	hash := r.PathValue("hash")
+	if len(hash) != 64 {
+		writeError(w, http.StatusBadRequest, "hash must be 64 hex characters")
+		return
+	}
+	raw, err := s.store.GetCallArgs(r.Context(), hash)
+	if err != nil {
+		writeError(w, storeStatus(err), "no arguments stored under that digest")
+		return
+	}
+	// Re-canonicalise (JSONB may have re-spaced it) and check the digest.
+	var args map[string]any
+	if json.Unmarshal(raw, &args) != nil {
+		writeError(w, http.StatusInternalServerError, "stored arguments are not an object")
+		return
+	}
+	canon, _ := json.Marshal(args)
+	sum := sha256.Sum256(canon)
+	if hex.EncodeToString(sum[:]) != hash {
+		writeError(w, http.StatusConflict, "stored arguments do not match their digest")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"args_sha256": hash, "args": args})
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {

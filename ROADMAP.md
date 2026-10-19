@@ -127,10 +127,15 @@ A read-only code review of the last three phases, every finding verified before 
 - **The conformance suite did not cover the new methods** — it does now, including the settle rule and the limit; both stores pass against a live PostgreSQL.
 - **Ordering and limits.** Runs order by last activity then session id in both stores; `limit` is clamped once in the handler and honoured literally by the stores; the dead limit argument on `ListChainBySession` is gone; pgstore's three chain listings share one `queryChain`.
 
-## What is left (after Phase 12)
+### Phase 13 — Chain fidelity (gaps G1, G7) ✅ (2026-10-19, v0.1.11)
 
-Every planned phase has shipped (v0.1.10). **First in line is closing the
-[self-audit](docs/SECURITY-GAPS.md)**: six High findings (G1–G6), then the Medium ones. After
+- Every chain row carries the full SHA-256 of the canonical arguments; executed rows carry the full result digest. The complete arguments are persisted in `call_args` by that digest **before policy runs** and a call whose arguments cannot be stored is refused (migration 0006; `GET /api/runs/args/{hash}` re-verifies the digest).
+- A human decision that cannot be written to the chain does not execute: the approver gets 503, the agent a stored `failed` outcome; the execution's `requested` row names the approver.
+
+## What is left (after Phase 13)
+
+Every planned phase has shipped (v0.1.11). **First in line is closing the
+[self-audit](docs/SECURITY-GAPS.md)**: the remaining High findings (G2–G6), then the Medium ones. After
 that, the backlog in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).

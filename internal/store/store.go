@@ -147,6 +147,7 @@ type Store interface {
 	ResumeTokenStore
 	ParkedCallStore
 	CallOutcomeStore
+	CallArgsStore
 	UpstreamPinStore
 	KeyMaterialStore
 	Close() error
@@ -401,3 +402,13 @@ type CallOutcomeStore interface {
 
 // CallOutcomeAAD binds a sealed outcome to its call.
 func CallOutcomeAAD(callID string) string { return "call-outcome:" + callID }
+
+// CallArgsStore keeps the FULL arguments of every brokered call, keyed by the
+// SHA-256 of their canonical JSON (Phase 13, gap G1). The chain row carries the
+// hash, so a reviewer reading a 160-rune prefix in the detail can fetch and
+// verify the whole thing; identical argument sets share one row.
+type CallArgsStore interface {
+	// PutCallArgs stores args under hash; storing the same hash again is a no-op.
+	PutCallArgs(ctx context.Context, hash string, args json.RawMessage) error
+	GetCallArgs(ctx context.Context, hash string) (json.RawMessage, error)
+}
