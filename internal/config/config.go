@@ -78,6 +78,9 @@ type Config struct {
 	// ApprovalGrace is how long after a human decision the agent may still
 	// collect the outcome, even if the approval window itself has lapsed.
 	ApprovalGrace time.Duration
+	// ConfigReload is how often the policy file and the deny list are checked
+	// for changes and reloaded (0 = never; then a change needs a restart).
+	ConfigReload time.Duration
 	// AgentBudgetPerDay caps the executed + collected calls one agent may make
 	// in a rolling 24 hours (0 = off), counted from the audit chain so the
 	// number an operator reads is the number the gate enforces. Denials and
@@ -145,6 +148,7 @@ func Load() (*Config, error) {
 	cfg.AuthRatePerMin = intEnv("PAM_AUTH_RATE_PER_MIN", 30, &errs)
 	cfg.TrustedProxyHops = intEnv("PAM_TRUSTED_PROXY_HOPS", 0, &errs)
 	cfg.ApprovalGrace = time.Duration(intEnv("PAM_APPROVAL_GRACE_MIN", 5, &errs)) * time.Minute
+	cfg.ConfigReload = time.Duration(intEnv("PAM_CONFIG_RELOAD_SEC", 30, &errs)) * time.Second
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
@@ -197,8 +201,8 @@ func validate(cfg *Config) []error {
 	if cfg.ApprovalTTL <= 0 {
 		errs = append(errs, errors.New("PAM_APPROVAL_TTL_MIN must be positive"))
 	}
-	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 {
-		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS and PAM_APPROVAL_GRACE_MIN must not be negative"))
+	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 || cfg.ConfigReload < 0 {
+		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS, PAM_APPROVAL_GRACE_MIN and PAM_CONFIG_RELOAD_SEC must not be negative"))
 	}
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))

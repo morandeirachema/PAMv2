@@ -35,6 +35,7 @@ rules:
 // mcpHarness is the REST harness plus a live MCP front door over the same store.
 type mcpHarness struct {
 	*harness
+	server   *api.Server
 	broker   *broker.Broker
 	vault    *vault.Vault
 	verifier agentid.Verifier
@@ -66,7 +67,7 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, broker: b, vault: v, verifier: verifier, resolver: resolver}
+	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, server: s, broker: b, vault: v, verifier: verifier, resolver: resolver}
 
 	// Inventory: alice owns two agents; bot is granted web-01 only.
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver"}, nil), 201)

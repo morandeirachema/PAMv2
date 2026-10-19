@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
@@ -162,7 +163,7 @@ const maxRemembered = 4096
 
 // Broker runs the shared policy loop.
 type Broker struct {
-	engine         *policy.Engine
+	engine         atomic.Pointer[policy.Engine]
 	registry       *Registry
 	chain          *auditchain.Chain
 	log            *slog.Logger
@@ -185,8 +186,17 @@ type Broker struct {
 
 // New builds a Broker over a policy engine, a tool registry and the chain.
 func New(engine *policy.Engine, reg *Registry, chain *auditchain.Chain) *Broker {
-	return &Broker{engine: engine, registry: reg, chain: chain, log: logging.Component("broker"), calls: map[string]Outcome{}}
+	b := &Broker{registry: reg, chain: chain, log: logging.Component("broker"), calls: map[string]Outcome{}}
+	b.engine.Store(engine)
+	return b
 }
+
+// SetEngine swaps the policy in force atomically (gap G27): calls already past
+// Evaluate finish under the old rules; the next call sees the new ones.
+func (b *Broker) SetEngine(e *policy.Engine) { b.engine.Store(e) }
+
+// Engine returns the policy currently in force.
+func (b *Broker) Engine() *policy.Engine { return b.engine.Load() }
 
 // WithArgCap caps a call's serialized arguments (0 = none).
 func (b *Broker) WithArgCap(n int) *Broker { b.maxArgBytes = n; return b }
@@ -225,7 +235,7 @@ func (b *Broker) ToolsFor(id *agentid.Identity) []Tool {
 	caller := callerOf(id)
 	out := make([]Tool, 0, len(all))
 	for _, t := range all {
-		if b.engine.MayEverAllow(caller, t.Name()) {
+		if b.Engine().MayEverAllow(caller, t.Name()) {
 			out = append(out, t)
 		}
 	}
@@ -267,7 +277,7 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 		}
 	}
 
-	d := b.engine.Evaluate(callerOf(id), c.Tool, c.Args)
+	d := b.Engine().Evaluate(callerOf(id), c.Tool, c.Args)
 	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
 	switch d.Effect {
 	case policy.EffectDeny:

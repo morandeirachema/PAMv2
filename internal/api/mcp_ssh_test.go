@@ -84,6 +84,13 @@ func TestSSHExecJIT(t *testing.T) {
 	if res["status"] != "failed" || !strings.Contains(res["reason"].(string), "blocked") {
 		t.Fatalf("%v", res)
 	}
+	// A reloaded deny list takes effect on the next call (G27).
+	wider, _ := cmdguard.Parse(strings.NewReader("\\brm\\s+-rf\\b\n\\buptime\\b"))
+	h.server.SetGuard(wider)
+	if res := call(h.botKey, sid, map[string]any{"target": "sshd", "command": "uptime"}); res["status"] != "failed" || !strings.Contains(res["reason"].(string), "blocked") {
+		t.Fatalf("reloaded guard not in force: %v", res)
+	}
+	h.server.SetGuard(guard)
 	// Wrong vaulted secret: the host refuses; the agent learns only that.
 	res = call(h.botKey, sid, map[string]any{"target": "locked", "command": "uptime"})
 	if res["status"] != "failed" || !strings.Contains(res["reason"].(string), "auth failed") || strings.Contains(res["text"].(string), "wrong-pw") {
