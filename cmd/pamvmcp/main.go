@@ -263,8 +263,11 @@ func run() error {
 			log.Warn("PAM_UPSTREAM_ALLOW_HTTP: plaintext upstream MCP servers permitted; injected credentials travel in the clear")
 		}
 		opts.DB = dbexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, SSLMode: cfg.DBSSLMode}
-		if cfg.DBSSLMode == "disable" {
+		switch cfg.DBSSLMode {
+		case "disable":
 			log.Warn("PAM_DB_SSLMODE=disable: the injected database password travels to targets in the clear")
+		case "require":
+			log.Warn("PAM_DB_SSLMODE=require encrypts the database leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify-full with a CA.")
 		}
 		opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout}
 		if cfg.SSHKnownHosts != "" {
