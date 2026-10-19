@@ -26,6 +26,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamvmcp/internal/web"
 )
 
 // maxBodyBytes bounds every request body the API decodes.
@@ -99,6 +100,9 @@ func (s *Server) routes() {
 	m := s.mux
 	m.HandleFunc("GET /healthz", s.healthz)
 	m.HandleFunc("GET /readyz", s.healthz)
+	// The console: administration listener only, never the agent front door.
+	m.Handle("GET /{$}", web.Handler())
+	m.Handle("GET /console", web.Handler())
 
 	m.Handle("GET /api/me", s.authz(auth.CapReadInventory, s.me))
 
