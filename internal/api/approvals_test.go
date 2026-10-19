@@ -76,11 +76,26 @@ func TestHumanInTheLoop(t *testing.T) {
 		t.Fatalf("%v", out)
 	}
 
-	// The queue: approvers see it, auditors cannot.
+	// The queue: approvers in the rule's group see it, an approver outside it sees
+	// nothing (G22), administrators see everything, auditors cannot list at all.
 	var queue []map[string]any
 	h.want(h.do("GET", "/api/approvals", bob.Token, nil, &queue), 200)
 	if len(queue) != 1 || queue[0]["call_id"] != callID || queue[0]["owner"] != "alice" || queue[0]["reason"] != "production change" {
 		t.Fatalf("queue: %v", queue)
+	}
+	var dave struct {
+		Token string `json:"token"`
+	}
+	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "dave", "role": "approver", "groups": []string{"dba-oncall"}}, &dave), 201)
+	var daveQueue []map[string]any
+	h.want(h.do("GET", "/api/approvals", dave.Token, nil, &daveQueue), 200)
+	if len(daveQueue) != 0 {
+		t.Fatalf("an approver outside the rule's groups sees %v", daveQueue)
+	}
+	var adminQueue []map[string]any
+	h.want(h.do("GET", "/api/approvals", adminKey, nil, &adminQueue), 200)
+	if len(adminQueue) != 1 {
+		t.Fatalf("admin queue: %v", adminQueue)
 	}
 	h.want(h.do("GET", "/api/approvals", carol.Token, nil, nil), 403)
 

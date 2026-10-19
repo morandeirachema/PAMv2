@@ -273,9 +273,8 @@ refuse to pin unsupported combinators, or document the `present`-gating requirem
 and every string in structured content before anything reaches the agent or the chain
 (credentials under 8 bytes are not scrubbed and are a misconfiguration).
 
-### G22. `GET /api/approvals` shows every pending call's arguments to every approver — open
-An approver outside a rule's groups reads commands they cannot decide. *Fix:* filter by
-`approverPermitted`.
+### G22. `GET /api/approvals` shows every pending call's arguments to every approver — closed (Phase 17)
+*Closed:* the queue is filtered by `approverPermitted`; administrators see everything.
 
 ### G23. `Withdraw` is unreachable from the agent surface — open
 No `broker/withdraw` method; `tool_call.withdrawn` can never be written. *Fix:* wire it or drop it.
@@ -351,7 +350,7 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | Phase 17 (one commit per finding): G21. |
+| 2026-10-19 | Phase 17 (one commit per finding): G21, G22. |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
 | 2026-10-19 | Phase 15 closes G5, G8, G9, G10, G16, G17. |
 | 2026-10-19 | Phase 14 closes G2, G3, G4, G11, G12, G15, G19 and the `ListPins` half of G25. |

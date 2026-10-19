@@ -225,6 +225,24 @@ func (b *Broker) PendingApprovals(ctx context.Context) ([]PendingApproval, error
 	return out, nil
 }
 
+// PendingApprovalsFor is PendingApprovals narrowed to what the deciding human
+// may actually decide (gap G22): an approver outside a rule's groups has no
+// business reading the arguments of calls they cannot act on. Administrators
+// see everything, as they may decide everything.
+func (b *Broker) PendingApprovalsFor(ctx context.Context, a Approver) ([]PendingApproval, error) {
+	all, err := b.PendingApprovals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PendingApproval, 0, len(all))
+	for _, p := range all {
+		if approverPermitted(a, p.Approvers) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func approverPermitted(a Approver, required []string) bool {
 	if a.IsAdmin {
 		return true

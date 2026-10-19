@@ -452,7 +452,7 @@ curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/deny -d '{"re
 
 When a rule says `require_approval`, the agent's call is **parked**: nothing runs, the agent
 gets `{status: pending_approval, call_id, resume_token, expires_at}`, and the call appears in
-the queue above for every human holding `approve`. Who may decide:
+the queue above for the humans who may decide it (the rule's `approvers`, and administrators). Who may decide:
 
 - someone in one of the rule's `approvers` (matched against the human's username, role and
   groups), or an `admin`, who may decide any rule;
