@@ -62,6 +62,14 @@ shaped the way it is.
 | **Resume-token theft** | A stranger spends a leaked resume token | Token bound to the parking agent's subject; single use; stored as a hash; spent atomically (4) |
 | **Plaintext upstream** | The injected bearer travels over `http://` | `https://` required unless `PAM_UPSTREAM_ALLOW_HTTP`; CA pinning via `PAM_UPSTREAM_CA` (5) |
 
+## Known gaps
+
+The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md): no
+Critical finding, six High (chain argument fidelity, stale upstream tools after a delete,
+per-replica tool registry and sessions, unthrottled authentication, database side effects under
+read-only), twelve Medium, thirteen Low. Until they are closed, the controls above hold with
+those caveats.
+
 ## Known boundaries (stated, not hidden)
 
 - **The model is self-declared.** `clientInfo` from `initialize` is recorded as provenance (and

@@ -4,7 +4,8 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-_Nothing yet._
+- Self-audit of Phases 0–12 recorded in `docs/SECURITY-GAPS.md` (0 Critical, 6 High, 12 Medium,
+  13 Low, 15 Hardening; all open). Documentation only, no code change.
 
 ## v0.1.10 — 2026-10-19
 
