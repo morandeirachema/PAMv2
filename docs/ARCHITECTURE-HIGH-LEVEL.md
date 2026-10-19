@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–11 shipped (v0.1.9) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–12 shipped (v0.1.10) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -280,6 +280,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 12 (v0.1.10).** Review pass; no change to zones or flows. Run provenance is now inside the tamper-evident chain. |
 | 2026-10-19 | **Phase 11 (v0.1.9).** Runs: what a human session recording gives PAMv1, the per-session chain view gives PAMvMCP (§1 "How this differs"). |
 | 2026-10-19 | **Phase 10 (v0.1.8).** PostgreSQL databases join Zone 3 as native targets (`db_query`); §5.1 extended. |
 | 2026-10-19 | **Phase 9 (v0.1.7).** The control plane is replica-safe: parked calls and sealed outcomes move into Zone 2; §8 deployment shape updated. |

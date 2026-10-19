@@ -61,7 +61,7 @@ Single binary `cmd/pamvmcp` (`main.go` wires config → logging → vault → st
 Load-bearing couplings:
 1. **Vault AAD parity.** `store.CredentialAAD(targetID, credentialID)` on encrypt (api) and decrypt (tools). A credential is inserted first to get its id, then sealed. Never inline the string.
 2. **Secrets never leave as data.** `Credential.SecretEnc` is `json:"-"`; plaintext exists only inside `Execute`. Untrusted strings reach audit details only through `broker.Field` (quoted, bounded).
-3. **Action names are constants** in `broker` (`ActionToolCall*`, `ActionApproval*`); `ocsf` and the SIEM classify on the literal.
+3. **Action names are constants** in `store/actions.go` (re-exported by `broker` as `ActionToolCall*`, `ActionApproval*`); both stores aggregate runs by them and `ocsf` classifies on the literal. Never re-type one.
 
 Test style: prove the property end to end, not with mocks. `sshexec/sshtest` is an in-process sshd that accepts only the vaulted password; `mcp/mcptest` is an upstream MCP server that accepts only the vaulted bearer and can rewrite its tools. `api` tests build the whole stack over memstore (`newMCPHarnessWith` in `mcp_test.go`).
 

@@ -720,16 +720,13 @@ func (m *Memstore) SweepCallOutcomes(_ context.Context, now time.Time) (int, err
 	return n, nil
 }
 
-func (m *Memstore) ListChainBySession(_ context.Context, sessionID string, limit int) ([]store.ChainEvent, error) {
+func (m *Memstore) ListChainBySession(_ context.Context, sessionID string) ([]store.ChainEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []store.ChainEvent{}
 	for _, ev := range m.chain {
 		if ev.SessionID == sessionID && sessionID != "" {
 			out = append(out, ev)
-			if limit > 0 && len(out) >= limit {
-				break
-			}
 		}
 	}
 	return out, nil
@@ -742,9 +739,14 @@ func (m *Memstore) ListRuns(_ context.Context, limit int) ([]store.RunSummary, e
 }
 
 // summarizeRuns folds chain events into per-session summaries, newest last
-// activity first. Shared with nothing else; pgstore aggregates in SQL.
+// activity first with the session id as tiebreak; pgstore aggregates the same
+// definition in SQL. Pending is parked minus decided, never below zero.
 func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
 	byID := map[string]*store.RunSummary{}
+	decided := map[string]bool{}
+	for _, a := range store.RunDecidedActions {
+		decided[a] = true
+	}
 	for _, ev := range chain {
 		if ev.SessionID == "" {
 			continue
@@ -759,24 +761,30 @@ func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
 		}
 		r.LastAt = ev.TS
 		r.Events++
-		switch ev.Action {
-		case "broker.tool_call.executed":
+		switch {
+		case ev.Action == store.ActionToolCallExecuted:
 			r.Executed++
-		case "broker.tool_call.denied":
+		case ev.Action == store.ActionToolCallDenied || ev.Action == store.ActionApprovalDenied:
 			r.Denied++
-		case "broker.tool_call.pending_approval":
+		case ev.Action == store.ActionToolCallPending:
 			r.Pending++
+		case decided[ev.Action]:
+			if r.Pending > 0 {
+				r.Pending--
+			}
 		}
 	}
 	out := make([]store.RunSummary, 0, len(byID))
 	for _, r := range byID {
 		out = append(out, *r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].LastAt.After(out[j].LastAt) })
-	if limit <= 0 {
-		limit = 100
-	}
-	if len(out) > limit {
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].LastAt.Equal(out[j].LastAt) {
+			return out[i].LastAt.After(out[j].LastAt)
+		}
+		return out[i].SessionID < out[j].SessionID
+	})
+	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
 	return out

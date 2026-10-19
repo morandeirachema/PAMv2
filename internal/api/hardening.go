@@ -12,6 +12,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/ocsf"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // Phase 8 — containment and verification. Volume controls run BEFORE the broker
@@ -92,7 +93,7 @@ func (s *Server) auditRoutes() {
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	runs, err := s.store.ListRuns(r.Context(), limit)
+	runs, err := s.store.ListRuns(r.Context(), store.ClampAuditLimit(limit))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
@@ -104,7 +105,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 // what policy said, what ran, what a human decided, what was collected.
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	sess := r.PathValue("session")
-	evs, err := s.store.ListChainBySession(r.Context(), sess, 0)
+	evs, err := s.store.ListChainBySession(r.Context(), sess)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–11 shipped (v0.1.9); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–12 shipped (v0.1.10); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -81,7 +81,8 @@ shaped the way it is.
 
 | Date | Change |
 | --- | --- |
-| 2026-10-19 | **Phase 11.** LLM09: a human reviewing an agent run reads the chain, not the agent's narrative; run and client columns are indexes whose authoritative copy is inside the HMAC-covered detail. |
+| 2026-10-19 | **Phase 12.** The run columns a reviewer reads are now themselves HMAC-covered (a review found they were indexes only); a run's pending count settles on decision so a reviewer is not shown a stuck approval that was in fact granted. |
+| 2026-10-19 | **Phase 11.** LLM09: a human reviewing an agent run reads the chain, not the agent's narrative. |
 | 2026-10-19 | **Phase 10.** `db_query`: the read/write split is enforced by the database server (a READ ONLY transaction), not by parsing SQL, so a cleverly written statement cannot talk its way past it; one statement per connection; the deny list covers SQL. |
 | 2026-10-19 | **Phase 9.** Parked calls and outcomes leave process memory; the decision claim is a row delete so concurrent approvers cannot both execute; outcomes at rest are vault-sealed. Known boundary on memory-held approvals removed. |
 | 2026-10-19 | **Phase 8.** Controls marked (8) are live: per-agent rate limit and rolling daily budget (LLM10), chain verification and signed head (LLM09), alerts on every refusal-shaped event. |

@@ -29,10 +29,10 @@ import (
 
 // Approval action names, spelled once for both trails.
 const (
-	ActionApprovalGranted = "broker.approval.granted"
-	ActionApprovalDenied  = "broker.approval.denied"
-	ActionApprovalRefused = "broker.approval.refused"
-	ActionApprovalExpired = "broker.approval.expired"
+	ActionApprovalGranted = store.ActionApprovalGranted
+	ActionApprovalDenied  = store.ActionApprovalDenied
+	ActionApprovalRefused = store.ActionApprovalRefused
+	ActionApprovalExpired = store.ActionApprovalExpired
 )
 
 // maxParked bounds simultaneously pending approvals (fail closed, DoS guard).
@@ -239,29 +239,36 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if b.revalidate != nil && !b.revalidate(ctx, id) {
 		out := pending
 		out.Status, out.Reason = StatusFailed, "agent no longer valid at decision time"
-		b.storeOutcome(ctx, out, p.ExpiresAt)
+		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 		b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
 		return out, ErrAgentInvalid
 	}
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
-		b.storeOutcome(ctx, out, p.ExpiresAt)
+		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 		b.chainApproval(ctx, id, p, a.Name, ActionApprovalDenied, "note:"+Field(note, 160))
 		return out, nil
 	}
 	b.chainApproval(ctx, id, p, a.Name, ActionApprovalGranted, "note:"+Field(note, 160))
 	out := b.execute(WithApproved(ctx, a.Name), id, call, pending)
-	b.storeOutcome(ctx, out, p.ExpiresAt)
+	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 	return out, nil
+}
+
+// sealedOutcome is what rests in the store: the outcome plus the run provenance
+// the resumed chain row needs (the agent-visible Outcome carries no Client).
+type sealedOutcome struct {
+	Outcome
+	Client string `json:"client,omitempty"`
 }
 
 // storeOutcome seals a decided outcome for collection on any replica, and
 // drops it from the in-memory cache so a secret-bearing result lives in one
 // place: the sealed row, until the token is spent.
-func (b *Broker) storeOutcome(ctx context.Context, out Outcome, expires time.Time) {
+func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, expires time.Time) {
 	out.ResumeToken = ""
-	raw, _ := json.Marshal(out)
+	raw, _ := json.Marshal(sealedOutcome{Outcome: out, Client: client})
 	sealed, err := b.sealer.Encrypt(ctx, string(raw), store.CallOutcomeAAD(out.CallID))
 	if err != nil {
 		b.log.Error("sealing outcome failed", "call", out.CallID, "err", err)
@@ -289,7 +296,7 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 	}
 	out := outcomeOf(p)
 	out.Status, out.Reason = StatusFailed, "withdrawn by the requesting agent"
-	b.storeOutcome(ctx, out, p.ExpiresAt)
+	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 	if err := b.chainEvent(ctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
 		b.log.Error("audit chain append failed", "call", callID, "err", err)
 	}
@@ -325,12 +332,13 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 		b.log.Error("opening stored outcome failed", "call", callID, "err", err)
 		return Outcome{}, false
 	}
-	var out Outcome
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+	var so sealedOutcome
+	if err := json.Unmarshal([]byte(raw), &so); err != nil {
 		return Outcome{}, false
 	}
+	out := so.Outcome
 	_ = b.approvals.DeleteCallOutcome(ctx, callID) // delivered once
-	if err := b.chainEvent(ctx, id, Call{Tool: out.Tool, SessionID: out.SessionID}, ActionToolCallResumed, out, "resume_jti:"+jti[:16]); err != nil {
+	if err := b.chainEvent(ctx, id, Call{Tool: out.Tool, SessionID: out.SessionID, Client: so.Client}, ActionToolCallResumed, out, "resume_jti:"+jti[:16]); err != nil {
 		b.log.Error("audit chain append failed", "call", callID, "err", err)
 	}
 	return out, true

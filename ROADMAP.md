@@ -116,9 +116,20 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - `GET /api/runs` (summaries: agent, owner, client, first/last activity, events, executed, denied, pending) and `GET /api/runs/{session}` (every chain event of one conversation, oldest first), both `read_audit`.
 - Console menu 6, *Display Agent Runs* → 5=Display shows the conversation: what the agent asked, what policy said, what ran, what a human decided, what was collected.
 
-## What is left (after Phase 11)
+### Phase 12 — The review of Phases 9–11 ✅ (2026-10-19, v0.1.10)
 
-Every planned phase has shipped (v0.1.9). What follows is the backlog, in rough priority:
+A read-only code review of the last three phases, every finding verified before it was fixed:
+
+- **Run counts never settled.** `Pending` counted every parked call and never came down; a run whose call was approved and collected showed pending forever. Pending is now parked minus decided (granted, denied, expired, withdrawn), floored at zero, in both stores; a human denial counts as denied.
+- **Run columns were outside the HMAC.** `session_id` and `client` indexed a run but nothing verified them; a database write could move or blank a row's run with `verify` still `ok`. They are now covered by the chain HMAC whenever set (rows written before Phase 11 keep their five-field form and still verify); blanking, moving or forging either is detected (`TestRunColumnsCovered`).
+- **The resumed row lost the client.** The sealed outcome now carries the run's client, so the collection step is attributed like every other event.
+- **Literals re-typed.** The lifecycle action names moved to `store/actions.go`; `broker` re-exports them and the SQL aggregation binds them as parameters, so a rename cannot silently zero a count.
+- **The conformance suite did not cover the new methods** — it does now, including the settle rule and the limit; both stores pass against a live PostgreSQL.
+- **Ordering and limits.** Runs order by last activity then session id in both stores; `limit` is clamped once in the handler and honoured literally by the stores; the dead limit argument on `ListChainBySession` is gone; pgstore's three chain listings share one `queryChain`.
+
+## What is left (after Phase 12)
+
+Every planned phase has shipped (v0.1.10). What follows is the backlog, in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
