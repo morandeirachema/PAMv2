@@ -578,3 +578,19 @@ func (m *Memstore) ListPins(_ context.Context, targetID int64) ([]store.Upstream
 	}
 	return out, nil
 }
+
+func (m *Memstore) CountChainActions(_ context.Context, actor string, actions []string, since time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := map[string]bool{}
+	for _, a := range actions {
+		want[a] = true
+	}
+	n := 0
+	for _, ev := range m.chain {
+		if ev.Actor == actor && want[ev.Action] && !ev.TS.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}

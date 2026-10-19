@@ -392,6 +392,12 @@ func (s *Store) GetChainHead(ctx context.Context) (*store.ChainEvent, error) {
 	return &h, nil
 }
 
+func (s *Store) CountChainActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM chain_events WHERE actor = $1 AND action = ANY($2) AND ts >= $3`, actor, actions, since.UTC()).Scan(&n)
+	return n, err
+}
+
 // --- resume tokens ---
 
 func (s *Store) CreateResumeToken(ctx context.Context, t *store.ResumeToken) error {

@@ -1,0 +1,33 @@
+package ocsf
+
+import (
+	"testing"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+func TestMap(t *testing.T) {
+	evs := []store.AuditEvent{
+		{ID: 1, TS: time.Now(), Actor: "admin", Action: "target.create", Detail: "x"},
+		{ID: 2, TS: time.Now(), Actor: "bot", Action: "broker.tool_call.denied", Detail: "y"},
+		{ID: 3, TS: time.Now(), Actor: "admin", Action: "agent.delete", Detail: "z"},
+		{ID: 4, TS: time.Now(), Actor: "bot", Action: "command.blocked", Detail: "w"},
+	}
+	out := Map(evs, "pamvmcp")
+	if len(out) != 4 {
+		t.Fatal(len(out))
+	}
+	if out[0]["class_uid"] != ClassAPIActivity || out[0]["activity_id"] != 1 {
+		t.Fatalf("%v", out[0])
+	}
+	if out[1]["class_uid"] != ClassDetectionFinding || out[1]["severity"] != "Medium" {
+		t.Fatalf("%v", out[1])
+	}
+	if out[2]["activity_id"] != 4 || out[3]["class_uid"] != ClassDetectionFinding {
+		t.Fatalf("%v %v", out[2], out[3])
+	}
+	if !IsFinding("agent.budget_exhausted") || IsFinding("user.create") {
+		t.Fatal("classification")
+	}
+}

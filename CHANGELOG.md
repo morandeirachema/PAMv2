@@ -6,6 +6,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.6 — 2026-10-19
+
+- Phase 8 — hardening: per-agent rate limit and rolling daily budget (counted from the audit
+  chain, fail closed), alert webhook for security events, `GET /api/audit/verify`, `/head`,
+  `/chain` and `/ocsf` (OCSF API Activity / Detection Finding). Every roadmap phase has now
+  shipped.
+
 ## v0.1.5 — 2026-10-19
 
 - Phase 7 — PostgreSQL and deployment: `pgstore` (pgx, embedded migrations applied at start,

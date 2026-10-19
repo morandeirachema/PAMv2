@@ -44,6 +44,7 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	if pattern, blocked := t.s.opts.Guard.Blocked(command); blocked {
 		t.s.audit(ctx, p.Name, "command.blocked", fmt.Sprintf("target:%s tool:ssh_exec pattern:%s command:%s",
 			broker.Field(target.Name, 64), broker.Field(pattern, 80), broker.Field(command, 160)))
+		t.s.alert(ctx, "command.blocked", p.Name, fmt.Sprintf("agent %s on %s: %s", p.Name, target.Name, command))
 		return broker.Result{}, errors.New("command blocked by the deny list")
 	}
 	cred, err := t.pickCredential(ctx, target.ID, username)

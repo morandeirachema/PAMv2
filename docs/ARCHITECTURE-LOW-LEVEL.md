@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–7 shipped (v0.1.5); Phase 8 designed. Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–8 shipped (v0.1.6). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -40,6 +40,9 @@ internal/
   sshexec/     # one-shot SSH exec with injected credential                         ✅
     sshtest/   # in-process sshd accepting one user/password (tests only)          ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
+  ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
+  alert/       # webhook notifier for security events (best-effort, detached)       ✅
+  ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
 deploy/
   policy.example.yaml   # the shipped example policy
   command-deny.example.txt  # the starting deny list
@@ -133,7 +136,7 @@ audit. Routes (final set grows per phase):
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` (`{"reason"}` optional) | approve | 4 |
 | `POST /api/targets/{id}/pin` (discover + pin; 502 when the upstream refuses), `GET /api/targets/{id}/tools` | manage_targets / read_inventory | 5 |
-| `GET /api/audit/verify`, `GET /api/audit/head` | read_audit | 8 |
+| `GET /api/audit/verify[?min_last_id=]` (409 when not OK), `GET /api/audit/head`, `GET /api/audit/chain`, `GET /api/audit/ocsf` | read_audit | 8 |
 
 ### 2.5 `agentid` ✅
 
@@ -219,7 +222,8 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `Authorization: Bearer` → `agentid.Verify` → `Identity`; 401 with no detail on
-   failure; rate limit per agent (`PAM_AGENT_RATE_PER_MIN`, Phase 8).
+   failure.
+1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `ratelimit.Limiter.Allow(subject)`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
 2. Transport checks: body ≤ 1 MiB; `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
    by this identity.
 3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8).
@@ -245,7 +249,9 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 | `PAM_APPROVAL_TTL_MIN` | `15` | Parked-call / resume-token window; rules may narrow it |
 | `PAM_MAX_ARG_BYTES` | `16384` | Tool-call argument cap (0 = none) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Result bytes returned to the agent (0 = none) |
-| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit (0 = off) |
+| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit, fixed one-minute window (0 = off) |
+| `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
+| `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
@@ -254,7 +260,7 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
 
 Booleans accept only `true|false|1|0`; anything else is a startup error.
 
-## 5. Audit action vocabulary *(planned; grows per phase)*
+## 5. Audit action vocabulary
 
 | Action | Phase | Meaning |
 |---|---|---|
@@ -270,7 +276,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`, `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
-| `agent.quarantine_refused`, `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment |
+| `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
+| `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -308,6 +315,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `web.TestHandlerNonce` (placeholder rewritten, nonce in header = nonce in body, fresh per request, `default-src 'none'`), `web.TestConsoleScriptParses` (node), `api.TestConsoleServedOnAdminOnly`. ✅
 - `storetest` (10 cases) via `memstore.TestContract` always and `pgstore.TestContract` when
   `PAM_TEST_DATABASE_URL` is set (CI's Postgres service; locally a throwaway PostgreSQL 18). ✅
+- `ratelimit`, `alert` (delivery, non-blocking on a dead endpoint), `ocsf` (classification), `api.TestVolumeControlsAndAlerts`, `api.TestChainVerificationEndpoints`; `storetest` gains the budget count case. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -315,6 +323,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 8 (v0.1.6).** `store.ChainStore.CountChainActions` (memstore, pgstore + migration `0002_chain_budget_index`), `ratelimit`, `alert` (`Notifier`, `Noop`, `Webhook`, `Recorder`), `ocsf` (`Map`, `IsFinding`), `api/hardening.go` (`volumeRefusal`, `alert`, `alertOutcome`, `auditRoutes`), `api.Options{Limiter, BudgetPerDay, Alerts}`, `broker.Chain()`, alerts on pending/denied/blocked/drifted, config `PAM_AGENT_BUDGET_PER_DAY` / `PAM_ALERT_WEBHOOK_URL`. Routes 27 → 31. |
 | 2026-10-19 | **Phase 7 (v0.1.5).** `store/pgstore` (`Open`, `migrate`, `Reset`, every method), `migrations/0001_init.sql`, `store/storetest`, `memstore/contract_test.go`, `pgstore/integration_test.go`; `cmd/pamvmcp.openStore` picks pgstore for `postgres://`. `deploy/docker` and `deploy/k8s` (§1 tree). Dependency added: `github.com/jackc/pgx/v5`. CI +3 jobs. |
 | 2026-10-19 | **Phase 6 (v0.1.4).** `internal/web` (`Handler`, `Index`, `noncePlaceholder`), `static/index.html` (screens: signon, menu, targets, createtarget, credentials, createcred, grants, upstreamtools, agents, createagent, users, createuser, approvals, audit, display), routes `GET /{$}` and `GET /console` on the admin mux. Routes 25 → 27. |
 | 2026-10-19 | **Phase 5 (v0.1.3).** `mcp/client.go`, `mcp/mcptest`, `store.UpstreamPin` + `UpstreamPinStore` (memstore), `broker.RawSchemaTool` + `validateRaw`, `api/upstream.go` (`upstreamRoutes`, `upstreamClient`, `pinHash`, `discoverPins`, `registerUpstreamTools`, `loadUpstreamTools`, `upstreamTool`), target kind `mcp` (`url`) and credential kinds `bearer`/`header` (`header_name`, not `Authorization`, one per target), `api.Options.Upstream`, main wires `PAM_UPSTREAM_*`. Routes 23 → 25. |

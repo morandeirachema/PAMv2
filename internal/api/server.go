@@ -18,11 +18,13 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/alert"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
@@ -50,6 +52,13 @@ type Options struct {
 	SSH sshexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
+	// Limiter bounds brokered calls per agent per minute; nil = no limit.
+	Limiter *ratelimit.Limiter
+	// BudgetPerDay caps executed + collected calls per agent per rolling day
+	// (0 = off), counted from the chain.
+	BudgetPerDay int
+	// Alerts receives security events; nil drops them.
+	Alerts alert.Notifier
 }
 
 // Server holds the wired dependencies and the route table.
@@ -74,6 +83,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		s.approvalRoutes()
 		s.upstreamRoutes()
+		s.auditRoutes()
 		if err := s.loadUpstreamTools(context.Background()); err != nil {
 			s.log.Error("loading pinned upstream tools failed", "err", err)
 		}

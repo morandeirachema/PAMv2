@@ -64,8 +64,18 @@ type Config struct {
 	// MaxResultBytes caps the bytes of a result returned to an agent
 	// (0 = no cap); the transcript keeps the full output.
 	MaxResultBytes int
-	// AgentRatePerMin limits brokered calls per agent per minute (0 = off).
+	// AgentRatePerMin limits brokered calls per agent per minute (0 = off). It
+	// bounds a burst; AgentBudgetPerDay bounds a total.
 	AgentRatePerMin int
+	// AgentBudgetPerDay caps the executed + collected calls one agent may make
+	// in a rolling 24 hours (0 = off), counted from the audit chain so the
+	// number an operator reads is the number the gate enforces. Denials and
+	// failures do not consume it.
+	AgentBudgetPerDay int
+	// AlertWebhookURL, when set, receives a JSON POST for every security event:
+	// a parked call, a denial, a blocked command, a drifted upstream tool, an
+	// agent hitting a limit. Best-effort, never blocks the action.
+	AlertWebhookURL string
 
 	// SSHKnownHosts pins target host keys (OpenSSH known_hosts). Empty trusts
 	// any upstream key and is logged loudly at startup.
@@ -101,6 +111,7 @@ func Load() (*Config, error) {
 		AuditHMACKey:    strings.TrimSpace(os.Getenv("PAM_AUDIT_HMAC_KEY")),
 		SSHKnownHosts:   strings.TrimSpace(os.Getenv("PAM_SSH_KNOWN_HOSTS")),
 		UpstreamCA:      strings.TrimSpace(os.Getenv("PAM_UPSTREAM_CA")),
+		AlertWebhookURL: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 	}
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
@@ -108,6 +119,7 @@ func Load() (*Config, error) {
 	cfg.MaxArgBytes = intEnv("PAM_MAX_ARG_BYTES", 16*1024, &errs)
 	cfg.MaxResultBytes = intEnv("PAM_MAX_RESULT_BYTES", 64*1024, &errs)
 	cfg.AgentRatePerMin = intEnv("PAM_AGENT_RATE_PER_MIN", 0, &errs)
+	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 
@@ -157,8 +169,11 @@ func validate(cfg *Config) []error {
 	if cfg.ApprovalTTL <= 0 {
 		errs = append(errs, errors.New("PAM_APPROVAL_TTL_MIN must be positive"))
 	}
-	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 {
-		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES and PAM_AGENT_RATE_PER_MIN must not be negative"))
+	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 {
+		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN and PAM_AGENT_BUDGET_PER_DAY must not be negative"))
+	}
+	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
+		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))
 	}
 	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 {
 		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC and PAM_UPSTREAM_TIMEOUT_SEC must be positive"))

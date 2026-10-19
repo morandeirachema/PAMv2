@@ -1,0 +1,137 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/alert"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/ocsf"
+)
+
+// Phase 8 — containment and verification. Volume controls run BEFORE the broker
+// sees a call: a per-agent rate limit bounds a burst, a per-agent daily budget
+// bounds a total; both audit their refusal and alert. Verification endpoints let
+// an auditor prove the chain was not edited or truncated, and the OCSF export
+// hands the trail to a SIEM in a schema it already understands.
+
+// Containment action names.
+const (
+	ActionRateLimited     = "agent.rate_limited"
+	ActionBudgetExhausted = "agent.budget_exhausted"
+)
+
+// budgetActions are the chain events that count as work done: executed is the
+// call that ran, resumed is the collection of an approved one. Denials and
+// failures deliberately do not consume budget, or a misconfigured agent would
+// burn its own quota on refusals and then be refused a legitimate call for the
+// wrong reason.
+var budgetActions = []string{broker.ActionToolCallExecuted, broker.ActionToolCallResumed}
+
+// volumeRefusal applies the rate limit and the daily budget. It returns a
+// refusal outcome, or nil when the call may proceed. A budget count that cannot
+// be read refuses the call: the count comes from the audit chain, so if it is
+// unreadable the call could not have been recorded either.
+func (s *Server) volumeRefusal(ctx context.Context, id *agentid.Identity, tool string) *broker.Outcome {
+	if !s.opts.Limiter.Allow(id.Subject()) {
+		out := &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: "rate limit exceeded; slow down"}
+		s.audit(ctx, id.AgentName, ActionRateLimited, fmt.Sprintf("tool:%s owner:%s", broker.Field(tool, 64), broker.Field(id.OnBehalfOf, 64)))
+		s.alert(ctx, ActionRateLimited, id.AgentName, "tool "+tool)
+		return out
+	}
+	if s.opts.BudgetPerDay > 0 {
+		n, err := s.store.CountChainActions(ctx, id.AgentName, budgetActions, time.Now().Add(-24*time.Hour))
+		if err != nil {
+			s.log.Error("budget count failed; refusing call", "agent", id.AgentName, "err", err)
+			return &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: "audit log unavailable; call refused"}
+		}
+		if n >= s.opts.BudgetPerDay {
+			out := &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: fmt.Sprintf("daily budget of %d calls exhausted", s.opts.BudgetPerDay)}
+			s.audit(ctx, id.AgentName, ActionBudgetExhausted, fmt.Sprintf("tool:%s owner:%s budget:%d used:%d", broker.Field(tool, 64), broker.Field(id.OnBehalfOf, 64), s.opts.BudgetPerDay, n))
+			s.alert(ctx, ActionBudgetExhausted, id.AgentName, fmt.Sprintf("tool %s, %d of %d used", tool, n, s.opts.BudgetPerDay))
+			return out
+		}
+	}
+	return nil
+}
+
+// alert sends a security event to the operator's notifier (Noop when unset).
+func (s *Server) alert(ctx context.Context, typ, actor, detail string) {
+	n := s.opts.Alerts
+	if n == nil {
+		return
+	}
+	n.Notify(ctx, alert.Event{Type: typ, Actor: actor, Detail: detail, Time: time.Now().UTC()})
+}
+
+// alertOutcome raises the alerts a tool-call outcome warrants.
+func (s *Server) alertOutcome(ctx context.Context, id *agentid.Identity, out broker.Outcome) {
+	switch out.Status {
+	case broker.StatusPendingApproval:
+		s.alert(ctx, "broker.approval.pending", id.AgentName, fmt.Sprintf("agent %s (owner %s) requests %s, call %s", id.AgentName, id.OnBehalfOf, out.Tool, out.CallID))
+	case broker.StatusDenied:
+		s.alert(ctx, broker.ActionToolCallDenied, id.AgentName, fmt.Sprintf("%s denied by rule %q: %s", out.Tool, out.RuleID, out.Reason))
+	}
+}
+
+// auditRoutes are the verification and export endpoints.
+func (s *Server) auditRoutes() {
+	s.mux.Handle("GET /api/audit/verify", s.authz(auth.CapReadAudit, s.verifyChain))
+	s.mux.Handle("GET /api/audit/head", s.authz(auth.CapReadAudit, s.chainHead))
+	s.mux.Handle("GET /api/audit/ocsf", s.authz(auth.CapReadAudit, s.exportOCSF))
+	s.mux.Handle("GET /api/audit/chain", s.authz(auth.CapReadAudit, s.listChain))
+}
+
+// verifyChain recomputes every HMAC. ?min_last_id=N (from an archived signed
+// head) also reports tail truncation.
+func (s *Server) verifyChain(w http.ResponseWriter, r *http.Request) {
+	minLast, _ := strconv.ParseInt(r.URL.Query().Get("min_last_id"), 10, 64)
+	res, err := s.opts.Broker.Chain().Verify(r.Context(), minLast)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "chain unreadable")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, "audit.verify", fmt.Sprintf("ok:%t count:%d broke_at:%d truncated:%t", res.OK, res.Count, res.BrokeAtID, res.Truncated))
+	status := http.StatusOK
+	if !res.OK {
+		status = http.StatusConflict // the chain says history changed: make it loud
+	}
+	writeJSON(w, status, res)
+}
+
+// chainHead returns the signed head for out-of-band archiving, with the signer's
+// public key so a verifier needs nothing else.
+func (s *Server) chainHead(w http.ResponseWriter, r *http.Request) {
+	head, err := s.opts.Broker.Chain().Head(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "chain unreadable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"head": head, "public_key": fmt.Sprintf("%x", s.opts.Broker.Chain().PublicKey())})
+}
+
+func (s *Server) exportOCSF(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	evs, err := s.store.ListAudit(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ocsf.Map(evs, "pamvmcp "+s.opts.Version))
+}
+
+func (s *Server) listChain(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	evs, err := s.store.ListChain(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	writeJSON(w, http.StatusOK, evs)
+}
