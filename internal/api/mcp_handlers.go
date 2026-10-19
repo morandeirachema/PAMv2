@@ -158,8 +158,13 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 				p.Arguments = map[string]any{}
 			}
 			call := broker.Call{SessionID: sess.ID, Client: sess.Client(), Tool: p.Name, Args: p.Arguments}
+			// Volume controls first: a limited agent costs the broker nothing.
+			if refusal := s.volumeRefusal(ctx, id, p.Name); refusal != nil {
+				return toolResult(*refusal), nil
+			}
 			out := s.opts.Broker.ProcessCall(ctx, id, call)
 			s.audit(ctx, id.AgentName, broker.ActionFor(out.Status), callDetail(id, call, out)+" via:mcp")
+			s.alertOutcome(ctx, id, out)
 			return toolResult(out), nil
 		},
 		// broker/resume collects a parked call's outcome with its single-use token.

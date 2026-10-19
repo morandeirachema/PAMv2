@@ -81,3 +81,21 @@ func TestBadHMACKey(t *testing.T) {
 		t.Fatal("short HMAC key accepted")
 	}
 }
+
+func TestHardeningKnobs(t *testing.T) {
+	setMinimal(t)
+	t.Setenv("PAM_AGENT_BUDGET_PER_DAY", "-1")
+	if _, err := Load(); err == nil {
+		t.Fatal("negative budget accepted")
+	}
+	t.Setenv("PAM_AGENT_BUDGET_PER_DAY", "500")
+	t.Setenv("PAM_ALERT_WEBHOOK_URL", "ftp://x")
+	if _, err := Load(); err == nil {
+		t.Fatal("non-http webhook accepted")
+	}
+	t.Setenv("PAM_ALERT_WEBHOOK_URL", "https://hooks.example/pam")
+	cfg, err := Load()
+	if err != nil || cfg.AgentBudgetPerDay != 500 || cfg.AlertWebhookURL == "" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+}

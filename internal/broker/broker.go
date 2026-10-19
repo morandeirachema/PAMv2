@@ -194,6 +194,9 @@ func (b *Broker) WithResultCap(n int) *Broker { b.maxResultBytes = n; return b }
 // Registry exposes the tool registry so the api layer can register tools.
 func (b *Broker) Registry() *Registry { return b.registry }
 
+// Chain exposes the audit chain for verification endpoints.
+func (b *Broker) Chain() *auditchain.Chain { return b.chain }
+
 // ToolsFor lists the tools policy could ever allow this identity: what a
 // listing should return. The full registry would tell every agent which tools
 // exist even when no rule would ever let it near them — a map of the surface,

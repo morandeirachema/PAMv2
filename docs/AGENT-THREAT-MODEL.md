@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–7 shipped (v0.1.5); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–8 shipped (v0.1.6); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -80,6 +80,7 @@ shaped the way it is.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 8.** Controls marked (8) are live: per-agent rate limit and rolling daily budget (LLM10), chain verification and signed head (LLM09), alerts on every refusal-shaped event. |
 | 2026-10-19 | **Phase 5.** Controls marked (5) are live: tool pinning with per-call drift refusal, `<target>__<tool>` namespacing, confused-deputy separation (agent key in, vaulted bearer out, never crossing), plaintext upstreams refused, redirects never followed, upstream schemas enforced before policy. |
 | 2026-10-19 | **Phase 4.** Controls marked (4) are live: approval by the requester refused for everyone including administrators; stale approvals refused; resume tokens hashed, subject-bound, single-spend; the approver never receives the result. |
 | 2026-10-19 | **Phase 3.** Controls marked (3) are live: output bounded at the SSH primitive and reported structurally; the command guard runs before any credential is opened; the credential never reaches a result, log, audit row or error. |

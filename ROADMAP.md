@@ -88,11 +88,16 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - pgstore: chain appends under `pg_advisory_xact_lock`, resume tokens spent by one conditional `UPDATE … RETURNING`, migrations under a session advisory lock, case-insensitive unique names via `lower()` indexes, cascades through foreign keys.
 - CI gains three jobs: the pgstore suite against a Postgres service, `docker build` + an image smoke, `kustomize build | kubeconform -strict` + `docker compose config`.
 
-### Phase 8 — Hardening ⬜
+### Phase 8 — Hardening ✅ (2026-10-19, v0.1.6)
 
-- Per-agent rate limit and daily budget; per-agent result caps; `GET /api/audit/verify` and `/api/audit/head`; OCSF export; alerting webhook on park/deny/drift.
+- `PAM_AGENT_RATE_PER_MIN` (fixed window per agent, bounds a burst) and `PAM_AGENT_BUDGET_PER_DAY` (rolling 24h, counted from the chain's `executed` + `resumed` rows so the number read is the number enforced; denials and failures do not consume it; an unreadable count refuses the call). Refusals audit `agent.rate_limited` / `agent.budget_exhausted` under the agent.
+- `GET /api/audit/verify[?min_last_id=N]` (HMAC walk, 409 when the chain says history changed or is truncated), `GET /api/audit/head` (signed head + signer public key, for out-of-band archiving), `GET /api/audit/chain`, `GET /api/audit/ocsf` (API Activity 6003 / Detection Finding 2004).
+- `PAM_ALERT_WEBHOOK_URL`: best-effort JSON POSTs for a parked call, a denial, a blocked command, a drifted upstream tool, a rate or budget refusal; never blocks the action.
+- pgstore migration 0002 indexes the budget count. Proven end to end: budget then rate limit refuse in order and alert; verify/head/ocsf answer; auditors may verify, agents cannot reach the admin surface.
 
 ## What is left (after Phase 8)
+
+Every planned phase has shipped (v0.1.6). What follows is the backlog, in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).

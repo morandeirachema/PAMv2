@@ -1,0 +1,87 @@
+// Package ocsf maps PAMvMCP's audit trail to the Open Cybersecurity Schema
+// Framework for SIEM ingest: every event is an API Activity (class 6003), and
+// a refusal-shaped event — a denial, a blocked command, a drifted upstream
+// tool, an agent hitting its limits — is a Detection Finding (class 2004)
+// instead, so detection engineering keys on the class rather than on PAMvMCP's
+// action names.
+package ocsf
+
+import (
+	"strings"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// OCSF class ids used.
+const (
+	ClassAPIActivity      = 6003
+	ClassDetectionFinding = 2004
+)
+
+// findingExact lists refusal-shaped action names that are findings.
+var findingExact = map[string]bool{
+	"auth.denied":                       true,
+	"command.blocked":                   true,
+	"broker.tool_call.denied":           true,
+	"broker.approval.refused":           true,
+	"broker.approval.denied":            true,
+	"broker.tool_call.pending_approval": true,
+	"upstream.tools_drifted":            true,
+	"upstream.pin_failed":               true,
+	"agent.rate_limited":                true,
+	"agent.budget_exhausted":            true,
+}
+
+// IsFinding reports whether an action maps to a Detection Finding.
+func IsFinding(action string) bool {
+	return findingExact[action] || strings.HasSuffix(action, ".refused") || strings.HasSuffix(action, ".blocked")
+}
+
+// Map renders audit events as OCSF objects in the order given.
+func Map(events []store.AuditEvent, product string) []map[string]any {
+	out := make([]map[string]any, 0, len(events))
+	for _, e := range events {
+		out = append(out, one(e, product))
+	}
+	return out
+}
+
+func one(e store.AuditEvent, product string) map[string]any {
+	ts := e.TS.UTC()
+	base := map[string]any{
+		"time":    ts.UnixMilli(),
+		"message": e.Action,
+		"actor":   map[string]any{"user": map[string]any{"name": e.Actor}},
+		"metadata": map[string]any{
+			"version":     "1.3.0",
+			"product":     map[string]any{"name": product, "vendor_name": "PAMvMCP"},
+			"logged_time": ts.Format(time.RFC3339Nano),
+			"uid":         e.ID,
+		},
+		"api":      map[string]any{"operation": e.Action, "request": map[string]any{"data": e.Detail}},
+		"unmapped": map[string]any{"detail": e.Detail},
+	}
+	if IsFinding(e.Action) {
+		base["class_uid"], base["class_name"] = ClassDetectionFinding, "Detection Finding"
+		base["category_uid"], base["category_name"] = 2, "Findings"
+		base["activity_id"], base["activity_name"] = 1, "Create"
+		base["severity_id"], base["severity"] = 3, "Medium"
+		base["finding_info"] = map[string]any{"title": e.Action, "uid": e.ID, "desc": e.Detail}
+		base["type_uid"] = ClassDetectionFinding*100 + 1
+		return base
+	}
+	base["class_uid"], base["class_name"] = ClassAPIActivity, "API Activity"
+	base["category_uid"], base["category_name"] = 6, "Application Activity"
+	activity := 3 // Update
+	switch {
+	case strings.HasSuffix(e.Action, ".create"), strings.HasSuffix(e.Action, ".executed"), strings.HasSuffix(e.Action, ".pinned"):
+		activity = 1 // Create
+	case strings.HasSuffix(e.Action, ".delete"):
+		activity = 4 // Delete
+	}
+	base["activity_id"] = activity
+	base["severity_id"], base["severity"] = 1, "Informational"
+	base["type_uid"] = ClassAPIActivity*100 + activity
+	return base
+}

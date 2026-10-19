@@ -243,6 +243,7 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		// until a human re-pins; the drift is a security event, not a retry.
 		t.s.opts.Broker.Registry().Unregister(t.Name())
 		t.s.audit(ctx, p.Name, "upstream.tools_drifted", fmt.Sprintf("target:%s tool:%s pinned:%s", t.target.Name, broker.Field(t.pin.ToolName, 64), t.pin.Hash[:16]))
+		t.s.alert(ctx, "upstream.tools_drifted", p.Name, fmt.Sprintf("upstream %s changed tool %s; hidden until re-pinned", t.target.Name, t.pin.ToolName))
 		return broker.Result{}, fmt.Errorf("upstream tool %s changed since it was pinned; an administrator must re-pin %s", t.pin.ToolName, t.target.Name)
 	}
 	res, err := client.CallTool(ctx, t.pin.ToolName, args)

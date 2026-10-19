@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/alert"
 	"github.com/morandeirachema/pamvmcp/internal/api"
 	"github.com/morandeirachema/pamvmcp/internal/auditchain"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
@@ -30,6 +31,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
@@ -183,6 +185,17 @@ func run() error {
 			}
 		}()
 		opts.Agents = agentid.NewStaticVerifier(st)
+		// Containment: a burst limit and a daily budget per agent, and an alert
+		// webhook for the events a human should hear about now.
+		opts.Limiter = ratelimit.New(cfg.AgentRatePerMin, time.Minute)
+		opts.BudgetPerDay = cfg.AgentBudgetPerDay
+		if cfg.AlertWebhookURL != "" {
+			opts.Alerts = alert.NewWebhook(cfg.AlertWebhookURL, 5*time.Second)
+			log.Info("alert webhook configured")
+		}
+		if cfg.AgentRatePerMin > 0 || cfg.AgentBudgetPerDay > 0 {
+			log.Info("agent volume controls", "rate_per_min", cfg.AgentRatePerMin, "budget_per_day", cfg.AgentBudgetPerDay)
+		}
 		// Command control: a configured deny file that yields no pattern is fatal
 		// rather than a silently disabled control.
 		if cfg.CommandDenyFile != "" {

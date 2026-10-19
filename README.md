@@ -154,8 +154,8 @@ auditor, and a deliberately austere **AS/400 green-screen console** to use them 
 
 ## Status
 
-Built phase by phase, every phase functional end to end. The **[roadmap](ROADMAP.md)** is the
-source of truth.
+Built phase by phase, every phase functional end to end. **All eight planned phases have
+shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 
 | Phase | What | Status |
 |---|---|---|
@@ -167,7 +167,7 @@ source of truth.
 | 5 | Upstream MCP gateway: pinned tools, `<target>__<tool>`, upstream schemas enforced, drift refused per call, credential injected and never returned | ✅ v0.1.3 |
 | 6 | The 5250 console: keyboard-first green screen for administrators, approvers and auditors | ✅ v0.1.4 |
 | 7 | PostgreSQL store behind one conformance suite; Docker Compose and Kubernetes manifests (the only supported deployments) | ✅ v0.1.5 |
-| 8 | Hardening: rate limits, budgets, chain verification endpoints, SIEM export | ⬜ |
+| 8 | Hardening: per-agent rate limit and daily budget, chain verification and signed head, OCSF export, alert webhook | ✅ v0.1.6 |
 
 ## Quick start
 

@@ -270,6 +270,10 @@ type ChainStore interface {
 	ListChain(ctx context.Context, limit int) ([]ChainEvent, error)
 	// GetChainHead returns the latest event, or nil at genesis.
 	GetChainHead(ctx context.Context) (*ChainEvent, error)
+	// CountChainActions counts an actor's events with one of the given actions
+	// since a moment. The agent budget is enforced from this count, so the number
+	// an operator reads and the number the gate enforces are the same number.
+	CountChainActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error)
 }
 
 // ResumeToken is the single-use ticket an agent spends to collect the result

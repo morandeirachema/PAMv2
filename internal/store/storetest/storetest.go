@@ -271,6 +271,20 @@ func testChain(t *testing.T, st store.Store) {
 	if head == nil || head.HMAC[0] != 3 || head.OnBehalfOf != "alice" || head.Scope != "s" {
 		t.Fatalf("%+v", head)
 	}
+	n, err := st.CountChainActions(ctx, "bot", []string{"a", "other"}, time.Now().Add(-time.Minute))
+	must(t, err)
+	if n != 3 {
+		t.Fatalf("count %d", n)
+	}
+	if n, _ := st.CountChainActions(ctx, "bot", []string{"zzz"}, time.Now().Add(-time.Minute)); n != 0 {
+		t.Fatal("wrong action counted")
+	}
+	if n, _ := st.CountChainActions(ctx, "other", []string{"a"}, time.Now().Add(-time.Minute)); n != 0 {
+		t.Fatal("wrong actor counted")
+	}
+	if n, _ := st.CountChainActions(ctx, "bot", []string{"a"}, time.Now().Add(time.Hour)); n != 0 {
+		t.Fatal("future since counted")
+	}
 }
 
 func testResumeTokens(t *testing.T, st store.Store) {

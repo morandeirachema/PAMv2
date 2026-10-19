@@ -2,8 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–7 (v0.1.5). Sections for later phases say so in their
-> heading and describe the shipped design; their recipes become live as each phase lands.
+> Last updated: 2026-10-19 · Reflects: Phases 0–8 (v0.1.6). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -102,7 +101,9 @@ message naming the variable.
 | `PAM_APPROVAL_TTL_MIN` | `15` | How long a parked call waits for a human (Phase 4) |
 | `PAM_MAX_ARG_BYTES` | `16384` | Cap on a tool call's arguments (Phase 2) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Cap on a result returned to an agent (Phase 2) |
-| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent call rate limit, 0 = off (Phase 8) |
+| `PAM_AGENT_RATE_PER_MIN` | `0` | Per-agent calls per minute, 0 = off. Bounds a burst |
+| `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
+| `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
@@ -320,8 +321,22 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/audit?limit=50"
 `limit` defaults to 100 and is capped at 5000; newest first. Auditors and approvers can read
 it; nobody can write or delete through the API. The vocabulary of `action` names is in the
 [Low-Level Architecture §5](ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary-planned-grows-per-phase).
-From Phase 2 the broker's events are additionally hash-chained and the head is signed, so an
-auditor can prove the record was not edited (`/api/audit/verify`, Phase 8).
+The broker's events are additionally **hash-chained** and the head is **signed**. Prove the
+record was not edited or shortened:
+
+```bash
+curl -s -H "X-API-Key: $KEY" $PAM/api/audit/verify              # {"ok":true,"count":…}; 409 if not ok
+curl -s -H "X-API-Key: $KEY" $PAM/api/audit/head                # {"head":{last_id, head, kid, sig, ts}, "public_key": …}
+curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/verify?min_last_id=<last_id from an archived head>"   # truncation check
+curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/chain?limit=100"   # the chain rows themselves
+curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/ocsf?limit=500"    # OCSF for your SIEM
+```
+
+Archive the signed head somewhere PAMvMCP cannot reach (a ticket, a WORM bucket) on a
+schedule; a later `verify?min_last_id=` against it catches a trail that was cut short, which a
+chain alone cannot. The OCSF export emits API Activity (class 6003) for routine rows and a
+Detection Finding (class 2004) for every refusal-shaped one (denials, blocked commands, drift,
+rate and budget refusals), so detection rules key on the class.
 
 ## 9. Connecting an MCP client
 
@@ -443,6 +458,13 @@ exceed 64 characters) are skipped at pin time and counted in the response.
   disable the agents they own.
 - **Reading logs.** One `request` line per HTTP call with method, path, status and latency; no
   bodies, no headers.
+- **Bounding an agent.** `PAM_AGENT_RATE_PER_MIN` stops a runaway loop within a minute;
+  `PAM_AGENT_BUDGET_PER_DAY` answers the question an operator actually asks, "how much may this
+  agent do in total today". Both refuse with a reason the agent reads and audit under the
+  agent's name.
+- **Hearing about it.** Set `PAM_ALERT_WEBHOOK_URL` to a chat or paging webhook. You get a JSON
+  `{type, actor, detail, time}` for every parked call, denial, blocked command, drifted upstream
+  tool and rate/budget refusal, delivered in the background and never blocking the action.
 
 ## 13. Troubleshooting
 
@@ -469,6 +491,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 8 (v0.1.6): §8 verification and OCSF, §12 bounding and alerts, config table complete. |
 | 2026-10-19 | Phase 7 (v0.1.5): §2 Docker Compose and Kubernetes are the install path; PostgreSQL is the store. |
 | 2026-10-19 | Phase 6 (v0.1.4): §4.1 the console. |
 | 2026-10-19 | Phase 5 (v0.1.3): §11 upstream gateway is live. |
