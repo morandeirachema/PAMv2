@@ -16,6 +16,10 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
   instance); point `PAM_DATABASE_URL` at it with `sslmode=require`. PAMvMCP migrates at start.
 - **Policy and deny list** live in the `pamvmcp-policy` ConfigMap. A bad policy stops the pod
   with the rule id in the log; an empty deny list is fatal too.
+- **Network.** The NetworkPolicy is default-deny with explicit egress: edit its two CIDR blocks
+  for your control-plane database (when managed outside the cluster) and your targets (ssh 22,
+  postgres 5432, upstream MCP 443). A PodDisruptionBudget keeps one replica through drains and
+  the two replicas spread across nodes.
 - **Probes.** `/healthz` is liveness; `/readyz` also pings the database, so a pod whose store is gone leaves the Service. With native TLS set `scheme: HTTPS` on both probes.
 - **Scale freely.** Replicas share nothing but the database: the chain keys are under custody there, parked calls and sealed outcomes are rows, the chain append is advisory-locked, MCP session ids are signed under a shared key so any pod accepts any other pod's session, and the upstream tool registry follows the store's pin set at every request. No session affinity is needed.
 - The pod runs as `nonroot`, read-only root filesystem, no capabilities, `restricted`
