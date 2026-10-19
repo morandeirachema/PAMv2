@@ -170,6 +170,7 @@ type Broker struct {
 	maxResultBytes int
 
 	approvals   ApprovalStore
+	args        store.CallArgsStore
 	sealer      Sealer
 	approvalTTL time.Duration
 	revalidate  func(ctx context.Context, id *agentid.Identity) bool
@@ -190,6 +191,10 @@ func (b *Broker) WithArgCap(n int) *Broker { b.maxArgBytes = n; return b }
 // WithResultCap caps the result bytes returned to the agent (0 = none). The
 // transcript, where one exists, keeps the full output.
 func (b *Broker) WithResultCap(n int) *Broker { b.maxResultBytes = n; return b }
+
+// WithArgsStore persists every call's full arguments by digest (gap G1). Without
+// it the chain still carries args_sha256, but nothing resolves the digest.
+func (b *Broker) WithArgsStore(st store.CallArgsStore) *Broker { b.args = st; return b }
 
 // Registry exposes the tool registry so the api layer can register tools.
 func (b *Broker) Registry() *Registry { return b.registry }
@@ -231,6 +236,20 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	if tool, known := b.registry.Get(c.Tool); known {
 		if err := ValidateArgs(tool, c.Args); err != nil {
 			return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
+		}
+	}
+	// The FULL arguments are persisted, keyed by their digest, before anything
+	// else happens (gap G1): the chain detail bounds each value for readability,
+	// and the digest it carries must point at something a reviewer can fetch.
+	// Unstorable arguments refuse the call for the same reason an unavailable
+	// chain does — nothing runs that cannot be reconstructed afterwards.
+	if b.args != nil {
+		canon, hash := canonicalArgs(c.Args)
+		if err := b.args.PutCallArgs(ctx, hash, canon); err != nil {
+			b.log.Error("storing call arguments failed; refusing tool call", "call", out.CallID, "err", err)
+			out.Status, out.Reason = StatusFailed, "audit log unavailable; call refused"
+			b.remember(out)
+			return out
 		}
 	}
 
@@ -326,11 +345,29 @@ func callerOf(id *agentid.Identity) policy.Caller {
 	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: "key"}
 }
 
-// chainEvent writes one lifecycle event to the hash chain.
+// canonicalArgs renders arguments as canonical JSON (json.Marshal sorts map keys
+// at every depth) and returns it with its SHA-256 hex. A nil map is "{}".
+func canonicalArgs(args Args) (json.RawMessage, string) {
+	if args == nil {
+		args = Args{}
+	}
+	raw, _ := json.Marshal(args)
+	sum := sha256.Sum256(raw)
+	return raw, hex.EncodeToString(sum[:])
+}
+
+// chainEvent writes one lifecycle event to the hash chain. Every row carries
+// args_sha256 (the full digest of the canonical arguments, resolvable through
+// CallArgsStore) beside the bounded args prefix, and an executed row carries the
+// full result digest; an execution a human approved names the approver.
 func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, action string, out Outcome, reason string) error {
-	detail := fmt.Sprintf("call:%s tool:%s args:%s", out.CallID, Field(c.Tool, 64), argsSummary(c.Args))
+	_, argsHash := canonicalArgs(c.Args)
+	detail := fmt.Sprintf("call:%s tool:%s args_sha256:%s args:%s", out.CallID, Field(c.Tool, 64), argsHash, argsSummary(c.Args))
 	if out.RuleID != "" {
 		detail += " rule:" + Field(out.RuleID, 64)
+	}
+	if approver := ApprovedBy(ctx); approver != "" && action == ActionToolCallRequested {
+		detail += " approver:" + Field(approver, 64)
 	}
 	if reason != "" {
 		detail += " reason:" + Field(reason, 200)
@@ -338,7 +375,7 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 	if out.Result != nil && action == ActionToolCallExecuted {
 		raw, _ := json.Marshal(out.Result)
 		sum := sha256.Sum256(raw)
-		detail += fmt.Sprintf(" result_sha256:%s result_bytes:%d", hex.EncodeToString(sum[:8]), len(raw))
+		detail += fmt.Sprintf(" result_sha256:%s result_bytes:%d", hex.EncodeToString(sum[:]), len(raw))
 	}
 	if c.SessionID != "" {
 		detail += " session:" + Field(c.SessionID, 64)

@@ -59,6 +59,8 @@ func (s *Server) decideApproval(approve bool) http.HandlerFunc {
 		case errors.Is(err, broker.ErrAgentInvalid):
 			s.audit(r.Context(), p.Name, broker.ActionApprovalRefused, detail+" reason:agent-invalid")
 			writeError(w, http.StatusConflict, "the requesting agent is no longer valid; the call was dropped")
+		case errors.Is(err, broker.ErrAuditUnavailable):
+			writeError(w, http.StatusServiceUnavailable, "audit chain unavailable; the decision was not recorded and the call was not run")
 		case err != nil:
 			writeError(w, http.StatusInternalServerError, "decision failed")
 		default:

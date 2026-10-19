@@ -2,11 +2,13 @@ package broker
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
@@ -209,5 +211,60 @@ func TestParkWithoutApprovalsConfigured(t *testing.T) {
 	out := b.ProcessCall(context.Background(), bot, Call{Tool: "echo", Args: Args{"target": "db"}})
 	if out.Status != StatusFailed || out.ResumeToken != "" || tool.ran != 0 {
 		t.Fatalf("%+v", out)
+	}
+}
+
+// flakyChain fails appends while `fail` is set; used to prove a human decision
+// that cannot be chained refuses the execution.
+type flakyChain struct {
+	*memstore.Memstore
+	fail bool
+}
+
+func (f *flakyChain) AppendChainLinked(ctx context.Context, link func(*store.ChainEvent) store.ChainEvent) (store.ChainEvent, error) {
+	if f.fail {
+		return store.ChainEvent{}, errors.New("db down")
+	}
+	return f.Memstore.AppendChainLinked(ctx, link)
+}
+
+func TestDecisionRowFailsClosed(t *testing.T) {
+	ms := memstore.New()
+	fc := &flakyChain{Memstore: ms}
+	b, tool := newBroker(t, approvalPolicy, fc)
+	b.WithApproval(ms, testSealer(t), time.Hour)
+	ctx := context.Background()
+	out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}})
+	if out.Status != StatusPendingApproval {
+		t.Fatalf("%+v", out)
+	}
+	fc.fail = true
+	if _, err := b.Decide(ctx, out.CallID, bob, true, "ok"); !errors.Is(err, ErrAuditUnavailable) || tool.ran != 0 {
+		t.Fatalf("decision without a chain row must not execute: %v ran=%d", err, tool.ran)
+	}
+	fc.fail = false
+	// The agent learns why.
+	got, ok := b.Resume(ctx, bot, out.ResumeToken)
+	if !ok || got.Status != StatusFailed || !strings.Contains(got.Reason, "not recorded") {
+		t.Fatalf("%+v %v", got, ok)
+	}
+	// A normal approval names the approver on the execution's requested row and
+	// carries the full digests.
+	out2 := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}})
+	if _, err := b.Decide(ctx, out2.CallID, bob, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := ms.ListChain(ctx, 0)
+	var sawApprover, sawHash bool
+	for _, e := range evs {
+		if e.Action == ActionToolCallRequested && strings.Contains(e.Detail, `approver:"bob"`) {
+			sawApprover = true
+		}
+		if strings.Contains(e.Detail, "args_sha256:") && len(strings.SplitN(strings.SplitN(e.Detail, "args_sha256:", 2)[1], " ", 2)[0]) == 64 {
+			sawHash = true
+		}
+	}
+	if !sawApprover || !sawHash {
+		t.Fatalf("approver=%v hash=%v", sawApprover, sawHash)
 	}
 }

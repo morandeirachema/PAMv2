@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–12 shipped (v0.1.10) (status column below).
+> Last updated: 2026-10-19 · Reflects: Phases 0–13 shipped (v0.1.11) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -280,6 +280,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 13 (v0.1.11).** Chain fidelity: the authoritative record now binds the complete arguments and result of every call, and no approved execution can appear without its decision row. |
 | 2026-10-19 | **Phase 12 (v0.1.10).** Review pass; no change to zones or flows. Run provenance is now inside the tamper-evident chain. |
 | 2026-10-19 | **Phase 11 (v0.1.9).** Runs: what a human session recording gives PAMv1, the per-session chain view gives PAMvMCP (§1 "How this differs"). |
 | 2026-10-19 | **Phase 10 (v0.1.8).** PostgreSQL databases join Zone 3 as native targets (`db_query`); §5.1 extended. |

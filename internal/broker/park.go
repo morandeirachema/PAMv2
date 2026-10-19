@@ -43,6 +43,9 @@ var (
 	ErrNotApprover    = errors.New("broker: not a member of the rule's approver groups")
 	ErrFourEyes       = errors.New("broker: the agent's owner may not approve its own call")
 	ErrAgentInvalid   = errors.New("broker: the requesting agent is no longer valid; call dropped")
+	// ErrAuditUnavailable is returned when a human decision cannot be written to
+	// the chain; the call is not executed (gap G7).
+	ErrAuditUnavailable = errors.New("broker: audit chain unavailable; decision not recorded, call refused")
 )
 
 // ApprovalStore is the slice of the store the approval flow needs.
@@ -226,11 +229,11 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	}
 	id, call, pending := identityOf(p), callOf(p), outcomeOf(p)
 	if !approverPermitted(a, p.Approvers) {
-		b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:not-an-approver")
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:not-an-approver")
 		return Outcome{}, ErrNotApprover
 	}
 	if strings.EqualFold(a.Name, p.Owner) {
-		b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes")
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes")
 		return Outcome{}, ErrFourEyes
 	}
 	if err := b.approvals.DeleteParkedCall(ctx, callID); err != nil {
@@ -240,17 +243,29 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 		out := pending
 		out.Status, out.Reason = StatusFailed, "agent no longer valid at decision time"
 		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-		b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
 		return out, ErrAgentInvalid
+	}
+	// The human decision is chained FAIL-CLOSED (gap G7): an execution must never
+	// appear in the authoritative record without the decision that allowed it.
+	// The row is already claimed, so refusing here loses nothing but the call,
+	// and the agent learns why through its stored outcome.
+	action := ActionApprovalGranted
+	if !approve {
+		action = ActionApprovalDenied
+	}
+	if err := b.chainApproval(ctx, id, p, a.Name, action, "note:"+Field(note, 160)); err != nil {
+		out := pending
+		out.Status, out.Reason = StatusFailed, "audit log unavailable; decision not recorded"
+		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
+		return out, ErrAuditUnavailable
 	}
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
 		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-		b.chainApproval(ctx, id, p, a.Name, ActionApprovalDenied, "note:"+Field(note, 160))
 		return out, nil
 	}
-	b.chainApproval(ctx, id, p, a.Name, ActionApprovalGranted, "note:"+Field(note, 160))
 	out := b.execute(WithApproved(ctx, a.Name), id, call, pending)
 	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 	return out, nil
@@ -364,7 +379,7 @@ func (b *Broker) SweepExpiredParked(ctx context.Context, now time.Time) []string
 		out := outcomeOf(p)
 		out.Status, out.Reason = StatusFailed, "approval window expired"
 		b.remember(out)
-		b.chainApproval(ctx, identityOf(p), p, "system", ActionApprovalExpired, "")
+		_ = b.chainApproval(ctx, identityOf(p), p, "system", ActionApprovalExpired, "")
 		ids = append(ids, p.CallID)
 	}
 	if _, err := b.approvals.SweepCallOutcomes(ctx, now); err != nil {
@@ -373,14 +388,20 @@ func (b *Broker) SweepExpiredParked(ctx context.Context, now time.Time) []string
 	return ids
 }
 
-func (b *Broker) chainApproval(ctx context.Context, id *agentid.Identity, p *store.ParkedCall, decider, action, extra string) {
-	detail := fmt.Sprintf("call:%s tool:%s decider:%s", p.CallID, Field(p.Tool, 64), Field(decider, 64))
+// chainApproval records a human decision (or its refusal) on the chain and
+// returns the append error so Decide can fail closed on it; refusals and the
+// sweeper log and continue.
+func (b *Broker) chainApproval(ctx context.Context, id *agentid.Identity, p *store.ParkedCall, decider, action, extra string) error {
+	_, argsHash := canonicalArgs(callOf(p).Args)
+	detail := fmt.Sprintf("call:%s tool:%s args_sha256:%s decider:%s", p.CallID, Field(p.Tool, 64), argsHash, Field(decider, 64))
 	if extra != "" {
 		detail += " " + extra
 	}
-	if _, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: p.Scope, SessionID: p.SessionID, Client: p.Client}); err != nil {
-		b.log.Error("audit chain append failed", "call", p.CallID, "err", err)
+	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: p.Scope, SessionID: p.SessionID, Client: p.Client})
+	if err != nil {
+		b.log.Error("audit chain append failed", "call", p.CallID, "action", action, "err", err)
 	}
+	return err
 }
 
 type approvedKey struct{}

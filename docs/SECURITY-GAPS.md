@@ -3,11 +3,11 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–12 (v0.1.10). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-19 · Reflects: Phases 0–13 (v0.1.11). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
-> recorded. **None has been fixed yet**; this document is the backlog the next phases work from.
+> recorded. This document is the backlog the phases after the audit work from; each closure names its phase.
 
 ## How to read this
 
@@ -43,7 +43,7 @@ hardening; both stores against the conformance suite.
 
 ## High
 
-### G1. The chain records only a prefix of each argument and a 64-bit result digest — open
+### G1. The chain records only a prefix of each argument and a 64-bit result digest — closed (Phase 13)
 
 `broker.chainEvent` renders each argument through `Field(v, 160)` and the result digest as the
 first 8 bytes of SHA-256; the primary trail carries no arguments at all; the parked-call row,
@@ -54,9 +54,11 @@ Policy sees the whole string (no authorization bypass), but the HMAC-covered row
 reads under Phase 11 shows the benign prefix and the full text exists nowhere afterwards. Same
 for `sql` and upstream arguments.
 
-*Fix:* add `args_sha256:` over the canonical argument JSON (already computed for the cap) to the
-chained detail and keep the full 32-byte result digest; persist full arguments in a side table
-keyed by that hash, or raise the per-value bound to the arg cap.
+*Closed:* every chain row carries `args_sha256:` (full SHA-256 of the canonical argument JSON)
+and an executed row the full `result_sha256:`; the complete arguments are written to
+`call_args` (keyed by that digest, append-only, shared across identical calls) before policy
+runs, and a call whose arguments cannot be stored is refused like one whose chain row cannot.
+`GET /api/runs/args/{hash}` returns them and re-verifies the digest on the way out.
 
 ### G2. Deleting an upstream target leaves its tools registered; recreating the name rebinds them to the old target — open
 
@@ -125,15 +127,16 @@ the SQL guard; no document says the vaulted role must not be superuser.
 
 ## Medium
 
-### G7. The approval decision row is best-effort; an approved execution can appear in the chain without its approver — open
+### G7. The approval decision row is best-effort; an approved execution can appear in the chain without its approver — closed (Phase 13)
 
 `chainApproval` logs on failure and `Decide` proceeds to `execute`, whose `tool_call.requested`
 append is fail-closed but names the agent as actor. `WithApproved(ctx, approver)` is set and
 `ApprovedBy` has no callers. A transient chain failure on the granted append yields a chain
 showing a `require_approval` call executing with no human decision row.
 
-*Fix:* make the granted/denied append fail-closed (the parked row is already claimed, so
-refusing is safe) and put `approver:` into the `tool_call.requested` detail.
+*Closed:* the granted/denied append is fail-closed — a decision that cannot be chained does not
+execute, the approver gets 503 and the agent a stored `failed` outcome saying so — and the
+execution's `tool_call.requested` row names `approver:`.
 
 ### G8. The result byte cap is ineffective for array-shaped data; `dbexec` bounds rows, not bytes; results are retained in a cache nothing reads — open
 
@@ -327,4 +330,5 @@ window; a `PAM_MASTER_KEY` rotation has no re-wrap tool for `credentials` and `k
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 13 closes G1 and G7. |
 | 2026-10-19 | First audit (Phases 0–12, v0.1.10): 6 High, 12 Medium, 13 Low, 15 Hardening, all open. |

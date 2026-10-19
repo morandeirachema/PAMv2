@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–12 shipped (v0.1.10). Items marked
+> Last updated: 2026-10-19 · Reflects: Phases 0–13 shipped (v0.1.11). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -83,6 +83,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `KeyMaterial` | `Name, Value json:"-"` | vault envelopes of long-lived keys (chain HMAC key, signer seed) |
 | `ParkedCall` | `CallID, Agent, Owner, KeyID, Subject, SessionID, Client, Tool, Args (JSON), RuleID, Reason, Scope, Approvers, JTI json:"-", RequestedAt, ExpiresAt` | Phase 9; `DeleteParkedCall` is the decision claim |
 | call outcome | `CallID, sealed (vault envelope under CallOutcomeAAD), ExpiresAt` | Phase 9; `PutCallOutcome` upserts, `SweepCallOutcomes` expires |
+| call args | `hash (sha256 of canonical JSON), args (JSONB)` | Phase 13; `PutCallArgs` is insert-if-absent, written before policy, fail-closed |
 | `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `Hash = sha256(name \0 description \0 canonical(schema))` |
 
 Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"`,
@@ -142,6 +143,7 @@ audit. Routes (final set grows per phase):
 | `POST /api/targets/{id}/pin` (discover + pin; 502 when the upstream refuses), `GET /api/targets/{id}/tools` | manage_targets / read_inventory | 5 |
 | `GET /api/audit/verify[?min_last_id=]` (409 when not OK), `GET /api/audit/head`, `GET /api/audit/chain`, `GET /api/audit/ocsf` | read_audit | 8 |
 | `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
+| `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
 
 ### 2.5 `agentid` ✅
 
@@ -283,10 +285,10 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `grant.create` / `grant.delete` | 1 | agent ↔ target |
 | `user.create` / `user.delete` | 1 | humans |
 | `auth.denied` | 1 | a request refused for a missing capability |
-| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args:` (quoted, bounded), `session:`, `client:` |
-| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds `result_sha256:` + `result_bytes:` |
+| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix), `approver:` when a human approved it, `session:`, `client:` |
+| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:`; every row carries `args_sha256:` |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
-| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`, `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` |
+| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`, `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
@@ -336,6 +338,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 13 (v0.1.11).** `store.CallArgsStore` (memstore, pgstore + migration `0006_call_args`, storetest), `broker.canonicalArgs`, `WithArgsStore`, args stored in `ProcessCall` before policy (fail closed), full digests in `chainEvent`, `approver:` from `ApprovedBy(ctx)`, `chainApproval` returns its error and `Decide` fails closed with `ErrAuditUnavailable` (api → 503), `GET /api/runs/args/{hash}`. Routes 33 → 34. |
 | 2026-10-19 | **Phase 12 (v0.1.10).** Review of 9–11: `store/actions.go` (lifecycle action constants + `RunDecidedActions`; `broker` aliases them), `auditchain.mac` covers `SessionID`/`Client` when set, `broker.sealedOutcome` carries the client to the resumed row, `summarizeRuns`/`pgstore.ListRuns` settle Pending and tiebreak on session id, `pgstore.queryChain`, `ListChainBySession(ctx, session)` (no limit), `/api/runs` clamps `limit` via `ClampAuditLimit`. No route, schema or env change. |
 | 2026-10-19 | **Phase 11 (v0.1.9).** `store.ChainEvent.SessionID/Client`, `store.RunSummary`, `ChainStore.ListChainBySession/ListRuns` (memstore `summarizeRuns`, pgstore `GROUP BY` + migration `0005_chain_runs`), `broker.chainEvent`/`chainApproval` stamp both, `api` runs routes, console screens `runs` and `run`. Routes 31 → 33. |
 | 2026-10-19 | **Phase 10 (v0.1.8).** `store.TargetKindPostgres`, `Target.Database` (migration `0004_targets_database`), `internal/dbexec`, `api/tool_db.go` (`db_query`), `api.Options.DB`, target/credential validation for `postgres`, config `PAM_DB_*`; CI's Postgres job also runs `dbexec.TestQueryJIT` and `api.TestDBQueryJIT`. |
