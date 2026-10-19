@@ -322,14 +322,14 @@ func (s *Store) ListAudit(ctx context.Context, limit int) ([]store.AuditEvent, e
 
 // --- chain ---
 
-const chainCols = "id, ts, actor, on_behalf_of, action, detail, scope, prev_hash, hmac"
+const chainCols = "id, ts, actor, on_behalf_of, action, detail, scope, session_id, client, prev_hash, hmac"
 
 // chainLock serialises chain appends across every process sharing the database.
 const chainLock = 7_431_001
 
 func scanChain(r pgx.Row) (store.ChainEvent, error) {
 	var e store.ChainEvent
-	err := r.Scan(&e.ID, &e.TS, &e.Actor, &e.OnBehalfOf, &e.Action, &e.Detail, &e.Scope, &e.PrevHash, &e.HMAC)
+	err := r.Scan(&e.ID, &e.TS, &e.Actor, &e.OnBehalfOf, &e.Action, &e.Detail, &e.Scope, &e.SessionID, &e.Client, &e.PrevHash, &e.HMAC)
 	return e, err
 }
 
@@ -355,8 +355,8 @@ func (s *Store) AppendChainLinked(ctx context.Context, link func(head *store.Cha
 	if ev.PrevHash == nil {
 		ev.PrevHash = []byte{}
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO chain_events (actor, on_behalf_of, action, detail, scope, prev_hash, hmac) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, ts`,
-		ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope, ev.PrevHash, ev.HMAC).Scan(&ev.ID, &ev.TS)
+	err = tx.QueryRow(ctx, `INSERT INTO chain_events (actor, on_behalf_of, action, detail, scope, session_id, client, prev_hash, hmac) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, ts`,
+		ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope, ev.SessionID, ev.Client, ev.PrevHash, ev.HMAC).Scan(&ev.ID, &ev.TS)
 	if err != nil {
 		return store.ChainEvent{}, mapErr(err)
 	}
@@ -390,6 +390,53 @@ func (s *Store) GetChainHead(ctx context.Context) (*store.ChainEvent, error) {
 		return nil, err
 	}
 	return &h, nil
+}
+
+func (s *Store) ListChainBySession(ctx context.Context, sessionID string, limit int) ([]store.ChainEvent, error) {
+	if sessionID == "" {
+		return []store.ChainEvent{}, nil
+	}
+	q := `SELECT ` + chainCols + ` FROM chain_events WHERE session_id = $1 ORDER BY id`
+	var rows pgx.Rows
+	var err error
+	if limit > 0 {
+		rows, err = s.pool.Query(ctx, q+` LIMIT $2`, sessionID, limit)
+	} else {
+		rows, err = s.pool.Query(ctx, q, sessionID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.ChainEvent, error) { return scanChain(r) })
+	if out == nil {
+		out = []store.ChainEvent{}
+	}
+	return out, err
+}
+
+func (s *Store) ListRuns(ctx context.Context, limit int) ([]store.RunSummary, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT session_id, min(actor), min(on_behalf_of), max(client), min(ts), max(ts), count(*),
+		       count(*) FILTER (WHERE action = 'broker.tool_call.executed'),
+		       count(*) FILTER (WHERE action = 'broker.tool_call.denied'),
+		       count(*) FILTER (WHERE action = 'broker.tool_call.pending_approval')
+		FROM chain_events WHERE session_id <> ''
+		GROUP BY session_id ORDER BY max(ts) DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RunSummary, error) {
+		var x store.RunSummary
+		err := r.Scan(&x.SessionID, &x.Agent, &x.Owner, &x.Client, &x.FirstAt, &x.LastAt, &x.Events, &x.Executed, &x.Denied, &x.Pending)
+		return x, err
+	})
+	if out == nil {
+		out = []store.RunSummary{}
+	}
+	return out, err
 }
 
 func (s *Store) CountChainActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error) {

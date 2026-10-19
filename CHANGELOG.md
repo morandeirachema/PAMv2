@@ -6,6 +6,12 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.9 — 2026-10-19
+
+- Phase 11 — agent runs: chain rows indexed by MCP session and declared client (migration
+  0005); `GET /api/runs` and `GET /api/runs/{session}`; console menu 6 *Display Agent Runs*
+  reassembles one conversation from the hash chain.
+
 ## v0.1.8 — 2026-10-19
 
 - Phase 10 — `db_query` for PostgreSQL targets: one statement per call with the vaulted role

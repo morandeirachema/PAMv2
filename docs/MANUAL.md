@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–10 (v0.1.8). Every section is live.
+> Last updated: 2026-10-19 · Reflects: Phases 0–11 (v0.1.9). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -145,6 +145,7 @@ what your role permits:
 | 3 | Work with Users → 4=Delete; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
+| 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -365,6 +366,14 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/chain?limit=100"   # the chain rows
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/ocsf?limit=500"    # OCSF for your SIEM
 ```
 
+**Reading one agent run.** An MCP session is a run. `GET /api/runs` lists recent runs with the
+agent, its owner, the client it declared, and counts of executed, denied and pending calls;
+`GET /api/runs/<session>` returns that conversation's chain events oldest-first: each request,
+each decision, each execution with the result's digest, each human approval or denial, each
+collection. Console menu 6 shows the same. The run id is the `Mcp-Session-Id` PAMvMCP minted, so
+an agent cannot pick it; the client name is what the agent declared and is never trusted for a
+decision.
+
 Archive the signed head somewhere PAMvMCP cannot reach (a ticket, a WORM bucket) on a
 schedule; a later `verify?min_last_id=` against it catches a trail that was cut short, which a
 chain alone cannot. The OCSF export emits API Activity (class 6003) for routine rows and a
@@ -529,6 +538,7 @@ exceed 64 characters) are skipped at pin time and counted in the response.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | Phase 11 (v0.1.9): §4.1 menu 6, §8 reading one agent run. |
 | 2026-10-19 | Phase 10 (v0.1.8): §6.1 postgres targets, §6.6 `db_query`, `PAM_DB_*`. |
 | 2026-10-19 | Phase 9 (v0.1.7): §10 approvals are replica-safe. |
 | 2026-10-19 | Phase 8 (v0.1.6): §8 verification and OCSF, §12 bounding and alerts, config table complete. |

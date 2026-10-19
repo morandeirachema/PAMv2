@@ -370,7 +370,7 @@ func (b *Broker) chainApproval(ctx context.Context, id *agentid.Identity, p *sto
 	if extra != "" {
 		detail += " " + extra
 	}
-	if _, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: p.Scope}); err != nil {
+	if _, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: p.Scope, SessionID: p.SessionID, Client: p.Client}); err != nil {
 		b.log.Error("audit chain append failed", "call", p.CallID, "err", err)
 	}
 }

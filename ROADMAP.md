@@ -110,12 +110,17 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 - The same deny list guards SQL (`command.blocked`); multi-statement bodies are refused; rows capped (`PAM_DB_MAX_ROWS`), bytes capped by the broker; `PAM_DB_SSLMODE` defaults to `require`.
 - Proven against a live PostgreSQL (CI service; PostgreSQL 18 locally with scram): the role accepts only the vaulted password the agent never had; a write under read-only is refused by the server; a `read_write` call parks; blocked and multi-statement SQL never reach the database.
 
-## What is left (after Phase 10)
+### Phase 11 — Agent runs ✅ (2026-10-19, v0.1.9)
 
-Every planned phase has shipped (v0.1.8). What follows is the backlog, in rough priority:
+- A run is one MCP session. Chain rows now carry `session_id` and `client` as indexed columns (migration 0005), not covered by the HMAC but duplicated, quoted, inside the covered detail — a column that disagrees with its detail is an edit.
+- `GET /api/runs` (summaries: agent, owner, client, first/last activity, events, executed, denied, pending) and `GET /api/runs/{session}` (every chain event of one conversation, oldest first), both `read_audit`.
+- Console menu 6, *Display Agent Runs* → 5=Display shows the conversation: what the agent asked, what policy said, what ran, what a human decided, what was collected.
+
+## What is left (after Phase 11)
+
+Every planned phase has shipped (v0.1.9). What follows is the backlog, in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
 - **More native tools**: `winrm_exec`, `k8s_*`, SQL Server.
 - **Secretless upstreams**: short-lived upstream tokens minted per call where the upstream supports it (Zero Standing Privilege for MCP).
-- **Session recording for agent runs**: a per-run transcript reassembled from the chain, replayable from the console.

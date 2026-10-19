@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–10 shipped (v0.1.8); controls below name the phase that
+> Last updated: 2026-10-19 · Reflects: Phases 0–11 shipped (v0.1.9); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -64,8 +64,9 @@ shaped the way it is.
 
 ## Known boundaries (stated, not hidden)
 
-- **The model is self-declared.** `clientInfo` from `initialize` is recorded as provenance and
-  never consulted for a decision. PAMvMCP cannot verify which model produced a call.
+- **The model is self-declared.** `clientInfo` from `initialize` is recorded as provenance (and
+  shown per run) and never consulted for a decision. PAMvMCP cannot verify which model produced
+  a call. The run id is the MCP session PAMvMCP minted, so it cannot be chosen by the agent.
 - **A static key proves possession, not workload.** Until SPIFFE SVIDs ship (roadmap), an
   agent key is a bearer: whoever holds it is the agent. Expiry, disable and the owner's
   offboarding are the containment levers.
@@ -80,6 +81,7 @@ shaped the way it is.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-19 | **Phase 11.** LLM09: a human reviewing an agent run reads the chain, not the agent's narrative; run and client columns are indexes whose authoritative copy is inside the HMAC-covered detail. |
 | 2026-10-19 | **Phase 10.** `db_query`: the read/write split is enforced by the database server (a READ ONLY transaction), not by parsing SQL, so a cleverly written statement cannot talk its way past it; one statement per connection; the deny list covers SQL. |
 | 2026-10-19 | **Phase 9.** Parked calls and outcomes leave process memory; the decision claim is a row delete so concurrent approvers cannot both execute; outcomes at rest are vault-sealed. Known boundary on memory-held approvals removed. |
 | 2026-10-19 | **Phase 8.** Controls marked (8) are live: per-agent rate limit and rolling daily budget (LLM10), chain verification and signed head (LLM09), alerts on every refusal-shaped event. |

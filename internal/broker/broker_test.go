@@ -104,6 +104,9 @@ func TestLoop(t *testing.T) {
 	if len(evs) != 2 || evs[0].Action != ActionToolCallRequested || evs[1].Action != ActionToolCallExecuted {
 		t.Fatalf("chain: %+v", evs)
 	}
+	if evs[1].SessionID != "run-1" || evs[1].Client != "claude-code/2" {
+		t.Fatalf("run columns not stamped: %+v", evs[1])
+	}
 	if !strings.Contains(evs[1].Detail, `session:"run-1"`) || !strings.Contains(evs[1].Detail, "result_sha256:") || evs[1].OnBehalfOf != "alice" || evs[1].Scope != "echo:web" {
 		t.Fatalf("detail: %s", evs[1].Detail)
 	}
