@@ -161,17 +161,17 @@ A read-only code review of the last three phases, every finding verified before 
 - Hardening commits after the v0.1.15 tag (v0.1.16): pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers.
 - Still open from the audit: the bootstrap key as a permanent superuser, chain-signer rotation and a KEK re-wrap tool (G31 remainder); trust-any host keys without `PAM_SSH_KNOWN_HOSTS` (warned, not refused); nested arguments in policy; `pattern` in upstream schemas.
 
-### Phase 18 — Second audit, one commit each (gaps G32–G39) 🚧 (2026-10-21)
+### Phase 18 — Second audit, one commit each (gaps G32–G39) ✅ (2026-10-21, v0.1.17)
 
 - A second read-only self-audit of v0.1.16 (every source, the manifests, CI and the docs against each other, the toolchain run for real, each finding probed) is recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md): one Medium (G32, caller-controlled strings retained with no byte bound), five Low (G33–G37), two Hardening (G38, G39) and the documentation drift.
-- Closed one commit each, in order: G32 the declared client string is clipped to 128 runes before it is cached or chained, and a tool name outside the MCP shape is refused before any work · G33 an `initialize` inside a batch on a live session is refused like the single form · G34 the agent owner is stored as the user's canonical username · G35 the `pending_approval` row is fail-closed · G36 approval rows and responses name the agent · G37 the schema gate refuses `items` in its array form · G38 the Go toolchain is pinned past GO-2026-6809 · G39 both listeners bound request and idle time.
+- Closed one commit each, in order: G32 the declared client string is clipped to 128 runes before it is cached or chained, and a tool name outside the MCP shape is refused before any work · G33 an `initialize` inside a batch on a live session is refused like the single form · G34 the agent owner is stored as the user's canonical username · G35 the `pending_approval` row is fail-closed · G36 approval rows and responses name the agent · G37 the schema gate refuses `items` in its array form · G38 the Go toolchain is pinned past GO-2026-6809 · G39 both listeners bound request and idle time · the documentation drift the audit found (stamps, a stale hardening bullet, the migration comment, postgres targets in the manual's first paragraph).
+- Noted, not changed: a parked call is executed on approval under the policy in force when it was parked (only the agent key is re-validated); grants are re-checked inside `Execute`.
 
-## What is left (after Phase 17)
+## What is left (after Phase 18)
 
-Every planned phase has shipped (v0.1.15). **Every High, Medium and Low finding of the
-[self-audit](docs/SECURITY-GAPS.md) is closed** except the G31 remainder; the hardening items
-remain, then the backlog below. After
-that, the backlog in rough priority:
+Every planned phase has shipped (v0.1.17). **Every finding of both self-audits in
+[SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is closed** except the G31 remainder; the hardening
+items remain, then the backlog below, in rough priority:
 
 - **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
 - **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).

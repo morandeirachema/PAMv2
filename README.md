@@ -181,6 +181,7 @@ shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 | 15 | Bounding and throttling: failed-auth throttling, chain-counted rate on by default, batch and per-agent parked caps, byte-bounded results, collection grace, detached execution | ✅ v0.1.13 |
 | 16 | Database leg tripwire and server-side timeout, paged chain, readiness pings the store, CI proves the HA claim on Postgres and boots the image | ✅ v0.1.14 |
 | 17 | The Low audit findings, one commit each: redaction, scoped approvals queue, withdraw, sweeps, hot reload, signed alerts, stricter schema gate, in-place key rotation | ✅ v0.1.15 |
+| 18 | Second self-audit, one commit each: bounded client string and tool name, batched re-initialize refused, canonical owner, fail-closed pending row, approval rows name the agent, tuple `items` refused, toolchain pinned, listener timeouts | ✅ v0.1.17 |
 
 ## Quick start
 

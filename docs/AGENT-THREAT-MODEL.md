@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–17 shipped (v0.1.15); controls below name the phase that
+> Last updated: 2026-10-21 · Reflects: Phases 0–18 shipped (v0.1.17); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -66,7 +66,8 @@ shaped the way it is.
 
 The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every High,
 Medium and Low finding is closed (Phases 13–17) except the rotation remainder (bootstrap key,
-chain signer, KEK re-wrap); the hardening items are still stated there.
+chain signer, KEK re-wrap); the second audit of 2026-10-21 (G32–G39) is closed in Phase 18; the
+hardening items are still stated there.
 
 ## Known boundaries (stated, not hidden)
 
@@ -87,6 +88,7 @@ chain signer, KEK re-wrap); the hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-21 | **Phase 18.** LLM10 again: the declared client string and the tool name are bounded before they are cached, chained or echoed, and `initialize` is refused on a live session in both its forms. Gaps G32–G39 closed. |
 | 2026-10-19 | **Phase 17.** Upstream echoes cannot leak the injected credential; approvers see only their queue; an agent can withdraw; the schema gate refuses what it cannot check; keys rotate in place; policy changes land live but never broken. |
 | 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |
 | 2026-10-19 | **Phase 15.** LLM10 controls are on by default and hold across replicas; results are bounded in bytes for every tool; an execution's record is independent of the requester's connection. Gaps G5, G8, G9, G10, G16, G17 closed. |
