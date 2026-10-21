@@ -31,7 +31,7 @@ by *what policy allows*.
 | **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side |
 | **LLM08** | Vector/embedding weaknesses | — | Out of scope |
 | **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8) |
-| **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15) |
+| **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15); the declared client string and the tool name bounded before they are cached, chained or echoed (18) |
 
 ## MITRE ATLAS → controls
 

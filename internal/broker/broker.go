@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -161,6 +162,12 @@ type Outcome struct {
 
 const maxRemembered = 4096
 
+// toolNameRE is the MCP tool-name shape. A name outside it can never be
+// registered or named by a rule, so it is refused before any work (gap G32):
+// the raw string would otherwise be cached, echoed and chained at whatever
+// length the caller chose.
+var toolNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // Broker runs the shared policy loop.
 type Broker struct {
 	engine         atomic.Pointer[policy.Engine]
@@ -246,6 +253,10 @@ func (b *Broker) ToolsFor(id *agentid.Identity) []Tool {
 func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) Outcome {
 	out := Outcome{CallID: newCallID(), SessionID: c.SessionID, Tool: c.Tool}
 
+	if !toolNameRE.MatchString(c.Tool) {
+		out.Tool = clipRunes(c.Tool, 64)
+		return b.finish(ctx, id, c, out, StatusFailed, "tool name must match ^[A-Za-z0-9_-]{1,64}$", false)
+	}
 	// Oversized arguments are refused before any work: the cap bounds audit-row
 	// bloat and a hostile payload alike.
 	if b.maxArgBytes > 0 {
@@ -515,6 +526,13 @@ func capResult(res Result, max int) (Result, bool) {
 	}
 	data["truncated"] = true
 	return Result{Data: data}, true
+}
+
+func clipRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 func newCallID() string {
