@@ -14,6 +14,8 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   exact `caller.on_behalf_of` / `not_agents` comparisons agree with four-eyes and offboarding.
 - G35: a `require_approval` call whose `pending_approval` chain row cannot be written is un-parked
   and refused (`failed: audit log unavailable; call refused`) instead of returning a resume token.
+- G36: `POST /api/approvals/{id}/approve|deny` answers with `agent` set and the
+  `broker.approval.granted|denied` audit rows carry `agent:"<name>"` instead of `agent:-`.
 
 ## v0.1.16 — 2026-10-19
 

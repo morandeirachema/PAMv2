@@ -158,6 +158,10 @@ type Outcome struct {
 	ApprovalID  string         `json:"approval_id,omitempty"`
 	ResumeToken string         `json:"resume_token,omitempty"`
 	ExpiresAt   *time.Time     `json:"expires_at,omitempty"`
+	// Agent is set only on the outcome a human decision returns (gap G36), so
+	// the approver's trail can name whose call was decided; an agent's own
+	// outcomes never carry it.
+	Agent string `json:"agent,omitempty"`
 }
 
 const maxRemembered = 4096

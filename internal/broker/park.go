@@ -294,7 +294,7 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 		out.Status, out.Reason = StatusFailed, "agent no longer valid at decision time"
 		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
-		return out, ErrAgentInvalid
+		return decidedBy(out, p), ErrAgentInvalid
 	}
 	// The human decision is chained FAIL-CLOSED (gap G7): an execution must never
 	// appear in the authoritative record without the decision that allowed it.
@@ -308,17 +308,25 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 		out := pending
 		out.Status, out.Reason = StatusFailed, "audit log unavailable; decision not recorded"
 		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-		return out, ErrAuditUnavailable
+		return decidedBy(out, p), ErrAuditUnavailable
 	}
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
 		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-		return out, nil
+		return decidedBy(out, p), nil
 	}
 	out := b.execute(WithApproved(ctx, a.Name), id, call, pending)
 	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-	return out, nil
+	return decidedBy(out, p), nil
+}
+
+// decidedBy stamps the agent on the outcome a human decision returns (gap
+// G36). It runs after storeOutcome, so the sealed copy the agent collects
+// carries no such field.
+func decidedBy(out Outcome, p *store.ParkedCall) Outcome {
+	out.Agent = p.Agent
+	return out
 }
 
 // sealedOutcome is what rests in the store: the outcome plus the run provenance

@@ -471,7 +471,7 @@ the queue above for the humans who may decide it (the rule's `approvers`, and ad
 At decision time the agent is checked again: a key disabled, expired or deleted since the call
 parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs the call itself,
 right then, with the just-in-time credential; the approver's response carries the status and
-never the result. On deny, the `reason` you give is what the agent reads.
+the agent's name, never the result. On deny, the `reason` you give is what the agent reads.
 
 The agent may cancel what it asked for with `broker/withdraw {"token": "<resume_token>"}` (no
 approver needed; the call leaves the queue and its outcome reads "withdrawn"), and collects
