@@ -437,7 +437,8 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "owner (an existing user) is required")
 		return
 	}
-	if _, err := s.store.GetUserByName(r.Context(), in.Owner); err != nil {
+	owner, err := s.store.GetUserByName(r.Context(), in.Owner)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "owner must be an existing user")
 		return
 	}
@@ -452,7 +453,10 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "rng error")
 		return
 	}
-	k := store.AgentKey{Name: in.Name, Owner: in.Owner, TokenHash: auth.TokenHash(token)}
+	// The owner is stored as the user's canonical username (gap G34): policy
+	// compares caller.on_behalf_of and not_agents exactly, while four-eyes and
+	// offboarding compare case-insensitively, and both must name the same person.
+	k := store.AgentKey{Name: in.Name, Owner: owner.Username, TokenHash: auth.TokenHash(token)}
 	if in.ExpiresInDays > 0 {
 		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)
 		k.ExpiresAt = &exp
