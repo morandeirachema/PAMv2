@@ -69,7 +69,7 @@ func (s *Server) decideApproval(approve bool) http.HandlerFunc {
 			if approve {
 				action = broker.ActionApprovalGranted
 			}
-			s.audit(r.Context(), p.Name, action, detail+fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), "-", out.Status))
+			s.audit(r.Context(), p.Name, action, detail+fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status))
 			// The approver sees the outcome's status, never a result: results
 			// belong to the agent that asked, collected through its token.
 			out.Result = nil

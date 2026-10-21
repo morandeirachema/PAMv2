@@ -201,7 +201,7 @@ outcome `Resume` answers `pending_approval` ("decided; executing"); `storeOutcom
 the outcome and the token (`ExtendResumeToken`, never earlier) to at least now + grace
 (`WithApprovalGrace`, 5m). `maxParkedPerAgent` (32) beside `maxParked` via
 `CountParkedCalls(subject)`. The `pending_approval` row is fail-closed like `requested` (G35): if it cannot be written the call is un-parked and refused (`audit log unavailable; call refused`) with no token; `withdrawn` and `resumed` are best-effort because the claim and the spend they record have already happened and the sealed outcome settles the call. `Decide(callID, Approver,
-approve, note)` gates in order: live → `approverPermitted` (admin, or a group of the rule's) →
+approve, note)` returns the outcome with `Agent` set (the REST response and the primary-trail row name it; the sealed copy the agent collects does not, G36) and gates in order: live → `approverPermitted` (admin, or a group of the rule's) →
 four-eyes (`EqualFold(approver, owner)`, no admin exception) → **claim** (`DeleteParkedCall`;
 `ErrNotFound` = another decider won) → `revalidate` → execute via the same `execute` path an
 allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
@@ -299,7 +299,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix), `approver:` when a human approved it, `session:`, `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:`; every row carries `args_sha256:` |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
-| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`, `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs |
+| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `upstream.tool_skipped` | 17 | a discovered tool not pinned: bad name, or `reason:unsupported-schema-keyword keyword:` |
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |

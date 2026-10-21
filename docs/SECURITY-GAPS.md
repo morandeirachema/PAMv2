@@ -478,13 +478,17 @@ agent gets `failed: audit log unavailable; call refused` (`broker.TestPendingRow
 (row delete) and the spend (token consume) they record have already happened and cannot be
 undone, and the sealed outcome settles the call either way.
 
-### G36. `broker.approval.granted` / `.denied` primary-trail rows carry a literal `agent:-` — open
+### G36. `broker.approval.granted` / `.denied` primary-trail rows carry a literal `agent:-` — closed (Phase 18)
 
 `decideApproval` formats `agent:%s` with the constant `"-"` because the decided `Outcome`
 carries no agent. The chain row names the agent as actor, but the primary trail (what
 `/api/audit`, the OCSF export and the console show) names none.
 
 *Probe:* `call:"…" approve:true tool:"list_targets" agent:- status:executed`.
+
+*Closed:* `Decide` returns the outcome with `agent` set (REST response and primary-trail row
+both name it); the sealed outcome the agent collects is stored before that and carries no such
+field (`api.TestApprovalRowsNameTheAgent`).
 
 ### G37. The JSON Schema gate neither flags nor evaluates the draft-4 tuple form of `items` — open
 
