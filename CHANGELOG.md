@@ -4,7 +4,7 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-_Nothing yet._
+- Second self-audit of v0.1.16 recorded in `docs/SECURITY-GAPS.md` as G32–G39 plus documentation drift; Phase 18 closes them one commit each.
 
 ## v0.1.16 — 2026-10-19
 

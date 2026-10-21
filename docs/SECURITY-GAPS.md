@@ -3,11 +3,16 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–17 (v0.1.16). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-21 · Reflects: Phases 0–17 (v0.1.16), Phase 18 in progress. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
 > recorded. This document is the backlog the phases after the audit work from; each closure names its phase.
+>
+> **Audit of 2026-10-21:** a second read-only review (every non-test source, the migrations, the
+> console, the manifests, CI, and the seven living documents checked against each other and against
+> the code) plus the toolchain run for real. Each finding was confirmed by tracing the path and, where
+> cheap, by a throwaway probe test. It is recorded in its own section below (G32–G39).
 
 ## How to read this
 
@@ -367,10 +372,141 @@ for `credentials`, `key_material` and sealed outcomes.
   them); `cmd/pamvmcp` is 0% (`custody` has no test); in `api`, `getTarget`, `deleteCredential`,
   `listGrants`, `deleteGrant`, `deleteAgent`, `listUsers` and `MCPHandler` have no test.
 
+---
+
+## Second audit (2026-10-21)
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 0 | — |
+| High | 0 | — |
+| Medium | 1 | caller-controlled strings retained with no byte bound |
+| Low | 5 | a closure that holds for one request form only; identity normalisation; best-effort chain rows; an audit detail; the schema gate's tuple `items` |
+| Hardening | 2 | a toolchain advisory; listener timeouts |
+
+Verified sound again, with the Phase 13–17 changes in place: grant enforcement in every tool and
+in the upstream path; `CredentialAAD` parity between seal and open; `SecretEnc` never serialized
+and plaintext scoped to `Execute`; `tool_call.requested` chained before execution and fail-closed,
+the decision row too; resume tokens hashed, subject-bound, one conditional UPDATE; the row-delete
+claim; four-eyes with no administrator exception; stateless session ids (HMAC over nonce, expiry,
+revision and subject, compared in constant time); custody convergence and the constant-time
+explicit-key compare; policy presence semantics and implicit deny; schema validation before
+policy; the upstream client (TLS 1.2 minimum, no redirects, 8 MiB body cap, credential
+redaction); `db_query` one statement, READ ONLY, tripwire, server-side timeouts; console
+escaping on every sink (`esc` on each interpolation, `pad` only ever receives fixed field names)
+under the nonce CSP; configuration strictness; the `PAM_*` table against `config.go`, default for
+default.
+
+### G32. The declared client name and the tool name are retained with no byte bound — open
+
+Only the request body is capped (1 MiB). `clientInfo.name/version` from `initialize` is cached
+per replica in `mcp.Sessions` (4096 entries, bounded by count, not bytes), and every
+`initialize` mints a new session id, so each one is a new entry; the same string is written raw
+to the `client` column of every chain row of that session and to `parked_calls.client` (the
+chain *detail* bounds it, the column does not). The `tools/call` name is kept raw in
+`Outcome.Tool`, remembered in the 4096-entry outcome cache and echoed to the agent.
+`initialize` is subject to no per-agent limit (`volumeRefusal` runs only inside `tools/call`;
+the authentication limiter counts failures only).
+
+*Probe:* a 400 KiB client name produced chain rows with a 409,602-byte `client` column; a
+600 KiB unknown tool name was cached verbatim (614,400 bytes) and echoed, with the chain detail
+at 301 bytes.
+
+*Scenario:* one agent key sends 4096 `initialize` requests with a ~1 MiB `clientInfo.name`: the
+replica holds ~4 GiB in its client cache against the 512Mi limit in `deploy/k8s`, with no
+throttle to cross; at the default 120 calls/min the chain grows by two near-megabyte rows per
+executed call. The threat model's LLM10 row claims unbounded consumption is controlled.
+
+### G33. An `initialize` inside a JSON-RPC batch re-initializes a live session — open
+
+The Phase 17 guard checks `mcp.MethodOf(body) == "initialize"`, and `MethodOf` returns `""`
+for any batch. A batch `[{"method":"initialize",…}]` sent with a live `Mcp-Session-Id` reaches
+the dispatcher, whose `initialize` handler overwrites the run's client provenance. The hardening
+entry below ("`initialize` inside a batch on a live session … closed") and the low-level
+document's "an `initialize` that carries a live session id is 400" hold for the single-request
+form only.
+
+*Probe:* the single form answered 400; the same request in a batch answered 200 and the next
+chain row carried the new client string. Provenance only; never consulted for a decision.
+
+### G34. The agent owner's case is preserved while every other identity comparison is case-insensitive — open
+
+`createUser` lowercases usernames; `createAgent` looks the owner up case-insensitively but
+stores the string as typed. Four-eyes and owner offboarding compare with `EqualFold`; policy
+compares `caller.on_behalf_of` and `not_agents` exactly.
+
+*Probe:* user `carol`, agent created with `"owner":"Carol"` is stored as `Carol`; a rule
+`when: { caller.on_behalf_of: carol }` denies it with "no matching policy rule". A
+`not_agents: [carol]` exclusion written to cover everything Carol is accountable for would not
+cover that agent.
+
+### G35. The `pending_approval`, `withdrawn` and `resumed` chain rows are best-effort — open
+
+`finish` turns an unwritable verdict into `failed: audit log unavailable; verdict not recorded`
+(Phase 17 hardening), but `park` logs and still returns `pending_approval` with a live resume
+token; `Withdraw` and `Resume` likewise log and continue. The hardening entry's struck-through
+"Only executions are fail-closed" reads as if every verdict now is. The later execution of an
+approved call remains fail-closed on its `requested` row, so nothing runs unrecorded; but the
+rate limiter counts `pending_approval` rows, so such a call is uncounted, and the run view shows
+no pending row for it.
+
+*Probe:* with the chain store failing, `require_approval` returned `pending_approval`, a token
+was issued and the row was parked; a deny under the same condition returned `failed … verdict
+not recorded`.
+
+### G36. `broker.approval.granted` / `.denied` primary-trail rows carry a literal `agent:-` — open
+
+`decideApproval` formats `agent:%s` with the constant `"-"` because the decided `Outcome`
+carries no agent. The chain row names the agent as actor, but the primary trail (what
+`/api/audit`, the OCSF export and the console show) names none.
+
+*Probe:* `call:"…" approve:true tool:"list_targets" agent:- status:executed`.
+
+### G37. The JSON Schema gate neither flags nor evaluates the draft-4 tuple form of `items` — open
+
+`UnsupportedSchema` descends into `items` only when it is an object, and `validateValue`
+applies `items` only when it is an object. A tool whose schema says `"items": [{"type":"string"}]`
+is pinned and every element passes unchecked, against G20's "refuses the rest".
+
+*Probe:* `UnsupportedSchema` returned `""`; `[1, true, {…}]` validated.
+
+### G38. Toolchain advisory GO-2026-6809 — open
+
+`govulncheck` reports GO-2026-6809 (CVE-2026-111943, `crypto/x509` distrusting compromised
+intermediates) against go1.27.2; fixed in go1.27.3, published 2026-10-21. `go.mod` carries no
+`toolchain` directive; the Dockerfile (`golang:1.27-alpine`) and CI (`go-version: "1.27"`,
+`check-latest`) float on 1.27.x, so a rebuild picks the fix up once the image and setup-go resolve
+it, and until then CI's `govulncheck` step fails. Hardening.
+
+### G39. Both HTTP servers set only `ReadHeaderTimeout` — open
+
+`cmd/pamvmcp/main.go` sets no `ReadTimeout` or `IdleTimeout` on either listener. Body size is
+bounded by `MaxBytesReader`; body time is not, so a client can hold a request open indefinitely
+on either surface. Hardening.
+
+### Documentation drift found by the same audit
+
+- `MANUAL.md`, both architecture documents, the threat model and `docs/README.md` stamp
+  v0.1.15 while this file, `CHANGELOG.md`, `ROADMAP.md` and the Kubernetes image tag say
+  v0.1.16; the low-level change log has no v0.1.16 row although §2.2 already describes the
+  sealed credential insert that release introduced.
+- The hardening bullet "Rate and budget default to off" below is stale: the rate has defaulted to
+  120/min since Phase 15.
+- `0005_chain_runs.sql` comments that the run columns are not HMAC-covered; they have been since
+  Phase 12 (the file is immutable by convention; the low-level document §2.6 is the place to say so).
+- `MANUAL.md` §1 describes a target as a machine or an upstream MCP server; postgres targets
+  (Phase 10) are missing from that sentence though §6.1 covers them.
+
+*Design observation, not a defect against any stated claim:* a parked call is executed on
+approval without re-running policy (only the agent key is re-validated), so with hot reload a
+rule changed to `deny` between parking and decision does not stop an approved call. Grants are
+re-checked inside `Execute`, so a revoked grant does.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-10-21 | Second audit recorded: G32–G39 and the documentation drift, all open; Phase 18 closes them one commit each. |
 | 2026-10-19 | Phase 17 hardening commits (v0.1.16): pinned CI tools, DB TLS warnings, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers. |
 | 2026-10-19 | Phase 17 (one commit per finding): G20, G21, G22, G23, G24, G25, G26, G27, G28, G29, G30, G31 (agent keys and user tokens). |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |
