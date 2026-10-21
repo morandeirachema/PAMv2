@@ -139,6 +139,29 @@ func MethodOf(body []byte) string {
 	return req.Method
 }
 
+// ContainsMethod reports whether a single request, or any item of a batch,
+// names method, so a transport can apply a per-method rule ("no initialize on
+// a live session") to batches too (gap G33). Garbage contains nothing.
+func ContainsMethod(body []byte, method string) bool {
+	trimmed := trimLeft(body)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if trimmed[0] != '[' {
+		return MethodOf(body) == method
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(body, &items) != nil {
+		return false
+	}
+	for _, item := range items {
+		if MethodOf(item) == method {
+			return true
+		}
+	}
+	return false
+}
+
 func trimLeft(b []byte) []byte {
 	for len(b) > 0 && (b[0] == ' ' || b[0] == '\t' || b[0] == '\n' || b[0] == '\r') {
 		b = b[1:]

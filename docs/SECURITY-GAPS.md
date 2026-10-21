@@ -352,7 +352,7 @@ for `credentials`, `key_material` and sealed outcomes.
 - **`renderScope` splices raw argument values** into the HMAC-covered `scope` column — closed
   (Phase 17): control characters become spaces and each value is cut at 120 runes.
 - **`initialize` inside a batch on a live session** ~~overwrites client provenance mid-run~~ —
-  closed (Phase 17): an `initialize` carrying a live `Mcp-Session-Id` is refused with 400.
+  closed (Phase 17 for the single request; the batch form was missed and is G33, closed in Phase 18): an `initialize` carrying a live `Mcp-Session-Id`, alone or inside a batch, is refused with 400.
 - **Policy cannot address nested arguments** (`args.a.b` is a literal key), so upstream tools
   with nested inputs can only be matched on the whole object.
 - **`custody` compares the explicit HMAC key with `!=`** — closed (Phase 17): constant-time.
@@ -425,7 +425,7 @@ well-formed unknown name stays a policy denial; the rate and budget alerts bound
 they carry. Proven end to end (`api.TestCallerStringsBounded`, `broker.TestToolNameShapeRefused`,
 `mcp.TestClientBounded`).
 
-### G33. An `initialize` inside a JSON-RPC batch re-initializes a live session — open
+### G33. An `initialize` inside a JSON-RPC batch re-initializes a live session — closed (Phase 18)
 
 The Phase 17 guard checks `mcp.MethodOf(body) == "initialize"`, and `MethodOf` returns `""`
 for any batch. A batch `[{"method":"initialize",…}]` sent with a live `Mcp-Session-Id` reaches
@@ -436,6 +436,9 @@ form only.
 
 *Probe:* the single form answered 400; the same request in a batch answered 200 and the next
 chain row carried the new client string. Provenance only; never consulted for a decision.
+
+*Closed:* `mcp.ContainsMethod` looks inside a batch, and a request naming `initialize` anywhere
+while carrying a live `Mcp-Session-Id` is 400 (`api.TestBatchInitializeOnLiveSessionRefused`).
 
 ### G34. The agent owner's case is preserved while every other identity comparison is case-insensitive — open
 
