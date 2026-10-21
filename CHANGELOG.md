@@ -10,6 +10,8 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   before any work (`failed`), never cached or echoed at the caller's length.
 - G33: an `initialize` inside a JSON-RPC batch sent with a live `Mcp-Session-Id` is refused with
   400, as the single form already was.
+- G34: an agent's `owner` is stored as the owning user's canonical (lowercase) username, so policy's
+  exact `caller.on_behalf_of` / `not_agents` comparisons agree with four-eyes and offboarding.
 
 ## v0.1.16 — 2026-10-19
 

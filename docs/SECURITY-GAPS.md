@@ -440,7 +440,7 @@ chain row carried the new client string. Provenance only; never consulted for a 
 *Closed:* `mcp.ContainsMethod` looks inside a batch, and a request naming `initialize` anywhere
 while carrying a live `Mcp-Session-Id` is 400 (`api.TestBatchInitializeOnLiveSessionRefused`).
 
-### G34. The agent owner's case is preserved while every other identity comparison is case-insensitive — open
+### G34. The agent owner's case is preserved while every other identity comparison is case-insensitive — closed (Phase 18)
 
 `createUser` lowercases usernames; `createAgent` looks the owner up case-insensitively but
 stores the string as typed. Four-eyes and owner offboarding compare with `EqualFold`; policy
@@ -450,6 +450,10 @@ compares `caller.on_behalf_of` and `not_agents` exactly.
 `when: { caller.on_behalf_of: carol }` denies it with "no matching policy rule". A
 `not_agents: [carol]` exclusion written to cover everything Carol is accountable for would not
 cover that agent.
+
+*Closed:* `createAgent` stores the owner as the user row's username, whatever case was typed
+(`api.TestOwnerStoredCanonically`). Existing rows are unaffected; an owner stored with capitals
+before this change should be re-created or its policy spelled to match.
 
 ### G35. The `pending_approval`, `withdrawn` and `resumed` chain rows are best-effort — open
 

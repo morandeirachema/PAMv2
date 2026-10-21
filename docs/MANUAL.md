@@ -233,7 +233,8 @@ call fails: a secret nobody can account for must not exist.
 
 An agent key is the agent's identity. It needs a **name** (same shape as a target name) and an
 **owner**, an existing user who is held accountable and who may not approve this agent's own
-calls. The key is returned once.
+calls; it is stored as that user's username whatever case you type, so policy's
+`caller.on_behalf_of` and `not_agents` match it exactly. The key is returned once.
 
 ```bash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
