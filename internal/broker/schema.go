@@ -155,6 +155,11 @@ func UnsupportedSchema(schema map[string]any) string {
 			return k
 		}
 	}
+	// `items` in its array (tuple) form is draft-4's prefixItems: the gate only
+	// evaluates the object form, so the array form is refused too (gap G37).
+	if _, ok := schema["items"].([]any); ok {
+		return "items[]"
+	}
 	for _, key := range []string{"properties"} {
 		if props, ok := schema[key].(map[string]any); ok {
 			for _, v := range props {

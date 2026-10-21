@@ -490,13 +490,16 @@ carries no agent. The chain row names the agent as actor, but the primary trail 
 both name it); the sealed outcome the agent collects is stored before that and carries no such
 field (`api.TestApprovalRowsNameTheAgent`).
 
-### G37. The JSON Schema gate neither flags nor evaluates the draft-4 tuple form of `items` — open
+### G37. The JSON Schema gate neither flags nor evaluates the draft-4 tuple form of `items` — closed (Phase 18)
 
 `UnsupportedSchema` descends into `items` only when it is an object, and `validateValue`
 applies `items` only when it is an object. A tool whose schema says `"items": [{"type":"string"}]`
 is pinned and every element passes unchecked, against G20's "refuses the rest".
 
 *Probe:* `UnsupportedSchema` returned `""`; `[1, true, {…}]` validated.
+
+*Closed:* `UnsupportedSchema` reports `items[]` for the array form at any depth, so such a tool
+is skipped at pin time like one using `prefixItems` (`broker.TestRawSchemaValidation`).
 
 ### G38. Toolchain advisory GO-2026-6809 — open
 
