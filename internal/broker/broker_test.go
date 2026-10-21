@@ -295,6 +295,7 @@ func TestRawSchemaValidation(t *testing.T) {
 		{"type": "object", "oneOf": []any{}},
 		{"type": "object", "properties": map[string]any{"a": map[string]any{"$ref": "#/x"}}},
 		{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "array", "items": map[string]any{"anyOf": []any{}}}}},
+		{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "array", "items": []any{map[string]any{"type": "string"}}}}}, // tuple form (G37)
 	} {
 		if UnsupportedSchema(sch) == "" {
 			t.Fatalf("%v not flagged", sch)

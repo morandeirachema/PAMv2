@@ -16,6 +16,8 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   and refused (`failed: audit log unavailable; call refused`) instead of returning a resume token.
 - G36: `POST /api/approvals/{id}/approve|deny` answers with `agent` set and the
   `broker.approval.granted|denied` audit rows carry `agent:"<name>"` instead of `agent:-`.
+- G37: an upstream tool whose schema uses `items` in its array (tuple) form is skipped at pin
+  time (`upstream.tool_skipped … keyword:items[]`) instead of being pinned unevaluated.
 
 ## v0.1.16 — 2026-10-19
 
