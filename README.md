@@ -158,8 +158,10 @@ auditor, and a deliberately austere **AS/400 green-screen console** to use them 
 
 ## Status
 
-Built phase by phase, every phase functional end to end. **All planned phases have
-shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
+Built phase by phase, every phase functional end to end. Phases 0–18 have shipped.
+**Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
+2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
+19–30 are the committed next run, one tag each.
 
 | Phase | What | Status |
 |---|---|---|
@@ -182,6 +184,19 @@ shipped**; the **[roadmap](ROADMAP.md)** holds what comes next.
 | 16 | Database leg tripwire and server-side timeout, paged chain, readiness pings the store, CI proves the HA claim on Postgres and boots the image | ✅ v0.1.14 |
 | 17 | The Low audit findings, one commit each: redaction, scoped approvals queue, withdraw, sweeps, hot reload, signed alerts, stricter schema gate, in-place key rotation | ✅ v0.1.15 |
 | 18 | Second self-audit, one commit each: bounded client string and tool name, batched re-initialize refused, canonical owner, fail-closed pending row, approval rows name the agent, tuple `items` refused, toolchain pinned, listener timeouts | ✅ v0.1.17 |
+| 19 | Agent registry: purpose, kind, environment, lifecycle with retirement, owner transfer; policy on `caller.kind` and `caller.environment` | ⬜ |
+| 20 | Policy simulation: evaluate one call, replay recorded calls through a candidate policy, `-checkpolicy` | ⬜ |
+| 21 | Result guardrails: the credential the broker opened and secret-shaped values redacted from results, counted in the chain | ⬜ |
+| 22 | Kill switch: per agent and global, persisted in the store, effective on every replica | ⬜ |
+| 23 | Time-bound grants and just-in-time access: `request_access` / `release_access`, expiring grants, who granted and why | ⬜ |
+| 24 | Risk signals: a per-agent score and level from the chain, automatic suspension over a threshold | ⬜ |
+| 25 | Access reviews: idle agents, unused and standing grants, orphans, old credentials; certify or revoke | ⬜ |
+| 26 | Workload identity: JWT-bearing agents (OIDC, Kubernetes, SPIFFE) bound to issuer + subject | ⬜ |
+| 27 | Secretless upstreams: `oauth_client` credentials minted per call, the static secret never reaches the MCP server | ⬜ |
+| 28 | OAuth 2.1 protected resource: RFC 9728 metadata, resource audience, scopes | ⬜ |
+| 29 | Custody rotation: KEK re-wrap, chain-signer rotation, the bootstrap key is bootstrap only | ⬜ |
+| 30 | Read-only MCP for humans' own assistants, under the user's identity, opt-in | ⬜ |
+| 31–43 | Delegation chains · session recording · `http_call` · SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 

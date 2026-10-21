@@ -167,13 +167,266 @@ A read-only code review of the last three phases, every finding verified before 
 - Closed one commit each, in order: G32 the declared client string is clipped to 128 runes before it is cached or chained, and a tool name outside the MCP shape is refused before any work · G33 an `initialize` inside a batch on a live session is refused like the single form · G34 the agent owner is stored as the user's canonical username · G35 the `pending_approval` row is fail-closed · G36 approval rows and responses name the agent · G37 the schema gate refuses `items` in its array form · G38 the Go toolchain is pinned past GO-2026-6809 · G39 both listeners bound request and idle time · the documentation drift the audit found (stamps, a stale hardening bullet, the migration comment, postgres targets in the manual's first paragraph).
 - Noted, not changed: a parked call is executed on approval under the policy in force when it was parked (only the agent key is re-validated); grants are re-checked inside `Execute`.
 
-## What is left (after Phase 18)
+## The agentic-PAM plan: Phases 19–43
 
-Every planned phase has shipped (v0.1.17). **Every finding of both self-audits in
-[SECURITY-GAPS.md](docs/SECURITY-GAPS.md) is closed** except the G31 remainder; the hardening
-items remain, then the backlog below, in rough priority:
+> Written 2026-10-22 against what Palo Alto Networks' **Idira** (the CyberArk estate, introduced
+> 2026-05-12 after the acquisition closed in February 2026) and **BeyondTrust Pathfinder** shipped
+> or announced for AI agents during 2026. The sources are listed at the foot of this file; every
+> capability attributed to a vendor is taken from them, and each phase names the capability it
+> mirrors. PAMvMCP is one broker for one requester kind, so the plan takes what those platforms do
+> **at the point of action** (identity, JIT privilege, policy, guardrails, audit, revocation) and
+> leaves out what needs an estate PAMvMCP does not have (SaaS discovery connectors, endpoint
+> agents, browsers). Order is a hard constraint. Phases 19–30 are the committed next run; 31–43
+> follow. One tag per phase: Phase N ships as `v0.1.(N−1)`.
 
-- **SPIFFE JWT-SVID** agent identity and RFC 8693 delegation chains (sub-agents).
-- **OAuth 2.1** as the MCP-prescribed authorization for HTTP transports (PAMvMCP as resource server).
-- **More native tools**: `winrm_exec`, `k8s_*`, SQL Server.
-- **Secretless upstreams**: short-lived upstream tokens minted per call where the upstream supports it (Zero Standing Privilege for MCP).
+### Capability map
+
+| What the vendors ship or announced (2026) | Who | Phase |
+|---|---|---|
+| *Agent Context and Ownership*, *Agent Lifecycle Management*; "establish ownership", "decommission NHIs" | Idira; BeyondTrust NHI Governance | 19 |
+| *Agent Kill Switch*; a risky agent's access revoked at once | Idira; BeyondTrust + Forcepoint | 22 |
+| JIT, least-privilege access "for the duration of a task", automatic revocation when it completes; time-bound entitlements | Idira Agent Identity Broker; BeyondTrust Entitle, Password Safe | 23 |
+| Policies "tested against existing session logs to simulate their impact" | BeyondTrust AI Agent Security | 20 |
+| "Restricting credential access", stopping "credential exfiltration" before it leaves | BeyondTrust AI Agent Security; Prisma AIRS | 21 |
+| Detections and recommendations for AI agents; identity signals driving response | BeyondTrust Identity Security Insights; Idira → Cortex | 24 |
+| Access reviews, "stale, orphaned and abandoned" identities; continuous evaluation instead of quarterly reviews | BeyondTrust NHI Governance; Idira | 25 |
+| "A workload authenticates with an OIDC identity token"; workload identity tied to attestation | BeyondTrust Workload Credentials; Idira | 26 |
+| OAuth 2.1 between agents and MCP servers; the broker as authorization server proxy | Idira Agent Identity Broker; MCP authorization specification | 28 |
+| "Short-lived, auto-expiring credentials" instead of static secrets toward upstreams | BeyondTrust Workload Credentials; Idira zero standing privilege | 27 |
+| Secrets rotate; key and signer lifecycle | BeyondTrust Password Safe; Idira certificate lifecycle | 29 |
+| A read-only MCP server for humans' own assistants, under the user's identity, opt-in | BeyondTrust Pathfinder MCP Server, PathfinderAI | 30 |
+| Audits carrying "agent, client ID and user identity for every tool interaction"; sub-agents attributed to their source | Idira; BeyondTrust AI Agent Security | 31 |
+| "Action and communication audit logging"; session monitoring | Idira; BeyondTrust | 32 |
+| Boundaries on "which services, plugins and MCP servers an agent may connect to" | BeyondTrust AI Agent Security | 33 |
+| Zero standing privilege on hosts and data: credentials that exist only during use | Idira; BeyondTrust Workload Credentials | 34, 35 |
+| Credential rotation on the target | BeyondTrust Password Safe | 36 |
+| *Agent Discovery and Registry*; shadow agents | Idira; BeyondTrust | 37 |
+| Approvals where humans work | BeyondTrust Entitle | 38 |
+| Identity signals streamed to detection | Idira → Cortex; BeyondTrust ISI | 39 |
+| More brokered actions: Kubernetes, Windows, SQL Server | (backlog) | 40–42 |
+| "Recording and reviewing every privilege decision, assignment, revocation and exception" | Idira *Govern* | 43 |
+
+### Phase 19 — Agent registry: context, ownership, lifecycle ⬜ (v0.1.18)
+
+Mirrors Idira's *Agent Context and Ownership* and *Agent Lifecycle Management*, and NHI
+Governance's *establish ownership* and *decommission*.
+
+- `AgentKey` gains `purpose` (bounded free text), `kind` (the client family: `claude-code`, `cursor`, `custom`, …; name-shaped), `environment` (`prod`, `staging`, …; name-shaped) and a lifecycle `status`: `active` → `suspended` (today's disabled) → `retired`. Retiring is decommissioning: the key hash is erased, grants deleted, parked calls withdrawn; the row stays for the trail and the name is never reused. Migration 0008.
+- `PATCH /api/agents/{id}` (purpose, kind, environment), `POST /api/agents/{id}/owner` (transfer of accountability to another existing user, audited with both names), `POST /api/agents/{id}/retire`.
+- Policy reads `caller.kind` and `caller.environment`, so a rule can say "production agents only" or "no `custom` client against prod".
+- Console: the agent screen shows the four fields; options to retire and to transfer the owner.
+- Audit vocabulary: `agent.updated`, `agent.owner_changed`, `agent.retired`.
+- Proof: a retired agent's key is an opaque 401 and its grants are gone on another replica; a rule on `caller.environment` admits the staging agent and denies the production one; an owner transfer moves four-eyes with it (the new owner may not approve, the old one may).
+
+### Phase 20 — Policy simulation ⬜ (v0.1.19)
+
+BeyondTrust AI Agent Security lets policies be "tested against existing session logs to simulate
+their impact".
+
+- `POST /api/policy/evaluate {agent, tool, args}` → `{effect, rule_id, scope}` under the live policy, for admins and auditors: nothing runs, nothing is chained, the trail records `policy.evaluated`.
+- `POST /api/policy/simulate` takes a candidate policy and replays the recorded `tool_call.requested` rows (the full arguments are stored by digest since Phase 13) through the live and the candidate engine, returning every verdict that would change (`allow→deny`, `allow→require_approval`, …), totals, and the candidate rules that never matched. Window by `since` and `limit`.
+- `pamvmcp -checkpolicy FILE` validates a file offline with the same loader, for CI.
+- Proof: a candidate that tightens a rule reports exactly the recorded calls it would newly deny; an invalid candidate is refused without touching the live engine; evaluate consumes neither budget nor rate.
+
+### Phase 21 — Result guardrails: secrets never come back ⬜ (v0.1.20)
+
+BeyondTrust AI Agent Security "restricts credential access" and stops "credential exfiltration"
+before it happens; Prisma AIRS screens what crosses the agent boundary.
+
+- `internal/redact`: the credential the broker opened for this call is scrubbed from the result by exact match (`[REDACTED:credential]`), and a built-in pattern set (PEM private keys, AWS, GitHub and Slack tokens, JWTs, `password=`-style assignments, URLs carrying passwords) redacts by shape. `PAM_REDACT_FILE` adds patterns, hot-reloaded like the deny list; a file that yields nothing is fatal; the built-ins cannot be switched off.
+- Applied to native and upstream results before the result cap; the executed chain row carries `redactions:N`; an alert fires when N > 0.
+- Proof: `ssh_exec` of a command that echoes the account's password returns with the secret gone, the chain says `redactions:1`, the alert names the agent; an upstream tool returning a private key comes back scrubbed; a benign result is byte-identical.
+
+### Phase 22 — Kill switch ⬜ (v0.1.21)
+
+Idira ships an *Agent Kill Switch*; BeyondTrust's Forcepoint integration revokes a risky agent's
+access at once.
+
+- Per agent: `POST /api/agents/{id}/kill` (admin or approver) suspends the key, withdraws every parked call (the agent collects `failed: killed`), and the next request on any replica is 401; audited `agent.killed` with the reason; alerted.
+- Global: `POST /api/killswitch {engaged, reason}` persisted in the store (a `settings` table, migration 0009) so every replica sees it on its next request: `tools/call` and `broker/resume` are refused `denied: kill switch engaged` (chained, so the refusals are in the record), approvals answer 409, `initialize` and `tools/list` keep working so clients fail legibly. `GET /api/killswitch` feeds the console banner; release is a second, audited call.
+- Console: an emergency-stop option with confirmation; `*** KILL SWITCH ENGAGED ***` on every screen while it holds.
+- Proof: two replicas, engage on A, a call on B is refused at once; a parked call is withdrawn and its token dead; release restores; killing one agent leaves the others untouched.
+
+### Phase 23 — Time-bound grants and just-in-time access ⬜ (v0.1.22)
+
+Idira's *Agent Identity Broker* grants "just-in-time, least-privilege access for the duration of
+a task" and revokes it when the task completes; Entitle and Password Safe do the same for
+entitlements and secrets.
+
+- `TargetGrant` gains `expires_at`, `granted_by`, `justification`, `last_used_at` (migration 0010). An expired grant is absent for every tool and for `tools/list`; the minute sweep deletes it and audits `grant.expired`.
+- Two native tools: `request_access {target, minutes, justification}` and `release_access {target}`. Policy governs them like any tool (`require_approval` is the expected effect for production); when the call executes, by policy or by a human, the grant is written with its expiry, capped by `PAM_JIT_MAX_MIN` (default 480). `release_access` is the agent handing the privilege back when the task is done.
+- `POST /api/targets/{id}/grants` accepts `expires_in_minutes`; listings and the console show expiry and age.
+- Proof: an agent with no grant requests access, the call parks, the approver grants, the agent sees the target and runs `uptime`, releases, and the target is invisible again; a grant expiring mid-run is refused on the next call; the grant row names who granted it and why.
+
+### Phase 24 — Risk signals ⬜ (v0.1.23)
+
+BeyondTrust Identity Security Insights ships detections and recommendations for AI agents; Idira
+feeds identity signals to Cortex for response.
+
+- `internal/risk`: a per-agent score over a rolling window (`PAM_RISK_WINDOW_H`, 24) from the chain and the trail (denials, blocked commands, human denials, rate and budget refusals, redactions, drifted upstream calls) with weights that live in one table, and a level `low | elevated | high`.
+- `GET /api/risk` (every agent, highest first) and `GET /api/agents/{id}/risk` (the signals behind the number); console *Display Agent Risk*.
+- `PAM_RISK_SUSPEND_AT` (0 = off): when a call pushes an agent over it, the agent is suspended through the Phase 22 path (`reason:risk`) and alerted: the Forcepoint-style automatic response, inside the broker.
+- Proof: a scripted run of denials raises the score and the level; the threshold suspends the agent and its next call is 401; a clean agent stays `low`.
+
+### Phase 25 — Access reviews ⬜ (v0.1.24)
+
+NHI Governance moves from discovery to ownership, least privilege and decommissioning "stale,
+orphaned and abandoned" identities; Idira replaces periodic reviews with continuous evaluation.
+
+- `GET /api/reviews`: findings computed live: agents idle for `PAM_REVIEW_IDLE_DAYS` (30), grants unused as long, standing grants with no expiry, agents suspended by offboarding (orphans), keys with no expiry, credentials older than `PAM_REVIEW_CRED_DAYS` (90), targets no agent can reach. Each finding carries kind, subject, evidence and the suggested action.
+- Decisions: `POST /api/reviews/{kind}/{id}/certify` keeps it and silences the finding for one period; `…/revoke` applies the suggestion (delete the grant, retire the agent). Both audited under the reviewer (`review.certified`, `review.revoked`); certifications live in a `reviews` table (migration 0011).
+- Console *Access Reviews*: one screen, 1=Certify 4=Revoke.
+- Proof: an idle agent and a never-used standing grant surface; certifying silences for the period; revoking deletes the grant and the finding; an owner-offboarded agent is an orphan until retired or re-owned.
+
+### Phase 26 — Workload identity: JWT-bearing agents ⬜ (v0.1.25)
+
+BeyondTrust Workload Credentials: "a workload authenticates with an OIDC identity token, a policy
+engine evaluates the request, and a scoped credential is issued"; Idira ties workload identity to
+attestation. Kubernetes service-account tokens and SPIFFE JWT-SVIDs are both OIDC-shaped JWTs.
+
+- `PAM_AGENT_ISSUERS_FILE`: trusted issuers (`issuer`, `jwks_url` or `jwks_file`, `audience`), hot-reloaded. An agent may be bound to `{issuer, subject}` instead of holding a static key (`POST /api/agents` with `identity`); `agentAuth` verifies RS256 / ES256 / EdDSA signatures against the issuer's JWKS (cached, refreshed on an unknown `kid`, bounded), `exp`, `nbf`, `aud`, and resolves the agent by its binding. `caller.identity_kind` becomes `jwt`, so a rule can insist on an attested identity for production.
+- No new dependency: JWS verification over the standard library.
+- Proof: an in-process issuer; a token for the bound subject authenticates; a wrong audience, an expired token, an unknown key or an unbound subject is an opaque 401; policy tells a static-key agent from a JWT agent; the issuer's key rotation is picked up on the next unknown `kid`.
+
+### Phase 27 — Secretless upstreams ⬜ (v0.1.26)
+
+BeyondTrust Workload Credentials replace static secrets with "short-lived, auto-expiring
+credentials"; Idira's default is zero standing privilege.
+
+- Credential kind `oauth_client` for `mcp` targets: `token_url`, `client_id`, `scope` and the vaulted client secret. `Execute` mints an access token by client credentials (RFC 6749 §4.4), keeps it in memory until `expires_in` minus a skew, and injects it as the bearer; the static secret travels only to the token endpoint, never to the MCP server. The cache is dropped on kill, on credential change and on a 401.
+- `mcptest` grows a token endpoint that accepts only the vaulted client secret and an MCP server that accepts only its own live tokens.
+- Proof: the upstream never sees the client secret; a token expiring mid-run is re-minted; a wrong secret fails loudly and audits; two replicas each mint their own.
+
+### Phase 28 — OAuth 2.1 protected resource ⬜ (v0.1.27)
+
+The MCP authorization specification prescribes OAuth 2.1 for HTTP transports; Idira's Agent
+Identity Broker is an OAuth 2.1 proxy in front of MCP servers.
+
+- The MCP listener publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource` (`resource`, `authorization_servers`, `scopes_supported`, `bearer_methods_supported`); 401s carry `WWW-Authenticate: Bearer resource_metadata="…"`; access tokens are checked for the RFC 8707 resource audience. `PAM_OAUTH_RESOURCE`, `PAM_OAUTH_AUTHORIZATION_SERVERS`.
+- Scopes map to capabilities: `pam:tools` for `tools/call` and resume, `pam:inventory` for the listings; a token without the scope is 403 `insufficient_scope` with the challenge.
+- Proof: a client following the discovery flow lands on the right issuer; a token minted for another resource is refused; the scope gates hold; static keys keep working unchanged.
+
+### Phase 29 — Custody rotation: the G31 remainder ⬜ (v0.1.28)
+
+Password Safe "vaults, rotates and enforces just-in-time access" for workload secrets; the same
+lifecycle must hold for PAMvMCP's own keys.
+
+- **KEK re-wrap**: `pamvmcp -rewrap` with `PAM_MASTER_KEY_OLD` re-wraps every vault token (credentials, key material, stored outcomes) under the new master key in one transaction and refuses to leave a mixed state; the server checks at start that every token opens.
+- **Chain-signer rotation**: `POST /api/audit/signer/rotate` seals a new seed; the hand-over row is signed by the old key and names the new public key; `GET /api/audit/head` lists the lineage and verification follows it.
+- **The bootstrap key is bootstrap only**: `PAM_API_KEY` is accepted while no admin user exists; afterwards it is refused and audited (`auth.bootstrap_refused`) unless `PAM_API_KEY_MODE=always` is set on purpose.
+- Proof: re-wrap, then everything decrypts under the new key only; a verify across the signer hand-over is `ok`; the bootstrap key stops working the moment the first admin exists.
+
+### Phase 30 — Read-only MCP for human assistants ⬜ (v0.1.29)
+
+BeyondTrust's Pathfinder MCP Server is one endpoint, a bearer from the user's profile, read-only
+tools namespaced per product, the user's identity enforced on every call, opt-in per site;
+PathfinderAI answers questions about identity risk in plain language.
+
+- `PAM_ADMIN_MCP=true` enables `POST /admin/mcp` on the administration listener for human tokens: `pam___list_targets`, `pam___list_agents`, `pam___list_grants`, `pam___list_approvals`, `pam___list_runs`, `pam___get_run`, `pam___audit_tail`, `pam___verify_chain`, `pam___risk`, `pam___reviews`, read-only by construction (no approve, no create), each gated by the capability of its REST twin, so an auditor's assistant sees what the auditor sees and no more.
+- Sessions bound to `user:<id>`; every call audited `admin_mcp.tool_call` with the user as actor and the declared client; the per-agent rate applies per user.
+- Proof: an approver's assistant lists the approvals it may decide and cannot decide them; an agent key on `/admin/mcp` is 401; the trail names the human and the client.
+
+### Phase 31 — Delegation chains ⬜ (v0.1.30)
+
+Idira audits "agent, client ID and user identity for every tool interaction"; BeyondTrust
+attributes each action to its source, "human or agent", and discovers sub-agents. A native
+`delegate {agent, minutes, tools}` tool lets an orchestrator mint a short-lived delegated bearer
+for a registered child agent, narrowed to a subset of the tools the parent itself may call; the
+child's chain rows carry `actor_chain: parent>child` (RFC 8693 `act` semantics), four-eyes
+resolves to the root owner, `caller.delegator` is a policy attribute, revoking the parent kills
+the children.
+
+### Phase 32 — Session recording ⬜ (v0.1.31)
+
+Idira's "Action and communication audit logging"; PAM session monitoring. Executed results are
+retained vault-sealed (`CallResultAAD`) for `PAM_RESULT_RETENTION_DAYS`, readable by auditors at
+`GET /api/runs/{session}/results/{call}` and in the run screen; the sweep expires them; off by
+default.
+
+### Phase 33 — `http_call` native tool ⬜ (v0.1.32)
+
+BeyondTrust bounds "which services, plugins and MCP servers an agent may connect to". Target kind
+`http`: base URL, an allow list of method + path patterns, a vaulted header credential injected
+inside `Execute`, response bounded and redacted, redirects never followed.
+
+### Phase 34 — SSH certificates: secretless hosts ⬜ (v0.1.33)
+
+Zero standing privilege on hosts: PAMvMCP holds a vaulted SSH CA key (`ssh_ca` credential) and
+signs a user certificate per call (principal, a validity of minutes, `source-address`); the host
+trusts the CA; there is no password to rotate or leak; `sshtest` learns to trust a CA.
+
+### Phase 35 — Ephemeral database roles ⬜ (v0.1.34)
+
+Zero standing privilege on data: a vaulted admin role creates `pam_<call>` `IN ROLE <template>
+VALID UNTIL` per call, the statement runs as it, `DROP ROLE` after; attribution visible in
+`pg_stat_activity`; gated by `PAM_TEST_DATABASE_URL` in CI.
+
+### Phase 36 — Credential rotation on the target ⬜ (v0.1.35)
+
+Password Safe rotation: `POST /api/credentials/{id}/rotate` for postgres (`ALTER ROLE … PASSWORD`)
+and ssh passwords (`chpasswd` over the current session), verified by a fresh login before the
+vault is updated and rolled back otherwise; `PAM_ROTATE_AFTER_DAYS` feeds the reviews.
+
+### Phase 37 — Kubernetes discovery connector ⬜ (v0.1.36)
+
+Idira's *Agent Discovery and Registry* and BeyondTrust's discovery of shadow agents, for the one
+environment PAMvMCP lives in: `GET /api/discovery/k8s` lists workloads labelled `pamvmcp.io/agent`
+through the API server with the pod's own service account, classifies them registered /
+unregistered / stale, and registers one by its service-account `{issuer, subject}` binding
+(Phase 26) in one call.
+
+### Phase 38 — Approval channels ⬜ (v0.1.37)
+
+Entitle-style approvals where humans work: the alert webhook grows Slack- and Teams-shaped cards
+with signed, single-use decision links (`POST /api/approvals/{id}/decide?t=…`), the same four-eyes
+and groups, the reason captured.
+
+### Phase 39 — SIEM streaming ⬜ (v0.1.38)
+
+Identity signals to detection (Idira → Cortex, Identity Security Insights): `PAM_SIEM_URL` batch
+export of OCSF rows with a durable cursor (at-least-once) and an RFC 5424 syslog-over-TLS option;
+back-pressure never blocks the broker.
+
+### Phase 40 — Kubernetes tools ⬜ (v0.1.39)
+
+`k8s_get`, `k8s_logs`, `k8s_rollout_restart` through the API server with a vaulted
+service-account token, namespace-scoped grants, no `exec`.
+
+### Phase 41 — `winrm_exec` ⬜ (v0.1.40)
+
+WinRM over HTTPS, the same guard → grant → chain → open → run path, proven against an in-process
+WS-Man stub.
+
+### Phase 42 — SQL Server `db_query` ⬜ (v0.1.41)
+
+Target kind `mssql`, one statement, read-only through a dedicated role and
+`ApplicationIntent=ReadOnly`, gated by `PAM_TEST_MSSQL_URL` in CI.
+
+### Phase 43 — Evidence packs and posture ⬜ (v0.1.42)
+
+Idira's *Govern*: "recording and reviewing every privilege decision, assignment, revocation and
+exception". `GET /api/audit/export?from=&to=` produces a signed bundle (rows, arguments, head,
+signer lineage), `pamvmcp -verify-export FILE` checks it offline, and a posture report counts
+standing against time-bound grants, agents by status and review coverage.
+
+## Sources for the plan (read 2026-10-22)
+
+Idira / CyberArk:
+
+- [Idira](https://www.paloaltonetworks.com/idira) and [Agentic Identity Security](https://www.paloaltonetworks.com/idira/agentic), Palo Alto Networks.
+- [Idira: our journey to democratize privilege controls](https://www.paloaltonetworks.com/blog/2026/05/idira-journey-democratize-privilege-controls/), 2026-05-12, and [What is democratized privilege management?](https://www.paloaltonetworks.com/blog/identity-security/democratized-privilege-management-idira/), 2026-07-01.
+- [Palo Alto Networks bets on identity security for autonomous AI with Idira launch](https://www.csoonline.com/article/4170761/palo-alto-bets-on-identity-security-for-autonomous-ai-with-idira-launch.html), CSO Online, 2026-05-13.
+- [Idira PAM + agentic AI security solutions](https://accutivesecurity.com/idira-solutions/) (module list: Agent Discovery and Registry, Agent Context and Ownership, Agent Identity Broker, Agent Kill Switch, Agent Lifecycle Management, Agent Audit and Governance).
+- [CyberArk docs: Secure AI agents](https://docs.cyberark.com/manage/latest/en/content/secureai/introduction.htm) and [architecture](https://docs.cyberark.com/manage/latest/en/content/secureai/architecture.htm) (Identity Broker as OAuth 2.1 authorization-server proxy; audits with agent, client ID and user; per-agent, per-tool access policies).
+- [idira-disco-mcp](https://github.com/infamousjoeg/idira-disco-mcp), a community OAuth 2.1 protected resource for the Idira Agent Identity Broker (RFC 9728 metadata, RFC 8707 audience).
+
+BeyondTrust Pathfinder:
+
+- [Unified privileged identity solution for AI agent coworkers and workloads](https://www.beyondtrust.com/press/industry-first-unified-privileged-identity-solution-for-ai-agent-coworkers), 2026-03-23 (Password Safe for agentic workloads; discovery connectors; Phantom Labs: 466.7% growth in enterprise AI agents).
+- [PathfinderAI and the Pathfinder MCP Server](https://www.beyondtrust.com/press/pathfinderai-powers-native-ai-identity-security-operations), 2026-04-27, and the [Pathfinder MCP gateway docs](https://docs.beyondtrust.com/bt-docs/docs/welcome-to-pathfinder-mcp-gateway) (one endpoint, bearer from the user's profile, read-only, namespaced tools, opt-in per site).
+- [AI Agent Security](https://www.beyondtrust.com/press/ai-agent-security), 2026-06-30 (private beta, GA Fall 2026 as an Endpoint Privilege Management add-on), with [Introducing AI Agent Security](https://beekeepers.beyondtrust.com/general-101/introducing-ai-agent-security-from-beyondtrust-8583) (discovery and attribution, policy simulation against session logs, runtime control, approval for high-risk actions).
+- [NHI Governance for every non-human and AI identity](https://www.beyondtrust.com/press/nhi-governance-for-non-human-and-ai-identities), 2026-07-09 (ownership, least privilege, decommissioning; GA Fall 2026).
+- [Native Pathfinder capabilities at Black Hat USA 2026](https://itwire.com/business-it-news/security/beyondtrust-showcases-the-first-wave-of-native-pathfinder-capabilities-for-every-identity-at-black-hat-usa-2026), 2026-08-05 (Workload Credentials: OIDC token → policy → short-lived credential).
+- [Identity Security Insights Q1 2026](https://www.beyondtrust.com/blog/entry/identity-security-insights-q1-2026-recap) (detections and recommendations for AI agents and platforms).
+
+Landscape: [Ranking the top 10 AI agent identity security vendors for 2026](https://aembit.io/blog/ranking-the-top-10-ai-agent-identity-security-vendors-for-2026/) (evaluation questions: which identity is verified, whose authority the agent carries, which credential reaches the destination, what evidence remains).

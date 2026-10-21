@@ -4,7 +4,9 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-_Nothing yet._
+- Roadmap: Phases 19–43 planned as the agentic-PAM plan (2026-10-22), benchmarked against
+  Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder; Phases 19–30 are
+  the committed next run, one tag each (Phase N ships as `v0.1.(N−1)`).
 
 ## v0.1.17 — 2026-10-21
 
