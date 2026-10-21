@@ -249,6 +249,8 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
    `rule:`, `via:mcp`.
 5. Response rendered per §2.9.
 
+Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTimeout` 2m, and no `WriteTimeout` because an execution may take minutes before its response is written (G39).
+
 ## 4. Configuration (env `PAM_*`)
 
 | Variable | Default | Meaning |

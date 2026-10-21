@@ -116,6 +116,15 @@ func runHealthcheck() error {
 	return nil
 }
 
+// newHTTPServer builds a listener with the time bounds a public surface needs
+// (gap G39): headers within 10s, the whole request within 30s (bodies are
+// capped at 1 MiB, so only a slow sender is cut), idle keep-alives dropped
+// after two minutes. No WriteTimeout on purpose: a brokered call may run for
+// minutes (the broker's execution ceiling) before its response is written.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+}
+
 // sslModeOf reads sslmode from a postgres URL ("prefer" when absent, pgx's default).
 func sslModeOf(rawURL string) string {
 	u, err := url.Parse(rawURL)
@@ -322,11 +331,7 @@ func run() error {
 		}
 	}
 
-	httpSrv := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	httpSrv := newHTTPServer(cfg.ListenAddr, srv.Handler())
 	errc := make(chan error, 2)
 	serve := func(name string, s *http.Server) {
 		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())
@@ -343,7 +348,7 @@ func run() error {
 	go serve("admin", httpSrv)
 	var mcpSrv *http.Server
 	if cfg.MCPEnabled() && cfg.MCPAddr != "" {
-		mcpSrv = &http.Server{Addr: cfg.MCPAddr, Handler: srv.MCPHandler(), ReadHeaderTimeout: 10 * time.Second}
+		mcpSrv = newHTTPServer(cfg.MCPAddr, srv.MCPHandler())
 		go serve("mcp", mcpSrv)
 	}
 

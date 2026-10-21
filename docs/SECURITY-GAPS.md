@@ -513,11 +513,15 @@ it, and until then CI's `govulncheck` step fails. Hardening.
 stage) compiles with the fixed standard library whatever Go the host carries; `govulncheck` is
 clean again. The pin is bumped as advisories land.
 
-### G39. Both HTTP servers set only `ReadHeaderTimeout` — open
+### G39. Both HTTP servers set only `ReadHeaderTimeout` — closed (Phase 18)
 
 `cmd/pamvmcp/main.go` sets no `ReadTimeout` or `IdleTimeout` on either listener. Body size is
 bounded by `MaxBytesReader`; body time is not, so a client can hold a request open indefinitely
 on either surface. Hardening.
+
+*Closed:* both listeners set `ReadTimeout` 30s and `IdleTimeout` 2m beside `ReadHeaderTimeout`
+10s, and deliberately no `WriteTimeout`, which would cut a long brokered execution's response
+(`main.TestHTTPServerTimeouts`).
 
 ### Documentation drift found by the same audit
 
