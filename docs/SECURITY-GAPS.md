@@ -348,7 +348,9 @@ for `credentials`, `key_material` and sealed outcomes.
   under its AAD, and the row inserted already sealed in one write.
 - **Denied/failed outcomes are chained best-effort.** ~~Only executions are fail-closed~~ —
   closed (Phase 17): a verdict whose chain row cannot be written is returned as `failed: audit
-  log unavailable; verdict not recorded`, never as a denial nobody can later verify.
+  log unavailable; verdict not recorded`, never as a denial nobody can later verify. The
+  `pending_approval` row followed in Phase 18 (G35); `withdrawn` and `resumed` are best-effort by
+  design, stated.
 - **`renderScope` splices raw argument values** into the HMAC-covered `scope` column — closed
   (Phase 17): control characters become spaces and each value is cut at 120 runes.
 - **`initialize` inside a batch on a live session** ~~overwrites client provenance mid-run~~ —
@@ -455,7 +457,7 @@ cover that agent.
 (`api.TestOwnerStoredCanonically`). Existing rows are unaffected; an owner stored with capitals
 before this change should be re-created or its policy spelled to match.
 
-### G35. The `pending_approval`, `withdrawn` and `resumed` chain rows are best-effort — open
+### G35. The `pending_approval`, `withdrawn` and `resumed` chain rows are best-effort — closed (Phase 18)
 
 `finish` turns an unwritable verdict into `failed: audit log unavailable; verdict not recorded`
 (Phase 17 hardening), but `park` logs and still returns `pending_approval` with a live resume
@@ -468,6 +470,13 @@ no pending row for it.
 *Probe:* with the chain store failing, `require_approval` returned `pending_approval`, a token
 was issued and the row was parked; a deny under the same condition returned `failed … verdict
 not recorded`.
+
+*Closed:* the `pending_approval` row is fail-closed like `requested`: when it cannot be written
+the parked row is dropped again, no token is handed out (the minted one expires unused) and the
+agent gets `failed: audit log unavailable; call refused` (`broker.TestPendingRowFailsClosed`).
+`withdrawn` and `resumed` stay best-effort, and the low-level document now says so: the claim
+(row delete) and the spend (token consume) they record have already happened and cannot be
+undone, and the sealed outcome settles the call either way.
 
 ### G36. `broker.approval.granted` / `.denied` primary-trail rows carry a literal `agent:-` — open
 
