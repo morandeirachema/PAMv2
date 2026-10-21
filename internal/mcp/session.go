@@ -45,6 +45,11 @@ type Sessions struct {
 
 const maxClientCache = 4096
 
+// MaxClientLen bounds the declared client string in runes (gap G32). It is
+// cached per replica and written to every chain row of the run, so an
+// unbounded value would be a memory and storage amplifier the agent controls.
+const MaxClientLen = 128
+
 // NewSessions returns a minter/verifier over key with sessions valid for ttl.
 func NewSessions(key []byte, ttl time.Duration) *Sessions {
 	if ttl <= 0 {
@@ -119,6 +124,7 @@ func (r *Sessions) Get(id, subject string) *Session {
 
 // SetClient caches the client a session declared (per replica, best-effort).
 func (r *Sessions) SetClient(id, client string) {
+	client = clipRunes(client, MaxClientLen)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.clients) >= maxClientCache {
@@ -128,6 +134,13 @@ func (r *Sessions) SetClient(id, client string) {
 		}
 	}
 	r.clients[id] = client
+}
+
+func clipRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 // Close forgets a session's cached provenance; the id itself simply expires.

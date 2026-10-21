@@ -58,7 +58,7 @@ func (s *Server) volumeRefusal(ctx context.Context, id *agentid.Identity, tool s
 		if n >= s.opts.RatePerMin {
 			out := &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: fmt.Sprintf("rate limit of %d calls per minute exceeded; slow down", s.opts.RatePerMin)}
 			s.audit(ctx, id.AgentName, ActionRateLimited, fmt.Sprintf("tool:%s owner:%s rate:%d used:%d", broker.Field(tool, 64), broker.Field(id.OnBehalfOf, 64), s.opts.RatePerMin, n))
-			s.alert(ctx, ActionRateLimited, id.AgentName, "tool "+tool)
+			s.alert(ctx, ActionRateLimited, id.AgentName, "tool "+broker.Field(tool, 64))
 			return out
 		}
 	}
@@ -71,7 +71,7 @@ func (s *Server) volumeRefusal(ctx context.Context, id *agentid.Identity, tool s
 		if n >= s.opts.BudgetPerDay {
 			out := &broker.Outcome{Tool: tool, Status: broker.StatusFailed, Reason: fmt.Sprintf("daily budget of %d calls exhausted", s.opts.BudgetPerDay)}
 			s.audit(ctx, id.AgentName, ActionBudgetExhausted, fmt.Sprintf("tool:%s owner:%s budget:%d used:%d", broker.Field(tool, 64), broker.Field(id.OnBehalfOf, 64), s.opts.BudgetPerDay, n))
-			s.alert(ctx, ActionBudgetExhausted, id.AgentName, fmt.Sprintf("tool %s, %d of %d used", tool, n, s.opts.BudgetPerDay))
+			s.alert(ctx, ActionBudgetExhausted, id.AgentName, fmt.Sprintf("tool %s, %d of %d used", broker.Field(tool, 64), n, s.opts.BudgetPerDay))
 			return out
 		}
 	}

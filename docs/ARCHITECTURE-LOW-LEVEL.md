@@ -184,7 +184,7 @@ rules:
 
 `Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
 `"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
-`ProcessCall` order: arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
+`ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) → full arguments stored by digest (fail closed) → `policy.Evaluate` → capability
 backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
 `context.WithoutCancel` + `WithExecTimeout` (10m) → `capResult` (strings shortened, then
@@ -215,7 +215,7 @@ allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
 `text/event-stream` — the server answers `application/json` (a server MAY). `initialize` returns
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
-forgets the replica's cached client provenance. An `initialize` that carries a live session id is 400 (a new run drops the header); a non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless (Phase 14):** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (bounded). Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
+forgets the replica's cached client provenance. An `initialize` that carries a live session id is 400 (a new run drops the header); a non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless (Phase 14):** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (4096 entries, each clipped to `mcp.MaxClientLen` = 128 runes before it is cached, so every chain and parked-call column that carries it is bounded too; gap G32). Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
 `broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), `broker/withdraw {token}` (cancel one's own parked call; the token is peeked, not spent), and the `notifications/initialized` notification. A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`.

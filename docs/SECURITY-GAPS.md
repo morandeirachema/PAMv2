@@ -397,7 +397,7 @@ escaping on every sink (`esc` on each interpolation, `pad` only ever receives fi
 under the nonce CSP; configuration strictness; the `PAM_*` table against `config.go`, default for
 default.
 
-### G32. The declared client name and the tool name are retained with no byte bound — open
+### G32. The declared client name and the tool name are retained with no byte bound — closed (Phase 18)
 
 Only the request body is capped (1 MiB). `clientInfo.name/version` from `initialize` is cached
 per replica in `mcp.Sessions` (4096 entries, bounded by count, not bytes), and every
@@ -416,6 +416,14 @@ at 301 bytes.
 replica holds ~4 GiB in its client cache against the 512Mi limit in `deploy/k8s`, with no
 throttle to cross; at the default 120 calls/min the chain grows by two near-megabyte rows per
 executed call. The threat model's LLM10 row claims unbounded consumption is controlled.
+
+*Closed:* the declared client string is clipped to `mcp.MaxClientLen` (128 runes) before it is
+cached, so it is bounded everywhere downstream (the chain and parked-call columns, the run
+view); a tool name outside `^[A-Za-z0-9_-]{1,64}$` is refused by the broker before any work as
+`failed: tool name must match …`, with the echoed and cached name clipped to 64 runes, and a
+well-formed unknown name stays a policy denial; the rate and budget alerts bound the tool name
+they carry. Proven end to end (`api.TestCallerStringsBounded`, `broker.TestToolNameShapeRefused`,
+`mcp.TestClientBounded`).
 
 ### G33. An `initialize` inside a JSON-RPC batch re-initializes a live session — open
 
