@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-21 · Reflects: Phases 0–17 (v0.1.16), Phase 18 in progress. **Audit of 2026-10-19:** two
+> Last updated: 2026-10-21 · Reflects: Phases 0–18 (v0.1.17). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -342,7 +342,9 @@ for `credentials`, `key_material` and sealed outcomes.
   Phase 17; the manual recommends `verify-full`.
 - **`InsecureIgnoreHostKey` without `PAM_SSH_KNOWN_HOSTS`** hands a password to a
   machine-in-the-middle. Logged; consider refusing password credentials without a pin.
-- **Rate and budget default to off.** A non-zero default rate costs nothing honest.
+- **Rate and budget default to off.** ~~A non-zero default rate costs nothing honest~~ — the rate
+  has defaulted to 120/min since Phase 15; the daily budget stays 0 (off) because a sensible
+  total is deployment-specific. (This bullet was stale until the 2026-10-21 audit.)
 - **Non-transactional credential create.** ~~A crash between insert and seal leaves a row with
   an empty secret~~ — closed (Phase 17): the id is reserved from the sequence, the secret sealed
   under its AAD, and the row inserted already sealed in one write.
@@ -523,7 +525,7 @@ on either surface. Hardening.
 10s, and deliberately no `WriteTimeout`, which would cut a long brokered execution's response
 (`main.TestHTTPServerTimeouts`).
 
-### Documentation drift found by the same audit
+### Documentation drift found by the same audit — closed (Phase 18)
 
 - `MANUAL.md`, both architecture documents, the threat model and `docs/README.md` stamp
   v0.1.15 while this file, `CHANGELOG.md`, `ROADMAP.md` and the Kubernetes image tag say
@@ -545,7 +547,8 @@ re-checked inside `Execute`, so a revoked grant does.
 
 | Date | Change |
 | --- | --- |
-| 2026-10-21 | Second audit recorded: G32–G39 and the documentation drift, all open; Phase 18 closes them one commit each. |
+| 2026-10-21 | Phase 18 (v0.1.17) closes G32–G39 and the documentation drift, one commit each. |
+| 2026-10-21 | Second audit recorded: G32–G39 and the documentation drift, all open. |
 | 2026-10-19 | Phase 17 hardening commits (v0.1.16): pinned CI tools, DB TLS warnings, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers. |
 | 2026-10-19 | Phase 17 (one commit per finding): G20, G21, G22, G23, G24, G25, G26, G27, G28, G29, G30, G31 (agent keys and user tokens). |
 | 2026-10-19 | Phase 16 closes G6, G13, G14, G18 — the last High and the remaining Medium findings. |

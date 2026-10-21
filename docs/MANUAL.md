@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–17 (v0.1.15). Every section is live.
+> Last updated: 2026-10-21 · Reflects: Phases 0–18 (v0.1.17). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -17,8 +17,8 @@ the audit trail. For *why* it is built this way read the
   with its own bearer key and sees a list of tools. It never sees a credential.
 - **Humans administer, approve and audit.** Three roles: `admin`, `approver`, `auditor`.
   Nobody connects *through* PAMvMCP.
-- **A target** is something privileged: a machine (SSH, Phase 3) or an upstream MCP server
-  (Phase 5). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
+- **A target** is something privileged: a machine (SSH, Phase 3), a PostgreSQL database
+  (Phase 10) or an upstream MCP server (Phase 5). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
   reach one target. No grant, no access.
 - **Policy** decides every call: first matching rule wins, no match is a deny. A rule may
   `allow`, `deny` or `require_approval` (a human decides; the agent collects the result later).
@@ -580,6 +580,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
 | 2026-10-19 | Phase 14 (v0.1.12): §5 offboarding and reserved names, §9 stateless sessions, §11 pins follow the store. |

@@ -4,7 +4,12 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-- Second self-audit of v0.1.16 recorded in `docs/SECURITY-GAPS.md` as G32–G39 plus documentation drift; Phase 18 closes them one commit each.
+_Nothing yet._
+
+## v0.1.17 — 2026-10-21
+
+- Phase 18 — a second self-audit of v0.1.16, recorded in `docs/SECURITY-GAPS.md` as G32–G39 plus
+  documentation drift and closed one commit each:
 - G32: the declared MCP client string is clipped to 128 runes (`mcp.MaxClientLen`) before it is
   cached or written to the chain; a `tools/call` name outside `^[A-Za-z0-9_-]{1,64}$` is refused
   before any work (`failed`), never cached or echoed at the caller's length.
@@ -20,6 +25,9 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   time (`upstream.tool_skipped … keyword:items[]`) instead of being pinned unevaluated.
 - G38: `go.mod` pins `toolchain go1.27.3` (GO-2026-6809 / CVE-2026-111943 in `crypto/x509`).
 - G39: both listeners set `ReadTimeout` 30s and `IdleTimeout` 2m beside `ReadHeaderTimeout`.
+- Docs: every stamp at v0.1.17, the v0.1.16 hardening row added to the low-level change log, the stale
+  "rate defaults to off" bullet corrected, the migration-0005 comment explained, postgres targets
+  named in the manual's opening. Kubernetes image tag v0.1.17.
 
 ## v0.1.16 — 2026-10-19
 

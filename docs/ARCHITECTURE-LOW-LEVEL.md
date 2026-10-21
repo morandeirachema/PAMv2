@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-19 · Reflects: Phases 0–17 shipped (v0.1.15). Items marked
+> Last updated: 2026-10-21 · Reflects: Phases 0–18 shipped (v0.1.17). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -153,7 +153,7 @@ return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best
 
 ### 2.6 `auditchain` ✅
 
-`HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written before Phase 11 keep their five-field form and a seven-field array never collides with a five-field one. The timestamp is recorded but not covered, so a database precision round-trip cannot break the
+`HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written before Phase 11 keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered predates Phase 12 and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`, Phase 8);
 `Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
 come from custody (`cmd/pamvmcp/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
@@ -346,6 +346,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `storetest` (10 cases) via `memstore.TestContract` always and `pgstore.TestContract` when
   `PAM_TEST_DATABASE_URL` is set (CI's Postgres service; locally a throwaway PostgreSQL 18). ✅
 - `ratelimit`, `alert` (delivery, non-blocking on a dead endpoint), `ocsf` (classification), `api.TestVolumeControlsAndAlerts`, `api.TestChainVerificationEndpoints`; `storetest` gains the budget count case. ✅
+- Phase 18: `api.TestCallerStringsBounded`, `TestBatchInitializeOnLiveSessionRefused`, `TestOwnerStoredCanonically`, `TestApprovalRowsNameTheAgent`; `broker.TestToolNameShapeRefused`, `TestPendingRowFailsClosed`, the tuple-`items` case in `TestRawSchemaValidation`; `mcp.TestClientBounded`, `TestContainsMethod`; `main.TestHTTPServerTimeouts`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -353,6 +354,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |
+| 2026-10-19 | **v0.1.16 hardening.** Pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named in `finish`, `policy.scopeValue`, `ReserveCredentialID` + sealed insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time `custody` compare, tests for custody and the admin handlers. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** One commit per Low finding: `api.redactor`, `broker.PendingApprovalsFor`, `WithdrawByToken` + `broker/withdraw`, `SweepResumeTokens`, `summarizeRuns` total floor + migration `0007_chain_clock`, console postgres, `policy.Watch`/`cmdguard.Watch` + `broker.SetEngine`/`api.SetGuard` + `PAM_CONFIG_RELOAD_SEC`, `maxAgentKeyDays`, `storeErrorMessage`, `alert.Webhook` queue + `Sign`/`Verify` + `PAM_ALERT_WEBHOOK_SECRET`, `broker.UnsupportedSchema` + bounds/items/additionalProperties, `SetAgentKeyToken`/`SetUserToken` + rotate routes. Routes 34 → 36. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** `store.Store.Ping`, `ChainStore.ListChainAfter` (both stores, suite), `auditchain.Verify` paged (`verifyPage`), `dbexec.escapeHatches`/`RefusedByTripwire`/`ErrEscapeHatch` + `SET LOCAL` timeouts, `api.readyz`, `listChain` cursor, `-healthcheck` TLS loopback, `broker/park_pg_test.go`, CI `-p 1` + image boot, deny-list SQL patterns, k8s probe note, image tag v0.1.14. No schema change. |
 | 2026-10-19 | **Phase 15 (v0.1.13).** `ratelimit.Exceeded`, `api.Options{RatePerMin, AuthFailures, TrustedProxyHops}` (replacing `Limiter`), `api.clientIP`, throttling in `authz` and `agentAuth`, `rateActions`; `mcp.MaxBatch`; `store.CountParkedCalls(subject)`, `ExtendResumeToken`; `broker.maxParkedPerAgent`, `WithApprovalGrace`, `WithExecTimeout`, `rememberJTI/jtiFor`, array-aware `capResult`, no cached results, detached `Execute`; `dbexec.MaxBytes`; `agentid` touches once a minute; config `PAM_AUTH_RATE_PER_MIN`, `PAM_TRUSTED_PROXY_HOPS`, `PAM_APPROVAL_GRACE_MIN`, `PAM_AGENT_RATE_PER_MIN` default 120. No route or schema change. |
