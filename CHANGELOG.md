@@ -18,6 +18,7 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   `broker.approval.granted|denied` audit rows carry `agent:"<name>"` instead of `agent:-`.
 - G37: an upstream tool whose schema uses `items` in its array (tuple) form is skipped at pin
   time (`upstream.tool_skipped … keyword:items[]`) instead of being pinned unevaluated.
+- G38: `go.mod` pins `toolchain go1.27.3` (GO-2026-6809 / CVE-2026-111943 in `crypto/x509`).
 
 ## v0.1.16 — 2026-10-19
 

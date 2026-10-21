@@ -501,13 +501,17 @@ is pinned and every element passes unchecked, against G20's "refuses the rest".
 *Closed:* `UnsupportedSchema` reports `items[]` for the array form at any depth, so such a tool
 is skipped at pin time like one using `prefixItems` (`broker.TestRawSchemaValidation`).
 
-### G38. Toolchain advisory GO-2026-6809 — open
+### G38. Toolchain advisory GO-2026-6809 — closed (Phase 18)
 
 `govulncheck` reports GO-2026-6809 (CVE-2026-111943, `crypto/x509` distrusting compromised
 intermediates) against go1.27.2; fixed in go1.27.3, published 2026-10-21. `go.mod` carries no
 `toolchain` directive; the Dockerfile (`golang:1.27-alpine`) and CI (`go-version: "1.27"`,
 `check-latest`) float on 1.27.x, so a rebuild picks the fix up once the image and setup-go resolve
 it, and until then CI's `govulncheck` step fails. Hardening.
+
+*Closed:* `go.mod` pins `toolchain go1.27.3`, so every build (developer, CI, the image's build
+stage) compiles with the fixed standard library whatever Go the host carries; `govulncheck` is
+clean again. The pin is bumped as advisories land.
 
 ### G39. Both HTTP servers set only `ReadHeaderTimeout` — open
 
