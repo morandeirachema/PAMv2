@@ -161,6 +161,11 @@ A read-only code review of the last three phases, every finding verified before 
 - Hardening commits after the v0.1.15 tag (v0.1.16): pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers.
 - Still open from the audit: the bootstrap key as a permanent superuser, chain-signer rotation and a KEK re-wrap tool (G31 remainder); trust-any host keys without `PAM_SSH_KNOWN_HOSTS` (warned, not refused); nested arguments in policy; `pattern` in upstream schemas.
 
+### Phase 18 — Second audit, one commit each (gaps G32–G39) 🚧 (2026-10-21)
+
+- A second read-only self-audit of v0.1.16 (every source, the manifests, CI and the docs against each other, the toolchain run for real, each finding probed) is recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md): one Medium (G32, caller-controlled strings retained with no byte bound), five Low (G33–G37), two Hardening (G38, G39) and the documentation drift.
+- Closed one commit each, in order: (this list grows as each lands).
+
 ## What is left (after Phase 17)
 
 Every planned phase has shipped (v0.1.15). **Every High, Medium and Low finding of the
