@@ -104,6 +104,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 			writeError(w, http.StatusNotFound, "unknown session; initialize again")
 			return
 		}
+		// The same refusal for an initialize hidden inside a batch, which would
+		// otherwise re-initialize the live session the batch runs under (gap G33).
+		if mcp.ContainsMethod(body, "initialize") {
+			writeError(w, http.StatusBadRequest, "session already initialized; drop Mcp-Session-Id to start a new run")
+			return
+		}
 	}
 	// The upstream tool registry follows the store (gaps G2/G3) before any
 	// listing or call, so what this replica offers is what every replica offers.

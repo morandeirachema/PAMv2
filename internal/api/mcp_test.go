@@ -323,3 +323,31 @@ func mustChain(t *testing.T, h *mcpHarness) []store.ChainEvent {
 	}
 	return evs
 }
+
+// An initialize inside a JSON-RPC batch must not re-initialize the live
+// session the batch runs under, exactly as the single form is refused (gap G33).
+func TestBatchInitializeOnLiveSessionRefused(t *testing.T) {
+	h := newMCPHarness(t, inventoryPolicy)
+	resp, _ := h.rpc(h.botKey, "", "", "initialize", map[string]any{"protocolVersion": "2025-06-18", "clientInfo": map[string]any{"name": "first", "version": "1"}})
+	sid := resp.Header.Get("Mcp-Session-Id")
+	batch := `[{"jsonrpc":"2.0","id":2,"method":"ping"},{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"second","version":"2"}}}]`
+	req, _ := http.NewRequest("POST", h.srv.URL+"/mcp", bytes.NewReader([]byte(batch)))
+	req.Header.Set("Authorization", "Bearer "+h.botKey)
+	req.Header.Set("Mcp-Session-Id", sid)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 400 {
+		t.Fatalf("batched initialize on a live session: %d", res.StatusCode)
+	}
+	_, out := h.rpc(h.botKey, sid, "2025-06-18", "tools/call", map[string]any{"name": "list_targets", "arguments": map[string]any{}})
+	if out == nil {
+		t.Fatal("tools/call failed")
+	}
+	evs, _ := h.st.ListChain(t.Context(), 0)
+	if last := evs[len(evs)-1]; last.Client != "first/1" {
+		t.Fatalf("provenance overwritten: %q", last.Client)
+	}
+}

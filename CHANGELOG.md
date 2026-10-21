@@ -8,6 +8,8 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 - G32: the declared MCP client string is clipped to 128 runes (`mcp.MaxClientLen`) before it is
   cached or written to the chain; a `tools/call` name outside `^[A-Za-z0-9_-]{1,64}$` is refused
   before any work (`failed`), never cached or echoed at the caller's length.
+- G33: an `initialize` inside a JSON-RPC batch sent with a live `Mcp-Session-Id` is refused with
+  400, as the single form already was.
 
 ## v0.1.16 — 2026-10-19
 

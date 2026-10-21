@@ -164,7 +164,7 @@ A read-only code review of the last three phases, every finding verified before 
 ### Phase 18 — Second audit, one commit each (gaps G32–G39) 🚧 (2026-10-21)
 
 - A second read-only self-audit of v0.1.16 (every source, the manifests, CI and the docs against each other, the toolchain run for real, each finding probed) is recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md): one Medium (G32, caller-controlled strings retained with no byte bound), five Low (G33–G37), two Hardening (G38, G39) and the documentation drift.
-- Closed one commit each, in order: G32 the declared client string is clipped to 128 runes before it is cached or chained, and a tool name outside the MCP shape is refused before any work.
+- Closed one commit each, in order: G32 the declared client string is clipped to 128 runes before it is cached or chained, and a tool name outside the MCP shape is refused before any work · G33 an `initialize` inside a batch on a live session is refused like the single form.
 
 ## What is left (after Phase 17)
 
