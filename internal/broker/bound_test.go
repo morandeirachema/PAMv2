@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 )
@@ -33,5 +34,27 @@ func TestToolNameShapeRefused(t *testing.T) {
 	}
 	if out := b.ProcessCall(ctx, bot, Call{Tool: "no-such-tool", Args: Args{}}); out.Status != StatusDenied {
 		t.Fatalf("unknown well-formed tool: %+v", out)
+	}
+}
+
+// A require_approval call whose pending row cannot be chained is un-parked and
+// refused; no token is handed out (gap G35).
+func TestPendingRowFailsClosed(t *testing.T) {
+	ms := memstore.New()
+	b, tool := newBroker(t, approvalPolicy, failingChain{ms})
+	b.WithApproval(ms, testSealer(t), time.Hour)
+	ctx := context.Background()
+	out := b.ProcessCall(ctx, bot, Call{Tool: "echo", Args: Args{"target": "db"}})
+	if out.Status != StatusFailed || out.ResumeToken != "" || out.ApprovalID != "" || tool.ran != 0 || !strings.Contains(out.Reason, "audit log unavailable") {
+		t.Fatalf("%+v", out)
+	}
+	if n, _ := ms.CountParkedCalls(ctx, "", time.Now()); n != 0 {
+		t.Fatalf("%d parked rows left behind", n)
+	}
+	if q, _ := b.PendingApprovals(ctx); len(q) != 0 {
+		t.Fatal("queue not empty")
+	}
+	if cached, ok := b.Lookup(out.CallID); !ok || cached.Status != StatusFailed {
+		t.Fatalf("%+v %v", cached, ok)
 	}
 }

@@ -177,10 +177,18 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 	out.Status, out.ApprovalID, out.ResumeToken, out.ExpiresAt = StatusPendingApproval, out.CallID, token, &expires
 	stored := out
 	stored.ResumeToken = "" // the token is the agent's alone; never cached or stored
-	b.remember(stored)
+	// The pending row is fail-closed like `requested` (gap G35): a call the chain
+	// cannot show as parked is not parked. The row is dropped again, the token —
+	// never handed out — expires on its own, and the agent is told the record is
+	// unavailable rather than given a ticket to a call nobody can account for.
 	if err := b.chainEvent(ctx, id, c, ActionToolCallPending, stored, d.Reason+" resume_jti:"+jti[:16]); err != nil {
-		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
+		b.log.Error("audit chain unavailable; un-parking call", "call", out.CallID, "err", err)
+		_ = b.approvals.DeleteParkedCall(ctx, out.CallID)
+		out = Outcome{CallID: out.CallID, Tool: out.Tool, SessionID: out.SessionID, RuleID: out.RuleID, Scope: out.Scope, Status: StatusFailed, Reason: "audit log unavailable; call refused"}
+		b.remember(out)
+		return out
 	}
+	b.remember(stored)
 	return out
 }
 

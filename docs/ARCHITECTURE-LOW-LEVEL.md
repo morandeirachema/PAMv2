@@ -200,7 +200,7 @@ opens it, consumes the token, deletes the row (delivered once). Between the clai
 outcome `Resume` answers `pending_approval` ("decided; executing"); `storeOutcome` extends both
 the outcome and the token (`ExtendResumeToken`, never earlier) to at least now + grace
 (`WithApprovalGrace`, 5m). `maxParkedPerAgent` (32) beside `maxParked` via
-`CountParkedCalls(subject)`. `Decide(callID, Approver,
+`CountParkedCalls(subject)`. The `pending_approval` row is fail-closed like `requested` (G35): if it cannot be written the call is un-parked and refused (`audit log unavailable; call refused`) with no token; `withdrawn` and `resumed` are best-effort because the claim and the spend they record have already happened and the sealed outcome settles the call. `Decide(callID, Approver,
 approve, note)` gates in order: live → `approverPermitted` (admin, or a group of the rule's) →
 four-eyes (`EqualFold(approver, owner)`, no admin exception) → **claim** (`DeleteParkedCall`;
 `ErrNotFound` = another decider won) → `revalidate` → execute via the same `execute` path an
