@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 (v0.1.29). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 and the review fixes (v0.1.30). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -1112,6 +1112,7 @@ validated never reaches an upstream.
 | --- | --- |
 | 2026-10-22 | Phase 29 (v0.1.28): §12 re-wrap, signer rotation and the bootstrap-only key with the upgrade note; §3 `PAM_API_KEY_MODE`, `PAM_MASTER_KEY_OLD`; §2 `-rewrap`; §8 the lineage; §13 two rows. |
 | 2026-10-22 | Phase 30 (v0.1.29): §9.1 your assistant on PAMvMCP (`/admin/mcp`, the eleven read-only tools and their capabilities, the token as you acting, the per-human rate), `PAM_ADMIN_MCP` in §3. |
+| 2026-10-22 | Review fixes (v0.1.30): §6.8 `release_access` answers, §6.9 a re-enable restarts the risk window, §8 OCSF findings and concurrent signer rotation, §10.1 stopped calls, §6.3.1 JWKS retry, §7.1 replay of bound agents. |
 | 2026-10-22 | Phase 22 (v0.1.21): §10.1 the kill switch and killing one agent, §4.1 menu 8 and option 3, §12 containing an agent, §13 two rows. |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |

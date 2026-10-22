@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped (v0.1.29) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped and the review fixes (v0.1.30) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -335,6 +335,7 @@ nothing, chains nothing and counts against no agent.
 | Date | Change |
 | --- | --- |
 | 2026-10-22 | **Phase 29 (v0.1.28).** Custody rotation (§3, §4): the master key re-wraps all-or-nothing and is checked at start, the head signer rotates with an endorsed lineage every replica follows, the bootstrap key is bootstrap only. No change to zones or flows. |
+| 2026-10-22 | **Review fixes (v0.1.30).** G40–G49 closed: database results are redacted, an operator stop is not agent risk, workload login cannot be stalled by one issuer, signer rotation is a compare-and-swap. No change to zones or flows. |
 | 2026-10-22 | **Phase 30 (v0.1.29).** A human's own assistant joins Zone H as an MCP client of the administration path (§2): it reads with the human's token and writes nothing. §3 extended. Zone boundaries unchanged: the agent listener never carries the surface. |
 | 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch (§3, §6.2): one cluster-wide stop and a per-agent kill, persisted in the store and honoured by every replica within a second; a stop refuses, it never loses a parked call. No change to zones. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |

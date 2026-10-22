@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 (v0.1.29). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 and the review fixes (v0.1.30). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -656,6 +656,7 @@ counter or the OCSF classifier cannot name them without importing `api` or re-ty
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Review fixes (v0.1.30) close G40–G49, one commit each. |
 | 2026-10-22 | Review of Phases 19–30 recorded: G40–G49, all open. |
 | 2026-10-22 | Phase 29 (v0.1.28) closes the G31 remainder: KEK re-wrap, signer rotation, bootstrap-only key. |
 | 2026-10-21 | Phase 18 (v0.1.17) closes G32–G39 and the documentation drift, one commit each. |

@@ -6,6 +6,31 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.30 — 2026-10-22
+
+- Review fixes for Phases 19–30. A code review of `v0.1.17..v0.1.29` is recorded in
+  `docs/SECURITY-GAPS.md` as G40–G49 (three Medium, five Low, two Hardening) and closed one
+  commit each, every fix with a test that fails on the code before it.
+- G40: `db_query` rows reach the redactor; any composite result shape is walked, so no tool can
+  return a value the redactor skips.
+- G41: a call the engaged kill switch refuses is chained and trailed as
+  `broker.tool_call.stopped` (the agent is still told `denied`); no risk signal, rate count, run
+  denial count, policy replay or denial alert counts it, so an incident stop cannot suspend agents.
+- G42: `jwtid` never holds the verifier lock across a JWKS fetch; one fetch per issuer at a time;
+  every attempt opens a window (a minute, ten seconds while no keys have loaded).
+- G43: `store.SettingStore.SwapSetting` (compare-and-swap, both stores); a signer rotation
+  activates by swapping the lineage it read, and a racing rotation answers 409 and never signs.
+- G44: policy simulation replays a workload-bound agent as `caller.identity_kind: jwt`.
+- G45: retiring an agent retires the key first and withdraws its parked calls after.
+- G46: `release_access` answers `no grant to release on that target` for unknown and ungranted
+  targets alike.
+- G47: enabling an agent restarts its risk window (`risk_floor.<agent>` setting).
+- G48: `store.RewrapStore.VaultTokens`, a read-only walk; the start-up vault check no longer
+  locks every vault row.
+- G49: every Phase 19–30 action name is a constant in `store/actions.go`; OCSF classifies scope
+  and bootstrap-key refusals, risk suspensions and kill-switch stops as Detection Findings.
+- Roadmap: from Phase 31 on, Phase N ships as `v0.1.N`.
+
 ## v0.1.29 — 2026-10-22
 
 - Phase 30 — read-only MCP for human assistants. `PAM_ADMIN_MCP=true` serves `POST /admin/mcp`
