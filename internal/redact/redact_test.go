@@ -138,3 +138,35 @@ func TestWatchReloadsAndKeepsPreviousOnError(t *testing.T) {
 		t.Fatal("bad file not reported")
 	}
 }
+
+// Gap G40: db_query's rows are a [][]any, and any other composite shape a tool
+// returns (a typed slice, a struct, a named string) is walked too; a value
+// with nothing to remove keeps its type.
+func TestScrubValueEveryShape(t *testing.T) {
+	const pw = "vaulted-db-pw"
+	type cell struct{ Note string }
+	type named string
+	data := map[string]any{
+		"rows":    [][]any{{int64(1), pw, "password=hunter2hunter2"}, {int64(2), "plain", nil}},
+		"structs": []cell{{Note: "token: " + pw}},
+		"named":   named("leaked " + pw),
+		"count":   int64(2),
+	}
+	out, n := Builtin().ScrubValue(data, []string{pw})
+	if n != 4 {
+		t.Fatalf("redactions = %d, want 4: %v", n, out)
+	}
+	raw, _ := json.Marshal(out)
+	if strings.Contains(string(raw), pw) || strings.Contains(string(raw), "hunter2hunter2") || !strings.Contains(string(raw), `"plain"`) {
+		t.Fatalf("leaked or mangled: %s", raw)
+	}
+	// Nothing to remove: the typed value comes back as it went in.
+	clean := []cell{{Note: "nothing here"}}
+	got, n := Builtin().ScrubValue(clean, []string{pw})
+	if n != 0 {
+		t.Fatal(n)
+	}
+	if _, ok := got.([]cell); !ok {
+		t.Fatalf("a clean typed value changed type: %T", got)
+	}
+}

@@ -237,8 +237,41 @@ func (s *Set) walk(v any, exact []string) (any, int) {
 			n += m
 		}
 		return x, n
+	case [][]any: // db_query rows (dbexec.Result.Rows): gap G40
+		n := 0
+		for _, row := range x {
+			_, m := s.walk(row, exact)
+			n += m
+		}
+		return x, n
+	case nil, bool, json.Number, float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return v, 0
 	}
-	return v, 0
+	return s.walkOther(v, exact)
+}
+
+// walkOther handles every shape the cases above do not name (a typed slice, a
+// struct, a named string type), so a tool that returns one can never slip a
+// value past the redactor the way db_query's [][]any rows once did (gap G40).
+// Anything that encodes as a JSON object, array or string is decoded into the
+// generic form and walked; when nothing in it matched, the original value is
+// returned untouched, type and all.
+func (s *Set) walkOther(v any, exact []string) (any, int) {
+	raw, err := json.Marshal(v)
+	if err != nil || len(raw) == 0 || (raw[0] != '{' && raw[0] != '[' && raw[0] != '"') {
+		return v, 0
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var g any
+	if dec.Decode(&g) != nil {
+		return v, 0
+	}
+	out, n := s.walk(g, exact)
+	if n == 0 {
+		return v, 0
+	}
+	return out, n
 }
 
 // Scrub scrubs a JSON document: it is decoded (numbers kept verbatim), walked
