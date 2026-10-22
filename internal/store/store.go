@@ -206,6 +206,7 @@ type Store interface {
 	SettingStore
 	GrantLifecycleStore
 	AuditCountStore
+	ReviewStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -537,4 +538,25 @@ type GrantLifecycleStore interface {
 // the risk score reads by actor so no point is inferred from detail text.
 type AuditCountStore interface {
 	CountAuditActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error)
+}
+
+// Certification is a reviewer's decision to keep a finding as it is (Phase
+// 25): the finding of that kind on that subject id is hidden until Until, then
+// it comes back. One row per (kind, subject id); a second decision replaces it.
+type Certification struct {
+	Kind      string    `json:"kind"`
+	SubjectID int64     `json:"subject_id"`
+	By        string    `json:"by"`
+	At        time.Time `json:"at"`
+	Until     time.Time `json:"until"`
+	Note      string    `json:"note,omitempty"`
+}
+
+// ReviewStore keeps certifications. Findings themselves are never stored:
+// they are computed from the inventory on every read.
+type ReviewStore interface {
+	// PutCertification creates or replaces the row for (Kind, SubjectID).
+	PutCertification(ctx context.Context, c *Certification) error
+	// ListCertifications returns the rows still in force at now, by kind then id.
+	ListCertifications(ctx context.Context, now time.Time) ([]Certification, error)
 }

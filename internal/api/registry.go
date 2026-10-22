@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // The agent registry (Phase 19): what an agent is for, which client family
@@ -24,7 +27,7 @@ const maxPurposeRunes = 256
 func (s *Server) registryRoutes() {
 	s.mux.Handle("PATCH /api/agents/{id}", s.authz(auth.CapManageAgents, s.updateAgentContext))
 	s.mux.Handle("POST /api/agents/{id}/owner", s.authz(auth.CapManageAgents, s.transferAgentOwner))
-	s.mux.Handle("POST /api/agents/{id}/retire", s.authz(auth.CapManageAgents, s.retireAgent))
+	s.mux.Handle("POST /api/agents/{id}/retire", s.authz(auth.CapManageAgents, s.retireAgentHandler))
 }
 
 // agentContext is the registry's free-form slice of an agent, validated once
@@ -137,11 +140,12 @@ func (s *Server) transferAgentOwner(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, k)
 }
 
-// retireAgent decommissions an agent: terminal, replica-wide, and in one
-// transaction with the grants. Its parked calls are withdrawn so no human can
-// approve work for an agent that no longer exists; the agent collects
-// `failed: agent retired` if it ever asks.
-func (s *Server) retireAgent(w http.ResponseWriter, r *http.Request) {
+// errAuditUnavailable is returned by retireAgent when the retirement happened
+// but the trail could not record it; the caller answers 503 and says so.
+var errAuditUnavailable = errors.New("audit unavailable")
+
+// retireAgentHandler decommissions an agent on request.
+func (s *Server) retireAgentHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -156,24 +160,39 @@ func (s *Server) retireAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "agent is already retired")
 		return
 	}
-	parked := 0
-	if s.opts.Broker != nil {
-		parked = s.opts.Broker.WithdrawAllOf(r.Context(), k.Name, "agent retired")
-	}
-	now := time.Now().UTC()
-	grants, err := s.store.RetireAgentKey(r.Context(), id, now)
-	if err != nil {
+	grants, parked, err := s.retireAgent(r.Context(), k, principalFrom(r.Context()).Name)
+	switch {
+	case errors.Is(err, errAuditUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the agent was retired but not recorded — record it again")
+		return
+	case err != nil:
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot retire agent"))
 		return
 	}
-	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, "agent.retired", fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d", k.Name, id, k.Owner, grants, parked)); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the agent was retired but not recorded — record it again")
-		return
-	}
-	s.alert(r.Context(), "agent.retired", p.Name, fmt.Sprintf("agent %s retired by %s: %d grants removed, %d parked calls withdrawn", k.Name, p.Name, grants, parked))
-	k.RetiredAt, k.Disabled, k.TokenHash = &now, true, ""
 	writeJSON(w, http.StatusOK, map[string]any{"agent": k, "grants_removed": grants, "parked_withdrawn": parked})
+}
+
+// retireAgent decommissions an agent: terminal, replica-wide, and in one
+// transaction with the grants. Its parked calls are withdrawn so no human can
+// approve work for an agent that no longer exists; the agent collects
+// `failed: agent retired` if it ever asks. The one path for the registry's
+// retire and for an access review's revoke (Phase 25), so both leave the same
+// row. k is updated in place to its retired state on success.
+func (s *Server) retireAgent(ctx context.Context, k *store.AgentKey, actor string) (grants, parked int, err error) {
+	if s.opts.Broker != nil {
+		parked = s.opts.Broker.WithdrawAllOf(ctx, k.Name, "agent retired")
+	}
+	now := time.Now().UTC()
+	grants, err = s.store.RetireAgentKey(ctx, k.ID, now)
+	if err != nil {
+		return 0, parked, err
+	}
+	k.RetiredAt, k.Disabled, k.TokenHash = &now, true, ""
+	if err := s.mustAudit(ctx, actor, "agent.retired", fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d", k.Name, k.ID, k.Owner, grants, parked)); err != nil {
+		return grants, parked, fmt.Errorf("%w: %v", errAuditUnavailable, err)
+	}
+	s.alert(ctx, "agent.retired", actor, fmt.Sprintf("agent %s retired by %s: %d grants removed, %d parked calls withdrawn", k.Name, actor, grants, parked))
+	return grants, parked, nil
 }
 
 func orDash(s string) string {

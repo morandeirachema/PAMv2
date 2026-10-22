@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–24 shipped (v0.1.23) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–25 shipped (v0.1.24) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -141,6 +141,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Policy rehearsal** | Judge one would-be call under the live policy; replay the recorded calls through a candidate policy and list the verdicts that would change; `-checkpolicy` for CI. Nothing runs, nothing is chained | ✅ Phase 20 |
 | **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
+| **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 
 ## 4. Identities and roles
 
@@ -324,6 +325,7 @@ nothing, chains nothing and counts against no agent.
 | 2026-10-22 | **Phase 20 (v0.1.19).** Policy rehearsal: a human can judge one would-be call under the live rules and replay the recorded calls through a candidate file before it lands; §3 and §7 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** A guardrail on the way out: the credential PAMvMCP opened for a call, and anything shaped like a secret, is removed from the result before the agent sees it, whatever the host or upstream printed; the count is in the chain and the operator hears about it. One new component (the redactor) inside the control plane; no change to zones. |
 | 2026-10-22 | **Phase 24 (v0.1.23).** Risk signals: the record scores the agent and, at a threshold the operator sets, the broker's own containment step (disable, withdraw, audit, alert) runs without a human; §3 extended. No change to zones or flows. |
+| 2026-10-22 | **Phase 25 (v0.1.24).** Access reviews: governance as a live read of the inventory rather than a campaign; a human's only persistent mark is the decision to keep a finding; §3 extended. No change to zones or flows. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |
