@@ -97,3 +97,7 @@ const (
 // and the authority's fingerprint, so a login in a host's auth log is traced to
 // its call.
 const ActionSSHCertIssued = "ssh.cert_issued"
+
+// ActionDBRoleDropFailed (Phase 35): a role minted for one db_query call could
+// not be dropped after it; actor `system`. VALID UNTIL still bounds the role.
+const ActionDBRoleDropFailed = "db.role_drop_failed"

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -14,13 +16,17 @@ import (
 // vaulted role credential injected just in time. Same order as ssh_exec: grant →
 // deny list → credential → decrypt → connect. `mode` defaults to read_only, which
 // the SERVER enforces (a READ ONLY transaction), so policy can allow reads and
-// park `read_write` for a human without parsing SQL.
+// park `read_write` for a human without parsing SQL. With an ephemeral_role
+// credential (Phase 35) the vaulted login only mints a role for the call, and
+// the statement runs as that role. Every connection carries
+// `application_name = pamvmcp:<agent>:<call id>`.
 type dbQueryTool struct{ s *Server }
 
 func (t *dbQueryTool) Name() string { return "db_query" }
 func (t *dbQueryTool) Description() string {
 	return "Run one SQL statement on a granted postgres target. mode is read_only (default; the server refuses writes) " +
-		"or read_write. PAMvMCP authenticates with the vaulted role; the agent receives columns, rows, row_count, truncated or command."
+		"or read_write. PAMvMCP authenticates with the vaulted role, or runs it as a role created for this call and dropped after; " +
+		"the agent receives columns, rows, row_count, truncated or command."
 }
 func (t *dbQueryTool) InputSchema() map[string]string {
 	return map[string]string{"target": "string", "sql": "string", "mode": "string?", "username": "string?"}
@@ -59,17 +65,29 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	if err != nil {
 		return broker.Result{}, err
 	}
+	// What needs no connection is refused before anything is opened or, for an
+	// ephemeral credential, created on the server.
+	if err := dbexec.Precheck(sql); err != nil {
+		return broker.Result{}, err
+	}
 	secret, err := t.s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		return broker.Result{}, errors.New("credential cannot be opened")
 	}
 	broker.MarkOpened(ctx, secret) // scrubbed from the rows, whatever the query selects (Phase 21)
-	res, err := t.s.opts.DB.Query(ctx, target.Host, target.Port, target.Database, cred.Username, secret, sql, readOnly)
+	leg := dbexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database, User: cred.Username, Secret: secret,
+		App: dbexec.AppName(p.Name, broker.CallIDOf(ctx))}
+	data := map[string]any{"target": target.Name, "database": target.Database, "username": cred.Username, "mode": modeName(readOnly)}
+	var res dbexec.Result
+	if cred.Kind == store.CredEphemeralRole {
+		res, err = t.runEphemeral(ctx, p.Name, target, cred, leg, sql, readOnly, data)
+	} else {
+		res, err = t.s.opts.DB.QueryLeg(ctx, leg, sql, readOnly)
+	}
 	if err != nil {
 		return broker.Result{}, err
 	}
-	data := map[string]any{"target": target.Name, "database": target.Database, "username": cred.Username, "mode": modeName(readOnly),
-		"row_count": res.RowCount, "truncated": res.Truncated}
+	data["row_count"], data["truncated"] = res.RowCount, res.Truncated
 	if res.Columns != nil {
 		data["columns"], data["rows"] = res.Columns, res.Rows
 	}
@@ -77,6 +95,40 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		data["command"] = res.Command
 	}
 	return broker.Result{Data: data}, nil
+}
+
+// newRolePassword makes a minted role's password; a variable only so a test
+// can know it and prove it never leaves the call.
+var newRolePassword = dbexec.NewRolePassword
+
+// runEphemeral runs the statement as a role minted for this call alone (Phase
+// 35): the administrative login creates `pam_<call id>` in the credential's
+// template, the statement runs as it, and the role is dropped whatever the
+// statement did. Both passwords are marked opened. A drop that fails cannot
+// un-run the call: it is recorded under `system` and alerted, and the role's
+// VALID UNTIL still ends its logins with the call's window.
+func (t *dbQueryTool) runEphemeral(ctx context.Context, agent string, target *store.Target, cred *store.Credential, admin dbexec.Leg, sql string, readOnly bool, data map[string]any) (dbexec.Result, error) {
+	db := t.s.opts.DB
+	call := broker.CallIDOf(ctx)
+	e := dbexec.Ephemeral{Admin: admin, Template: cred.Template, Role: dbexec.RoleName(call), Password: newRolePassword()}
+	broker.MarkOpened(ctx, e.Password)
+	until, err := db.CreateRole(ctx, e)
+	if err != nil {
+		return dbexec.Result{}, err
+	}
+	defer func() {
+		if err := db.DropRole(ctx, e); err != nil {
+			detail := fmt.Sprintf("target:%s role:%s template:%s call:%s agent:%s valid_until:%s reason:%s",
+				broker.Field(target.Name, 64), e.Role, broker.Field(cred.Template, 64), call, broker.Field(agent, 64),
+				until.Format(time.RFC3339), broker.Field(err.Error(), 200))
+			t.s.audit(ctx, "system", store.ActionDBRoleDropFailed, detail)
+			t.s.alert(ctx, store.ActionDBRoleDropFailed, "system", detail)
+		}
+	}()
+	data["username"], data["template"], data["valid_until"] = e.Role, cred.Template, until.Format(time.RFC3339)
+	leg := admin
+	leg.User, leg.Secret = e.Role, e.Password
+	return db.QueryLeg(ctx, leg, sql, readOnly)
 }
 
 func modeName(readOnly bool) string {
@@ -91,17 +143,27 @@ func (t *dbQueryTool) pickCredential(ctx context.Context, targetID int64, userna
 	if err != nil {
 		return nil, fmt.Errorf("inventory unavailable: %w", err)
 	}
+	// `username` names the privileges the statement runs with: a password
+	// row's role, or an ephemeral row's template (the administrative role
+	// behind it is an operator's detail, not the agent's choice).
 	var out []store.Credential
 	for _, c := range creds {
-		if c.Kind == store.CredPassword && (username == "" || c.Username == username) {
-			out = append(out, c)
+		switch c.Kind {
+		case store.CredPassword:
+			if username == "" || c.Username == username {
+				out = append(out, c)
+			}
+		case store.CredEphemeralRole:
+			if username == "" || c.Template == username {
+				out = append(out, c)
+			}
 		}
 	}
 	switch {
 	case len(out) == 0 && username != "":
 		return nil, fmt.Errorf("no credential for username %q on this target", username)
 	case len(out) == 0:
-		return nil, errors.New("target has no password credential")
+		return nil, errors.New("target has no password or ephemeral_role credential")
 	case len(out) > 1:
 		return nil, errors.New("target has several credentials; name one with the username argument")
 	}

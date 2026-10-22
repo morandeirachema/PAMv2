@@ -14,6 +14,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
@@ -256,6 +257,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		TokenURL string `json:"token_url"`
 		ClientID string `json:"client_id"`
 		Scope    string `json:"scope"`
+		// Template: kind ephemeral_role (Phase 35), the role a per-call login
+		// joins; the secret is then the administrative role's password.
+		Template string `json:"template"`
 		Secret   string `json:"secret"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -282,6 +286,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		in.TokenURL, in.ClientID, in.Scope = "", "", "" // registration fields belong to oauth_client only
 	}
 	var publicKey, caFingerprint string
+	if in.Kind != store.CredEphemeralRole {
+		in.Template = ""
+	}
 	switch t.Kind {
 	case store.TargetKindSSH:
 		switch {
@@ -309,11 +316,17 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		}
 	case store.TargetKindPostgres:
 		switch {
-		case in.Kind != store.CredPassword:
-			writeError(w, http.StatusBadRequest, "a postgres target takes a password credential")
+		case in.Kind != store.CredPassword && in.Kind != store.CredEphemeralRole:
+			writeError(w, http.StatusBadRequest, "a postgres target takes a password or ephemeral_role credential")
 			return
 		case in.Username == "":
 			writeError(w, http.StatusBadRequest, "username (the database role) is required")
+			return
+		case in.Kind == store.CredEphemeralRole && !dbexec.ValidTemplate(in.Template):
+			writeError(w, http.StatusBadRequest, "template (the role each call's login joins: a plain identifier, not a pg_ role) is required for an ephemeral_role credential")
+			return
+		case in.Kind == store.CredEphemeralRole && in.Template == in.Username:
+			writeError(w, http.StatusBadRequest, "template must differ from the administrative username")
 			return
 		}
 	case store.TargetKindMCP, store.TargetKindHTTP:
@@ -362,7 +375,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "vault error")
 		return
 	}
-	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, TokenURL: in.TokenURL, ClientID: in.ClientID, Scope: in.Scope, PublicKey: publicKey, SecretEnc: enc}
+	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, TokenURL: in.TokenURL, ClientID: in.ClientID, Scope: in.Scope, PublicKey: publicKey, Template: in.Template, SecretEnc: enc}
 	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
 		writeError(w, storeStatus(err), "cannot create credential")
 		return
@@ -374,6 +387,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Kind == store.CredSSHCA {
 		detail += " ca:" + caFingerprint
+	}
+	if c.Kind == store.CredEphemeralRole {
+		detail += " template:" + c.Template
 	}
 	// A credential nobody can account for must not exist: audit or roll back.
 	if err := s.mustAudit(r.Context(), p.Name, "credential.create", detail); err != nil {

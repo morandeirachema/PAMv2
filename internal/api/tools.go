@@ -158,8 +158,14 @@ func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, ar
 	}
 	out := make([]map[string]any, 0, len(cs))
 	for _, c := range cs {
-		// Metadata only: SecretEnc never leaves this function.
-		out = append(out, map[string]any{"id": c.ID, "username": c.Username, "kind": c.Kind})
+		// Metadata only: SecretEnc never leaves this function. An ephemeral
+		// credential is shown by its template, the name db_query's `username`
+		// takes; the administrative login behind it is not the agent's business.
+		user := c.Username
+		if c.Kind == store.CredEphemeralRole {
+			user = c.Template
+		}
+		out = append(out, map[string]any{"id": c.ID, "username": user, "kind": c.Kind})
 	}
 	return broker.Result{Data: map[string]any{"target": target.Name, "credentials": out}}, nil
 }

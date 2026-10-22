@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–34 shipped (v0.1.34); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–35 shipped (v0.1.35); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -39,7 +39,7 @@ by *what policy allows*.
 |---|---|---|
 | LLM Prompt Injection (AML.T0051) | the primary threat | policy-over-arguments chokepoint, default deny, no standing credential |
 | LLM Jailbreak (AML.T0054) | bypassing the model's own guardrails | irrelevant to authorization — the gate is external to the model |
-| Valid Accounts / credential access | stealing the credential the agent uses | the agent has none; JIT injection; bearers stored as hashes only |
+| Valid Accounts / credential access | stealing the credential the agent uses | the agent has none; JIT injection; bearers stored as hashes only; on a database with an `ephemeral_role` credential the login a statement runs as exists for that call alone, is valid for minutes and is dropped after, and the vaulted login can only mint such roles (35) |
 | Exfiltration via the model | reading a secret out through tool output | no secret-returning tool; results capped; chain records result hash + size |
 | Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints |
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
@@ -105,6 +105,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 35.** Valid accounts on data: an `ephemeral_role` credential leaves no standing database login; each call runs as `pam_<call id>`, a member of a template only, valid for the call's window and dropped after; a drop that cannot run is a finding and an alert, and `VALID UNTIL` still ends the role's logins. |
 | 2026-10-22 | **Phase 34.** LLM02 and a new ATLAS row, standing host credentials: with an `ssh_ca` credential the host holds no password; each call presents a certificate signed for it alone, valid for minutes, traceable from the host's log to the chain, recorded before it is presented. |
 | 2026-10-22 | **Phase 33.** Request forgery through a brokered API: `http_call` holds an agent to one origin and an allow list of method + path patterns, refuses escape-shaped paths before policy, never follows a redirect or a proxy with the token, and scores an allow-list miss like a blocked command. LLM06 is narrowed for APIs the way the command guard narrows hosts. |
 | 2026-10-22 | **Phase 32.** LLM09: session recording keeps what each call returned to the agent, sealed to its call and run and re-verified against the chain on every read; every read is recorded fail-closed. New known boundary: retained results are production data at rest for the retention period. |
