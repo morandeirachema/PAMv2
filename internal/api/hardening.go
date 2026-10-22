@@ -94,6 +94,9 @@ func (s *Server) alertOutcome(ctx context.Context, id *agentid.Identity, out bro
 	case broker.StatusPendingApproval:
 		s.alert(ctx, "broker.approval.pending", id.AgentName, fmt.Sprintf("agent %s (owner %s) requests %s, call %s", id.AgentName, id.OnBehalfOf, out.Tool, out.CallID))
 	case broker.StatusDenied:
+		if broker.IsKillSwitchRefusal(out) {
+			return // the operator was alerted when the switch was thrown (gap G41)
+		}
 		s.alert(ctx, broker.ActionToolCallDenied, id.AgentName, fmt.Sprintf("%s denied by rule %q: %s", out.Tool, out.RuleID, out.Reason))
 	}
 }

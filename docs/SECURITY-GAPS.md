@@ -573,12 +573,14 @@ is removed. Phase 21's guarantee holds for `ssh_exec` and the upstream gateway o
 
 *Closed:* the walk knows `[][]any` and hands every other composite shape (a typed slice, a struct, a named string) to `walkOther`, which decodes it into the generic form and walks that, returning the original untouched when nothing matched; so no tool can return a shape the redactor skips. Proof: `redact.TestScrubValueEveryShape`; the live `api.TestDBQueryJIT` selects the role password and a secret-shaped value and gets `redactions: 2` with neither in the result (it fails on the unfixed walk).
 
-### G41. The kill switch feeds the risk score and can suspend every agent — open
+### G41. The kill switch feeds the risk score and can suspend every agent — closed (review fixes, v0.1.30)
 
 A call refused by the engaged kill switch is chained as `broker.tool_call.denied` under the
 agent and the dispatcher hands it to `riskAfter`; each counts two points. With
 `PAM_RISK_SUSPEND_AT` set, agents that retry during an incident are suspended one by one under
 actor `system`, stay suspended after the release, and the trail blames `risk` for an operator stop.
+
+*Closed:* a call the engaged switch refuses is chained and trailed as `broker.tool_call.stopped` (new constant in `store/actions.go`, re-exported by the broker; `broker.ActionOf` names it) while the agent is still told `denied`. Nothing that counts denials counts it (risk, the per-minute rate, run denials, policy replay), the dispatcher skips the risk check and the per-denial alert for it, and OCSF classifies it as a finding. Proof: `api.TestKillSwitchIsNotAgentRisk` (threshold 4, six calls while engaged: six `stopped` rows, no `denied`, no denial alert, score 0, the agent works after the release).
 
 ### G42. A JWKS fetch runs under the verifier-wide lock, unthrottled until keys load — open
 

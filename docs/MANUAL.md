@@ -945,8 +945,9 @@ auditors), both demanding a reason that goes on the record:
 
 - **The kill switch** is one cluster-wide stop. While it is engaged, every agent `tools/call` on
   every replica is answered `denied: kill switch engaged: <reason>` before its arguments are
-  stored or policy consulted (the denial is in the chain, so the record shows every call that hit
-  it); `broker/resume` and `broker/withdraw` answer `failed` **without spending the token**;
+  stored or policy consulted (the chain records each as `broker.tool_call.stopped`, so the record
+  shows every call that hit it, and an operator stop never counts as the agent's risk, rate or
+  denials); `broker/resume` and `broker/withdraw` answer `failed` **without spending the token**;
   approvals answer `409` and the call stays parked; `initialize` and `tools/list` keep working, so
   agents fail legibly rather than mysteriously. The state is one row in the database that each
   replica re-reads at most once a second, so a stop thrown anywhere holds everywhere within a

@@ -12,10 +12,14 @@ const (
 	ActionToolCallFailed    = "broker.tool_call.failed"
 	ActionToolCallWithdrawn = "broker.tool_call.withdrawn"
 	ActionToolCallResumed   = "broker.tool_call.resumed"
-	ActionApprovalGranted   = "broker.approval.granted"
-	ActionApprovalDenied    = "broker.approval.denied"
-	ActionApprovalRefused   = "broker.approval.refused"
-	ActionApprovalExpired   = "broker.approval.expired"
+	// ActionToolCallStopped is a call the engaged kill switch refused (Phase 22,
+	// gap G41): the agent is told `denied`, but the row is not a policy verdict
+	// and not the agent's doing, so nothing that counts denials counts it.
+	ActionToolCallStopped = "broker.tool_call.stopped"
+	ActionApprovalGranted = "broker.approval.granted"
+	ActionApprovalDenied  = "broker.approval.denied"
+	ActionApprovalRefused = "broker.approval.refused"
+	ActionApprovalExpired = "broker.approval.expired"
 	// ActionResultRedacted is the primary-trail row written under the agent
 	// when secret-shaped values were removed from a result (Phase 21).
 	ActionResultRedacted = "broker.result.redacted"

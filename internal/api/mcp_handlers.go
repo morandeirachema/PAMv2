@@ -201,9 +201,11 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 				return toolResult(*refusal), nil
 			}
 			out := s.opts.Broker.ProcessCall(ctx, id, call)
-			s.audit(ctx, id.AgentName, broker.ActionFor(out.Status), callDetail(id, call, out)+" via:mcp")
+			s.audit(ctx, id.AgentName, broker.ActionOf(out), callDetail(id, call, out)+" via:mcp")
 			s.alertOutcome(ctx, id, out)
-			s.riskAfter(ctx, id.AgentName, out.Status) // Phase 24: denied or failed is a signal
+			if !broker.IsKillSwitchRefusal(out) { // an operator stop is not the agent's risk (gap G41)
+				s.riskAfter(ctx, id.AgentName, out.Status) // Phase 24: denied or failed is a signal
+			}
 			return toolResult(out), nil
 		},
 		// broker/withdraw cancels the caller's own parked call by its resume token
