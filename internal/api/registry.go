@@ -179,15 +179,18 @@ func (s *Server) retireAgentHandler(w http.ResponseWriter, r *http.Request) {
 // retire and for an access review's revoke (Phase 25), so both leave the same
 // row. k is updated in place to its retired state on success.
 func (s *Server) retireAgent(ctx context.Context, k *store.AgentKey, actor string) (grants, parked int, err error) {
-	if s.opts.Broker != nil {
-		parked = s.opts.Broker.WithdrawAllOf(ctx, k.Name, "agent retired")
-	}
+	// Retire first, withdraw after (gap G45): a retirement that fails (a
+	// concurrent retire, a store error) must cancel nothing, and once the key
+	// is retired it cannot park a call the withdrawal would miss.
 	now := time.Now().UTC()
 	grants, err = s.store.RetireAgentKey(ctx, k.ID, now)
 	if err != nil {
-		return 0, parked, err
+		return 0, 0, err
 	}
 	k.RetiredAt, k.Disabled, k.TokenHash = &now, true, ""
+	if s.opts.Broker != nil {
+		parked = s.opts.Broker.WithdrawAllOf(ctx, k.Name, "agent retired")
+	}
 	if err := s.mustAudit(ctx, actor, "agent.retired", fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d", k.Name, k.ID, k.Owner, grants, parked)); err != nil {
 		return grants, parked, fmt.Errorf("%w: %v", errAuditUnavailable, err)
 	}

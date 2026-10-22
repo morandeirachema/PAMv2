@@ -609,12 +609,14 @@ never sets `Kind`, so a candidate rule on `caller.identity_kind` misjudges every
 
 *Closed:* the replay looks each agent up once and carries `agentid.KindOf` beside its kind and environment, so `caller.identity_kind` is judged as it is enforced; an agent no longer in the registry replays as a key. Proof: `api.TestWorkloadIdentity` replays a candidate that admits keys only and sees the bound agent's call flip from allow to deny; the old replay reported deny to allow.
 
-### G45. Retirement withdraws parked calls before it retires the agent — open
+### G45. Retirement withdraws parked calls before it retires the agent — closed (review fixes, v0.1.30)
 
 `retireAgent` calls `WithdrawAllOf` and then `RetireAgentKey`. A retirement that then fails (a
 concurrent retire answers `ErrConflict`, or a store error) has already cancelled every parked
 call as `agent retired` while the agent stays active, and a call parked between the two steps
 survives the retirement.
+
+*Closed:* `retireAgent` retires first (`RetireAgentKey`: retired, disabled, key hash replaced, grants deleted, one step) and withdraws the parked calls after, so a retirement that fails cancels nothing and a retired key can park nothing the withdrawal would miss. Proof: `api.TestFailedRetireWithdrawsNothing` (a store whose retirement fails: the call stays parked; the real retirement then withdraws it); on the old order the failed retirement had already withdrawn the call.
 
 ### G46. `release_access` tells an unknown target from one the agent holds no grant on — open
 
