@@ -582,13 +582,15 @@ actor `system`, stay suspended after the release, and the trail blames `risk` fo
 
 *Closed:* a call the engaged switch refuses is chained and trailed as `broker.tool_call.stopped` (new constant in `store/actions.go`, re-exported by the broker; `broker.ActionOf` names it) while the agent is still told `denied`. Nothing that counts denials counts it (risk, the per-minute rate, run denials, policy replay), the dispatcher skips the risk check and the per-denial alert for it, and OCSF classifies it as a finding. Proof: `api.TestKillSwitchIsNotAgentRisk` (threshold 4, six calls while engaged: six `stopped` rows, no `denied`, no denial alert, score 0, the agent works after the release).
 
-### G42. A JWKS fetch runs under the verifier-wide lock, unthrottled until keys load — open
+### G42. A JWKS fetch runs under the verifier-wide lock, unthrottled until keys load — closed (review fixes, v0.1.30)
 
 `jwtid.Verifier.keyFor` holds `v.mu` across `fetchJWKS` (up to 10 s), and the once-a-minute
 refresh limit applies only once `st.keys` is set. While an issuer's keys have not loaded (an
 unreachable JWKS at start, a failed first fetch), every token naming that issuer, signature
 unchecked because the key comes first, triggers another fetch queued behind the one lock, so
 authentication stalls for every issuer and every bound agent.
+
+*Closed:* `keyFor` takes the verifier lock only to read and write the key maps; the fetch runs under a per-issuer `fetchMu`, so callers for the same issuer wait for the one fetch and look again while other issuers are untouched; every attempt, the first and failed ones included, opens a window (`refreshEvery`, or `retryEmpty` = 10 s while no keys have loaded) in which an unknown kid is refused without a fetch. Proof: `jwtid.TestSlowIssuerDoesNotStallOthers` (a 2 s JWKS no longer delays another issuer; it did by 1.9 s before) and `jwtid.TestUnloadedIssuerFetchesOncePerWindow` (20 concurrent tokens, one fetch; there were 20 before).
 
 ### G43. Two concurrent signer rotations both succeed and one lineage entry is lost — open
 

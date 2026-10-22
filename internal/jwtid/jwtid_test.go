@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -231,4 +232,67 @@ func tamperSig(tok string) string {
 		s[0] = 'A'
 	}
 	return parts[0] + "." + parts[1] + "." + string(s)
+}
+
+// Gap G42: a slow JWKS stalls only its own issuer, and an issuer whose keys
+// never loaded is fetched once per window however many tokens name it.
+func TestSlowIssuerDoesNotStallOthers(t *testing.T) {
+	slow, fast := jwtidtest.New(t, "pamvmcp"), jwtidtest.New(t, "pamvmcp")
+	slow.SetDelay(2 * time.Second)
+	v, err := jwtid.New([]jwtid.Issuer{
+		{Issuer: slow.URL, JWKSURL: slow.JWKSURL(), Audience: "pamvmcp"},
+		{Issuer: fast.URL, JWKSURL: fast.JWKSURL(), Audience: "pamvmcp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	done := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(ctx, slow.Token(t, "RS256", jwtidtest.Claims{Sub: "a"}))
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond) // the slow fetch is in flight
+	start := time.Now()
+	if _, err := v.Verify(ctx, fast.Token(t, "ES256", jwtidtest.Claims{Sub: "b"})); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("another issuer's token waited %v behind a slow JWKS", d)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the slow issuer's own token: %v", err)
+	}
+}
+
+func TestUnloadedIssuerFetchesOncePerWindow(t *testing.T) {
+	is := jwtidtest.New(t, "pamvmcp")
+	is.SetDown(true)
+	v := newVerifier(t, is)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// An allowed alg with any signature: the key is looked up before the
+			// signature is checked, which is what makes this path unauthenticated.
+			if _, err := v.Verify(ctx, is.Token(t, "RS256", jwtidtest.Claims{Sub: "a"})); !errors.Is(err, jwtid.ErrInvalid) {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := is.Fetches(); n != 1 {
+		t.Fatalf("20 tokens against an unloaded issuer made %d fetches, want 1", n)
+	}
+	// Back up, but inside the window: still refused, still no fetch.
+	is.SetDown(false)
+	if _, err := v.Verify(ctx, is.Token(t, "RS256", jwtidtest.Claims{Sub: "a"})); !errors.Is(err, jwtid.ErrInvalid) || is.Fetches() != 1 {
+		t.Fatalf("fetched inside the window: %v %d", err, is.Fetches())
+	}
+	jwtid.AdvanceClockForTest(v, 11*time.Second)
+	if _, err := v.Verify(ctx, is.Token(t, "RS256", jwtidtest.Claims{Sub: "a"})); err != nil || is.Fetches() != 2 {
+		t.Fatalf("not retried after the window: %v %d", err, is.Fetches())
+	}
 }

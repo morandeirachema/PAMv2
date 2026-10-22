@@ -39,6 +39,7 @@ type Issuer struct {
 	edKid    string
 	fetches  atomic.Int64
 	disabled atomic.Bool
+	delay    atomic.Int64 // nanoseconds the JWKS endpoint waits before answering
 }
 
 // New starts an issuer serving its JWKS at <URL>/jwks.
@@ -49,6 +50,13 @@ func New(t *testing.T, audience string) *Issuer {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, r *http.Request) {
 		is.fetches.Add(1)
+		if d := time.Duration(is.delay.Load()); d > 0 {
+			select {
+			case <-time.After(d):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if is.disabled.Load() {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
@@ -70,6 +78,9 @@ func (is *Issuer) Fetches() int64 { return is.fetches.Load() }
 
 // SetDown makes the JWKS endpoint answer 503 (or not).
 func (is *Issuer) SetDown(down bool) { is.disabled.Store(down) }
+
+// SetDelay makes the JWKS endpoint wait d before answering (a slow issuer).
+func (is *Issuer) SetDelay(d time.Duration) { is.delay.Store(int64(d)) }
 
 // Rotate replaces every signing key and bumps the key ids, as a real issuer
 // does; tokens signed by the old keys no longer verify.
