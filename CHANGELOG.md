@@ -6,6 +6,26 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.19 — 2026-10-22
+
+- Phase 20 — policy simulation. `POST /api/policy/evaluate {agent, tool, args}` answers the live
+  policy's verdict (`effect`, `rule_id`, `scope`, `reason`; `refused` when the schema gate or the
+  argument cap would stop the call before policy) for a would-be call, judged as the broker
+  judges it; nothing runs, nothing is chained, no rate or budget is consumed; audited
+  `policy.evaluated`.
+- `POST /api/policy/simulate {policy, since, limit}` loads a candidate policy with the live loader
+  (a bad file is 400 with the loader's message; the engine in force is untouched) and replays the
+  recorded verdict rows (`requested`, `denied`, `pending_approval`; arguments from `call_args`)
+  through the live and the candidate engine: `rows`, `skipped`, `changed`, up to 500 itemised
+  `changes` (call, agent, tool, from/to effect and rule) and `unmatched_rules`; audited
+  `policy.simulated`.
+- `pamvmcp -checkpolicy FILE` validates a policy file offline with the same loader (exit 0 = ok).
+- `broker.ParseFields` reads a `key:"quoted"` audit detail back (the inverse of `broker.Field`);
+  `broker.CallerOf`, `ArgCap` and `ValidToolName` are exported so the judgement outside
+  `ProcessCall` is the same one.
+- Console: menu 7, *Evaluate Policy*. Both endpoints need `read_audit`; agents never reach them.
+  Routes 36 → 38. Kubernetes image tag v0.1.19.
+
 ## v0.1.18 — 2026-10-22
 
 - Roadmap: Phases 19–43 planned as the agentic-PAM plan (2026-10-22), benchmarked against

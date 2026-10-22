@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–19 shipped (v0.1.18) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–20 shipped (v0.1.19) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -136,6 +136,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 | **Agent registry** | What an agent is for, which client family runs it and where it lives (policy reads the last two); accountability transferable; a terminal retire step that kills the key, drops the grants and withdraws parked calls on every replica | ✅ Phase 19 |
+| **Policy rehearsal** | Judge one would-be call under the live policy; replay the recorded calls through a candidate policy and list the verdicts that would change; `-checkpolicy` for CI. Nothing runs, nothing is chained | ✅ Phase 20 |
 
 ## 4. Identities and roles
 
@@ -274,6 +275,12 @@ tool's declared schema *before* policy sees them, so an undeclared, missing or m
 argument is refused rather than silently unmatched. `ttl_seconds` narrows the deployment's
 approval window and is refused on an `allow` or `deny`, where it would mean nothing.
 
+A policy change can be rehearsed before it lands (Phase 20): a human judges one would-be call
+under the live rules, or replays the recorded calls through a candidate file and reads exactly
+which verdicts would change and which candidate rules nothing ever reached. The rehearsal uses
+the same loader, the same caller projection and the same gates as a real call, and it runs
+nothing, chains nothing and counts against no agent.
+
 ## 8. Deployment shapes
 
 - **N containers, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
@@ -293,6 +300,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 | Date | Change |
 | --- | --- |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |
+| 2026-10-22 | **Phase 20 (v0.1.19).** Policy rehearsal: a human can judge one would-be call under the live rules and replay the recorded calls through a candidate file before it lands; §3 and §7 extended. No change to zones or flows. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |

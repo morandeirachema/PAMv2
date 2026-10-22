@@ -115,6 +115,7 @@ const screens = {
       if (can('approve')) it.push(['4', 'Approve Agent Tool Calls', 'approvals']);
       if (can('read_audit')) it.push(['5', 'Display Audit Trail', 'audit']);
       if (can('read_audit')) it.push(['6', 'Display Agent Runs', 'runs']);
+      if (can('read_audit')) it.push(['7', 'Evaluate Policy', 'evalpolicy']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -417,6 +418,32 @@ ${rows}
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
     },
     enter() {}
+  },
+
+  evalpolicy: {
+    load() { render(); },
+    render() {
+      const r = S.data.result;
+      const res = r ? `
+   Effect . . . . . . . <span class="${r.effect === 'allow' ? 'white' : 'red'}">${esc(r.effect)}</span>
+   Rule . . . . . . . . ${esc(r.rule_id || '—')}
+   Scope  . . . . . . . ${esc(r.scope || '—')}
+   Reason . . . . . . . ${esc(r.reason || '—')}
+` : '';
+      return header('Evaluate Policy') + `
+ Type choices, press Enter. Nothing runs: the verdict is the live policy's, as the broker would decide it.
+
+   Agent  . . . . . . . <input id="f-agent" size="30" value="${esc(S.data.agent || '')}" autocomplete="off">
+   Tool . . . . . . . . <input id="f-tool" size="30" value="${esc(S.data.tool || '')}" autocomplete="off">
+   Arguments (JSON) . . <input id="f-args" size="60" value="${esc(S.data.args || '{}')}" autocomplete="off">
+${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
+    },
+    async enter() {
+      S.data.agent = v('f-agent'); S.data.tool = v('f-tool'); S.data.args = v('f-args') || '{}';
+      let args; try { args = JSON.parse(S.data.args); } catch (_) { return say('Arguments must be a JSON object', true); }
+      if (!args || typeof args !== 'object' || Array.isArray(args)) return say('Arguments must be a JSON object', true);
+      try { S.data.result = await api('POST', '/api/policy/evaluate', { agent: S.data.agent, tool: S.data.tool, args }); say('Evaluated under the live policy; nothing ran'); } catch (e) { S.data.result = null; say(e.message, true); }
+    }
   },
 
   display: {

@@ -1,0 +1,253 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/policy"
+)
+
+// Phase 20 — policy simulation. A policy change is the one edit that silently
+// re-decides every future call, so a human can rehearse it first: evaluate one
+// would-be call under the live rules, or replay the recorded calls through a
+// candidate file and read what would have decided differently. Nothing here
+// runs a tool, writes a chain row, or counts against an agent's rate or budget.
+
+// Simulation action names (primary trail, actor is the human).
+const (
+	ActionPolicyEvaluated = "policy.evaluated"
+	ActionPolicySimulated = "policy.simulated"
+)
+
+// verdictActions are the chain rows that carry one call's policy verdict with
+// its full arguments: an allowed call's `requested` row (the one with no
+// `approver:`, which is the agent's own request rather than the execution of
+// an approved one), a `denied` row, and a `pending_approval` row.
+var verdictActions = map[string]bool{
+	broker.ActionToolCallRequested: true,
+	broker.ActionToolCallDenied:    true,
+	broker.ActionToolCallPending:   true,
+}
+
+const (
+	simulateDefaultLimit = 1000
+	simulateMaxLimit     = 10000
+	simulateMaxChanges   = 500
+	simulatePage         = 500
+	// evaluateEffectRefused is the verdict for arguments the broker would refuse
+	// before policy (schema or size): the call would record `failed`, never a
+	// policy effect, and saying `deny` would misname the rule that stopped it.
+	evaluateEffectRefused = "refused"
+)
+
+func (s *Server) policyRoutes(m *http.ServeMux) {
+	m.Handle("POST /api/policy/evaluate", s.authz(auth.CapReadAudit, s.evaluatePolicy))
+	m.Handle("POST /api/policy/simulate", s.authz(auth.CapReadAudit, s.simulatePolicy))
+}
+
+// liveEngine is the policy in force on this replica, or nil when the MCP front
+// door is off (no broker, no policy).
+func (s *Server) liveEngine() *policy.Engine {
+	if s.opts.Broker == nil {
+		return nil
+	}
+	return s.opts.Broker.Engine()
+}
+
+type verdict struct {
+	Effect string `json:"effect"`
+	RuleID string `json:"rule_id"`
+	Scope  string `json:"scope,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func verdictOf(d policy.Decision) verdict {
+	return verdict{Effect: string(d.Effect), RuleID: d.RuleID, Scope: d.Scope, Reason: d.Reason}
+}
+
+// evaluatePolicy answers what the live policy would say to one call, judged
+// exactly as ProcessCall judges it: same caller projection, same argument cap,
+// same schema gate before policy. Nothing runs and nothing is chained.
+func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
+	eng := s.liveEngine()
+	if eng == nil {
+		writeError(w, http.StatusServiceUnavailable, "no policy in force: the MCP front door is off")
+		return
+	}
+	var in struct {
+		Agent string         `json:"agent"`
+		Tool  string         `json:"tool"`
+		Args  map[string]any `json:"args"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !broker.ValidToolName(in.Tool) {
+		writeError(w, http.StatusBadRequest, "tool name must match ^[A-Za-z0-9_-]{1,64}$")
+		return
+	}
+	k, err := s.store.GetAgentKeyByName(r.Context(), strings.TrimSpace(in.Agent))
+	if err != nil {
+		writeError(w, storeStatus(err), "agent not found")
+		return
+	}
+	if in.Args == nil {
+		in.Args = map[string]any{}
+	}
+	if capBytes := s.opts.Broker.ArgCap(); capBytes > 0 {
+		if raw, _ := json.Marshal(in.Args); len(raw) > capBytes {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("arguments exceed %d-byte limit", capBytes))
+			return
+		}
+	}
+	// The identity is rebuilt from the stored key row, never from the request:
+	// the owner and every attribute policy may read come from the registry.
+	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment}
+	caller := broker.CallerOf(id)
+	var v verdict
+	if tool, known := s.opts.Broker.Registry().Get(in.Tool); known {
+		if err := broker.ValidateArgs(tool, in.Args); err != nil {
+			v = verdict{Effect: evaluateEffectRefused, Reason: err.Error()}
+		}
+	}
+	if v.Effect == "" {
+		v = verdictOf(eng.Evaluate(caller, in.Tool, in.Args))
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, ActionPolicyEvaluated, fmt.Sprintf("agent:%s tool:%s effect:%s rule:%s", broker.Field(k.Name, 64), broker.Field(in.Tool, 64), v.Effect, broker.Field(v.RuleID, 64)))
+	writeJSON(w, http.StatusOK, v)
+}
+
+type simulationChange struct {
+	CallID string    `json:"call_id"`
+	TS     time.Time `json:"ts"`
+	Agent  string    `json:"agent"`
+	Tool   string    `json:"tool"`
+	From   verdict   `json:"from"`
+	To     verdict   `json:"to"`
+}
+
+type simulation struct {
+	Rows           int                `json:"rows"`
+	Skipped        int                `json:"skipped"`
+	Changed        int                `json:"changed"`
+	Changes        []simulationChange `json:"changes"`
+	UnmatchedRules []string           `json:"unmatched_rules"`
+}
+
+// simulatePolicy loads a candidate policy with the live loader and replays the
+// recorded verdict rows through the live and the candidate engine. The
+// candidate never touches the engine in force: a bad file is a 400 and the
+// fleet keeps deciding as before.
+func (s *Server) simulatePolicy(w http.ResponseWriter, r *http.Request) {
+	live := s.liveEngine()
+	if live == nil {
+		writeError(w, http.StatusServiceUnavailable, "no policy in force: the MCP front door is off")
+		return
+	}
+	var in struct {
+		Policy string `json:"policy"`
+		Since  string `json:"since"`
+		Limit  int    `json:"limit"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cand, err := policy.Load(strings.NewReader(in.Policy))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var since time.Time
+	if in.Since != "" {
+		since, err = time.Parse(time.RFC3339, in.Since)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "since must be RFC 3339")
+			return
+		}
+	}
+	limit := in.Limit
+	switch {
+	case limit <= 0:
+		limit = simulateDefaultLimit
+	case limit > simulateMaxLimit:
+		limit = simulateMaxLimit
+	}
+
+	sim := simulation{Changes: []simulationChange{}, UnmatchedRules: []string{}}
+	matched := map[string]bool{}
+	registry := map[string][2]string{} // agent name -> {kind, environment}, one lookup each
+	var after int64
+walk:
+	for {
+		evs, err := s.store.ListChainAfter(r.Context(), after, simulatePage)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "store error")
+			return
+		}
+		if len(evs) == 0 {
+			break
+		}
+		for _, ev := range evs {
+			after = ev.ID
+			if !verdictActions[ev.Action] || (!since.IsZero() && ev.TS.Before(since)) {
+				continue
+			}
+			f := broker.ParseFields(ev.Detail)
+			if _, approved := f["approver"]; approved && ev.Action == broker.ActionToolCallRequested {
+				continue // the execution of a parked call, counted at its pending row
+			}
+			if sim.Rows == limit {
+				break walk
+			}
+			sim.Rows++
+			var args map[string]any
+			raw, err := s.store.GetCallArgs(r.Context(), f["args_sha256"])
+			if err != nil || json.Unmarshal(raw, &args) != nil {
+				sim.Skipped++
+				continue
+			}
+			// The chain names the agent and its owner; the identity kind is not
+			// recorded (every identity so far is a key), and neither are the
+			// registry attributes, so the replay applies the agent's CURRENT kind
+			// and environment (Phase 19), looked up once per agent.
+			id := &agentid.Identity{AgentName: ev.Actor, OnBehalfOf: ev.OnBehalfOf}
+			if ctxOf, ok := registry[ev.Actor]; ok {
+				id.AgentKind, id.Environment = ctxOf[0], ctxOf[1]
+			} else if k, err := s.store.GetAgentKeyByName(r.Context(), ev.Actor); err == nil {
+				registry[ev.Actor] = [2]string{k.Kind, k.Environment}
+				id.AgentKind, id.Environment = k.Kind, k.Environment
+			} else {
+				registry[ev.Actor] = [2]string{}
+			}
+			caller := broker.CallerOf(id)
+			from := verdictOf(live.Evaluate(caller, f["tool"], args))
+			to := verdictOf(cand.Evaluate(caller, f["tool"], args))
+			if to.RuleID != "" {
+				matched[to.RuleID] = true
+			}
+			if from.Effect != to.Effect {
+				sim.Changed++
+				if len(sim.Changes) < simulateMaxChanges {
+					sim.Changes = append(sim.Changes, simulationChange{CallID: f["call"], TS: ev.TS, Agent: ev.Actor, Tool: f["tool"], From: from, To: to})
+				}
+			}
+		}
+	}
+	for _, rule := range cand.Rules() {
+		if !matched[rule.ID] {
+			sim.UnmatchedRules = append(sim.UnmatchedRules, rule.ID)
+		}
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, ActionPolicySimulated, fmt.Sprintf("rows:%d skipped:%d changed:%d candidate_rules:%d unmatched:%d", sim.Rows, sim.Skipped, sim.Changed, len(cand.Rules()), len(sim.UnmatchedRules)))
+	writeJSON(w, http.StatusOK, sim)
+}

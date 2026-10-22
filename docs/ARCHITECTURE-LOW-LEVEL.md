@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–19 shipped (v0.1.18). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–20 shipped (v0.1.19). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -149,6 +149,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/audit/verify[?min_last_id=]` (409 when not OK; paged walk), `GET /api/audit/head`, `GET /api/audit/chain?after=<id>&limit=` (clamped, oldest-first), `GET /api/audit/ocsf` | read_audit | 8, 16 |
 | `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
 | `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
+| `POST /api/policy/evaluate` (`{agent, tool, args}` → the live verdict; `refused` = stopped before policy; 404 unknown agent), `POST /api/policy/simulate` (`{policy, since, limit}` → a candidate replayed over the recorded verdict rows; 400 on a bad candidate, the live engine untouched) | read_audit | 20 |
 
 ### 2.5 `agentid` ✅
 
@@ -212,6 +213,18 @@ four-eyes (`EqualFold(approver, owner)`, no admin exception) → **claim** (`Del
 allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
 `ErrNoSuchApproval` 404, `ErrNotApprover` / `ErrFourEyes` 403, `ErrAgentInvalid` 409.
 `effectiveTTL` = `PAM_APPROVAL_TTL_MIN` narrowed by the rule's `ttl_seconds`.
+
+`ParseFields(detail)` (Phase 20, `fields.go`) is the inverse of `Field`: it reads a
+`key:value key:"quoted" args:{…}` detail back into a map, unquoting exactly what `Field` quoted
+and keeping the braced args summary raw, so a reviewer tool and the policy replay share one
+quoting; a malformed tail ends the parse without a panic. `CallerOf`, `ArgCap` and
+`ValidToolName` expose the caller projection, the argument cap and the name shape `ProcessCall`
+applies, so `api/simulate.go` judges a would-be call the way a real one is judged.
+`api/simulate.go`: `evaluatePolicy` rebuilds the identity from the stored key row (never from the
+request), applies the cap and the schema gate, then `Engine.Evaluate`; `simulatePolicy` loads the
+candidate with `policy.Load`, walks `ListChainAfter` in pages of 500 over the `verdictActions`
+rows (`requested` without `approver:`, `denied`, `pending_approval`), fetches the arguments by
+`args_sha256`, and compares effects; both audit under the human and never touch the chain.
 
 ### 2.9 `mcp` ✅
 
@@ -314,6 +327,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
 | `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
 | `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` | 17 | actor `system`; a changed file swapped in, or refused with the previous one kept |
+| `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -354,6 +368,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - `ratelimit`, `alert` (delivery, non-blocking on a dead endpoint), `ocsf` (classification), `api.TestVolumeControlsAndAlerts`, `api.TestChainVerificationEndpoints`; `storetest` gains the budget count case. ✅
 - Phase 18: `api.TestCallerStringsBounded`, `TestBatchInitializeOnLiveSessionRefused`, `TestOwnerStoredCanonically`, `TestApprovalRowsNameTheAgent`; `broker.TestToolNameShapeRefused`, `TestPendingRowFailsClosed`, the tuple-`items` case in `TestRawSchemaValidation`; `mcp.TestClientBounded`, `TestContainsMethod`; `main.TestHTTPServerTimeouts`. ✅
 - Phase 19: `storetest` gains `agentRegistry` (context round trip, owner transfer, atomic retirement with the grant count, sentinel hash, terminal and name-reserving, clone isolation); `api.TestPolicyReadsAgentContext` (`caller.environment` and `caller.agent_kind` over `/mcp`, absent when unset, a `PATCH` live on the next call), `TestAgentContextValidated` (400s, 403s, no audit row for a refused create), `TestRetireAgentAcrossReplicas` (retired on B: opaque 401 and dead session on A, grants gone, queue empty, parked call withdrawn before the host ran it, 409 on a second retire / enable / edit, name taken, `agent.retired` row), `TestOwnerTransferMovesFourEyes`. ✅
+- Phase 20: `api.TestPolicySimulation` (recorded allow and deny rows replayed; evaluate writes no chain row and changes no counted call, `refused` before policy, 404/400 paths; a tightened candidate reports exactly the newly denied calls and a loosened one the newly allowed denial; `since`, `limit`; a bad candidate is 400 with the loader's message and the live engine still answers; an auditor may, an agent key is 401); `broker.TestParseFieldsRoundTrip`, `TestParseFieldsMalformed`, `TestValidToolName`; `main.TestCheckPolicy`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -362,6 +377,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | Date | Change |
 | --- | --- |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
+| 2026-10-22 | **Phase 20 (v0.1.19).** `api/simulate.go` (`policyRoutes`, `evaluatePolicy`, `simulatePolicy`, `verdictActions`, `liveEngine`, `ActionPolicyEvaluated`/`ActionPolicySimulated`), `broker/fields.go` (`ParseFields`, `CallerOf`, `ArgCap`, `ValidToolName`), `cmd/pamvmcp/checkpolicy.go` (`-checkpolicy`), console `evalpolicy` screen (menu 7). Routes 36 → 38. No schema or env change. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |
 | 2026-10-19 | **v0.1.16 hardening.** Pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named in `finish`, `policy.scopeValue`, `ReserveCredentialID` + sealed insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time `custody` compare, tests for custody and the admin handlers. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** One commit per Low finding: `api.redactor`, `broker.PendingApprovalsFor`, `WithdrawByToken` + `broker/withdraw`, `SweepResumeTokens`, `summarizeRuns` total floor + migration `0007_chain_clock`, console postgres, `policy.Watch`/`cmdguard.Watch` + `broker.SetEngine`/`api.SetGuard` + `PAM_CONFIG_RELOAD_SEC`, `maxAgentKeyDays`, `storeErrorMessage`, `alert.Webhook` queue + `Sign`/`Verify` + `PAM_ALERT_WEBHOOK_SECRET`, `broker.UnsupportedSchema` + bounds/items/additionalProperties, `SetAgentKeyToken`/`SetUserToken` + rotate routes. Routes 34 → 36. |

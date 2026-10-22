@@ -218,15 +218,16 @@ Governance's *establish ownership* and *decommission*.
 - Audit vocabulary: `agent.updated`, `agent.owner_changed`, `agent.retired` (the last two fail loud through `mustAudit`); `agent.create` now carries `kind:` and `environment:`.
 - Proof (`api.TestRetireAgentAcrossReplicas`, `TestPolicyReadsAgentContext`, `TestOwnerTransferMovesFourEyes`, `TestAgentContextValidated`; storetest `agentRegistry` on both stores): retired on one replica, the key is an opaque 401 and the session dead on the other, the grants are gone, the queue is empty and the host never ran the withdrawn command; a rule on `caller.environment: prod` admits the production agent and denies the staging one and the one with no context; a `PATCH` is live on the agent's next call; an owner transfer moves four-eyes with it (the new owner's approval is 403, the old owner's executes).
 
-### Phase 20 — Policy simulation ⬜ (v0.1.19)
+### Phase 20 — Policy simulation ✅ (2026-10-22, v0.1.19)
 
 BeyondTrust AI Agent Security lets policies be "tested against existing session logs to simulate
 their impact".
 
-- `POST /api/policy/evaluate {agent, tool, args}` → `{effect, rule_id, scope}` under the live policy, for admins and auditors: nothing runs, nothing is chained, the trail records `policy.evaluated`.
-- `POST /api/policy/simulate` takes a candidate policy and replays the recorded `tool_call.requested` rows (the full arguments are stored by digest since Phase 13) through the live and the candidate engine, returning every verdict that would change (`allow→deny`, `allow→require_approval`, …), totals, and the candidate rules that never matched. Window by `since` and `limit`.
+- `POST /api/policy/evaluate {agent, tool, args}` → `{effect, rule_id, scope, reason}` under the live policy, judged as the broker judges a real call (the caller projected from the agent's record, the argument cap, the schema gate before policy; `refused` when the call would never reach policy). For anyone with `read_audit`: nothing runs, nothing is chained, no rate or budget is consumed; the trail records `policy.evaluated`. Console menu 7, *Evaluate Policy*.
+- `POST /api/policy/simulate {policy, since, limit}` loads a candidate with the live loader (a bad file is 400 with the loader's message and the engine in force is untouched) and replays the recorded verdict rows (an allowed call's `requested` row, `denied`, `pending_approval`; the full arguments come from `call_args`, stored by digest since Phase 13) through the live and the candidate engine, returning every verdict whose effect would change (`allow→deny`, `allow→require_approval`, …) with call, agent, tool, from and to, the totals, and the candidate rules that matched nothing. Audited `policy.simulated`.
+- `broker.ParseFields` reads a chain detail back (the inverse of `broker.Field`), so the replay and the record share one quoting.
 - `pamvmcp -checkpolicy FILE` validates a file offline with the same loader, for CI.
-- Proof: a candidate that tightens a rule reports exactly the recorded calls it would newly deny; an invalid candidate is refused without touching the live engine; evaluate consumes neither budget nor rate.
+- Proof (`api.TestPolicySimulation`): a candidate that tightens a rule reports exactly the recorded calls it would newly deny and one that loosens reports the newly allowed denial; `since` and `limit` bound the replay; an invalid candidate is refused and the live engine still answers; evaluate writes no chain row and changes no counted call; an auditor may rehearse, an agent key cannot.
 
 ### Phase 21 — Result guardrails: secrets never come back ⬜ (v0.1.20)
 
