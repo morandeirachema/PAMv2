@@ -303,3 +303,71 @@ func TestK8sDiscovery(t *testing.T) {
 		t.Fatalf("discovery without the front door: %v", err)
 	}
 }
+
+// Phase 39: the SIEM export is off by default, takes one sink, refuses a
+// plaintext or user-bearing collector off loopback, a syslog address that is
+// not tls://host:port, knobs outside their bounds, and settings no sink uses.
+func TestSIEMConfig(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.SIEMOn() || cfg.SIEMBatch != 500 || cfg.SIEMInterval.Seconds() != 10 || cfg.SIEMTimeout.Seconds() != 30 || cfg.SIEMLagAlert != 10000 {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+	t.Setenv("PAM_SIEM_CA", "/tmp/ca.pem")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "need PAM_SIEM_URL or PAM_SIEM_SYSLOG") {
+		t.Fatalf("CA without a sink: %v", err)
+	}
+	t.Setenv("PAM_SIEM_URL", "https://siem.example/ingest?channel=pam")
+	if cfg, err := Load(); err != nil || !cfg.SIEMOn() {
+		t.Fatalf("https collector: %v", err)
+	}
+	for _, bad := range []string{"http://siem.example/ingest", "https://user:pw@siem.example/", "siem.example", "https://siem.example/#x"} {
+		t.Setenv("PAM_SIEM_URL", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_SIEM_URL must be") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	t.Setenv("PAM_SIEM_URL", "http://127.0.0.1:8088/ingest")
+	if _, err := Load(); err != nil {
+		t.Fatalf("loopback http: %v", err)
+	}
+	t.Setenv("PAM_REQUIRE_HTTPS", "true")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "never with PAM_REQUIRE_HTTPS") {
+		t.Fatalf("loopback http with REQUIRE_HTTPS: %v", err)
+	}
+	t.Setenv("PAM_REQUIRE_HTTPS", "")
+	t.Setenv("PAM_SIEM_SYSLOG", "tls://syslog.example:6514")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "exclusive") {
+		t.Fatalf("two sinks: %v", err)
+	}
+	t.Setenv("PAM_SIEM_URL", "")
+	if cfg, err := Load(); err != nil || !cfg.SIEMOn() {
+		t.Fatalf("syslog: %v", err)
+	}
+	for _, bad := range []string{"udp://syslog.example:514", "tcp://syslog.example:514", "tls://syslog.example", "syslog.example:6514", "tls://syslog.example:6514/x"} {
+		t.Setenv("PAM_SIEM_SYSLOG", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_SIEM_SYSLOG must be tls://host:port") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	t.Setenv("PAM_SIEM_SYSLOG", "tls://syslog.example:6514")
+	t.Setenv("PAM_SIEM_TOKEN_FILE", "/tmp/token")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "apply to PAM_SIEM_URL") {
+		t.Fatalf("token with syslog: %v", err)
+	}
+	t.Setenv("PAM_SIEM_TOKEN_FILE", "")
+	for k, v := range map[string]string{"PAM_SIEM_BATCH": "0", "PAM_SIEM_INTERVAL_SEC": "3601", "PAM_SIEM_TIMEOUT_SEC": "0", "PAM_SIEM_LAG_ALERT": "-1"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, v)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+				t.Fatalf("%s=%s: %v", k, v, err)
+			}
+		})
+	}
+	// The export needs no front door: an administration-only instance has a trail.
+	t.Setenv("PAM_MCP_ADDR", "off")
+	t.Setenv("PAM_POLICY_FILE", "")
+	if _, err := Load(); err != nil {
+		t.Fatalf("export on an administration-only instance: %v", err)
+	}
+}

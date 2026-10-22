@@ -45,6 +45,8 @@ var findingExact = map[string]bool{
 	// Phase 38: a decision link presented that was forged, spent, expired or
 	// for a call no longer waiting.
 	store.ActionApprovalLinkRefused: true,
+	// Phase 39: the export to the SIEM stopped; detection was blind meanwhile.
+	store.ActionSIEMExportFailed: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below

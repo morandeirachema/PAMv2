@@ -202,7 +202,26 @@ type Config struct {
 	K8sNamespaces []string
 	K8sCAFile     string
 	K8sTokenFile  string
+	// SIEM streaming (Phase 39; off unless a sink is set). SIEMURL is an
+	// HTTPS collector that receives each batch as NDJSON OCSF, with an
+	// optional bearer read from SIEMTokenFile per batch and an optional
+	// SIEMSecret signing each body; SIEMSyslog is a receiver for RFC 5424
+	// over TLS ("tls://host:port"). One sink at a time. SIEMCA verifies
+	// either; SIEMBatch, SIEMInterval and SIEMTimeout pace the export;
+	// SIEMLagAlert alerts siem.lagging past that many waiting rows (0 = off).
+	SIEMURL       string
+	SIEMSyslog    string
+	SIEMTokenFile string
+	SIEMSecret    string
+	SIEMCA        string
+	SIEMBatch     int
+	SIEMInterval  time.Duration
+	SIEMTimeout   time.Duration
+	SIEMLagAlert  int
 }
+
+// SIEMOn reports whether the trail is streamed to a SIEM.
+func (c *Config) SIEMOn() bool { return c.SIEMURL != "" || c.SIEMSyslog != "" }
 
 // K8sDiscoveryOn reports whether the Kubernetes discovery connector is on.
 func (c *Config) K8sDiscoveryOn() bool { return c.K8sDiscovery != "off" }
@@ -239,6 +258,20 @@ func Load() (*Config, error) {
 		K8sIssuer:          strings.TrimSpace(os.Getenv("PAM_K8S_ISSUER")),
 		K8sCAFile:          strings.TrimSpace(os.Getenv("PAM_K8S_CA_FILE")),
 		K8sTokenFile:       strings.TrimSpace(os.Getenv("PAM_K8S_TOKEN_FILE")),
+		SIEMURL:            strings.TrimSpace(os.Getenv("PAM_SIEM_URL")),
+		SIEMSyslog:         strings.TrimSpace(os.Getenv("PAM_SIEM_SYSLOG")),
+		SIEMTokenFile:      strings.TrimSpace(os.Getenv("PAM_SIEM_TOKEN_FILE")),
+		SIEMSecret:         strings.TrimSpace(os.Getenv("PAM_SIEM_SECRET")),
+		SIEMCA:             strings.TrimSpace(os.Getenv("PAM_SIEM_CA")),
+	}
+	cfg.SIEMBatch = intEnv("PAM_SIEM_BATCH", 500, &errs)
+	cfg.SIEMLagAlert = intEnv("PAM_SIEM_LAG_ALERT", 10000, &errs)
+	// Bounded in seconds before the multiplication, as for http_call.
+	if secs := intEnv("PAM_SIEM_INTERVAL_SEC", 10, &errs); secs >= 1 && secs <= 3600 {
+		cfg.SIEMInterval = time.Duration(secs) * time.Second
+	}
+	if secs := intEnv("PAM_SIEM_TIMEOUT_SEC", 30, &errs); secs >= 1 && secs <= 300 {
+		cfg.SIEMTimeout = time.Duration(secs) * time.Second
 	}
 	cfg.K8sNamespaces = listEnv("PAM_K8S_NAMESPACES")
 	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
@@ -412,7 +445,63 @@ func validate(cfg *Config) []error {
 	}
 	errs = append(errs, validateK8s(cfg)...)
 	errs = append(errs, validateApprovalLinks(cfg)...)
+	errs = append(errs, validateSIEM(cfg)...)
 	return errs
+}
+
+// validateSIEM checks the SIEM streaming (Phase 39): one sink, each named
+// exactly, the knobs inside their bounds, and nothing set that a sink would
+// not use.
+func validateSIEM(cfg *Config) []error {
+	var errs []error
+	if cfg.SIEMBatch < 1 || cfg.SIEMBatch > 5000 {
+		errs = append(errs, errors.New("PAM_SIEM_BATCH must be 1 to 5000 rows"))
+	}
+	if cfg.SIEMInterval <= 0 {
+		errs = append(errs, errors.New("PAM_SIEM_INTERVAL_SEC must be 1 to 3600 seconds"))
+	}
+	if cfg.SIEMTimeout <= 0 {
+		errs = append(errs, errors.New("PAM_SIEM_TIMEOUT_SEC must be 1 to 300 seconds"))
+	}
+	if cfg.SIEMLagAlert < 0 || cfg.SIEMLagAlert > 1_000_000 {
+		errs = append(errs, errors.New("PAM_SIEM_LAG_ALERT must be 0 (off) to 1000000 rows"))
+	}
+	if !cfg.SIEMOn() {
+		if cfg.SIEMTokenFile != "" || cfg.SIEMSecret != "" || cfg.SIEMCA != "" {
+			errs = append(errs, errors.New("PAM_SIEM_TOKEN_FILE, PAM_SIEM_SECRET and PAM_SIEM_CA need PAM_SIEM_URL or PAM_SIEM_SYSLOG"))
+		}
+		return errs
+	}
+	if cfg.SIEMURL != "" && cfg.SIEMSyslog != "" {
+		errs = append(errs, errors.New("PAM_SIEM_URL and PAM_SIEM_SYSLOG are exclusive: the export has one cursor, so one sink"))
+		return errs
+	}
+	if cfg.SIEMURL != "" {
+		u, err := url.Parse(cfg.SIEMURL)
+		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+			errs = append(errs, fmt.Errorf("PAM_SIEM_URL must be an absolute https URL with no user information or fragment, got %q", cfg.SIEMURL))
+		} else if u.Scheme == "http" && (!loopbackHost(u.Hostname()) || cfg.RequireHTTPS) {
+			errs = append(errs, errors.New("PAM_SIEM_URL must be https:// (plain http only on a loopback host, and never with PAM_REQUIRE_HTTPS): the trail would cross the network in the clear"))
+		}
+		return errs
+	}
+	if cfg.SIEMTokenFile != "" || cfg.SIEMSecret != "" {
+		errs = append(errs, errors.New("PAM_SIEM_TOKEN_FILE and PAM_SIEM_SECRET apply to PAM_SIEM_URL; syslog over TLS carries neither"))
+	}
+	u, err := url.Parse(cfg.SIEMSyslog)
+	if err != nil || u.Scheme != "tls" || u.Hostname() == "" || u.Port() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		errs = append(errs, fmt.Errorf("PAM_SIEM_SYSLOG must be tls://host:port (RFC 5425; plaintext syslog is not offered), got %q", cfg.SIEMSyslog))
+	}
+	return errs
+}
+
+// loopbackHost reports whether h names this machine only.
+func loopbackHost(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // validateApprovalLinks checks the approval channels (Phase 38): a known card

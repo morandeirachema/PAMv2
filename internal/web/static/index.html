@@ -123,6 +123,7 @@ const screens = {
       if (can('read_audit')) it.push(['9', 'Display Agent Risk', 'risk']);
       if (can('read_audit')) it.push(['10', 'Access Reviews', 'reviews']);
       if (can('manage_agents')) it.push(['11', 'Discover Agents (Kubernetes)', 'discovery']);
+      if (can('read_audit')) it.push(['12', 'Display SIEM Export', 'siem']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -635,6 +636,23 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
       const d = S.data.item;
       try { const r = await api('POST', '/api/discovery/k8s/register', { namespace: d.namespace, service_account: d.service_account, name: v('f-name'), owner: v('f-owner'), purpose: v('f-purpose'), environment: v('f-env') }); back(); say(`Agent ${r.agent.name} bound to ${r.agent.subject} — it authenticates with its own service-account token; there is no key`); } catch (e) { say(e.message, true); }
     }
+  },
+
+  // The SIEM export (Phase 39): where the cursor stands against the head,
+  // who leads, and this replica's last success and error. Read-only.
+  siem: {
+    async load() { try { S.data.st = await api('GET', '/api/siem/status'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const s = S.data.st || {};
+      const line = (k, v) => `   ${pad(k, 16)} ${esc(v === undefined || v === null || v === '' ? '-' : v)}`;
+      const body = !s.enabled
+        ? '   The export is OFF: set PAM_SIEM_URL or PAM_SIEM_SYSLOG.'
+        : [line('Sink', `${s.sink} ${s.target}`), line('Leader', s.leader || 'none (lease free or lapsed)'), line('This replica', s.replica + (s.leading ? '  (leading)' : '')),
+          line('Cursor', s.cursor), line('Head', s.head), line('Rows behind', s.lag + (s.lag_capped ? '+' : '')), line('Shipped here', s.shipped),
+          line('Last success', s.last_success), line('Failures', s.failures), line('Last error', s.last_error)].join('\n');
+      return header('Display SIEM Export') + `\n${s.enabled && s.lag > 0 && s.failures > 0 ? ' <span class="red">EXPORT FAILING: the cursor is not moving</span>\n' : ''}${body}\n` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() { back(); }
   },
 
   display: {

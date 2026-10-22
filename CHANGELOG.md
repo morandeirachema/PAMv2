@@ -6,6 +6,40 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.39 — 2026-10-22
+
+- Phase 39 — SIEM streaming. The primary trail is exported as OCSF (the mapping
+  `GET /api/audit/ocsf` serves; `metadata.uid` is the row id) to one sink after a durable cursor
+  (`siem.cursor`), in batches of `PAM_SIEM_BATCH` (500). The cursor moves only after the sink took
+  the batch, by compare-and-swap from the value read: at-least-once, never backwards; a SIEM
+  de-duplicates by uid. One replica exports at a time under the lease `siem.lease`; the others
+  take over when it lapses or is released at a clean stop. New package `internal/siem`.
+- `PAM_SIEM_URL` (https; http only on loopback): one `POST` of NDJSON per batch with
+  `X-PAMvMCP-Batch: <first>-<last>`, an optional bearer read from `PAM_SIEM_TOKEN_FILE` for every
+  batch (rotation applies to the next one; never logged) and an optional `X-PAMvMCP-Signature`
+  under `PAM_SIEM_SECRET`; TLS 1.2+ (`PAM_SIEM_CA`), no environment proxy, redirects refused; only
+  a 2xx takes the batch. `PAM_SIEM_SYSLOG=tls://host:port`: one RFC 5424 message per record over
+  TLS, octet-counting framing, authpriv at warning for a Detection Finding and informational
+  otherwise, MSGID `ocsf-<class>`, origin structured data, a BOM and the OCSF object; a broken
+  connection is dialled again. One sink at a time.
+- Nothing in a request waits on the export: a SIEM that is down stops the cursor. Each send is
+  bounded by `PAM_SIEM_TIMEOUT_SEC` (30); retries back off from `PAM_SIEM_INTERVAL_SEC` (10) to
+  five minutes with jitter. `siem.export_failed` (an OCSF Detection Finding, alerted) at most once
+  a minute while failing and `siem.export_recovered` when it ends, both under `system`;
+  `PAM_SIEM_LAG_ALERT` (10000 rows; 0 = off) alerts `siem.lagging` at most every five minutes.
+  `GET /api/siem/status` (`read_audit`) and console option 12 show cursor, head, rows behind,
+  leader and this replica's last success and error.
+- `store.AuditStreamStore` (`ListAuditAfter`, `AuditBacklog`; both stores, storetest
+  `auditStream`): PostgreSQL's forward reader stops at a gap in the ids until the row above it is
+  `store.AuditSettle` (10 s) old, so the cursor never passes a row still committing. No migration.
+- Proof: `siem.TestExportShipsTheTrailAsOCSF`, `TestFailureThenRecovery`,
+  `TestRestartResumesFromTheCursor`, `TestTwoExportersOneLeader`, `TestTokenRotatesAndNeverLeaks`,
+  `TestRedirectRefusedAndBodySigned`, `TestCorruptCursorRefuses`, `TestLagAlert`,
+  `TestSyslogOverTLS`, `TestSyslogReconnects`, `TestSyslogFields`; `api.TestSIEMStatus`,
+  `TestSIEMExportsBrokerRows`, `TestSIEMHungSinkDoesNotSlowCalls`, live `TestSIEMExportPostgres`;
+  pgstore live `TestAuditStreamInFlight`; `config.TestSIEMConfig`; `ocsf`; storetest
+  `auditStream` on both stores.
+
 ## v0.1.38 — 2026-10-22
 
 - Phase 38 — approval channels. `PAM_ALERT_FORMAT` = `json` (default; the event exactly as

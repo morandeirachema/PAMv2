@@ -470,9 +470,25 @@ func run() error {
 	if cfg.RotateAfterDays > 0 {
 		log.Info("password rotation period set", "rotate_after_days", cfg.RotateAfterDays, "ssh_command", cfg.RotateSSHCommand)
 	}
+	// SIEM streaming (Phase 39): the trail after a durable cursor, as OCSF, to
+	// one sink, from whichever replica holds the export lease. It runs on its
+	// own goroutine; nothing in a request waits on it.
+	if cfg.SIEMOn() {
+		exp, err := siemExporter(cfg, st, opts.Alerts)
+		if err != nil {
+			return err
+		}
+		opts.SIEM = exp
+	}
 	srv, err := api.New(st, v, resolver, opts)
 	if err != nil {
 		return err
+	}
+	if opts.SIEM != nil {
+		go opts.SIEM.Run(ctx)
+		if cfg.SIEMURL != "" && cfg.SIEMTokenFile == "" && cfg.SIEMSecret == "" {
+			log.Warn("PAM_SIEM_URL set with neither PAM_SIEM_TOKEN_FILE nor PAM_SIEM_SECRET: the collector cannot tell PAMvMCP's batches from anyone else's")
+		}
 	}
 	if cfg.MCPEnabled() && cfg.ConfigReload > 0 {
 		// Policy and deny-list edits take effect within PAM_CONFIG_RELOAD_SEC: a

@@ -32,6 +32,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
+	"github.com/morandeirachema/pamvmcp/internal/siem"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
@@ -138,6 +139,10 @@ type Options struct {
 	PublicURL       string
 	ApprovalLinkKey []byte
 	AlertCards      bool
+	// SIEM is the trail's export to a SIEM (Phase 39), which main runs on its
+	// own goroutine; the api only reads its state for GET /api/siem/status.
+	// nil answers that the export is off.
+	SIEM *siem.Exporter
 }
 
 // Server holds the wired dependencies and the route table.
@@ -186,6 +191,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.registryRoutes()
 	s.discoveryRoutes()
 	s.killRoutes()
+	s.siemRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
 		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")
 	}

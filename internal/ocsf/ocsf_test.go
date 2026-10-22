@@ -58,4 +58,8 @@ func TestMap(t *testing.T) {
 	if r := Map([]store.AuditEvent{{ID: 10, TS: time.Now(), Actor: "system", Action: store.ActionApprovalLinksIssued, Detail: "call:x"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 1 {
 		t.Fatalf("%v", r)
 	}
+	// Phase 39: an export that stopped is a finding; its recovery is not.
+	if !IsFinding(store.ActionSIEMExportFailed) || IsFinding(store.ActionSIEMExportRecovered) {
+		t.Fatal("siem classification")
+	}
 }

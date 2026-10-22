@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–38 shipped (v0.1.38). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–39 shipped (v0.1.39). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -21,6 +21,7 @@
 cmd/pamvmcp/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
 cmd/pamvmcp/custody.go    # chain HMAC key + signer seed under vault-sealed custody in the store
 cmd/pamvmcp/discovery.go  # the Kubernetes discovery connector from PAM_K8S_* (Phase 37)
+cmd/pamvmcp/siem.go       # the SIEM exporter and its sink from PAM_SIEM_* (Phase 39)
 internal/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
@@ -46,6 +47,7 @@ internal/
   ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
   alert/       # webhook notifier: JSON, Slack and Teams cards (best-effort, detached) ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
+  siem/        # trail → SIEM: cursor, lease, HTTPS NDJSON and syslog-over-TLS sinks ✅
   k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists ✅
     k8stest/   # in-process API server: one bearer, labelled pods, paging (tests)  ✅
 deploy/
@@ -152,6 +154,7 @@ back as nil when empty so both stores answer alike (storetest `httpTarget`);
 migration `0019_credential_template` (Phase 35, `template` on `credentials`, `credCols` in pgstore; storetest `credentialTemplate`) carries an `ephemeral_role` credential's template, no new method;
 `CredentialRotationStore` (Phase 36, migration `0020_credential_rotation`: `rotated_at TIMESTAMPTZ` on `credentials`, `credCols` in pgstore): `RotateCredentialSecret(id, oldEnc, newEnc, at)`, one conditional `UPDATE … SET secret_enc, rotated_at WHERE id AND secret_enc = oldEnc` (`ErrConflict` when the row holds another envelope, `ErrNotFound` when it is gone); memstore clones the time pointer on every read; storetest `credentialRotation`. The rotation lease lives in the settings table (`credential_rotation.<id>`), no new table;
 `ApprovalLinkStore` (Phase 38, migration `0022_approval_links`: `approval_links(jti PK, call_id, approver, expires_at, used_at, created_at)`, indexes on `call_id` and `expires_at`): `CreateApprovalLink` (`ErrConflict` on a duplicate JTI), `PeekApprovalLink` (known, unexpired and unused, else `ErrNotFound` whatever the reason), `ConsumeApprovalLink` (one conditional `UPDATE … SET used_at WHERE jti AND expires_at > now AND used_at IS NULL RETURNING`: one winner across replicas), `DeleteApprovalLinks(call)`, `SweepApprovalLinks(now)` (one `DELETE … WHERE expires_at <= now`); no vault envelope, so `Rewrap` is unchanged; storetest `approvalLinks` (twenty concurrent spends, one winner);
+`AuditStreamStore` (Phase 39, no migration): `ListAuditAfter(after, limit)` reads the trail forward, oldest first, clamped as `ListAudit`, and never past a row still committing: memstore appends under its lock, so every id is visible when it exists; pgstore draws ids from `audit_events_id_seq` before the row commits, so it walks the rows in id order and stops at the first gap whose next row is younger than `store.AuditSettle` (10 s, measured on the database clock against the row's `ts`), passing an older gap as an id no row will use (a rolled-back insert); `AuditBacklog(after, max)` counts the rows above a cursor (capped) and returns the head id; storetest `auditStream`, pgstore live `TestAuditStreamInFlight`;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -197,6 +200,7 @@ audit. Routes (final set grows per phase):
 | `POST /api/targets/{id}/pin` (discover + pin; 502 when the upstream refuses), `GET /api/targets/{id}/tools` | manage_targets / read_inventory | 5 |
 | `GET /api/audit/verify[?min_last_id=]` (409 when not OK; paged walk), `GET /api/audit/head`, `GET /api/audit/chain?after=<id>&limit=` (clamped, oldest-first), `GET /api/audit/ocsf` | read_audit | 8, 16 |
 | `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
+| `GET /api/siem/status` (the export's cursor, head, rows behind and leader from the store, this replica's last success and last error; `{"enabled":false}` when off; 503 when the store cannot be read) | read_audit | 39 |
 | `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
 | `GET /api/runs/{session}/results/{call}` (a retained result, re-verified against the executed chain row; 404 not in that run / unknown / past retention, 409 does not open, 503 when the read cannot be audited) | read_audit | 32 |
 | `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
@@ -635,6 +639,57 @@ links deleted whenever the parked row was claimed). The page is `html/template`,
 `decide?t=…`. `SweepApprovalLinks` runs on main's minute ticker; nothing is audited (the call's own
 expiry is).
 
+### 2.24 SIEM streaming (`internal/siem`, `api/siem.go`) ✅
+
+Phase 39. What leaves is the primary trail, through `ocsf.Map` (the mapping `GET
+/api/audit/ocsf` serves; `metadata.uid` = the row id); the chain stays in the store.
+`siem.Store` = `AuditStreamStore` + `SettingStore` + `AppendAudit`. `siem.New(st, Config{Sink,
+Product, Batch (500, ≤ MaxAuditPage), Interval (10 s), Timeout (30 s), LagAlert, Alerts, Replica,
+Log, Now})` and `Run(ctx)` (main's goroutine; at the end it releases the lease and closes the
+sink). One `step`: `holdLease` → the cursor (`siem.cursor`; unset = 0; a value that is not a row id
+is a failure, never a guess) → `ListAuditAfter(cursor, Batch)` → `Sink.Send` under `Timeout` →
+`SwapSetting(siem.cursor, read value, last id)` (a conflict means another replica moved it: this
+one drops the lead and its batch is a duplicate) → `0` when the batch was full, else `Interval`.
+The lease `siem.lease` = `"<expiry unix nanos> <replica> <nonce>"`, TTL = max(2·Timeout +
+2·Interval, 30 s), so a leader is never still sending when it lapses; renewed by
+`SwapSetting(held, new)` every step, taken from `""`, `free` or a lapsed value, released to
+`free` at a clean stop. A failed turn (`failed`): consecutive count, `lastError` (control
+characters folded, 300 bytes), `siem.export_failed` (`sink:`, `target:`, `failures:`, `since:`,
+`cursor:`, `reason:` through `broker.Field`) under `system` and alerted at most once a minute
+(`failAuditEvery`), the backoff `Interval·2^(n−1)` capped at five minutes with ±20 % jitter; the
+first success after failures writes `siem.export_recovered`. A send cut short by the context
+ending is a shutdown, not a failure. `checkLag` alerts `siem.lagging` (`behind:N+`, `cursor:`,
+`head:`) at most every five minutes (`lagAlertEvery`) when `AuditBacklog(cursor, LagAlert)` reaches
+`LagAlert`. `Status(ctx)` → `{enabled, sink, target, cursor, head, lag (capped at 10⁶,
+lag_capped), leader (the live lease's replica), replica, leading, shipped, failures,
+last_success, last_error, last_error_at}`.
+
+**Sinks** (`Sink{Kind, Target, Send, Close}`; `Send` returns nil only for a batch taken).
+`NewHTTP(HTTPConfig{URL, TokenFile, Secret, CA, Timeout, AllowHTTP})`: absolute https (http only
+when allowed), no user information or fragment; the transport has no proxy, TLS 1.2+ against `CA`
+or the system roots, `CheckRedirect` = `ErrUseLastResponse`; one `POST` per batch of NDJSON
+(`application/x-ndjson`), `X-PAMvMCP-Batch: <first>-<last>`, `X-PAMvMCP-Records`,
+`X-PAMvMCP-Signature` (`alert.Sign`) when a secret is set, `Authorization: Bearer` from `TokenFile`
+read for every batch (16 KiB, one token, no spaces or control characters; its errors never carry
+the content); the response body is drained (64 KiB) and only a 2xx takes the batch; an error names
+the target (scheme, host, path; never the query) and the inner cause, never the URL error's full
+text. `NewSyslog(SyslogConfig{Addr, CA, Timeout, Hostname, Version})`: one TLS connection, dialled
+on the first batch and again after a failed write; the batch's frames (`<len> <msg>`, RFC 5425
+§4.3) in one write under a deadline; `Message(rec, host, version, pid)` = `<PRI>1 TIMESTAMP
+HOSTNAME pamvmcp PROCID ocsf-<class> [origin software="pamvmcp" swVersion="…"] BOM json` with PRI
+= authpriv (10)·8 + 4 (warning) for a Detection Finding or 6 (informational), TIMESTAMP the row's
+`ts` in UTC with microseconds, HOSTNAME and the other header fields clipped to PRINTUSASCII,
+PARAM-VALUE escaped (`"`, `\`, `]`).
+
+**Wiring.** `config` (`validateSIEM`): one of `PAM_SIEM_URL` / `PAM_SIEM_SYSLOG`; the URL https
+(http only on a loopback host and never with `PAM_REQUIRE_HTTPS`); syslog exactly `tls://host:port`;
+`PAM_SIEM_TOKEN_FILE` and `PAM_SIEM_SECRET` only with the URL; `PAM_SIEM_CA` only with a sink;
+bounds on batch, interval, timeout and lag. `cmd/pamvmcp/siem.go` (`siemExporter`) reads the CA
+bundle and checks the token file at start (fail loud), builds the sink and the exporter;
+`main` sets `Options.SIEM` and runs it after `api.New`, on administration-only instances too.
+`api/siem.go`: `GET /api/siem/status` (`read_audit`; off → `{"enabled": false}`; 503 when the store
+cannot be read). Console option 12, *Display SIEM Export*.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -708,6 +763,15 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_K8S_ISSUER` | — | The cluster's service-account token issuer; required with discovery; must be a loaded issuer at start |
 | `PAM_K8S_NAMESPACES` | *(all)* | Comma-separated namespaces (RFC 1123 labels) discovery scans and judges |
 | `PAM_K8S_CA_FILE` / `PAM_K8S_TOKEN_FILE` | — | With an explicit API server only (refused otherwise): its CA bundle; a token file re-read on every request |
+| `PAM_SIEM_URL` | *(empty)* | SIEM streaming (§2.24) to an HTTPS collector, NDJSON OCSF per batch: absolute `https://` (plain `http://` only on a loopback host, never with `PAM_REQUIRE_HTTPS`), no user information or fragment; exclusive with the next |
+| `PAM_SIEM_SYSLOG` | *(empty)* | SIEM streaming as RFC 5424 over TLS: exactly `tls://host:port` |
+| `PAM_SIEM_TOKEN_FILE` | *(empty)* | The collector's bearer, read for every batch; URL sink only; checked at start |
+| `PAM_SIEM_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each batch; URL sink only |
+| `PAM_SIEM_CA` | *(empty)* | PEM bundle verifying either sink; needs a sink; must hold a certificate |
+| `PAM_SIEM_BATCH` | `500` | Rows per batch (1–5000) |
+| `PAM_SIEM_INTERVAL_SEC` | `10` | Poll interval once caught up and the first backoff (1–3600) |
+| `PAM_SIEM_TIMEOUT_SEC` | `30` | One batch's delivery (1–300); the export lease outlives two of them |
+| `PAM_SIEM_LAG_ALERT` | `10000` | Rows behind the head that alert `siem.lagging`, at most every five minutes (0 = off, up to 10⁶) |
 
 Booleans accept only `true|false|1|0`; anything else is a startup error.
 
@@ -761,6 +825,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `credential.rotation_started` / `credential.rotated` / `credential.rotation_failed` | 36 | actor is the human; `target:`, `cred:`, `user:` (quoted), `kind:` (the target's); `started` is written through `mustAudit` before the target is touched; `rotated` adds `verified:true rotated_at:`; `rotation_failed` adds `stage:` (`open`/`seal`/`login`/`change`/`verify`/`vault`), `state:` (`unchanged`/`rolled_back`/`unknown`) and `reason:` (quoted, bounded, both passwords redacted), is alerted and is an OCSF Detection Finding. No row ever carries a password |
 | `db.role_drop_failed` | 35 | actor `system`; a role minted for one `db_query` call could not be dropped after it: `target:`, `role:` (`pam_<call id>`), `template:`, `call:`, `agent:`, `valid_until:`, `reason:` (bounded); alerted under the same type; an OCSF Detection Finding. The call's outcome is unchanged. `credential.create` carries `template:` for an `ephemeral_role` row |
 | `approval.links_issued` | 38 | actor `system`; decision links were minted for a parked call: `call:`, `approvers:` (quoted, the humans who hold one), `more:` (eligible humans past the 25 on the card), `expires_at:`; written fail-closed before the card goes out (the links are deleted when it cannot be); never a link or its hash. OCSF API Activity *Create* |
+| `siem.export_failed` / `siem.export_recovered` | 39 | actor `system`; the SIEM export failed (`sink:`, `target:`, `failures:` consecutive, `since:`, `cursor:`, `reason:` bounded, never the token), written and alerted at most once a minute while it keeps failing, an OCSF Detection Finding; it recovered (`sink:`, `failures:`, `since:`, `cursor:`). A clean stop is neither. `siem.lagging` is an alert type only (`behind:N+`, `cursor:`, `head:`), at most every five minutes |
 | `approval.link_refused` | 38 | actor `anonymous`; a decision link was refused before any decision: `call:` (from the path, quoted), `ip:`, `reason:bad-signature\|unknown-expired-or-spent\|call-not-pending\|spent-concurrently`; at most once a minute per address; an OCSF Detection Finding. A decision taken through a link is the usual `broker.approval.granted`/`.denied`/`.refused` under the human with `via:link` and `reason:` appended (`reason:approver-invalid` when the link's human no longer exists or may not approve) |
 
 ## 6. Security-relevant invariants (do not regress)
@@ -865,6 +930,11 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     by one conditional update whatever the answer (except a kill-switch refusal, which spends
     nothing), and its GET decides nothing; every link in existence has an
     `approval.links_issued` row, and agent-supplied text on a card is never markup (Phase 38).
+30. The SIEM export never moves its cursor past a row the sink did not take, never backwards,
+    and never past a row still committing; one replica exports at a time, under a lease that
+    outlives its longest send; nothing in a request waits on it, so a SIEM that is down stops
+    the cursor and never a call; the bearer it presents is read from its file per batch and
+    never logged, trailed or returned, and a redirect never moves a batch (Phase 39).
 
 ## 7. Testing
 
@@ -894,6 +964,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - Phase 32: `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
 - Phase 37: `api.TestKubernetesDiscovery` (against `k8stest` paging two to a page: the four classes and their counts, the unlabelled pod and the SPIFFE binding left out, the bearer and the selector on every request, an auditor 403; registering the shadow agent re-reads its namespace, records `via:discovery` with the workload, and the workload initializes and calls a tool with a token for its own subject; six refusals create nothing; an explicit name over a bad label is `mismatch`; removed pods turn an agent stale; the namespace scope narrows listing and registration; the rotated token file is used; a refused token is a 502 naming the 401 and not the token), `TestKubernetesDiscoveryOffByDefault`; `k8s.TestListPodsPagingAndTokenRotation`, `TestClientBounds` (no redirect followed, the other origin untouched; a body over the bound; a hung server; an untrusted certificate), `TestConfigValidation` (URL shapes, CA, token files, in-cluster from env and mount, IPv6), `TestServiceAccountSubject`; `config.TestK8sDiscovery`; `main.TestK8sDiscoveryStartup` (an untrusted issuer, a missing token file and in-cluster outside a pod stop the start). A probe that skips the live re-read before binding fails `TestKubernetesDiscovery`.
+- Phase 39: `siem.TestExportShipsTheTrailAsOCSF` (oldest first in batches of three, the batch header, NDJSON, a denial as a Detection Finding, the cursor and the status at the head), `TestFailureThenRecovery` (three refusals: the cursor stays, two failure rows a minute apart, an alert, the backoff doubling within its jitter, one recovery row, every row behind the cursor delivered), `TestRestartResumesFromTheCursor` (a clean stop hands over at once with no repeat and no gap; a crashed leader's lease is taken only after it lapses), `TestTwoExportersOneLeader` (two exporters for real on one store: never two batches in flight, the cursor strictly forward, every row delivered, the survivor reaching the head, no failure row for a stop), `TestTokenRotatesAndNeverLeaks` (the file re-read per batch; the token in no log line, trail row or status; malformed files refused without their content), `TestRedirectRefusedAndBodySigned`, `TestCorruptCursorRefuses`, `TestLagAlert`, `TestSyslogOverTLS` (an in-process TLS receiver parses every frame: PRI 86/84, the UTC timestamp, the clipped host, MSGID, escaped structured data, BOM, the uid), `TestSyslogReconnects`, `TestSyslogFields`; `api.TestSIEMStatus` (off, before and after the export, auditor reads, 401s), `TestSIEMExportsBrokerRows` (real calls' rows in uid order with their classes), `TestSIEMHungSinkDoesNotSlowCalls` (five calls in their usual milliseconds with the collector hung), live `TestSIEMExportPostgres` (two pools as two replicas; one batch in flight, the cursor forward, every row, the survivor, the status from the database); pgstore live `TestAuditStreamInFlight` (an uncommitted id holds the reader back until it commits; a rolled-back id is passed once the row above is older than the settle window); `config.TestSIEMConfig`; storetest `auditStream`. A probe that moves the cursor past a refused batch fails three of them. ✅
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
@@ -909,6 +980,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming: `internal/siem` (§2.24: `Exporter`, `New`, `Run`, `Status`, `Config`, `Record`, `Sink`, `CursorKey`/`LeaseKey`, the lease, the backoff, `HTTPSink`/`NewHTTP` with `HeaderBatch`/`HeaderRecords`, `SyslogSink`/`NewSyslog`/`Message`); `store.AuditStreamStore` (`ListAuditAfter`, `AuditBacklog`, `AuditSettle`; memstore and pgstore `audit_stream.go`, storetest `auditStream`, pgstore `SetAuditSettle` for tests); `store.ActionSIEMExportFailed`/`ActionSIEMExportRecovered`/`ActionSIEMLagging`, `ocsf` classifies the failure as a finding; `config` `PAM_SIEM_*` (`validateSIEM`, `loopbackHost`); `cmd/pamvmcp/siem.go`; `api/siem.go` (`Options.SIEM`, `GET /api/siem/status`); console option 12; §1 layout, §2.2, §2.4, §4, §5, §6 invariant 30, §7. No migration. |
 | 2026-10-22 | **Phase 38 (v0.1.38).** Approval channels: `alert/cards.go` (§2.23: `Format`, `ParseFormat`, `Render`, `Approval`, `ApproverLink`, `MaxLinks`, Slack Block Kit and Teams Adaptive Card renderers, `slackEscape`, `teamsEscape`, `clip`), `Event.Approval`, `NewWebhookFormat`; `api/approval_links.go` (`approvalLinkRoutes`, `newLinkToken`, `linkSigned`, `eligibleApprovers`, `argsSummary`, `pendingEvent`, `mintLinks`, `forgetLinks`, `SweepApprovalLinks`, `openLink`, `linkPage`, `linkDecide`, `linkPrincipal`, the page template), `api.decisionAnswer` shared with the REST decision, routes `GET`/`POST /api/approvals/{id}/decide`; `store.ApprovalLink` + `ApprovalLinkStore` (memstore/pgstore `approval_links.go`, migration `0022_approval_links`, `Reset` truncates it, storetest `approvalLinks`), `store.ActionApprovalLinksIssued`/`ActionApprovalLinkRefused`, OCSF finding and Create; `broker.RedactSet`; `config.AlertFormat`/`ApprovalLinks`/`PublicURL` (`PAM_ALERT_FORMAT`, `PAM_APPROVAL_LINKS`, `PAM_PUBLIC_URL`); `Options.ApprovalLinks`/`PublicURL`/`ApprovalLinkKey`/`AlertCards`; main derives the link key, picks the format, sweeps links; §6 invariant 29. Routes +2. |
 | 2026-10-22 | **Phase 37 (v0.1.37).** Kubernetes discovery: new packages `k8s` (`Client`, `Config`, `TokenSource`/`FileToken`/`StaticToken`, `InCluster`/`InClusterAt`/`FromFiles`, `Do`/`GetJSON`/`List`/`ListPods`, `Pod`, `StatusError`, `ErrRedirect`/`ErrTooLarge`, `Path`, `ServiceAccountSubject`/`ParseServiceAccountSubject`, `ValidNamespace`/`ValidServiceAccount`) and `k8s/k8stest` (§1, §2.22); `api/discovery.go` (`Discovery`, `AgentLabel`, `classify`, `listDiscovery`, `registerDiscovered`), `addAgent` + `agentRequest`/`agentBinding` factored out of `createAgent`, `Options.K8sDiscovery`; `cmd/pamvmcp/discovery.go`; `config.K8sDiscovery`/`K8sIssuer`/`K8sNamespaces`/`K8sCAFile`/`K8sTokenFile` + `validateK8s`; routes +2; `agent.create … via:discovery`; console menu 11; `deploy/k8s/discovery-rbac.yaml`; §6 invariant 28. No schema change, no new action. |
 | 2026-10-22 | **Phase 36 (v0.1.36).** Credential rotation on the target: `api/rotate.go` (§2.21: `rotateCredentialHandler`, `rotateWithLease`, `acquireRotationLease`, `rotateCredential`, `putBack`, `proveOld`, `rotatable`, `randomPassword`), route `POST /api/credentials/{id}/rotate`; `store.CredentialRotationStore` (`RotateCredentialSecret`, memstore/pgstore `rotation.go`, migration `0020_credential_rotation`, storetest `credentialRotation`), `Credential.RotatedAt` + `SecretSince`; `sshexec/passwd.go` (`PasswordSession`, `OpenPasswordSession`, `SetPassword`, `CheckPassword`, `DefaultPasswordCommand`; `dial` factored from `run`); `dbexec/rotate.go` (`RoleSession`, `OpenRoleSession`, `SetPassword`, `CheckLogin`, `RotationApp`); `review.FindingsWith`/`Periods`/`RotatableKind`, `credential_unrotated`, `credential_old` by `SecretSince`; `store.ActionCredentialRotation{Started,Failed}`/`ActionCredentialRotated`, OCSF finding; `config.RotateAfterDays`/`RotateSSHCommand`; `Options.RotateAfter`/`RotateSSHCommand`; main sets the ssh and postgres connectors on every instance; `sshtest` password command; console option 7; §6 invariant 27. Routes +1. |

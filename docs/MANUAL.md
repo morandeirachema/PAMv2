@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–38 (v0.1.38). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–39 (v0.1.39). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -132,6 +132,15 @@ message naming the variable.
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
 | `PAM_ALERT_FORMAT` | `json` | Shape of each delivery: `json` (the event, unchanged), `slack` (a Block Kit message) or `teams` (an Adaptive Card for a Teams Workflows webhook) (§10.2) |
 | `PAM_APPROVAL_LINKS` | `false` | Put one signed, single-use decision link per approver on a parked call's alert (§10.2). Needs the front door, `PAM_ALERT_WEBHOOK_URL` and `PAM_PUBLIC_URL` |
+| `PAM_SIEM_URL` | *(empty)* | Stream the trail as OCSF to an HTTPS collector, one NDJSON `POST` per batch (§8.2). `https://…` (plain `http` only on a loopback host, never with `PAM_REQUIRE_HTTPS`), no user information. Exclusive with `PAM_SIEM_SYSLOG` |
+| `PAM_SIEM_SYSLOG` | *(empty)* | Stream the trail as RFC 5424 over TLS instead: `tls://host:port` (§8.2). Plaintext syslog is not offered |
+| `PAM_SIEM_TOKEN_FILE` | *(empty)* | File holding the collector's bearer, read for every batch (a rotated token applies to the next one); never logged. `PAM_SIEM_URL` only |
+| `PAM_SIEM_SECRET` | *(empty)* | Signs each batch body: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. `PAM_SIEM_URL` only |
+| `PAM_SIEM_CA` | *(empty)* | PEM bundle that replaces the system roots for the collector or the syslog receiver |
+| `PAM_SIEM_BATCH` | `500` | Rows per batch (1–5000) |
+| `PAM_SIEM_INTERVAL_SEC` | `10` | Wait between polls once caught up, and the first backoff after a failure (1–3600) |
+| `PAM_SIEM_TIMEOUT_SEC` | `30` | One batch's delivery, connect to acknowledgement (1–300) |
+| `PAM_SIEM_LAG_ALERT` | `10000` | Rows waiting past which `siem.lagging` is alerted, at most every five minutes (0 = off; up to 1000000) |
 | `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as approvers reach it, which the links are built on: `https://…` (plain `http://` only on a loopback host). Only with `PAM_APPROVAL_LINKS` |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
@@ -186,6 +195,7 @@ what your role permits:
 | 9 | Display Agent Risk: every agent's score and level over the window, highest first → 5=Display the signals (§6.9) | auditors, approvers, admins |
 | 10 | Access Reviews: the findings computed from the inventory right now → 1=Certify with a note, 4=Revoke (confirmed), 5=Display (§6.10) | auditors and approvers read; administrators decide |
 | 11 | Discover Agents (Kubernetes): the labelled workloads by service account and class (registered, unregistered, mismatch, stale) → 1=Register an unregistered one (name, owner, purpose, environment), 5=Display (§6.3.3) | admins |
+| 12 | Display SIEM Export: the sink, the leader, the cursor against the head, the rows behind, this replica's last success and last error (§8.2) | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -1300,6 +1310,72 @@ still has its result: PAMvMCP writes `run.result_unrecorded` under `system` with
 the reason and raises an alert of that type. Watch for it; a gap in the recording is otherwise
 silent.
 
+### 8.2 Streaming the trail to a SIEM
+
+`GET /api/audit/ocsf` lets a SIEM pull; with a sink set, PAMvMCP pushes instead. Every row of the
+primary trail (the brokered calls' rows, every human action, every refusal) leaves as one OCSF
+object, mapped exactly as that route maps it: API Activity (class 6003) for routine rows, a
+Detection Finding (class 2004) for refusal-shaped ones. `metadata.uid` is the trail row id.
+
+```bash
+# an HTTPS collector (Cortex XSIAM HTTP collector, Splunk HEC raw endpoint, Elastic, Vector, Fluent Bit…)
+PAM_SIEM_URL=https://collector.example/ingest
+PAM_SIEM_TOKEN_FILE=/var/run/secrets/siem/token     # optional bearer, read for every batch
+PAM_SIEM_SECRET=$(openssl rand -hex 32)             # optional HMAC over each body
+
+# or a syslog receiver over TLS (rsyslog, syslog-ng, a SIEM's syslog listener)
+PAM_SIEM_SYSLOG=tls://syslog.example:6514
+PAM_SIEM_CA=/etc/pamvmcp/siem-ca.pem                # either sink; the system roots otherwise
+```
+
+**What arrives.** Over HTTPS, one `POST` per batch (`PAM_SIEM_BATCH` rows, default 500) with
+`Content-Type: application/x-ndjson`: one OCSF object per line, oldest first, and the headers
+`X-PAMvMCP-Batch: <first id>-<last id>` and `X-PAMvMCP-Records: <n>`. Answer any 2xx to take the
+batch; anything else (a redirect included, which is never followed) refuses it. Over syslog, one
+RFC 5424 message per row, framed by octet counting (RFC 5425):
+
+```
+<84>1 2026-10-22T09:14:03.412907Z pam-0 pamvmcp 1 ocsf-2004 [origin software="pamvmcp" swVersion="v0.1.39 (…)"] {"class_uid":2004,…,"metadata":{"uid":4711,…}}
+```
+
+The facility is authpriv; the severity is warning (PRI 84) for a Detection Finding and
+informational (PRI 86) otherwise; the timestamp is the row's, in UTC; MSGID is `ocsf-<class>`;
+the MSG is a UTF-8 byte-order mark followed by the OCSF object (RFC 5424 §6.4 asks for the BOM; tell
+your parser to strip it).
+
+**Delivery is at-least-once.** The export keeps a cursor, the id of the last row the sink took,
+in the database (`siem.cursor`), and moves it only after the sink took the batch. A batch whose
+acknowledgement was lost, or one a replica was sending when it stopped, is sent again: deduplicate
+on `metadata.uid` (or on `X-PAMvMCP-Batch`). A replica that restarts resumes after the cursor.
+One reservation for syslog: TCP gives syslog no acknowledgement, so a batch written into a
+connection the receiver had already dropped can be lost; the next batch dials again. Use the
+HTTPS sink where every row must land.
+
+**One replica exports at a time.** The replicas share a lease in the database (`siem.lease`); the
+leader renews it every turn, the others wait and take over when it lapses (a crash) or at once
+when the leader stops cleanly. The cursor is moved with a compare-and-swap, so two replicas never
+both advance it and it never moves backwards. On PostgreSQL the export waits on a gap in the row
+ids until the row above it is ten seconds old, so it never passes a row that is still being
+committed.
+
+**A SIEM that is down stops the cursor, never a call.** The export runs on its own; nothing an
+agent or a human does waits on it. Each delivery is bounded by `PAM_SIEM_TIMEOUT_SEC`; failures
+back off from `PAM_SIEM_INTERVAL_SEC`, doubling to five minutes. While it keeps failing the trail
+gets `siem.export_failed` (under `system`, a Detection Finding, alerted) at most once a minute,
+and `siem.export_recovered` when it ends, so the outage itself reaches the SIEM once it is back.
+`PAM_SIEM_LAG_ALERT` (10000 rows) alerts `siem.lagging` at most every five minutes. The first
+start exports the trail from its first row.
+
+```bash
+curl -s -H "X-API-Key: $KEY" $PAM/api/siem/status          # read_audit
+# {"enabled":true,"sink":"https","target":"https://collector.example/ingest","cursor":4711,"head":4711,"lag":0,
+#  "leader":"pam-0-3f9a1c","replica":"pam-0-3f9a1c","leading":true,"shipped":4711,"failures":0,"last_success":"…"}
+```
+
+`cursor`, `head`, `lag` and `leader` are the cluster's; `shipped`, `failures`, `last_success` and
+`last_error` are the replica that answered. Console menu 12 shows the same. On Kubernetes, if
+the NetworkPolicy restricts egress, allow the collector's address (`deploy/k8s/networkpolicy.yaml`).
+
 ## 9. Connecting an MCP client
 
 The front door is Streamable HTTP at `/mcp`. The agent authenticates with
@@ -1663,6 +1739,9 @@ validated never reaches an upstream.
 |---|---|
 | Startup error naming `PAM_POLICY_FILE` | The MCP front door is on and no policy is set. Set it, or `PAM_MCP_ADDR=off` |
 | `401` on every call | Wrong key, or the user was deleted |
+| `siem.export_failed` in the trail, `lag` growing in `/api/siem/status` | The SIEM refused or did not answer: `last_error` says which (`answered 401`: the token file holds a token the collector does not accept; `answered 3xx`: the URL redirects, which is never followed, so point it at the final address; a TLS error: set `PAM_SIEM_CA`). Rows are kept and sent once it recovers |
+| `leader` empty in `/api/siem/status` with the export on | No replica holds the lease right now (one just stopped, or every replica fails to reach the database); it is taken on the next turn. `last_error` on the replica that answered names a database problem |
+| Duplicate records in the SIEM | Expected after a lost acknowledgement or a leader change: delivery is at-least-once. Deduplicate on `metadata.uid` (the trail row id) |
 | `401` with the bootstrap `PAM_API_KEY` after it worked | An `admin` user exists and `PAM_API_KEY_MODE` is `bootstrap` (the default): use that user's token, or set `PAM_API_KEY_MODE=always` on purpose (§12) |
 | Startup error `vault: N tokens do not open under PAM_MASTER_KEY` | The store holds envelopes sealed under another master key: run `pamvmcp -rewrap` with `PAM_MASTER_KEY_OLD` set to the previous key (§12) |
 | `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
@@ -1709,6 +1788,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 39 (v0.1.39): §8.2 streaming the trail to a SIEM (the two sinks, what arrives, at-least-once and de-duplication, one replica at a time, a SIEM that is down, `/api/siem/status`), §3 `PAM_SIEM_*`, §4.1 menu 12, three troubleshooting rows. |
 | 2026-10-22 | Phase 38 (v0.1.38): §10.2 deciding from chat (cards, decision links, the checks at the click, the trust boundary), §3 `PAM_ALERT_FORMAT`, `PAM_APPROVAL_LINKS`, `PAM_PUBLIC_URL`, §12 alerts, three troubleshooting rows. |
 | 2026-10-22 | Phase 37 (v0.1.37): §6.3.3 discovering agents on Kubernetes (the label, switching it on, the four classes, registering a shadow agent), §3 `PAM_K8S_*`, §4.1 menu 11, four troubleshooting rows. |
 | 2026-10-22 | Phase 36 (v0.1.36): §6.14 rotating a password on the target (the seven steps, the three states, the ssh account and the postgres role, the lease, the review period), §6.10 `credential_unrotated` and the rotation-aware `credential_old`, §6.2 and §4.1 the rotate option, `PAM_ROTATE_AFTER_DAYS` and `PAM_ROTATE_SSH_COMMAND` in §3, §13 five rows. |
