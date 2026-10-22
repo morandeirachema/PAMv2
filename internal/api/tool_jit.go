@@ -150,13 +150,16 @@ func (t *releaseAccessTool) Capability() auth.Capability { return auth.CapCallTo
 
 func (t *releaseAccessTool) Execute(ctx context.Context, p *auth.Principal, args broker.Args) (broker.Result, error) {
 	name, _ := args["target"].(string)
+	// An unknown target and a target this agent holds no grant on read the
+	// same (gap G46): releasing must not tell an agent which names exist.
+	errNoGrant := errors.New("no grant to release on that target")
 	target, err := t.s.store.GetTargetByName(ctx, name)
 	if err != nil {
-		return broker.Result{}, errors.New("target not available")
+		return broker.Result{}, errNoGrant
 	}
 	if err := t.s.store.DeleteGrantFor(ctx, target.ID, p.Name); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return broker.Result{}, errors.New("no grant to release")
+			return broker.Result{}, errNoGrant
 		}
 		return broker.Result{}, errors.New("grant could not be released")
 	}

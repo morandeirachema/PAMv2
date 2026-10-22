@@ -505,7 +505,7 @@ the loop who sizes the window by approving or not.
 | Tool | Arguments | What it does |
 |---|---|---|
 | `request_access` | `target`, `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), `justification` (required, ≤ 256 characters) | Writes a grant that expires in `minutes`. `granted_by` is the approver who allowed the call, or `policy:<rule id>` when a rule allowed it directly. A live grant already present is returned unchanged (`existing: true`), so a retry never extends a window a human sized. |
-| `release_access` | `target` | Deletes the agent's own grant on the target; it becomes invisible and unreachable again. Handing back is always safe, so a plain `allow` rule is the norm. |
+| `release_access` | `target` | Deletes the agent's own grant on the target; it becomes invisible and unreachable again. Handing back is always safe, so a plain `allow` rule is the norm. A target that does not exist and one the agent holds no grant on get the same answer, `no grant to release on that target`. |
 
 The window and the justification are checked **before policy**: an impossible request is
 `failed`, never parked, so nobody is asked to approve a call that cannot run. The result of a
