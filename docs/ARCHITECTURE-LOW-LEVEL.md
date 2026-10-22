@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–33 shipped (v0.1.33). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–34 shipped (v0.1.34). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -37,10 +37,10 @@ internal/
   mcp/         # JSON-RPC 2.0 core, versions, sessions, Streamable HTTP client     ✅
     mcptest/   # in-process upstream MCP server accepting one bearer (tests only)  ✅
   cmdguard/    # regex command deny list                                            ✅
-  sshexec/     # one-shot SSH exec with injected credential                         ✅
+  sshexec/     # one-shot SSH exec: injected credential or a per-call certificate  ✅
   dbexec/      # one-statement PostgreSQL query with injected role password          ✅
   httpexec/    # allow-listed HTTP request to a registered base with injected header ✅
-    sshtest/   # in-process sshd accepting one user/password (tests only)          ✅
+    sshtest/   # in-process sshd: one user/password, or certificates of one CA (tests) ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
   ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
   alert/       # webhook notifier for security events (best-effort, detached)       ✅
@@ -73,7 +73,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
 | `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http), Host, Port, Database, URL, Allow, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries, Phase 33; nil for every other kind, memstore clones it) |
-| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header), HeaderName, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token |
+| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client), HeaderName, TokenURL, ClientID, Scope, PublicKey, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation (Phase 34, migration `0018_credential_public_key`) |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON` (Phase 19); a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
 | `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies (Phase 23) |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
@@ -326,7 +326,9 @@ store until collected). `PendingApproval.ActorChain` shows the chain to the appr
 the type schema cannot express (a window of minutes, a justification's length) refuse the call
 as `failed` before anyone is asked to approve it. `withRule(ctx, ruleID)` / `RuleOf(ctx)`
 (`rulectx.go`) carry the allowing rule's id into `Execute` the way `WithApproved`/`ApprovedBy`
-carry the approver, so a tool that writes a record of its own can attribute it.
+carry the approver, so a tool that writes a record of its own can attribute it; `withCall` /
+`CallIDOf(ctx)` (Phase 34) carry the call's id, so a tool can stamp it on what it leaves
+outside PAMvMCP (an SSH certificate's key id).
 `api/tool_jit.go`: `request_access` (needs no grant; the target must exist, `target not
 available` otherwise; a live grant already held is returned with `existing: true`; an expired
 one not yet swept is replaced; `granted_by` = `ApprovedBy` or `policy:` + `RuleOf`; audits
@@ -362,6 +364,8 @@ Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (t
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
 (`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB (the writer reports the full length so a capped result is never a short-write error), cancelled by context or the timeout (both close the session). `api.sshExecTool` orders its work grant → guard → credential (`username?`, or the only one) → decrypt → Exec, and the plaintext is scoped to those two lines, marked with `broker.MarkOpened` in between so the broker scrubs it from the output whatever the host prints. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
 patterns is fatal at startup.
+
+**SSH certificates (Phase 34).** `sshexec.CAPublicKey(pem) (line, fingerprint, error)` validates an authority (OpenSSH or PEM private key; ed25519, ECDSA, RSA ≥ 2048; a passphrase-protected key, a public key, DSA and short RSA are `ErrCAKey`) and returns its `authorized_keys` line and SHA256 fingerprint; `createCredential` calls it for `kind: ssh_ca` on an ssh target (400 otherwise), stores the line as `PublicKey` and puts `ca:<fingerprint>` on `credential.create`. `Config{CertTTL (DefaultCertTTL 2m), CertSourceAddress, Now}.IssueUserCert(caPEM, principal, keyID) (*UserCert, error)`: a fresh ed25519 key pair, `ssh.Certificate{CertType: UserCert, ValidPrincipals: [principal], KeyId, Serial: random uint64, ValidAfter: now − 30 s, ValidBefore: now + CertTTL}`, `source-address` when configured, no extensions, signed by the authority (`SignCert`: rsa-sha2-512 for RSA), wrapped with `ssh.NewCertSigner`; an ed25519 authority's raw key is zeroed after signing. `UserCert{Info CertInfo{Serial, KeyID, Principal, ValidAfter, ValidBefore, CAPublicKey, CAFingerprint}}`, `Wipe()` zeroes the ephemeral private key. `ExecCert(ctx, host, port, uc, command)` authenticates with the certificate alone as `Info.Principal`, through the same `run` path `Exec` uses. `api.sshExecTool` picks password, `ssh_key` and `ssh_ca` rows alike; for `ssh_ca`, after decrypt and `MarkOpened`: `IssueUserCert(pem, cred.Username, "pamvmcp:<agent>:<CallIDOf>")`, refuse when `Info.CAPublicKey` ≠ the row's `PublicKey` (`credential inconsistent`), `mustAudit` `ssh.cert_issued` (refused `audit log unavailable; certificate not presented` when it cannot be written), `ExecCert`, `defer Wipe`; the result adds `certificate: {serial (decimal string), key_id, valid_before}`. `sshtest.StartCA(t, user, ca)` accepts only certificates of `ca` naming `user` through `ssh.CertChecker`, checks `source-address` against the peer, and keeps `Certs()` (accepted) and `Refusals()` (why).
 
 ### 2.11 `web` ✅
 
@@ -538,6 +542,8 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
+| `PAM_SSH_CERT_TTL_SEC` | `120` | Validity of a per-call SSH user certificate, 30–3600 (§2.10) |
+| `PAM_SSH_CERT_SOURCE` | *(empty)* | Comma-separated addresses or CIDRs written as every certificate's `source-address`; each entry must parse; empty omits the option |
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
 | `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
 | `PAM_JIT_MAX_MIN` | `480` | Longest `request_access` window in minutes (1–43200) |
@@ -558,7 +564,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | Action | Phase | Meaning |
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory; `target.create` of an http target adds `allow:` (the list, quoted and bounded, Phase 33) |
-| `credential.create` / `credential.delete` | 1 | never carries the secret |
+| `credential.create` / `credential.delete` | 1 | never carries the secret; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34) |
 | `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19 |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
@@ -574,6 +580,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `http.blocked` | 33 | `http_call` refused a request the target's allow list does not name, before any connection; `target:`, `tool:http_call`, `method:`, `path:` (quoted, bounded), `reason:`; actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A malformed path never gets here: it is `failed` before policy |
+| `ssh.cert_issued` | 34 | actor is the agent; written through `mustAudit` before an SSH user certificate is presented (none is presented if it cannot be): `target:`, `call:`, `principal:` (quoted), `serial:`, `key_id:` (quoted; `pamvmcp:<agent>:<call>`, what the host logs), `valid_before:`, `ca:` (fingerprint) |
 | `upstream.tool_skipped` | 17 | a discovered tool not pinned: bad name, or `reason:unsupported-schema-keyword keyword:` |
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
 | `upstream.token_refreshed` / `upstream.token_failed` | 27 | actor is the agent: a minted token the upstream refused was replaced once (`target:`), or the token endpoint would not issue one (`target:`, `reason:` scrubbed of the secret, the call never reached the upstream); `credential.create` carries `token_url:` and `client_id:` for an `oauth_client` row; for an http target both add `tool:http_call` (Phase 33) |
@@ -667,6 +674,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     canonical strings that are sent, the credential is opened only after the allow
     list passed, no proxy from the environment is used and no redirect is followed, so the
     injected header reaches no other origin (Phase 33).
+25. An `ssh_ca` credential's private key is never presented to a host: it signs one user
+    certificate per call, for the credential's one principal, valid for at most
+    `PAM_SSH_CERT_TTL_SEC` after signing, with the call in its key id and no extensions; the
+    certificate is presented only after `ssh.cert_issued` is in the trail, its ephemeral key is
+    zeroed when the command ends, and a row whose recorded public key does not match its
+    authority signs nothing (Phase 34).
 
 ## 7. Testing
 
@@ -679,7 +692,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
 - `mcp.TestClient` (plaintext refused, bad scheme, initialize/list/call, upstream isError, SSE form, bad bearer 401, close); `broker.TestRawSchemaValidation`; `api.TestUpstreamGateway` end to end (kinds, one credential, 502 before credential, pin + skip, listing narrowed, bearer seen upstream, schema before policy, deny, rug pull refused/hidden/audited, re-pin). ✅
 - `web.TestHandlerNonce` (placeholder rewritten, nonce in header = nonce in body, fresh per request, `default-src 'none'`), `web.TestConsoleScriptParses` (node), `api.TestConsoleServedOnAdminOnly`. ✅
-- `storetest` (10 cases) via `memstore.TestContract` always and `pgstore.TestContract` when
+- `storetest` (10 cases at Phase 7; one more per store-touching phase since) via `memstore.TestContract` always and `pgstore.TestContract` when
   `PAM_TEST_DATABASE_URL` is set (CI's Postgres service; locally a throwaway PostgreSQL 18). ✅
 - `ratelimit`, `alert` (delivery, non-blocking on a dead endpoint), `ocsf` (classification), `api.TestVolumeControlsAndAlerts`, `api.TestChainVerificationEndpoints`; `storetest` gains the budget count case. ✅
 - Phase 18: `api.TestCallerStringsBounded`, `TestBatchInitializeOnLiveSessionRefused`, `TestOwnerStoredCanonically`, `TestApprovalRowsNameTheAgent`; `broker.TestToolNameShapeRefused`, `TestPendingRowFailsClosed`, the tuple-`items` case in `TestRawSchemaValidation`; `mcp.TestClientBounded`, `TestContainsMethod`; `main.TestHTTPServerTimeouts`. ✅
@@ -699,6 +712,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
   `manifests` (kustomize + kubeconform, compose config).
 
 - Phase 27: `oauthcc` (Basic auth and form fields over an `httptest` endpoint, cache until expiry minus the skew, another key mints its own, `Forget`/`ForgetAll`, a short-lived token never cached, the five-minute default, a quoted `expires_in`, a wrong secret's 401 with the secret absent from the error, an echoing error body scrubbed, a non-bearer type refused, a redirect not followed, plaintext and bad schemes refused, invalid JSON and a missing token refused); `storetest` gains `credentialOAuth`; `api.TestSecretlessUpstream` (validation of `client_id` and `token_url`; a wrong secret makes pinning 502 with no MCP request made; the listing shows the registration and never the secret; pin + call cost one mint and the call reuses it; every Authorization the upstream saw is a minted bearer; the result carries neither secret nor token; a revocation is replaced once with `upstream.token_refreshed`; a one-second token re-minted after expiry; a deleted and recreated credential mints again; a second replica mints its own; a wrong secret at run time is `failed: upstream token could not be minted … HTTP 401` with no MCP request and `upstream.token_failed` under the agent; no secret or token in the trail or the chain). ✅
+- Phase 34: `sshexec.TestCAPublicKey` (the three key types and their lines; a password, a public key, garbage, an encrypted key and RSA 1024 refused, no key material in the errors), `TestExecCert` (a host trusting only the authority runs the command; the certificate it saw: principal, key id, serial, window within TTL + skew, no extensions, no options; a fresh key and serial per call; a wiped certificate cannot authenticate; another principal, an expired certificate, another authority and `source-address 10.0.0.0/8` refused by the host for the stated reason, loopback admitted and the option present), `TestRSAAndECDSAAuthorities`; `config.TestSSHCertKnobs`; storetest `credentialSSHCA`; `api.TestSSHCertificates` (create returns and lists the public line, refusals before sealing, not on a postgres target; executed on a host with no password; the host's certificate names the call and matches `ssh.cert_issued`; another principal and authority refused by the host; a mismatched row never reaches it; no authority key in any response, trail row, chain row or result), `TestSSHCertificatesRefusedByHost` (expired, outside `source-address`; inside works), `TestSSHCertificateNotPresentedUnaudited` (a trail that refuses the issuance row: no certificate presented). ✅
 - Phase 28: `api.TestOAuthProtectedResource` (metadata at both paths, 404 without a resource, the challenge on every 401, resource audience required, inventory vs tools scopes with nothing chained and one throttled row, a mixed batch refused, ignore issuers and static keys untouched), `jwtid.TestResourceAudienceAndScopes`, `jwtid.TestIssuersFileScopesFlag`, `config.TestOAuthResource`.
 - Phase 33: `httpexec` (`TestParseAllow`: good entries and eighteen bad ones, the entry cap; `TestSplitPathRefusesEscapes`: thirty-three escape shapes refused, spaces, UTF-8 and a trailing slash kept; `TestMatchAndPrepare`: the joined URL, `*`/`**`/root, misses as `ErrNotAllowed`, escapes, smuggled delimiters and non-canonical spellings (an encoded `42`, lower-case hex, a raw comma, unsorted keys, a raw space) as `ErrShape` with the canonical form named, a body on GET, a CR/LF content type, the JSON default; `TestValidateBase`; `TestDoBoundedNoRedirectNoProxy`: a 302 returned with its `Location` and the other origin and a configured `HTTPS_PROXY` untouched, JSON with big numbers, `set-cookie` dropped, a cut inside a UTF-8 character, a binary body withheld, an untrusted certificate refused); `storetest` gains `httpTarget` (the list round-trips in order on every read path, returned copies cannot edit the row, other kinds have none); `api.TestHTTPCall` (seven bad creates, the credential kinds and the one-credential rule; `list_targets` shows the list and hides the ungranted target; an allowed GET seen by the TLS stub with the vaulted bearer on the joined path; an encoded path and an unsorted query refused naming the canonical form; four allow-list misses and ten escape-shaped paths reach nothing, the misses are four `http.blocked` rows and in the agent's risk; a cross-origin redirect returned and not followed; 10 000 bytes cut at 4 096; an echoed bearer redacted; a POST parks and reaches the API only after the approver; a GET body refused; the ungranted target unreachable; the credential in no result, trail or chain row); `api.TestHTTPCallOAuthClient` (minted tokens only, a revoked one replaced once and audited, the client secret never at the API); `config.TestHTTPCallBounds`.
 
@@ -706,6 +720,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates: `store.CredSSHCA`, `Credential.PublicKey` (migration `0018_credential_public_key`, `credCols`, storetest `credentialSSHCA`); `sshexec/cert.go` (`CAPublicKey`, `IssueUserCert`, `UserCert`/`CertInfo`/`Wipe`, `ExecCert`, `ErrCAKey`, `DefaultCertTTL`), `Config.{CertTTL,CertSourceAddress,Now}`, `Exec` factored onto `run`; `sshtest.StartCA`, `Certs`, `Refusals`; `broker.withCall`/`CallIDOf`; `api.sshExecTool.execCert`, `createCredential` accepts `ssh_ca`; `store.ActionSSHCertIssued`; `config.SSHCertTTL`/`SSHCertSource` (`PAM_SSH_CERT_TTL_SEC`, `PAM_SSH_CERT_SOURCE`); console `ssh_ca` kind, `5=Display` on credentials, the public key shown after create; §6 invariant 25. No route change. |
 | 2026-10-22 | **Phase 33 (v0.1.33).** New package `httpexec` (§2.10): `ParseRule`/`ParseAllow`/`Allowed`, `ValidateBase`, `SplitPath`, `CanonicalQuery`, `CheckShape`, `Prepare`, `Config.Do`, `ErrShape`/`ErrNotAllowed`. `store.TargetKindHTTP`, `Target.Allow` (migration `0017_target_allow`, both stores, storetest `httpTarget`), `store.ActionHTTPBlocked`; `api/tool_http.go` (`httpCallTool`, an `ArgChecker`), `api.injectedHeader` factored out of `upstreamClient`, `createTarget`/`createCredential` take `http`, `list_targets` shows `url`/`allow`; `Options.HTTP`; `config.HTTPTimeout`/`HTTPMaxBytes` (`PAM_HTTP_TIMEOUT_SEC`, `PAM_HTTP_MAX_BYTES`); risk weight `http.blocked` ×5; OCSF finding; console target kind `http` with an allow textarea; `deploy/policy.example.yaml` `crm-reads`/`crm-writes`. §6 invariant 24. No route change. |
 | 2026-10-22 | **Phase 32 (v0.1.32).** Session recording: `store.CallResult` + `Live`, `CallResultStore` (memstore/pgstore `results.go`, migration `0016_call_results`, `Reset` truncates it, storetest `callResults`), `CallResultAAD`, `RewrapCallResult` + `RewrapItem.SessionID` (both rewrap walks, `cmd/pamvmcp/rewrap.go`); `broker.Executed`, `WithOnExecuted`, `resultBytes` (shared with `chainEvent`), `Result.Sensitive` now means "never retained"; `api/recording.go` (§2.20: `recordResult`, `readCallResult`, `executedDigest`, `getCallResult`, `SweepCallResults`), route `GET /api/runs/{session}/results/{call}`, `pam___get_result`; `Options.ResultRetention` ← `config.ResultRetentionDays` (`PAM_RESULT_RETENTION_DAYS`); main's ticker sweeps; `store.ActionRunResultRead`/`ActionRunResultUnrecorded`/`ActionRunResultsExpired`; `ocsf` maps `*_read` to activity 2; console `run` screen options + `result` screen; §6 invariant 23. |
 | 2026-10-22 | **Phase 31 (v0.1.31).** Delegation chains: `store.Delegation` + `DelegationStore` (memstore/pgstore `delegations.go`, migration `0015_delegations`, storetest `delegations`), `ParkedCall.{ActorChain,Owners}`, `store.ActionDelegation{Issued,Revoked,Expired}`; `agentid/delegation.go` (`DelegationVerifier`, `ResolveDelegation`, `DelegatedIdentity`, `CheckDelegation`, `WithDelegations`, `NewDelegationToken`, `DelegationOf`, `SplitChain`, `MaxDelegationDepth`), `Identity.{Delegation,Delegator,ActorChain,Tools,Owners}` + `Delegated`/`Chain`/`MayUse`, `KindDelegated`, a JWT identity expires with its token; `policy.Caller.{Delegator,Chain}`, `caller.delegator`/`caller.actor_chain`, chain-wide `not_agents`; `broker`: the subset gate, `withCaller`/`IdentityOf`/`CallIDOf`, `actor_chain:` on chain rows, four-eyes over `Owners`, `WithdrawWhere`/`WithdrawSubjects`, `ReasonNotDelegated`; `api/delegation.go` (§2.19), `grantHolders`, `Server.agents`, `Options.DelegationMaxMinutes`, `revalidateAgent` for delegations, `evaluate` by `delegation`, kill/retire/risk revoke; `ocsf.activityExact`; `config.DelegationMaxMin` (`PAM_DELEGATION_MAX_MIN`); main sweeps delegations. Routes +2. |

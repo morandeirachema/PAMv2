@@ -100,6 +100,34 @@ func TestHardeningKnobs(t *testing.T) {
 	}
 }
 
+// Phase 34: the certificate validity is bounded and the source-address list
+// holds only addresses and CIDRs, normalised without spaces.
+func TestSSHCertKnobs(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.SSHCertTTL.Seconds() != 120 || cfg.SSHCertSource != "" {
+		t.Fatalf("defaults: %v %q %v", cfg.SSHCertTTL, cfg.SSHCertSource, err)
+	}
+	for _, bad := range []string{"29", "3601", "0", "two"} {
+		t.Setenv("PAM_SSH_CERT_TTL_SEC", bad)
+		if _, err := Load(); err == nil {
+			t.Fatalf("PAM_SSH_CERT_TTL_SEC=%s accepted", bad)
+		}
+	}
+	t.Setenv("PAM_SSH_CERT_TTL_SEC", "300")
+	for _, bad := range []string{"10.0.0.0/33", "pam.example.com", "10.0.0.1, *"} {
+		t.Setenv("PAM_SSH_CERT_SOURCE", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_SSH_CERT_SOURCE") {
+			t.Fatalf("PAM_SSH_CERT_SOURCE=%s: %v", bad, err)
+		}
+	}
+	t.Setenv("PAM_SSH_CERT_SOURCE", " 10.0.0.0/8, 192.0.2.7 ,::1")
+	cfg, err = Load()
+	if err != nil || cfg.SSHCertTTL.Seconds() != 300 || cfg.SSHCertSource != "10.0.0.0/8,192.0.2.7,::1" {
+		t.Fatalf("%v %q %v", cfg.SSHCertTTL, cfg.SSHCertSource, err)
+	}
+}
+
 // Phase 28: the OAuth resource is an absolute http(s) URL, https under
 // PAM_REQUIRE_HTTPS, needs issuers, and the authorization-server override
 // needs the resource.

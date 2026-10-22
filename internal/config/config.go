@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -137,6 +138,12 @@ type Config struct {
 	SSHKnownHosts string
 	// SSHTimeout bounds one brokered SSH dial + command.
 	SSHTimeout time.Duration
+	// SSHCertTTL is how long a per-call SSH user certificate is valid (Phase
+	// 34; 30 s to 1 h, default 2 min). SSHCertSource, when set, is written into
+	// every certificate as its source-address option: comma-separated
+	// addresses or CIDRs, normalised without spaces.
+	SSHCertTTL    time.Duration
+	SSHCertSource string
 
 	// DBTimeout bounds one brokered database connect + statement.
 	DBTimeout time.Duration
@@ -212,6 +219,8 @@ func Load() (*Config, error) {
 	cfg.ReviewCredDays = intEnv("PAM_REVIEW_CRED_DAYS", 90, &errs)
 	cfg.ResultRetentionDays = intEnv("PAM_RESULT_RETENTION_DAYS", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
+	cfg.SSHCertTTL = time.Duration(intEnv("PAM_SSH_CERT_TTL_SEC", 120, &errs)) * time.Second
+	cfg.SSHCertSource = strings.Join(listEnv("PAM_SSH_CERT_SOURCE"), ",")
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.DBMaxRows = intEnv("PAM_DB_MAX_ROWS", 500, &errs)
@@ -325,6 +334,16 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.HTTPMaxBytes < 1024 || cfg.HTTPMaxBytes > 64<<20 {
 		errs = append(errs, errors.New("PAM_HTTP_MAX_BYTES must be 1024 to 67108864 (64 MiB)"))
+	}
+	if cfg.SSHCertTTL < 30*time.Second || cfg.SSHCertTTL > time.Hour {
+		errs = append(errs, errors.New("PAM_SSH_CERT_TTL_SEC must be 30 to 3600"))
+	}
+	if cfg.SSHCertSource != "" {
+		for _, e := range strings.Split(cfg.SSHCertSource, ",") {
+			if _, _, err := net.ParseCIDR(e); err != nil && net.ParseIP(e) == nil {
+				errs = append(errs, fmt.Errorf("PAM_SSH_CERT_SOURCE: %q is neither an IP address nor a CIDR", e))
+			}
+		}
 	}
 	if cfg.JITMaxMin <= 0 || cfg.JITMaxMin > 30*24*60 {
 		errs = append(errs, errors.New("PAM_JIT_MAX_MIN must be 1 to 43200 (30 days)"))

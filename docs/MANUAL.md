@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–33 (v0.1.33). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–34 (v0.1.34). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -126,6 +126,8 @@ message naming the variable.
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
+| `PAM_SSH_CERT_TTL_SEC` | `120` | Validity of a per-call SSH user certificate, 30–3600 (§6.5.1) |
+| `PAM_SSH_CERT_SOURCE` | *(empty)* | Comma-separated addresses or CIDRs written into every certificate as `source-address`: the address hosts see PAMvMCP connect from. Empty omits the option (§6.5.1) |
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
 | `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
 | `PAM_JIT_MAX_MIN` | `480` | Longest window one `request_access` may ask for, in minutes (1–43200) |
@@ -252,6 +254,9 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
 # ssh key (OpenSSH PEM)
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
   -d "{\"username\":\"deploy\",\"kind\":\"ssh_key\",\"secret\":$(jq -Rs . < id_ed25519)}"
+# SSH certificate authority (§6.5.1): the response's public_key is what hosts trust
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
+  -d "{\"username\":\"deploy\",\"kind\":\"ssh_ca\",\"secret\":$(jq -Rs . < pamvmcp_ca)}"
 # OAuth client-credentials registration toward an upstream MCP server (§11): the MCP
 # server then only ever sees a short-lived token PAMvMCP mints; the secret goes to token_url
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/3/credentials \
@@ -438,6 +443,66 @@ broker removes it from the output before the agent sees it (§6.7).
 
 Pin host keys in production. Without `PAM_SSH_KNOWN_HOSTS`, a machine-in-the-middle could
 collect the credential PAMvMCP injects.
+
+### 6.5.1 Hosts without passwords: SSH certificates
+
+A password or a key the host accepts is standing privilege: it works for whoever holds it, for as
+long as nobody rotates it. With an `ssh_ca` credential the host holds neither. It trusts a
+certificate authority whose private key only the vault holds, and every `ssh_exec` call presents
+a user certificate signed for that call alone (Phase 34).
+
+**Create the authority** (once; keep no copy outside PAMvMCP once it is stored):
+
+```bash
+ssh-keygen -t ed25519 -N '' -C pamvmcp-ca -f pamvmcp_ca     # ECDSA or RSA ≥ 2048 work too; no passphrase
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
+  -d "{\"username\":\"deploy\",\"kind\":\"ssh_ca\",\"secret\":$(jq -Rs . < pamvmcp_ca)}" | jq -r .public_key \
+  > pamvmcp_ca.pub
+shred -u pamvmcp_ca
+```
+
+`username` is the principal: the one account every certificate from this credential can log in
+as. A passphrase-protected key (nothing could unlock it at call time), a public key, DSA and RSA
+under 2048 bits are refused. The response, the credential listing and the console (`5=Display`
+on Work with Credentials) show `public_key`; the private half is never shown again.
+`credential.create` records the authority's fingerprint (`ca:SHA256:…`).
+
+**Trust it on each host** (`/etc/ssh/sshd_config`):
+
+```
+TrustedUserCAKeys /etc/ssh/pamvmcp_ca.pub
+# optional: name the principals each account accepts instead of the default (the account name)
+AuthorizedPrincipalsFile /etc/ssh/principals/%u
+```
+
+Remove the account's password and authorized keys if PAMvMCP was the only reason they existed.
+
+**What each call presents:** a fresh ed25519 key pair generated in memory, a certificate naming
+the principal, a random serial, valid from 30 seconds before signing (clock skew) until
+`PAM_SSH_CERT_TTL_SEC` after (default two minutes), with the key id `pamvmcp:<agent>:<call>`,
+`source-address` set to `PAM_SSH_CERT_SOURCE` when you configure it (the address hosts see
+PAMvMCP connect from: the pod network or its NAT egress), and no extensions (no pty, no port,
+agent or X11 forwarding, no `~/.ssh/rc`). Before it is presented, the trail records
+`ssh.cert_issued` under the agent with the target, call, principal, serial, key id, expiry and the
+authority's fingerprint; if that row cannot be written the certificate is not used. The private
+key is zeroed when the command is over. The host's own log names the same key id and serial:
+
+```
+sshd: Accepted publickey for deploy from 10.1.0.5 port 50122 ssh2: ED25519-CERT SHA256:… ID pamvmcp:bot:c-1729… (serial 8137…) CA ED25519 SHA256:…
+```
+
+so a line in a host's auth log leads to the call in the chain. The agent's result carries
+`certificate: {serial, key_id, valid_before}` beside the output.
+
+**Revocation is the short validity.** A certificate copied out of a session is useless minutes
+later, so no KRL is needed for them. To stop an agent now, the usual levers apply (delete the
+grant, kill the agent, engage the kill switch); to stop trusting the authority, remove its line
+from `TrustedUserCAKeys`. To replace the authority, install the new public key beside the old one
+(the file takes several lines), delete the old credential, create the new one, then remove the
+old line.
+
+If a credential's recorded public key no longer matches the private key it holds (a row changed
+underneath PAMvMCP), the call is refused before anything reaches the host.
 
 ### 6.6 Querying a database: `db_query`
 
@@ -1308,6 +1373,9 @@ validated never reaches an upstream.
 | `http_call` → `failed: http request refused: path …` | The path is not a plain absolute path (`..`, `//`, an encoded slash, `@`, a `?` in the path, …); refused before policy (§6.12) |
 | `http_call` → `failed: … must be written in canonical form: …` | The path or query is spelled differently from what would be sent (lower-case hex, an escape that is not needed, unsorted keys); resend the form the message names (§6.12) |
 | `400 an http target needs at least one allow entry` | Create the target with `allow`; an http target that allows nothing is refused |
+| `ssh_exec` → `failed: ssh auth failed` with an `ssh_ca` credential | The host does not trust the authority (`TrustedUserCAKeys`), the principal is not accepted for that account (`AuthorizedPrincipalsFile`), the host's clock is more than 30 s behind or past the validity, or PAMvMCP connects from outside `PAM_SSH_CERT_SOURCE` (§6.5.1) |
+| `ssh_exec` → `failed: credential inconsistent` | The `ssh_ca` row's `public_key` no longer matches the authority it holds; delete it and create it again |
+| `400 an ssh_ca credential must be …` | The secret is not an unencrypted ed25519, ECDSA or RSA (2048+) private key: drop the passphrase (`ssh-keygen -p -N ''`) or generate a new one |
 | A result contains `[REDACTED:…]` and `redactions` > 0 | The target or upstream printed the opened credential or a secret-shaped value and the broker removed it (§6.7); `broker.result.redacted` in the audit trail names the call. Fix what prints the secret |
 | Startup error naming `PAM_REDACT_FILE` | The file is missing, has an invalid pattern, or adds no pattern at all |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
@@ -1325,6 +1393,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 34 (v0.1.34): §6.5.1 hosts without passwords (the `ssh_ca` credential, `TrustedUserCAKeys`, what a certificate carries, `ssh.cert_issued`, revocation by validity, replacing the authority), §6.2 the `ssh_ca` example, `PAM_SSH_CERT_TTL_SEC` and `PAM_SSH_CERT_SOURCE` in §3, §13 three rows. |
 | 2026-10-22 | Phase 33 (v0.1.33): §6.12 `http_call` (the allow list, the order of checks, what comes back, the token leg), §6.1 http targets, §6.2 their credentials, §1 the target kinds, `PAM_HTTP_TIMEOUT_SEC` and `PAM_HTTP_MAX_BYTES` in §3, §4.1 menu 1, §13 four rows. |
 | 2026-10-22 | Phase 32 (v0.1.32): §8.1 session recording (what is kept, how it rests, the read endpoint and `verified`, every read recorded, the console and `pam___get_result`, an unrecorded result); `PAM_RESULT_RETENTION_DAYS` in §3. |
 | 2026-10-22 | Phase 31 (v0.1.31): §6.11 delegation chains (`delegate`, what the sub-agent gets, stopping it from above, `/api/delegations`), §3 `PAM_DELEGATION_MAX_MIN`, §7 `caller.delegator` / `caller.actor_chain` / `identity_kind: delegated` and chain-wide `not_agents`. |

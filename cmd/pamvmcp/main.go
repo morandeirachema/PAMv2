@@ -410,7 +410,7 @@ func run() error {
 		case "require":
 			log.Warn("PAM_DB_SSLMODE=require encrypts the database leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify-full with a CA.")
 		}
-		opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout}
+		opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout, CertTTL: cfg.SSHCertTTL, CertSourceAddress: cfg.SSHCertSource}
 		if cfg.SSHKnownHosts != "" {
 			cb, err := knownhosts.New(cfg.SSHKnownHosts)
 			if err != nil {

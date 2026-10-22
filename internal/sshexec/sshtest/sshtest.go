@@ -1,16 +1,20 @@
 // Package sshtest runs an in-process SSH server for tests. It accepts exactly
-// one user/password pair (or one public key), answers "exec" requests by
-// echoing the command, and records every command it ran — so a test that gets
-// output back has proven the client authenticated with the vaulted secret and
-// nothing else. Imported only by _test.go files.
+// one user/password pair (Start) or user certificates signed by one
+// certificate authority for one principal (StartCA, Phase 34), answers "exec"
+// requests by echoing the command, and records every command it ran — so a
+// test that gets output back has proven the client authenticated with the
+// vaulted secret, or a certificate from the vaulted authority, and nothing
+// else. Imported only by _test.go files.
 package sshtest
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -27,6 +31,30 @@ type Server struct {
 	ran      []string
 	auths    int
 	password string
+	certs    []*ssh.Certificate
+	refusals []string
+}
+
+// Certs returns every user certificate the server accepted, in order.
+func (s *Server) Certs() []*ssh.Certificate {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]*ssh.Certificate(nil), s.certs...)
+}
+
+// Refusals returns why each refused certificate was refused.
+func (s *Server) Refusals() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.refusals...)
+}
+
+func (s *Server) refuse(reason string) error {
+	s.mu.Lock()
+	s.auths++
+	s.refusals = append(s.refusals, reason)
+	s.mu.Unlock()
+	return fmt.Errorf("denied: %s", reason)
 }
 
 // Commands returns every command the server executed.
@@ -48,16 +76,8 @@ func (s *Server) FailedAuths() int {
 // "showpw" prints the account's own password, as a careless script would.
 func Start(t *testing.T, user, password string) *Server {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{HostKey: signer.PublicKey(), password: password}
-	cfg := &ssh.ServerConfig{
+	s := &Server{password: password}
+	return s.listen(t, &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
 			if c.User() == user && string(pass) == password {
 				return nil, nil
@@ -67,7 +87,75 @@ func Start(t *testing.T, user, password string) *Server {
 			s.mu.Unlock()
 			return nil, fmt.Errorf("denied")
 		},
+	})
+}
+
+// StartCA listens on 127.0.0.1 and accepts only user certificates signed by
+// ca that name user as a principal, inside their validity window, from an
+// address their source-address option allows — what an OpenSSH host with
+// TrustedUserCAKeys does. There is no password and no authorized key: a
+// login proves the client held a certificate from the trusted authority.
+func StartCA(t *testing.T, user string, ca ssh.PublicKey) *Server {
+	t.Helper()
+	s := &Server{}
+	checker := &ssh.CertChecker{
+		IsUserAuthority: func(auth ssh.PublicKey) bool { return bytes.Equal(auth.Marshal(), ca.Marshal()) },
 	}
+	return s.listen(t, &ssh.ServerConfig{
+		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			cert, ok := key.(*ssh.Certificate)
+			if !ok {
+				return nil, s.refuse("not a certificate")
+			}
+			if c.User() != user {
+				return nil, s.refuse("unknown user " + c.User())
+			}
+			perms, err := checker.Authenticate(c, key)
+			if err != nil {
+				return nil, s.refuse(err.Error())
+			}
+			if src, ok := cert.CriticalOptions["source-address"]; ok && !sourceAllowed(c.RemoteAddr(), src) {
+				return nil, s.refuse("source-address " + src + " excludes " + c.RemoteAddr().String())
+			}
+			s.mu.Lock()
+			s.certs = append(s.certs, cert)
+			s.mu.Unlock()
+			return perms, nil
+		},
+	})
+}
+
+// sourceAllowed applies a source-address list the way OpenSSH does: each
+// entry an address or a CIDR, any match admits.
+func sourceAllowed(addr net.Addr, list string) bool {
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	for _, e := range strings.Split(list, ",") {
+		e = strings.TrimSpace(e)
+		if _, n, err := net.ParseCIDR(e); err == nil && n.Contains(ip) {
+			return true
+		}
+		if p := net.ParseIP(e); p != nil && p.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) listen(t *testing.T, cfg *ssh.ServerConfig) *Server {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.HostKey = signer.PublicKey()
 	cfg.AddHostKey(signer)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
