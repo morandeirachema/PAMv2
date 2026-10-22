@@ -22,7 +22,7 @@ import (
 
 // ActionAgentSuspended is the trail row an automatic suspension writes, under
 // actor `system`: nobody clicked, the record did.
-const ActionAgentSuspended = "agent.suspended"
+const ActionAgentSuspended = store.ActionAgentSuspended
 
 func (s *Server) riskRoutes(m *http.ServeMux) {
 	m.Handle("GET /api/risk", s.authz(auth.CapReadAudit, s.listRisk))

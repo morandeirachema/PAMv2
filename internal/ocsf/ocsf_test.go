@@ -27,6 +27,11 @@ func TestMap(t *testing.T) {
 	if out[2]["activity_id"] != 4 || out[3]["class_uid"] != ClassDetectionFinding {
 		t.Fatalf("%v %v", out[2], out[3])
 	}
+	for _, a := range []string{store.ActionInsufficientScope, store.ActionBootstrapRefused, store.ActionAgentSuspended, store.ActionToolCallStopped} {
+		if !IsFinding(a) {
+			t.Fatalf("%s is a security finding", a)
+		}
+	}
 	if !IsFinding("agent.budget_exhausted") || IsFinding("user.create") {
 		t.Fatal("classification")
 	}

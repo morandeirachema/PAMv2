@@ -155,7 +155,7 @@ const (
 // ActionBootstrapRefused is the primary-trail row written (at most once a
 // minute per replica) when the bootstrap key is presented after an
 // administrator exists.
-const ActionBootstrapRefused = "auth.bootstrap_refused"
+const ActionBootstrapRefused = store.ActionBootstrapRefused
 
 const (
 	bootstrapCheckEvery  = 5 * time.Second

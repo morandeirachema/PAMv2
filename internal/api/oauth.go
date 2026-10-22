@@ -12,6 +12,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // Phase 28 — OAuth 2.1 protected resource. The MCP authorization specification
@@ -40,7 +41,7 @@ const (
 
 // ActionInsufficientScope is the primary-trail row for a valid token that is
 // not scoped for what it asked; the actor is the agent.
-const ActionInsufficientScope = "auth.insufficient_scope"
+const ActionInsufficientScope = store.ActionInsufficientScope
 
 // CodeInsufficientScope is the JSON-RPC error a scope refusal carries beside
 // the HTTP 403 (a server-defined code, per the JSON-RPC 2.0 reserved range).

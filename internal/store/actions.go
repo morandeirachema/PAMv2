@@ -43,3 +43,31 @@ const (
 // RunDecidedActions are the events that settle a parked call, so Pending is
 // pending_approval events minus these, never below zero.
 var RunDecidedActions = []string{ActionApprovalGranted, ActionApprovalDenied, ActionApprovalExpired, ActionToolCallWithdrawn}
+
+// Phase 19–30 action names (gap G49): every one the api, auth and main write,
+// in their one home, so a counter or the OCSF classifier can name them without
+// importing api or re-typing the literal.
+const (
+	ActionAgentUpdated           = "agent.updated"
+	ActionAgentOwnerChanged      = "agent.owner_changed"
+	ActionAgentRetired           = "agent.retired"
+	ActionAgentKilled            = "agent.killed"
+	ActionAgentSuspended         = "agent.suspended"
+	ActionKillSwitchEngaged      = "killswitch.engaged"
+	ActionKillSwitchReleased     = "killswitch.released"
+	ActionGrantJITIssued         = "grant.jit_issued"
+	ActionGrantReleased          = "grant.released"
+	ActionGrantExpired           = "grant.expired"
+	ActionUpstreamTokenRefreshed = "upstream.token_refreshed"
+	ActionUpstreamTokenFailed    = "upstream.token_failed"
+	ActionIssuersReloaded        = "issuers.reloaded"
+	ActionIssuersReloadFailed    = "issuers.reload_failed"
+	ActionRedactReloaded         = "redact.reloaded"
+	ActionRedactReloadFailed     = "redact.reload_failed"
+	ActionPolicyEvaluated        = "policy.evaluated"
+	ActionPolicySimulated        = "policy.simulated"
+	ActionReviewCertified        = "review.certified"
+	ActionReviewRevoked          = "review.revoked"
+	ActionInsufficientScope      = "auth.insufficient_scope"
+	ActionBootstrapRefused       = "auth.bootstrap_refused"
+)

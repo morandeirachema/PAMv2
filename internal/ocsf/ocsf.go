@@ -32,6 +32,10 @@ var findingExact = map[string]bool{
 	"upstream.pin_failed":               true,
 	"agent.rate_limited":                true,
 	"agent.budget_exhausted":            true,
+	// Phase 22–29 refusals and detections, named by their constants (gap G49).
+	store.ActionInsufficientScope: true,
+	store.ActionBootstrapRefused:  true,
+	store.ActionAgentSuspended:    true,
 }
 
 // IsFinding reports whether an action maps to a Detection Finding.

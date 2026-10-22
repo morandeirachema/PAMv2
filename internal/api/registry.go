@@ -83,7 +83,7 @@ func (s *Server) updateAgentContext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "agent.updated", fmt.Sprintf("agent:%s id:%d kind:%s environment:%s purpose:%s", k.Name, id, orDash(in.Kind), orDash(in.Environment), broker.Field(in.Purpose, 64)))
+	s.audit(r.Context(), p.Name, store.ActionAgentUpdated, fmt.Sprintf("agent:%s id:%d kind:%s environment:%s purpose:%s", k.Name, id, orDash(in.Kind), orDash(in.Environment), broker.Field(in.Purpose, 64)))
 	k.Purpose, k.Kind, k.Environment = in.Purpose, in.Kind, in.Environment
 	writeJSON(w, http.StatusOK, k)
 }
@@ -132,7 +132,7 @@ func (s *Server) transferAgentOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, "agent.owner_changed", fmt.Sprintf("agent:%s id:%d from:%s to:%s", k.Name, id, k.Owner, owner.Username)); err != nil {
+	if err := s.mustAudit(r.Context(), p.Name, store.ActionAgentOwnerChanged, fmt.Sprintf("agent:%s id:%d from:%s to:%s", k.Name, id, k.Owner, owner.Username)); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the owner was changed but not recorded — record it again")
 		return
 	}
@@ -191,10 +191,10 @@ func (s *Server) retireAgent(ctx context.Context, k *store.AgentKey, actor strin
 	if s.opts.Broker != nil {
 		parked = s.opts.Broker.WithdrawAllOf(ctx, k.Name, "agent retired")
 	}
-	if err := s.mustAudit(ctx, actor, "agent.retired", fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d", k.Name, k.ID, k.Owner, grants, parked)); err != nil {
+	if err := s.mustAudit(ctx, actor, store.ActionAgentRetired, fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d", k.Name, k.ID, k.Owner, grants, parked)); err != nil {
 		return grants, parked, fmt.Errorf("%w: %v", errAuditUnavailable, err)
 	}
-	s.alert(ctx, "agent.retired", actor, fmt.Sprintf("agent %s retired by %s: %d grants removed, %d parked calls withdrawn", k.Name, actor, grants, parked))
+	s.alert(ctx, store.ActionAgentRetired, actor, fmt.Sprintf("agent %s retired by %s: %d grants removed, %d parked calls withdrawn", k.Name, actor, grants, parked))
 	return grants, parked, nil
 }
 

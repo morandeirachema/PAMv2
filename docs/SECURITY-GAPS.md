@@ -642,13 +642,15 @@ each; during a rolling restart live replicas block on those rows until the check
 
 *Closed:* `store.RewrapStore` gains `VaultTokens`, a read-only walk of the same envelopes (pgstore: plain paged SELECTs, no transaction, no `FOR UPDATE`; memstore: copied under the lock, visited after it), and `startupVaultCheck` uses it; `Rewrap` keeps its single locking transaction for the real re-wrap. Proof: the conformance case checks it visits the same five tokens with their identifiers and stops at the first error; `pgstore.TestVaultTokensTakesNoLocks` runs it beside a transaction holding a credential row `FOR UPDATE` and it completes, while `Rewrap` under the same lock times out.
 
-### G49. Phase 19–30 action names live outside `store/actions.go` — open
+### G49. Phase 19–30 action names live outside `store/actions.go` — closed (review fixes, v0.1.30)
 
 `auth.ActionBootstrapRefused`, `api.ActionAgentSuspended`, `api.ActionInsufficientScope`,
 `api.ActionPolicyEvaluated` / `Simulated` and `api.ActionReviewCertified` / `Revoked` are
 declared in their packages, and new literals (`agent.killed`, `agent.retired`, `grant.expired`,
 `grant.jit_issued`, `grant.released`, `killswitch.*`, `upstream.token_*`) are typed inline, so a
 counter or the OCSF classifier cannot name them without importing `api` or re-typing the string.
+
+*Closed:* the 22 action names Phases 19–30 introduced are constants in `store/actions.go`; `api` and `auth` re-export the few they had declared (`ActionInsufficientScope`, `ActionAgentSuspended`, `ActionPolicy*`, `ActionReview*`, `ActionBootstrapRefused`), and every inline literal in `api` and `main` now names its constant. With the names importable, OCSF classifies `auth.insufficient_scope`, `auth.bootstrap_refused`, `agent.suspended` and `broker.tool_call.stopped` as Detection Findings. Proof: a search finds none of these literals outside `store/actions.go` in non-test code; `ocsf.TestMap` checks the four classifications.
 
 ## Change log
 

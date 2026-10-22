@@ -119,7 +119,7 @@ func (t *requestAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 		}
 		return broker.Result{}, errors.New("grant could not be written")
 	}
-	t.s.audit(ctx, p.Name, "grant.jit_issued", fmt.Sprintf("target:%s agent:%s id:%d minutes:%d expires_at:%s granted_by:%s justification:%s",
+	t.s.audit(ctx, p.Name, store.ActionGrantJITIssued, fmt.Sprintf("target:%s agent:%s id:%d minutes:%d expires_at:%s granted_by:%s justification:%s",
 		target.Name, p.Name, g.ID, minutes, exp.Format(time.RFC3339), broker.Field(by, 64), broker.Field(justification, 160)))
 	return broker.Result{Data: grantView(target.Name, g, false)}, nil
 }
@@ -163,7 +163,7 @@ func (t *releaseAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 		}
 		return broker.Result{}, errors.New("grant could not be released")
 	}
-	t.s.audit(ctx, p.Name, "grant.released", fmt.Sprintf("target:%s agent:%s", target.Name, p.Name))
+	t.s.audit(ctx, p.Name, store.ActionGrantReleased, fmt.Sprintf("target:%s agent:%s", target.Name, p.Name))
 	return broker.Result{Data: map[string]any{"target": target.Name, "released": true}}, nil
 }
 
@@ -193,7 +193,7 @@ func SweepExpiredGrants(ctx context.Context, st store.Store, now time.Time) (int
 		if t, err := st.GetTarget(ctx, g.TargetID); err == nil {
 			name = t.Name
 		}
-		_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "system", Action: "grant.expired", Detail: fmt.Sprintf("target:%s agent:%s id:%d granted_by:%s expires_at:%s",
+		_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "system", Action: store.ActionGrantExpired, Detail: fmt.Sprintf("target:%s agent:%s id:%d granted_by:%s expires_at:%s",
 			name, g.Agent, g.ID, broker.Field(g.GrantedBy, 64), g.ExpiresAt.UTC().Format(time.RFC3339))})
 	}
 	return len(gone), err
