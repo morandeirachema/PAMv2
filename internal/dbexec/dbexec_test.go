@@ -25,7 +25,12 @@ func TestQueryJIT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close(ctx)
+	// Registered first so it runs last: t.Cleanup is LIFO, and the drops below
+	// need the connection still open (a defer would close it before them).
+	t.Cleanup(func() { admin.Close(ctx) })
+	// A crashed earlier run leaves the table and its grant behind, and the
+	// grant blocks DROP ROLE; clear both so the test heals itself.
+	_, _ = admin.Exec(ctx, `DROP TABLE IF EXISTS pam_jit_t`)
 	_, _ = admin.Exec(ctx, `DROP ROLE IF EXISTS pam_jit_test`)
 	if _, err := admin.Exec(ctx, `CREATE ROLE pam_jit_test LOGIN PASSWORD 'vaulted-db-pw'`); err != nil {
 		t.Fatal(err)
