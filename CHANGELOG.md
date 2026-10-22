@@ -6,6 +6,27 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.21 — 2026-10-22
+
+- Phase 22 — kill switch. `POST /api/killswitch {engaged, reason}` (approvers and
+  administrators) throws or releases one cluster-wide stop, persisted as a `settings` row
+  (migration `0009_settings`) that every replica reads within a second: while it holds every
+  `tools/call` is `denied` with `kill switch engaged: <reason>` before arguments are stored or
+  policy consulted (chained, fail-closed like any verdict), `broker/resume` and `broker/withdraw`
+  answer `failed` without spending the token, approvals are `409` (chained as a refusal), and
+  `initialize` / `tools/list` keep answering. `GET /api/killswitch` serves the state for the
+  console banner. Engaging and releasing audit `killswitch.engaged` / `killswitch.released`
+  through `mustAudit` (503 and the state put back when the trail is down) and alert.
+- `POST /api/agents/{id}/kill {reason}` suspends one agent at once on every replica, withdraws
+  its parked calls (collected as `failed: killed` once re-enabled) and audits
+  `agent.killed … parked:N`; a retired agent is 409.
+- `store.SettingStore` (`GetSetting`, `PutSetting`) in both stores and the conformance suite;
+  `broker.WithKillSwitch`, `broker.ErrKillSwitch`, `broker.KillSwitchReason`,
+  `broker.IsKillSwitchRefusal`; a replica that cannot read the switch refuses calls (fail closed).
+- Console: menu 8 *Emergency Stop* (STOP / RELEASE with a reason, confirmed), option 3=Kill on
+  the agents screen, and a red `*** KILL SWITCH ENGAGED ***` line on every screen while it holds.
+- Proof: `api.TestKillSwitchAcrossReplicas`, `broker.TestKillSwitchGate`, storetest `settings`.
+
 ## v0.1.20 — 2026-10-22
 
 - Phase 21 — result guardrails: secrets never come back. New package `internal/redact`: the
@@ -31,7 +52,6 @@ _Nothing yet._
   end (a host printing its own password, an upstream handing back a private key, a benign
   result untouched, trail and alert, no secret anywhere). `sshtest` gains `showpw`, `mcptest`
   gains `pem`.
-
 ## v0.1.19 — 2026-10-22
 
 - Phase 20 — policy simulation. `POST /api/policy/evaluate {agent, tool, args}` answers the live

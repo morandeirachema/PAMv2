@@ -188,6 +188,7 @@ type Store interface {
 	UpstreamPinStore
 	KeyMaterialStore
 	AgentRegistryStore
+	SettingStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -490,4 +491,14 @@ type AgentRegistryStore interface {
 	// every grant naming the agent deleted. It returns how many grants went.
 	// An already retired key is ErrConflict; an unknown id ErrNotFound.
 	RetireAgentKey(ctx context.Context, id int64, at time.Time) (grantsRemoved int, err error)
+}
+
+// SettingStore holds small cluster-wide operational flags as key/value rows
+// (Phase 22). The kill switch lives here so every replica reads one truth
+// instead of each holding its own.
+type SettingStore interface {
+	// GetSetting returns the value under key, or ErrNotFound when unset.
+	GetSetting(ctx context.Context, key string) (string, error)
+	// PutSetting creates or replaces the value under key.
+	PutSetting(ctx context.Context, key, value string) error
 }

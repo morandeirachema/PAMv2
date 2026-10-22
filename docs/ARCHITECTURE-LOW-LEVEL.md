@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–21 shipped (v0.1.20). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–22 shipped (v0.1.21). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -95,7 +95,7 @@ under one serialization so two writers cannot fork the chain.
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. Tables: `targets`,
 `credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
-`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`.
+`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`, `settings` (Phase 22).
 Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs in a
 transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_timestamp()`, taken after the lock, so it orders with `id`); `ConsumeResumeToken` is one conditional
 `UPDATE … WHERE used_at IS NULL RETURNING`; `PutKeyMaterial` is `ON CONFLICT DO NOTHING` →
@@ -104,7 +104,9 @@ transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_time
 `environment`, `retired_at` on `agent_keys`): `UpdateAgentKeyContext`, `SetAgentKeyOwner`,
 `RetireAgentKey` (one transaction: `retired_at`, `disabled`, the sentinel hash, the grants
 deleted; `ErrConflict` when already retired, `ErrNotFound` when unknown; both stores refuse an
-empty hash in `GetAgentKeyByTokenHash`);
+empty hash in `GetAgentKeyByTokenHash`); `SettingStore` (Phase 22, migration `0009_settings`:
+`settings(key, value, updated_at)`): `GetSetting` (`ErrNotFound` when unset) and `PutSetting`
+(`ON CONFLICT DO UPDATE`, the last writer wins, which is what a cluster-wide switch needs);
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -149,6 +151,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/audit/verify[?min_last_id=]` (409 when not OK; paged walk), `GET /api/audit/head`, `GET /api/audit/chain?after=<id>&limit=` (clamped, oldest-first), `GET /api/audit/ocsf` | read_audit | 8, 16 |
 | `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
 | `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
+| `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
 | `POST /api/policy/evaluate` (`{agent, tool, args}` → the live verdict; `refused` = stopped before policy; 404 unknown agent), `POST /api/policy/simulate` (`{policy, since, limit}` → a candidate replayed over the recorded verdict rows; 400 on a bad candidate, the live engine untouched) | read_audit | 20 |
 
 ### 2.5 `agentid` ✅
@@ -190,7 +193,7 @@ rules:
 
 `Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
 `"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
-`ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
+`ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → kill switch (Phase 22: while the getter installed by `WithKillSwitch` reports engaged, `denied` with `kill switch engaged: <reason>`, chained and fail-closed like every verdict; `Resume` and `WithdrawByToken` answer `failed` without spending the token and the front door records nothing for them, `IsKillSwitchRefusal`; `Decide` chains `approval.refused reason:kill-switch` and returns `ErrKillSwitch`) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) → full arguments stored by digest (fail closed) → `policy.Evaluate` → capability
 backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
 `context.WithoutCancel` + `WithExecTimeout` (10m), with an `opened` holder in the context that tools fill through `MarkOpened` as they decrypt → **redaction** (Phase 21: `redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
@@ -211,7 +214,7 @@ approve, note)` returns the outcome with `Agent` set (the REST response and the 
 four-eyes (`EqualFold(approver, owner)`, no admin exception) → **claim** (`DeleteParkedCall`;
 `ErrNotFound` = another decider won) → `revalidate` → execute via the same `execute` path an
 allow takes, with `WithApproved(ctx, approver)` → `storeOutcome`. Errors:
-`ErrNoSuchApproval` 404, `ErrNotApprover` / `ErrFourEyes` 403, `ErrAgentInvalid` 409.
+`ErrNoSuchApproval` 404, `ErrNotApprover` / `ErrFourEyes` 403, `ErrAgentInvalid` 409, `ErrKillSwitch` 409 (Phase 22; the call stays parked).
 `effectiveTTL` = `PAM_APPROVAL_TTL_MIN` narrowed by the rule's `ttl_seconds`.
 
 `ParseFields(detail)` (Phase 20, `fields.go`) is the inverse of `Field`: it reads a
@@ -333,6 +336,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
 | `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
 | `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` | 17, 21 | actor `system`; a changed file swapped in, or refused with the previous one kept |
+| `killswitch.engaged` / `killswitch.released` | 22 | actor is the human; `reason:` (quoted, bounded); written through `mustAudit` and the state put back when the trail is down, so a stop nobody can account for is not thrown. A call refused by it is a `broker.tool_call.denied` row whose reason starts `kill switch engaged`; a refused decision is `broker.approval.refused … reason:kill-switch` (trail and chain) |
+| `agent.killed` | 22 | actor is the human; `agent:`, `id:`, `reason:` (quoted, bounded), `parked:` withdrawn; the key is suspended and the parked calls withdrawn (`broker.tool_call.withdrawn`, reason `killed`) before the row |
 | `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
 
 ## 6. Security-relevant invariants (do not regress)
@@ -361,6 +366,9 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
     the tool marks it (`broker.MarkOpened`), the broker scrubs it and every secret-shaped value
     before the result cap, the executed row counts what was removed (`redactions:`), and the
     built-in patterns cannot be switched off (Phase 21).
+14. While the kill switch is engaged no brokered call runs, no parked call is collected or
+    withdrawn and no decision is taken, on any replica; its state is one store row read at most
+    a second ago, and a replica that cannot read it refuses (Phase 22).
 
 ## 7. Testing
 
@@ -380,6 +388,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 19: `storetest` gains `agentRegistry` (context round trip, owner transfer, atomic retirement with the grant count, sentinel hash, terminal and name-reserving, clone isolation); `api.TestPolicyReadsAgentContext` (`caller.environment` and `caller.agent_kind` over `/mcp`, absent when unset, a `PATCH` live on the next call), `TestAgentContextValidated` (400s, 403s, no audit row for a refused create), `TestRetireAgentAcrossReplicas` (retired on B: opaque 401 and dead session on A, grants gone, queue empty, parked call withdrawn before the host ran it, 409 on a second retire / enable / edit, name taken, `agent.retired` row), `TestOwnerTransferMovesFourEyes`. ✅
 - Phase 20: `api.TestPolicySimulation` (recorded allow and deny rows replayed; evaluate writes no chain row and changes no counted call, `refused` before policy, 404/400 paths; a tightened candidate reports exactly the newly denied calls and a loosened one the newly allowed denial; `since`, `limit`; a bad candidate is 400 with the loader's message and the live engine still answers; an auditor may, an agent key is 401); `broker.TestParseFieldsRoundTrip`, `TestParseFieldsMalformed`, `TestValidToolName`; `main.TestCheckPolicy`. ✅
 - Phase 21: `redact` (every built-in on a positive and a negative sample, exact longest-first and counted once, JSON validity across escapes and numbers, an extra-pattern file, zero patterns refused, `Watch` reload and keep-previous); `broker.TestOpenedSecretsScrubbedAndForgotten` (opened values scrubbed, forgotten before `ProcessCall` returns, counted in the outcome, the cache, the chain and the hook); `api.TestResultRedaction` end to end (the host prints its own password and the agent gets the token once, an upstream private key comes back scrubbed twice, a benign result is untouched with `redactions:0`, trail and alert under the agent, no secret anywhere). ✅
+- Phase 22: `api.TestKillSwitchAcrossReplicas` (two servers over one store: engage on A, a call on B denied with the reason and chained, resume and withdraw refused without spending the token, decision 409, initialize and tools/list still answering, the state visible from B; release on B, A executes within a second and the parked call is still pending; kill one agent on A: 401 on B, parked call withdrawn and collected as `failed: killed` after re-enable, the other agent untouched, 409 on a retired agent; auditor 403, reason required, double engage/release 409; the trail names the human and the alerts fire), `broker.TestKillSwitchGate` (denied before policy with the reason, chained; bare reason; released executes; chain down → `failed … verdict not recorded`), storetest `settings`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -387,6 +396,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch: `store.SettingStore` (memstore/pgstore `settings.go`, migration `0009_settings`, storetest `settings`), `broker.WithKillSwitch`/`engaged`/`KillSwitchReason`/`ErrKillSwitch`/`IsKillSwitchRefusal` (the gate right after the name shape in `ProcessCall`; `Resume`/`WithdrawByToken` refuse without spending; `Decide` refuses and chains `approval.refused reason:kill-switch`), `api/killswitch.go` (`killRoutes`, `killState`, `killCache` with a one-second TTL, `killSwitchEngaged` fail-closed, `setKillSwitch` put-then-audit-else-put-back, `killAgent`), `approvals.go` maps `ErrKillSwitch` to 409, `mcp_handlers.go` records nothing for a refused resume or withdraw, console menu 8 `killswitch` screen + option 3 + the header banner. Routes 39 → 42. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** `api/simulate.go` (`policyRoutes`, `evaluatePolicy`, `simulatePolicy`, `verdictActions`, `liveEngine`, `ActionPolicyEvaluated`/`ActionPolicySimulated`), `broker/fields.go` (`ParseFields`, `CallerOf`, `ArgCap`, `ValidToolName`), `cmd/pamvmcp/checkpolicy.go` (`-checkpolicy`), console `evalpolicy` screen (menu 7). Routes 36 → 38. No schema or env change. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** New package `redact` (§2.12): `Set`, `Builtin`, `Load`/`Parse`, `Exact`, `ScrubString`/`ScrubValue`/`Scrub`, `Watch`. `broker`: `opened` holder + `MarkOpened`, `WithRedactor`, `WithOnRedacted`, `Outcome.Redactions`, `redactions:N` on every executed chain row, `ActionResultRedacted` (`store/actions.go`). `api`: `MarkOpened` in `ssh_exec`, `db_query`, `upstreamClient`; `onRedacted` → trail + alert. `config.RedactFile` / `PAM_REDACT_FILE`; main wiring + watcher. `sshtest` `showpw`, `mcptest` `pem`. Wire change: an outcome may carry `redactions`. No route or schema change. |

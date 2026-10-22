@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–21 (v0.1.20). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–22 (v0.1.21). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -149,12 +149,13 @@ what your role permits:
 | Option | Screen | Who |
 |---|---|---|
 | 1 | Work with Targets (ssh, postgres, mcp) → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
-| 2 | Work with Agents → 2=Change owner, 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
+| 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
 | 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
 | 7 | Evaluate Policy: agent, tool, arguments → the live verdict, rule, scope and reason; nothing runs (§7.1) | auditors, approvers, admins |
+| 8 | Emergency Stop: the cluster-wide kill switch, STOP or RELEASE with a reason, confirmed (§10.1); while it holds every screen carries a red `*** KILL SWITCH ENGAGED ***` line | approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -622,6 +623,40 @@ replicas the agent may park on one, a human may decide from another, and the age
 from a third. If two humans decide the same call at once, exactly one wins; the other sees "no
 such pending approval". A stored outcome is sealed by the vault until it is collected.
 
+### 10.1 Stopping everything: the kill switch
+
+```bash
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/killswitch -d '{"engaged":true,"reason":"incident 42"}'
+curl -s -H "X-API-Key: $ALICE" $PAM/api/killswitch
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/killswitch -d '{"engaged":false,"reason":"contained"}'
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/agents/<id>/kill -d '{"reason":"exfil attempt"}'
+```
+
+When an incident is under way there are two stops, both for approvers and administrators (never
+auditors), both demanding a reason that goes on the record:
+
+- **The kill switch** is one cluster-wide stop. While it is engaged, every agent `tools/call` on
+  every replica is answered `denied: kill switch engaged: <reason>` before its arguments are
+  stored or policy consulted (the denial is in the chain, so the record shows every call that hit
+  it); `broker/resume` and `broker/withdraw` answer `failed` **without spending the token**;
+  approvals answer `409` and the call stays parked; `initialize` and `tools/list` keep working, so
+  agents fail legibly rather than mysteriously. The state is one row in the database that each
+  replica re-reads at most once a second, so a stop thrown anywhere holds everywhere within a
+  second; a replica that cannot read it refuses calls. Releasing is a second, audited act
+  (`killswitch.released`), and nothing parked was lost: the agent collects where it left off.
+  Engaging twice, or releasing what is not engaged, is `409`. The console shows the state on
+  menu 8 and on every screen while it holds.
+- **Killing one agent** (`POST /api/agents/{id}/kill`) suspends its key at once on every replica
+  (its next request is `401`), withdraws its parked calls so no human can approve work for it,
+  and audits `agent.killed` with the reason and how many calls were withdrawn. It is the same
+  suspension `disable` applies, so an administrator may `enable` the agent again once the
+  incident is understood; it then collects its withdrawn calls as `failed: killed`. A retired
+  agent cannot be killed (`409`): there is nothing left to stop.
+
+Both raise an alert (`killswitch.engaged`, `killswitch.released`, `agent.killed`). If the audit
+trail is down, the kill switch is not changed (`503`), because a stop nobody can later account for
+is as bad as one that silently failed.
+
 ## 11. Fronting an upstream MCP server
 
 Many privileged capabilities already arrive as MCP servers: a database server, a cloud
@@ -670,8 +705,10 @@ validated never reaches an upstream.
   the key yields ciphertext only. Losing the key loses every credential.
 - **Rotating the bootstrap key.** Mint an `admin` user, switch your tooling to its token,
   change `PAM_API_KEY`, restart.
-- **Containing an agent.** `POST /api/agents/{id}/disable` stops it at once (its next call is
-  401). Delete its grants to narrow it instead. Offboarding a human: delete their user and
+- **Containing an agent.** `POST /api/agents/{id}/kill {reason}` (approvers and administrators)
+  stops it at once on every replica and withdraws its parked calls (§10.1);
+  `POST /api/agents/{id}/disable` suspends it without touching its queue (its next call is 401);
+  `POST /api/killswitch` stops every agent at once. Delete its grants to narrow it instead. Offboarding a human: delete their user and
   disable the agents they own. Decommissioning an agent for good: `POST /api/agents/{id}/retire`
   (§6.3) kills the key everywhere, drops its grants, withdraws its parked calls and keeps the
   name taken; hand an agent to a new accountable human with `POST /api/agents/{id}/owner`.
@@ -704,6 +741,8 @@ validated never reaches an upstream.
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
 | `403 the agent's owner may not approve its own call` | Four-eyes: ask another approver |
 | `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
+| `denied: kill switch engaged: …` on every call | An approver or administrator engaged the emergency stop (§10.1); release it from menu 8 or `POST /api/killswitch {"engaged": false, "reason": …}` |
+| `409 kill switch engaged` on approve | Decisions are refused while the stop holds; the call stays parked and can be decided after the release |
 | `broker/resume` → invalid token | Spent already, expired, or you are not the agent that parked it |
 | `502 upstream discovery failed` on pin | The upstream refused or is unreachable: check the URL, the credential, TLS (`PAM_UPSTREAM_CA`) |
 | `<target>__<tool>` → `failed: … changed since it was pinned` | The upstream altered the tool; review and re-pin |
@@ -713,6 +752,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 22 (v0.1.21): §10.1 the kill switch and killing one agent, §4.1 menu 8 and option 3, §12 containing an agent, §13 two rows. |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |
 | 2026-10-22 | Phase 21 (v0.1.20): §6.7 result redaction, `PAM_REDACT_FILE` in §3, §6.5 the host printing its own password, §12 the alert, §13 two rows. |

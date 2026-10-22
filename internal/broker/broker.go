@@ -167,6 +167,9 @@ type Outcome struct {
 	// the approver's trail can name whose call was decided; an agent's own
 	// outcomes never carry it.
 	Agent string `json:"agent,omitempty"`
+	// killed marks a collection or withdrawal the kill switch refused (Phase
+	// 22): nothing was spent or changed, so the front door records nothing.
+	killed bool
 }
 
 const maxRemembered = 4096
@@ -195,6 +198,9 @@ type Broker struct {
 	revalidate    func(ctx context.Context, id *agentid.Identity) bool
 	redactor      func() *redact.Set
 	onRedacted    func(ctx context.Context, agent, tool, callID string, n int)
+	// killSwitch reports whether the cluster-wide stop is engaged (Phase 22);
+	// nil means never.
+	killSwitch func(ctx context.Context) (bool, string)
 
 	mu    sync.Mutex
 	calls map[string]Outcome
@@ -226,6 +232,37 @@ func (b *Broker) WithResultCap(n int) *Broker { b.maxResultBytes = n; return b }
 // WithExecTimeout caps one tool execution regardless of the requester's
 // connection (default 10 minutes).
 func (b *Broker) WithExecTimeout(d time.Duration) *Broker { b.execTimeout = d; return b }
+
+// WithKillSwitch installs the cluster-wide stop (Phase 22): while get reports
+// engaged, every call is denied before policy, no parked call is collected or
+// withdrawn, and no decision is taken. The getter is consulted per call, so a
+// switch thrown on another replica holds here on the next request.
+func (b *Broker) WithKillSwitch(get func(ctx context.Context) (engaged bool, reason string)) *Broker {
+	b.killSwitch = get
+	return b
+}
+
+// KillSwitchReason prefixes every refusal the kill switch causes.
+const KillSwitchReason = "kill switch engaged"
+
+// engaged consults the kill switch and renders the refusal reason.
+func (b *Broker) engaged(ctx context.Context) (bool, string) {
+	if b.killSwitch == nil {
+		return false, ""
+	}
+	on, why := b.killSwitch(ctx)
+	if !on {
+		return false, ""
+	}
+	if why == "" {
+		return true, KillSwitchReason
+	}
+	return true, KillSwitchReason + ": " + why
+}
+
+// IsKillSwitchRefusal reports whether out is a collection or withdrawal the
+// kill switch refused rather than a decided outcome.
+func IsKillSwitchRefusal(out Outcome) bool { return out.killed }
 
 func (b *Broker) execCeiling() time.Duration {
 	if b.execTimeout <= 0 {
@@ -288,6 +325,13 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	if !toolNameRE.MatchString(c.Tool) {
 		out.Tool = clipRunes(c.Tool, 64)
 		return b.finish(ctx, id, c, out, StatusFailed, "tool name must match ^[A-Za-z0-9_-]{1,64}$", false)
+	}
+	// The kill switch (Phase 22) is the first gate after the name's shape: a
+	// stop thrown on any replica refuses here, before arguments are stored or
+	// policy consulted, and the refusal is chained as a denial so the record
+	// shows every call that hit it.
+	if on, why := b.engaged(ctx); on {
+		return b.finish(ctx, id, c, out, StatusDenied, why, false)
 	}
 	// Oversized arguments are refused before any work: the cap bounds audit-row
 	// bloat and a hostile payload alike.

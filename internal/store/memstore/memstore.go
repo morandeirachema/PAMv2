@@ -32,6 +32,7 @@ type Memstore struct {
 	outcomes    map[string]outcomeRow
 	callArgs    map[string]json.RawMessage
 	keyMaterial map[string]string
+	settings    map[string]string
 }
 
 // New returns an empty store.
@@ -43,6 +44,7 @@ func New() *Memstore {
 		grants:      map[int64]store.TargetGrant{},
 		users:       map[int64]store.User{},
 		keyMaterial: map[string]string{},
+		settings:    map[string]string{},
 		tokens:      map[string]store.ResumeToken{},
 		pins:        map[int64][]store.UpstreamPin{},
 		parked:      map[string]store.ParkedCall{},

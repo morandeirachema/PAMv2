@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–21 shipped (v0.1.20); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–22 shipped (v0.1.21); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -60,6 +60,7 @@ shaped the way it is.
 | **Approval by the requester** | The human running the agent approves their own agent's call | The agent key's owner is mandatory and may not approve; approvers must belong to the rule's groups (4) |
 | **Stale approval** | A key disabled after a call parked still gets its call executed when a human approves | The agent is re-validated at decision time; disabled, expired or retired → refused (4, 19); retirement withdraws the parked calls outright, so nothing is left to approve (19) |
 | **Orphaned or abandoned agent** | An agent nobody is accountable for keeps its grants for ever | The owner is mandatory and transferable, offboarding suspends what the human owned (14), and retire is the terminal step that removes the grants with the key (19) |
+| **Runaway or compromised agent, incident under way** | An agent is looping, exfiltrating or driven by a hijacked session, and every second counts | A per-agent kill (`POST /api/agents/{id}/kill`) suspends the key on every replica at once and withdraws its parked calls; a cluster-wide kill switch denies every call before policy, refuses every collection and decision, keeps sessions answering so agents fail legibly, and refuses on a replica that cannot read it; both need a reason and are audited and alerted under the human (22) |
 | **Resume-token theft** | A stranger spends a leaked resume token | Token bound to the parking agent's subject; single use; stored as a hash; spent atomically (4) |
 | **Plaintext upstream** | The injected bearer travels over `http://` | `https://` required unless `PAM_UPSTREAM_ALLOW_HTTP`; CA pinning via `PAM_UPSTREAM_CA` (5) |
 
@@ -90,6 +91,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 22.** New row: runaway or compromised agent. The kill switch is the containment control the model lacked: per agent and cluster-wide, persisted, replica-wide within a second, fail-closed when its state cannot be read, and never losing a parked call. |
 | 2026-10-22 | **Phase 19.** LLM06: policy reads the agent's recorded kind and environment; retirement is terminal and replica-wide, and withdraws parked calls so no stale approval can exist for a decommissioned agent. New row: orphaned or abandoned agents. |
 | 2026-10-22 | **Phase 20.** LLM06: a policy change is rehearsed against the recorded calls (`/api/policy/simulate`) and a would-be call is judged without running it (`/api/policy/evaluate`); neither runs, chains or counts, and a bad candidate never touches the policy in force. |
 | 2026-10-22 | **Phase 21.** LLM02 and LLM05: the credential PAMvMCP opened and every secret-shaped value are removed from a result before the agent sees it, native and upstream alike; the chain counts it and the operator is alerted. A secret with no recognisable shape still passes: the guardrail complements least privilege, it does not replace it. |
