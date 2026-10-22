@@ -420,6 +420,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		Name          string `json:"name"`
 		Owner         string `json:"owner"`
 		ExpiresInDays int    `json:"expires_in_days"`
+		agentContext
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -428,6 +429,10 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 	in.Name = strings.TrimSpace(in.Name)
 	if !nameRE.MatchString(in.Name) {
 		writeError(w, http.StatusBadRequest, "name must match ^[a-z0-9][a-z0-9-]{0,62}$")
+		return
+	}
+	if err := in.agentContext.validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	// The owner is the human held accountable and the one person who may NOT
@@ -456,7 +461,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 	// The owner is stored as the user's canonical username (gap G34): policy
 	// compares caller.on_behalf_of and not_agents exactly, while four-eyes and
 	// offboarding compare case-insensitively, and both must name the same person.
-	k := store.AgentKey{Name: in.Name, Owner: owner.Username, TokenHash: auth.TokenHash(token)}
+	k := store.AgentKey{Name: in.Name, Owner: owner.Username, TokenHash: auth.TokenHash(token), Purpose: in.Purpose, Kind: in.Kind, Environment: in.Environment}
 	if in.ExpiresInDays > 0 {
 		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)
 		k.ExpiresAt = &exp
@@ -466,7 +471,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d", k.Name, k.Owner, k.ID)); err != nil {
+	if err := s.mustAudit(r.Context(), p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment))); err != nil {
 		_ = s.store.DeleteAgentKey(r.Context(), k.ID)
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; agent not created")
 		return
@@ -485,6 +490,11 @@ func (s *Server) setAgentDisabled(disabled bool) http.HandlerFunc {
 		k, err := s.store.GetAgentKey(r.Context(), id)
 		if err != nil {
 			writeError(w, storeStatus(err), "agent not found")
+			return
+		}
+		if k.RetiredAt != nil {
+			// Retirement is terminal (Phase 19): neither stop nor start applies.
+			writeError(w, http.StatusConflict, "agent is retired")
 			return
 		}
 		if err := s.store.SetAgentKeyDisabled(r.Context(), id, disabled); err != nil {

@@ -141,11 +141,17 @@ type Caller struct {
 	Agent      string
 	OnBehalfOf string
 	Kind       string
+	// AgentKind and Environment are the registry context recorded for the agent
+	// (Phase 19): the client family (`claude-code`, `cursor`, …) and where it
+	// lives (`prod`, `staging`, …). Absent when the administrator set none, so a
+	// value operator on them never matches an agent without context.
+	AgentKind   string
+	Environment string
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -158,6 +164,10 @@ func (c Caller) attr(field string) (string, bool) {
 			return "key", true
 		}
 		return c.Kind, true
+	case "agent_kind":
+		return c.AgentKind, c.AgentKind != ""
+	case "environment":
+		return c.Environment, c.Environment != ""
 	}
 	return "", false
 }

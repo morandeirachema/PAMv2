@@ -78,6 +78,19 @@ rules:
       args.sql: { present: true }
     effect: allow
 
+  # The registry's context (Phase 19): caller.agent_kind and caller.environment
+  # are what an administrator recorded for the agent, never what it declares.
+  # Both are ABSENT on an agent with no context, so this rule never admits one.
+  - id: prod-reads-from-prod-agents
+    tool: ssh_exec
+    when:
+      caller.environment: prod
+      caller.agent_kind: { in: [claude-code, cursor] }
+      args.target: { in: [prd-web-01] }
+      args.command: { in: ["uptime", "df -h"] }
+    effect: allow
+    scope: "ssh:{target}"
+
   # A secret must never leave as data. Default-deny already covers this; the
   # explicit rule makes the intent visible in a policy review.
   - id: never-reveal

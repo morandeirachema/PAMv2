@@ -28,6 +28,12 @@ type Identity struct {
 	OnBehalfOf string    // the accountable human (AgentKey.Owner)
 	KeyID      int64     // the agent-key row, for re-validation at approval time
 	ExpiresAt  time.Time // zero when the key never expires
+	// AgentKind and Environment are the registry's context (Phase 19): the
+	// client family and the environment an administrator recorded for the key,
+	// read by policy as caller.agent_kind and caller.environment. Both come from
+	// the store, never from anything the agent declares.
+	AgentKind   string
+	Environment string
 }
 
 // Principal is the auth.Principal the broker authorizes the call under.
@@ -82,7 +88,7 @@ func (v *StaticVerifier) Verify(ctx context.Context, bearer string) (*Identity, 
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment}
 	if k.ExpiresAt != nil {
 		id.ExpiresAt = *k.ExpiresAt
 	}

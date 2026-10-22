@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-21 · Reflects: Phases 0–18 shipped (v0.1.17). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–19 shipped (v0.1.18). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -73,7 +73,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 |---|---|---|
 | `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp), Host, Port, Database, URL, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL |
 | `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header), HeaderName, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token |
-| `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, ExpiresAt, LastUsedAt, CreatedAt` | the plaintext key is returned once |
+| `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON` (Phase 19); a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
 | `TargetGrant` | `ID, TargetID, Agent (name)` | the only path from an agent to a target |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
 | `AuditEvent` | `ID, TS, Actor, Action, Detail` | the primary trail |
@@ -100,6 +100,11 @@ Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs 
 transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_timestamp()`, taken after the lock, so it orders with `id`); `ConsumeResumeToken` is one conditional
 `UPDATE … WHERE used_at IS NULL RETURNING`; `PutKeyMaterial` is `ON CONFLICT DO NOTHING` →
 `ErrConflict` on zero rows; `DeleteAgentKey` drops the key and its grants in one transaction;
+`AgentRegistryStore` (Phase 19, migration `0008_agent_registry`: `purpose`, `kind`,
+`environment`, `retired_at` on `agent_keys`): `UpdateAgentKeyContext`, `SetAgentKeyOwner`,
+`RetireAgentKey` (one transaction: `retired_at`, `disabled`, the sentinel hash, the grants
+deleted; `ErrConflict` when already retired, `ErrNotFound` when unknown; both stores refuse an
+empty hash in `GetAgentKeyByTokenHash`);
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -147,7 +152,7 @@ audit. Routes (final set grows per phase):
 
 ### 2.5 `agentid` ✅
 
-`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt}`; `Subject()` = `agent-key:<id>` (what sessions and resume tokens bind to); `Verifier.Verify(ctx, bearer)`.
+`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt, AgentKind, Environment}` (the last two are the registry context read from the key row, Phase 19; never from the call); `Subject()` = `agent-key:<id>` (what sessions and resume tokens bind to); `Verifier.Verify(ctx, bearer)`.
 `StaticVerifier` hashes the bearer and looks it up; disabled, expired and unknown keys all
 return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best-effort.
 
@@ -168,7 +173,7 @@ rules:
     not_agents: [<identity>...]            # optional exclusion
     when:
       args.<field>: <value> | {not|in|not_in|present|gte|gt|lte|lt}
-      caller.<agent|on_behalf_of|identity_kind>: <same operators>
+      caller.<agent|on_behalf_of|identity_kind|agent_kind|environment>: <same operators>   # agent_kind/environment absent when unset (Phase 19)
     effect: allow | deny | require_approval
     approvers: [<group>...]                # required on require_approval
     ttl_seconds: <int>                     # require_approval only; narrows PAM_APPROVAL_TTL_MIN
@@ -294,7 +299,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory |
 | `credential.create` / `credential.delete` | 1 | never carries the secret |
-| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14) |
+| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19 |
+| `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14) |
 | `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) |
 | `auth.denied` | 1 | a request refused for a missing capability |
@@ -347,6 +353,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
   `PAM_TEST_DATABASE_URL` is set (CI's Postgres service; locally a throwaway PostgreSQL 18). ✅
 - `ratelimit`, `alert` (delivery, non-blocking on a dead endpoint), `ocsf` (classification), `api.TestVolumeControlsAndAlerts`, `api.TestChainVerificationEndpoints`; `storetest` gains the budget count case. ✅
 - Phase 18: `api.TestCallerStringsBounded`, `TestBatchInitializeOnLiveSessionRefused`, `TestOwnerStoredCanonically`, `TestApprovalRowsNameTheAgent`; `broker.TestToolNameShapeRefused`, `TestPendingRowFailsClosed`, the tuple-`items` case in `TestRawSchemaValidation`; `mcp.TestClientBounded`, `TestContainsMethod`; `main.TestHTTPServerTimeouts`. ✅
+- Phase 19: `storetest` gains `agentRegistry` (context round trip, owner transfer, atomic retirement with the grant count, sentinel hash, terminal and name-reserving, clone isolation); `api.TestPolicyReadsAgentContext` (`caller.environment` and `caller.agent_kind` over `/mcp`, absent when unset, a `PATCH` live on the next call), `TestAgentContextValidated` (400s, 403s, no audit row for a refused create), `TestRetireAgentAcrossReplicas` (retired on B: opaque 401 and dead session on A, grants gone, queue empty, parked call withdrawn before the host ran it, 409 on a second retire / enable / edit, name taken, `agent.retired` row), `TestOwnerTransferMovesFourEyes`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -354,6 +361,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |
 | 2026-10-19 | **v0.1.16 hardening.** Pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named in `finish`, `policy.scopeValue`, `ReserveCredentialID` + sealed insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time `custody` compare, tests for custody and the admin handlers. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** One commit per Low finding: `api.redactor`, `broker.PendingApprovalsFor`, `WithdrawByToken` + `broker/withdraw`, `SweepResumeTokens`, `summarizeRuns` total floor + migration `0007_chain_clock`, console postgres, `policy.Watch`/`cmdguard.Watch` + `broker.SetEngine`/`api.SetGuard` + `PAM_CONFIG_RELOAD_SEC`, `maxAgentKeyDays`, `storeErrorMessage`, `alert.Webhook` queue + `Sign`/`Verify` + `PAM_ALERT_WEBHOOK_SECRET`, `broker.UnsupportedSchema` + bounds/items/additionalProperties, `SetAgentKeyToken`/`SetUserToken` + rotate routes. Routes 34 → 36. |

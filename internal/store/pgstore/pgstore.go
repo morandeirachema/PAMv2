@@ -177,19 +177,19 @@ func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
 
 // --- agent keys ---
 
-const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at"
+const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at, purpose, kind, environment, retired_at"
 
 func scanKey(row pgx.Row) (*store.AgentKey, error) {
 	var k store.AgentKey
-	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt); err != nil {
+	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt); err != nil {
 		return nil, mapErr(err)
 	}
 	return &k, nil
 }
 
 func (s *Store) CreateAgentKey(ctx context.Context, k *store.AgentKey) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (name, owner, token_hash, disabled, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
-		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt).Scan(&k.ID, &k.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (name, owner, token_hash, disabled, expires_at, purpose, kind, environment) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at`,
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt, k.Purpose, k.Kind, k.Environment).Scan(&k.ID, &k.CreatedAt))
 }
 
 func (s *Store) GetAgentKey(ctx context.Context, id int64) (*store.AgentKey, error) {
@@ -201,6 +201,9 @@ func (s *Store) GetAgentKeyByName(ctx context.Context, name string) (*store.Agen
 }
 
 func (s *Store) GetAgentKeyByTokenHash(ctx context.Context, hash string) (*store.AgentKey, error) {
+	if hash == "" {
+		return nil, store.ErrNotFound
+	}
 	return scanKey(s.pool.QueryRow(ctx, `SELECT `+keyCols+` FROM agent_keys WHERE token_hash = $1`, hash))
 }
 
@@ -211,7 +214,7 @@ func (s *Store) ListAgentKeys(ctx context.Context) ([]store.AgentKey, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.AgentKey, error) {
 		var k store.AgentKey
-		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt)
+		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt)
 		return k, err
 	})
 }
