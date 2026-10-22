@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.31
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.32
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }
@@ -38,6 +38,8 @@ spec:
             - { name: PAM_POLICY_FILE, value: /etc/pamvmcp/policy.yaml }
             - { name: PAM_COMMAND_DENY_FILE, value: /etc/pamvmcp/command-deny.txt }
             - { name: PAM_LOG_FORMAT, value: json }
+            # Session recording (off by default): keep executed results, sealed, for auditors.
+            # - { name: PAM_RESULT_RETENTION_DAYS, value: "30" }
           envFrom:
             - secretRef: { name: pamvmcp-secrets }
           volumeMounts:

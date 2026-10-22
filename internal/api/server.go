@@ -109,6 +109,10 @@ type Options struct {
 	// surface for humans' own assistants, under their own token (Phase 30).
 	// Needs the MCP front door (sessions and the broker's read paths).
 	AdminMCP bool
+	// ResultRetention keeps every executed call's result, as the agent got it,
+	// vault-sealed for auditors this long (Phase 32, session recording);
+	// 0 retains nothing.
+	ResultRetention time.Duration
 }
 
 // Server holds the wired dependencies and the route table.
@@ -171,6 +175,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		opts.Broker.WithOnRedacted(s.onRedacted)
 		opts.Broker.WithKillSwitch(s.killSwitchEngaged)
+		if opts.ResultRetention > 0 {
+			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
+		}
 		s.approvalRoutes()
 		s.delegationRoutes()
 		s.upstreamRoutes()

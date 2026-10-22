@@ -11,10 +11,11 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 )
 
-// TestRewrap: every vault token (credentials, custody rows, a stored outcome)
-// sealed under key A opens only under key B after a re-wrap to B; a second run
-// is a no-op; a token sealed under a third key aborts the run with nothing
-// changed; the start-up check refuses a store holding such a token.
+// TestRewrap: every vault token (credentials, custody rows, a stored outcome,
+// a retained result) sealed under key A opens only under key B after a re-wrap
+// to B; a second run is a no-op; a token sealed under a third key aborts the
+// run with nothing changed; the start-up check refuses a store holding such a
+// token.
 func TestRewrap(t *testing.T) {
 	ctx := context.Background()
 	newVault := func() *vault.Vault {
@@ -49,10 +50,15 @@ func TestRewrap(t *testing.T) {
 	if err := st.PutCallOutcome(ctx, "call-1", outcome, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	// A retained result (Phase 32), sealed under its call AND its run.
+	retained, _ := vA.Encrypt(ctx, `{"output":"ok"}`, store.CallResultAAD("call-2", "sess-a"))
+	if err := st.PutCallResult(ctx, &store.CallResult{CallID: "call-2", SessionID: "sess-a", Agent: "bot", Tool: "ssh_exec", SHA256: "x", Bytes: 15, Sealed: retained, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Before: B opens nothing, and a server configured with B would refuse to start.
-	if bad, _ := checkVault(ctx, st, vB); bad != 5 {
-		t.Fatalf("tokens not opening under B before re-wrap: %d, want 5", bad)
+	if bad, _ := checkVault(ctx, st, vB); bad != 6 {
+		t.Fatalf("tokens not opening under B before re-wrap: %d, want 6", bad)
 	}
 	if err := startupVaultCheck(ctx, st, vB); err == nil || !strings.Contains(err.Error(), "-rewrap") {
 		t.Fatalf("start-up check must refuse and name the fix: %v", err)
@@ -62,7 +68,7 @@ func TestRewrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Rewrapped != 5 || res.Kept != 0 {
+	if res.Rewrapped != 6 || res.Kept != 0 {
 		t.Fatalf("first run: %+v", res)
 	}
 	// Everything opens under B and nothing under A.
@@ -85,13 +91,18 @@ func TestRewrap(t *testing.T) {
 	if _, err := vB.Decrypt(ctx, sealed, store.CallOutcomeAAD("call-1")); err != nil {
 		t.Fatal("outcome does not open under B")
 	}
+	if r, _ := st.GetCallResult(ctx, "call-2"); r == nil {
+		t.Fatal("retained result gone")
+	} else if plain, err := vB.Decrypt(ctx, r.Sealed, store.CallResultAAD("call-2", "sess-a")); err != nil || plain != `{"output":"ok"}` {
+		t.Fatalf("retained result does not open under B: %q %v", plain, err)
+	}
 	if err := startupVaultCheck(ctx, st, vB); err != nil {
 		t.Fatalf("start-up check under B: %v", err)
 	}
 
 	// A second run converges: nothing to do.
 	res, err = rewrap(ctx, st, vB, vA)
-	if err != nil || res.Rewrapped != 0 || res.Kept != 5 {
+	if err != nil || res.Rewrapped != 0 || res.Kept != 6 {
 		t.Fatalf("second run: %+v %v", res, err)
 	}
 

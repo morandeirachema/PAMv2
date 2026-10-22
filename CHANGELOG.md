@@ -6,6 +6,32 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.32 — 2026-10-22
+
+- Phase 32 — session recording. `PAM_RESULT_RETENTION_DAYS` (0 = off, the default; up to
+  3650) keeps every executed call's result exactly as the agent received it, after redaction
+  and the result cap, sealed by the vault under `store.CallResultAAD(call, session)` so an
+  envelope moved to another call or run does not open. The bytes kept are the bytes the
+  executed chain row's `result_sha256` digests; direct executions and calls executed at a
+  human's decision are both kept; a result a tool marks `Sensitive` never is. Table
+  `call_results` (migration `0016`), `store.CallResultStore` (both stores, storetest
+  `callResults`); `-rewrap` and the start-up vault check walk the new envelopes
+  (`store.RewrapCallResult`).
+- `GET /api/runs/{session}/results/{call}` (`read_audit`) answers only under the call's own run,
+  with `verified: true` when the result's digest equals the executed chain row's; a row that does
+  not open (altered, or moved to another run) is 409 and never served; past its retention it is
+  404 before any sweep. Every read is written fail-closed as `run.result_read` under the reader.
+  The console's run screen shows a call's result (option 5); `/admin/mcp` gains
+  `pam___get_result` (`read_audit`), recorded like the REST read.
+- A recording that fails leaves the call's outcome as it was and writes `run.result_unrecorded`
+  under `system`, alerted. The minute sweep deletes expired rows on any replica and writes one
+  `run.results_expired count:N` row per sweep that removed something. OCSF reads `*_read` rows
+  as API Activity *Read*.
+- Proof: `api.TestSessionRecording`, `TestSessionRecordingOffAndUnrecorded`,
+  `TestSessionRecordingPostgres` (SQL moves a row to another run and swaps an envelope; both
+  refused), `broker.TestOnExecutedSeesWhatTheAgentSees`, `TestOnExecutedAtDecision`,
+  storetest `callResults` and `rewrap`, `main.TestRewrap`, `config.TestResultRetention`.
+
 ## v0.1.31 — 2026-10-22
 
 - Phase 31 — delegation chains. A native `delegate {agent, minutes, tools}` tool lets an

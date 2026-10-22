@@ -139,3 +139,28 @@ func TestOAuthResource(t *testing.T) {
 		})
 	}
 }
+
+// Phase 32: session recording is off by default, bounded to ten years, strict
+// about its value, and meaningless without the front door it records.
+func TestResultRetention(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.ResultRetentionDays != 0 {
+		t.Fatalf("default: %+v %v", cfg, err)
+	}
+	for v, want := range map[string]string{"-1": "0 (off) to 3650", "3651": "0 (off) to 3650", "seven": "PAM_RESULT_RETENTION_DAYS"} {
+		t.Setenv("PAM_RESULT_RETENTION_DAYS", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%q: %v", v, err)
+		}
+	}
+	t.Setenv("PAM_RESULT_RETENTION_DAYS", "30")
+	if cfg, err := Load(); err != nil || cfg.ResultRetentionDays != 30 {
+		t.Fatalf("30: %+v %v", cfg, err)
+	}
+	t.Setenv("PAM_MCP_ADDR", "off")
+	t.Setenv("PAM_POLICY_FILE", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "needs the MCP front door") {
+		t.Fatalf("retention without the front door: %v", err)
+	}
+}

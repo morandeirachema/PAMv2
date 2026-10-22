@@ -80,3 +80,11 @@ const (
 	ActionDelegationRevoked = "delegation.revoked"
 	ActionDelegationExpired = "delegation.expired"
 )
+
+// Session recording (Phase 32): a human read a retained result; a result
+// could not be retained (the call had already run); the sweep expired some.
+const (
+	ActionRunResultRead       = "run.result_read"
+	ActionRunResultUnrecorded = "run.result_unrecorded"
+	ActionRunResultsExpired   = "run.results_expired"
+)

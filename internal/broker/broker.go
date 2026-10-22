@@ -74,8 +74,9 @@ func ActionFor(s Status) string {
 // Args are a call's arguments as decoded from JSON.
 type Args = map[string]any
 
-// Result is a tool's output. Sensitive marks a result that carries a secret so
-// the broker never retains it in the outcome cache; no shipped tool sets it.
+// Result is a tool's output. Sensitive marks a result that carries a secret on
+// purpose: it is never truncated and never handed to the recording hook
+// (Phase 32), so session recording does not retain it; no shipped tool sets it.
 type Result struct {
 	Data      map[string]any
 	Sensitive bool
@@ -207,6 +208,9 @@ type Broker struct {
 	revalidate    func(ctx context.Context, id *agentid.Identity) bool
 	redactor      func() *redact.Set
 	onRedacted    func(ctx context.Context, agent, tool, callID string, n int)
+	// onExecuted receives every executed result as the agent received it, for
+	// session recording (Phase 32); nil records nothing.
+	onExecuted func(ctx context.Context, e Executed)
 	// killSwitch reports whether the cluster-wide stop is engaged (Phase 22);
 	// nil means never.
 	killSwitch func(ctx context.Context) (bool, string)
@@ -304,6 +308,28 @@ func (b *Broker) WithRedactor(get func() *redact.Set) *Broker { b.redactor = get
 // api layer can put the event in the primary trail and alert on it.
 func (b *Broker) WithOnRedacted(fn func(ctx context.Context, agent, tool, callID string, n int)) *Broker {
 	b.onRedacted = fn
+	return b
+}
+
+// Executed is what the recording hook receives for an executed call (Phase
+// 32): the result exactly as the agent received it — after redaction and the
+// result cap — as the very bytes the executed chain row's result_sha256 and
+// result_bytes describe, so a retained copy can be checked against the chain.
+type Executed struct {
+	CallID    string
+	SessionID string
+	Agent     string
+	Tool      string
+	Result    []byte // canonical JSON of the result
+	SHA256    string // hex SHA-256 of Result, as on the chain row
+}
+
+// WithOnExecuted sets the hook run after every executed call whose result is
+// not Sensitive, on direct execution and on execution at decision time alike.
+// It runs after the chain row is written and cannot change the outcome: the
+// call has already happened.
+func (b *Broker) WithOnExecuted(fn func(ctx context.Context, e Executed)) *Broker {
+	b.onExecuted = fn
 	return b
 }
 
@@ -476,7 +502,6 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 	// output would rest.
 	stored := out
 	stored.Result = nil
-	_ = sensitive
 	if err := b.chainEvent(ctx, id, c, ActionOf(out), out, out.Reason); err != nil {
 		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
 		// An executed call already has its fail-closed `requested` row and a
@@ -487,6 +512,12 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 			out.Status, out.Reason, out.Result = StatusFailed, "audit log unavailable; verdict not recorded", nil
 			stored = out
 		}
+	}
+	// Session recording (Phase 32) sees what the agent sees, in the bytes the
+	// chain digested; a result a tool marked Sensitive is never retained.
+	if st == StatusExecuted && out.Result != nil && !sensitive && b.onExecuted != nil {
+		raw, sum := resultBytes(out.Result)
+		b.onExecuted(ctx, Executed{CallID: out.CallID, SessionID: c.SessionID, Agent: id.AgentName, Tool: c.Tool, Result: raw, SHA256: sum})
 	}
 	b.remember(stored)
 	return out
@@ -555,9 +586,8 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 		detail += " reason:" + Field(reason, 200)
 	}
 	if out.Result != nil && action == ActionToolCallExecuted {
-		raw, _ := json.Marshal(out.Result)
-		sum := sha256.Sum256(raw)
-		detail += fmt.Sprintf(" result_sha256:%s result_bytes:%d", hex.EncodeToString(sum[:]), len(raw))
+		raw, sum := resultBytes(out.Result)
+		detail += fmt.Sprintf(" result_sha256:%s result_bytes:%d", sum, len(raw))
 	}
 	if action == ActionToolCallExecuted {
 		// Always present on an executed row, zero included, so a reviewer can
@@ -577,6 +607,15 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 	}
 	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: out.Scope, SessionID: c.SessionID, Client: c.Client})
 	return err
+}
+
+// resultBytes renders a result as the bytes the executed chain row digests and
+// a retained recording stores (Phase 32). json.Marshal sorts map keys at every
+// depth, so one result is always the same bytes and the same digest.
+func resultBytes(res map[string]any) ([]byte, string) {
+	raw, _ := json.Marshal(res)
+	sum := sha256.Sum256(raw)
+	return raw, hex.EncodeToString(sum[:])
 }
 
 // Field renders an untrusted value for a `key:value` audit detail: quoted,

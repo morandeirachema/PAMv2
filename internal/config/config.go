@@ -120,6 +120,10 @@ type Config struct {
 	// credential is a finding (1…3650, default 90).
 	ReviewIdleDays int
 	ReviewCredDays int
+	// ResultRetentionDays keeps every executed call's result, as the agent
+	// received it, vault-sealed for auditors this many days (Phase 32, session
+	// recording; 0…3650, default 0 = off).
+	ResultRetentionDays int
 	// AlertWebhookURL, when set, receives a JSON POST for every security event:
 	// a parked call, a denial, a blocked command, a drifted upstream tool, an
 	// agent hitting a limit. Best-effort, never blocks the action.
@@ -201,6 +205,7 @@ func Load() (*Config, error) {
 	cfg.RiskSuspendAt = intEnv("PAM_RISK_SUSPEND_AT", 0, &errs)
 	cfg.ReviewIdleDays = intEnv("PAM_REVIEW_IDLE_DAYS", 30, &errs)
 	cfg.ReviewCredDays = intEnv("PAM_REVIEW_CRED_DAYS", 90, &errs)
+	cfg.ResultRetentionDays = intEnv("PAM_RESULT_RETENTION_DAYS", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
@@ -271,6 +276,12 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.ReviewIdleDays < 1 || cfg.ReviewIdleDays > 3650 || cfg.ReviewCredDays < 1 || cfg.ReviewCredDays > 3650 {
 		errs = append(errs, errors.New("PAM_REVIEW_IDLE_DAYS and PAM_REVIEW_CRED_DAYS must be 1 to 3650 days"))
+	}
+	if cfg.ResultRetentionDays < 0 || cfg.ResultRetentionDays > 3650 {
+		errs = append(errs, errors.New("PAM_RESULT_RETENTION_DAYS must be 0 (off) to 3650 days"))
+	}
+	if cfg.ResultRetentionDays > 0 && !cfg.MCPEnabled() {
+		errs = append(errs, errors.New("PAM_RESULT_RETENTION_DAYS records brokered calls and needs the MCP front door (PAM_MCP_ADDR is off)"))
 	}
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))

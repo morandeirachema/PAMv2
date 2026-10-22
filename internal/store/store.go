@@ -235,6 +235,7 @@ type Store interface {
 	AgentBindingStore
 	RewrapStore
 	DelegationStore
+	CallResultStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -521,6 +522,51 @@ type CallOutcomeStore interface {
 // CallOutcomeAAD binds a sealed outcome to its call.
 func CallOutcomeAAD(callID string) string { return "call-outcome:" + callID }
 
+// CallResultAAD binds a retained result to its call AND the run it belongs to
+// (Phase 32), so an envelope copied onto another call, or a row whose
+// session_id is rewritten to file it under another run, fails to open.
+func CallResultAAD(callID, sessionID string) string {
+	return "call-result:" + callID + "/session:" + sessionID
+}
+
+// CallResult is one executed call's result exactly as the agent received it —
+// after redaction and the result cap — retained for auditors (Phase 32,
+// session recording). Sealed is the vault envelope of those bytes under
+// CallResultAAD and never leaves the process; SHA256 and Bytes describe the
+// same bytes the executed chain row's result_sha256 and result_bytes do.
+type CallResult struct {
+	CallID    string    `json:"call_id"`
+	SessionID string    `json:"session_id"`
+	Agent     string    `json:"agent"`
+	Tool      string    `json:"tool"`
+	SHA256    string    `json:"result_sha256"`
+	Bytes     int       `json:"result_bytes"`
+	Sealed    string    `json:"-"`
+	CreatedAt time.Time `json:"recorded_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Live is the single definition of "this recording may still be read": its
+// retention has not run out. A row past it is absent for every reader whether
+// or not the sweep has removed it yet.
+func (r CallResult) Live(now time.Time) bool { return now.Before(r.ExpiresAt) }
+
+// CallResultStore retains executed calls' results for PAM_RESULT_RETENTION_DAYS
+// (Phase 32).
+type CallResultStore interface {
+	// PutCallResult inserts the row and assigns CreatedAt; ErrConflict when the
+	// call already has one (a call executes once, so a second write is a bug or
+	// a replay, never an update).
+	PutCallResult(ctx context.Context, r *CallResult) error
+	// GetCallResult returns a call's row whatever its expiry (callers apply
+	// Live); ErrNotFound when none.
+	GetCallResult(ctx context.Context, callID string) (*CallResult, error)
+	// SweepCallResults deletes every row whose expiry is at or before now in one
+	// statement and returns how many went, so two replicas sweeping at once
+	// never both count a row.
+	SweepCallResults(ctx context.Context, now time.Time) (int, error)
+}
+
 // CallArgsStore keeps the FULL arguments of every brokered call, keyed by the
 // SHA-256 of their canonical JSON (Phase 13, gap G1). The chain row carries the
 // hash, so a reviewer reading a 160-rune prefix in the detail can fetch and
@@ -609,25 +655,28 @@ type AgentBindingStore interface {
 	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*AgentKey, error)
 }
 
-// Vault-token kinds a RewrapItem can carry: the three places the store holds a
-// vault envelope (Phase 29). The AAD each was sealed under is CredentialAAD,
-// KeyMaterialAAD and CallOutcomeAAD respectively; the re-wrap tool derives it
-// from the item, never from a string typed twice.
+// Vault-token kinds a RewrapItem can carry: the places the store holds a vault
+// envelope (Phase 29; retained results since Phase 32). The AAD each was sealed
+// under is CredentialAAD, KeyMaterialAAD, CallOutcomeAAD and CallResultAAD
+// respectively; the re-wrap tool derives it from the item, never from a string
+// typed twice.
 const (
 	RewrapCredential  = "credential"
 	RewrapKeyMaterial = "key_material"
 	RewrapCallOutcome = "call_outcome"
+	RewrapCallResult  = "call_result"
 )
 
 // RewrapItem is one vault token the store holds, with the identifiers the
 // AAD is derived from.
 type RewrapItem struct {
-	Kind     string
-	Name     string // key_material
-	TargetID int64  // credential
-	ID       int64  // credential
-	CallID   string // call_outcome
-	Token    string // the vault envelope as stored
+	Kind      string
+	Name      string // key_material
+	TargetID  int64  // credential
+	ID        int64  // credential
+	CallID    string // call_outcome, call_result
+	SessionID string // call_result
+	Token     string // the vault envelope as stored
 }
 
 // RewrapStore walks every vault token the store holds so a PAM_MASTER_KEY

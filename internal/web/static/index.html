@@ -56,6 +56,7 @@
   label { display: block; }
   .indent { margin-left: 4ch; }
   .once { border: 1px dashed var(--fg-amber); padding: 4px 8px; margin: 6px 0; word-break: break-all; }
+  .scroll { max-height: 55vh; overflow: auto; border: 1px solid var(--rule); padding: 4px 8px; margin: 6px 0; word-break: break-word; }
 </style>
 </head>
 <body>
@@ -437,17 +438,56 @@ ${rows}
   },
 
   run: {
-    async load() { try { S.data.detail = await api('GET', `/api/runs/${encodeURIComponent(S.data.run.session_id)}`); render(); } catch (e) { say(e.message, true); } },
+    async load() { try { S.data.detail = await api('GET', `/api/runs/${encodeURIComponent(S.data.run.session_id)}`); S.data.rows = S.data.detail.events || []; render(); } catch (e) { say(e.message, true); } },
     render() {
-      const d = S.data.detail || { events: [] };
-      const rows = (d.events || []).map(e => `<tr><td>${esc(e.ts.slice(11, 19))}</td><td class="${/denied|refused|expired/.test(e.action) ? 'red' : /pending/.test(e.action) ? 'amber' : ''}">${esc(e.action.replace('broker.', ''))}</td><td class="detail">${esc(e.detail)}</td><td>${esc(e.scope || '')}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((e, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(e.ts.slice(11, 19))}</td><td class="${/denied|refused|expired/.test(e.action) ? 'red' : /pending/.test(e.action) ? 'amber' : ''}">${esc(e.action.replace('broker.', ''))}</td><td class="detail">${esc(e.detail)}</td><td>${esc(e.scope || '')}</td></tr>`).join('');
       return header('Display Agent Run') + `
    Run . . . . . . . ${esc(S.data.run.session_id)}
    Agent . . . . . . ${esc(S.data.run.agent)}   owner ${esc(S.data.run.owner)}   client ${esc(S.data.run.client || '—')}
-<table><tr><th>Time</th><th>Event</th><th>Detail</th><th>Scope</th></tr>${rows}</table>
+ Type options, press Enter.
+   5=Display result (an executed call, when session recording kept it)
+<table><tr><th>Opt</th><th>Time</th><th>Event</th><th>Detail</th><th>Scope</th></tr>${rows}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const e = (S.data.rows || [])[o.i]; const m = e && /(?:^| )call:([0-9a-f]+)/.exec(e.detail || '');
+      if (!e || e.action !== 'broker.tool_call.executed' || !m) return say('Only an executed call has a recorded result', true);
+      go('result', { session: S.data.run.session_id, call: m[1] });
+    }
+  },
+
+  // One retained result (Phase 32): what the agent received, redacted and
+  // capped as it was, checked against the executed chain row. Every read is
+  // recorded under the reader.
+  result: {
+    async load() {
+      try { S.data.rec = await api('GET', `/api/runs/${encodeURIComponent(S.data.session)}/results/${encodeURIComponent(S.data.call)}`); S.data.miss = null; }
+      catch (e) { S.data.rec = null; S.data.miss = { status: e.status, msg: e.message }; }
+      render();
+    },
+    render() {
+      const r = S.data.rec;
+      const top = `
+   Run . . . . . . . ${esc(S.data.session)}
+   Call  . . . . . . ${esc(S.data.call)}`;
+      if (!r) {
+        const m = S.data.miss || {};
+        const refused = m.status === 409;
+        return header('Display Call Result') + top + `
+
+   <span class="${refused ? 'red' : 'amber'}">${refused ? 'RECORDING REFUSED' : 'NOT RECORDED'}</span>
+   <span class="dim">${esc(m.msg || '')}</span>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+      }
+      return header('Display Call Result') + top + `   tool ${esc(r.tool)}   agent ${esc(r.agent)}
+   Recorded  . . . . ${esc(String(r.recorded_at).slice(0, 19).replace('T', ' '))}   expires ${esc(String(r.expires_at).slice(0, 19).replace('T', ' '))}
+   Digest  . . . . . ${esc(r.result_sha256.slice(0, 16))}…  ${esc(r.result_bytes)} bytes  chain row ${esc(r.chain_id || '—')}   <span class="${r.verified ? 'white' : 'red'}">${r.verified ? 'VERIFIED' : 'NOT VERIFIED'}</span>
+<div class="scroll">${esc(resultText(r.result))}</div>
+<span class="dim">As the agent received it: redacted and capped. This read is recorded in the audit trail.</span>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
     },
-    enter() {}
+    enter() { back(); }
   },
 
   evalpolicy: {
@@ -558,6 +598,12 @@ function once() {
   return `<div class="once amber">${esc(S.once.label)}\n<span class="white">${esc(S.once.value)}</span>\n<span class="dim">Only its hash is stored. It cannot be shown again.</span></div>`;
 }
 function v(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+// resultText lays a result out for reading: multi-line strings (command
+// output) as they are, everything else as indented JSON.
+function resultText(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return JSON.stringify(r, null, 2);
+  return Object.entries(r).map(([k, x]) => (typeof x === 'string' && x.includes('\n')) ? `${k}:\n${x}` : `${k}: ${JSON.stringify(x, null, 2)}`).join('\n');
+}
 // opts reads the Opt column: the row whose Opt field holds a value, else the
 // highlighted row if its field has a value. Returns {i, v} or null.
 function opts() {

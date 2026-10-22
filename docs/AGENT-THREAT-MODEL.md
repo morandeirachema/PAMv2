@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–31 shipped (v0.1.31); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–32 shipped (v0.1.32); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -30,7 +30,7 @@ by *what policy allows*.
 | **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19); a policy change is rehearsed against the recorded calls and a would-be call judged without running it, so a widening lands on purpose, never by a typo (20); access can be time-bound: an agent asks for a window with a justification, policy or a human sizes it, the grant expires on its own or is handed back, and from that instant the target is gone on every replica (23); what the inventory has let accumulate is reviewed from the record itself: idle agents, orphans, standing and unused grants, keys and credentials past their age, each certified for a period or revoked through the inventory's own path (25) |
 | **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side, and the bootstrap key itself stops working once an administrator exists; the master key and the head signer each rotate with no mixed state (29) |
 | **LLM08** | Vector/embedding weaknesses | — | Out of scope |
-| **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8) |
+| **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8); with session recording on, an investigator also reads what each call returned to the agent, the input that may have steered its next step, checked against the chain's digest rather than taken on trust (32) |
 | **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15); the declared client string and the tool name bounded before they are cached, chained or echoed (18) |
 
 ## MITRE ATLAS → controls
@@ -88,6 +88,12 @@ hardening items are still stated there.
   administrator recorded, not an attestation of the client.
 - **A decided outcome rests in the store** until collected: sealed by the vault under an AAD
   bound to the call, deleted on collection or expiry. A database dump alone does not yield it.
+- **A retained result is production data at rest** for `PAM_RESULT_RETENTION_DAYS` (off by
+  default): sealed by the vault under an AAD bound to its call and run, redacted exactly as the
+  agent saw it, never before, so a secret with no recognisable shape that reached the agent is
+  retained too. Every human with `read_audit` (auditors, approvers, administrators) may read it,
+  and every read is recorded under that human before anything is served. Keep the retention as
+  short as an investigation needs.
 - **Enumeration through refusal.** A granted-but-denied call refuses differently from a
   nonexistent target; an agent can learn a target exists. Not closed here.
 - **`scope` is a label, not a constraint.** It renders into the audit record and asserts the
@@ -97,6 +103,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 32.** LLM09: session recording keeps what each call returned to the agent, sealed to its call and run and re-verified against the chain on every read; every read is recorded fail-closed. New known boundary: retained results are production data at rest for the retention period. |
 | 2026-10-22 | **Phase 31.** New MCP-specific row: sub-agent escalation and lost attribution. Delegation is narrowed (tools the parent may call, targets the whole chain holds, the parent's lifetime), attributed (`actor_chain:` on every row), separated (no owner in the chain approves) and revocable from above (re-checked per request). |
 | 2026-10-22 | **Review fixes (v0.1.30).** LLM02: database results are redacted like every other result (G40); an unauthenticated token can no longer stall workload login (G42); `release_access` reveals no target names (G46). |
 | 2026-10-22 | **Phase 29.** LLM07 and the key lifecycle: the bootstrap key is bootstrap only (refused and audited once an administrator exists), the master key re-wraps all-or-nothing with a start-up check, the head signer rotates with a hand-over the previous key signs and a lineage every replica follows. The rotation remainder of G31 is closed. |
