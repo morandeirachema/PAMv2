@@ -618,11 +618,13 @@ survives the retirement.
 
 *Closed:* `retireAgent` retires first (`RetireAgentKey`: retired, disabled, key hash replaced, grants deleted, one step) and withdraws the parked calls after, so a retirement that fails cancels nothing and a retired key can park nothing the withdrawal would miss. Proof: `api.TestFailedRetireWithdrawsNothing` (a store whose retirement fails: the call stays parked; the real retirement then withdraws it); on the old order the failed retirement had already withdrawn the call.
 
-### G46. `release_access` tells an unknown target from one the agent holds no grant on — open
+### G46. `release_access` tells an unknown target from one the agent holds no grant on — closed (review fixes, v0.1.30)
 
 The tool answers `target not available` for a name that does not exist and `no grant to release`
 for one that does, so any agent can learn which target names exist, which zero standing access
 and `request_access` are careful not to reveal.
+
+*Closed:* `release_access` answers `no grant to release on that target` for an unknown name and for a target the agent holds no grant on alike; only a real release says which target it was. Proof: `api.TestJustInTimeAccess` releases an ungranted existing target and a name that does not exist and gets the same reason.
 
 ### G47. A re-enabled risk-suspended agent is suspended again by its next refusal — open
 

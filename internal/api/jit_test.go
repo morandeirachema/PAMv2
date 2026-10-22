@@ -138,8 +138,13 @@ func TestJustInTimeAccess(t *testing.T) {
 	if res := call("ssh_exec", map[string]any{"target": "jit-prd", "command": "uptime"}); res["status"] != "failed" {
 		t.Fatalf("ssh_exec after release: %v", res)
 	}
-	if res := call("release_access", map[string]any{"target": "jit-prd"}); res["status"] != "failed" || res["reason"] != "no grant to release" {
+	if res := call("release_access", map[string]any{"target": "jit-prd"}); res["status"] != "failed" || res["reason"] != "no grant to release on that target" {
 		t.Fatalf("second release: %v", res)
+	}
+	// Gap G46: a name that does not exist reads exactly the same, so releasing
+	// is not a way to learn which targets exist.
+	if res := call("release_access", map[string]any{"target": "no-such-target"}); res["status"] != "failed" || res["reason"] != "no grant to release on that target" {
+		t.Fatalf("release of an unknown target is distinguishable: %v", res)
 	}
 
 	// Policy alone issues a staging grant and names the rule; asking again changes nothing.
