@@ -63,3 +63,29 @@ func (m *Memstore) Rewrap(_ context.Context, fn func(item store.RewrapItem) (str
 	}
 	return nil
 }
+
+// VaultTokens copies the tokens under the lock and visits them after it is
+// released, so fn (a vault decryption per token) never holds the store.
+func (m *Memstore) VaultTokens(_ context.Context, fn func(item store.RewrapItem) error) error {
+	m.mu.Lock()
+	var items []store.RewrapItem
+	for _, c := range sortedByID(m.creds, func(c store.Credential) int64 { return c.ID }) {
+		items = append(items, store.RewrapItem{Kind: store.RewrapCredential, TargetID: c.TargetID, ID: c.ID, Token: c.SecretEnc})
+	}
+	for _, name := range slices.Sorted(maps.Keys(m.keyMaterial)) {
+		items = append(items, store.RewrapItem{Kind: store.RewrapKeyMaterial, Name: name, Token: m.keyMaterial[name]})
+	}
+	for _, callID := range slices.Sorted(maps.Keys(m.outcomes)) {
+		items = append(items, store.RewrapItem{Kind: store.RewrapCallOutcome, CallID: callID, Token: m.outcomes[callID].sealed})
+	}
+	m.mu.Unlock()
+	for _, it := range items {
+		if it.Token == "" {
+			continue
+		}
+		if err := fn(it); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -87,15 +87,17 @@ func rewrap(ctx context.Context, st store.RewrapStore, newV, oldV *vault.Vault) 
 // store's Rewrap but returns every token unchanged, so nothing is written.
 func checkVault(ctx context.Context, st store.RewrapStore, v *vault.Vault) (int, error) {
 	bad := 0
-	err := st.Rewrap(ctx, func(it store.RewrapItem) (string, error) {
+	// Read-only (gap G48): the check takes no row lock and writes nothing, so
+	// a replica restarting during a rolling deploy never blocks the live ones.
+	err := st.VaultTokens(ctx, func(it store.RewrapItem) error {
 		aad, err := rewrapAAD(it)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if _, err := v.Decrypt(ctx, it.Token, aad); err != nil {
 			bad++
 		}
-		return it.Token, nil
+		return nil
 	})
 	if err != nil {
 		return 0, err

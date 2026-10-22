@@ -634,11 +634,13 @@ re-enable has no effect until the window (24 h by default) moves past the old si
 
 *Closed:* enabling an agent writes the setting `risk_floor.<agent>` with the time, and the score window starts at the later of that and the rolling window (`riskSince`, used by the reports and the suspension check), so a re-enabled agent is judged on what it does next. Proof: `api.TestReenableRestartsRiskWindow` (suspended at 4, re-enabled, one denial leaves it active at 2, a second suspends it again); on the old code the first denial after the re-enable suspended it. `api.TestRiskSignalsAndSuspension` now checks the ranking before the re-enable and a clean score after it.
 
-### G48. The start-up vault check locks every vault row in one transaction — open
+### G48. The start-up vault check locks every vault row in one transaction — closed (review fixes, v0.1.30)
 
 `startupVaultCheck` runs the full `Rewrap` walk, which on PostgreSQL takes `SELECT … FOR UPDATE`
 on every credential, key-material and stored-outcome row in one transaction while it decrypts
 each; during a rolling restart live replicas block on those rows until the check commits.
+
+*Closed:* `store.RewrapStore` gains `VaultTokens`, a read-only walk of the same envelopes (pgstore: plain paged SELECTs, no transaction, no `FOR UPDATE`; memstore: copied under the lock, visited after it), and `startupVaultCheck` uses it; `Rewrap` keeps its single locking transaction for the real re-wrap. Proof: the conformance case checks it visits the same five tokens with their identifiers and stops at the first error; `pgstore.TestVaultTokensTakesNoLocks` runs it beside a transaction holding a credential row `FOR UPDATE` and it completes, while `Rewrap` under the same lock times out.
 
 ### G49. Phase 19–30 action names live outside `store/actions.go` — open
 

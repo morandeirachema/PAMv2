@@ -131,7 +131,7 @@ never resolves through the key path and no placeholder ever sits in the UNIQUE c
 (`credentials.secret_enc`, `key_material.value`, `call_outcomes.sealed`) as a `RewrapItem` carrying the
 identifiers its AAD derives from, writes back what `fn` returns and nothing for an unchanged token;
 pgstore runs the walk in one transaction (`FOR UPDATE`, each table read in full before it is written),
-memstore applies the replacements only after every call succeeded, so an error leaves every token as it was;
+memstore applies the replacements only after every call succeeded, so an error leaves every token as it was; `VaultTokens(fn)` walks the same envelopes read-only (no transaction, no `FOR UPDATE`, paged by key), which the start-up check uses so a restarting replica never blocks a live one (gap G48);
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 

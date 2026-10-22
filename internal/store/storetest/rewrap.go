@@ -3,6 +3,8 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,5 +100,28 @@ func testRewrap(t *testing.T, st store.Store) {
 	}
 	if v, _ := st.GetCallOutcome(ctx, "call-1"); v != "v1:outcome-new" {
 		t.Fatalf("a failed walk changed the outcome: %q", v)
+	}
+
+	// VaultTokens (gap G48) visits the same tokens with the same identifiers,
+	// read-only, and stops at the first error.
+	visited := map[string]string{}
+	must(t, st.VaultTokens(ctx, func(it store.RewrapItem) error {
+		visited[it.Kind+"/"+it.Name+it.CallID+fmt.Sprint(it.ID)] = it.Token
+		if it.Kind == store.RewrapCredential && (it.TargetID != tg.ID || it.ID == 0) {
+			t.Fatalf("credential item without its ids: %+v", it)
+		}
+		return nil
+	}))
+	if len(visited) != 5 {
+		t.Fatalf("VaultTokens visited %d tokens, want 5: %v", len(visited), visited)
+	}
+	for k, tok := range visited {
+		if !strings.HasSuffix(tok, "-new") {
+			t.Fatalf("%s: %q", k, tok)
+		}
+	}
+	calls := 0
+	if err := st.VaultTokens(ctx, func(store.RewrapItem) error { calls++; return boom }); !errors.Is(err, boom) || calls != 1 {
+		t.Fatalf("VaultTokens did not stop at the first error: %v after %d", err, calls)
 	}
 }
