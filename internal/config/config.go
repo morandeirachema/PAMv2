@@ -41,6 +41,10 @@ type Config struct {
 	// CommandDenyFile is an optional file of regular expressions (one per line,
 	// '#' comments) refused before any command reaches a target.
 	CommandDenyFile string
+	// RedactFile is an optional file of extra result-redaction patterns (one Go
+	// regular expression per line, an optional `name=` prefix, '#' comments)
+	// added to the built-in set, which always applies (Phase 21).
+	RedactFile string
 
 	LogLevel  string
 	LogFormat string
@@ -128,6 +132,7 @@ func Load() (*Config, error) {
 		APIKey:             strings.TrimSpace(os.Getenv("PAM_API_KEY")),
 		PolicyFile:         strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
 		CommandDenyFile:    strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
+		RedactFile:         strings.TrimSpace(os.Getenv("PAM_REDACT_FILE")),
 		LogLevel:           envOr("PAM_LOG_LEVEL", "info"),
 		LogFormat:          envOr("PAM_LOG_FORMAT", "json"),
 		TLSCert:            strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),

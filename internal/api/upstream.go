@@ -57,6 +57,7 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 			return nil, nil, errors.New("credential cannot be opened")
 		}
 		red.add(secret)
+		broker.MarkOpened(ctx, secret) // and the broker scrubs it again from the result (Phase 21)
 		if c.Kind == store.CredBearer {
 			hdr.Set("Authorization", "Bearer "+secret)
 		} else {

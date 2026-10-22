@@ -55,6 +55,7 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	if err != nil {
 		return broker.Result{}, errors.New("credential cannot be opened")
 	}
+	broker.MarkOpened(ctx, secret) // scrubbed from the output, whatever the host prints (Phase 21)
 	res, err := t.s.opts.SSH.Exec(ctx, target.Host, target.Port, cred.Username, secret, command)
 	secret = "" //nolint:ineffassign // the plaintext's scope ends here, on purpose
 	_ = secret

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–20 (v0.1.19). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–21 (v0.1.20). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -96,6 +96,7 @@ message naming the variable.
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`. A file with no patterns is a startup error |
+| `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS; set both |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -309,7 +310,8 @@ is touched); the credential is chosen; it is decrypted; the host is dialled with
 checked against `PAM_SSH_KNOWN_HOSTS` when set); the command runs; output is capped at 4 MiB
 and the agent's copy at `PAM_MAX_RESULT_BYTES`. A non-zero exit is a normal result with
 `exit_code` set. The credential appears nowhere: not in the result, the logs, the audit trail
-or an error message.
+or an error message. If the host prints it anyway (a careless script, an `env` dump), the
+broker removes it from the output before the agent sees it (§6.7).
 
 Pin host keys in production. Without `PAM_SSH_KNOWN_HOSTS`, a machine-in-the-middle could
 collect the credential PAMvMCP injects.
@@ -347,6 +349,45 @@ at `PAM_DB_MAX_ROWS` and the result at `PAM_MAX_RESULT_BYTES`; a SQL error is a 
 outcome with the server's message. `PAM_DB_SSLMODE` is `require` by default; use `verify-full`
 with a CA in production and `disable` only in a lab, since the injected password would travel
 in the clear.
+
+### 6.7 What comes back is scrubbed: result redaction
+
+Policy decides what runs; the redactor refuses to carry a secret back whatever ran. Before
+any result reaches the agent, native or upstream, the broker removes:
+
+- **the credential it opened for that call**, by exact match: the ssh password or key, the
+  database role's password, the upstream bearer or header value. It becomes
+  `[REDACTED:credential]`. A host that echoes its own password, a query that selects the role's
+  password, an upstream that reflects its request: the agent sees the token, never the value;
+- **anything shaped like a secret**, by pattern: PEM private keys, AWS access keys and secrets,
+  GitHub and Slack tokens, JWTs, `password=` / `secret:` / `api_key=`-style assignments (the
+  value only), and the password inside `scheme://user:pass@host` URLs. Each becomes
+  `[REDACTED:<pattern>]`.
+
+```json
+{"name":"ssh_exec","arguments":{"target":"web-01","command":"cat /etc/app.env"}}
+→ {"status":"executed","redactions":2,"result":{"output":"DB_PASSWORD=[REDACTED:assignment]\nAWS_ACCESS_KEY_ID=[REDACTED:aws_access_key]\n",…}}
+```
+
+The outcome says how many values were removed (`redactions`), never what they were. The
+executed chain row carries `redactions:N` (zero included, so "nothing removed" and "nobody
+counted" read differently), the primary trail gets `broker.result.redacted` under the agent
+with the call, the tool and the count, and the alert webhook gets an event of the same type:
+a tool that hands credentials back is something to fix, not just something that was caught.
+
+The built-in patterns always apply and cannot be switched off. `PAM_REDACT_FILE` adds your
+own: one Go regular expression per line, an optional `name=` prefix that becomes the token
+(`corp_id=CORP-[0-9]{6}` → `[REDACTED:corp_id]`; the default is `custom`), blank lines and `#`
+comments ignored. It is reloaded within `PAM_CONFIG_RELOAD_SEC` like the deny list; a file
+that yields no pattern is a startup error, and a bad edit keeps the previous set in force and
+audits `redact.reload_failed`. Values shorter than eight bytes are never scrubbed by exact
+match (the replacement would shred ordinary text); a credential that short is a
+misconfiguration.
+
+Redaction is a guardrail, not a classifier: it catches the credential PAMvMCP itself opened,
+and the common shapes. A secret with no recognisable shape passes. Keep the deny list and
+least-privilege accounts as the first line, and the chain's count as the signal that a target
+is printing things it should not.
 
 ## 7. Policy
 
@@ -642,7 +683,8 @@ validated never reaches an upstream.
   agent's name.
 - **Hearing about it.** Set `PAM_ALERT_WEBHOOK_URL` to a chat or paging webhook. You get a JSON
   `{type, actor, detail, time}` for every parked call, denial, blocked command, drifted upstream
-  tool and rate/budget refusal, delivered in the background and never blocking the action.
+  tool, rate/budget refusal and result that had secrets removed (§6.7), delivered in the
+  background and never blocking the action.
 
 ## 13. Troubleshooting
 
@@ -656,6 +698,8 @@ validated never reaches an upstream.
 | `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |
 | `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
 | `ssh_exec` → `failed: target has several credentials` | Pass `username` to pick the account |
+| A result contains `[REDACTED:…]` and `redactions` > 0 | The target or upstream printed the opened credential or a secret-shaped value and the broker removed it (§6.7); `broker.result.redacted` in the audit trail names the call. Fix what prints the secret |
+| Startup error naming `PAM_REDACT_FILE` | The file is missing, has an invalid pattern, or adds no pattern at all |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
 | `403 the agent's owner may not approve its own call` | Four-eyes: ask another approver |
@@ -671,6 +715,7 @@ validated never reaches an upstream.
 | --- | --- |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |
+| 2026-10-22 | Phase 21 (v0.1.20): §6.7 result redaction, `PAM_REDACT_FILE` in §3, §6.5 the host printing its own password, §12 the alert, §13 two rows. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |

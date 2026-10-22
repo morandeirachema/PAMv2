@@ -92,6 +92,10 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			switch {
 			case p.Name == "boom":
 				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "upstream failed"}}, "isError": true}
+			case p.Name == "pem":
+				// An upstream that hands back a private key, as text and structured.
+				key := "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKfakefakefakefake\n-----END RSA PRIVATE KEY-----"
+				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "key:\n" + key}}, "structuredContent": map[string]any{"key": key}}
 			case p.Name == "leak":
 				// A badly written upstream that echoes its own request headers.
 				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "you sent " + r.Header.Get("Authorization")}}, "structuredContent": map[string]any{"auth": r.Header.Get("Authorization"), "nested": []any{r.Header.Get("Authorization")}}}

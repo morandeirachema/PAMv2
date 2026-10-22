@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–20 shipped (v0.1.19). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–21 shipped (v0.1.20). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -193,7 +193,7 @@ rules:
 `ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) → full arguments stored by digest (fail closed) → `policy.Evaluate` → capability
 backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
-`context.WithoutCancel` + `WithExecTimeout` (10m) → `capResult` (strings shortened, then
+`context.WithoutCancel` + `WithExecTimeout` (10m), with an `opened` holder in the context that tools fill through `MarkOpened` as they decrypt → **redaction** (Phase 21: `redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
 array/object fields dropped and listed under `dropped`) → `tool_call.<status>`. The outcome cache
 keeps status only, never results. Status vocabulary: `executed`,
 `denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls live
@@ -244,17 +244,21 @@ Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (t
 
 ### 2.10 `sshexec`, `dbexec`, `cmdguard` ✅
 
-`dbexec.Config{Timeout, MaxRows, MaxBytes (1 MiB), SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call; before any connection a `;`-separated body is refused and `RefusedByTripwire` refuses the built-in escape hatches (`COPY … PROGRAM`, `pg_read_file`/`pg_ls_dir`/…, `dblink*`, `pg_terminate_backend`/`pg_cancel_backend`, `pg_reload_conf`, `lo_import`/`lo_export`, `SET ROLE`/`SESSION AUTHORIZATION`, `ALTER SYSTEM`, `CREATE EXTENSION`) with `ErrEscapeHatch`; then `SET LOCAL statement_timeout`/`lock_timeout` = the connector timeout, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt → Query.
+`dbexec.Config{Timeout, MaxRows, MaxBytes (1 MiB), SSLMode}.Query(ctx, host, port, db, user, secret, sql, readOnly) (Result{Columns, Rows, RowCount, Truncated, Command}, error)`: pgx simple protocol, one connection per call; before any connection a `;`-separated body is refused and `RefusedByTripwire` refuses the built-in escape hatches (`COPY … PROGRAM`, `pg_read_file`/`pg_ls_dir`/…, `dblink*`, `pg_terminate_backend`/`pg_cancel_backend`, `pg_reload_conf`, `lo_import`/`lo_export`, `SET ROLE`/`SESSION AUTHORIZATION`, `ALTER SYSTEM`, `CREATE EXTENSION`) with `ErrEscapeHatch`; then `SET LOCAL statement_timeout`/`lock_timeout` = the connector timeout, the statement inside a `READ ONLY` or `READ WRITE` transaction, rows capped, a SQL error returned as an error (nothing to read a result from), the secret scrubbed from any driver message. `api.dbQueryTool` (`db_query {target, sql, mode?, username?}`) orders grant → deny list (`command.blocked tool:db_query`) → credential → decrypt (`broker.MarkOpened`) → Query.
 
 `sshexec.Config{Timeout, HostKeyCallback, MaxOutput}.Exec(ctx, host, port, user, secret, command) (Result{Output, ExitCode, Truncated}, error)`:
 password or OpenSSH-PEM key auth chosen from the secret, host key via a known_hosts callback
-(`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB (the writer reports the full length so a capped result is never a short-write error), cancelled by context or the timeout (both close the session). `api.sshExecTool` orders its work grant → guard → credential (`username?`, or the only one) → decrypt → Exec, and the plaintext is scoped to those two lines. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
+(`InsecureIgnoreHostKey` when none, logged loudly), output bounded at 4 MiB (the writer reports the full length so a capped result is never a short-write error), cancelled by context or the timeout (both close the session). `api.sshExecTool` orders its work grant → guard → credential (`username?`, or the only one) → decrypt → Exec, and the plaintext is scoped to those two lines, marked with `broker.MarkOpened` in between so the broker scrubs it from the output whatever the host prints. `cmdguard.Load(path)`; `Blocked(cmd) (pattern, bool)`; a file yielding zero usable
 patterns is fatal at startup.
 
 ### 2.11 `web` ✅
 
 One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and sets
 `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. The page is a screen machine (`screens[name].{load,render,enter,create}`); keys: Enter runs the screen's action, Esc/F12 back, F3 main menu, F5 refresh, F6 create, ↑/↓ select a row. The human key is kept in `sessionStorage` and sent as `X-API-Key`; the menu is built from `/api/me` capabilities. A once-returned token or agent key is rendered once in an amber box and never stored.
+
+### 2.12 `redact` ✅
+
+The guardrail on the way out (Phase 21). `Set` is an ordered list of named patterns; `Builtin()` is shared and immutable: `private_key` (a PEM block from `-----BEGIN … PRIVATE KEY-----` to its END line), `aws_access_key` (`AKIA`/`ASIA` + 16), `aws_secret` (the value after `aws_secret_access_key`), `github_token` (`gh[pousr]_…`, `github_pat_…`), `slack_token` (`xox[baprs]-…`), `jwt` (three base64url segments starting `eyJ`), `assignment` (the value after `password|passwd|pwd|secret|token|api[_-]?key` and `=`/`:`), `url_userinfo` (the password in `scheme://user:pass@`). `Load(path)` / `Parse(r)` add operator patterns (one Go regexp per line, optional `name=` prefix, `#` comments) on top of the built-ins; zero extra patterns is an error, as for the deny list; the built-ins cannot be removed. `Exact(s, opened)` replaces the opened values longest first with `[REDACTED:credential]` (values under 8 bytes are skipped, as the upstream redactor does); `ScrubString` runs `Exact` then every pattern, replacing a whole match or its value group with `[REDACTED:<name>]` and never re-redacting a token, so one secret counts once; `ScrubValue(v, opened)` walks a decoded JSON value in place (`string`, `map[string]any`, `[]any`, `[]map[string]any`, `[]string`; keys and non-string scalars untouched) so a result with nothing to redact is the same value; `Scrub([]byte)` decodes with `UseNumber`, walks and re-encodes, so a replacement never straddles an escape. `Watch` mirrors `cmdguard.Watch` (`PAM_REDACT_FILE`, `PAM_CONFIG_RELOAD_SEC`; a bad reload keeps the previous set and audits `redact.reload_failed`). The broker side is in §2.8: `broker.MarkOpened(ctx, plaintext)` from `ssh_exec`, `db_query` and `upstreamClient`, `WithRedactor`, `WithOnRedacted`; the api side writes `broker.result.redacted` to the primary trail and alerts under the same type (`api.onRedacted`).
 
 ## 3. Front-door wire flow (per tool call)
 
@@ -264,7 +268,7 @@ One `//go:embed`ed page. `Handler()` rewrites `__CSP_NONCE__` per request and se
    by this identity.
 3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8).
 4. Primary trail: `broker.tool_call.<status>` with `tool:`, `call:`, `agent:`, `owner:`,
-   `rule:`, `via:mcp`.
+   `rule:`, `via:mcp`; `broker.result.redacted` under the agent first when the result lost values (Phase 21).
 5. Response rendered per §2.9.
 
 Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTimeout` 2m, and no `WriteTimeout` because an execution may take minutes before its response is written (G39).
@@ -280,6 +284,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
 | `PAM_POLICY_FILE` | — (required unless MCP off) | Broker policy YAML |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands |
+| `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns on top of the built-ins (§2.12); reloaded with the deny list; zero patterns is fatal |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS, set together |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -318,7 +323,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) |
 | `auth.denied` | 1 | a request refused for a missing capability |
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix), `approver:` when a human approved it, `session:`, `client:` |
-| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:`; every row carries `args_sha256:` |
+| `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
+| `broker.result.redacted` | 21 | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
@@ -326,7 +332,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
 | `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
-| `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` | 17 | actor `system`; a changed file swapped in, or refused with the previous one kept |
+| `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` | 17, 21 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 | `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
 
 ## 6. Security-relevant invariants (do not regress)
@@ -351,6 +357,10 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
     only and returned once.
 12. Configuration fails loud: a garbage boolean, a half-set TLS pair or a missing policy file is a
     startup error.
+13. The credential a tool opened for a call never leaves in that call's result or error message:
+    the tool marks it (`broker.MarkOpened`), the broker scrubs it and every secret-shaped value
+    before the result cap, the executed row counts what was removed (`redactions:`), and the
+    built-in patterns cannot be switched off (Phase 21).
 
 ## 7. Testing
 
@@ -369,6 +379,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 18: `api.TestCallerStringsBounded`, `TestBatchInitializeOnLiveSessionRefused`, `TestOwnerStoredCanonically`, `TestApprovalRowsNameTheAgent`; `broker.TestToolNameShapeRefused`, `TestPendingRowFailsClosed`, the tuple-`items` case in `TestRawSchemaValidation`; `mcp.TestClientBounded`, `TestContainsMethod`; `main.TestHTTPServerTimeouts`. ✅
 - Phase 19: `storetest` gains `agentRegistry` (context round trip, owner transfer, atomic retirement with the grant count, sentinel hash, terminal and name-reserving, clone isolation); `api.TestPolicyReadsAgentContext` (`caller.environment` and `caller.agent_kind` over `/mcp`, absent when unset, a `PATCH` live on the next call), `TestAgentContextValidated` (400s, 403s, no audit row for a refused create), `TestRetireAgentAcrossReplicas` (retired on B: opaque 401 and dead session on A, grants gone, queue empty, parked call withdrawn before the host ran it, 409 on a second retire / enable / edit, name taken, `agent.retired` row), `TestOwnerTransferMovesFourEyes`. ✅
 - Phase 20: `api.TestPolicySimulation` (recorded allow and deny rows replayed; evaluate writes no chain row and changes no counted call, `refused` before policy, 404/400 paths; a tightened candidate reports exactly the newly denied calls and a loosened one the newly allowed denial; `since`, `limit`; a bad candidate is 400 with the loader's message and the live engine still answers; an auditor may, an agent key is 401); `broker.TestParseFieldsRoundTrip`, `TestParseFieldsMalformed`, `TestValidToolName`; `main.TestCheckPolicy`. ✅
+- Phase 21: `redact` (every built-in on a positive and a negative sample, exact longest-first and counted once, JSON validity across escapes and numbers, an extra-pattern file, zero patterns refused, `Watch` reload and keep-previous); `broker.TestOpenedSecretsScrubbedAndForgotten` (opened values scrubbed, forgotten before `ProcessCall` returns, counted in the outcome, the cache, the chain and the hook); `api.TestResultRedaction` end to end (the host prints its own password and the agent gets the token once, an upstream private key comes back scrubbed twice, a benign result is untouched with `redactions:0`, trail and alert under the agent, no secret anywhere). ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -378,6 +389,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | --- | --- |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** `api/simulate.go` (`policyRoutes`, `evaluatePolicy`, `simulatePolicy`, `verdictActions`, `liveEngine`, `ActionPolicyEvaluated`/`ActionPolicySimulated`), `broker/fields.go` (`ParseFields`, `CallerOf`, `ArgCap`, `ValidToolName`), `cmd/pamvmcp/checkpolicy.go` (`-checkpolicy`), console `evalpolicy` screen (menu 7). Routes 36 → 38. No schema or env change. |
+| 2026-10-22 | **Phase 21 (v0.1.20).** New package `redact` (§2.12): `Set`, `Builtin`, `Load`/`Parse`, `Exact`, `ScrubString`/`ScrubValue`/`Scrub`, `Watch`. `broker`: `opened` holder + `MarkOpened`, `WithRedactor`, `WithOnRedacted`, `Outcome.Redactions`, `redactions:N` on every executed chain row, `ActionResultRedacted` (`store/actions.go`). `api`: `MarkOpened` in `ssh_exec`, `db_query`, `upstreamClient`; `onRedacted` → trail + alert. `config.RedactFile` / `PAM_REDACT_FILE`; main wiring + watcher. `sshtest` `showpw`, `mcptest` `pem`. Wire change: an outcome may carry `redactions`. No route or schema change. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |
 | 2026-10-19 | **v0.1.16 hardening.** Pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named in `finish`, `policy.scopeValue`, `ReserveCredentialID` + sealed insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time `custody` compare, tests for custody and the admin handlers. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** One commit per Low finding: `api.redactor`, `broker.PendingApprovalsFor`, `WithdrawByToken` + `broker/withdraw`, `SweepResumeTokens`, `summarizeRuns` total floor + migration `0007_chain_clock`, console postgres, `policy.Watch`/`cmdguard.Watch` + `broker.SetEngine`/`api.SetGuard` + `PAM_CONFIG_RELOAD_SEC`, `maxAgentKeyDays`, `storeErrorMessage`, `alert.Webhook` queue + `Sign`/`Verify` + `PAM_ALERT_WEBHOOK_SECRET`, `broker.UnsupportedSchema` + bounds/items/additionalProperties, `SetAgentKeyToken`/`SetUserToken` + rotate routes. Routes 34 → 36. |

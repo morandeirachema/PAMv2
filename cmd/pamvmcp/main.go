@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -37,6 +38,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
+	"github.com/morandeirachema/pamvmcp/internal/redact"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
@@ -198,6 +200,9 @@ func run() error {
 	} else {
 		log.Warn("PAM_AUTH_RATE_PER_MIN=0: failed authentications are not throttled")
 	}
+	// The result-redaction set the broker reads on every call (Phase 21); a
+	// reloaded file swaps it atomically.
+	var redactSet atomic.Pointer[redact.Set]
 	if cfg.MCPEnabled() {
 		// The agent front door: policy (fail-loud), the chain under custody, the
 		// broker and the agent verifier.
@@ -263,6 +268,20 @@ func run() error {
 		} else {
 			log.Warn("no PAM_COMMAND_DENY_FILE: the command guard is off; policy alone decides what runs")
 		}
+		// Result guardrails: the built-in patterns always apply; a configured
+		// file adds more and, like the deny list, is fatal when it yields nothing.
+		if cfg.RedactFile != "" {
+			set, err := redact.Load(cfg.RedactFile)
+			if err != nil {
+				return err
+			}
+			redactSet.Store(set)
+			log.Info("result redaction patterns loaded", "file", cfg.RedactFile, "patterns", set.Len())
+		} else {
+			redactSet.Store(redact.Builtin())
+			log.Info("result redaction: built-in patterns only (PAM_REDACT_FILE adds more)", "patterns", redact.Builtin().Len())
+		}
+		opts.Broker.WithRedactor(redactSet.Load)
 		opts.Upstream = mcp.ClientConfig{Timeout: cfg.UpstreamTimeout, AllowHTTP: cfg.UpstreamAllowHTTP}
 		if cfg.UpstreamCA != "" {
 			pem, err := os.ReadFile(cfg.UpstreamCA) // #nosec G304 -- operator-configured CA bundle
@@ -334,6 +353,18 @@ func run() error {
 				func(err error) {
 					log.Error("deny list changed but does not load; previous list stays in force", "file", cfg.CommandDenyFile, "err", err)
 					audit("denylist.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.CommandDenyFile, broker.Field(err.Error(), 200)))
+				})
+		}
+		if cfg.RedactFile != "" {
+			go redact.Watch(ctx, cfg.RedactFile, cfg.ConfigReload,
+				func(s *redact.Set) {
+					redactSet.Store(s)
+					log.Info("result redaction patterns reloaded", "file", cfg.RedactFile, "patterns", s.Len())
+					audit("redact.reloaded", fmt.Sprintf("file:%s patterns:%d", cfg.RedactFile, s.Len()))
+				},
+				func(err error) {
+					log.Error("redaction file changed but does not load; previous patterns stay in force", "file", cfg.RedactFile, "err", err)
+					audit("redact.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.RedactFile, broker.Field(err.Error(), 200)))
 				})
 		}
 	}

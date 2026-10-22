@@ -229,14 +229,14 @@ their impact".
 - `pamvmcp -checkpolicy FILE` validates a file offline with the same loader, for CI.
 - Proof (`api.TestPolicySimulation`): a candidate that tightens a rule reports exactly the recorded calls it would newly deny and one that loosens reports the newly allowed denial; `since` and `limit` bound the replay; an invalid candidate is refused and the live engine still answers; evaluate writes no chain row and changes no counted call; an auditor may rehearse, an agent key cannot.
 
-### Phase 21 — Result guardrails: secrets never come back ⬜ (v0.1.20)
+### Phase 21 — Result guardrails: secrets never come back ✅ (2026-10-22, v0.1.20)
 
 BeyondTrust AI Agent Security "restricts credential access" and stops "credential exfiltration"
 before it happens; Prisma AIRS screens what crosses the agent boundary.
 
-- `internal/redact`: the credential the broker opened for this call is scrubbed from the result by exact match (`[REDACTED:credential]`), and a built-in pattern set (PEM private keys, AWS, GitHub and Slack tokens, JWTs, `password=`-style assignments, URLs carrying passwords) redacts by shape. `PAM_REDACT_FILE` adds patterns, hot-reloaded like the deny list; a file that yields nothing is fatal; the built-ins cannot be switched off.
-- Applied to native and upstream results before the result cap; the executed chain row carries `redactions:N`; an alert fires when N > 0.
-- Proof: `ssh_exec` of a command that echoes the account's password returns with the secret gone, the chain says `redactions:1`, the alert names the agent; an upstream tool returning a private key comes back scrubbed; a benign result is byte-identical.
+- `internal/redact`: the credential the broker opened for this call (tools mark it with `broker.MarkOpened` as they decrypt) is scrubbed from the result by exact match (`[REDACTED:credential]`), and a built-in pattern set (PEM private keys, AWS access keys and secrets, GitHub and Slack tokens, JWTs, `password=`-style assignments, passwords in URLs) redacts by shape as `[REDACTED:<name>]`; one secret counts once. `PAM_REDACT_FILE` adds patterns, hot-reloaded like the deny list; a file that yields nothing is fatal; the built-ins cannot be switched off.
+- Applied to native and upstream results before the result cap, in place on the decoded value so JSON stays valid and a benign result is untouched; the holder of opened values is emptied as the tool returns. The outcome carries `redactions` (omitted when zero); every executed chain row carries `redactions:N`, zero included; a count above zero writes `broker.result.redacted` to the primary trail under the agent and alerts under the same type.
+- Proof: `api.TestResultRedaction`: `ssh_exec` of a command that prints the account's password returns with the secret gone and `redactions:1` on the chain, an upstream tool returning a private key comes back scrubbed twice, a benign result is untouched with `redactions:0`, the trail and the alert name the agent, no secret anywhere; `broker.TestOpenedSecretsScrubbedAndForgotten`; the `redact` unit suite.
 
 ### Phase 22 — Kill switch ⬜ (v0.1.21)
 
