@@ -222,6 +222,34 @@ func TestHTTPCallBounds(t *testing.T) {
 	}
 }
 
+// Phase 40: the k8s_* tool bounds default to 15 s and 1 MiB and refuse values
+// outside their ranges, including one that would overflow into a duration.
+func TestK8sToolBounds(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.K8sToolTimeout.Seconds() != 15 || cfg.K8sToolMaxBytes != 1<<20 {
+		t.Fatalf("defaults: %v %v %v", cfg.K8sToolTimeout, cfg.K8sToolMaxBytes, err)
+	}
+	for k, vals := range map[string][]string{
+		"PAM_K8S_TOOL_TIMEOUT_SEC": {"0", "121", "9223372037", "x"},
+		"PAM_K8S_TOOL_MAX_BYTES":   {"65535", "16777217", "x"},
+	} {
+		for _, v := range vals {
+			t.Run(k+"="+v, func(t *testing.T) {
+				t.Setenv(k, v)
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+					t.Fatalf("%s=%s: %v", k, v, err)
+				}
+			})
+		}
+	}
+	t.Setenv("PAM_K8S_TOOL_TIMEOUT_SEC", "120")
+	t.Setenv("PAM_K8S_TOOL_MAX_BYTES", "65536")
+	if cfg, err := Load(); err != nil || cfg.K8sToolTimeout.Seconds() != 120 || cfg.K8sToolMaxBytes != 65536 {
+		t.Fatalf("%v %v", cfg, err)
+	}
+}
+
 // Phase 36: rotation is off by default, its period bounded, and the ssh
 // password command one plain line (default chpasswd).
 func TestRotationSettings(t *testing.T) {

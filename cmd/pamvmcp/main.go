@@ -38,6 +38,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
@@ -435,6 +436,9 @@ func run() error {
 		// roots and plaintext rule: one policy for every outbound leg that
 		// carries an injected credential.
 		opts.HTTP = httpexec.Config{Timeout: cfg.HTTPTimeout, MaxBytes: int64(cfg.HTTPMaxBytes), CA: opts.Upstream.CA, AllowHTTP: cfg.UpstreamAllowHTTP}
+		// The k8s_* tools (Phase 40) trust each target's own CA, never the
+		// gateway's roots, and are https only whatever PAM_UPSTREAM_ALLOW_HTTP says.
+		opts.K8sTools = k8s.ToolConfig{Timeout: cfg.K8sToolTimeout, MaxBytes: int64(cfg.K8sToolMaxBytes)}
 		opts.JITMaxMinutes = cfg.JITMaxMin
 		opts.DelegationMaxMinutes = cfg.DelegationMaxMin
 	} else {

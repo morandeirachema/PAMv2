@@ -10,6 +10,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -51,10 +52,10 @@ type requestAccessTool struct{ s *Server }
 
 func (t *requestAccessTool) Name() string { return "request_access" }
 func (t *requestAccessTool) Description() string {
-	return "Request a just-in-time grant on a target for a bounded number of minutes, stating why. Policy decides and a human may have to approve; the grant expires on its own, or sooner through release_access."
+	return "Request a just-in-time grant on a target for a bounded number of minutes, stating why; on a k8s target, name the one namespace it is for. Policy decides and a human may have to approve; the grant expires on its own, or sooner through release_access."
 }
 func (t *requestAccessTool) InputSchema() map[string]string {
-	return map[string]string{"target": "string", "minutes": "int", "justification": "string"}
+	return map[string]string{"target": "string", "minutes": "int", "justification": "string", "namespace": "string?"}
 }
 func (t *requestAccessTool) Capability() auth.Capability { return auth.CapCallTool }
 
@@ -69,6 +70,9 @@ func (t *requestAccessTool) CheckArgs(args broker.Args) error {
 	if n := utf8.RuneCountInString(justification); n == 0 || n > maxJustificationRunes {
 		return fmt.Errorf("justification is required and at most %d characters", maxJustificationRunes)
 	}
+	if ns, ok := args["namespace"].(string); ok && !k8s.ValidNamespace(ns) {
+		return errors.New("namespace must be a namespace name (an RFC 1123 label)")
+	}
 	return nil
 }
 
@@ -79,12 +83,24 @@ func (t *requestAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 	name, _ := args["target"].(string)
 	minutes, _ := intArg(args["minutes"])
 	justification, _ := args["justification"].(string)
+	namespace, _ := args["namespace"].(string)
 	// No grant check here — that is the point of the tool — but no oracle
 	// either: an unknown target and a target the policy would never open read
 	// the same to the agent.
 	target, err := t.s.store.GetTargetByName(ctx, name)
 	if err != nil {
 		return broker.Result{}, errors.New("target not available")
+	}
+	// A grant on a k8s target names the namespace it opens (Phase 40); policy
+	// saw the argument, and the grant carries exactly it.
+	var namespaces []string
+	switch {
+	case target.Kind == store.TargetKindK8s && namespace == "":
+		return broker.Result{}, errors.New("a grant on a k8s target is for one namespace; name it with the namespace argument")
+	case target.Kind == store.TargetKindK8s:
+		namespaces = []string{namespace}
+	case namespace != "":
+		return broker.Result{}, errors.New("namespace applies to a k8s target only")
 	}
 	now := time.Now().UTC()
 	grants, err := t.s.store.ListGrants(ctx, target.ID)
@@ -97,7 +113,10 @@ func (t *requestAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 		}
 		if g.Live(now) {
 			// Already granted: say so and change nothing, so a retried request
-			// cannot extend a window a human sized.
+			// cannot extend a window a human sized, nor widen its namespaces.
+			if namespace != "" && !g.Covers(namespace) {
+				return broker.Result{}, fmt.Errorf("this agent's live grant on %s does not name namespace %s; release it first", target.Name, namespace)
+			}
 			return broker.Result{Data: grantView(target.Name, g, true)}, nil
 		}
 		// Expired but not yet swept: the row would collide with the new one.
@@ -105,13 +124,13 @@ func (t *requestAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 	}
 	exp := now.Add(time.Duration(minutes) * time.Minute)
 	by := grantIssuer(ctx)
-	g := store.TargetGrant{TargetID: target.ID, Agent: p.Name, ExpiresAt: &exp, GrantedBy: by, Justification: justification}
+	g := store.TargetGrant{TargetID: target.ID, Agent: p.Name, ExpiresAt: &exp, GrantedBy: by, Justification: justification, Namespaces: namespaces}
 	if err := t.s.store.CreateGrant(ctx, &g); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			// Two requests raced; the other one's grant stands.
 			if again, err := t.s.store.ListGrants(ctx, target.ID); err == nil {
 				for _, e := range again {
-					if e.Agent == p.Name && e.Live(now) {
+					if e.Agent == p.Name && e.Live(now) && (namespace == "" || e.Covers(namespace)) {
 						return broker.Result{Data: grantView(target.Name, e, true)}, nil
 					}
 				}
@@ -119,15 +138,23 @@ func (t *requestAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 		}
 		return broker.Result{}, errors.New("grant could not be written")
 	}
-	t.s.audit(ctx, p.Name, store.ActionGrantJITIssued, fmt.Sprintf("target:%s agent:%s id:%d minutes:%d expires_at:%s granted_by:%s justification:%s",
-		target.Name, p.Name, g.ID, minutes, exp.Format(time.RFC3339), broker.Field(by, 64), broker.Field(justification, 160)))
+	detail := fmt.Sprintf("target:%s agent:%s id:%d minutes:%d expires_at:%s granted_by:%s justification:%s",
+		target.Name, p.Name, g.ID, minutes, exp.Format(time.RFC3339), broker.Field(by, 64), broker.Field(justification, 160))
+	if namespace != "" {
+		detail += " namespace:" + namespace
+	}
+	t.s.audit(ctx, p.Name, store.ActionGrantJITIssued, detail)
 	return broker.Result{Data: grantView(target.Name, g, false)}, nil
 }
 
 // grantView is what request_access returns: the target, when the grant ends
-// (null for a standing grant), who issued it, and whether it already existed.
+// (null for a standing grant), who issued it, whether it already existed, and
+// on a k8s target the namespaces it names.
 func grantView(target string, g store.TargetGrant, existing bool) map[string]any {
 	out := map[string]any{"target": target, "granted_by": g.GrantedBy, "existing": existing}
+	if len(g.Namespaces) > 0 {
+		out["namespaces"] = g.Namespaces
+	}
 	if g.ExpiresAt != nil {
 		out["expires_at"] = g.ExpiresAt.UTC().Format(time.RFC3339)
 	} else {

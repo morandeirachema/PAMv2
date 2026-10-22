@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–39 shipped (v0.1.39). Items marked
+> Last updated: 2026-10-23 · Reflects: Phases 0–40 shipped (v0.1.40). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -48,13 +48,13 @@ internal/
   alert/       # webhook notifier: JSON, Slack and Teams cards (best-effort, detached) ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
   siem/        # trail → SIEM: cursor, lease, HTTPS NDJSON and syslog-over-TLS sinks ✅
-  k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists ✅
-    k8stest/   # in-process API server: one bearer, labelled pods, paging (tests)  ✅
+  k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists; the k8s_* tools' table and operations ✅
+    k8stest/   # in-process API server: one bearer, namespaced objects, paging, pod logs, the restart PATCH (tests) ✅
 deploy/
   policy.example.yaml   # the shipped example policy
   command-deny.example.txt  # the starting deny list
   docker/               # Dockerfile (distroless, nonroot), compose, .env.example, README
-  k8s/                  # namespace, configmap, deployment, two services, networkpolicy, kustomization, README; discovery-rbac.yaml (optional)
+  k8s/                  # namespace, configmap, deployment, two services, networkpolicy, kustomization, README; discovery-rbac.yaml (optional); target-rbac.example.yaml (for a cluster registered as a k8s target)
 ```
 
 ## 2. Package contracts
@@ -77,10 +77,10 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
-| `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http), Host, Port, Database, URL, Allow, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries, Phase 33; nil for every other kind, memstore clones it) |
+| `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http\|k8s), Host, Port, Database, URL, Allow, CA, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries, Phase 33; nil for every other kind, memstore clones it); `k8s`: URL (the API server) and `CA` (its PEM bundle, empty = system roots; Phase 40) |
 | `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt` | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation (Phase 34); `Template` is the role an `ephemeral_role` login mints into (Phase 35); `RotatedAt` is the last rotation on the target (Phase 36, nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON` (Phase 19); a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
-| `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies (Phase 23) |
+| `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, Namespaces, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies (Phase 23); `Namespaces` (a grant on a k8s target, Phase 40; nil otherwise, memstore clones it) and `Covers(ns)`, membership with no wildcard |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
 | `AuditEvent` | `ID, TS, Actor, Action, Detail` | the primary trail |
 | `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, SessionID, Client, PrevHash json:"-", HMAC` | the broker chain (§2.6); `SessionID`/`Client` index a run and are HMAC-covered whenever set (Phase 12) |
@@ -151,6 +151,9 @@ when unknown) and `SweepExpiredDelegations` (one `DELETE … RETURNING`); no vau
 `CallResultStore` (Phase 32, migration `0016_call_results`: `call_results(call_id PK, session_id, agent, tool, result_sha256, result_bytes, sealed, created_at, expires_at)`, an index on `expires_at`): `PutCallResult` (a plain insert returning `created_at`; a second row for a call is `23505` → `ErrConflict`), `GetCallResult` (whatever the expiry; readers apply `Live`), `SweepCallResults(now)` (one `DELETE … WHERE expires_at <= now`, the count from the command tag, so two sweeping replicas never both count a row);
 migration `0017_target_allow` (Phase 33): `allow TEXT[] NOT NULL DEFAULT '{}'` on `targets`, read
 back as nil when empty so both stores answer alike (storetest `httpTarget`);
+migration `0024_k8s_targets` (Phase 40): `ca TEXT NOT NULL DEFAULT ''` on `targets` (`targetCols`)
+and `namespaces TEXT[] NOT NULL DEFAULT '{}'` on `target_grants` (`grantCols`, so the expiry sweep
+returns them too), the empty array read back as nil (storetest `k8sTarget`); no new method;
 migration `0019_credential_template` (Phase 35, `template` on `credentials`, `credCols` in pgstore; storetest `credentialTemplate`) carries an `ephemeral_role` credential's template, no new method;
 `CredentialRotationStore` (Phase 36, migration `0020_credential_rotation`: `rotated_at TIMESTAMPTZ` on `credentials`, `credCols` in pgstore): `RotateCredentialSecret(id, oldEnc, newEnc, at)`, one conditional `UPDATE … SET secret_enc, rotated_at WHERE id AND secret_enc = oldEnc` (`ErrConflict` when the row holds another envelope, `ErrNotFound` when it is gone); memstore clones the time pointer on every read; storetest `credentialRotation`. The rotation lease lives in the settings table (`credential_rotation.<id>`), no new table;
 `ApprovalLinkStore` (Phase 38, migration `0022_approval_links`: `approval_links(jti PK, call_id, approver, expires_at, used_at, created_at)`, indexes on `call_id` and `expires_at`): `CreateApprovalLink` (`ErrConflict` on a duplicate JTI), `PeekApprovalLink` (known, unexpired and unused, else `ErrNotFound` whatever the reason), `ConsumeApprovalLink` (one conditional `UPDATE … SET used_at WHERE jti AND expires_at > now AND used_at IS NULL RETURNING`: one winner across replicas), `DeleteApprovalLinks(call)`, `SweepApprovalLinks(now)` (one `DELETE … WHERE expires_at <= now`); no vault envelope, so `Rewrap` is unchanged; storetest `approvalLinks` (twenty concurrent spends, one winner);
@@ -690,6 +693,75 @@ bundle and checks the token file at start (fail loud), builds the sink and the e
 `api/siem.go`: `GET /api/siem/status` (`read_audit`; off → `{"enabled": false}`; 503 when the store
 cannot be read). Console option 12, *Display SIEM Export*.
 
+### 2.25 Kubernetes tools (`internal/k8s/tools.go`, `api/tool_k8s.go`) ✅
+
+Phase 40. **The table** (`k8s/tools.go`): `readable` maps each kind `k8s_get` may read to its
+`Resource{Group, Version}` (core `v1`: pods, services, configmaps, events, endpoints,
+persistentvolumeclaims, serviceaccounts, resourcequotas; `apps/v1`: deployments, statefulsets,
+daemonsets, replicasets; `batch/v1`: jobs, cronjobs; `networking.k8s.io/v1`: ingresses,
+networkpolicies; `autoscaling/v2`: horizontalpodautoscalers; `policy/v1`: poddisruptionbudgets);
+`restartable` is deployments, statefulsets, daemonsets. Secrets are in neither. `Resource.path(ns,
+kind, rest...)` = `Path("api", v, "namespaces", ns, kind, …)` or `Path("apis", g, v, …)`: every path
+the tools send is built here from the table and validated names, each segment escaped, so no
+argument is ever a path, a verb or a subresource; the only subresource reachable is `pods/log`.
+Validators: `ValidName` (RFC 1123 subdomain ≤ 253, = `ValidServiceAccount`), `ValidContainer`
+(label ≤ 63), `ValidSelector` (≤ 1024 bytes, ≤ `MaxSelectorTerms` 20 comma-separated terms `key`,
+`!key`, `key=value`, `key==value`, `key!=value`; keys an optional DNS-subdomain prefix and a
+63-character name, values that name rule or empty; no spaces, no set-based terms), `ValidateURL`
+(the `New` URL rule, now shared with target creation; returns the URL without a trailing slash),
+`ValidateCA` (empty, or at least one PEM certificate). Operations on `*Client`, each refusing a
+kind off its table or an invalid name before any request: `GetObject(kind, ns, name)` (`GetJSON`,
+so a body over `MaxBytes` is `ErrTooLarge`), `ListObjects(kind, ns, selector, limit)` (one page,
+`limit` 1–`MaxListLimit` 500, `labelSelector`; `more` from `continue` or `remainingItemCount`; a
+server that overfills the page is cut to `limit`), `PodLogs(ns, pod, LogOptions{Container,
+TailLines 1–5000, SinceSeconds 0–7 days, Previous})` (`GET …/pods/<pod>/log` with `tailLines`,
+`limitBytes` = the client's `MaxBytes`, never `follow`; `Accept: */*` through `do`, the internal
+form of `Do` that names the Accept header; `Truncated` when cut), `RolloutRestart(kind, ns, name,
+now, extra)` (one `PATCH` with `Content-Type: application/strategic-merge-patch+json` and
+`fieldManager=pamvmcp`, body `{"spec":{"template":{"metadata":{"annotations":{…}}}}}` holding
+`RestartedAtAnnotation` = now in RFC 3339 and the extra annotations; returns `Restart{RestartedAt,
+Generation}`). `Trim(obj)` drops `metadata.managedFields` and the
+`kubectl.kubernetes.io/last-applied-configuration` annotation. `ToolConfig{Timeout, MaxBytes}`.
+
+**The tools** (`api/tool_k8s.go`, all `CapCallTool` and `broker.ArgChecker`s): `k8s_get {target,
+namespace, kind, name?, label_selector?, limit?, username?}`, `k8s_logs {target, namespace, pod,
+container?, tail_lines?, since_seconds?, previous?, username?}`, `k8s_rollout_restart {target,
+namespace, kind, name, username?}`. `CheckArgs` (before policy) refuses a namespace or
+service-account name that is not one (`checkK8sCommon`), a kind off the table (`secrets` with its
+own message), a name, pod, container or selector off its rule, `name` together with
+`label_selector` or `limit`, and numbers out of range; `Execute` runs it again, then `k8sOpen`:
+`grantedTarget` → kind `k8s` → `grantedNamespaces(agent, target)` (the namespaces every holder's
+live grant names, holders being `grantHolders`, so a delegated call gets the intersection along
+its chain) must contain the namespace, else `k8s.blocked` under the agent (`target:`, `tool:`,
+`namespace:`, `granted:`) and an alert, nothing opened → `k8sCredential` (the target's `bearer`
+credentials, filtered by `username`; none or several without a name is a refusal) →
+`vault.Decrypt` under `CredentialAAD` → `MarkOpened` → `k8s.New(Config{URL, CA, StaticToken,
+Options.K8sTools})`, a client for this call whose token source holds the plaintext until Execute
+returns. Results: `{target, namespace, kind, name, object}` or `{…, items, count, more,
+label_selector?}`; `{target, namespace, pod, container?, log, bytes, truncated}`; `{target,
+namespace, kind, name, restarted_at, generation, call}`, the restart annotating the pod template
+with `CallAnnotation` (`pamvmcp.io/call` = `broker.CallIDOf`) and `AgentAnnotation`
+(`pamvmcp.io/agent`). An API server's refusal is the call's error through `*StatusError` (status,
+reason, clipped message; never a header).
+
+**Around them.** `createTarget` takes `kind: k8s` with `url` (`k8s.ValidateURL`, https whatever
+`PAM_UPSTREAM_ALLOW_HTTP` says) and `ca` (`ValidateCA`), refuses `ca` on any other kind, and audits
+`ca:sha256:<first 8 bytes of the bundle's SHA-256>` or `ca:system-roots` (`caOf`);
+`createCredential` takes only `bearer` on a k8s target (the default), `username` a service-account
+name, several allowed; `createGrant` takes `namespaces` (`grantNamespaces`: required on k8s, 1 to
+`maxGrantNamespaces` 32 valid names, trimmed, de-duplicated, sorted; refused on any other kind)
+and audits `namespaces:a,b`; `request_access` takes an optional `namespace` (checked before
+policy), required on a k8s target and refused elsewhere; the grant names exactly it, a live grant
+that does not cover it is refused rather than widened, and `grant.jit_issued` gains
+`namespace:`; `grantView` shows `namespaces`. `list_targets` shows a k8s target's `url` and its
+`grantedNamespaces`. `k8stest` grew from pods to generic namespaced objects (`AddObject`,
+`Object`), pod logs (`SetLog`, honouring `tailLines` and `limitBytes`), the restart `PATCH`
+(apps workloads only, strategic-merge content type only, bumping `metadata.generation`), `!key`
+and `!=` selectors, and `Request.ContentType`/`Body`; everything else, exec and proxy included, is
+404 or 405. `config.K8sToolTimeout`/`K8sToolMaxBytes` (`PAM_K8S_TOOL_TIMEOUT_SEC`,
+`PAM_K8S_TOOL_MAX_BYTES`) → `Options.K8sTools` (set with the front door). Risk weight
+`k8s.blocked` ×5; OCSF Detection Finding.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -759,6 +831,8 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers, token endpoints and http targets |
 | `PAM_HTTP_TIMEOUT_SEC` | `30` | One `http_call` request, connect to last byte (1–600; bounded before the multiplication) |
 | `PAM_HTTP_MAX_BYTES` | `1048576` | Response body bytes one `http_call` reads before `truncated` (1024–67108864) |
+| `PAM_K8S_TOOL_TIMEOUT_SEC` | `15` | One `k8s_*` request to a k8s target's API server (1–120) |
+| `PAM_K8S_TOOL_MAX_BYTES` | `1048576` | Bytes one `k8s_*` answer is read to: a JSON document over it is `ErrTooLarge`, a log is cut (65536–16777216) |
 | `PAM_K8S_DISCOVERY` | `off` | Kubernetes discovery (§2.22): `in-cluster`, or an API server `https://host[:port]` read with the two files below; needs `PAM_AGENT_ISSUERS_FILE` and the front door |
 | `PAM_K8S_ISSUER` | — | The cluster's service-account token issuer; required with discovery; must be a loaded issuer at start |
 | `PAM_K8S_NAMESPACES` | *(all)* | Comma-separated namespaces (RFC 1123 labels) discovery scans and judges |
@@ -798,6 +872,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid`); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent |
 | `http.blocked` | 33 | `http_call` refused a request the target's allow list does not name, before any connection; `target:`, `tool:http_call`, `method:`, `path:` (quoted, bounded), `reason:`; actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A malformed path never gets here: it is `failed` before policy |
+| `k8s.blocked` | 40 | a `k8s_*` call into a namespace the agent's grant on the k8s target does not name (for a delegated call: one some agent in its chain lacks), refused before the token is opened; `target:`, `tool:`, `namespace:` (quoted, bounded), `granted:` (the namespaces it may reach); actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A bad kind or name never gets here: it is `failed` before policy |
 | `ssh.cert_issued` | 34 | actor is the agent; written through `mustAudit` before an SSH user certificate is presented (none is presented if it cannot be): `target:`, `call:`, `principal:` (quoted), `serial:`, `key_id:` (quoted; `pamvmcp:<agent>:<call>`, what the host logs), `valid_before:`, `ca:` (fingerprint) |
 | `upstream.tool_skipped` | 17 | a discovered tool not pinned: bad name, or `reason:unsupported-schema-keyword keyword:` |
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
@@ -935,6 +1010,13 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     outlives its longest send; nothing in a request waits on it, so a SIEM that is down stops
     the cursor and never a call; the bearer it presents is read from its file per batch and
     never logged, trailed or returned, and a redirect never moves a batch (Phase 39).
+31. A `k8s_*` call reaches only its target's API server, under the target's CA, with no
+    environment proxy and no redirect followed; only a namespace every holder's live grant on
+    the target names, checked before the service-account token is opened; only through a path
+    PAMvMCP builds from its fixed table and names that passed their rule, so no argument is a
+    path, a verb or a subresource: the verbs are GET and the one restart PATCH, the one
+    subresource is `pods/log`, and secrets, exec, attach, port-forward and proxy have no path;
+    the token is in no result, trail row, chain row or error (Phase 40).
 
 ## 7. Testing
 
@@ -964,6 +1046,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - Phase 32: `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
 - Phase 37: `api.TestKubernetesDiscovery` (against `k8stest` paging two to a page: the four classes and their counts, the unlabelled pod and the SPIFFE binding left out, the bearer and the selector on every request, an auditor 403; registering the shadow agent re-reads its namespace, records `via:discovery` with the workload, and the workload initializes and calls a tool with a token for its own subject; six refusals create nothing; an explicit name over a bad label is `mismatch`; removed pods turn an agent stale; the namespace scope narrows listing and registration; the rotated token file is used; a refused token is a 502 naming the 401 and not the token), `TestKubernetesDiscoveryOffByDefault`; `k8s.TestListPodsPagingAndTokenRotation`, `TestClientBounds` (no redirect followed, the other origin untouched; a body over the bound; a hung server; an untrusted certificate), `TestConfigValidation` (URL shapes, CA, token files, in-cluster from env and mount, IPv6), `TestServiceAccountSubject`; `config.TestK8sDiscovery`; `main.TestK8sDiscoveryStartup` (an untrusted issuer, a missing token file and in-cluster outside a pod stop the start). A probe that skips the live re-read before binding fails `TestKubernetesDiscovery`.
+- Phase 40: `k8s.TestToolValidators` (selector grammar: nine accepted, fifteen refused; names, containers, the two tables without secrets or subresources, URL and CA rules), `TestToolOperations` (against `k8stest`: an object trimmed of managedFields and the last-applied copy, a selected page, a paged one with `more`, a log tail, a restart's annotations and generation; the five requests exactly: method, path, query, bearer, the PATCH's content type and body), `TestToolRefusals` (fourteen bad kinds, names, windows and selectors send nothing; a configmap over the bound is `ErrTooLarge`, a log is cut at it; a rotated token is a 401 `StatusError` without the token); `api.TestKubernetesTools` (six bad targets, three bad credentials, five bad grants and a namespace grant on an ssh target refused; `list_targets` shows the namespaces and hides the ungranted cluster; pods, a selection, a trimmed deployment, a configmap; an answer over the bound; nineteen shapes (secrets, `pods/exec`, `pods/log` as a kind, names and namespaces bent into paths, set-based selectors, unknown arguments) refused before policy with nothing sent; four calls outside the grant's namespaces are `k8s.blocked` with nothing sent; logs tailed, a sidecar, cut at 8 192 bytes, a token-printing line redacted; seven bad log windows; a restart parks, runs once after the approver, the PATCH and the pod-template annotations name the call and the agent; two tokens need a `username`, an unknown one is refused, a token the cluster does not honour is a 401 naming no token; an ssh target and the ungranted cluster reach nothing; `request_access` needs a namespace on k8s, refuses one elsewhere, grants exactly it, refuses widening; no request touched secrets, exec, attach, port-forward, proxy or a namespace outside the grants, only GET and PATCH; five `k8s.blocked` rows and the risk signal, the CA and the namespaces trailed, the token in no trail or chain row), `TestKubernetesToolsDelegated` (a delegated sub-agent sees and reaches only the namespace both grants name); storetest `k8sTarget` (the CA and a grant's namespaces round-trip, copies cannot edit the row, the sweep returns them); `config.TestK8sToolBounds`; `risk`, `ocsf`. A probe that skips the namespace check fails both api tests.
 - Phase 39: `siem.TestExportShipsTheTrailAsOCSF` (oldest first in batches of three, the batch header, NDJSON, a denial as a Detection Finding, the cursor and the status at the head), `TestFailureThenRecovery` (three refusals: the cursor stays, two failure rows a minute apart, an alert, the backoff doubling within its jitter, one recovery row, every row behind the cursor delivered), `TestRestartResumesFromTheCursor` (a clean stop hands over at once with no repeat and no gap; a crashed leader's lease is taken only after it lapses), `TestTwoExportersOneLeader` (two exporters for real on one store: never two batches in flight, the cursor strictly forward, every row delivered, the survivor reaching the head, no failure row for a stop), `TestTokenRotatesAndNeverLeaks` (the file re-read per batch; the token in no log line, trail row or status; malformed files refused without their content), `TestRedirectRefusedAndBodySigned`, `TestCorruptCursorRefuses`, `TestLagAlert`, `TestSyslogOverTLS` (an in-process TLS receiver parses every frame: PRI 86/84, the UTC timestamp, the clipped host, MSGID, escaped structured data, BOM, the uid), `TestSyslogReconnects`, `TestSyslogFields`; `api.TestSIEMStatus` (off, before and after the export, auditor reads, 401s), `TestSIEMExportsBrokerRows` (real calls' rows in uid order with their classes), `TestSIEMHungSinkDoesNotSlowCalls` (five calls in their usual milliseconds with the collector hung), live `TestSIEMExportPostgres` (two pools as two replicas; one batch in flight, the cursor forward, every row, the survivor, the status from the database); pgstore live `TestAuditStreamInFlight` (an uncommitted id holds the reader back until it commits; a rolled-back id is passed once the row above is older than the settle window); `config.TestSIEMConfig`; storetest `auditStream`. A probe that moves the cursor past a refused batch fails three of them. ✅
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
@@ -980,6 +1063,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | **Phase 40 (v0.1.40).** Kubernetes tools: `k8s/tools.go` (§2.25: `Resource`, the `readable`/`restartable` tables, `ReadableKinds`, `RestartableKinds`, `Readable`, `Restartable`, `ValidName`, `ValidContainer`, `ValidSelector`, `MaxSelectorTerms`, `ToolConfig`, `Trim`, `GetObject`, `ListObjects`, `MaxListLimit`, `LogOptions`, `MaxTailLines`, `MaxSinceSeconds`, `LogResult`, `PodLogs`, `Restart`, `RestartedAtAnnotation`, `RolloutRestart`); `k8s.ValidateURL`, `ValidateCA`, `caPool`, `Client.do` (Accept named); `k8stest` generic objects, logs, PATCH, `Request.ContentType`/`Body`; `api/tool_k8s.go` (`k8sGetTool`, `k8sLogsTool`, `k8sRolloutRestartTool`, `grantedNamespaces`, `k8sOpen`, `k8sCredential`, `checkK8sCommon`, `optInt`, `CallAnnotation`, `AgentAnnotation`); `createTarget`/`createCredential`/`createGrant` take k8s (`grantNamespaces`, `caOf`, `maxGrantNamespaces`); `request_access` `namespace`; `list_targets` namespaces; `store.TargetKindK8s`, `Target.CA`, `TargetGrant.Namespaces`/`Covers` (migration `0024_k8s_targets`, both stores, storetest `k8sTarget`), `store.ActionK8sBlocked`; `Options.K8sTools`; `config.K8sToolTimeout`/`K8sToolMaxBytes`; risk weight ×5; OCSF finding; console kind `k8s` (CA), bearer-only credentials, grant namespaces; `deploy/policy.example.yaml` `cluster-reads`/`cluster-logs`/`cluster-restarts`/`staging-cluster-jit`; `deploy/k8s/target-rbac.example.yaml`; NetworkPolicy comment. §6 invariant 31. No route change. |
 | 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming: `internal/siem` (§2.24: `Exporter`, `New`, `Run`, `Status`, `Config`, `Record`, `Sink`, `CursorKey`/`LeaseKey`, the lease, the backoff, `HTTPSink`/`NewHTTP` with `HeaderBatch`/`HeaderRecords`, `SyslogSink`/`NewSyslog`/`Message`); `store.AuditStreamStore` (`ListAuditAfter`, `AuditBacklog`, `AuditSettle`; memstore and pgstore `audit_stream.go`, storetest `auditStream`, pgstore `SetAuditSettle` for tests); `store.ActionSIEMExportFailed`/`ActionSIEMExportRecovered`/`ActionSIEMLagging`, `ocsf` classifies the failure as a finding; `config` `PAM_SIEM_*` (`validateSIEM`, `loopbackHost`); `cmd/pamvmcp/siem.go`; `api/siem.go` (`Options.SIEM`, `GET /api/siem/status`); console option 12; §1 layout, §2.2, §2.4, §4, §5, §6 invariant 30, §7. No migration. |
 | 2026-10-22 | **Phase 38 (v0.1.38).** Approval channels: `alert/cards.go` (§2.23: `Format`, `ParseFormat`, `Render`, `Approval`, `ApproverLink`, `MaxLinks`, Slack Block Kit and Teams Adaptive Card renderers, `slackEscape`, `teamsEscape`, `clip`), `Event.Approval`, `NewWebhookFormat`; `api/approval_links.go` (`approvalLinkRoutes`, `newLinkToken`, `linkSigned`, `eligibleApprovers`, `argsSummary`, `pendingEvent`, `mintLinks`, `forgetLinks`, `SweepApprovalLinks`, `openLink`, `linkPage`, `linkDecide`, `linkPrincipal`, the page template), `api.decisionAnswer` shared with the REST decision, routes `GET`/`POST /api/approvals/{id}/decide`; `store.ApprovalLink` + `ApprovalLinkStore` (memstore/pgstore `approval_links.go`, migration `0022_approval_links`, `Reset` truncates it, storetest `approvalLinks`), `store.ActionApprovalLinksIssued`/`ActionApprovalLinkRefused`, OCSF finding and Create; `broker.RedactSet`; `config.AlertFormat`/`ApprovalLinks`/`PublicURL` (`PAM_ALERT_FORMAT`, `PAM_APPROVAL_LINKS`, `PAM_PUBLIC_URL`); `Options.ApprovalLinks`/`PublicURL`/`ApprovalLinkKey`/`AlertCards`; main derives the link key, picks the format, sweeps links; §6 invariant 29. Routes +2. |
 | 2026-10-22 | **Phase 37 (v0.1.37).** Kubernetes discovery: new packages `k8s` (`Client`, `Config`, `TokenSource`/`FileToken`/`StaticToken`, `InCluster`/`InClusterAt`/`FromFiles`, `Do`/`GetJSON`/`List`/`ListPods`, `Pod`, `StatusError`, `ErrRedirect`/`ErrTooLarge`, `Path`, `ServiceAccountSubject`/`ParseServiceAccountSubject`, `ValidNamespace`/`ValidServiceAccount`) and `k8s/k8stest` (§1, §2.22); `api/discovery.go` (`Discovery`, `AgentLabel`, `classify`, `listDiscovery`, `registerDiscovered`), `addAgent` + `agentRequest`/`agentBinding` factored out of `createAgent`, `Options.K8sDiscovery`; `cmd/pamvmcp/discovery.go`; `config.K8sDiscovery`/`K8sIssuer`/`K8sNamespaces`/`K8sCAFile`/`K8sTokenFile` + `validateK8s`; routes +2; `agent.create … via:discovery`; console menu 11; `deploy/k8s/discovery-rbac.yaml`; §6 invariant 28. No schema change, no new action. |

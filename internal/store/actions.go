@@ -29,7 +29,11 @@ const (
 	ActionCommandBlocked = "command.blocked"
 	// ActionHTTPBlocked is http_call's twin of command.blocked (Phase 33): a
 	// request outside the target's allow list, refused before any connection.
-	ActionHTTPBlocked     = "http.blocked"
+	ActionHTTPBlocked = "http.blocked"
+	// ActionK8sBlocked is the k8s_* tools' twin (Phase 40): a call into a
+	// namespace the agent's grant on the k8s target does not name, refused
+	// before the service-account token is opened.
+	ActionK8sBlocked      = "k8s.blocked"
 	ActionRateLimited     = "agent.rate_limited"
 	ActionBudgetExhausted = "agent.budget_exhausted"
 	// ActionSignerRotated is the chain row that hands the head signer over to a

@@ -62,4 +62,8 @@ func TestMap(t *testing.T) {
 	if !IsFinding(store.ActionSIEMExportFailed) || IsFinding(store.ActionSIEMExportRecovered) {
 		t.Fatal("siem classification")
 	}
+	// Phase 40: a k8s_* call outside its grant's namespaces is a finding.
+	if !IsFinding(store.ActionK8sBlocked) {
+		t.Fatal("k8s.blocked is a security finding")
+	}
 }
