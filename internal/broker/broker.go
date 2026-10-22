@@ -51,6 +51,7 @@ const (
 	ActionToolCallFailed    = store.ActionToolCallFailed
 	ActionToolCallWithdrawn = store.ActionToolCallWithdrawn
 	ActionToolCallResumed   = store.ActionToolCallResumed
+	ActionToolCallStopped   = store.ActionToolCallStopped
 	ActionResultRedacted    = store.ActionResultRedacted
 )
 
@@ -174,8 +175,9 @@ type Outcome struct {
 	// the approver's trail can name whose call was decided; an agent's own
 	// outcomes never carry it.
 	Agent string `json:"agent,omitempty"`
-	// killed marks a collection or withdrawal the kill switch refused (Phase
-	// 22): nothing was spent or changed, so the front door records nothing.
+	// killed marks an outcome the kill switch produced (Phase 22): a call it
+	// stopped (chained as ActionToolCallStopped, gap G41), or a collection or
+	// withdrawal it refused (nothing spent or changed, nothing recorded).
 	killed bool
 }
 
@@ -267,9 +269,20 @@ func (b *Broker) engaged(ctx context.Context) (bool, string) {
 	return true, KillSwitchReason + ": " + why
 }
 
-// IsKillSwitchRefusal reports whether out is a collection or withdrawal the
-// kill switch refused rather than a decided outcome.
+// IsKillSwitchRefusal reports whether out is something the kill switch did (a
+// stopped call, a refused collection or withdrawal) rather than an outcome the
+// agent's request earned: an operator stop is never the agent's risk (gap G41).
 func IsKillSwitchRefusal(out Outcome) bool { return out.killed }
+
+// ActionOf names the record of an outcome: a call the kill switch stopped is
+// `broker.tool_call.stopped` though the agent is told `denied` (gap G41);
+// everything else is ActionFor its status.
+func ActionOf(out Outcome) string {
+	if out.killed && out.Status == StatusDenied {
+		return ActionToolCallStopped
+	}
+	return ActionFor(out.Status)
+}
 
 func (b *Broker) execCeiling() time.Duration {
 	if b.execTimeout <= 0 {
@@ -338,6 +351,7 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	// policy consulted, and the refusal is chained as a denial so the record
 	// shows every call that hit it.
 	if on, why := b.engaged(ctx); on {
+		out.killed = true
 		return b.finish(ctx, id, c, out, StatusDenied, why, false)
 	}
 	// Oversized arguments are refused before any work: the cap bounds audit-row
@@ -457,7 +471,7 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 	stored := out
 	stored.Result = nil
 	_ = sensitive
-	if err := b.chainEvent(ctx, id, c, ActionFor(st), out, out.Reason); err != nil {
+	if err := b.chainEvent(ctx, id, c, ActionOf(out), out, out.Reason); err != nil {
 		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
 		// An executed call already has its fail-closed `requested` row and a
 		// result that is true; nothing changes. A verdict that was never written

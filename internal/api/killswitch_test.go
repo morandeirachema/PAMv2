@@ -123,7 +123,7 @@ func TestKillSwitchAcrossReplicas(t *testing.T) {
 	}
 	denied := false
 	for _, ev := range mustChain(t, a) {
-		if ev.Action == broker.ActionToolCallDenied && strings.Contains(ev.Detail, "kill switch engaged") {
+		if ev.Action == broker.ActionToolCallStopped && strings.Contains(ev.Detail, "kill switch engaged") {
 			denied = true
 		}
 	}
@@ -228,5 +228,63 @@ func TestKillSwitchAcrossReplicas(t *testing.T) {
 		if types[typ] == 0 {
 			t.Fatalf("alert %s not raised: %v", typ, types)
 		}
+	}
+}
+
+// Gap G41: an agent that keeps calling while the switch is engaged is stopped,
+// not suspended. Its refusals are chained as `stopped`, counted by no risk
+// signal and alerted once (at the throw), so after the release it works again.
+func TestKillSwitchIsNotAgentRisk(t *testing.T) {
+	rec := alert.NewRecorder()
+	h := newMCPHarnessWith(t, killPolicy, func(o *api.Options) {
+		o.Alerts = rec
+		o.RiskSuspendAt = 4 // two denials would suspend
+	})
+	var bob struct {
+		Token string `json:"token"`
+	}
+	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "bob", "role": "approver", "groups": []string{"sre-oncall"}}, &bob), 201)
+	sid := h.initialize(h.botKey)
+	h.want(h.do("POST", "/api/killswitch", bob.Token, map[string]any{"engaged": true, "reason": "incident 43"}, nil), 200)
+	for i := 0; i < 6; i++ {
+		res := callResult(t, mustRPC(h, h.botKey, sid, "tools/call", map[string]any{"name": "list_targets", "arguments": map[string]any{}}))
+		if res["status"] != "denied" || !strings.Contains(fmt.Sprint(res["reason"]), "kill switch engaged") {
+			t.Fatalf("call %d while engaged: %v", i, res)
+		}
+	}
+	stopped, denied := 0, 0
+	for _, ev := range mustChain(t, h) {
+		switch ev.Action {
+		case broker.ActionToolCallStopped:
+			stopped++
+		case broker.ActionToolCallDenied:
+			denied++
+		}
+	}
+	if stopped != 6 || denied != 0 {
+		t.Fatalf("chain rows: stopped=%d denied=%d", stopped, denied)
+	}
+	alerts := collectAlerts(rec)
+	if alerts[broker.ActionToolCallDenied] != 0 || alerts["killswitch.engaged"] != 1 {
+		t.Fatalf("alerts: %v", alerts)
+	}
+	h.want(h.do("POST", "/api/killswitch", bob.Token, map[string]any{"engaged": false, "reason": "contained"}, nil), 200)
+	time.Sleep(1100 * time.Millisecond) // the switch is read through a one-second cache
+	res := callResult(t, mustRPC(h, h.botKey, sid, "tools/call", map[string]any{"name": "list_targets", "arguments": map[string]any{}}))
+	if res["status"] != "executed" {
+		t.Fatalf("after the release the agent should work, not be suspended: %v", res)
+	}
+	var risk struct {
+		Score int `json:"score"`
+	}
+	var agents []map[string]any
+	h.want(h.do("GET", "/api/agents", adminKey, nil, &agents), 200)
+	for _, a := range agents {
+		if a["name"] == "bot" {
+			h.want(h.do("GET", fmt.Sprintf("/api/agents/%d/risk", int(a["id"].(float64))), adminKey, nil, &risk), 200)
+		}
+	}
+	if risk.Score != 0 {
+		t.Fatalf("an operator stop scored as agent risk: %d", risk.Score)
 	}
 }

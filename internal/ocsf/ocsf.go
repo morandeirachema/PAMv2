@@ -24,6 +24,7 @@ var findingExact = map[string]bool{
 	"auth.denied":                       true,
 	"command.blocked":                   true,
 	"broker.tool_call.denied":           true,
+	"broker.tool_call.stopped":          true,
 	"broker.approval.refused":           true,
 	"broker.approval.denied":            true,
 	"broker.tool_call.pending_approval": true,

@@ -23,7 +23,7 @@ func TestKillSwitchGate(t *testing.T) {
 		t.Fatalf("%+v ran=%d", out, tool.ran)
 	}
 	evs, _ := ms.ListChain(ctx, 10)
-	if len(evs) != 1 || evs[0].Action != ActionToolCallDenied {
+	if len(evs) != 1 || evs[0].Action != ActionToolCallStopped {
 		t.Fatalf("chain: %+v", evs)
 	}
 	why = ""
