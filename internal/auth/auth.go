@@ -21,6 +21,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
@@ -140,15 +142,61 @@ func TokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Bootstrap-key modes (PAM_API_KEY_MODE, Phase 29).
+const (
+	// BootstrapModeOnly accepts PAM_API_KEY only while no administrator user
+	// exists: it mints the first admin and then stops working. The default.
+	BootstrapModeOnly = "bootstrap"
+	// BootstrapModeAlways keeps the key a permanent administrator (the
+	// behaviour before Phase 29); set it on purpose.
+	BootstrapModeAlways = "always"
+)
+
+// ActionBootstrapRefused is the primary-trail row written (at most once a
+// minute per replica) when the bootstrap key is presented after an
+// administrator exists.
+const ActionBootstrapRefused = "auth.bootstrap_refused"
+
+const (
+	bootstrapCheckEvery  = 5 * time.Second
+	bootstrapAuditEvery  = time.Minute
+	bootstrapRefusedNote = "reason:an administrator exists and PAM_API_KEY is bootstrap only (PAM_API_KEY_MODE=always keeps it)"
+)
+
 // Resolver resolves human keys.
 type Resolver struct {
 	apiKey []byte
 	users  store.UserStore
+	// The bootstrap-only gate (Phase 29): once an administrator exists the
+	// bootstrap key is refused. The answer is re-read at most every five
+	// seconds per replica; a refusal is written to the trail at most once a
+	// minute per replica so a scanner cannot flood it.
+	only        bool
+	trail       store.AuditStore
+	now         func() time.Time
+	mu          sync.Mutex
+	checkedAt   time.Time
+	hasAdmin    bool
+	lastRefused time.Time
 }
 
-// NewResolver builds a resolver over the bootstrap key and the user store.
+// NewResolver builds a resolver over the bootstrap key and the user store. The
+// key is accepted unconditionally until BootstrapOnly is set.
 func NewResolver(apiKey string, users store.UserStore) *Resolver {
-	return &Resolver{apiKey: []byte(apiKey), users: users}
+	return &Resolver{apiKey: []byte(apiKey), users: users, now: time.Now}
+}
+
+// BootstrapOnly makes the bootstrap key valid only while no user with the
+// admin role exists; afterwards it is an opaque refusal recorded in trail.
+func (r *Resolver) BootstrapOnly(trail store.AuditStore) *Resolver {
+	r.only, r.trail = true, trail
+	return r
+}
+
+// WithClock injects the clock the gate's two timers read (tests).
+func (r *Resolver) WithClock(now func() time.Time) *Resolver {
+	r.now = now
+	return r
 }
 
 // Resolve maps a presented key to a Principal or ErrUnauthorized. The bootstrap
@@ -158,6 +206,10 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 		return nil, ErrUnauthorized
 	}
 	if len(r.apiKey) > 0 && subtle.ConstantTimeCompare([]byte(key), r.apiKey) == 1 {
+		if r.only && r.adminExists(ctx) {
+			r.refuseBootstrap(ctx)
+			return nil, ErrUnauthorized
+		}
 		return &Principal{Name: "admin", Role: RoleAdmin, Bootstrap: true}, nil
 	}
 	if r.users == nil {
@@ -172,4 +224,46 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 		return nil, ErrUnauthorized
 	}
 	return &Principal{Name: u.Username, Role: role, Groups: u.Groups}, nil
+}
+
+// adminExists answers "is there a user with the admin role", cached for
+// bootstrapCheckEvery. A store that cannot be read counts as "yes": refusing
+// the bootstrap key is the closed failure, and every other request fails the
+// same way while the store is down.
+func (r *Resolver) adminExists(ctx context.Context) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	if !r.checkedAt.IsZero() && now.Sub(r.checkedAt) < bootstrapCheckEvery {
+		return r.hasAdmin
+	}
+	r.hasAdmin = true
+	if r.users != nil {
+		users, err := r.users.ListUsers(ctx)
+		if err == nil {
+			r.hasAdmin = false
+			for _, u := range users {
+				if u.Role == string(RoleAdmin) {
+					r.hasAdmin = true
+					break
+				}
+			}
+		}
+	}
+	r.checkedAt = now
+	return r.hasAdmin
+}
+
+// refuseBootstrap records the refusal, at most once per bootstrapAuditEvery.
+func (r *Resolver) refuseBootstrap(ctx context.Context) {
+	r.mu.Lock()
+	now := r.now()
+	due := r.lastRefused.IsZero() || now.Sub(r.lastRefused) >= bootstrapAuditEvery
+	if due {
+		r.lastRefused = now
+	}
+	r.mu.Unlock()
+	if due && r.trail != nil {
+		_ = r.trail.AppendAudit(ctx, &store.AuditEvent{Actor: "bootstrap", Action: ActionBootstrapRefused, Detail: bootstrapRefusedNote})
+	}
 }

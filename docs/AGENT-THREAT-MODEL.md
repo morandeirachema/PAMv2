@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–28 shipped (v0.1.27); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–29 shipped (v0.1.28); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -28,7 +28,7 @@ by *what policy allows*.
 | **LLM04** | Data & model poisoning | — | Out of scope (actions, not training data) |
 | **LLM05** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2); a result is scrubbed of secrets before it becomes the agent's context, so a credential a target prints cannot be carried into the next prompt (21) |
 | **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19); a policy change is rehearsed against the recorded calls and a would-be call judged without running it, so a widening lands on purpose, never by a typo (20); access can be time-bound: an agent asks for a window with a justification, policy or a human sizes it, the grant expires on its own or is handed back, and from that instant the target is gone on every replica (23); what the inventory has let accumulate is reviewed from the record itself: idle agents, orphans, standing and unused grants, keys and credentials past their age, each certified for a period or revoked through the inventory's own path (25) |
-| **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side |
+| **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side, and the bootstrap key itself stops working once an administrator exists; the master key and the head signer each rotate with no mixed state (29) |
 | **LLM08** | Vector/embedding weaknesses | — | Out of scope |
 | **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8) |
 | **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15); the declared client string and the tool name bounded before they are cached, chained or echoed (18) |
@@ -71,8 +71,8 @@ shaped the way it is.
 ## Known gaps
 
 The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every High,
-Medium and Low finding is closed (Phases 13–17) except the rotation remainder (bootstrap key,
-chain signer, KEK re-wrap); the second audit of 2026-10-21 (G32–G39) is closed in Phase 18; the
+Medium and Low finding is closed (Phases 13–17; the rotation remainder — bootstrap key, chain
+signer, KEK re-wrap — in Phase 29); the second audit of 2026-10-21 (G32–G39) is closed in Phase 18; the
 hardening items are still stated there.
 
 ## Known boundaries (stated, not hidden)
@@ -95,6 +95,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 29.** LLM07 and the key lifecycle: the bootstrap key is bootstrap only (refused and audited once an administrator exists), the master key re-wraps all-or-nothing with a start-up check, the head signer rotates with a hand-over the previous key signs and a lineage every replica follows. The rotation remainder of G31 is closed. |
 | 2026-10-22 | **Phase 22.** New row: runaway or compromised agent. The kill switch is the containment control the model lacked: per agent and cluster-wide, persisted, replica-wide within a second, fail-closed when its state cannot be read, and never losing a parked call. |
 | 2026-10-22 | **Phase 19.** LLM06: policy reads the agent's recorded kind and environment; retirement is terminal and replica-wide, and withdraws parked calls so no stale approval can exist for a decommissioned agent. New row: orphaned or abandoned agents. |
 | 2026-10-22 | **Phase 23.** LLM06: zero standing privilege for real: grants may expire, `request_access` / `release_access` let an agent hold a target only for the duration of a task, an out-of-bounds request is refused before policy so no human approves what cannot run, and the sweep audits every expiry. |

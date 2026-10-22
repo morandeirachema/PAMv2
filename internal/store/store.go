@@ -233,6 +233,7 @@ type Store interface {
 	AuditCountStore
 	ReviewStore
 	AgentBindingStore
+	RewrapStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -595,4 +596,36 @@ type AgentBindingStore interface {
 	// bound sentinel into TokenHash when Issuer is set and refuses a second
 	// live binding of the same pair with ErrConflict.
 	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*AgentKey, error)
+}
+
+// Vault-token kinds a RewrapItem can carry: the three places the store holds a
+// vault envelope (Phase 29). The AAD each was sealed under is CredentialAAD,
+// KeyMaterialAAD and CallOutcomeAAD respectively; the re-wrap tool derives it
+// from the item, never from a string typed twice.
+const (
+	RewrapCredential  = "credential"
+	RewrapKeyMaterial = "key_material"
+	RewrapCallOutcome = "call_outcome"
+)
+
+// RewrapItem is one vault token the store holds, with the identifiers the
+// AAD is derived from.
+type RewrapItem struct {
+	Kind     string
+	Name     string // key_material
+	TargetID int64  // credential
+	ID       int64  // credential
+	CallID   string // call_outcome
+	Token    string // the vault envelope as stored
+}
+
+// RewrapStore walks every vault token the store holds so a PAM_MASTER_KEY
+// rotation can re-seal them (Phase 29). fn receives each token and returns the
+// one to store; returning the same token means "unchanged" and writes nothing.
+// The walk is all-or-nothing: memstore applies the replacements only after
+// every call succeeded, pgstore runs the whole walk in one transaction, so an
+// error from fn leaves every token exactly as it was and no mixed state can be
+// committed. Tokens that are empty are skipped.
+type RewrapStore interface {
+	Rewrap(ctx context.Context, fn func(item RewrapItem) (string, error)) error
 }

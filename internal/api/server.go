@@ -126,6 +126,8 @@ type Server struct {
 	minter *oauthcc.Minter
 	// scopeAudit throttles the insufficient-scope trail rows per agent (Phase 28).
 	scopeAudit scopeAuditStamps
+	// signer tracks which seed this replica signs heads with (Phase 29).
+	signer signerCache
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -153,6 +155,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.approvalRoutes()
 		s.upstreamRoutes()
 		s.auditRoutes()
+		s.signerRoutes()
 		if err := s.syncUpstreamTools(context.Background()); err != nil {
 			return nil, fmt.Errorf("api: loading pinned upstream tools: %w", err)
 		}

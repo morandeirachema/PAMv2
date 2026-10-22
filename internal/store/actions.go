@@ -25,6 +25,10 @@ const (
 	ActionCommandBlocked  = "command.blocked"
 	ActionRateLimited     = "agent.rate_limited"
 	ActionBudgetExhausted = "agent.budget_exhausted"
+	// ActionSignerRotated is the chain row that hands the head signer over to a
+	// new key (Phase 29): its detail names the new public key and the previous
+	// signer's endorsement, and its id is where the new signer starts.
+	ActionSignerRotated = "audit.signer_rotated"
 )
 
 // RunDecidedActions are the events that settle a parked call, so Pending is

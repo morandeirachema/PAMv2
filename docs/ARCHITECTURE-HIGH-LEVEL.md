@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–28 shipped (v0.1.27) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–29 shipped (v0.1.28) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -144,13 +144,14 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
+| **Custody rotation** | Every long-lived key has a rotation path with no mixed state: the master key by an all-or-nothing re-wrap checked at start, the head signer by a signed hand-over every replica follows, and the bootstrap key by stopping to work once an administrator exists | ✅ Phase 29 |
 
 ## 4. Identities and roles
 
 | Identity | Kind | Authenticates with | May |
 |---|---|---|---|
 | **agent** | non-human | `Authorization: Bearer <agent key>`, or `Bearer <workload token>` for an agent bound to an issuer (Phase 26), on `/mcp` | call brokered tools; list the targets it is granted |
-| **admin** | human | `X-API-Key` (bootstrap) or a per-user token | manage targets, credentials, agents, grants, users; read audit; approve (superuser) |
+| **admin** | human | `X-API-Key` (bootstrap, accepted only until the first administrator exists: Phase 29) or a per-user token | manage targets, credentials, agents, grants, users; read audit; approve (superuser) |
 | **approver** | human | per-user token | read inventory and audit; decide parked calls |
 | **auditor** | human | per-user token | read inventory and audit |
 
@@ -330,6 +331,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 29 (v0.1.28).** Custody rotation (§3, §4): the master key re-wraps all-or-nothing and is checked at start, the head signer rotates with an endorsed lineage every replica follows, the bootstrap key is bootstrap only. No change to zones or flows. |
 | 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch (§3, §6.2): one cluster-wide stop and a per-agent kill, persisted in the store and honoured by every replica within a second; a stop refuses, it never loses a parked call. No change to zones. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |
 | 2026-10-22 | **Phase 23 (v0.1.22).** Just-in-time access (§3, §4): grants can expire, an agent can ask for a window and hand it back, a human sizes it by approving, and nothing standing is left behind. No change to zones; the grant flow is the approval flow of §6 with a grant as the side effect. |

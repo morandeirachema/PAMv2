@@ -6,6 +6,8 @@
 //	-genkey       print a fresh vault master key (PAM_MASTER_KEY)
 //	-healthcheck  probe the local /healthz and exit 0 if healthy (container HEALTHCHECK)
 //	-version      print the build version and commit
+//	-checkpolicy  validate a policy file with the server's loader
+//	-rewrap       re-seal every vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD
 package main
 
 import (
@@ -64,6 +66,7 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit 0 if healthy")
 	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
 	checkpolicy := flag.String("checkpolicy", "", "validate a policy file with the server's loader and exit (0 = ok)")
+	doRewrap := flag.Bool("rewrap", false, "re-seal every vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	flag.Parse()
 
 	switch {
@@ -81,6 +84,10 @@ func main() {
 			fatal(err)
 		}
 		fmt.Printf("ok: %d rules\n", n)
+	case *doRewrap:
+		if err := runRewrap(); err != nil {
+			fatal(err)
+		}
 	case *healthcheck:
 		if err := runHealthcheck(); err != nil {
 			fatal(err)
@@ -194,7 +201,21 @@ func run() error {
 		}
 	}
 
+	// Custody check (Phase 29): every vault token the store holds must open
+	// under this PAM_MASTER_KEY now, not at the moment an agent needs it.
+	if err := startupVaultCheck(ctx, st, v); err != nil {
+		return err
+	}
+
 	resolver := auth.NewResolver(cfg.APIKey, st)
+	if cfg.APIKeyMode == auth.BootstrapModeOnly {
+		// The bootstrap key mints the first administrator and then stops
+		// working (Phase 29); PAM_API_KEY_MODE=always keeps the old behaviour.
+		resolver.BootstrapOnly(st)
+		log.Info("bootstrap key is bootstrap only: refused once an administrator exists (PAM_API_KEY_MODE=always keeps it)")
+	} else {
+		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
+	}
 	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)

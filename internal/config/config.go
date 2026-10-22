@@ -34,6 +34,10 @@ type Config struct {
 	MasterKey string
 	// APIKey is the bootstrap administrator key presented as X-API-Key.
 	APIKey string
+	// APIKeyMode says when the bootstrap key is accepted (PAM_API_KEY_MODE,
+	// Phase 29): "bootstrap" (default) only while no administrator user exists,
+	// "always" as a permanent administrator.
+	APIKeyMode string
 	// PolicyFile is the YAML broker policy (rules over tool + arguments +
 	// caller). Required unless the MCP front door is off: an agent surface with
 	// no policy would be deny-everything, which is honest but useless, so it is
@@ -158,6 +162,7 @@ func Load() (*Config, error) {
 		DatabaseURL:        strings.TrimSpace(os.Getenv("PAM_DATABASE_URL")),
 		MasterKey:          strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
 		APIKey:             strings.TrimSpace(os.Getenv("PAM_API_KEY")),
+		APIKeyMode:         strings.ToLower(envOr("PAM_API_KEY_MODE", "bootstrap")),
 		PolicyFile:         strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
 		CommandDenyFile:    strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
 		RedactFile:         strings.TrimSpace(os.Getenv("PAM_REDACT_FILE")),
@@ -223,6 +228,9 @@ func validate(cfg *Config) []error {
 		errs = append(errs, errors.New("PAM_API_KEY is required"))
 	} else if len(cfg.APIKey) < 16 {
 		errs = append(errs, errors.New("PAM_API_KEY must be at least 16 characters"))
+	}
+	if cfg.APIKeyMode != "bootstrap" && cfg.APIKeyMode != "always" {
+		errs = append(errs, fmt.Errorf("PAM_API_KEY_MODE must be bootstrap or always, got %q", cfg.APIKeyMode))
 	}
 	if cfg.MCPEnabled() && cfg.PolicyFile == "" {
 		errs = append(errs, errors.New("PAM_POLICY_FILE is required while the MCP front door is on (set PAM_MCP_ADDR=off for an administration-only instance)"))

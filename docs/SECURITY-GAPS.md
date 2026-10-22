@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-21 · Reflects: Phases 0–18 (v0.1.17). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-22 · Reflects: Phases 0–29 (v0.1.28). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -322,13 +322,16 @@ fixed prefix; the driver text goes to the operational log only.
 `alert.Verify` for receivers); events queue into a 256-slot buffer drained by one worker; a full
 queue drops and counts, never blocks.
 
-### G31. No rotation path for any long-lived secret — partly closed (Phase 17)
+### G31. No rotation path for any long-lived secret — closed (Phases 17, 29)
 *Closed (Phase 17):* `POST /api/agents/{id}/rotate` and `POST /api/users/{id}/rotate` replace the
 secret in place (returned once; grants, owner, expiry, state kept; audited `agent.rotate` /
-`user.rotate`); console options 6. *Still open:* the bootstrap key is a permanent superuser
-(procedure: mint an admin user, switch, change `PAM_API_KEY`, restart); the chain signer seed is
-custody-only with no rotation or overlap window; a `PAM_MASTER_KEY` rotation has no re-wrap tool
-for `credentials`, `key_material` and sealed outcomes.
+`user.rotate`); console options 6. *Closed (Phase 29):* `pamvmcp -rewrap` re-seals every
+vault token (`credentials`, `key_material`, sealed outcomes) under a new `PAM_MASTER_KEY` in one
+transaction, and the server refuses to start while any token does not open; `POST
+/api/audit/signer/rotate` seals a new head-signer seed, records a hand-over row the old key signs
+and a lineage every replica follows (`GET /api/audit/head` returns it); `PAM_API_KEY` is bootstrap
+only by default (`PAM_API_KEY_MODE`), refused and audited (`auth.bootstrap_refused`) once an
+administrator exists.
 
 ---
 
@@ -547,6 +550,7 @@ re-checked inside `Execute`, so a revoked grant does.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 29 (v0.1.28) closes the G31 remainder: KEK re-wrap, signer rotation, bootstrap-only key. |
 | 2026-10-21 | Phase 18 (v0.1.17) closes G32–G39 and the documentation drift, one commit each. |
 | 2026-10-21 | Second audit recorded: G32–G39 and the documentation drift, all open. |
 | 2026-10-19 | Phase 17 hardening commits (v0.1.16): pinned CI tools, DB TLS warnings, unrecorded verdicts named, scope sanitised, sealed credential insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time custody compare, coverage for custody and the untested handlers. |
