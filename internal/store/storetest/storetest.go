@@ -30,6 +30,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"credentialSSHCA", testCredentialSSHCA},
 		{"credentialTemplate", testCredentialTemplate},
 		{"credentialRotation", testCredentialRotation},
+		{"approvalLinks", testApprovalLinks},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })

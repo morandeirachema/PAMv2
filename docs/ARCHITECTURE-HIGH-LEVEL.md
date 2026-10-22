@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–37 shipped (v0.1.37) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–38 shipped (v0.1.38) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -139,6 +139,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Ephemeral database roles** | An `ephemeral_role` credential: the vaulted login only mints `pam_<call id>` in a template role for one call, the statement runs as it, it is dropped after; no standing login; the server names agent and call | ✅ Phase 35 |
 | **Rotation on the target** | A vaulted password on an ssh or postgres target changed where it is used: over a session the old password opened, proven by a fresh login before the vault follows on condition, put back and proven otherwise; one rotation per credential across replicas; old passwords become review findings | ✅ Phase 36 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
+| **Approval channels** | Off by default. A parked call's alert as a Slack or Teams card (agent-supplied text never markup), and with links on, one signed single-use decision link per human the rule names (never an owner): opening it decides nothing, the POST decides through the same gates as the console, under that human, recorded `via:link` | ✅ Phase 38 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
@@ -332,6 +333,8 @@ While the **kill switch** (Phase 22) is engaged, step 1 is answered `denied` bef
 token. A stop loses nothing in this flow; releasing it lets the flow continue where it was. Killing
 one agent instead withdraws its parked calls outright and suspends its key on every replica.
 
+With **decision links** (Phase 38) step 4 can come from chat: the alert carries one link per human the rule names, signed for this call and stored only as a hash; the human's POST is spent once and then runs exactly the console's checks under that human's name. The link is a credential for one decision: who holds it decides as its human until the call's window closes, which is why the manual asks for per-human delivery.
+
 ### 6.3 An upstream MCP call
 
 ```mermaid
@@ -385,6 +388,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 38 (v0.1.38).** Approval channels (§3, §6.2): the human in the loop can decide from Slack, Teams or a relay's message through a signed single-use link that carries no key and passes the console's gates at the click; cards render agent text as plain text. A new store table; no new zone: the link endpoint is on the administration listener. |
 | 2026-10-22 | **Phase 37 (v0.1.37).** Kubernetes discovery (§3, §4): the shadow agents of the one environment PAMvMCP runs in, found through the API server with its own service account and bound to agents by their service-account subject on an administrator's request. A new outbound flow from PAMvMCP to the API server (read-only: list pods); no new zone. |
 | 2026-10-22 | **Phase 36 (v0.1.36).** Rotation on the target (§3, §5.1): a vaulted password on an ssh or postgres target is changed where it is used and in the vault together, proven by a fresh login before the vault moves, put back otherwise; the reviews turn old passwords into findings that revoke by rotating. No new zone; the ssh and database connectors now serve an administration-only instance too. |
 | 2026-10-22 | **Phase 35 (v0.1.35).** Ephemeral database roles (§3, §5.1): a database target can hold a login that only mints a per-call role in a template, so no standing database login exists; connections name the agent and call to the server. No change to zones; the database leg of §5.1 gains a create and a drop around the statement. |

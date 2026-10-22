@@ -244,6 +244,11 @@ func run() error {
 		sk := hmac.New(sha256.New, hmacKey)
 		sk.Write([]byte("pamvmcp-mcp-session"))
 		opts.SessionKey = sk.Sum(nil)
+		// Decision links (Phase 38) are signed under their own label of the
+		// same custody key, so every replica verifies a link any replica minted.
+		lk := hmac.New(sha256.New, hmacKey)
+		lk.Write([]byte("pamvmcp-approval-link"))
+		opts.ApprovalLinkKey = lk.Sum(nil)
 		chain, err := auditchain.New(hmacKey, signKey, st)
 		if err != nil {
 			return err
@@ -285,6 +290,13 @@ func run() error {
 						log.Error("retained result sweep failed", "err", err)
 					} else if n > 0 {
 						log.Info("retained results expired", "count", n)
+					}
+					// Decision links (Phase 38) past their call's window; an
+					// expired link is refused before any sweep.
+					if n, err := api.SweepApprovalLinks(ctx, st, now); err != nil {
+						log.Error("approval link sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("expired approval links swept", "count", n)
 					}
 				}
 			}
@@ -341,11 +353,22 @@ func run() error {
 		}
 		opts.Broker.WithApprovalGrace(cfg.ApprovalGrace)
 		if cfg.AlertWebhookURL != "" {
-			opts.Alerts = alert.NewWebhook(cfg.AlertWebhookURL, 5*time.Second, cfg.AlertWebhookSecret)
+			format, err := alert.ParseFormat(cfg.AlertFormat)
+			if err != nil {
+				return err
+			}
+			opts.Alerts = alert.NewWebhookFormat(cfg.AlertWebhookURL, 5*time.Second, cfg.AlertWebhookSecret, format)
 			if cfg.AlertWebhookSecret == "" {
 				log.Warn("PAM_ALERT_WEBHOOK_SECRET not set: alert deliveries are unsigned; the receiver cannot verify they came from PAMvMCP")
 			}
-			log.Info("alert webhook configured", "signed", cfg.AlertWebhookSecret != "")
+			// Approval channels (Phase 38): a card for a parked call, and with
+			// links on, one signed single-use decision link per approver.
+			opts.AlertCards = format != alert.FormatJSON
+			opts.ApprovalLinks, opts.PublicURL = cfg.ApprovalLinks, cfg.PublicURL
+			log.Info("alert webhook configured", "signed", cfg.AlertWebhookSecret != "", "format", format, "approval_links", cfg.ApprovalLinks)
+			if cfg.ApprovalLinks {
+				log.Warn("approval links on: whoever holds an approver's link decides as that approver, once, until the call's window closes; deliver each link to its own human", "public_url", cfg.PublicURL)
+			}
 		}
 		log.Info("agent volume controls", "rate_per_min", cfg.AgentRatePerMin, "budget_per_day", cfg.AgentBudgetPerDay, "auth_failures_per_min", cfg.AuthRatePerMin)
 		// Risk signals (Phase 24): the score is always readable; suspension over a

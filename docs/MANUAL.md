@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–37 (v0.1.37). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–38 (v0.1.38). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -130,6 +130,9 @@ message naming the variable.
 | `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§8.1): keep every executed call's result, as the agent received it, vault-sealed for auditors this many days (0 = off, up to 3650). Needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
+| `PAM_ALERT_FORMAT` | `json` | Shape of each delivery: `json` (the event, unchanged), `slack` (a Block Kit message) or `teams` (an Adaptive Card for a Teams Workflows webhook) (§10.2) |
+| `PAM_APPROVAL_LINKS` | `false` | Put one signed, single-use decision link per approver on a parked call's alert (§10.2). Needs the front door, `PAM_ALERT_WEBHOOK_URL` and `PAM_PUBLIC_URL` |
+| `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as approvers reach it, which the links are built on: `https://…` (plain `http://` only on a loopback host). Only with `PAM_APPROVAL_LINKS` |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_SSH_CERT_TTL_SEC` | `120` | Validity of a per-call SSH user certificate, 30–3600 (§6.5.1) |
@@ -1481,6 +1484,71 @@ Both raise an alert (`killswitch.engaged`, `killswitch.released`, `agent.killed`
 trail is down, the kill switch is not changed (`503`), because a stop nobody can later account for
 is as bad as one that silently failed.
 
+### 10.2 Deciding from chat: cards and decision links
+
+Approvers live in Slack and Teams, not in a green screen. Two settings bring the queue to them.
+
+**Cards.** `PAM_ALERT_FORMAT=slack` turns every alert into a Block Kit message for a Slack
+incoming webhook; `teams` into an Adaptive Card for a Teams *Workflows* webhook ("post to a
+channel when a webhook request is received"). A parked call's card shows the agent, its owner and
+actor chain, the tool, the rule and its reason, the expiry and the arguments (compact, scrubbed by
+the redaction patterns, at most 300 characters). Arguments come from the agent, so they are never
+markup: Slack receives them as plain text and Teams with every markdown character escaped, so an
+argument cannot become a link, a mention or a heading. `json` (the default) keeps the payload you
+already parse. The `X-PAMvMCP-Signature` header signs whatever body is sent.
+
+**Decision links.** With `PAM_APPROVAL_LINKS=true` the card carries one button per human who may
+decide: someone the rule's `approvers` names by username, role or group, who holds `approve` and
+owns no agent in the call. The owner never gets one (four-eyes), nor does an administrator the rule
+does not name (they keep the console), nor an auditor. At most 25 per call; the rest use the
+console. Each button is a link built on `PAM_PUBLIC_URL`:
+
+```
+https://pam.example.com/api/approvals/<call>/decide?t=pal1.<nonce>.<signature>
+```
+
+Opening it shows the call and a form, and **decides nothing**, so a chat client's link preview
+cannot approve anything. The human types a reason (required to deny: it is what the agent reads)
+and presses Approve or Deny. Then PAMvMCP checks, at that moment, everything the console checks:
+
+| Check | When it fails |
+|---|---|
+| the link verifies against this call, was minted here, is unused and unexpired | `404` "this decision link is not valid" (the same answer whatever the reason) |
+| the call is still waiting | `404`, same page |
+| the kill switch is released | `409`; the link is **not** spent, use it again once the stop is lifted |
+| the link's human still exists and their role may approve | `403`; the link is spent |
+| that human is still in one of the rule's groups and owns no agent in the call | `403`; the link is spent, the call stays parked for someone else |
+| the agent is still valid | `409`; the call is dropped, as in the console |
+
+A link works **once**: the first POST spends it, whatever the answer, on whichever replica takes
+it, and the call's other links die with the decision. The decision is recorded exactly as a
+console decision under the human's name (`broker.approval.granted` / `.denied`, the chain row
+naming the decider and the reason) with `via:link reason:"…"` added. Minting is recorded as
+`approval.links_issued` (under `system`, naming the humans, never a link); a link the trail cannot
+record is deleted before the card goes out. A bad link is recorded as `approval.link_refused`
+(at most once a minute per address) and counts against the address like a wrong key.
+
+A relay or a script can drive the same link with JSON: `GET` with `Accept: application/json`
+returns the call, and
+
+```bash
+curl -s -XPOST "$LINK" -H 'Content-Type: application/json' -d '{"decision":"deny","reason":"not in the freeze"}'
+```
+
+decides.
+
+**The trust boundary, plainly.** A decision link is a credential: whoever holds bob's link decides
+as bob, once, until the call's window (`PAM_APPROVAL_TTL_MIN`, narrowed by the rule) closes. So:
+
+- Post cards to a **private channel whose members are the approvers the rule names**, or, better,
+  keep `PAM_ALERT_FORMAT=json` and let a small relay send each entry of `approval.approvers`
+  (`{user, url}`) to that human as a direct message. Anyone who can read the card can press any
+  button on it.
+- `PAM_PUBLIC_URL` must be `https` (plain `http` is accepted only for `localhost`); the token is
+  in the query string, so keep it out of proxy access logs.
+- Keep `PAM_APPROVAL_TTL_MIN` short: a forwarded link dies with the call.
+- Links never carry anyone's API key, never reach the agent, and are stored only as a SHA-256.
+
 ## 11. Fronting an upstream MCP server
 
 Many privileged capabilities already arrive as MCP servers: a database server, a cloud
@@ -1586,7 +1654,8 @@ validated never reaches an upstream.
 - **Hearing about it.** Set `PAM_ALERT_WEBHOOK_URL` to a chat or paging webhook. You get a JSON
   `{type, actor, detail, time}` for every parked call, denial, blocked command, drifted upstream
   tool, rate/budget refusal and result that had secrets removed (§6.7), delivered in the
-  background and never blocking the action.
+  background and never blocking the action. `PAM_ALERT_FORMAT=slack|teams` sends cards instead,
+  and `PAM_APPROVAL_LINKS` lets approvers decide from them (§10.2).
 
 ## 13. Troubleshooting
 
@@ -1628,6 +1697,9 @@ validated never reaches an upstream.
 | `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
 | `denied: kill switch engaged: …` on every call | An approver or administrator engaged the emergency stop (§10.1); release it from menu 8 or `POST /api/killswitch {"engaged": false, "reason": …}` |
 | `409 kill switch engaged` on approve | Decisions are refused while the stop holds; the call stays parked and can be decided after the release |
+| A decision link says "this decision link is not valid" | It was used (by you or another click), the call was decided, withdrawn or expired, or the link was altered; decide in the console (§10.2) |
+| A decision link answers `403` | The human it was minted for was deleted, lost the approve role, or left the rule's groups since it was sent; the link is spent and the call waits for someone else (§10.2) |
+| Startup error naming `PAM_PUBLIC_URL` | `PAM_APPROVAL_LINKS` is on without it, it is not `https://` (plain `http` only on `localhost`), or it carries a user, query or fragment; or it is set while links are off |
 | `broker/resume` → invalid token | Spent already, expired, or you are not the agent that parked it |
 | `502 upstream discovery failed` on pin | The upstream refused or is unreachable: check the URL, the credential, TLS (`PAM_UPSTREAM_CA`) |
 | `<target>__<tool>` → `failed: … changed since it was pinned` | The upstream altered the tool; review and re-pin |
@@ -1637,6 +1709,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 38 (v0.1.38): §10.2 deciding from chat (cards, decision links, the checks at the click, the trust boundary), §3 `PAM_ALERT_FORMAT`, `PAM_APPROVAL_LINKS`, `PAM_PUBLIC_URL`, §12 alerts, three troubleshooting rows. |
 | 2026-10-22 | Phase 37 (v0.1.37): §6.3.3 discovering agents on Kubernetes (the label, switching it on, the four classes, registering a shadow agent), §3 `PAM_K8S_*`, §4.1 menu 11, four troubleshooting rows. |
 | 2026-10-22 | Phase 36 (v0.1.36): §6.14 rotating a password on the target (the seven steps, the three states, the ssh account and the postgres role, the lease, the review period), §6.10 `credential_unrotated` and the rotation-aware `credential_old`, §6.2 and §4.1 the rotate option, `PAM_ROTATE_AFTER_DAYS` and `PAM_ROTATE_SSH_COMMAND` in §3, §13 five rows. |
 | 2026-10-22 | Phase 35 (v0.1.35): §6.13 ephemeral database roles (setup, the four steps, attribution, a failed drop and its cleanup), §6.2 the `ephemeral_role` credential, §6.6 `application_name`. |

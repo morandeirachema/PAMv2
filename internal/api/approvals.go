@@ -46,38 +46,53 @@ func (s *Server) decideApproval(approve bool) http.HandlerFunc {
 		}
 		p := principalFrom(r.Context())
 		out, err := s.opts.Broker.Decide(r.Context(), callID, approverOf(p), approve, in.Reason)
-		detail := fmt.Sprintf("call:%s approve:%t", broker.Field(callID, 64), approve)
-		switch {
-		case errors.Is(err, broker.ErrNoSuchApproval):
-			writeError(w, http.StatusNotFound, "no such pending approval")
-		case errors.Is(err, broker.ErrNotApprover):
-			s.audit(r.Context(), p.Name, broker.ActionApprovalRefused, detail+" reason:not-an-approver")
-			writeError(w, http.StatusForbidden, "you are not in this rule's approver groups")
-		case errors.Is(err, broker.ErrFourEyes):
-			s.audit(r.Context(), p.Name, broker.ActionApprovalRefused, detail+" reason:four-eyes")
-			writeError(w, http.StatusForbidden, "the agent's owner may not approve its own call")
-		case errors.Is(err, broker.ErrAgentInvalid):
-			s.audit(r.Context(), p.Name, broker.ActionApprovalRefused, detail+" reason:agent-invalid")
-			writeError(w, http.StatusConflict, "the requesting agent is no longer valid; the call was dropped")
-		case errors.Is(err, broker.ErrKillSwitch):
-			s.audit(r.Context(), p.Name, broker.ActionApprovalRefused, detail+" reason:kill-switch")
-			writeError(w, http.StatusConflict, "kill switch engaged; decisions are refused until it is released")
-		case errors.Is(err, broker.ErrAuditUnavailable):
-			writeError(w, http.StatusServiceUnavailable, "audit chain unavailable; the decision was not recorded and the call was not run")
-		case err != nil:
-			writeError(w, http.StatusInternalServerError, "decision failed")
-		default:
-			action := broker.ActionApprovalDenied
-			if approve {
-				action = broker.ActionApprovalGranted
-			}
-			s.audit(r.Context(), p.Name, action, detail+fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status))
-			// The approver sees the outcome's status, never a result: results
-			// belong to the agent that asked, collected through its token.
-			out.Result = nil
-			writeJSON(w, http.StatusOK, out)
+		status, msg, decided := s.decisionAnswer(r.Context(), p.Name, callID, approve, out, err, "")
+		if decided == nil {
+			writeError(w, status, msg)
+			return
 		}
+		writeJSON(w, http.StatusOK, decided)
 	}
+}
+
+// decisionAnswer maps the broker's gates to an HTTP status and audits each
+// decision and refusal under the deciding human, the same for the console's
+// REST call and a decision link (Phase 38, `via` = " via:link …"). On a
+// decision it returns the outcome without its result: results belong to the
+// agent that asked, collected through its token. A call whose parked row was
+// claimed has its remaining decision links dropped.
+func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approve bool, out broker.Outcome, err error, via string) (int, string, *broker.Outcome) {
+	detail := fmt.Sprintf("call:%s approve:%t", broker.Field(callID, 64), approve)
+	switch {
+	case errors.Is(err, broker.ErrNoSuchApproval):
+		return http.StatusNotFound, "no such pending approval", nil
+	case errors.Is(err, broker.ErrNotApprover):
+		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:not-an-approver"+via)
+		return http.StatusForbidden, "you are not in this rule's approver groups", nil
+	case errors.Is(err, broker.ErrFourEyes):
+		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:four-eyes"+via)
+		return http.StatusForbidden, "the agent's owner may not approve its own call", nil
+	case errors.Is(err, broker.ErrAgentInvalid):
+		s.forgetLinks(ctx, callID)
+		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:agent-invalid"+via)
+		return http.StatusConflict, "the requesting agent is no longer valid; the call was dropped", nil
+	case errors.Is(err, broker.ErrKillSwitch):
+		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:kill-switch"+via)
+		return http.StatusConflict, "kill switch engaged; decisions are refused until it is released", nil
+	case errors.Is(err, broker.ErrAuditUnavailable):
+		s.forgetLinks(ctx, callID)
+		return http.StatusServiceUnavailable, "audit chain unavailable; the decision was not recorded and the call was not run", nil
+	case err != nil:
+		return http.StatusInternalServerError, "decision failed", nil
+	}
+	s.forgetLinks(ctx, callID)
+	action := broker.ActionApprovalDenied
+	if approve {
+		action = broker.ActionApprovalGranted
+	}
+	s.audit(ctx, name, action, detail+fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status)+via)
+	out.Result = nil
+	return http.StatusOK, "", &out
 }
 
 // revalidateAgent is the broker's decision-time hook: the parked key must still

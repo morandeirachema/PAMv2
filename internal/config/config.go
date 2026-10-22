@@ -141,6 +141,16 @@ type Config struct {
 	// AlertWebhookSecret signs each delivery (X-PAMvMCP-Signature: sha256=…) so
 	// the receiver can verify origin. Strongly recommended with a URL.
 	AlertWebhookSecret string
+	// AlertFormat is the shape of each delivery (Phase 38): json (default, the
+	// event as it has always been), slack (Block Kit) or teams (an Adaptive
+	// Card in the Workflows webhook envelope).
+	AlertFormat string
+	// ApprovalLinks puts one signed, single-use decision link per approver on a
+	// parked call's alert (Phase 38; off by default). PublicURL is the
+	// administration listener's address as approvers reach it, which the links
+	// are built on: https, or http only on a loopback host.
+	ApprovalLinks bool
+	PublicURL     string
 
 	// SSHKnownHosts pins target host keys (OpenSSH known_hosts). Empty trusts
 	// any upstream key and is logged loudly at startup.
@@ -222,6 +232,8 @@ func Load() (*Config, error) {
 		DBSSLMode:          envOr("PAM_DB_SSLMODE", "require"),
 		AlertWebhookURL:    strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 		AlertWebhookSecret: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_SECRET")),
+		AlertFormat:        strings.ToLower(envOr("PAM_ALERT_FORMAT", "json")),
+		PublicURL:          strings.TrimSpace(os.Getenv("PAM_PUBLIC_URL")),
 		RotateSSHCommand:   envOr("PAM_ROTATE_SSH_COMMAND", "chpasswd"),
 		K8sDiscovery:       envOr("PAM_K8S_DISCOVERY", "off"),
 		K8sIssuer:          strings.TrimSpace(os.Getenv("PAM_K8S_ISSUER")),
@@ -233,6 +245,7 @@ func Load() (*Config, error) {
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
 	cfg.AdminMCP = boolEnv("PAM_ADMIN_MCP", false, &errs)
+	cfg.ApprovalLinks = boolEnv("PAM_APPROVAL_LINKS", false, &errs)
 	cfg.ApprovalTTL = time.Duration(intEnv("PAM_APPROVAL_TTL_MIN", 15, &errs)) * time.Minute
 	cfg.MaxArgBytes = intEnv("PAM_MAX_ARG_BYTES", 16*1024, &errs)
 	cfg.MaxResultBytes = intEnv("PAM_MAX_RESULT_BYTES", 64*1024, &errs)
@@ -398,6 +411,49 @@ func validate(cfg *Config) []error {
 		errs = append(errs, fmt.Errorf("PAM_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
 	}
 	errs = append(errs, validateK8s(cfg)...)
+	errs = append(errs, validateApprovalLinks(cfg)...)
+	return errs
+}
+
+// validateApprovalLinks checks the approval channels (Phase 38): a known card
+// format, and decision links only with something to deliver them (the alert
+// webhook), parked calls to decide (the front door) and an address the
+// approvers reach that cannot leak a link in the clear off this machine.
+func validateApprovalLinks(cfg *Config) []error {
+	var errs []error
+	switch cfg.AlertFormat {
+	case "json", "slack", "teams":
+	default:
+		errs = append(errs, fmt.Errorf("PAM_ALERT_FORMAT must be json, slack or teams, got %q", cfg.AlertFormat))
+	}
+	if !cfg.ApprovalLinks {
+		if cfg.PublicURL != "" {
+			errs = append(errs, errors.New("PAM_PUBLIC_URL is used only by PAM_APPROVAL_LINKS (off)"))
+		}
+		return errs
+	}
+	if !cfg.MCPEnabled() || cfg.AlertWebhookURL == "" {
+		errs = append(errs, errors.New("PAM_APPROVAL_LINKS needs the MCP front door (parked calls) and PAM_ALERT_WEBHOOK_URL (to deliver the links)"))
+	}
+	if cfg.PublicURL == "" {
+		errs = append(errs, errors.New("PAM_APPROVAL_LINKS needs PAM_PUBLIC_URL: the administration listener's address as approvers reach it, e.g. https://pam.example.com"))
+		return errs
+	}
+	u, err := url.Parse(cfg.PublicURL)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+		errs = append(errs, fmt.Errorf("PAM_PUBLIC_URL must be an absolute https URL with no user, query or fragment, got %q", cfg.PublicURL))
+		return errs
+	}
+	if u.Scheme == "http" {
+		h := u.Hostname()
+		loopback := h == "localhost"
+		if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+			loopback = true
+		}
+		if !loopback || cfg.RequireHTTPS {
+			errs = append(errs, errors.New("PAM_PUBLIC_URL must be https:// (plain http only on a loopback host, and never with PAM_REQUIRE_HTTPS): a decision link is a credential"))
+		}
+	}
 	return errs
 }
 

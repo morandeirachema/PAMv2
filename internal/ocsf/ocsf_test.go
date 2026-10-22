@@ -51,4 +51,11 @@ func TestMap(t *testing.T) {
 	if r := Map([]store.AuditEvent{{ID: 9, TS: time.Now(), Actor: "admin", Action: store.ActionCredentialRotated, Detail: "cred:1"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 3 {
 		t.Fatalf("%v", r)
 	}
+	// Phase 38: a refused decision link is a finding; minting links is Create.
+	if !IsFinding(store.ActionApprovalLinkRefused) || IsFinding(store.ActionApprovalLinksIssued) {
+		t.Fatal("approval link classification")
+	}
+	if r := Map([]store.AuditEvent{{ID: 10, TS: time.Now(), Actor: "system", Action: store.ActionApprovalLinksIssued, Detail: "call:x"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 1 {
+		t.Fatalf("%v", r)
+	}
 }

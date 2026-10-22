@@ -42,6 +42,9 @@ var findingExact = map[string]bool{
 	store.ActionDBRoleDropFailed: true,
 	// Phase 36: a rotation that did not complete; the target may need a human.
 	store.ActionCredentialRotationFailed: true,
+	// Phase 38: a decision link presented that was forged, spent, expired or
+	// for a call no longer waiting.
+	store.ActionApprovalLinkRefused: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below
@@ -51,6 +54,8 @@ var activityExact = map[string]int{
 	store.ActionDelegationIssued:  1, // Create
 	store.ActionDelegationRevoked: 4, // Delete
 	store.ActionDelegationExpired: 4, // Delete
+	// Phase 38: decision links minted for a parked call's approvers.
+	store.ActionApprovalLinksIssued: 1, // Create
 }
 
 // IsFinding reports whether an action maps to a Detection Finding.

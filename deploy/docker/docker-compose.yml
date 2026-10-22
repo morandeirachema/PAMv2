@@ -72,6 +72,12 @@ services:
       # PAM_K8S_CA_FILE: /etc/pamvmcp/k8s-ca.crt
       # PAM_K8S_TOKEN_FILE: /etc/pamvmcp/k8s-token
       # PAM_K8S_ISSUER: https://kubernetes.default.svc.cluster.local
+      # Approval channels: alerts as Slack or Teams cards, and one signed single-use
+      # decision link per approver (needs PAM_ALERT_WEBHOOK_URL and the address
+      # approvers reach the administration listener at)
+      # PAM_ALERT_FORMAT: slack
+      # PAM_APPROVAL_LINKS: "true"
+      # PAM_PUBLIC_URL: https://pam.example.com
     volumes:
       # Your policy and deny list replace the shipped examples.
       - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro

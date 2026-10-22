@@ -30,7 +30,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.37
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.38
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }
@@ -47,6 +47,11 @@ spec:
             # - { name: PAM_K8S_DISCOVERY, value: in-cluster }
             # - { name: PAM_K8S_ISSUER, value: "https://kubernetes.default.svc.cluster.local" }
             # - { name: PAM_K8S_NAMESPACES, value: "agents" }
+            # Approval channels (off by default): cards for Slack/Teams, and one signed
+            # single-use decision link per approver, built on the address approvers reach.
+            # - { name: PAM_ALERT_FORMAT, value: slack }
+            # - { name: PAM_APPROVAL_LINKS, value: "true" }
+            # - { name: PAM_PUBLIC_URL, value: "https://pam.example.com" }
           envFrom:
             - secretRef: { name: pamvmcp-secrets }
           volumeMounts:

@@ -171,7 +171,7 @@ auditor, and a deliberately austere **AS/400 green-screen console** to use them 
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–37 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–38 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -216,7 +216,8 @@ one tag each.
 | 35 | Ephemeral database roles: an `ephemeral_role` credential mints `pam_<call id>` in a template role for each `db_query` call and drops it after; no standing login; `pg_stat_activity` names the agent and the call | ✅ v0.1.35 |
 | 36 | Rotation on the target: a vaulted password on an ssh or postgres target changed where it is used, over a session the old one opened, proven by a fresh login before the vault follows, put back otherwise; `PAM_ROTATE_AFTER_DAYS` turns old passwords into review findings | ✅ v0.1.36 |
 | 37 | Kubernetes discovery: the workloads labelled `pamvmcp.io/agent`, listed through the API server with PAMvMCP's own service account, classified registered / unregistered / mismatch / stale against the registry; a running one bound to a new agent by its service-account subject in one call | ✅ v0.1.37 |
-| 38–43 | Approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 38 | Approval channels: a parked call's alert as a Slack or Teams card, with one signed, single-use decision link per human the rule names (never an owner); opening a link decides nothing, the POST decides through the same gates as the console, under that human's name | ✅ v0.1.38 |
+| 39–43 | SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 
