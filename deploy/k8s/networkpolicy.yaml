@@ -55,3 +55,10 @@ spec:
     #   ports:
     #     - { protocol: TCP, port: 6443 }
     #     - { protocol: TCP, port: 443 }
+    # SIEM streaming (Phase 39, optional): the HTTPS collector (443) or the
+    # syslog-over-TLS receiver (6514). Use your SIEM's address.
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 443 }
+    #     - { protocol: TCP, port: 6514 }

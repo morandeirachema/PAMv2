@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–38 shipped (v0.1.38); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–39 shipped (v0.1.39); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -41,7 +41,7 @@ by *what policy allows*.
 | LLM Jailbreak (AML.T0054) | bypassing the model's own guardrails | irrelevant to authorization — the gate is external to the model |
 | Valid Accounts / credential access | stealing the credential the agent uses | the agent has none; JIT injection; bearers stored as hashes only; on a database with an `ephemeral_role` credential the login a statement runs as exists for that call alone, is valid for minutes and is dropped after, and the vaulted login can only mint such roles (35) |
 | Exfiltration via the model | reading a secret out through tool output | no secret-returning tool; results capped; chain records result hash + size |
-| Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints |
+| Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints; with SIEM streaming (39) every trail row leaves for a system the attacker of PAMvMCP's database does not hold, as it happens, at-least-once, and an export that stops is itself a Detection Finding once it resumes, so a quiet gap is visible |
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
 | Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25); a password past `PAM_ROTATE_AFTER_DAYS` is a finding whose revoke rotates it on the target (36) |
 | Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing. Where a password must remain, it is rotated on the host or database (36): set over a session the old one opened, proven by a fresh login before the vault follows, never seen by anyone; a copy harvested before a rotation dies with it |
@@ -91,6 +91,11 @@ hardening items are still stated there.
   agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
   offboarding are the containment levers. The registry's kind and environment are what an
   administrator recorded, not an attestation of the client.
+- **The SIEM gets what the trail holds, eventually.** The export is at-least-once and lags
+  by its interval (seconds; more while the SIEM is down); rows written while it cannot deliver
+  wait in the store, so an attacker who wipes the database before they leave takes those with
+  it. Syslog over TLS has no acknowledgement: a batch written into a connection the receiver
+  dropped can be lost; the HTTPS sink is the one to use where every row must land.
 - **A decided outcome rests in the store** until collected: sealed by the vault under an AAD
   bound to the call, deleted on collection or expiry. A database dump alone does not yield it.
 - **A retained result is production data at rest** for `PAM_RESULT_RETENTION_DAYS` (off by
@@ -117,6 +122,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 39.** ATLAS "evade detection": the trail streams as OCSF to the operator's SIEM, off PAMvMCP's own store, at-least-once and never past a row still committing; an export that fails is recorded and alerted, and a SIEM that is down never slows a call. New known boundary: what has not left yet can be lost with the store, and syslog over TLS carries no acknowledgement. |
 | 2026-10-22 | **Phase 38.** Two new MCP-specific rows: decision-link theft or prefetch, and markup injection into approval cards. Links are signed, per human, single-use, GET-safe and re-checked at the click; the residual risk (a holder decides once as its human) is stated with the delivery pattern that limits it. |
 | 2026-10-22 | **Phase 37.** New MCP-specific row: shadow agents. Kubernetes discovery finds labelled workloads nobody registered and bindings whose workload is gone, and binds a running one by its service-account subject on an administrator's request; discovery's read-only bearer is pinned to the API server. Known boundary: discovery sees only workloads that carry the label; an agent deployed without it stays invisible to discovery (and, without a key or binding, to PAMvMCP). |
 | 2026-10-22 | **Phase 36.** Valid accounts and standing host credentials: a vaulted password is rotated on its target and in the vault together, proven by a fresh login first, put back otherwise; the reviews flag passwords past their rotation period. New known boundary: an ssh account that runs `chpasswd` through sudo may set any account's password; scope the rule. |

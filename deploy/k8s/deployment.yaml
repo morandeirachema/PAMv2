@@ -30,7 +30,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.38
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.39
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }
@@ -52,6 +52,11 @@ spec:
             # - { name: PAM_ALERT_FORMAT, value: slack }
             # - { name: PAM_APPROVAL_LINKS, value: "true" }
             # - { name: PAM_PUBLIC_URL, value: "https://pam.example.com" }
+            # SIEM streaming (off by default): the trail as OCSF, at-least-once, to one sink;
+            # the bearer is a mounted file, re-read for every batch.
+            # - { name: PAM_SIEM_URL, value: "https://collector.example/ingest" }
+            # - { name: PAM_SIEM_TOKEN_FILE, value: /var/run/secrets/siem/token }
+            # - { name: PAM_SIEM_SYSLOG, value: "tls://syslog.example:6514" }
           envFrom:
             - secretRef: { name: pamvmcp-secrets }
           volumeMounts:

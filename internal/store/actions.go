@@ -120,3 +120,13 @@ const (
 	ActionApprovalLinksIssued = "approval.links_issued"
 	ActionApprovalLinkRefused = "approval.link_refused"
 )
+
+// SIEM streaming (Phase 39), actor `system`: the export to the configured sink
+// failed (written at most once a minute while it keeps failing, so the trail
+// it exports is never flooded) and recovered after failing. siem.lagging is
+// the alert type for an export that fell behind; it is alerted, not trailed.
+const (
+	ActionSIEMExportFailed    = "siem.export_failed"
+	ActionSIEMExportRecovered = "siem.export_recovered"
+	ActionSIEMLagging         = "siem.lagging"
+)

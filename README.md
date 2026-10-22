@@ -169,9 +169,13 @@ agent in one call; from then on the workload authenticates with its own projecte
 Humans never connect *through* PAMvMCP. They have three roles, administrator, approver and
 auditor, and a deliberately austere **AS/400 green-screen console** to use them from.
 
+Everything the trail records also **streams to your SIEM** as OCSF: an HTTPS collector or syslog
+over TLS, after a durable cursor that moves only once the SIEM took the batch, from one replica at
+a time. A SIEM that is down stops the export, never a brokered call.
+
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–38 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–39 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -217,7 +221,8 @@ one tag each.
 | 36 | Rotation on the target: a vaulted password on an ssh or postgres target changed where it is used, over a session the old one opened, proven by a fresh login before the vault follows, put back otherwise; `PAM_ROTATE_AFTER_DAYS` turns old passwords into review findings | ✅ v0.1.36 |
 | 37 | Kubernetes discovery: the workloads labelled `pamvmcp.io/agent`, listed through the API server with PAMvMCP's own service account, classified registered / unregistered / mismatch / stale against the registry; a running one bound to a new agent by its service-account subject in one call | ✅ v0.1.37 |
 | 38 | Approval channels: a parked call's alert as a Slack or Teams card, with one signed, single-use decision link per human the rule names (never an owner); opening a link decides nothing, the POST decides through the same gates as the console, under that human's name | ✅ v0.1.38 |
-| 39–43 | SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 39 | SIEM streaming: the trail as OCSF to an HTTPS collector (NDJSON, bearer from a file, signed) or syslog over TLS (RFC 5424/5425), after a durable cursor that moves only once the batch was taken (at-least-once, de-duplicated by row id), one replica at a time under a lease; a SIEM that is down stops the cursor, never a call | ✅ v0.1.39 |
+| 40–43 | Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 

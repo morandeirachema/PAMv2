@@ -78,6 +78,12 @@ services:
       # PAM_ALERT_FORMAT: slack
       # PAM_APPROVAL_LINKS: "true"
       # PAM_PUBLIC_URL: https://pam.example.com
+      # SIEM streaming: the trail as OCSF to one sink, at-least-once, from one
+      # replica at a time; the bearer file is re-read for every batch
+      # PAM_SIEM_URL: https://collector.example/ingest
+      # PAM_SIEM_TOKEN_FILE: /etc/pamvmcp/siem-token
+      # PAM_SIEM_SYSLOG: tls://syslog.example:6514
+      # PAM_SIEM_CA: /etc/pamvmcp/siem-ca.pem
     volumes:
       # Your policy and deny list replace the shipped examples.
       - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro

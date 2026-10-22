@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–38 shipped (v0.1.38) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–39 shipped (v0.1.39) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -118,6 +118,11 @@ flowchart TB
 The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
 network interface than Zone H traffic: agents never see the administration surface.
 
+One flow leaves the control plane outward without being a target: the **SIEM export** (Phase 39)
+carries the primary trail, as OCSF, from Zone 2 through Zone 1 to the operator's SIEM, over HTTPS
+or syslog over TLS. It carries what the trail carries and no more (never a secret), from one
+replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
+
 ## 3. Components (responsibility view)
 
 | Component | Responsibility | Status |
@@ -145,6 +150,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
+| **SIEM streaming** | Off by default. The trail pushed as OCSF to one sink (an HTTPS collector, NDJSON, bearer and signature; or syslog over TLS, RFC 5424/5425) after a durable cursor that moves only once the batch was taken: at-least-once, de-duplicated by row id, never past a row still committing, one replica at a time under a lease; a SIEM that is down stops the cursor and is itself recorded, never a call | ✅ Phase 39 |
 | **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
 | **Session recording** | Off by default; with a retention set, every executed result is kept exactly as the agent received it (redacted, capped), sealed by the vault to its call and run, readable by auditors per run and re-verified against the executed chain row, every read recorded under the reader, expired by the minute sweep | ✅ Phase 32 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
@@ -388,6 +394,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming (§2, §3): the trail leaves the control plane as OCSF to the operator's SIEM, pushed rather than pulled, at-least-once from one replica at a time, with nothing in a request waiting on it. No new zone; one outward flow named. |
 | 2026-10-22 | **Phase 38 (v0.1.38).** Approval channels (§3, §6.2): the human in the loop can decide from Slack, Teams or a relay's message through a signed single-use link that carries no key and passes the console's gates at the click; cards render agent text as plain text. A new store table; no new zone: the link endpoint is on the administration listener. |
 | 2026-10-22 | **Phase 37 (v0.1.37).** Kubernetes discovery (§3, §4): the shadow agents of the one environment PAMvMCP runs in, found through the API server with its own service account and bound to agents by their service-account subject on an administrator's request. A new outbound flow from PAMvMCP to the API server (read-only: list pods); no new zone. |
 | 2026-10-22 | **Phase 36 (v0.1.36).** Rotation on the target (§3, §5.1): a vaulted password on an ssh or postgres target is changed where it is used and in the vault together, proven by a fresh login before the vault moves, put back otherwise; the reviews turn old passwords into findings that revoke by rotating. No new zone; the ssh and database connectors now serve an administration-only instance too. |

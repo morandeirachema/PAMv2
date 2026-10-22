@@ -275,6 +275,7 @@ type Store interface {
 	CallResultStore
 	CredentialRotationStore
 	ApprovalLinkStore
+	AuditStreamStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -672,6 +673,30 @@ type GrantLifecycleStore interface {
 type AuditCountStore interface {
 	CountAuditActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error)
 }
+
+// AuditStreamStore reads the primary trail forward, for the SIEM export
+// (Phase 39): a reader that keeps a cursor (the last id it shipped) asks for
+// what came after it, oldest first.
+type AuditStreamStore interface {
+	// ListAuditAfter returns the rows whose id is above after, oldest first,
+	// at most limit (clamped as ListAudit's). It never returns a row past one
+	// that may still be committing: ids are drawn before a row commits, so a
+	// row can become visible after a higher one has. A store that writes rows
+	// one at a time under a lock has no such window; one that does not stops
+	// before a gap in the ids until the row above the gap is AuditSettle old,
+	// after which the gap is taken to be an id no row will ever use. A cursor
+	// moved to the last row returned therefore skips no row that commits
+	// within AuditSettle of drawing its id.
+	ListAuditAfter(ctx context.Context, after int64, limit int) ([]AuditEvent, error)
+	// AuditBacklog counts the rows above after, at most max (a non-positive
+	// max counts nothing), and returns the highest id the trail holds (0 when
+	// it is empty).
+	AuditBacklog(ctx context.Context, after int64, max int) (rows int, head int64, err error)
+}
+
+// AuditSettle is how long a gap in the trail's ids is waited on before the
+// forward reader passes it (AuditStreamStore).
+const AuditSettle = 10 * time.Second
 
 // Certification is a reviewer's decision to keep a finding as it is (Phase
 // 25): the finding of that kind on that subject id is hidden until Until, then
