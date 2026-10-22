@@ -147,6 +147,33 @@ rules:
 	if verdict["effect"] != "allow" || verdict["rule_id"] != "attested-only" {
 		t.Fatalf("evaluate: %v", verdict)
 	}
+	// So does the replay (gap G44): a candidate that admits keys only flips the
+	// bound agent's recorded call from allow to deny, as it would live.
+	var sim struct {
+		Changes []struct {
+			Agent string `json:"agent"`
+			From  struct {
+				Effect string `json:"effect"`
+			} `json:"from"`
+			To struct {
+				Effect string `json:"effect"`
+			} `json:"to"`
+		} `json:"changes"`
+	}
+	cand := "rules:\n  - id: keys-only\n    tool: list_targets\n    when: { caller.identity_kind: key }\n    effect: allow\n"
+	h.want(h.do("POST", "/api/policy/simulate", adminKey, map[string]any{"policy": cand}, &sim), 200)
+	found := false
+	for _, c := range sim.Changes {
+		if c.Agent == "k8s-bot" {
+			found = true
+			if c.From.Effect != "allow" || c.To.Effect != "deny" {
+				t.Fatalf("replay judged the bound agent as a key: %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the bound agent's call is missing from the replay: %+v", sim.Changes)
+	}
 	// Issuer key rotation: the next token names a new kid and is accepted
 	// once the refresh window has passed (the verifier's clock is real here,
 	// so prove the refusal before the window and leave the pickup to jwtid's

@@ -693,8 +693,9 @@ A policy edit re-decides every future call, so rehearse it before it lands. Both
 `read_audit` (auditors, approvers, administrators); neither runs a tool, writes a chain row or
 counts against an agent's rate or budget; each is audited under your name (`policy.evaluated`,
 `policy.simulated`). Both judge the caller from the registry, never from the request: the owner,
-and the agent's `kind` and `environment` (§6.3); the replay applies the agent's *current* kind
-and environment, because the chain records neither.
+and the agent's `kind` and `environment` (§6.3), and whether it is bound to a workload identity
+(`caller.identity_kind`); the replay applies the agent's *current* values, because the chain
+records none of them.
 
 **One would-be call** under the live policy, judged exactly as the broker would judge it (the
 caller projected from the agent's record, the same argument cap, the schema gate before policy):

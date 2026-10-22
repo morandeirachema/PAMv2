@@ -601,11 +601,13 @@ not name.
 
 *Closed:* the rotation drops its one-second cache, signs the hand-over with the key the stored lineage names last (409 if this replica is not signing with it), and activates the new entry with `SwapSetting` from exactly the lineage text it read (new compare-and-swap in `store.SettingStore`, both stores, conformance case); the loser of a race answers 409 and never calls `SetSignKey`, and its hand-over row stays in the chain as the record of an endorsement that did not take effect. Proof: `api.TestSignerRotationRace` (a swap that loses is 409, the lineage and the signing key are unchanged; the old handler answered 200 and published a third entry) and `api.TestConcurrentSignerRotations` (eight rotations over two replicas: every 200 is in the stored lineage and nothing else; the old handler reported 8 wins for 4 entries).
 
-### G44. Policy simulation replays every recorded call as identity kind `key` — open
+### G44. Policy simulation replays every recorded call as identity kind `key` — closed (review fixes, v0.1.30)
 
 `simulatePolicy` builds the replay identity from the actor, the owner and the registry context but
 never sets `Kind`, so a candidate rule on `caller.identity_kind` misjudges every call a bound
 (Phase 26) agent made, hiding or inventing changes. `evaluatePolicy` already uses `KindOf`.
+
+*Closed:* the replay looks each agent up once and carries `agentid.KindOf` beside its kind and environment, so `caller.identity_kind` is judged as it is enforced; an agent no longer in the registry replays as a key. Proof: `api.TestWorkloadIdentity` replays a candidate that admits keys only and sees the bound agent's call flip from allow to deny; the old replay reported deny to allow.
 
 ### G45. Retirement withdraws parked calls before it retires the agent — open
 
