@@ -31,4 +31,18 @@ func testSettings(t *testing.T, st store.Store) {
 	}
 	_, err = st.GetSetting(ctx, "")
 	wantErr(t, err, store.ErrNotFound)
+
+	// SwapSetting (gap G43): create only when absent, replace only from the
+	// value the caller read, and a stale swap changes nothing.
+	must(t, st.SwapSetting(ctx, "lineage", "", "v1"))
+	wantErr(t, st.SwapSetting(ctx, "lineage", "", "v1-again"), store.ErrConflict)
+	must(t, st.SwapSetting(ctx, "lineage", "v1", "v2"))
+	wantErr(t, st.SwapSetting(ctx, "lineage", "v1", "v3"), store.ErrConflict)
+	wantErr(t, st.SwapSetting(ctx, "absent", "x", "y"), store.ErrConflict)
+	if v, _ := st.GetSetting(ctx, "lineage"); v != "v2" {
+		t.Fatalf("swap: %s", v)
+	}
+	if _, err := st.GetSetting(ctx, "absent"); err == nil {
+		t.Fatal("a failed swap created the key")
+	}
 }

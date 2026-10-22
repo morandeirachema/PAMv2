@@ -69,19 +69,27 @@ func (s *Server) signerRoutes() {
 // readLineage returns the stored lineage, or the root alone (the custody
 // signer this replica loaded, from row 0) when nothing was ever rotated.
 func (s *Server) readLineage(ctx context.Context) ([]signerEntry, error) {
+	_, lineage, err := s.readLineageRaw(ctx)
+	return lineage, err
+}
+
+// readLineageRaw returns the stored lineage text ("" while unset, when the
+// lineage is the custody root alone) beside its parse, so a rotation can swap
+// from exactly what it read (gap G43).
+func (s *Server) readLineageRaw(ctx context.Context) (string, []signerEntry, error) {
 	raw, err := s.store.GetSetting(ctx, settingSignerLineage)
 	if errors.Is(err, store.ErrNotFound) {
 		pub := s.opts.Broker.Chain().PublicKey()
-		return []signerEntry{{Name: custodySignSeed, KID: auditchain.KeyID(pub), PublicKey: hex.EncodeToString(pub)}}, nil
+		return "", []signerEntry{{Name: custodySignSeed, KID: auditchain.KeyID(pub), PublicKey: hex.EncodeToString(pub)}}, nil
 	}
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	var lineage []signerEntry
 	if err := json.Unmarshal([]byte(raw), &lineage); err != nil || len(lineage) == 0 {
-		return nil, errors.New("signer lineage is unreadable")
+		return "", nil, errors.New("signer lineage is unreadable")
 	}
-	return lineage, nil
+	return raw, lineage, nil
 }
 
 // syncSigner makes this replica sign with the signer the lineage names, reading
@@ -135,12 +143,25 @@ func (s *Server) syncSigner(ctx context.Context) ([]signerEntry, error) {
 func (s *Server) rotateSigner(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p := principalFrom(ctx)
-	lineage, err := s.syncSigner(ctx)
+	// Sign the hand-over with the key the lineage names now, not one a
+	// one-second cache remembers, and build on exactly what was read (G43).
+	s.signer.mu.Lock()
+	s.signer.at = time.Time{}
+	s.signer.mu.Unlock()
+	if _, err := s.syncSigner(ctx); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
+		return
+	}
+	raw, lineage, err := s.readLineageRaw(ctx)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
 		return
 	}
 	chain := s.opts.Broker.Chain()
+	if lineage[len(lineage)-1].PublicKey != hex.EncodeToString(chain.PublicKey()) {
+		writeError(w, http.StatusConflict, "the signer changed while rotating; retry")
+		return
+	}
 	seedText, err := auditchain.GenerateSignSeedText()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "rng error")
@@ -180,8 +201,16 @@ func (s *Server) rotateSigner(w http.ResponseWriter, r *http.Request) {
 	}
 	entry := signerEntry{Name: name, KID: kid, PublicKey: hex.EncodeToString(newPub), FromID: row.ID, At: time.Now().UTC().Format(time.RFC3339), By: p.Name, Handover: handover}
 	lineage = append(append([]signerEntry(nil), lineage...), entry)
-	raw, _ := json.Marshal(lineage)
-	if err := s.store.PutSetting(ctx, settingSignerLineage, string(raw)); err != nil {
+	next, _ := json.Marshal(lineage)
+	// A compare-and-swap from the lineage this rotation read: of two rotations
+	// racing from the same lineage exactly one is appended; the other is told
+	// so and never signs (its hand-over row stays in the chain as a record of
+	// an endorsement that did not take effect; the lineage decides who signs).
+	if err := s.store.SwapSetting(ctx, settingSignerLineage, raw, string(next)); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, "another rotation was activated first; retry")
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "rotation recorded in the chain but not activated; retry")
 		return
 	}

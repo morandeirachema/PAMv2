@@ -546,6 +546,10 @@ type SettingStore interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	// PutSetting creates or replaces the value under key.
 	PutSetting(ctx context.Context, key, value string) error
+	// SwapSetting writes value only when the key currently holds old (absent
+	// when old is ""), else ErrConflict: a compare-and-swap for state that two
+	// replicas may change at once, such as the signer lineage (gap G43).
+	SwapSetting(ctx context.Context, key, old, value string) error
 }
 
 // GrantLifecycleStore is the time-bound side of grants (Phase 23): use stamps,

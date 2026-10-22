@@ -782,7 +782,9 @@ replica reads before it signs a head. `GET /api/audit/head` returns that `lineag
 first, each entry saying from which chain row (`from_id`) its key signs; an archived head is
 checked against the entry whose `from_id` is the highest at or below its `last_id`, and each
 entry's `handover_sig` verifies under the entry before it. The chain's HMAC key is not the
-signer, so `verify` does not change across a rotation.
+signer, so `verify` does not change across a rotation. Two rotations started at once from the
+same lineage cannot both take effect: one answers `200`, the other `409` (retry), and the losing
+key never signs a head; its hand-over row stays in the chain as the record of an attempt.
 
 ## 9. Connecting an MCP client
 

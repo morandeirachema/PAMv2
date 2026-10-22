@@ -592,12 +592,14 @@ authentication stalls for every issuer and every bound agent.
 
 *Closed:* `keyFor` takes the verifier lock only to read and write the key maps; the fetch runs under a per-issuer `fetchMu`, so callers for the same issuer wait for the one fetch and look again while other issuers are untouched; every attempt, the first and failed ones included, opens a window (`refreshEvery`, or `retryEmpty` = 10 s while no keys have loaded) in which an unknown kid is refused without a fetch. Proof: `jwtid.TestSlowIssuerDoesNotStallOthers` (a 2 s JWKS no longer delays another issuer; it did by 1.9 s before) and `jwtid.TestUnloadedIssuerFetchesOncePerWindow` (20 concurrent tokens, one fetch; there were 20 before).
 
-### G43. Two concurrent signer rotations both succeed and one lineage entry is lost — open
+### G43. Two concurrent signer rotations both succeed and one lineage entry is lost — closed (review fixes, v0.1.30)
 
 The sealed seed's name carries the new key's id, so `PutKeyMaterial` never conflicts; both
 rotations read the same lineage, both append a hand-over row, and the last `PutSetting` wins. The
 losing replica already called `SetSignKey` and signs heads with a key the published lineage does
 not name.
+
+*Closed:* the rotation drops its one-second cache, signs the hand-over with the key the stored lineage names last (409 if this replica is not signing with it), and activates the new entry with `SwapSetting` from exactly the lineage text it read (new compare-and-swap in `store.SettingStore`, both stores, conformance case); the loser of a race answers 409 and never calls `SetSignKey`, and its hand-over row stays in the chain as the record of an endorsement that did not take effect. Proof: `api.TestSignerRotationRace` (a swap that loses is 409, the lineage and the signing key are unchanged; the old handler answered 200 and published a third entry) and `api.TestConcurrentSignerRotations` (eight rotations over two replicas: every 200 is in the stored lineage and nothing else; the old handler reported 8 wins for 4 entries).
 
 ### G44. Policy simulation replays every recorded call as identity kind `key` — open
 
