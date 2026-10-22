@@ -109,6 +109,14 @@ type Options struct {
 	// is a finding (0 = 90 days).
 	ReviewIdle    time.Duration
 	ReviewCredAge time.Duration
+	// RotateAfter is the rotation period for passwords PAMvMCP can rotate on
+	// their targets (Phase 36): a password on an ssh or postgres target whose
+	// secret is older is the review finding credential_unrotated, and revoking
+	// that finding rotates it (0 = off). RotateSSHCommand is the command that
+	// changes an ssh account's password, reading `user:password` on its
+	// standard input (empty = chpasswd).
+	RotateAfter      time.Duration
+	RotateSSHCommand string
 	// AdminMCP serves /admin/mcp on the administration mux: a read-only MCP
 	// surface for humans' own assistants, under their own token (Phase 30).
 	// Needs the MCP front door (sessions and the broker's read paths).
@@ -236,6 +244,8 @@ func (s *Server) routes() {
 	m.Handle("GET /api/targets/{id}/credentials", s.authz(auth.CapReadInventory, s.listCredentials))
 	m.Handle("POST /api/targets/{id}/credentials", s.authz(auth.CapManageCredentials, s.createCredential))
 	m.Handle("DELETE /api/credentials/{id}", s.authz(auth.CapManageCredentials, s.deleteCredential))
+	// Rotation on the target (Phase 36): password credentials on ssh and postgres.
+	m.Handle("POST /api/credentials/{id}/rotate", s.authz(auth.CapManageCredentials, s.rotateCredentialHandler))
 
 	m.Handle("GET /api/targets/{id}/grants", s.authz(auth.CapReadInventory, s.listGrants))
 	m.Handle("POST /api/targets/{id}/grants", s.authz(auth.CapManageAgents, s.createGrant))

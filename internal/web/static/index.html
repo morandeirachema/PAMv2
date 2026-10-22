@@ -193,14 +193,24 @@ ${rows}
   credentials: {
     async load() { try { S.data.rows = await api('GET', `/api/targets/${S.data.target.id}/credentials`); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((c, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(c.id)}</td><td>${esc(c.username || '—')}</td><td>${esc(c.kind)}</td><td>${esc(c.header_name || c.template || '')}</td><td>${esc(c.created_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((c, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(c.id)}</td><td>${esc(c.username || '—')}</td><td>${esc(c.kind)}</td><td>${esc(c.header_name || c.template || '')}</td><td>${esc(c.created_at)}</td><td>${esc(c.rotated_at || '—')}</td></tr>`).join('');
       return header(`Work with Credentials — ${esc(S.data.target.name)}`) + `
  Type options, press Enter.          <span class="dim">Secrets are vaulted and never displayed.</span>
-   4=Delete   5=Display
-<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Kind</th><th>Header/Template</th><th>Created</th></tr>${rows}</table>
+   4=Delete   5=Display   7=Rotate on the target (password only)
+<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Kind</th><th>Header/Template</th><th>Created</th><th>Rotated</th></tr>${rows}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
-    async enter() { const o = opts(); if (!o) return; const c = S.data.rows[o.i]; if (o.v === '5') return go('display', { title: `Display Credential ${c.id}`, obj: c }); if (o.v !== '4') return say('Invalid option', true); if (!can('manage_credentials')) return say('Not authorized', true); if (!confirm(`Delete credential ${c.id}?`)) return; try { await api('DELETE', `/api/credentials/${c.id}`); say('Credential deleted'); this.load(); } catch (e) { say(e.message, true); } },
+    async enter() {
+      const o = opts(); if (!o) return; const c = S.data.rows[o.i];
+      if (o.v === '5') return go('display', { title: `Display Credential ${c.id}`, obj: c });
+      if (o.v === '7') {
+        if (!can('manage_credentials')) return say('Not authorized', true);
+        if (!confirm(`Rotate the password of ${c.username} on ${S.data.target.name}? The target and the vault both change; the new password is never shown.`)) return;
+        try { await api('POST', `/api/credentials/${c.id}/rotate`); say(`Password of ${c.username} rotated and verified`); this.load(); } catch (e) { say(e.message, true); }
+        return;
+      }
+      if (o.v !== '4') return say('Invalid option', true); if (!can('manage_credentials')) return say('Not authorized', true); if (!confirm(`Delete credential ${c.id}?`)) return; try { await api('DELETE', `/api/credentials/${c.id}`); say('Credential deleted'); this.load(); } catch (e) { say(e.message, true); }
+    },
     create() { if (!can('manage_credentials')) return say('Not authorized', true); go('createcred', { target: S.data.target }); }
   },
 

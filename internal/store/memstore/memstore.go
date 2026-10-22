@@ -196,6 +196,7 @@ func (m *Memstore) GetCredential(_ context.Context, id int64) (*store.Credential
 	if !ok {
 		return nil, store.ErrNotFound
 	}
+	c = cloneCred(c)
 	return &c, nil
 }
 
@@ -203,6 +204,9 @@ func (m *Memstore) ListCredentials(_ context.Context, targetID int64) ([]store.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	all := sortedByID(m.creds, func(c store.Credential) int64 { return c.ID })
+	for i := range all {
+		all[i] = cloneCred(all[i])
+	}
 	if targetID <= 0 {
 		return all, nil
 	}

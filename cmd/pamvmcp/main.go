@@ -401,29 +401,40 @@ func run() error {
 		// roots and plaintext rule: one policy for every outbound leg that
 		// carries an injected credential.
 		opts.HTTP = httpexec.Config{Timeout: cfg.HTTPTimeout, MaxBytes: int64(cfg.HTTPMaxBytes), CA: opts.Upstream.CA, AllowHTTP: cfg.UpstreamAllowHTTP}
-		opts.DB = dbexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, SSLMode: cfg.DBSSLMode}
 		opts.JITMaxMinutes = cfg.JITMaxMin
 		opts.DelegationMaxMinutes = cfg.DelegationMaxMin
-		switch cfg.DBSSLMode {
-		case "disable":
-			log.Warn("PAM_DB_SSLMODE=disable: the injected database password travels to targets in the clear")
-		case "require":
-			log.Warn("PAM_DB_SSLMODE=require encrypts the database leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify-full with a CA.")
-		}
-		opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout, CertTTL: cfg.SSHCertTTL, CertSourceAddress: cfg.SSHCertSource}
-		if cfg.SSHKnownHosts != "" {
-			cb, err := knownhosts.New(cfg.SSHKnownHosts)
-			if err != nil {
-				return fmt.Errorf("PAM_SSH_KNOWN_HOSTS: %w", err)
-			}
-			opts.SSH.HostKeyCallback = cb
-			log.Info("ssh host keys pinned", "file", cfg.SSHKnownHosts)
-		} else {
-			opts.SSH.HostKeyCallback = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented, logged trust-any default
-			log.Warn("no PAM_SSH_KNOWN_HOSTS: target host keys are NOT verified; set it before trusting ssh_exec output")
-		}
 	} else {
 		log.Warn("MCP front door is off (PAM_MCP_ADDR=off): administration-only instance")
+	}
+	// The ssh and postgres connectors serve the brokered tools and, on any
+	// instance, credential rotation (Phase 36): an administrator rotating a
+	// password reaches the host under the same host-key pinning and the
+	// database under the same sslmode the tools use.
+	opts.DB = dbexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, SSLMode: cfg.DBSSLMode}
+	switch cfg.DBSSLMode {
+	case "disable":
+		log.Warn("PAM_DB_SSLMODE=disable: the injected database password travels to targets in the clear")
+	case "require":
+		log.Warn("PAM_DB_SSLMODE=require encrypts the database leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify-full with a CA.")
+	}
+	opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout, CertTTL: cfg.SSHCertTTL, CertSourceAddress: cfg.SSHCertSource}
+	if cfg.SSHKnownHosts != "" {
+		cb, err := knownhosts.New(cfg.SSHKnownHosts)
+		if err != nil {
+			return fmt.Errorf("PAM_SSH_KNOWN_HOSTS: %w", err)
+		}
+		opts.SSH.HostKeyCallback = cb
+		log.Info("ssh host keys pinned", "file", cfg.SSHKnownHosts)
+	} else {
+		opts.SSH.HostKeyCallback = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented, logged trust-any default
+		log.Warn("no PAM_SSH_KNOWN_HOSTS: target host keys are NOT verified; set it before trusting ssh_exec output")
+	}
+	// Credential rotation on the target (Phase 36): the ssh password command,
+	// and the period past which a rotatable password is a review finding.
+	opts.RotateSSHCommand = cfg.RotateSSHCommand
+	opts.RotateAfter = time.Duration(cfg.RotateAfterDays) * 24 * time.Hour
+	if cfg.RotateAfterDays > 0 {
+		log.Info("password rotation period set", "rotate_after_days", cfg.RotateAfterDays, "ssh_command", cfg.RotateSSHCommand)
 	}
 	srv, err := api.New(st, v, resolver, opts)
 	if err != nil {

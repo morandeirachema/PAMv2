@@ -2,7 +2,7 @@
 // right now (Phase 25): nothing is scheduled and nothing is stored but the
 // human's decisions. The vendor platforms call this ownership, least privilege
 // and decommissioning of stale, orphaned and abandoned identities; here it is
-// seven rules over the store, each small enough to be read in one line, so a
+// eight rules over the store, each small enough to be read in one line, so a
 // reviewer always knows why a row is in front of them.
 package review
 
@@ -19,17 +19,20 @@ import (
 // Finding kinds, in the order findings are listed. The kind is part of the
 // certify/revoke URL and of the audit detail, so the names are stable.
 const (
-	KindAgentIdle         = "agent_idle"         // an active agent nobody has used for the review period
-	KindAgentOrphaned     = "agent_orphaned"     // an agent whose owner is no longer a user
-	KindKeyNoExpiry       = "key_no_expiry"      // an active agent key that never expires
-	KindGrantUnused       = "grant_unused"       // a live grant no call has used for the review period
-	KindGrantStanding     = "grant_standing"     // a live grant with no expiry (standing privilege)
-	KindCredentialOld     = "credential_old"     // a credential older than the rotation age
-	KindTargetUnreachable = "target_unreachable" // a target no agent holds a live grant to
+	KindAgentIdle     = "agent_idle"     // an active agent nobody has used for the review period
+	KindAgentOrphaned = "agent_orphaned" // an agent whose owner is no longer a user
+	KindKeyNoExpiry   = "key_no_expiry"  // an active agent key that never expires
+	KindGrantUnused   = "grant_unused"   // a live grant no call has used for the review period
+	KindGrantStanding = "grant_standing" // a live grant with no expiry (standing privilege)
+	KindCredentialOld = "credential_old" // a credential older than the rotation age
+	// KindCredentialUnrotated (Phase 36): a password PAMvMCP can rotate on its
+	// target (ssh, postgres) whose secret is older than the rotation period.
+	KindCredentialUnrotated = "credential_unrotated"
+	KindTargetUnreachable   = "target_unreachable" // a target no agent holds a live grant to
 )
 
 // Kinds lists every kind in listing order.
-var Kinds = []string{KindAgentIdle, KindAgentOrphaned, KindKeyNoExpiry, KindGrantUnused, KindGrantStanding, KindCredentialOld, KindTargetUnreachable}
+var Kinds = []string{KindAgentIdle, KindAgentOrphaned, KindKeyNoExpiry, KindGrantUnused, KindGrantStanding, KindCredentialOld, KindCredentialUnrotated, KindTargetUnreachable}
 
 // Known reports whether kind is one of Kinds.
 func Known(kind string) bool {
@@ -63,11 +66,35 @@ type Source interface {
 	ListUsers(ctx context.Context) ([]store.User, error)
 }
 
-// Findings evaluates the seven rules at now. idle is the review period (an
-// agent or grant unused for longer than it is a finding); credAge is the age
-// past which a credential should have been rotated. The result is sorted by
-// kind (listing order) then id, so two replicas and two refreshes agree.
+// Periods are the ages the rules judge by. Idle is the review period (an agent
+// or grant unused for longer is a finding); CredAge is the age past which a
+// credential's secret should have been replaced; RotateAfter (Phase 36) is the
+// rotation period for passwords PAMvMCP rotates on their targets, 0 when no
+// rotation period is set.
+type Periods struct {
+	Idle, CredAge, RotateAfter time.Duration
+}
+
+// Findings evaluates the rules at now with no rotation period.
 func Findings(ctx context.Context, st Source, now time.Time, idle, credAge time.Duration) ([]Finding, error) {
+	return FindingsWith(ctx, st, now, Periods{Idle: idle, CredAge: credAge})
+}
+
+// RotatableKind reports whether a credential of kind on a target of
+// targetKind can be rotated on the target (Phase 36): a password on ssh or
+// postgres.
+func RotatableKind(kind, targetKind string) bool {
+	return kind == store.CredPassword && (targetKind == store.TargetKindSSH || targetKind == store.TargetKindPostgres)
+}
+
+// FindingsWith evaluates the eight rules at now. A secret's age counts from
+// its last rotation, or its creation. With a rotation period set, a rotatable
+// password is judged by it alone (credential_unrotated, which revoking
+// rotates); every other credential by CredAge (credential_old). The result is
+// sorted by kind (listing order) then id, so two replicas and two refreshes
+// agree.
+func FindingsWith(ctx context.Context, st Source, now time.Time, p Periods) ([]Finding, error) {
+	idle, credAge := p.Idle, p.CredAge
 	keys, err := st.ListAgentKeys(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("review: agents: %w", err)
@@ -93,8 +120,10 @@ func Findings(ctx context.Context, st Source, now time.Time, idle, credAge time.
 		owners[strings.ToLower(u.Username)] = true
 	}
 	targetName := make(map[int64]string, len(targets))
+	targetKind := make(map[int64]string, len(targets))
 	for _, t := range targets {
 		targetName[t.ID] = t.Name
+		targetKind[t.ID] = t.Kind
 	}
 
 	var out []Finding
@@ -135,12 +164,22 @@ func Findings(ctx context.Context, st Source, now time.Time, idle, credAge time.
 		}
 	}
 	for _, c := range creds {
-		if now.Sub(c.CreatedAt) > credAge {
-			subject := nameOr(targetName, c.TargetID) + "/" + c.Kind
-			if c.Username != "" {
-				subject = nameOr(targetName, c.TargetID) + "/" + c.Username
+		subject := nameOr(targetName, c.TargetID) + "/" + c.Kind
+		if c.Username != "" {
+			subject = nameOr(targetName, c.TargetID) + "/" + c.Username
+		}
+		since := "created " + ago(now, c.CreatedAt)
+		if c.RotatedAt != nil {
+			since = "rotated " + ago(now, *c.RotatedAt)
+		}
+		if p.RotateAfter > 0 && RotatableKind(c.Kind, targetKind[c.TargetID]) {
+			if now.Sub(c.SecretSince()) > p.RotateAfter {
+				out = append(out, Finding{Kind: KindCredentialUnrotated, Subject: subject, ID: c.ID, Evidence: since + "; rotation period " + days(p.RotateAfter), Suggest: "rotate the password on the target"})
 			}
-			out = append(out, Finding{Kind: KindCredentialOld, Subject: subject, ID: c.ID, Evidence: "created " + ago(now, c.CreatedAt) + "; rotation age " + days(credAge), Suggest: "delete the credential and vault a rotated one"})
+			continue
+		}
+		if now.Sub(c.SecretSince()) > credAge {
+			out = append(out, Finding{Kind: KindCredentialOld, Subject: subject, ID: c.ID, Evidence: since + "; rotation age " + days(credAge), Suggest: "delete the credential and vault a rotated one"})
 		}
 	}
 	for _, t := range targets {

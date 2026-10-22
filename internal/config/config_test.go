@@ -221,3 +221,30 @@ func TestHTTPCallBounds(t *testing.T) {
 		t.Fatalf("%v %v", cfg, err)
 	}
 }
+
+// Phase 36: rotation is off by default, its period bounded, and the ssh
+// password command one plain line (default chpasswd).
+func TestRotationSettings(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.RotateAfterDays != 0 || cfg.RotateSSHCommand != "chpasswd" {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+	for v, want := range map[string]string{"-1": "0 (off) to 3650", "3651": "0 (off) to 3650", "weekly": "PAM_ROTATE_AFTER_DAYS"} {
+		t.Setenv("PAM_ROTATE_AFTER_DAYS", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%q: %v", v, err)
+		}
+	}
+	t.Setenv("PAM_ROTATE_AFTER_DAYS", "60")
+	t.Setenv("PAM_ROTATE_SSH_COMMAND", "sudo -n chpasswd")
+	if cfg, err := Load(); err != nil || cfg.RotateAfterDays != 60 || cfg.RotateSSHCommand != "sudo -n chpasswd" {
+		t.Fatalf("set: %+v %v", cfg, err)
+	}
+	for _, bad := range []string{"chpasswd\nreboot", strings.Repeat("x", 257)} {
+		t.Setenv("PAM_ROTATE_SSH_COMMAND", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_ROTATE_SSH_COMMAND") {
+			t.Fatalf("%q accepted: %v", bad, err)
+		}
+	}
+}

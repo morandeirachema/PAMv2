@@ -58,7 +58,7 @@ func (s *Server) reviewCredAge() time.Duration {
 
 // reviewFindings computes every finding and splits off the certified ones.
 func (s *Server) reviewFindings(ctx context.Context, now time.Time) (open, certified []review.Finding, err error) {
-	all, err := review.Findings(ctx, s.store, now, s.reviewIdle(), s.reviewCredAge())
+	all, err := review.FindingsWith(ctx, s.store, now, review.Periods{Idle: s.reviewIdle(), CredAge: s.reviewCredAge(), RotateAfter: s.opts.RotateAfter})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,6 +95,8 @@ func (s *Server) listReviews(w http.ResponseWriter, r *http.Request) {
 		"certified": len(certified),
 		"idle_days": int(s.reviewIdle().Hours() / 24),
 		"cred_days": int(s.reviewCredAge().Hours() / 24),
+		// Phase 36: the rotation period for rotatable passwords, 0 when unset.
+		"rotate_days": int(s.opts.RotateAfter.Hours() / 24),
 	})
 }
 
@@ -165,8 +167,10 @@ func (s *Server) certifyReview(w http.ResponseWriter, r *http.Request) {
 // revokeReview applies the finding's suggestion through the inventory's own
 // paths: a grant is deleted as DELETE /api/grants/{id} deletes it, an agent is
 // retired as POST /api/agents/{id}/retire retires it, a credential is deleted
-// as DELETE /api/credentials/{id} deletes it. Findings that only a human can
-// act on (a key with no expiry, a target nobody reaches) answer 409.
+// as DELETE /api/credentials/{id} deletes it, an unrotated password is rotated
+// as POST /api/credentials/{id}/rotate rotates it (Phase 36). Findings that
+// only a human can act on (a key with no expiry, a target nobody reaches)
+// answer 409.
 func (s *Server) revokeReview(w http.ResponseWriter, r *http.Request) {
 	f, ok := s.reviewTarget(w, r)
 	if !ok {
@@ -224,6 +228,27 @@ func (s *Server) revokeReview(w http.ResponseWriter, r *http.Request) {
 		}
 		s.audit(ctx, p.Name, "credential.delete", fmt.Sprintf("cred:%d target_id:%d user:%s", f.ID, c.TargetID, c.Username))
 		action = "credential_deleted"
+	case review.KindCredentialUnrotated:
+		c, err := s.store.GetCredential(ctx, f.ID)
+		if err != nil {
+			writeError(w, storeStatus(err), "credential not found")
+			return
+		}
+		t, err := s.store.GetTarget(ctx, c.TargetID)
+		if err != nil {
+			writeError(w, storeStatus(err), "target not found")
+			return
+		}
+		if err := rotatable(t, c); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		// The rotation writes its own rows (started, then rotated or failed).
+		if _, fail := s.rotateWithLease(ctx, p.Name, t, c); fail != nil {
+			writeRotationFailure(w, fail)
+			return
+		}
+		action = "credential_rotated"
 	default:
 		writeError(w, http.StatusConflict, "nothing to revoke; certify it, or act in the inventory")
 		return

@@ -40,6 +40,8 @@ var findingExact = map[string]bool{
 	store.ActionHTTPBlocked: true,
 	// Phase 35: a login minted for one call outlived it.
 	store.ActionDBRoleDropFailed: true,
+	// Phase 36: a rotation that did not complete; the target may need a human.
+	store.ActionCredentialRotationFailed: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below

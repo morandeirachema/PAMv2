@@ -62,6 +62,10 @@ services:
       # ssh_ca credentials: per-call certificate validity and the address hosts see us from
       # PAM_SSH_CERT_TTL_SEC: "120"
       # PAM_SSH_CERT_SOURCE: 203.0.113.10/32
+      # Password rotation on the target: the review period, and the command that
+      # changes an ssh account's password (it reads user:password on stdin)
+      # PAM_ROTATE_AFTER_DAYS: "90"
+      # PAM_ROTATE_SSH_COMMAND: "sudo -n chpasswd"
     volumes:
       # Your policy and deny list replace the shipped examples.
       - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro
