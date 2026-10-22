@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–29 (v0.1.28). **Audit of 2026-10-19:** two
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 (v0.1.29). **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -13,6 +13,9 @@
 > console, the manifests, CI, and the seven living documents checked against each other and against
 > the code) plus the toolchain run for real. Each finding was confirmed by tracing the path and, where
 > cheap, by a throwaway probe test. It is recorded in its own section below (G32–G39).
+>
+> **Review of 2026-10-22:** a code review of Phases 19–30 (`v0.1.17..v0.1.29`), each finding checked
+> against the code before it was recorded (G40–G49).
 
 ## How to read this
 
@@ -546,10 +549,94 @@ approval without re-running policy (only the agent key is re-validated), so with
 rule changed to `deny` between parking and decision does not stop an approved call. Grants are
 re-checked inside `Execute`, so a revoked grant does.
 
+## Review of Phases 19–30 (2026-10-22)
+
+A read-only code review of `v0.1.17..v0.1.29` (Phases 19–30, about 10.9k non-test lines). Every
+finding was then checked against the code before it was recorded; G40 was also confirmed by a
+throwaway probe (`ScrubValue` over `{"rows": [][]any{{"<secret>", "password=…"}}}` returned
+`n=0` with the data unchanged).
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 0 | — |
+| High | 0 | — |
+| Medium | 3 | a redaction blind spot on the database leg; an operator stop that reads as agent risk; an unauthenticated stall of workload login |
+| Low | 5 | a rotation race; a replay that drops the identity kind; a retire that withdraws before it retires; an existence oracle; a re-enable that does not stick |
+| Hardening | 2 | a start-up check that locks every row; action names outside their one home |
+
+### G40. `db_query` rows are never scrubbed by the redactor — open
+
+`redact.Set.walk` descends into `string`, `map[string]any`, `[]any`, `[]map[string]any` and
+`[]string`. `db_query` returns its rows as `dbexec.Result.Rows`, a `[][]any`, which matches no
+case, so neither the opened role password (`MarkOpened`) nor any secret-shaped value in a row
+is removed. Phase 21's guarantee holds for `ssh_exec` and the upstream gateway only.
+
+### G41. The kill switch feeds the risk score and can suspend every agent — open
+
+A call refused by the engaged kill switch is chained as `broker.tool_call.denied` under the
+agent and the dispatcher hands it to `riskAfter`; each counts two points. With
+`PAM_RISK_SUSPEND_AT` set, agents that retry during an incident are suspended one by one under
+actor `system`, stay suspended after the release, and the trail blames `risk` for an operator stop.
+
+### G42. A JWKS fetch runs under the verifier-wide lock, unthrottled until keys load — open
+
+`jwtid.Verifier.keyFor` holds `v.mu` across `fetchJWKS` (up to 10 s), and the once-a-minute
+refresh limit applies only once `st.keys` is set. While an issuer's keys have not loaded (an
+unreachable JWKS at start, a failed first fetch), every token naming that issuer, signature
+unchecked because the key comes first, triggers another fetch queued behind the one lock, so
+authentication stalls for every issuer and every bound agent.
+
+### G43. Two concurrent signer rotations both succeed and one lineage entry is lost — open
+
+The sealed seed's name carries the new key's id, so `PutKeyMaterial` never conflicts; both
+rotations read the same lineage, both append a hand-over row, and the last `PutSetting` wins. The
+losing replica already called `SetSignKey` and signs heads with a key the published lineage does
+not name.
+
+### G44. Policy simulation replays every recorded call as identity kind `key` — open
+
+`simulatePolicy` builds the replay identity from the actor, the owner and the registry context but
+never sets `Kind`, so a candidate rule on `caller.identity_kind` misjudges every call a bound
+(Phase 26) agent made, hiding or inventing changes. `evaluatePolicy` already uses `KindOf`.
+
+### G45. Retirement withdraws parked calls before it retires the agent — open
+
+`retireAgent` calls `WithdrawAllOf` and then `RetireAgentKey`. A retirement that then fails (a
+concurrent retire answers `ErrConflict`, or a store error) has already cancelled every parked
+call as `agent retired` while the agent stays active, and a call parked between the two steps
+survives the retirement.
+
+### G46. `release_access` tells an unknown target from one the agent holds no grant on — open
+
+The tool answers `target not available` for a name that does not exist and `no grant to release`
+for one that does, so any agent can learn which target names exist, which zero standing access
+and `request_access` are careful not to reveal.
+
+### G47. A re-enabled risk-suspended agent is suspended again by its next refusal — open
+
+Re-enabling clears nothing in the rolling window, so the score is still at or above the
+threshold and the next `denied` or `failed` outcome suspends the agent again; an administrator's
+re-enable has no effect until the window (24 h by default) moves past the old signals.
+
+### G48. The start-up vault check locks every vault row in one transaction — open
+
+`startupVaultCheck` runs the full `Rewrap` walk, which on PostgreSQL takes `SELECT … FOR UPDATE`
+on every credential, key-material and stored-outcome row in one transaction while it decrypts
+each; during a rolling restart live replicas block on those rows until the check commits.
+
+### G49. Phase 19–30 action names live outside `store/actions.go` — open
+
+`auth.ActionBootstrapRefused`, `api.ActionAgentSuspended`, `api.ActionInsufficientScope`,
+`api.ActionPolicyEvaluated` / `Simulated` and `api.ActionReviewCertified` / `Revoked` are
+declared in their packages, and new literals (`agent.killed`, `agent.retired`, `grant.expired`,
+`grant.jit_issued`, `grant.released`, `killswitch.*`, `upstream.token_*`) are typed inline, so a
+counter or the OCSF classifier cannot name them without importing `api` or re-typing the string.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Review of Phases 19–30 recorded: G40–G49, all open. |
 | 2026-10-22 | Phase 29 (v0.1.28) closes the G31 remainder: KEK re-wrap, signer rotation, bootstrap-only key. |
 | 2026-10-21 | Phase 18 (v0.1.17) closes G32–G39 and the documentation drift, one commit each. |
 | 2026-10-21 | Second audit recorded: G32–G39 and the documentation drift, all open. |
