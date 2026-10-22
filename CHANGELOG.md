@@ -6,6 +6,33 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.37 — 2026-10-22
+
+- Phase 37 — Kubernetes discovery. `PAM_K8S_DISCOVERY` (`off` by default, `in-cluster`, or an
+  API server URL with `PAM_K8S_CA_FILE` and `PAM_K8S_TOKEN_FILE`), `PAM_K8S_ISSUER` (the
+  cluster's service-account issuer; must be one of `PAM_AGENT_ISSUERS_FILE`'s, checked at start)
+  and `PAM_K8S_NAMESPACES` (empty = all). Needs the issuers file and the MCP front door.
+- `GET /api/discovery/k8s` (`manage_agents`) lists the pods labelled `pamvmcp.io/agent` with
+  PAMvMCP's own service account, one item per service account (the subject its token carries):
+  `registered`, `mismatch` (bound under another name, or an unusable or conflicting label),
+  `unregistered` (a shadow agent) or `stale` (bound, but nothing labelled runs under it in a
+  scanned namespace), with workloads, pod count, problem and the agent row, and counts per class.
+- `POST /api/discovery/k8s/register {namespace, service_account, name?, owner, …}`
+  (`manage_agents`) re-reads the namespace and binds the service account to a new agent only
+  when a labelled workload runs under it now (409 otherwise), through the same `addAgent` path as
+  `POST /api/agents`; the name defaults to the label. `agent.create` carries `via:discovery
+  namespace: service_account: workloads:`. No key is minted; no new action.
+- `internal/k8s`: a standard-library Kubernetes client (TLS 1.2+ against the cluster CA, no
+  environment proxy, no redirects, a timeout, 8 MiB bodies, `continue` paging, escaped paths, a
+  token re-read from disk on every request) and `k8stest`, an in-process API server. Built to be
+  reused by the Kubernetes tools (Phase 40).
+- Console menu 11, *Discover Agents (Kubernetes)*. `deploy/k8s/discovery-rbac.yaml` (optional
+  ServiceAccount, ClusterRole `get,list` pods, ClusterRoleBinding) and commented switches in the
+  Deployment and NetworkPolicy. `api.addAgent` is the shared agent-creation core.
+- Proof: `api.TestKubernetesDiscovery`, `TestKubernetesDiscoveryOffByDefault`;
+  `k8s.TestListPodsPagingAndTokenRotation`, `TestClientBounds`, `TestConfigValidation`,
+  `TestServiceAccountSubject`; `config.TestK8sDiscovery`; `main.TestK8sDiscoveryStartup`.
+
 ## v0.1.36 — 2026-10-22
 
 - Phase 36 — credential rotation on the target. `POST /api/credentials/{id}/rotate`

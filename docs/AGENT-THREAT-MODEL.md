@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–36 shipped (v0.1.36); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–37 shipped (v0.1.37); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -66,6 +66,7 @@ shaped the way it is.
 | **Unbounded output into the context window** | A permitted `cat /var/log/huge` floods the model and the PAM host | Output bounded at the SSH primitive (4 MiB) and again per agent (`PAM_MAX_RESULT_BYTES`); truncation is reported structurally, never inferred (3) |
 | **Approval by the requester** | The human running the agent approves their own agent's call | The agent key's owner is mandatory and may not approve; approvers must belong to the rule's groups (4) |
 | **Stale approval** | A key disabled after a call parked still gets its call executed when a human approves | The agent is re-validated at decision time; disabled, expired or retired → refused (4, 19); retirement withdraws the parked calls outright, so nothing is left to approve (19) |
+| **Shadow agent** | A workload someone deployed as an agent and nobody registered: it holds a credential PAMvMCP never brokers, or waits to be handed one; a registered agent whose workload is gone keeps its binding for whoever reuses the service account | Kubernetes discovery (37) lists every workload labelled `pamvmcp.io/agent` with PAMvMCP's own service account and sets each service account against the registry: `unregistered` is the shadow agent, `stale` the binding with nothing behind it. Registration binds only a service account a labelled pod runs under at that moment, under a trusted issuer, through the ordinary path (owner, `agent.create … via:discovery`), and mints no key. Discovery's own bearer goes to the configured API server only: no proxy, no redirect |
 | **Orphaned or abandoned agent** | An agent nobody is accountable for keeps its grants for ever | The owner is mandatory and transferable, offboarding suspends what the human owned (14), and retire is the terminal step that removes the grants with the key (19) |
 | **Runaway or compromised agent, incident under way** | An agent is looping, exfiltrating or driven by a hijacked session, and every second counts | A per-agent kill (`POST /api/agents/{id}/kill`) suspends the key on every replica at once and withdraws its parked calls; a cluster-wide kill switch denies every call before policy, refuses every collection and decision, keeps sessions answering so agents fail legibly, and refuses on a replica that cannot read it; both need a reason and are audited and alerted under the human (22) |
 | **Resume-token theft** | A stranger spends a leaked resume token | Token bound to the parking agent's subject; single use; stored as a hash; spent atomically (4) |
@@ -101,6 +102,10 @@ hardening items are still stated there.
   for `chpasswd`, which lets the account set any account's password. Scope it with a wrapper
   that only changes the caller's own. A rotation PAMvMCP cannot put back is recorded as
   `unknown` and alerted, never repaired silently: a human resets the account.
+- **Discovery sees only what is labelled, and reads pod specs.** Kubernetes discovery (Phase
+  37) lists pods carrying `pamvmcp.io/agent`; an agent deployed without the label is invisible
+  to it. Listing pods needs `list` on pods, which also reads their specs: bind the role per
+  namespace (`PAM_K8S_NAMESPACES`) rather than cluster-wide where that matters.
 - **Enumeration through refusal.** A granted-but-denied call refuses differently from a
   nonexistent target; an agent can learn a target exists. Not closed here.
 - **`scope` is a label, not a constraint.** It renders into the audit record and asserts the
@@ -110,6 +115,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 37.** New MCP-specific row: shadow agents. Kubernetes discovery finds labelled workloads nobody registered and bindings whose workload is gone, and binds a running one by its service-account subject on an administrator's request; discovery's read-only bearer is pinned to the API server. Known boundary: discovery sees only workloads that carry the label; an agent deployed without it stays invisible to discovery (and, without a key or binding, to PAMvMCP). |
 | 2026-10-22 | **Phase 36.** Valid accounts and standing host credentials: a vaulted password is rotated on its target and in the vault together, proven by a fresh login first, put back otherwise; the reviews flag passwords past their rotation period. New known boundary: an ssh account that runs `chpasswd` through sudo may set any account's password; scope the rule. |
 | 2026-10-22 | **Phase 35.** Valid accounts on data: an `ephemeral_role` credential leaves no standing database login; each call runs as `pam_<call id>`, a member of a template only, valid for the call's window and dropped after; a drop that cannot run is a finding and an alert, and `VALID UNTIL` still ends the role's logins. |
 | 2026-10-22 | **Phase 34.** LLM02 and a new ATLAS row, standing host credentials: with an `ssh_ca` credential the host holds no password; each call presents a certificate signed for it alone, valid for minutes, traceable from the host's log to the chain, recorded before it is presented. |

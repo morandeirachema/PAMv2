@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -530,49 +531,68 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ks)
 }
 
+// agentRequest is a new agent as POST /api/agents takes it.
+type agentRequest struct {
+	Name          string `json:"name"`
+	Owner         string `json:"owner"`
+	ExpiresInDays int    `json:"expires_in_days"`
+	agentContext
+	// Identity binds the agent to a workload identity instead of a key
+	// (Phase 26): a token from Issuer whose subject is Subject.
+	Identity *agentBinding `json:"identity"`
+}
+
+type agentBinding struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name          string `json:"name"`
-		Owner         string `json:"owner"`
-		ExpiresInDays int    `json:"expires_in_days"`
-		agentContext
-		// Identity binds the agent to a workload identity instead of a key
-		// (Phase 26): a token from Issuer whose subject is Subject.
-		Identity *struct {
-			Issuer  string `json:"issuer"`
-			Subject string `json:"subject"`
-		} `json:"identity"`
-	}
+	var in agentRequest
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	if !nameRE.MatchString(in.Name) {
-		writeError(w, http.StatusBadRequest, "name must match ^[a-z0-9][a-z0-9-]{0,62}$")
+	k, token, code, msg := s.addAgent(r.Context(), principalFrom(r.Context()), in, "")
+	if code != 0 {
+		writeError(w, code, msg)
 		return
 	}
-	if err := in.agentContext.validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if k.Bound() {
+		writeJSON(w, http.StatusCreated, map[string]any{"agent": k})
 		return
+	}
+	// The plaintext key is returned exactly once; only its hash is stored.
+	writeJSON(w, http.StatusCreated, map[string]any{"agent": k, "key": token})
+}
+
+// addAgent validates and creates an agent and writes agent.create: the one
+// path every route that registers an agent takes (POST /api/agents, and the
+// Kubernetes discovery's register, Phase 37, which appends its provenance to
+// the row through extra). On failure it returns the HTTP status and message;
+// a key agent's plaintext key is returned once, a bound agent has none.
+func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentRequest, extra string) (*store.AgentKey, string, int, string) {
+	in.Name = strings.TrimSpace(in.Name)
+	if !nameRE.MatchString(in.Name) {
+		return nil, "", http.StatusBadRequest, "name must match ^[a-z0-9][a-z0-9-]{0,62}$"
+	}
+	if err := in.agentContext.validate(); err != nil {
+		return nil, "", http.StatusBadRequest, err.Error()
 	}
 	// The owner is the human held accountable and the one person who may NOT
 	// approve this agent's calls. It must be a real user: free text would let a
 	// typo silently orphan the agent and void four-eyes.
 	if in.Owner == "" {
-		writeError(w, http.StatusBadRequest, "owner (an existing user) is required")
-		return
+		return nil, "", http.StatusBadRequest, "owner (an existing user) is required"
 	}
-	owner, err := s.store.GetUserByName(r.Context(), in.Owner)
+	owner, err := s.store.GetUserByName(ctx, in.Owner)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "owner must be an existing user")
-		return
+		return nil, "", http.StatusBadRequest, "owner must be an existing user"
 	}
 	// Bounded (G28): beyond ten years the duration arithmetic overflows into a
 	// garbage expiry, and no agent key should live that long anyway.
 	if in.ExpiresInDays < 0 || in.ExpiresInDays > maxAgentKeyDays {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("expires_in_days must be 0 (never) to %d", maxAgentKeyDays))
-		return
+		return nil, "", http.StatusBadRequest, fmt.Sprintf("expires_in_days must be 0 (never) to %d", maxAgentKeyDays)
 	}
 	// The owner is stored as the user's canonical username (gap G34): policy
 	// compares caller.on_behalf_of and not_agents exactly, while four-eyes and
@@ -586,19 +606,16 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		// would only reserve a name.
 		iss, sub := strings.TrimSpace(in.Identity.Issuer), strings.TrimSpace(in.Identity.Subject)
 		if iss == "" || sub == "" || len(iss) > maxBindingLen || len(sub) > maxBindingLen {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("identity needs issuer and subject, each at most %d characters", maxBindingLen))
-			return
+			return nil, "", http.StatusBadRequest, fmt.Sprintf("identity needs issuer and subject, each at most %d characters", maxBindingLen)
 		}
 		if s.opts.Issuers == nil || !s.opts.Issuers().Known(iss) {
-			writeError(w, http.StatusBadRequest, "identity.issuer is not a configured issuer (PAM_AGENT_ISSUERS_FILE)")
-			return
+			return nil, "", http.StatusBadRequest, "identity.issuer is not a configured issuer (PAM_AGENT_ISSUERS_FILE)"
 		}
 		k.Issuer, k.Subject = iss, sub
 	} else {
 		var err error
 		if token, err = newToken(); err != nil {
-			writeError(w, http.StatusInternalServerError, "rng error")
-			return
+			return nil, "", http.StatusInternalServerError, "rng error"
 		}
 		k.TokenHash = auth.TokenHash(token)
 	}
@@ -606,26 +623,18 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)
 		k.ExpiresAt = &exp
 	}
-	if err := s.store.CreateAgentKey(r.Context(), &k); err != nil {
-		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create agent"))
-		return
+	if err := s.store.CreateAgentKey(ctx, &k); err != nil {
+		return nil, "", storeStatus(err), s.storeErrorMessage(err, "cannot create agent")
 	}
-	p := principalFrom(r.Context())
 	identity := "identity:key"
 	if k.Bound() {
 		identity = "identity:jwt issuer:" + broker.Field(k.Issuer, 128) + " subject:" + broker.Field(k.Subject, 128)
 	}
-	if err := s.mustAudit(r.Context(), p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity)); err != nil {
-		_ = s.store.DeleteAgentKey(r.Context(), k.ID)
-		writeError(w, http.StatusServiceUnavailable, "audit unavailable; agent not created")
-		return
+	if err := s.mustAudit(ctx, p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity, extra)); err != nil {
+		_ = s.store.DeleteAgentKey(ctx, k.ID)
+		return nil, "", http.StatusServiceUnavailable, "audit unavailable; agent not created"
 	}
-	if k.Bound() {
-		writeJSON(w, http.StatusCreated, map[string]any{"agent": k})
-		return
-	}
-	// The plaintext key is returned exactly once; only its hash is stored.
-	writeJSON(w, http.StatusCreated, map[string]any{"agent": k, "key": token})
+	return &k, token, 0, ""
 }
 
 // maxBindingLen bounds an issuer URL or a subject (a SPIFFE ID or a

@@ -66,6 +66,12 @@ services:
       # changes an ssh account's password (it reads user:password on stdin)
       # PAM_ROTATE_AFTER_DAYS: "90"
       # PAM_ROTATE_SSH_COMMAND: "sudo -n chpasswd"
+      # Kubernetes discovery from outside the cluster: the API server, its CA, a
+      # token allowed to list pods (re-read on every request), the cluster's issuer
+      # PAM_K8S_DISCOVERY: https://api.example:6443
+      # PAM_K8S_CA_FILE: /etc/pamvmcp/k8s-ca.crt
+      # PAM_K8S_TOKEN_FILE: /etc/pamvmcp/k8s-token
+      # PAM_K8S_ISSUER: https://kubernetes.default.svc.cluster.local
     volumes:
       # Your policy and deny list replace the shipped examples.
       - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro

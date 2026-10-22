@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–36 shipped (v0.1.36) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–37 shipped (v0.1.37) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -153,6 +153,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
+| **Kubernetes discovery** | Off by default. With PAMvMCP's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ Phase 37 |
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
 | **Custody rotation** | Every long-lived key has a rotation path with no mixed state: the master key by an all-or-nothing re-wrap checked at start, the head signer by a signed hand-over every replica follows, and the bootstrap key by stopping to work once an administrator exists | ✅ Phase 29 |
 | **Delegation chains** | An orchestrator mints a short-lived bearer for a registered sub-agent, narrowed to tools it may call itself; the sub-agent's calls are its own, carry the actor chain and the root owner, reach only targets the whole chain holds, need an approver outside the chain, and stop when anything above them stops | ✅ Phase 31 |
@@ -183,6 +184,13 @@ flat as `orch>worker`): it reaches only targets every agent in the chain holds, 
 its calls names the chain and the root owner, policy sees `caller.delegator`, and no owner of an
 agent in the chain may approve its call. The chain is re-checked on every request, so stopping
 any agent above the sub-agent stops the sub-agent too; nothing is cached.
+
+Since Phase 37 an agent on Kubernetes can also be **found**: PAMvMCP lists the workloads
+labelled `pamvmcp.io/agent` through the API server with its own service account and sets each
+service account against the registry. A labelled workload nothing is bound to is a shadow agent;
+a binding whose service account runs nothing any more is stale. An administrator registers a
+running one in one call, and from then on its own projected token is its identity: discovery
+never mints a key, and it binds only what the cluster is running at that moment.
 
 An agent also carries **context** an administrator records, never anything it declares about
 itself: a purpose, a *kind* (the client family: `claude-code`, `cursor`, …) and an
@@ -377,6 +385,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 37 (v0.1.37).** Kubernetes discovery (§3, §4): the shadow agents of the one environment PAMvMCP runs in, found through the API server with its own service account and bound to agents by their service-account subject on an administrator's request. A new outbound flow from PAMvMCP to the API server (read-only: list pods); no new zone. |
 | 2026-10-22 | **Phase 36 (v0.1.36).** Rotation on the target (§3, §5.1): a vaulted password on an ssh or postgres target is changed where it is used and in the vault together, proven by a fresh login before the vault moves, put back otherwise; the reviews turn old passwords into findings that revoke by rotating. No new zone; the ssh and database connectors now serve an administration-only instance too. |
 | 2026-10-22 | **Phase 35 (v0.1.35).** Ephemeral database roles (§3, §5.1): a database target can hold a login that only mints a per-call role in a template, so no standing database login exists; connections name the agent and call to the server. No change to zones; the database leg of §5.1 gains a create and a drop around the statement. |
 | 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates (§3, §5.1): a host can trust PAMvMCP's vaulted authority instead of holding a password; every call signs its own short-lived certificate, recorded before it is presented. No change to zones; the credential leg of §6.1 signs instead of injecting. |

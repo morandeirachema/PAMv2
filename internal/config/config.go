@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -180,7 +181,21 @@ type Config struct {
 	// AdminMCP serves a read-only MCP surface for humans' own assistants at
 	// /admin/mcp on the administration listener (Phase 30). Off by default.
 	AdminMCP bool
+	// K8sDiscovery turns the Kubernetes discovery connector on (Phase 37):
+	// "off" (default), "in-cluster" (the pod's own service account), or the
+	// https URL of an API server read with K8sCAFile and K8sTokenFile (an
+	// instance outside the cluster). K8sIssuer is the cluster's
+	// service-account token issuer, which must be one of the agent issuers;
+	// K8sNamespaces the namespaces to scan (empty = every namespace).
+	K8sDiscovery  string
+	K8sIssuer     string
+	K8sNamespaces []string
+	K8sCAFile     string
+	K8sTokenFile  string
 }
+
+// K8sDiscoveryOn reports whether the Kubernetes discovery connector is on.
+func (c *Config) K8sDiscoveryOn() bool { return c.K8sDiscovery != "off" }
 
 // Load reads and validates the environment.
 func Load() (*Config, error) {
@@ -208,7 +223,12 @@ func Load() (*Config, error) {
 		AlertWebhookURL:    strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 		AlertWebhookSecret: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_SECRET")),
 		RotateSSHCommand:   envOr("PAM_ROTATE_SSH_COMMAND", "chpasswd"),
+		K8sDiscovery:       envOr("PAM_K8S_DISCOVERY", "off"),
+		K8sIssuer:          strings.TrimSpace(os.Getenv("PAM_K8S_ISSUER")),
+		K8sCAFile:          strings.TrimSpace(os.Getenv("PAM_K8S_CA_FILE")),
+		K8sTokenFile:       strings.TrimSpace(os.Getenv("PAM_K8S_TOKEN_FILE")),
 	}
+	cfg.K8sNamespaces = listEnv("PAM_K8S_NAMESPACES")
 	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
@@ -376,6 +396,50 @@ func validate(cfg *Config) []error {
 	case "json", "text":
 	default:
 		errs = append(errs, fmt.Errorf("PAM_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
+	}
+	errs = append(errs, validateK8s(cfg)...)
+	return errs
+}
+
+// k8sNamespace is a Kubernetes namespace name (an RFC 1123 label).
+var k8sNamespace = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// validateK8s checks the Kubernetes discovery connector (Phase 37): off by
+// default; when on it binds workloads to agents, so it needs the issuers the
+// workloads' tokens come from and the front door they authenticate at.
+func validateK8s(cfg *Config) []error {
+	var errs []error
+	mode := cfg.K8sDiscovery
+	files := cfg.K8sCAFile != "" || cfg.K8sTokenFile != ""
+	switch {
+	case mode == "off":
+		if cfg.K8sIssuer != "" || len(cfg.K8sNamespaces) > 0 || files {
+			errs = append(errs, errors.New("PAM_K8S_ISSUER, PAM_K8S_NAMESPACES, PAM_K8S_CA_FILE and PAM_K8S_TOKEN_FILE need PAM_K8S_DISCOVERY (off)"))
+		}
+		return errs
+	case mode == "in-cluster":
+		if files {
+			errs = append(errs, errors.New("PAM_K8S_CA_FILE and PAM_K8S_TOKEN_FILE apply only to an explicit API server URL; in-cluster reads the pod's own mount"))
+		}
+	default:
+		u, err := url.Parse(mode)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+			errs = append(errs, fmt.Errorf("PAM_K8S_DISCOVERY must be off, in-cluster or an API server https://host[:port], got %q", mode))
+		}
+		if cfg.K8sCAFile == "" || cfg.K8sTokenFile == "" {
+			errs = append(errs, errors.New("PAM_K8S_DISCOVERY with an API server URL needs PAM_K8S_CA_FILE and PAM_K8S_TOKEN_FILE"))
+		}
+	}
+	if cfg.K8sIssuer == "" {
+		errs = append(errs, errors.New("PAM_K8S_DISCOVERY needs PAM_K8S_ISSUER: the cluster's service-account token issuer"))
+	}
+	if cfg.AgentIssuersFile == "" || !cfg.MCPEnabled() {
+		errs = append(errs, errors.New("PAM_K8S_DISCOVERY binds workloads to agents: it needs PAM_AGENT_ISSUERS_FILE and the MCP front door"))
+	}
+	for _, ns := range cfg.K8sNamespaces {
+		if !k8sNamespace.MatchString(ns) {
+			errs = append(errs, fmt.Errorf("PAM_K8S_NAMESPACES: %q is not a namespace name", ns))
+		}
 	}
 	return errs
 }

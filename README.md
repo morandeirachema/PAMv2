@@ -161,12 +161,17 @@ Two ways to broker a privilege:
   model), namespaced `<target>__<tool>`, and brokered one call at a time with the upstream's
   credential injected and never returned.
 
+Agents are registered by an administrator or **discovered**: on Kubernetes, PAMvMCP lists the
+workloads labelled `pamvmcp.io/agent` with its own service account, shows which run unregistered
+(shadow agents) and which registrations no longer run anything, and binds a running one to a new
+agent in one call; from then on the workload authenticates with its own projected token.
+
 Humans never connect *through* PAMvMCP. They have three roles, administrator, approver and
 auditor, and a deliberately austere **AS/400 green-screen console** to use them from.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–36 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–37 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -210,7 +215,8 @@ one tag each.
 | 34 | SSH certificates: an `ssh_ca` credential signs a user certificate per call (one principal, minutes of validity, optional `source-address`, the call in its key id); hosts trust the authority and hold no password | ✅ v0.1.34 |
 | 35 | Ephemeral database roles: an `ephemeral_role` credential mints `pam_<call id>` in a template role for each `db_query` call and drops it after; no standing login; `pg_stat_activity` names the agent and the call | ✅ v0.1.35 |
 | 36 | Rotation on the target: a vaulted password on an ssh or postgres target changed where it is used, over a session the old one opened, proven by a fresh login before the vault follows, put back otherwise; `PAM_ROTATE_AFTER_DAYS` turns old passwords into review findings | ✅ v0.1.36 |
-| 37–43 | Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 37 | Kubernetes discovery: the workloads labelled `pamvmcp.io/agent`, listed through the API server with PAMvMCP's own service account, classified registered / unregistered / mismatch / stale against the registry; a running one bound to a new agent by its service-account subject in one call | ✅ v0.1.37 |
+| 38–43 | Approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 

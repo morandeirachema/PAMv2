@@ -122,6 +122,7 @@ const screens = {
       if (can('approve')) it.push(['8', 'Emergency Stop', 'killswitch']);
       if (can('read_audit')) it.push(['9', 'Display Agent Risk', 'risk']);
       if (can('read_audit')) it.push(['10', 'Access Reviews', 'reviews']);
+      if (can('manage_agents')) it.push(['11', 'Discover Agents (Kubernetes)', 'discovery']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -589,6 +590,50 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
         }
         this.load();
       } catch (e) { say(e.message, true); }
+    }
+  },
+
+  // Kubernetes discovery (Phase 37): workloads labelled pamvmcp.io/agent, set
+  // against the registry; an unregistered one is bound to a new agent here.
+  discovery: {
+    async load() { try { const r = await api('GET', '/api/discovery/k8s'); S.data.rows = r.items || []; S.data.info = r; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((d, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td class="${d.class === 'registered' ? '' : 'red'}">${esc(d.class.toUpperCase())}</td><td>${esc(d.namespace)}</td><td>${esc(d.service_account)}</td><td>${esc(d.label || '—')}</td><td>${esc(d.agent ? d.agent.name : '—')}</td><td>${esc(d.pods)}</td><td class="detail">${esc(d.problem || (d.workloads || []).join(', '))}</td></tr>`).join('');
+      const info = S.data.info || {}; const c = info.counts || {};
+      return header('Discover Agents — Kubernetes') + `
+ Type options, press Enter.          <span class="dim">Issuer ${esc(info.issuer || '')} · ${esc(c.unregistered || 0)} unregistered, ${esc(c.stale || 0)} stale, ${esc(c.mismatch || 0)} mismatched</span>
+   1=Register   5=Display
+<table><tr><th>Opt</th><th>Class</th><th>Namespace</th><th>Service account</th><th>Label</th><th>Agent</th><th>Pods</th><th>Workloads / problem</th></tr>${rows || '<tr><td colspan="8" class="dim">No workload carries the pamvmcp.io/agent label.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; const d = S.data.rows[o.i];
+      switch (o.v) {
+        case '1': if (d.class !== 'unregistered') return say('Only an unregistered workload can be registered', true); return go('discregister', { item: d });
+        case '5': return go('display', { title: `Display Workload — ${d.namespace}/${d.service_account}`, obj: d });
+        default: return say('Invalid option', true);
+      }
+    }
+  },
+
+  discregister: {
+    load() { render(); },
+    render() {
+      const d = S.data.item || {};
+      return header('Register Discovered Agent') + `
+ Type choices, press Enter.
+
+   Workload . . . . . . ${esc(d.namespace)}/${esc(d.service_account)}   <span class="dim">${esc((d.workloads || []).join(', '))}</span>
+   Subject  . . . . . . ${esc(d.subject)}
+   Name . . . . . . . . <input id="f-name" size="30" value="${esc(d.problem ? '' : d.label)}" autocomplete="off">   <span class="dim">defaults to the label</span>
+   Owner  . . . . . . . <input id="f-owner" size="30" autocomplete="off">   <span class="dim">an existing user; may never approve this agent's calls</span>
+   Purpose  . . . . . . <input id="f-purpose" size="50" autocomplete="off">
+   Environment  . . . . <input id="f-env" size="20" autocomplete="off">   <span class="dim">prod, staging … (policy: caller.environment)</span>
+` + msg() + fkeys('Enter=Register   F12=Cancel');
+    },
+    async enter() {
+      const d = S.data.item;
+      try { const r = await api('POST', '/api/discovery/k8s/register', { namespace: d.namespace, service_account: d.service_account, name: v('f-name'), owner: v('f-owner'), purpose: v('f-purpose'), environment: v('f-env') }); back(); say(`Agent ${r.agent.name} bound to ${r.agent.subject} — it authenticates with its own service-account token; there is no key`); } catch (e) { say(e.message, true); }
     }
   },
 

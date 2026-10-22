@@ -125,6 +125,9 @@ type Options struct {
 	// vault-sealed for auditors this long (Phase 32, session recording);
 	// 0 retains nothing.
 	ResultRetention time.Duration
+	// K8sDiscovery lists the cluster's labelled agent workloads and binds one
+	// to a new agent in a call (Phase 37); nil answers 404 on both routes.
+	K8sDiscovery *Discovery
 }
 
 // Server holds the wired dependencies and the route table.
@@ -169,6 +172,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.minter = oauthcc.New(oauthcc.Config{Timeout: opts.Upstream.Timeout, CA: opts.Upstream.CA, AllowHTTP: opts.Upstream.AllowHTTP})
 	s.routes()
 	s.registryRoutes()
+	s.discoveryRoutes()
 	s.killRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
 		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")

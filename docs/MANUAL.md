@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–36 (v0.1.36). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–37 (v0.1.37). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -103,6 +103,10 @@ message naming the variable.
 | `PAM_AGENT_ISSUERS_FILE` | *(empty)* | Trusted token issuers for bound agents (§6.3.1): YAML `issuers: [{issuer, jwks_url \| jwks_file, audience, ca_file}]`; reloaded like the policy. With it set, an agent may be bound to an issuer and subject and authenticate with that issuer's tokens instead of a key |
 | `PAM_OAUTH_RESOURCE` | *(empty)* | OAuth 2.1 resource identifier of the agent listener (§6.3.2); needs `PAM_AGENT_ISSUERS_FILE`, https under `PAM_REQUIRE_HTTPS` |
 | `PAM_OAUTH_AUTHORIZATION_SERVERS` | *(issuers)* | Comma-separated authorization servers to advertise instead of every configured issuer |
+| `PAM_K8S_DISCOVERY` | `off` | Kubernetes discovery (§6.3.3): `in-cluster` (the pod's own service account), or an API server `https://host:port` with the two files below; needs `PAM_AGENT_ISSUERS_FILE` and the MCP front door |
+| `PAM_K8S_ISSUER` | — | The cluster's service-account token issuer; required with discovery and must be one of `PAM_AGENT_ISSUERS_FILE`'s (checked at start) |
+| `PAM_K8S_NAMESPACES` | *(all)* | Comma-separated namespaces discovery scans and judges |
+| `PAM_K8S_CA_FILE` / `PAM_K8S_TOKEN_FILE` | — | With an explicit API server only: its CA bundle, and a token file re-read on every request |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS; set both |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -178,6 +182,7 @@ what your role permits:
 | 8 | Emergency Stop: the cluster-wide kill switch, STOP or RELEASE with a reason, confirmed (§10.1); while it holds every screen carries a red `*** KILL SWITCH ENGAGED ***` line | approvers, admins |
 | 9 | Display Agent Risk: every agent's score and level over the window, highest first → 5=Display the signals (§6.9) | auditors, approvers, admins |
 | 10 | Access Reviews: the findings computed from the inventory right now → 1=Certify with a note, 4=Revoke (confirmed), 5=Display (§6.10) | auditors and approvers read; administrators decide |
+| 11 | Discover Agents (Kubernetes): the labelled workloads by service account and class (registered, unregistered, mismatch, stale) → 1=Register an unregistered one (name, owner, purpose, environment), 5=Display (§6.3.3) | admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -406,6 +411,88 @@ scope="…"` and JSON-RPC error `-32001`; nothing is chained or counted, and
 scope may do nothing. Mark an issuer `scopes: ignore` for attested workload tokens that carry
 no scope (Kubernetes service accounts, SPIFFE JWT-SVIDs); static keys are never gated.
 `PAM_OAUTH_AUTHORIZATION_SERVERS` overrides the advertised issuers.
+
+### 6.3.3 Discovering agents on Kubernetes
+
+An agent someone deployed and nobody registered is a shadow agent: it either holds a credential
+it should not, or it is about to ask for one. On Kubernetes, PAMvMCP can look for them. Label the
+pod template of every agent workload with the name it should have:
+
+```yaml
+spec:
+  template:
+    metadata:
+      labels:
+        pamvmcp.io/agent: deployer          # the agent name: lowercase, digits, hyphens
+    spec:
+      serviceAccountName: deployer          # one service account per agent
+      volumes:                               # the token it will present (§6.3.1)
+        - name: pam-token
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, audience: pamvmcp, expirationSeconds: 3600 }
+```
+
+Then switch discovery on. In the cluster, apply `deploy/k8s/discovery-rbac.yaml` (a `pamvmcp`
+service account allowed to `get`/`list` pods; replace its ClusterRoleBinding with RoleBindings
+when you scan only some namespaces), set `serviceAccountName: pamvmcp` and
+`automountServiceAccountToken: true` on the Deployment, allow egress to the API server in the
+NetworkPolicy, and set:
+
+| Variable | Meaning |
+|---|---|
+| `PAM_K8S_DISCOVERY=in-cluster` | read the API server with the pod's own service account (the mounted token is re-read on every request, so its rotation is followed) |
+| `PAM_K8S_ISSUER` | the cluster's service-account issuer: `kubectl get --raw /.well-known/openid-configuration` shows it. It must be an issuer in `PAM_AGENT_ISSUERS_FILE` (§6.3.1), or the process refuses to start: a workload bound under an issuer PAMvMCP does not trust could never authenticate |
+| `PAM_K8S_NAMESPACES` | optional, comma-separated: scan only these (and judge only these) |
+
+Outside the cluster, `PAM_K8S_DISCOVERY=https://api.example:6443` with `PAM_K8S_CA_FILE` and
+`PAM_K8S_TOKEN_FILE` does the same. Discovery binds workloads to agents, so it needs the issuers
+file and the MCP front door. The issuer entry for the cluster needs the cluster's keys: the API
+server's `/openid/v1/jwks` normally requires authentication, so either bind
+`system:service-account-issuer-discovery` to `system:unauthenticated` or export the keys into a
+`jwks_file` (re-export after the cluster rotates its signing key).
+
+```bash
+curl -s -H "X-API-Key: $KEY" $PAM/api/discovery/k8s                      # manage_agents
+# {"issuer":"https://kubernetes.default.svc","namespaces":[],"label":"pamvmcp.io/agent",
+#  "counts":{"registered":1,"mismatch":0,"unregistered":1,"stale":1},
+#  "items":[{"class":"registered","namespace":"agents","service_account":"deployer",
+#            "subject":"system:serviceaccount:agents:deployer","label":"deployer",
+#            "workloads":["Deployment/deployer"],"pods":2,"agent":{"name":"deployer",…}},
+#           {"class":"unregistered","namespace":"agents","service_account":"reporter",
+#            "label":"reporter","workloads":["StatefulSet/reporter"],"pods":1, …},
+#           {"class":"stale","namespace":"agents","service_account":"old-bot","pods":0,
+#            "problem":"no workload labelled pamvmcp.io/agent runs under this service account", …}]}
+```
+
+One item per **service account**, because that is what the workload's token names: every pod
+under one service account is the same agent. The classes:
+
+| Class | Meaning | What to do |
+|---|---|---|
+| `registered` | a live agent is bound to `system:serviceaccount:<ns>:<sa>` under the cluster's issuer, named as the label says | nothing |
+| `unregistered` | labelled and running, nothing bound: a shadow agent | register it (below), or find out who deployed it |
+| `mismatch` | bound, but the agent is named otherwise, or the label is not a valid agent name, or pods under the service account disagree on it (`problem` says which) | fix the label or the registration |
+| `stale` | a live agent bound to a service account in a scanned namespace that runs nothing labelled any more | retire it (§6.3) once you know it is gone; access reviews (§6.10) will also find it idle |
+
+Register an unregistered workload in one call. PAMvMCP looks again, in that namespace, and binds
+the service account only if a labelled workload runs under it **now**; a request naming a
+service account the cluster does not run is a 409. The name defaults to the label:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/discovery/k8s/register \
+  -d '{"namespace":"agents","service_account":"reporter","owner":"alice","environment":"prod"}'
+# {"agent":{"name":"reporter","issuer":"https://kubernetes.default.svc",
+#           "subject":"system:serviceaccount:agents:reporter","status":"active",…},
+#  "workload":{"class":"registered",…}}
+```
+
+It is the same registration as `POST /api/agents` with an `identity` (§6.3.1): the owner must be
+a user, the name free, one live binding per subject, no key minted. The trail's `agent.create`
+row ends with `via:discovery namespace:agents service_account:reporter
+workloads:"StatefulSet/reporter"`. Grants and policy come next, as for any agent. A failure to
+read the cluster is a 502 carrying the API server's answer (for example a 403 when the RBAC is
+missing), never the token. Console: menu 11, *Discover Agents (Kubernetes)*, option 1 registers.
 
 ### 6.4 Grants
 
@@ -1512,6 +1599,10 @@ validated never reaches an upstream.
 | `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
+| Startup error `kubernetes discovery: PAM_K8S_ISSUER … is not an issuer in PAM_AGENT_ISSUERS_FILE` | Add the cluster's service-account issuer to the issuers file (§6.3.1), or fix the spelling: it must equal the tokens' `iss` exactly |
+| Startup error `kubernetes discovery: in-cluster CA (is automountServiceAccountToken off?)` | The Deployment does not mount a service-account token: set `serviceAccountName: pamvmcp` and `automountServiceAccountToken: true` (§6.3.3) |
+| `GET /api/discovery/k8s` → `502 kubernetes API: … 403 Forbidden` | The service account may not list pods: apply `deploy/k8s/discovery-rbac.yaml`, or a RoleBinding in each scanned namespace |
+| `register` → `409 no workload labelled pamvmcp.io/agent runs under service account …` | Discovery registers only a service account a labelled pod runs under right now: check the label on the pod template and that the pod is scheduled |
 | `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |
 | `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
 | `db_query` → `failed: ephemeral role not created: … permission denied to grant role` | The administrative login lacks `ADMIN OPTION` on the template, or `CREATEROLE` (§6.13) |
@@ -1546,6 +1637,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 37 (v0.1.37): §6.3.3 discovering agents on Kubernetes (the label, switching it on, the four classes, registering a shadow agent), §3 `PAM_K8S_*`, §4.1 menu 11, four troubleshooting rows. |
 | 2026-10-22 | Phase 36 (v0.1.36): §6.14 rotating a password on the target (the seven steps, the three states, the ssh account and the postgres role, the lease, the review period), §6.10 `credential_unrotated` and the rotation-aware `credential_old`, §6.2 and §4.1 the rotate option, `PAM_ROTATE_AFTER_DAYS` and `PAM_ROTATE_SSH_COMMAND` in §3, §13 five rows. |
 | 2026-10-22 | Phase 35 (v0.1.35): §6.13 ephemeral database roles (setup, the four steps, attribution, a failed drop and its cleanup), §6.2 the `ephemeral_role` credential, §6.6 `application_name`. |
 | 2026-10-22 | Phase 34 (v0.1.34): §6.5.1 hosts without passwords (the `ssh_ca` credential, `TrustedUserCAKeys`, what a certificate carries, `ssh.cert_issued`, revocation by validity, replacing the authority), §6.2 the `ssh_ca` example, `PAM_SSH_CERT_TTL_SEC` and `PAM_SSH_CERT_SOURCE` in §3, §13 three rows. |
