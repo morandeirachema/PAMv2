@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–29 (v0.1.28). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 (v0.1.29). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -119,6 +119,7 @@ message naming the variable.
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.9) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period (1–3650): an agent or grant unused for longer is a finding, and a certified finding stays hidden this long (§6.10) |
 | `PAM_REVIEW_CRED_DAYS` | `90` | Age past which a credential is a `credential_old` finding (1–3650) (§6.10) |
+| `PAM_ADMIN_MCP` | `false` | Serve `/admin/mcp`, the read-only MCP surface for humans' own assistants, on the administration listener (§9.1). Needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
@@ -828,6 +829,64 @@ A bound agent (§6.3.1) sends its workload token in the same header, `Authorizat
 <token>`, and nothing else differs: the session, the tools, the limits and the trail are the
 agent's. For a Kubernetes pod the token is the projected file, re-read before each session so a
 rotated token is the one presented.
+### 9.1 Your assistant on PAMvMCP: the read-only administration MCP
+
+Humans have assistants too. With `PAM_ADMIN_MCP=true` the **administration** listener also
+serves `POST /admin/mcp`: a Streamable HTTP MCP endpoint for *your* Claude Desktop, Claude Code
+or any MCP client, authenticated with *your* token (the same `X-API-Key` or
+`Authorization: Bearer` a REST call uses, behind the same failed-sign-in throttle). It is a
+window, not a door: every tool reads what you may read through REST and nothing writes.
+There is no approve, no create, no kill, no decision of any kind on this surface; those stay
+in the console and the REST API, where a human types them. Off by default; it needs the MCP
+front door (`PAM_MCP_ADDR` not `off`); it is never served on the agent listener, however the
+two are split, and the Kubernetes NetworkPolicy and the two-listener layout need no change.
+
+```json
+{
+  "mcpServers": {
+    "pamvmcp-admin": {
+      "type": "http",
+      "url": "https://pam.example.internal:8080/admin/mcp",
+      "headers": { "Authorization": "Bearer <your user token>" }
+    }
+  }
+}
+```
+
+The token in that configuration **is you acting**: whatever the assistant asks is recorded
+under your name (`admin_mcp.tool_call` with the tool, the client the assistant declared and
+`executed`, `refused` or `failed`), and it is revoked the way any user token is, by rotating it
+(`POST /api/users/{id}/rotate`). The tools you see are the ones your role can use; one outside
+it is refused and that refusal is recorded too.
+
+| Tool | Needs | Same as |
+|---|---|---|
+| `pam___list_targets` | `read_inventory` | `GET /api/targets` |
+| `pam___list_grants {target?}` | `read_inventory` | `GET /api/targets/{id}/grants` (all targets when omitted) |
+| `pam___killswitch` | `read_inventory` | `GET /api/killswitch` |
+| `pam___list_agents` | `manage_agents` | `GET /api/agents` |
+| `pam___list_approvals` | `approve` | `GET /api/approvals`: the parked calls *you* may decide |
+| `pam___list_runs {limit?}` | `read_audit` | `GET /api/runs` |
+| `pam___get_run {session}` | `read_audit` | `GET /api/runs/{session}` |
+| `pam___audit_tail {limit?}` | `read_audit` | `GET /api/audit` |
+| `pam___verify_chain` | `read_audit` | `GET /api/audit/verify` (recorded as `audit.verify`, like REST) |
+| `pam___risk {agent?}` | `read_audit` | `GET /api/risk`, `GET /api/agents/{id}/risk` |
+| `pam___reviews` | `read_audit` | `GET /api/reviews` |
+
+The agents' `PAM_AGENT_RATE_PER_MIN` applies to you here as well, counted from your own
+`admin_mcp.tool_call` rows across every replica; past it a call is refused and
+`admin_mcp.rate_limited` is written once a minute. A result over 256 KiB is an error asking you
+to narrow the request (`limit`, `target`, `agent`). Sessions work as for agents (§9): the id is
+signed and bound to you, so it is `404` in anyone else's hands, and `DELETE /admin/mcp` ends
+the run. Nothing on this surface is brokered: no policy is consulted, no chain row is written,
+no call is parked. By hand:
+
+```bash
+curl -si -XPOST $PAM/admin/mcp -H "X-API-Key: $TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"curl","version":"1"}}}'
+curl -s -XPOST $PAM/admin/mcp -H "X-API-Key: $TOKEN" -H "Mcp-Session-Id: $SID" -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"pam___list_approvals","arguments":{}}}'
+```
 
 ## 10. Approving a parked call
 
@@ -1045,6 +1104,7 @@ validated never reaches an upstream.
 | Date | Change |
 | --- | --- |
 | 2026-10-22 | Phase 29 (v0.1.28): §12 re-wrap, signer rotation and the bootstrap-only key with the upgrade note; §3 `PAM_API_KEY_MODE`, `PAM_MASTER_KEY_OLD`; §2 `-rewrap`; §8 the lineage; §13 two rows. |
+| 2026-10-22 | Phase 30 (v0.1.29): §9.1 your assistant on PAMvMCP (`/admin/mcp`, the eleven read-only tools and their capabilities, the token as you acting, the per-human rate), `PAM_ADMIN_MCP` in §3. |
 | 2026-10-22 | Phase 22 (v0.1.21): §10.1 the kill switch and killing one agent, §4.1 menu 8 and option 3, §12 containing an agent, §13 two rows. |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |

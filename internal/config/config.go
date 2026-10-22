@@ -151,6 +151,9 @@ type Config struct {
 	// UpstreamAllowHTTP permits plaintext http:// upstream MCP servers. Off by
 	// default: the credential PAMvMCP injects would travel in the clear.
 	UpstreamAllowHTTP bool
+	// AdminMCP serves a read-only MCP surface for humans' own assistants at
+	// /admin/mcp on the administration listener (Phase 30). Off by default.
+	AdminMCP bool
 }
 
 // Load reads and validates the environment.
@@ -182,6 +185,7 @@ func Load() (*Config, error) {
 	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
+	cfg.AdminMCP = boolEnv("PAM_ADMIN_MCP", false, &errs)
 	cfg.ApprovalTTL = time.Duration(intEnv("PAM_APPROVAL_TTL_MIN", 15, &errs)) * time.Minute
 	cfg.MaxArgBytes = intEnv("PAM_MAX_ARG_BYTES", 16*1024, &errs)
 	cfg.MaxResultBytes = intEnv("PAM_MAX_RESULT_BYTES", 64*1024, &errs)
@@ -252,6 +256,9 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 || cfg.ConfigReload < 0 {
 		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS, PAM_APPROVAL_GRACE_MIN and PAM_CONFIG_RELOAD_SEC must not be negative"))
+	}
+	if cfg.AdminMCP && !cfg.MCPEnabled() {
+		errs = append(errs, errors.New("PAM_ADMIN_MCP=true needs the MCP front door (PAM_MCP_ADDR is off)"))
 	}
 	if cfg.RiskWindowH < 1 || cfg.RiskWindowH > 720 {
 		errs = append(errs, errors.New("PAM_RISK_WINDOW_H must be 1 to 720 hours"))

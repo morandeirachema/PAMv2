@@ -12,7 +12,6 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/api"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // Phase 28: PAMvMCP as an OAuth 2.1 protected resource. The metadata names the
@@ -122,7 +121,7 @@ rules:
 	if n := len(mustChain(t, h)); n != chainBefore {
 		t.Fatalf("a scope refusal reached the chain: %d -> %d rows", chainBefore, n)
 	}
-	if n := countTrail(t, h, api.ActionInsufficientScope, "oauth-bot"); n != 1 {
+	if n := countTrail(t, h.st, "oauth-bot", api.ActionInsufficientScope, ""); n != 1 {
 		t.Fatalf("insufficient_scope rows: %d, want 1 (throttled per minute)", n)
 	}
 
@@ -188,17 +187,4 @@ func wantScopeRefusal(t *testing.T, resp *http.Response, scope, metaURL string) 
 		!strings.Contains(www, `resource_metadata="`+metaURL+`"`) || rpc.Error.Code != api.CodeInsufficientScope {
 		t.Fatalf("want 403 insufficient_scope %s: %d %q %s", scope, resp.StatusCode, www, raw)
 	}
-}
-
-func countTrail(t *testing.T, h *mcpHarness, action, actor string) int {
-	t.Helper()
-	var evs []store.AuditEvent
-	h.want(h.do("GET", "/api/audit?limit=500", adminKey, nil, &evs), 200)
-	n := 0
-	for _, e := range evs {
-		if e.Action == action && e.Actor == actor {
-			n++
-		}
-	}
-	return n
 }

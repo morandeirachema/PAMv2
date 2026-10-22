@@ -307,6 +307,11 @@ func run() error {
 		// webhook for the events a human should hear about now.
 		opts.RatePerMin = cfg.AgentRatePerMin
 		opts.BudgetPerDay = cfg.AgentBudgetPerDay
+		// A human's own assistant may read through /admin/mcp (Phase 30).
+		opts.AdminMCP = cfg.AdminMCP
+		if cfg.AdminMCP {
+			log.Info("administration MCP on: /admin/mcp serves read-only tools to human tokens on the administration listener")
+		}
 		opts.Broker.WithApprovalGrace(cfg.ApprovalGrace)
 		if cfg.AlertWebhookURL != "" {
 			opts.Alerts = alert.NewWebhook(cfg.AlertWebhookURL, 5*time.Second, cfg.AlertWebhookSecret)

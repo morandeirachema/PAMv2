@@ -102,6 +102,10 @@ type Options struct {
 	// is a finding (0 = 90 days).
 	ReviewIdle    time.Duration
 	ReviewCredAge time.Duration
+	// AdminMCP serves /admin/mcp on the administration mux: a read-only MCP
+	// surface for humans' own assistants, under their own token (Phase 30).
+	// Needs the MCP front door (sessions and the broker's read paths).
+	AdminMCP bool
 }
 
 // Server holds the wired dependencies and the route table.
@@ -128,6 +132,8 @@ type Server struct {
 	scopeAudit scopeAuditStamps
 	// signer tracks which seed this replica signs heads with (Phase 29).
 	signer signerCache
+	// adminRate remembers when a throttled assistant was last told (Phase 30).
+	adminRate adminRateMemo
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -142,6 +148,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.routes()
 	s.registryRoutes()
 	s.killRoutes()
+	if opts.AdminMCP && !s.mcpEnabled() {
+		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")
+	}
 	if s.mcpEnabled() {
 		if len(opts.SessionKey) < 16 {
 			return nil, errors.New("api: Options.SessionKey must be at least 16 bytes when the MCP front door is on")
@@ -165,6 +174,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		}
 		s.mcpRoutes(target)
 		s.oauthRoutes(target)
+		s.adminMCPRoutes(s.mux) // Phase 30: the administration mux only, never the agent listener
 	}
 	return s, nil
 }

@@ -6,6 +6,33 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.29 — 2026-10-22
+
+- Phase 30 — read-only MCP for human assistants. `PAM_ADMIN_MCP=true` serves `POST /admin/mcp`
+  on the administration listener (never the agent listener): a human's own assistant connects
+  with that human's token (`X-API-Key` or a bearer, resolved exactly as `/api/*` resolves it,
+  behind the same failed-authentication throttle) and gets eleven read-only tools, each gated
+  by the capability of its REST twin: `pam___list_targets`, `pam___list_grants`,
+  `pam___killswitch` (`read_inventory`); `pam___list_agents` (`manage_agents`);
+  `pam___list_approvals` (`approve`, scoped as `GET /api/approvals`); `pam___list_runs`,
+  `pam___get_run`, `pam___audit_tail`, `pam___verify_chain`, `pam___risk`, `pam___reviews`
+  (`read_audit`). `tools/list` shows only what the role can use; a call outside it is a
+  JSON-RPC error and a trail row. Nothing in the table writes: no approve, no create, no kill.
+- Not the broker: no policy, no chain row, no parked call. Sessions are the agent surface's
+  signed ids bound to `user:<username>` (`user:bootstrap` for the bootstrap administrator), with
+  the same `Mcp-Session-Id`, protocol-version and batch rules. Every `tools/call` lands in the
+  primary trail as `admin_mcp.tool_call` under the human (`tool:`, `client:`, `status:executed|
+  refused|failed`, `reason:`); the agents' `PAM_AGENT_RATE_PER_MIN` applies per human, counted
+  from those rows across replicas, with `admin_mcp.rate_limited` written at most once a minute.
+  A result over 256 KiB is an error that says to narrow the request. `PAM_ADMIN_MCP` without the
+  MCP front door is a configuration error. `store.ActionAdminMCPToolCall` /
+  `ActionAdminMCPRateLimited`; `api.approverOf` and `riskReports` factored for both doors.
+- Proof: `api.TestAdminMCP` (two approvers in different groups each see their own parked call and
+  cannot decide it, a tool outside the role refused and recorded, an auditor reads runs, a run,
+  the trail, the verification, risk and reviews, agent key and wrong token 401, another human's
+  session 404, the chain untouched, the per-human rate refuses the 31st call and records once),
+  `TestAdminMCPOffByDefault`, `TestAdminMCPNotOnAgentListener`.
+
 ## v0.1.28 — 2026-10-22
 
 - Phase 29 — custody rotation, the G31 remainder. `pamvmcp -rewrap` re-seals every vault token

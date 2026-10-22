@@ -29,6 +29,11 @@ const (
 	// new key (Phase 29): its detail names the new public key and the previous
 	// signer's endorsement, and its id is where the new signer starts.
 	ActionSignerRotated = "audit.signer_rotated"
+	// The read-only administration MCP surface (Phase 30): every tool call a
+	// human's assistant makes, and the refusal when it exceeds the call rate.
+	// Here because the rate is counted from these rows by actor.
+	ActionAdminMCPToolCall    = "admin_mcp.tool_call"
+	ActionAdminMCPRateLimited = "admin_mcp.rate_limited"
 )
 
 // RunDecidedActions are the events that settle a parked call, so Pending is
