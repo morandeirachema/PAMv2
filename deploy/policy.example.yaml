@@ -127,6 +127,28 @@ rules:
     reason: "a production rollout — human sign-off"
     scope: "k8s:{target}/{namespace}"
 
+  # Windows (Phase 41): winrm_exec runs one command through cmd.exe over
+  # WinRM/HTTPS. The guard refuses Windows evasions and the deny list before
+  # any credential opens; policy is the real boundary: name the commands an
+  # agent may send, and park anything that changes the host.
+  - id: win-diagnostics
+    tool: winrm_exec
+    agents: [sre-copilot]
+    when:
+      args.target: { in: [win-app-01, win-app-02] }
+      args.command: { in: ["hostname", "ipconfig /all", "sc query spooler", "whoami /groups"] }
+    effect: allow
+    scope: "winrm:{target}"
+  - id: win-service-restarts
+    tool: winrm_exec
+    when:
+      args.target: { in: [win-app-01, win-app-02] }
+      args.command: { in: ["net stop spooler", "net start spooler"] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    reason: "a change on a Windows host — human sign-off"
+    scope: "winrm:{target}"
+
   # The registry's context (Phase 19): caller.agent_kind and caller.environment
   # are what an administrator recorded for the agent, never what it declares.
   # Both are ABSENT on an agent with no context, so this rule never admits one.

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
@@ -25,6 +26,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamvmcp/internal/winrmexec"
 )
 
 // nameRE is the shape of a target or agent name. Lowercase, digits and hyphens
@@ -104,8 +106,9 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		Database string `json:"database"`
 		// Allow: kind http only, one "METHOD /path/pattern" per entry (Phase 33).
 		Allow []string `json:"allow"`
-		// CA: kind k8s only, the PEM bundle the API server's certificate must
-		// chain to (Phase 40); empty trusts the system roots.
+		// CA: kinds k8s and winrm, the PEM bundle the API server's or the
+		// host's certificate must chain to (Phases 40, 41); empty trusts the
+		// system roots.
 		CA string `json:"ca"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -192,16 +195,29 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.URL, t.CA = u, in.CA
+	case store.TargetKindWinRM:
+		// WinRM over HTTPS only (Phase 41): Basic authentication carries the
+		// password in every request, so there is no plaintext switch.
+		u, err := winrmexec.ValidateEndpoint(in.URL)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := winrmexec.ValidateCA([]byte(in.CA)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.URL, t.CA = u, in.CA
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mcp, http or k8s")
+		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mcp, http, k8s or winrm")
 		return
 	}
 	if len(in.Allow) > 0 && t.Kind != store.TargetKindHTTP {
 		writeError(w, http.StatusBadRequest, "allow applies to an http target only")
 		return
 	}
-	if in.CA != "" && t.Kind != store.TargetKindK8s {
-		writeError(w, http.StatusBadRequest, "ca applies to a k8s target only")
+	if in.CA != "" && t.Kind != store.TargetKindK8s && t.Kind != store.TargetKindWinRM {
+		writeError(w, http.StatusBadRequest, "ca applies to a k8s or winrm target only")
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
@@ -213,7 +229,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 	if t.Kind == store.TargetKindHTTP {
 		detail += " allow:" + broker.Field(strings.Join(t.Allow, ", "), 400)
 	}
-	if t.Kind == store.TargetKindK8s {
+	if t.Kind == store.TargetKindK8s || t.Kind == store.TargetKindWinRM {
 		detail += " ca:" + caOf(t.CA)
 	}
 	s.audit(r.Context(), p.Name, "target.create", detail)
@@ -356,6 +372,18 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		case in.Kind == store.CredEphemeralRole && in.Template == in.Username:
 			writeError(w, http.StatusBadRequest, "template must differ from the administrative username")
+			return
+		}
+	case store.TargetKindWinRM:
+		// A local account's password (Phase 41): Basic authentication, which
+		// WinRM accepts for local accounts only.
+		switch {
+		case in.Kind != store.CredPassword:
+			writeError(w, http.StatusBadRequest, "a winrm target takes a password credential")
+			return
+		case in.Username == "" || len(in.Username) > 104 || strings.Contains(in.Username, ":") || strings.ContainsFunc(in.Username, unicode.IsControl):
+			// A colon would split Basic authentication's user:password.
+			writeError(w, http.StatusBadRequest, "username (a local Windows account, no colon or control character) is required")
 			return
 		}
 	case store.TargetKindK8s:
@@ -580,8 +608,8 @@ func grantNamespaces(t *store.Target, in []string) ([]string, error) {
 	return out, nil
 }
 
-// caOf names a k8s target's trust anchor for the trail: the SHA-256 of the
-// PEM bundle as stored, or the system roots.
+// caOf names a k8s or winrm target's trust anchor for the trail: the SHA-256
+// of the PEM bundle as stored, or the system roots.
 func caOf(ca string) string {
 	if ca == "" {
 		return "system-roots"

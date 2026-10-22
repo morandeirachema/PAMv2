@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–40 shipped (v0.1.40) (status column below).
+> Last updated: 2026-10-23 · Reflects: Phases 0–41 shipped (v0.1.41) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -86,6 +86,7 @@ flowchart TB
         UP["Upstream MCP servers<br/>DB · cloud · SaaS · internal tools"]
         API3["HTTP APIs<br/>allow-listed method + path"]
         K8S["Kubernetes API servers<br/>granted namespaces, fixed kinds"]
+        WIN["Windows hosts (WinRM/HTTPS)"]
     end
 
     AG -->|"Bearer agent key"| FD
@@ -107,6 +108,7 @@ flowchart TB
     BR -->|"JIT bearer / header"| UP
     BR -->|"JIT bearer / header"| API3
     BR -->|"JIT service-account token"| K8S
+    BR -->|"JIT password, Basic inside TLS"| WIN
 ```
 
 | Zone | Trust | What crosses the boundary |
@@ -115,7 +117,7 @@ flowchart TB
 | **H · humans** | authenticated, role-bound | REST/console with an admin key or per-user token; approvers decide parked calls; auditors read; a human's own assistant reads through `/admin/mcp` with the same token and can write nothing (30) |
 | **1 · control plane** | trusted; the only place a plaintext secret ever exists, transiently | — |
 | **2 · data** | restricted; holds ciphertext and the audit trail | the vault KEK is **not** here — a database dump alone yields nothing |
-| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names (33); one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec (40) |
+| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names (33); one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec (40); WinRM over HTTPS to a Windows host, one shell per call, deleted after it (41) |
 
 The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
 network interface than Zone H traffic: agents never see the administration surface.
@@ -144,6 +146,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
 | **Native tool: `http_call`** | One request to a registered HTTP API with the JIT-injected bearer or header, only for the method + path patterns the target's allow list names; the path checked segment by segment and re-encoded onto the base, redirects returned never followed, the response bounded and redacted; a miss is `http.blocked` and agent risk | ✅ Phase 33 |
 | **Native tools: `k8s_get`, `k8s_logs`, `k8s_rollout_restart`** | Read objects and logs and restart a workload on a Kubernetes cluster with the JIT-opened service-account token, only in the namespaces the grant names (a delegated call: those every agent in its chain holds), only for the kinds in a fixed table; every API path built by PAMvMCP, so secrets, exec, attach, port-forward and proxy have none; a restart annotates the pod template with the call; a namespace outside the grant is `k8s.blocked` and agent risk | ✅ Phase 40 |
+| **Native tool: `winrm_exec`** | One command on a Windows host through cmd.exe over WinRM/HTTPS with the JIT-opened password of a local account; the guard first refuses the Windows constructs that make what runs differ from what is written (cmd's caret, variable editing, delayed expansion, PowerShell's encoded commands and escapes), then the deny list in any case; one shell per call, deleted whatever happens; https only, the host's answers bounded and parsed strictly | ✅ Phase 41 |
 | **Ephemeral database roles** | An `ephemeral_role` credential: the vaulted login only mints `pam_<call id>` in a template role for one call, the statement runs as it, it is dropped after; no standing login; the server names agent and call | ✅ Phase 35 |
 | **Rotation on the target** | A vaulted password on an ssh or postgres target changed where it is used: over a session the old password opened, proven by a fresh login before the vault follows on condition, put back and proven otherwise; one rotation per credential across replicas; old passwords become review findings | ✅ Phase 36 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
@@ -269,6 +272,14 @@ for at all. The token's own RBAC stays the outer boundary; the table and the gra
 the inner one PAMvMCP enforces and records, a call outside the namespaces weighing what a blocked
 command weighs. A restart writes the call's id into the pod template, so the cluster's own record
 names the PAMvMCP call that rolled it.
+
+`winrm_exec` (Phase 41) brings `ssh_exec`'s shape to Windows hosts, over WinRM/HTTPS with a local
+account's password. Windows adds one twist to the guard: on cmd.exe and PowerShell the text of a
+command is not always what runs (`sh^utdown` runs `shutdown`; `-EncodedCommand` hides a script in
+base64), so a pattern, and a human approving a parked call, would read one thing while another
+executes. PAMvMCP refuses those constructs outright before the deny list, and matches the list
+without regard to case. Basic authentication sends the password in every request, so there is no
+plaintext WinRM at all; each call is one shell, deleted even after a timeout.
 
 ### 5.2 Upstream MCP gateway — PAMvMCP fronts the tool
 
@@ -408,6 +419,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | **Phase 41 (v0.1.41).** Windows hosts join Zone 3 as native targets (`winrm_exec`): one command per call over WinRM/HTTPS with the password opened per call, the guard refusing Windows evasions before the deny list, one shell per call; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-23 | **Phase 40 (v0.1.40).** Kubernetes API servers join Zone 3 as native targets (`k8s_get`, `k8s_logs`, `k8s_rollout_restart`): the service-account token opened per call, a grant scoped to namespaces, a fixed table of kinds and no path an agent can shape; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming (§2, §3): the trail leaves the control plane as OCSF to the operator's SIEM, pushed rather than pulled, at-least-once from one replica at a time, with nothing in a request waiting on it. No new zone; one outward flow named. |
 | 2026-10-22 | **Phase 38 (v0.1.38).** Approval channels (§3, §6.2): the human in the loop can decide from Slack, Teams or a relay's message through a signed single-use link that carries no key and passes the console's gates at the click; cards render agent text as plain text. A new store table; no new zone: the link endpoint is on the administration listener. |

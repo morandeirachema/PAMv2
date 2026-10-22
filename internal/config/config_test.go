@@ -250,6 +250,25 @@ func TestK8sToolBounds(t *testing.T) {
 	}
 }
 
+// Phase 41: the winrm_exec timeout defaults to 30 s and refuses values outside
+// 1–600, including one that would overflow into a duration.
+func TestWinRMTimeout(t *testing.T) {
+	setMinimal(t)
+	if cfg, err := Load(); err != nil || cfg.WinRMTimeout.Seconds() != 30 {
+		t.Fatalf("default: %v %v", cfg.WinRMTimeout, err)
+	}
+	for _, v := range []string{"0", "601", "9223372037", "x"} {
+		t.Setenv("PAM_WINRM_TIMEOUT_SEC", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_WINRM_TIMEOUT_SEC") {
+			t.Fatalf("PAM_WINRM_TIMEOUT_SEC=%s: %v", v, err)
+		}
+	}
+	t.Setenv("PAM_WINRM_TIMEOUT_SEC", "600")
+	if cfg, err := Load(); err != nil || cfg.WinRMTimeout.Seconds() != 600 {
+		t.Fatalf("%v %v", cfg, err)
+	}
+}
+
 // Phase 36: rotation is off by default, its period bounded, and the ssh
 // password command one plain line (default chpasswd).
 func TestRotationSettings(t *testing.T) {
