@@ -564,12 +564,14 @@ throwaway probe (`ScrubValue` over `{"rows": [][]any{{"<secret>", "password=…"
 | Low | 5 | a rotation race; a replay that drops the identity kind; a retire that withdraws before it retires; an existence oracle; a re-enable that does not stick |
 | Hardening | 2 | a start-up check that locks every row; action names outside their one home |
 
-### G40. `db_query` rows are never scrubbed by the redactor — open
+### G40. `db_query` rows are never scrubbed by the redactor — closed (review fixes, v0.1.30)
 
 `redact.Set.walk` descends into `string`, `map[string]any`, `[]any`, `[]map[string]any` and
 `[]string`. `db_query` returns its rows as `dbexec.Result.Rows`, a `[][]any`, which matches no
 case, so neither the opened role password (`MarkOpened`) nor any secret-shaped value in a row
 is removed. Phase 21's guarantee holds for `ssh_exec` and the upstream gateway only.
+
+*Closed:* the walk knows `[][]any` and hands every other composite shape (a typed slice, a struct, a named string) to `walkOther`, which decodes it into the generic form and walks that, returning the original untouched when nothing matched; so no tool can return a shape the redactor skips. Proof: `redact.TestScrubValueEveryShape`; the live `api.TestDBQueryJIT` selects the role password and a secret-shaped value and gets `redactions: 2` with neither in the result (it fails on the unfixed walk).
 
 ### G41. The kill switch feeds the risk score and can suspend every agent — open
 

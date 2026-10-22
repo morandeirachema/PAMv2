@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -89,6 +90,15 @@ func TestDBQueryJIT(t *testing.T) {
 	r := res["result"].(map[string]any)
 	if r["mode"] != "read_only" || r["row_count"].(float64) != 2 || r["rows"].([]any)[1].([]any)[0].(float64) != 2 || strings.Contains(res["text"].(string), "vaulted-db-pw") {
 		t.Fatalf("%v", r)
+	}
+	// Gap G40: rows are scrubbed like every other result. A query that selects
+	// the role's own password and a secret-shaped value gets neither back.
+	res = call(map[string]any{"target": "billing", "sql": "SELECT 'vaulted-db-pw' AS leak, 'password=hunter2hunter2' AS cfg"})
+	if res["status"] != "executed" || res["redactions"] != float64(2) {
+		t.Fatalf("redaction on the database leg: %v", res)
+	}
+	if raw, _ := json.Marshal(res); strings.Contains(string(raw), "vaulted-db-pw") || strings.Contains(string(raw), "hunter2hunter2") || !strings.Contains(string(raw), "REDACTED:credential") {
+		t.Fatalf("a secret came back in a row: %s", raw)
 	}
 	// A write in read_only mode: the server refuses; nothing changed.
 	res = call(map[string]any{"target": "billing", "sql": "DELETE FROM pam_api_t"})
