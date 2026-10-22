@@ -33,6 +33,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +50,21 @@ type Issuer struct {
 	JWKSFile string `yaml:"jwks_file"`
 	Audience string `yaml:"audience"`
 	CAFile   string `yaml:"ca_file"`
+	// Scopes says whether the token's `scope` claim gates what it may do on
+	// the MCP front door (Phase 28): ScopesEnforce (the default) or
+	// ScopesIgnore, for attested workload tokens (Kubernetes service accounts,
+	// SPIFFE JWT-SVIDs) that carry no scope at all.
+	Scopes string `yaml:"scopes"`
 }
+
+// Scope policies an issuer may declare.
+const (
+	ScopesEnforce = "enforce"
+	ScopesIgnore  = "ignore"
+)
+
+// EnforcesScopes reports whether tokens from this issuer are gated by scope.
+func (is Issuer) EnforcesScopes() bool { return is.Scopes != ScopesIgnore }
 
 // Claims is what a verified token asserts, reduced to what the broker needs.
 type Claims struct {
@@ -57,6 +72,12 @@ type Claims struct {
 	Subject  string
 	Audience string
 	Expiry   time.Time
+	// Scopes is the token's `scope` claim split on spaces (or its `scp`
+	// array), sorted and deduplicated; nil when the token carries neither.
+	Scopes []string
+	// ScopesEnforced is the issuer's policy (Phase 28): false means the front
+	// door must not gate this token by scope.
+	ScopesEnforced bool
 }
 
 // ErrInvalid is the sentinel every verification failure wraps; callers that
@@ -77,6 +98,28 @@ type Verifier struct {
 	mu      sync.Mutex
 	issuers map[string]*issuerState
 	now     func() time.Time
+	// resource, when set, must appear in every token's `aud` beside the
+	// issuer's audience (RFC 8707 resource indicator, Phase 28).
+	resource string
+}
+
+// RequireAudience makes every token name resource in `aud` as well as its
+// issuer's audience (RFC 8707): a token minted for another MCP server is then
+// refused even by an issuer PAMvMCP trusts. Empty clears nothing and changes
+// nothing. It returns v so a reloaded verifier can be configured in one line.
+func (v *Verifier) RequireAudience(resource string) *Verifier {
+	if v != nil && resource != "" {
+		v.resource = resource
+	}
+	return v
+}
+
+// Resource is the RFC 8707 audience the verifier requires ("" when none).
+func (v *Verifier) Resource() string {
+	if v == nil {
+		return ""
+	}
+	return v.resource
 }
 
 type issuerState struct {
@@ -144,6 +187,11 @@ func validate(is Issuer) error {
 	if strings.TrimSpace(is.Audience) == "" {
 		return fmt.Errorf("jwtid: issuer %q needs `audience`: a token must be minted for PAMvMCP, not for anything that issuer signs", is.Issuer)
 	}
+	switch is.Scopes {
+	case "", ScopesEnforce, ScopesIgnore:
+	default:
+		return fmt.Errorf("jwtid: issuer %q: scopes must be %s or %s, got %q", is.Issuer, ScopesEnforce, ScopesIgnore, is.Scopes)
+	}
 	if is.JWKSURL != "" {
 		u, err := url.Parse(is.JWKSURL)
 		if err != nil || u.Host == "" {
@@ -192,12 +240,40 @@ type header struct {
 }
 
 type payload struct {
-	Iss string          `json:"iss"`
-	Sub string          `json:"sub"`
-	Aud json.RawMessage `json:"aud"`
-	Exp *int64          `json:"exp"`
-	Nbf *int64          `json:"nbf"`
-	Iat *int64          `json:"iat"`
+	Iss   string          `json:"iss"`
+	Sub   string          `json:"sub"`
+	Aud   json.RawMessage `json:"aud"`
+	Exp   *int64          `json:"exp"`
+	Nbf   *int64          `json:"nbf"`
+	Iat   *int64          `json:"iat"`
+	Scope string          `json:"scope"` // RFC 8693 §4.2 / RFC 6749 §3.3: space-separated
+	Scp   json.RawMessage `json:"scp"`   // the array form some providers emit
+}
+
+// scopesOf reads the scope set in either form: the `scope` string wins when
+// present; an `scp` array is accepted otherwise. Sorted, deduplicated, nil
+// when the token carries neither.
+func scopesOf(p payload) []string {
+	var raw []string
+	if strings.TrimSpace(p.Scope) != "" {
+		raw = strings.Fields(p.Scope)
+	} else if len(p.Scp) > 0 {
+		_ = json.Unmarshal(p.Scp, &raw)
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Verify checks the token's signature and claims and returns what it asserts.
@@ -259,6 +335,11 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if !audienceContains(p.Aud, st.cfg.Audience) {
 		return Claims{}, fmt.Errorf("%w: audience is not %q", ErrInvalid, st.cfg.Audience)
 	}
+	// The resource indicator (Phase 28): a token for another MCP server is
+	// not a token for this one, whoever signed it.
+	if v.resource != "" && !audienceContains(p.Aud, v.resource) {
+		return Claims{}, fmt.Errorf("%w: audience does not name the resource %q", ErrInvalid, v.resource)
+	}
 	if p.Exp == nil {
 		return Claims{}, fmt.Errorf("%w: no expiry", ErrInvalid)
 	}
@@ -272,7 +353,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
 		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
 	}
-	return Claims{Issuer: p.Iss, Subject: p.Sub, Audience: st.cfg.Audience, Expiry: exp}, nil
+	return Claims{Issuer: p.Iss, Subject: p.Sub, Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}, nil
 }
 
 // keyFor returns the issuer's key for kid, fetching the JWKS on first use and
@@ -531,7 +612,8 @@ func b64(s string) ([]byte, error) {
 // --- issuers file ---
 
 // LoadIssuers reads the YAML issuers file: `issuers: [{issuer, jwks_url |
-// jwks_file, audience, ca_file}]`. Unknown keys and an empty list are refused.
+// jwks_file, audience, ca_file, scopes}]`. Unknown keys and an empty list are
+// refused.
 func LoadIssuers(path string) ([]Issuer, error) {
 	f, err := os.Open(path) // #nosec G304 -- operator-configured path
 	if err != nil {

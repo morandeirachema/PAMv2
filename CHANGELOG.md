@@ -6,6 +6,24 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.27 — 2026-10-22
+
+- Phase 28 — OAuth 2.1 protected resource. `PAM_OAUTH_RESOURCE` (absolute URL; https under
+  `PAM_REQUIRE_HTTPS`; requires `PAM_AGENT_ISSUERS_FILE`) and `PAM_OAUTH_AUTHORIZATION_SERVERS`
+  (comma-separated override of the advertised issuers). Unset, nothing changes.
+- RFC 9728 metadata on the agent listener at `/.well-known/oauth-protected-resource` and the
+  path-suffixed form; every 401 on the front door carries `resource_metadata="…"` in its
+  `WWW-Authenticate` challenge.
+- RFC 8707: with a resource configured every token must name it in `aud` beside its issuer's
+  audience (`jwtid.Verifier.RequireAudience`); a token for another MCP server is a 401.
+- Scopes `pam:inventory` (listings) and `pam:tools` (every other call, resume, withdraw) are
+  enforced before dispatch: 403 `insufficient_scope` with the challenge and JSON-RPC error
+  `-32001`, nothing chained or counted, `auth.insufficient_scope` under the agent at most once a
+  minute. The issuers file gains `scopes: enforce | ignore` (default `enforce`); `ignore` is for
+  attested workload tokens that carry no scope. Static keys are unaffected.
+- Proof: `api.TestOAuthProtectedResource`, `jwtid.TestResourceAudienceAndScopes`,
+  `jwtid.TestIssuersFileScopesFlag`, `config.TestOAuthResource`.
+
 ## v0.1.26 — 2026-10-22
 
 - Phase 27 — secretless upstreams. Credential kind `oauth_client` for `mcp` targets:

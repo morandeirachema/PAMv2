@@ -129,6 +129,9 @@ type Claims struct {
 	Exp time.Time
 	Nbf time.Time
 	Iat time.Time
+	// Extra is merged into the payload as is: a `scope` string, an `scp`
+	// array, anything a test needs the token to carry.
+	Extra map[string]any
 }
 
 // Token mints a token with alg RS256, ES256 or EdDSA for the issuer's
@@ -153,6 +156,9 @@ func (is *Issuer) Token(t *testing.T, alg string, c Claims) string {
 	}
 	if !c.Iat.IsZero() {
 		payload["iat"] = c.Iat.Unix()
+	}
+	for k, v := range c.Extra {
+		payload[k] = v
 	}
 	var kid string
 	switch alg {

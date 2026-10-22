@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–27 (v0.1.26). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–28 (v0.1.27). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -98,6 +98,8 @@ message naming the variable.
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
 | `PAM_AGENT_ISSUERS_FILE` | *(empty)* | Trusted token issuers for bound agents (§6.3.1): YAML `issuers: [{issuer, jwks_url \| jwks_file, audience, ca_file}]`; reloaded like the policy. With it set, an agent may be bound to an issuer and subject and authenticate with that issuer's tokens instead of a key |
+| `PAM_OAUTH_RESOURCE` | *(empty)* | OAuth 2.1 resource identifier of the agent listener (§6.3.2); needs `PAM_AGENT_ISSUERS_FILE`, https under `PAM_REQUIRE_HTTPS` |
+| `PAM_OAUTH_AUTHORIZATION_SERVERS` | *(issuers)* | Comma-separated authorization servers to advertise instead of every configured issuer |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS; set both |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -352,6 +354,25 @@ a key. A bound agent has no key to rotate (`/rotate` is 409): rotate at the issu
 token's key id is picked up. One live binding per (issuer, subject); retiring the agent keeps
 its row and releases the pair for a successor. The console's agents screen shows `jwt` or `key`
 in the Identity column, and the create screen takes the issuer and subject.
+
+### 6.3.2 OAuth 2.1 for MCP clients
+
+Set `PAM_OAUTH_RESOURCE` (for example `https://pam.example.com/mcp`) and PAMvMCP becomes an
+OAuth 2.1 protected resource on the agent listener. It issues no tokens; the issuers of §6.3.1
+do. A client that is refused reads `resource_metadata="…"` in the 401's `WWW-Authenticate`,
+fetches `/.well-known/oauth-protected-resource/mcp` (RFC 9728: `resource`,
+`authorization_servers`, `scopes_supported`), asks an authorization server for a token whose
+`aud` names the resource (RFC 8707), and presents it as the bearer. Every token must then name
+the resource *and* its issuer's `audience`; a token for another MCP server is a 401.
+
+Two scopes: `pam:inventory` admits `tools/list`, `list_targets` and `list_credentials`;
+`pam:tools` admits every other `tools/call`, `broker/resume` and `broker/withdraw`; either opens
+a session. A request outside the token's scopes is a 403 with `error="insufficient_scope",
+scope="…"` and JSON-RPC error `-32001`; nothing is chained or counted, and
+`auth.insufficient_scope` is recorded under the agent at most once a minute. A token with no
+scope may do nothing. Mark an issuer `scopes: ignore` for attested workload tokens that carry
+no scope (Kubernetes service accounts, SPIFFE JWT-SVIDs); static keys are never gated.
+`PAM_OAUTH_AUTHORIZATION_SERVERS` overrides the advertised issuers.
 
 ### 6.4 Grants
 
@@ -996,6 +1017,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 25 (v0.1.24): §6.10 access reviews (the seven findings, certify, revoke), `PAM_REVIEW_IDLE_DAYS` and `PAM_REVIEW_CRED_DAYS` in §3, §4.1 menu 10; the risk section renumbered §6.9 (it shared 6.8 with just-in-time access). |
 | 2026-10-22 | Phase 26 (v0.1.25): §6.3.1 workload identity (the issuers file, binding an agent, Kubernetes and SPIFFE examples), `PAM_AGENT_ISSUERS_FILE` in §3, §7 the two values of `caller.identity_kind`, §9 the token as bearer. |
 | 2026-10-22 | Phase 27 (v0.1.26): §6.2 and §11 the `oauth_client` credential kind and secretless upstreams (minted tokens, cache lifetime, the 401 retry, the token-leg failure). |
+| 2026-10-22 | Phase 28 (v0.1.27): §6.3.2 OAuth 2.1 for MCP clients (metadata, resource audience, the two scopes, `scopes: ignore`), two variables in §3. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |

@@ -5,7 +5,10 @@
 # `iss` must equal), exactly one of `jwks_url` (https, or http on loopback)
 # or `jwks_file`, and `audience` (the token's `aud` must name it: a token is
 # accepted for PAMvMCP only, never for anything else the issuer signs).
-# `ca_file` pins the TLS roots used to fetch the keys. The file is reloaded
+# `ca_file` pins the TLS roots used to fetch the keys. `scopes` (Phase 28,
+# with PAM_OAUTH_RESOURCE set) is `enforce` (default: the token's `scope`
+# must cover what it asks) or `ignore` (attested workload tokens that carry
+# no scope, such as the two below). The file is reloaded
 # within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in force.
 issuers:
   # Kubernetes projected service-account tokens: ask for the audience in the
@@ -15,8 +18,10 @@ issuers:
     jwks_url: https://kubernetes.default.svc/openid/v1/jwks
     ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
     audience: pamvmcp
+    scopes: ignore
   # SPIFFE JWT-SVIDs from a SPIRE deployment with the OIDC discovery provider:
   # bind the agent to its SPIFFE ID (spiffe://<trust-domain>/<path>).
   - issuer: https://oidc.spire.example.internal
     jwks_url: https://oidc.spire.example.internal/keys
     audience: pamvmcp
+    scopes: ignore

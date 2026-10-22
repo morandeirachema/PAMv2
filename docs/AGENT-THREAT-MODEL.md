@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–27 shipped (v0.1.26); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–28 shipped (v0.1.27); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -57,6 +57,7 @@ shaped the way it is.
 | **Confused deputy / token passthrough** | A gateway hands the upstream's token to the client, or forwards the client's token upstream | The agent authenticates to PAMvMCP with its own key; the upstream credential is vaulted and injected by the broker; neither ever crosses to the other side (2, 5) |
 | **Session hijack** | A leaked `Mcp-Session-Id` lets another agent drive a session | Session ids are random, HMAC-signed under a key every replica shares, bound to the authenticating identity, expire, and are refused for anyone else; a session carries no authorization — the bearer is checked on every request (2, 14) |
 | **Stolen or forged agent credential** | A long-lived static key is copied from a workload's environment; a forged token claims an identity | An agent may be bound to a workload identity instead of holding a key (26): the issuer's short-lived token is verified against the issuer's published keys, the configured audience and its validity window, then resolved by (issuer, subject) alone; `alg: none` and unknown algorithms are refused; an unbound subject, a wrong audience and a forgery are the same opaque 401; policy tells a bound agent from a key (`caller.identity_kind`) so production can insist on attestation |
+| **Token replay across resources** | A token minted for another MCP server, or with broader intent, is presented here | With `PAM_OAUTH_RESOURCE` set every token must name this resource in `aud` (RFC 8707), and its scopes bound which methods it reaches before anything is dispatched or chained (28) |
 | **Argument smuggling** | An undeclared, mistyped or empty argument slips past a rule written against the declared one | Schema validation before policy: undeclared, missing, mistyped and empty-string arguments are refused (2) |
 | **Bypass by omission** | A `not_in` block-list satisfied by sending no argument | Every value operator requires presence; `present: false` is the explicit way to speak of absence (2) |
 | **Unbounded output into the context window** | A permitted `cat /var/log/huge` floods the model and the PAM host | Output bounded at the SSH primitive (4 MiB) and again per agent (`PAM_MAX_RESULT_BYTES`); truncation is reported structurally, never inferred (3) |
@@ -100,6 +101,7 @@ hardening items are still stated there.
 | 2026-10-22 | **Phase 20.** LLM06: a policy change is rehearsed against the recorded calls (`/api/policy/simulate`) and a would-be call is judged without running it (`/api/policy/evaluate`); neither runs, chains or counts, and a bad candidate never touches the policy in force. |
 | 2026-10-22 | **Phase 21.** LLM02 and LLM05: the credential PAMvMCP opened and every secret-shaped value are removed from a result before the agent sees it, native and upstream alike; the chain counts it and the operator is alerted. A secret with no recognisable shape still passes: the guardrail complements least privilege, it does not replace it. |
 | 2026-10-22 | **Phase 26.** New row: stolen or forged agent credential. An agent bound to a workload identity has no key to steal; its token is checked for signature, audience and validity against an issuer the operator configured and resolved to the agent by its binding; policy can require it. |
+| 2026-10-22 | **Phase 28.** New row: token replay across resources (resource audience, scope gating). |
 | 2026-10-22 | **Phase 24.** Detection and response from the record: a per-agent risk score from rows attributed by actor, readable by auditors; at `PAM_RISK_SUSPEND_AT` the agent is suspended at the signal that crossed it (key dead, parked calls withdrawn, `agent.suspended` under `system`, alerted). New ATLAS row: persistence after refusals. |
 | 2026-10-22 | **Phase 25.** Governance from the record: seven findings computed on every read (idle, orphaned, no expiry, unused, standing, old credential, unreachable), certified for one period or revoked through the inventory's own paths, audited under the reviewer. LLM06 extended; new ATLAS row: dormant and abandoned access. |
 | 2026-10-22 | **Phase 27.** LLM02: a secretless upstream credential: the client secret is presented to the token endpoint only, the MCP server sees a token that expires on its own, a revoked token is replaced once, a deleted credential takes its token with it, and nothing that comes back or is recorded carries either. |

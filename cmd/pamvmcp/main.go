@@ -266,11 +266,21 @@ func run() error {
 			if err != nil {
 				return fmt.Errorf("agent issuers: %w", err)
 			}
-			issuerSet.Store(jv)
+			// With a resource configured (Phase 28) every token must name it
+			// in `aud` beside the issuer's audience; a reloaded verifier is
+			// configured the same way below.
+			issuerSet.Store(jv.RequireAudience(cfg.OAuthResource))
 			get := func() *jwtid.Verifier { return issuerSet.Load() }
 			opts.Issuers = get
 			opts.Agents = agentid.Chain(static, agentid.NewJWTVerifier(get, st))
 			log.Info("agent issuers loaded", "file", cfg.AgentIssuersFile, "issuers", jv.Len())
+		}
+		if cfg.OAuthResource != "" {
+			// OAuth 2.1 protected resource (Phase 28): metadata, challenges and
+			// scope gating on the MCP front door.
+			opts.OAuthResource = cfg.OAuthResource
+			opts.OAuthAuthorizationServers = cfg.OAuthAuthorizationServers
+			log.Info("oauth protected resource", "resource", cfg.OAuthResource, "authorization_servers", len(cfg.OAuthAuthorizationServers), "scopes", "pam:inventory pam:tools")
 		}
 		// Containment: a burst limit and a daily budget per agent, and an alert
 		// webhook for the events a human should hear about now.
@@ -414,7 +424,7 @@ func run() error {
 		if cfg.AgentIssuersFile != "" {
 			go jwtid.Watch(ctx, cfg.AgentIssuersFile, cfg.ConfigReload,
 				func(v *jwtid.Verifier) {
-					issuerSet.Store(v)
+					issuerSet.Store(v.RequireAudience(cfg.OAuthResource))
 					log.Info("agent issuers reloaded", "file", cfg.AgentIssuersFile, "issuers", v.Len())
 					audit("issuers.reloaded", fmt.Sprintf("file:%s issuers:%d", cfg.AgentIssuersFile, v.Len()))
 				},

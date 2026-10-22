@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -50,6 +51,15 @@ type Config struct {
 	// set, an agent may be bound to an issuer and subject instead of holding a
 	// static key (Phase 26).
 	AgentIssuersFile string
+	// OAuthResource is the OAuth 2.1 resource identifier of the MCP front door
+	// (PAM_OAUTH_RESOURCE, Phase 28): set, the front door publishes RFC 9728
+	// metadata, names it in every challenge, requires it in every token's
+	// `aud`, and gates scoped tokens by method. Empty leaves all of that off.
+	OAuthResource string
+	// OAuthAuthorizationServers overrides the advertised authorization servers
+	// (PAM_OAUTH_AUTHORIZATION_SERVERS, comma-separated); empty advertises every
+	// configured issuer.
+	OAuthAuthorizationServers []string
 
 	LogLevel  string
 	LogFormat string
@@ -152,6 +162,7 @@ func Load() (*Config, error) {
 		CommandDenyFile:    strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
 		RedactFile:         strings.TrimSpace(os.Getenv("PAM_REDACT_FILE")),
 		AgentIssuersFile:   strings.TrimSpace(os.Getenv("PAM_AGENT_ISSUERS_FILE")),
+		OAuthResource:      strings.TrimSpace(os.Getenv("PAM_OAUTH_RESOURCE")),
 		LogLevel:           envOr("PAM_LOG_LEVEL", "info"),
 		LogFormat:          envOr("PAM_LOG_FORMAT", "json"),
 		TLSCert:            strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),
@@ -163,6 +174,7 @@ func Load() (*Config, error) {
 		AlertWebhookURL:    strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 		AlertWebhookSecret: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_SECRET")),
 	}
+	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
 	cfg.ApprovalTTL = time.Duration(intEnv("PAM_APPROVAL_TTL_MIN", 15, &errs)) * time.Minute
@@ -245,6 +257,26 @@ func validate(cfg *Config) []error {
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))
 	}
+	// The OAuth 2.1 protected resource (Phase 28): a resource identifier is an
+	// absolute URL, https unless plaintext is explicitly tolerated, and it is
+	// meaningless without issuers whose tokens can name it.
+	if cfg.OAuthResource != "" {
+		if u, err := url.Parse(cfg.OAuthResource); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			errs = append(errs, errors.New("PAM_OAUTH_RESOURCE must be an absolute http(s) URL, e.g. https://pam.example.com/mcp"))
+		} else if u.Scheme != "https" && cfg.RequireHTTPS {
+			errs = append(errs, errors.New("PAM_OAUTH_RESOURCE must be https:// while PAM_REQUIRE_HTTPS is on"))
+		}
+		if cfg.AgentIssuersFile == "" {
+			errs = append(errs, errors.New("PAM_OAUTH_RESOURCE needs PAM_AGENT_ISSUERS_FILE: the issuers whose tokens name the resource"))
+		}
+	} else if len(cfg.OAuthAuthorizationServers) > 0 {
+		errs = append(errs, errors.New("PAM_OAUTH_AUTHORIZATION_SERVERS needs PAM_OAUTH_RESOURCE"))
+	}
+	for _, as := range cfg.OAuthAuthorizationServers {
+		if u, err := url.Parse(as); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			errs = append(errs, fmt.Errorf("PAM_OAUTH_AUTHORIZATION_SERVERS: %q is not an absolute http(s) URL", as))
+		}
+	}
 	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 || cfg.DBTimeout <= 0 || cfg.DBMaxRows <= 0 {
 		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC, PAM_UPSTREAM_TIMEOUT_SEC, PAM_DB_TIMEOUT_SEC and PAM_DB_MAX_ROWS must be positive"))
 	}
@@ -262,6 +294,17 @@ func validate(cfg *Config) []error {
 		errs = append(errs, fmt.Errorf("PAM_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
 	}
 	return errs
+}
+
+// listEnv reads a comma-separated list, trimming entries and dropping empty ones.
+func listEnv(key string) []string {
+	var out []string
+	for _, v := range strings.Split(os.Getenv(key), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func envOr(key, def string) string {

@@ -125,6 +125,36 @@ func (d Dispatcher) HandleBatch(ctx context.Context, body []byte) (any, bool) {
 	return out, true
 }
 
+// Requests parses one request or a batch into its items, for a transport that
+// must look at methods before dispatching (nil for garbage). A batch over
+// MaxBatch is returned whole and left for HandleBatch to refuse; items that
+// are not objects are skipped here and answered as parse errors there.
+func Requests(body []byte) []Request {
+	trimmed := trimLeft(body)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] != '[' {
+		var r Request
+		if json.Unmarshal(body, &r) != nil {
+			return nil
+		}
+		return []Request{r}
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(body, &items) != nil {
+		return nil
+	}
+	out := make([]Request, 0, len(items))
+	for _, item := range items {
+		var r Request
+		if json.Unmarshal(item, &r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // MethodOf returns the method name of a single request body ("" for a batch or
 // garbage), so a transport can treat `initialize` specially.
 func MethodOf(body []byte) string {
