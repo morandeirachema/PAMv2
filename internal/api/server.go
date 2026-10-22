@@ -179,6 +179,8 @@ func (s *Server) routes() {
 	m.Handle("DELETE /api/users/{id}", s.authz(auth.CapManageUsers, s.deleteUser))
 
 	m.Handle("GET /api/audit", s.authz(auth.CapReadAudit, s.listAudit))
+	// Policy rehearsal (Phase 20): evaluate one would-be call, replay the record.
+	s.policyRoutes(m)
 }
 
 // --- middleware ---

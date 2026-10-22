@@ -60,6 +60,7 @@ func main() {
 	genkey := flag.Bool("genkey", false, "print a new vault master key and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit 0 if healthy")
 	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
+	checkpolicy := flag.String("checkpolicy", "", "validate a policy file with the server's loader and exit (0 = ok)")
 	flag.Parse()
 
 	switch {
@@ -71,6 +72,12 @@ func main() {
 			fatal(err)
 		}
 		fmt.Println(key)
+	case *checkpolicy != "":
+		n, err := checkPolicy(*checkpolicy)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("ok: %d rules\n", n)
 	case *healthcheck:
 		if err := runHealthcheck(); err != nil {
 			fatal(err)

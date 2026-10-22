@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–19 (v0.1.18). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–20 (v0.1.19). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -73,7 +73,9 @@ curl -s localhost:8080/readyz              # liveness plus a database ping; 503 
 ```
 
 Utility flags: `-genkey` prints a new master key; `-healthcheck` probes `/healthz` (the
-container HEALTHCHECK); `-version` prints build metadata.
+container HEALTHCHECK); `-version` prints build metadata; `-checkpolicy FILE` loads a policy
+file with the server's loader and exits 0 only when it loads (§7.1; for CI, needs no other
+configuration).
 
 Operational logs go to stdout as JSON (`PAM_LOG_FORMAT=text` for humans). They never carry a
 secret or a header value. The **audit trail** is a different thing: it lives in the store and
@@ -151,6 +153,7 @@ what your role permits:
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
 | 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
+| 7 | Evaluate Policy: agent, tool, arguments → the live verdict, rule, scope and reason; nothing runs (§7.1) | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -405,6 +408,53 @@ takes effect at the next call and is audited (`policy.reloaded`); an edit that d
 refused, the previous file stays in force, and `policy.reload_failed` is audited and alerted —
 so a ConfigMap change never silently allows or denies anything.
 
+### 7.1 Rehearsing a policy change
+
+A policy edit re-decides every future call, so rehearse it before it lands. Both calls need
+`read_audit` (auditors, approvers, administrators); neither runs a tool, writes a chain row or
+counts against an agent's rate or budget; each is audited under your name (`policy.evaluated`,
+`policy.simulated`). Both judge the caller from the registry, never from the request: the owner,
+and the agent's `kind` and `environment` (§6.3); the replay applies the agent's *current* kind
+and environment, because the chain records neither.
+
+**One would-be call** under the live policy, judged exactly as the broker would judge it (the
+caller projected from the agent's record, the same argument cap, the schema gate before policy):
+
+```bash
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/policy/evaluate" \
+  -d '{"agent":"sre-copilot","tool":"ssh_exec","args":{"target":"prd-db-01","command":"uptime"}}'
+# {"effect":"require_approval","rule_id":"prod-ssh-approval","scope":"ssh:prd-db-01","reason":"production change — human sign-off"}
+```
+
+`effect` is `allow`, `deny` or `require_approval`; `refused` means the arguments would never
+reach policy (a schema or size refusal, which a real call records as `failed`). An unknown agent
+is 404. The console offers the same under menu 7, *Evaluate Policy*.
+
+**A candidate file against the record.** Send the YAML as a string. The candidate is loaded with
+the server's loader (a bad file is a 400 carrying the message the server would have logged, and
+the policy in force is untouched); then every recorded verdict (the `requested` row of an
+allowed call, a `denied` row, a `pending_approval` row, with the full arguments fetched from the
+store, §8) is replayed through the live engine and the candidate:
+
+```bash
+jq -Rs '{policy: ., since: "2026-10-01T00:00:00Z", limit: 5000}' deploy/policy.example.yaml \
+  | curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/policy/simulate" -d @-
+# {"rows":812,"skipped":0,"changed":3,
+#  "changes":[{"call_id":"…","ts":"…","agent":"ci-runner","tool":"ssh_exec",
+#              "from":{"effect":"allow","rule_id":"staging-readonly"},"to":{"effect":"deny","rule_id":""}}, …],
+#  "unmatched_rules":["billing-writes"]}
+```
+
+`rows` is how many verdicts were replayed: the first `limit` (default 1000, at most 10000) on or
+after `since` (RFC 3339, optional), oldest first. `skipped` counts rows whose arguments are no
+longer stored. `changes` itemises each call whose **effect** would differ (at most 500;
+`changed` is the full count). `unmatched_rules` names the candidate rules no replayed call
+reached, which is how a dead or mistyped rule shows itself. The replay judges every recorded
+call as a key-authenticated agent, which every agent is today.
+
+**In CI**, `pamvmcp -checkpolicy deploy/policy.yaml` loads a file with the same loader, prints
+`ok: N rules`, and otherwise exits 1 with the rule id and the problem.
+
 ## 8. Audit
 
 Every sensitive action — creating or deleting a target, credential, agent, grant or user;
@@ -620,6 +670,7 @@ validated never reaches an upstream.
 | Date | Change |
 | --- | --- |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
+| 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
