@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
@@ -18,6 +19,8 @@ func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&listCredentialsTool{s: s})
 	reg.Register(&sshExecTool{s: s})
 	reg.Register(&dbQueryTool{s: s})
+	reg.Register(&requestAccessTool{s: s})
+	reg.Register(&releaseAccessTool{s: s})
 }
 
 // errNotAuthorized is the one refusal every tool gives for a target the agent
@@ -32,9 +35,10 @@ func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
 	granted := map[int64]bool{}
 	for _, g := range grants {
-		if g.Agent == agent {
+		if g.Agent == agent && g.Live(now) {
 			granted[g.TargetID] = true
 		}
 	}
@@ -51,7 +55,9 @@ func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target
 	return out, nil
 }
 
-// grantedTarget resolves a target by name and checks the agent's grant.
+// grantedTarget resolves a target by name and checks the agent's grant. A
+// grant past its expiry is absent (Phase 23), whether or not the sweep has
+// deleted the row yet; a live one is stamped as used at most once a minute.
 func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.Target, error) {
 	t, err := s.store.GetTargetByName(ctx, name)
 	if err != nil {
@@ -61,8 +67,12 @@ func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
 	for _, g := range grants {
-		if g.Agent == agent {
+		if g.Agent == agent && g.Live(now) {
+			if g.LastUsedAt == nil || now.Sub(*g.LastUsedAt) >= time.Minute {
+				_ = s.store.TouchGrant(ctx, g.ID, now)
+			}
 			return t, nil
 		}
 	}

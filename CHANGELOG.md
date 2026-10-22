@@ -6,6 +6,25 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.22 — 2026-10-22
+
+- Phase 23 — time-bound grants and just-in-time access. `store.TargetGrant` gains `expires_at`,
+  `granted_by`, `justification` and `last_used_at` (migration `0010_grant_expiry`); `Live(now)`
+  is the one rule, so a grant past its expiry is absent for every tool and listing on every
+  replica before the minute sweep deletes the row and audits `grant.expired` under `system`.
+- Two native tools: `request_access {target, minutes, justification}` writes a grant that
+  expires in `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), attributed to the approver who
+  allowed the call or to `policy:<rule id>`; a live grant already present is returned unchanged.
+  `release_access {target}` hands the grant back. The window and the justification are refused
+  before policy (`broker.ArgChecker`), so an impossible request is never parked.
+- `POST /api/targets/{id}/grants` accepts `expires_in_minutes` (≤ 30 days) and `justification`
+  and records the administrator as `granted_by`; the console's grants screen shows expiry, issuer
+  and last use and takes both on F6. `deploy/policy.example.yaml` gains JIT rules.
+- Proof: `api.TestJustInTimeAccess` (park, four-eyes, approve, collect with `granted_by`, the
+  target appears and `uptime` runs on the in-process sshd, release, invisible again, a rule-issued
+  staging grant, the repeat-request rule, the three refusals, an expired grant absent before the
+  sweep and audited by it, the REST bounds); `storetest` case `grantLifecycle`.
+
 ## v0.1.21 — 2026-10-22
 
 - Phase 22 — kill switch. `POST /api/killswitch {engaged, reason}` (approvers and
@@ -52,6 +71,25 @@ _Nothing yet._
   end (a host printing its own password, an upstream handing back a private key, a benign
   result untouched, trail and alert, no secret anywhere). `sshtest` gains `showpw`, `mcptest`
   gains `pem`.
+## v0.1.22 — 2026-10-22
+
+- Phase 23 — time-bound grants and just-in-time access. `store.TargetGrant` gains `expires_at`,
+  `granted_by`, `justification` and `last_used_at` (migration `0010_grant_expiry`); `Live(now)`
+  is the one rule, so a grant past its expiry is absent for every tool and listing on every
+  replica before the minute sweep deletes the row and audits `grant.expired` under `system`.
+- Two native tools: `request_access {target, minutes, justification}` writes a grant that
+  expires in `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), attributed to the approver who
+  allowed the call or to `policy:<rule id>`; a live grant already present is returned unchanged.
+  `release_access {target}` hands the grant back. The window and the justification are refused
+  before policy (`broker.ArgChecker`), so an impossible request is never parked.
+- `POST /api/targets/{id}/grants` accepts `expires_in_minutes` (≤ 30 days) and `justification`
+  and records the administrator as `granted_by`; the console's grants screen shows expiry, issuer
+  and last use and takes both on F6. `deploy/policy.example.yaml` gains JIT rules.
+- Proof: `api.TestJustInTimeAccess` (park, four-eyes, approve, collect with `granted_by`, the
+  target appears and `uptime` runs on the in-process sshd, release, invisible again, a rule-issued
+  staging grant, the repeat-request rule, the three refusals, an expired grant absent before the
+  sweep and audited by it, the REST bounds); `storetest` case `grantLifecycle`.
+
 ## v0.1.19 — 2026-10-22
 
 - Phase 20 — policy simulation. `POST /api/policy/evaluate {agent, tool, args}` answers the live

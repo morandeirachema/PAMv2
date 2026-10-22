@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
@@ -354,9 +355,21 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Agent string `json:"agent"`
+		// ExpiresInMinutes makes the grant time-bound (Phase 23); 0 or absent
+		// is a standing grant, as before.
+		ExpiresInMinutes int    `json:"expires_in_minutes"`
+		Justification    string `json:"justification"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.ExpiresInMinutes < 0 || in.ExpiresInMinutes > maxRESTGrantMinutes {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("expires_in_minutes must be 0 (standing) to %d", maxRESTGrantMinutes))
+		return
+	}
+	if utf8.RuneCountInString(in.Justification) > maxJustificationRunes {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("justification must be at most %d characters", maxJustificationRunes))
 		return
 	}
 	t, err := s.store.GetTarget(r.Context(), targetID)
@@ -370,13 +383,19 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown agent")
 		return
 	}
-	g := store.TargetGrant{TargetID: t.ID, Agent: in.Agent}
+	p := principalFrom(r.Context())
+	g := store.TargetGrant{TargetID: t.ID, Agent: in.Agent, GrantedBy: p.Name, Justification: in.Justification}
+	expires := "standing"
+	if in.ExpiresInMinutes > 0 {
+		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInMinutes) * time.Minute)
+		g.ExpiresAt = &exp
+		expires = exp.Format(time.RFC3339)
+	}
 	if err := s.store.CreateGrant(r.Context(), &g); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create grant"))
 		return
 	}
-	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "grant.create", fmt.Sprintf("target:%s agent:%s id:%d", t.Name, g.Agent, g.ID))
+	s.audit(r.Context(), p.Name, "grant.create", fmt.Sprintf("target:%s agent:%s id:%d expires_at:%s justification:%s", t.Name, g.Agent, g.ID, expires, broker.Field(in.Justification, 160)))
 	writeJSON(w, http.StatusCreated, g)
 }
 

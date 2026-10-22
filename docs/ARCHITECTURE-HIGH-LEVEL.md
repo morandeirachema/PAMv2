@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–22 shipped (v0.1.21) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–23 shipped (v0.1.22) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -137,6 +137,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 | **Agent registry** | What an agent is for, which client family runs it and where it lives (policy reads the last two); accountability transferable; a terminal retire step that kills the key, drops the grants and withdraws parked calls on every replica | ✅ Phase 19 |
+| **Just-in-time access** | A grant may carry an expiry; `request_access` lets an agent ask for a bounded window with a justification, under policy, and a human sizes it by approving; `release_access` hands it back; a grant past its expiry is absent everywhere at once and the sweep audits it | ✅ Phase 23 |
 | **Policy rehearsal** | Judge one would-be call under the live policy; replay the recorded calls through a candidate policy and list the verdicts that would change; `-checkpolicy` for CI. Nothing runs, nothing is chained | ✅ Phase 20 |
 | **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 
@@ -166,6 +167,15 @@ is what the vendor platforms call agent context, ownership and lifecycle managem
 **Grants** bind an agent to a target. A target with no grant for the calling agent is invisible
 to it (inventory tools answer for granted targets only) and unreachable by every acting tool.
 Policy decides *what* may be done; grants decide *where*.
+
+Since Phase 23 a grant may be **time-bound**. An administrator makes one with an expiry, or an
+agent asks for one: `request_access {target, minutes, justification}` is an ordinary brokered
+call, so policy says who may ask for what and for how long, `require_approval` puts a human in
+the loop who sizes the window by approving, and the grant records who issued it (the approver,
+or `policy:<rule>`) and why. `release_access` hands it back when the task is done; otherwise the
+expiry ends it, and from that instant the target is invisible and unreachable on every replica,
+before any sweep runs. This is zero standing privilege as the vendor platforms describe it:
+privilege that exists only for the duration of a task.
 
 ## 5. The two brokering modes
 
@@ -309,6 +319,7 @@ nothing, chains nothing and counts against no agent.
 | --- | --- |
 | 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch (§3, §6.2): one cluster-wide stop and a per-agent kill, persisted in the store and honoured by every replica within a second; a stop refuses, it never loses a parked call. No change to zones. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |
+| 2026-10-22 | **Phase 23 (v0.1.22).** Just-in-time access (§3, §4): grants can expire, an agent can ask for a window and hand it back, a human sizes it by approving, and nothing standing is left behind. No change to zones; the grant flow is the approval flow of §6 with a grant as the side effect. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** Policy rehearsal: a human can judge one would-be call under the live rules and replay the recorded calls through a candidate file before it lands; §3 and §7 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** A guardrail on the way out: the credential PAMvMCP opened for a call, and anything shaped like a secret, is removed from the result before the agent sees it, whatever the host or upstream printed; the count is in the chain and the operator hears about it. One new component (the redactor) inside the control plane; no change to zones. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |

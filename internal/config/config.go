@@ -108,6 +108,8 @@ type Config struct {
 	DBTimeout time.Duration
 	// DBMaxRows caps the rows one db_query returns.
 	DBMaxRows int
+	// JITMaxMin caps the minutes one request_access grant may ask for.
+	JITMaxMin int
 	// DBSSLMode is the sslmode toward postgres targets: require (default),
 	// verify-full, verify-ca, or disable (lab only).
 	DBSSLMode string
@@ -159,6 +161,7 @@ func Load() (*Config, error) {
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.DBMaxRows = intEnv("PAM_DB_MAX_ROWS", 500, &errs)
+	cfg.JITMaxMin = intEnv("PAM_JIT_MAX_MIN", 480, &errs)
 
 	errs = append(errs, validate(cfg)...)
 	if len(errs) > 0 {
@@ -214,6 +217,9 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 || cfg.DBTimeout <= 0 || cfg.DBMaxRows <= 0 {
 		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC, PAM_UPSTREAM_TIMEOUT_SEC, PAM_DB_TIMEOUT_SEC and PAM_DB_MAX_ROWS must be positive"))
+	}
+	if cfg.JITMaxMin <= 0 || cfg.JITMaxMin > 30*24*60 {
+		errs = append(errs, errors.New("PAM_JIT_MAX_MIN must be 1 to 43200 (30 days)"))
 	}
 	switch cfg.DBSSLMode {
 	case "require", "verify-full", "verify-ca", "disable":

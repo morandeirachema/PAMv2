@@ -91,6 +91,30 @@ rules:
     effect: allow
     scope: "ssh:{target}"
 
+  # Just-in-time access (Phase 23). request_access needs no grant — that is
+  # the point — so policy alone decides who may ask for what, for how long.
+  # Staging: up to an hour without a human; the grant expires on its own.
+  # Production: parks for the on-call, who sizes the window by approving or
+  # not. release_access hands a grant back early and is always safe to allow.
+  - id: staging-jit
+    tool: request_access
+    when:
+      args.target: { in: [stg-web-01, stg-web-02] }
+      args.minutes: { lte: 60 }
+    effect: allow
+    scope: "jit:{target}"
+  - id: prod-jit-approval
+    tool: request_access
+    when:
+      args.target: { in: [prd-db-01, prd-web-01] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    reason: "time-bound production access — human sign-off"
+    scope: "jit:{target}"
+  - id: release
+    tool: release_access
+    effect: allow
+
   # A secret must never leave as data. Default-deny already covers this; the
   # explicit rule makes the intent visible in a policy review.
   - id: never-reveal

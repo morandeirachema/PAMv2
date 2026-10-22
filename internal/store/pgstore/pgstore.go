@@ -251,20 +251,21 @@ func (s *Store) DeleteAgentKey(ctx context.Context, id int64) error {
 // --- grants ---
 
 func (s *Store) CreateGrant(ctx context.Context, g *store.TargetGrant) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO target_grants (target_id, agent) VALUES ($1,$2) RETURNING id, created_at`,
-		g.TargetID, g.Agent).Scan(&g.ID, &g.CreatedAt))
+	var exp *time.Time
+	if g.ExpiresAt != nil {
+		t := g.ExpiresAt.UTC()
+		exp = &t
+	}
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO target_grants (target_id, agent, expires_at, granted_by, justification) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
+		g.TargetID, g.Agent, exp, g.GrantedBy, g.Justification).Scan(&g.ID, &g.CreatedAt))
 }
 
 func (s *Store) ListGrants(ctx context.Context, targetID int64) ([]store.TargetGrant, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, target_id, agent, created_at FROM target_grants WHERE ($1 <= 0 OR target_id = $1) ORDER BY id`, targetID)
+	rows, err := s.pool.Query(ctx, `SELECT `+grantCols+` FROM target_grants WHERE ($1 <= 0 OR target_id = $1) ORDER BY id`, targetID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.TargetGrant, error) {
-		var g store.TargetGrant
-		err := r.Scan(&g.ID, &g.TargetID, &g.Agent, &g.CreatedAt)
-		return g, err
-	})
+	return pgx.CollectRows(rows, scanGrant)
 }
 
 func (s *Store) DeleteGrant(ctx context.Context, id int64) error {

@@ -144,10 +144,25 @@ func RetiredTokenHash(id int64) string { return fmt.Sprintf("retired:%d", id) }
 // that may be brokered to the target. A target with no grant for an agent is
 // invisible to it and unreachable by every tool (zero standing access).
 type TargetGrant struct {
-	ID        int64     `json:"id"`
-	TargetID  int64     `json:"target_id"`
-	Agent     string    `json:"agent"` // AgentKey.Name
-	CreatedAt time.Time `json:"created_at"`
+	ID       int64  `json:"id"`
+	TargetID int64  `json:"target_id"`
+	Agent    string `json:"agent"` // AgentKey.Name
+	// ExpiresAt bounds a just-in-time grant (Phase 23); nil is a standing grant.
+	// GrantedBy names who issued it: an administrator's username, an approver's
+	// username, or "policy:<rule id>" when a rule allowed request_access
+	// directly. Justification is what the requester said it was for.
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	GrantedBy     string     `json:"granted_by,omitempty"`
+	Justification string     `json:"justification,omitempty"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+// Live is the single definition of "this grant still counts": no expiry, or an
+// expiry still in the future. A grant that is not live is absent for every
+// tool and listing, whether or not the sweep has deleted the row yet.
+func (g TargetGrant) Live(now time.Time) bool {
+	return g.ExpiresAt == nil || now.Before(*g.ExpiresAt)
 }
 
 // User is a human: an administrator, an approver or an auditor. Groups are the
@@ -189,6 +204,7 @@ type Store interface {
 	KeyMaterialStore
 	AgentRegistryStore
 	SettingStore
+	GrantLifecycleStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -501,4 +517,16 @@ type SettingStore interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	// PutSetting creates or replaces the value under key.
 	PutSetting(ctx context.Context, key, value string) error
+}
+
+// GrantLifecycleStore is the time-bound side of grants (Phase 23): use stamps,
+// expiry sweeps and the release of one agent's grant on one target.
+type GrantLifecycleStore interface {
+	// TouchGrant records a use; ErrNotFound for an unknown id.
+	TouchGrant(ctx context.Context, id int64, at time.Time) error
+	// SweepExpiredGrants deletes every grant whose expiry is at or before now
+	// and returns the rows it deleted, so the caller can audit each one.
+	SweepExpiredGrants(ctx context.Context, now time.Time) ([]TargetGrant, error)
+	// DeleteGrantFor removes the (target, agent) grant; ErrNotFound when none.
+	DeleteGrantFor(ctx context.Context, targetID int64, agent string) error
 }

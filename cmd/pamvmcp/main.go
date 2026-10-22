@@ -239,6 +239,14 @@ func run() error {
 					if ids := opts.Broker.SweepExpiredParked(ctx, now); len(ids) > 0 {
 						log.Info("expired parked approvals swept", "count", len(ids))
 					}
+					// Time-bound grants (Phase 23): a grant past its expiry is
+					// already absent for every tool; the sweep removes the row
+					// and audits grant.expired for each.
+					if n, err := api.SweepExpiredGrants(ctx, st, now); err != nil {
+						log.Error("expired grant sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("expired grants swept", "count", n)
+					}
 				}
 			}
 		}()
@@ -298,6 +306,7 @@ func run() error {
 			log.Warn("PAM_UPSTREAM_ALLOW_HTTP: plaintext upstream MCP servers permitted; injected credentials travel in the clear")
 		}
 		opts.DB = dbexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, SSLMode: cfg.DBSSLMode}
+		opts.JITMaxMinutes = cfg.JITMaxMin
 		switch cfg.DBSSLMode {
 		case "disable":
 			log.Warn("PAM_DB_SSLMODE=disable: the injected database password travels to targets in the clear")
