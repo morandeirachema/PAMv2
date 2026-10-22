@@ -24,10 +24,11 @@ import (
 // an auditor prove the chain was not edited or truncated, and the OCSF export
 // hands the trail to a SIEM in a schema it already understands.
 
-// Containment action names.
+// Containment action names (the literals live in store/actions.go since Phase
+// 24, where the risk score counts them; these are re-exports, never re-typed).
 const (
-	ActionRateLimited     = "agent.rate_limited"
-	ActionBudgetExhausted = "agent.budget_exhausted"
+	ActionRateLimited     = store.ActionRateLimited
+	ActionBudgetExhausted = store.ActionBudgetExhausted
 )
 
 // budgetActions are the chain events that count as work done: executed is the

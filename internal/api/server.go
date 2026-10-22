@@ -77,6 +77,11 @@ type Options struct {
 	// SessionKey signs MCP session ids so every replica accepts the ids the
 	// others mint (Phase 14). main derives it from the chain key under custody.
 	SessionKey []byte
+	// RiskWindow is the rolling window the per-agent risk score is counted over
+	// (Phase 24; 0 = 24h). RiskSuspendAt is the score at or above which an agent
+	// is suspended automatically after a denial, refusal or redaction (0 = off).
+	RiskWindow    time.Duration
+	RiskSuspendAt int
 }
 
 // Server holds the wired dependencies and the route table.
@@ -189,6 +194,8 @@ func (s *Server) routes() {
 	m.Handle("GET /api/audit", s.authz(auth.CapReadAudit, s.listAudit))
 	// Policy rehearsal (Phase 20): evaluate one would-be call, replay the record.
 	s.policyRoutes(m)
+	// Risk signals (Phase 24): every agent's score, one agent's signals.
+	s.riskRoutes(m)
 }
 
 // --- middleware ---

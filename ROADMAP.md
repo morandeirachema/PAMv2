@@ -259,15 +259,15 @@ entitlements and secrets.
 - `POST /api/targets/{id}/grants` accepts `expires_in_minutes` (≤ 30 days) and `justification`; listings and the console show expiry, issuer and last use.
 - Proven (`api.TestJustInTimeAccess`, storetest `grantLifecycle`): an agent with no grant requests access, the call parks, the owner cannot approve it, the approver grants, the agent collects `granted_by: bob`, sees the target and runs `uptime` on the in-process sshd, releases, and the target is invisible again; a rule issues a staging grant as `policy:jit-stg` and a repeat request changes nothing; an over-cap window or a missing justification is `failed` before policy; an expired grant is absent before the sweep and audited by it; the grant row names who granted it and why.
 
-### Phase 24 — Risk signals ⬜ (v0.1.23)
+### Phase 24 — Risk signals ✅ (2026-10-22, v0.1.23)
 
 BeyondTrust Identity Security Insights ships detections and recommendations for AI agents; Idira
 feeds identity signals to Cortex for response.
 
-- `internal/risk`: a per-agent score over a rolling window (`PAM_RISK_WINDOW_H`, 24) from the chain and the trail (denials, blocked commands, human denials, rate and budget refusals, redactions, drifted upstream calls) with weights that live in one table, and a level `low | elevated | high`.
-- `GET /api/risk` (every agent, highest first) and `GET /api/agents/{id}/risk` (the signals behind the number); console *Display Agent Risk*.
-- `PAM_RISK_SUSPEND_AT` (0 = off): when a call pushes an agent over it, the agent is suspended through the Phase 22 path (`reason:risk`) and alerted: the Forcepoint-style automatic response, inside the broker.
-- Proof: a scripted run of denials raises the score and the level; the threshold suspends the agent and its next call is 401; a clean agent stays `low`.
+- `internal/risk`: a per-agent score over a rolling window (`PAM_RISK_WINDOW_H`, 24) from rows attributed to the agent by actor, in the chain (`denied` ×2, which includes a human's denial of a parked call; `failed` ×1) and the trail (`command.blocked` ×5, `agent.rate_limited` ×3, `agent.budget_exhausted` ×5, `broker.result.redacted` ×4); the weight table lives in one place and is the contract; levels `low` (< 10), `elevated` (10–29), `high` (≥ 30). Upstream drift is audited under `system`, not the agent, so it is deliberately not a signal: nothing is counted that is not attributed by actor.
+- `GET /api/risk` (every agent, highest first) and `GET /api/agents/{id}/risk` (the signals behind the number), both `read_audit`; console menu 9, *Display Agent Risk*. The store gains `CountAuditActions`, the trail twin of `CountChainActions` (migration 0011, an index).
+- `PAM_RISK_SUSPEND_AT` (0 = off): right after a denied or failed outcome, a rate or budget refusal or a redaction, an agent whose score has reached the threshold is suspended on the spot with the Phase 19 primitives (key disabled, parked calls withdrawn as `failed: suspended: risk`), `agent.suspended` is written under `system` with the score and level, and the operator is alerted: the Forcepoint-style automatic response, inside the broker. Reversible with `enable`.
+- Proof: a clean agent is `low`; five denials make it `elevated`, three blocked commands take it to 28 and it still runs; the sixth denial reaches 30 and suspends it: 401 at once, the trail row, the alert, the parked call withdrawn; the other agent is untouched; with the threshold off the score is reported and nothing is enforced.
 
 ### Phase 25 — Access reviews ⬜ (v0.1.24)
 

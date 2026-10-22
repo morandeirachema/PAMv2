@@ -6,6 +6,33 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.23 — 2026-10-22
+
+- Phase 24 — risk signals. New package `internal/risk`: a per-agent score over a rolling window
+  (`PAM_RISK_WINDOW_H`, default 24 h) from rows attributed to the agent by actor: chain
+  `denied` ×2 and `failed` ×1; trail `command.blocked` ×5, `agent.rate_limited` ×3,
+  `agent.budget_exhausted` ×5, `broker.result.redacted` ×4. Levels `low` (< 10), `elevated`
+  (10–29), `high` (≥ 30). The weight table is the contract and lives in one place; a count that
+  cannot be read is an error, never a zero.
+- `GET /api/risk` (every agent, highest score first) and `GET /api/agents/{id}/risk` (the
+  signals behind the number), both `read_audit`; console menu 9, *Display Agent Risk*.
+- `PAM_RISK_SUSPEND_AT` (default 0, report only): right after a denied or failed outcome, a rate
+  or budget refusal or a redaction, an agent whose score has reached the threshold is suspended
+  on the spot (key disabled, parked calls withdrawn as `failed: suspended: risk`,
+  `agent.suspended` in the trail under `system` with `score:` and `level:`, alerted). Reversible
+  with `POST /api/agents/{id}/enable`. An executed call runs no check.
+- Store: `AuditCountStore.CountAuditActions`, the primary-trail twin of `CountChainActions`,
+  with migration `0011_audit_count_index`. The containment action names `command.blocked`,
+  `agent.rate_limited` and `agent.budget_exhausted` now live in `store/actions.go` beside the
+  broker's; the api re-exports its two and the tools use the constant.
+- Proof: `api.TestRiskSignalsAndSuspension` (a clean agent is `low`; five denials make it
+  `elevated` at 10; three blocked commands take it to 28 and it still runs; the sixth denial
+  reaches 30 and suspends it: 401 at once, the `agent.suspended` row with `score:30` and
+  `parked:1`, the alert; the other agent untouched; re-enabled, the withdrawn parked call is
+  collected as `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads
+  the sorted list), `TestRiskThresholdOff`, `risk` unit tests for the level boundaries, the
+  signal order and the fail-loud path, storetest `auditCount`.
+
 ## v0.1.22 — 2026-10-22
 
 - Phase 23 — time-bound grants and just-in-time access. `store.TargetGrant` gains `expires_at`,
@@ -45,6 +72,32 @@ _Nothing yet._
 - Console: menu 8 *Emergency Stop* (STOP / RELEASE with a reason, confirmed), option 3=Kill on
   the agents screen, and a red `*** KILL SWITCH ENGAGED ***` line on every screen while it holds.
 - Proof: `api.TestKillSwitchAcrossReplicas`, `broker.TestKillSwitchGate`, storetest `settings`.
+## v0.1.23 — 2026-10-22
+
+- Phase 24 — risk signals. New package `internal/risk`: a per-agent score over a rolling window
+  (`PAM_RISK_WINDOW_H`, default 24 h) from rows attributed to the agent by actor: chain
+  `denied` ×2 and `failed` ×1; trail `command.blocked` ×5, `agent.rate_limited` ×3,
+  `agent.budget_exhausted` ×5, `broker.result.redacted` ×4. Levels `low` (< 10), `elevated`
+  (10–29), `high` (≥ 30). The weight table is the contract and lives in one place; a count that
+  cannot be read is an error, never a zero.
+- `GET /api/risk` (every agent, highest score first) and `GET /api/agents/{id}/risk` (the
+  signals behind the number), both `read_audit`; console menu 9, *Display Agent Risk*.
+- `PAM_RISK_SUSPEND_AT` (default 0, report only): right after a denied or failed outcome, a rate
+  or budget refusal or a redaction, an agent whose score has reached the threshold is suspended
+  on the spot (key disabled, parked calls withdrawn as `failed: suspended: risk`,
+  `agent.suspended` in the trail under `system` with `score:` and `level:`, alerted). Reversible
+  with `POST /api/agents/{id}/enable`. An executed call runs no check.
+- Store: `AuditCountStore.CountAuditActions`, the primary-trail twin of `CountChainActions`,
+  with migration `0011_audit_count_index`. The containment action names `command.blocked`,
+  `agent.rate_limited` and `agent.budget_exhausted` now live in `store/actions.go` beside the
+  broker's; the api re-exports its two and the tools use the constant.
+- Proof: `api.TestRiskSignalsAndSuspension` (a clean agent is `low`; five denials make it
+  `elevated` at 10; three blocked commands take it to 28 and it still runs; the sixth denial
+  reaches 30 and suspends it: 401 at once, the `agent.suspended` row with `score:30` and
+  `parked:1`, the alert; the other agent untouched; re-enabled, the withdrawn parked call is
+  collected as `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads
+  the sorted list), `TestRiskThresholdOff`, `risk` unit tests for the level boundaries, the
+  signal order and the fail-loud path, storetest `auditCount`.
 
 ## v0.1.20 — 2026-10-22
 
