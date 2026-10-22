@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–39 (v0.1.39). Every section is live.
+> Last updated: 2026-10-23 · Reflects: Phases 0–40 (v0.1.40). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -18,8 +18,9 @@ the audit trail. For *why* it is built this way read the
 - **Humans administer, approve and audit.** Three roles: `admin`, `approver`, `auditor`.
   Nobody connects *through* PAMvMCP.
 - **A target** is something privileged: a machine (SSH, Phase 3), a PostgreSQL database
-  (Phase 10), an upstream MCP server (Phase 5) or an HTTP API reached only inside an allow
-  list (Phase 33). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
+  (Phase 10), an upstream MCP server (Phase 5), an HTTP API reached only inside an allow
+  list (Phase 33) or a Kubernetes API server reached only in the namespaces a grant names
+  (Phase 40). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
   reach one target. No grant, no access.
 - **Policy** decides every call: first matching rule wins, no match is a deny. A rule may
   `allow`, `deny` or `require_approval` (a human decides; the agent collects the result later).
@@ -156,6 +157,8 @@ message naming the variable.
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext `http://` upstreams and http targets. The injected credential would travel in the clear; keep it off outside a lab |
 | `PAM_HTTP_TIMEOUT_SEC` | `30` | One `http_call` request, connect to last byte (1–600) (§6.12) |
 | `PAM_HTTP_MAX_BYTES` | `1048576` | Response bytes one `http_call` reads before `truncated` (1 KiB–64 MiB); `PAM_MAX_RESULT_BYTES` still bounds what the agent receives (§6.12) |
+| `PAM_K8S_TOOL_TIMEOUT_SEC` | `15` | One request of a `k8s_*` tool to a k8s target's API server (1–120) (§6.15) |
+| `PAM_K8S_TOOL_MAX_BYTES` | `1048576` | Bytes one `k8s_*` answer is read to (64 KiB–16 MiB): an object or listing over it is an error, a log tail is cut at it (§6.15) |
 
 **Separate the two surfaces in production.** `PAM_MCP_ADDR=10.1.0.5:8443` puts the agent front
 door on one interface and leaves administration on `PAM_LISTEN_ADDR`; agents then never see the
@@ -184,7 +187,7 @@ what your role permits:
 
 | Option | Screen | Who |
 |---|---|---|
-| 1 | Work with Targets (ssh, postgres, mcp, http; an http target's allow list typed one entry per line on F6) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 1 | Work with Targets (ssh, postgres, mcp, http, k8s; an http target's allow list typed one entry per line on F6, a k8s target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
@@ -262,6 +265,15 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
        "allow":["GET /v1/customers/*","GET /v1/reports/**","POST /v1/tickets"]}'
 ```
 
+A Kubernetes cluster is `kind: k8s` with its API server's `url` (`https://host[:port]`, nothing
+else; https whatever `PAM_UPSTREAM_ALLOW_HTTP` says) and `ca`, the cluster CA's PEM certificate
+(empty trusts the system roots). The `k8s_*` tools (§6.15) reach it:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d "{\"name\":\"prod-cluster\",\"kind\":\"k8s\",\"url\":\"https://10.0.0.1:6443\",\"ca\":$(jq -Rs . < cluster-ca.crt)}"
+```
+
 ### 6.2 Credentials
 
 The secret is sealed in the vault on write, bound to the target and the credential row, and
@@ -285,6 +297,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/3/credentials \
 # bearer (Authorization: Bearer …), header (any other header name) or oauth_client
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
   -d '{"kind":"header","header_name":"X-Api-Key","secret":"…"}'
+# a k8s target (§6.15) takes bearer credentials, service-account tokens named by their
+# service account; it may hold several (a reader, a restarter), picked with `username`
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
+  -d "{\"username\":\"pamvmcp-tools\",\"secret\":\"$(kubectl -n pamvmcp-tools create token pamvmcp-tools --duration=720h)\"}"
 # an administrative login that mints a role per db_query call (§6.13): no standing login
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/2/credentials \
   -d '{"kind":"ephemeral_role","username":"pamvmcp_minter","template":"reporting_ro","secret":"…"}'
@@ -526,8 +542,19 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/grants
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/grants/4
 ```
 
+A grant on a `k8s` target also names its **namespaces**, the only ones the `k8s_*` tools may
+reach through it (§6.15): one to 32 namespace names, required there and refused on every other
+kind. There is no wildcard; a grant on every namespace is cluster-wide access, and that is the
+token's RBAC to give, not a grant's.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/grants \
+  -d '{"agent":"sre-copilot","namespaces":["payments","web"]}'
+```
+
 Grants say **where**; policy (§7) says **what**. The console's grants screen shows expiry,
-issuer and last use, and F6 takes the minutes (0 = standing) and a justification.
+issuer and last use (and, for a k8s target, the namespaces), and F6 takes the minutes
+(0 = standing), a justification and, for a k8s target, the namespaces.
 
 ### 6.5 Running a command: `ssh_exec`
 
@@ -698,7 +725,7 @@ the loop who sizes the window by approving or not.
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `request_access` | `target`, `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), `justification` (required, ≤ 256 characters) | Writes a grant that expires in `minutes`. `granted_by` is the approver who allowed the call, or `policy:<rule id>` when a rule allowed it directly. A live grant already present is returned unchanged (`existing: true`), so a retry never extends a window a human sized. |
+| `request_access` | `target`, `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), `justification` (required, ≤ 256 characters), `namespace` (a k8s target only, and required there) | Writes a grant that expires in `minutes`; on a k8s target it names exactly the requested namespace, and a live grant that does not name it is refused (release it first) rather than widened. `granted_by` is the approver who allowed the call, or `policy:<rule id>` when a rule allowed it directly. A live grant already present is returned unchanged (`existing: true`), so a retry never extends a window a human sized. |
 | `release_access` | `target` | Deletes the agent's own grant on the target; it becomes invisible and unreachable again. Handing back is always safe, so a plain `allow` rule is the norm. A target that does not exist and one the agent holds no grant on get the same answer, `no grant to release on that target`. |
 
 The window and the justification are checked **before policy**: an impossible request is
@@ -1101,6 +1128,81 @@ vault are never left apart by a dropped connection.
 than 90 days the review finding `credential_unrotated` (§6.10); revoking that finding (menu 10,
 `4=Revoke`) rotates it. Console: menu 1 → 2=Credentials → `7=Rotate`, confirmed; the screen shows
 when each credential last rotated.
+
+### 6.15 Kubernetes: `k8s_get`, `k8s_logs`, `k8s_rollout_restart`
+
+The operations an SRE agent needs on a cluster, read the state, read the logs, roll a
+deployment, without a kubeconfig on the agent and without `exec`. A `k8s` target (§6.1) is one
+API server; its credentials are service-account tokens (§6.2); a grant names the namespaces
+(§6.4). Three tools reach it:
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `k8s_get` | `target`, `namespace`, `kind`; `name`, or `label_selector` and `limit` (1–500, default 100); `username` | One object, or one page of a kind. `kind` is one of `pods`, `services`, `configmaps`, `events`, `endpoints`, `persistentvolumeclaims`, `serviceaccounts`, `resourcequotas`, `deployments`, `statefulsets`, `daemonsets`, `replicasets`, `jobs`, `cronjobs`, `ingresses`, `networkpolicies`, `horizontalpodautoscalers`, `poddisruptionbudgets`. **Never `secrets`.** The selector takes `key`, `!key`, `key=value`, `key==value`, `key!=value` terms, comma-separated, no spaces (not `in`/`notin`). Objects come back without `metadata.managedFields` and kubectl's last-applied annotation; a listing says `count` and `more` (items past the page) |
+| `k8s_logs` | `target`, `namespace`, `pod`; `container`, `tail_lines` (1–5000, default 200), `since_seconds` (up to 7 days), `previous`; `username` | The tail of one container's log, cut at `PAM_K8S_TOOL_MAX_BYTES` (`truncated` says so). No follow |
+| `k8s_rollout_restart` | `target`, `namespace`, `kind` (`deployments`, `statefulsets`, `daemonsets`), `name`; `username` | What `kubectl rollout restart` does: a strategic-merge patch of the pod template's annotations, `kubectl.kubernetes.io/restartedAt` plus `pamvmcp.io/call` (the call id) and `pamvmcp.io/agent`, with `fieldManager=pamvmcp`. The cluster's own record names the call that rolled it |
+
+```json
+{"name":"k8s_get","arguments":{"target":"prod-cluster","namespace":"payments","kind":"pods","label_selector":"app=api"}}
+→ {"status":"executed","result":{"target":"prod-cluster","namespace":"payments","kind":"pods",
+   "label_selector":"app=api","count":1,"more":false,"items":[{"metadata":{"name":"api-7d9-abc",…},…}]}}
+```
+
+What PAMvMCP does, in order:
+
+1. **Shape, before policy.** The namespace must be a namespace name, `name`/`pod` an object name
+   (an RFC 1123 subdomain: no `/`, no `..`), `container` a container name, `kind` in the tool's
+   table, the selector in its grammar, the numbers in range. A request that fails here is
+   `failed` before any rule is consulted (`secrets are never readable through k8s_get`), so
+   nobody is asked to approve it.
+2. **Policy**, which sees `args.target`, `args.namespace`, `args.kind`, `args.name` like any
+   argument: allow reads, park restarts (the shipped example does), scope a rule to one namespace.
+3. **Grant**, then its **namespaces**. A call policy allows into a namespace the grant does not
+   name is refused before the token is opened and recorded as `k8s.blocked` under the agent
+   (`target:`, `tool:`, `namespace:`, `granted:`), alerted, and counted in the risk score like a
+   blocked command (worth 5, §6.9). For a delegated call (§6.11) the namespaces are those every
+   agent in the chain holds. The grant is read when the call runs, so an approved call is held
+   to the grant in force at that moment.
+4. **Credential.** The target's only token, or the one whose service account `username` names
+   (several and none named is a refusal: which RBAC a call runs under is a policy matter).
+5. **One request**, to that API server alone: TLS 1.2+ against the target's CA, no proxy from
+   the environment, redirects never followed, `PAM_K8S_TOOL_TIMEOUT_SEC`. The path is built by
+   PAMvMCP from the table and the validated names, every segment escaped; no argument is ever
+   a path, a verb or a subresource. There is no path to `secrets`, `pods/exec`, `pods/attach`,
+   `pods/portforward` or any `proxy`, and the only verbs are `GET` and the one restart `PATCH`.
+6. **The answer**, bounded by `PAM_K8S_TOOL_MAX_BYTES` (an object or listing over it is an error,
+   never half an object), then the redactor (§6.7): a log line that prints the token, or
+   anything secret-shaped in a configmap, is scrubbed. An API server that refuses is a `failed`
+   call naming its status and reason (`401 Unauthorized`, `403 Forbidden: …`), never the token.
+
+**The token's RBAC is the outer boundary; the tools' table is the inner one.** Give the service
+account exactly what the tools can use, per namespace you grant:
+[`deploy/k8s/target-rbac.example.yaml`](../deploy/k8s/target-rbac.example.yaml) (get/list on the
+table's kinds, `get` on `pods/log`, `patch` on the three workloads; nothing on secrets, exec,
+attach, port-forward or proxy). Split reader and restarter into two service accounts, two
+credentials, if only some agents may restart, and let policy match `args.username`. Mint the token
+with a bounded life (`kubectl create token … --duration=720h`) and replace the credential before it
+expires; `credential_old` (§6.10) counts its age.
+
+```yaml
+- id: cluster-reads
+  tool: k8s_get
+  agents: [sre-copilot]
+  when: { args.target: prod-cluster }
+  effect: allow
+  scope: "k8s:{target}/{namespace}"
+- id: cluster-restarts
+  tool: k8s_rollout_restart
+  when: { args.target: prod-cluster, args.kind: { in: [deployments, statefulsets] } }
+  effect: require_approval
+  approvers: [sre-oncall]
+  reason: "a production rollout — human sign-off"
+```
+
+`list_targets` shows the agent a k8s target's URL and the namespaces its grant names. A
+just-in-time grant on a k8s target names one namespace (§6.8): `request_access` with
+`namespace`. Egress from PAMvMCP to the API servers goes in the NetworkPolicy (commented in
+`deploy/k8s/networkpolicy.yaml`).
 
 ## 7. Policy
 
@@ -1765,6 +1867,9 @@ validated never reaches an upstream.
 | `http_call` → `failed: http request refused: path …` | The path is not a plain absolute path (`..`, `//`, an encoded slash, `@`, a `?` in the path, …); refused before policy (§6.12) |
 | `http_call` → `failed: … must be written in canonical form: …` | The path or query is spelled differently from what would be sent (lower-case hex, an escape that is not needed, unsorted keys); resend the form the message names (§6.12) |
 | `400 an http target needs at least one allow entry` | Create the target with `allow`; an http target that allows nothing is refused |
+| `k8s_get` / `k8s_logs` / `k8s_rollout_restart` → `failed: namespace … is outside this agent's grant` | The grant on that k8s target does not name the namespace (see `k8s.blocked` in the trail); add it to a new grant on purpose, or have the agent use `request_access` with `namespace` (§6.15) |
+| A `k8s_*` call → `failed: target …: k8s: API server answered 403 Forbidden: …` | The service account's RBAC does not allow it in that namespace; give it the role from `deploy/k8s/target-rbac.example.yaml` there. `401 Unauthorized` is a token the cluster no longer honours (expired or deleted): mint a new one and replace the credential |
+| `k8s_get` → `failed: … response body over the bound` | The object or page is larger than `PAM_K8S_TOOL_MAX_BYTES`: narrow it (`label_selector`, a smaller `limit`, one `name`) or raise the bound |
 | `ssh_exec` → `failed: ssh auth failed` with an `ssh_ca` credential | The host does not trust the authority (`TrustedUserCAKeys`), the principal is not accepted for that account (`AuthorizedPrincipalsFile`), the host's clock is more than 30 s behind or past the validity, or PAMvMCP connects from outside `PAM_SSH_CERT_SOURCE` (§6.5.1) |
 | `ssh_exec` → `failed: credential inconsistent` | The `ssh_ca` row's `public_key` no longer matches the authority it holds; delete it and create it again |
 | `400 an ssh_ca credential must be …` | The secret is not an unencrypted ed25519, ECDSA or RSA (2048+) private key: drop the passphrase (`ssh-keygen -p -N ''`) or generate a new one |
@@ -1788,6 +1893,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | Phase 40 (v0.1.40): §6.15 the Kubernetes tools (the three tools and their arguments, the order of checks, the token's RBAC as the outer boundary, policy), §6.1 k8s targets, §6.2 service-account tokens, §6.4 a grant's namespaces, §6.8 `request_access` `namespace`, §1 the target kinds, §3 `PAM_K8S_TOOL_*`, §4.1 menu 1, §13 three rows. |
 | 2026-10-22 | Phase 39 (v0.1.39): §8.2 streaming the trail to a SIEM (the two sinks, what arrives, at-least-once and de-duplication, one replica at a time, a SIEM that is down, `/api/siem/status`), §3 `PAM_SIEM_*`, §4.1 menu 12, three troubleshooting rows. |
 | 2026-10-22 | Phase 38 (v0.1.38): §10.2 deciding from chat (cards, decision links, the checks at the click, the trust boundary), §3 `PAM_ALERT_FORMAT`, `PAM_APPROVAL_LINKS`, `PAM_PUBLIC_URL`, §12 alerts, three troubleshooting rows. |
 | 2026-10-22 | Phase 37 (v0.1.37): §6.3.3 discovering agents on Kubernetes (the label, switching it on, the four classes, registering a shadow agent), §3 `PAM_K8S_*`, §4.1 menu 11, four troubleshooting rows. |

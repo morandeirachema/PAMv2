@@ -9,8 +9,14 @@ import (
 
 // --- grant lifecycle (Phase 23) ---
 
-// cloneGrant copies the time pointers so a caller cannot mutate stored rows.
+// cloneGrant copies the time pointers and the namespaces (Phase 40) so a
+// caller cannot mutate stored rows.
 func cloneGrant(g store.TargetGrant) store.TargetGrant {
+	if len(g.Namespaces) == 0 {
+		g.Namespaces = nil
+	} else {
+		g.Namespaces = append([]string(nil), g.Namespaces...)
+	}
 	if g.ExpiresAt != nil {
 		t := *g.ExpiresAt
 		g.ExpiresAt = &t

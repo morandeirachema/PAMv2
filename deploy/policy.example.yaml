@@ -99,6 +99,34 @@ rules:
     reason: "a change through the CRM API — human sign-off"
     scope: "http:{target}"
 
+  # Kubernetes (Phase 40): the k8s_* tools reach a k8s target only in the
+  # namespaces the agent's grant names, only for the kinds in their table
+  # (never secrets, never exec, attach or port-forward). Reading objects and
+  # logs runs without a human; a restart in production parks for one.
+  - id: cluster-reads
+    tool: k8s_get
+    agents: [sre-copilot]
+    when:
+      args.target: prod-cluster
+    effect: allow
+    scope: "k8s:{target}/{namespace}"
+  - id: cluster-logs
+    tool: k8s_logs
+    agents: [sre-copilot]
+    when:
+      args.target: prod-cluster
+    effect: allow
+    scope: "k8s:{target}/{namespace}"
+  - id: cluster-restarts
+    tool: k8s_rollout_restart
+    when:
+      args.target: prod-cluster
+      args.kind: { in: [deployments, statefulsets] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    reason: "a production rollout — human sign-off"
+    scope: "k8s:{target}/{namespace}"
+
   # The registry's context (Phase 19): caller.agent_kind and caller.environment
   # are what an administrator recorded for the agent, never what it declares.
   # Both are ABSENT on an agent with no context, so this rule never admits one.
@@ -132,6 +160,16 @@ rules:
     approvers: [sre-oncall, admin]
     reason: "time-bound production access — human sign-off"
     scope: "jit:{target}"
+  # On a k8s target a request names the one namespace it is for, and the
+  # grant it yields covers exactly that namespace.
+  - id: staging-cluster-jit
+    tool: request_access
+    when:
+      args.target: stage-cluster
+      args.namespace: { in: [web, batch] }
+      args.minutes: { lte: 60 }
+    effect: allow
+    scope: "jit:{target}/{namespace}"
   - id: release
     tool: release_access
     effect: allow

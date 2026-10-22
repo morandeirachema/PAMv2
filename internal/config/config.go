@@ -188,6 +188,11 @@ type Config struct {
 	// TLS roots and the plaintext switch are the upstream gateway's.
 	HTTPTimeout  time.Duration
 	HTTPMaxBytes int
+	// K8sToolTimeout bounds one request of a k8s_* tool to a k8s target's API
+	// server, and K8sToolMaxBytes one answer: a JSON document over it is an
+	// error, a log tail is cut at it (Phase 40).
+	K8sToolTimeout  time.Duration
+	K8sToolMaxBytes int
 	// AdminMCP serves a read-only MCP surface for humans' own assistants at
 	// /admin/mcp on the administration listener (Phase 30). Off by default.
 	AdminMCP bool
@@ -306,6 +311,10 @@ func Load() (*Config, error) {
 		cfg.HTTPTimeout = time.Duration(secs) * time.Second
 	}
 	cfg.HTTPMaxBytes = intEnv("PAM_HTTP_MAX_BYTES", 1<<20, &errs)
+	if secs := intEnv("PAM_K8S_TOOL_TIMEOUT_SEC", 15, &errs); secs >= 1 && secs <= 120 {
+		cfg.K8sToolTimeout = time.Duration(secs) * time.Second
+	}
+	cfg.K8sToolMaxBytes = intEnv("PAM_K8S_TOOL_MAX_BYTES", 1<<20, &errs)
 	cfg.JITMaxMin = intEnv("PAM_JIT_MAX_MIN", 480, &errs)
 	cfg.DelegationMaxMin = intEnv("PAM_DELEGATION_MAX_MIN", 60, &errs)
 
@@ -416,6 +425,12 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.HTTPMaxBytes < 1024 || cfg.HTTPMaxBytes > 64<<20 {
 		errs = append(errs, errors.New("PAM_HTTP_MAX_BYTES must be 1024 to 67108864 (64 MiB)"))
+	}
+	if cfg.K8sToolTimeout <= 0 {
+		errs = append(errs, errors.New("PAM_K8S_TOOL_TIMEOUT_SEC must be 1 to 120 seconds"))
+	}
+	if cfg.K8sToolMaxBytes < 64<<10 || cfg.K8sToolMaxBytes > 16<<20 {
+		errs = append(errs, errors.New("PAM_K8S_TOOL_MAX_BYTES must be 65536 (64 KiB) to 16777216 (16 MiB)"))
 	}
 	if cfg.SSHCertTTL < 30*time.Second || cfg.SSHCertTTL > time.Hour {
 		errs = append(errs, errors.New("PAM_SSH_CERT_TTL_SEC must be 30 to 3600"))

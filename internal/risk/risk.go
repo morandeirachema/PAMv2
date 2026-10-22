@@ -77,6 +77,8 @@ var weights = []Weight{
 	{store.ActionCommandBlocked, Trail, 5},
 	// Phase 33: http_call's twin of a blocked command, worth the same.
 	{store.ActionHTTPBlocked, Trail, 5},
+	// Phase 40: a k8s_* call outside the grant's namespaces, worth the same.
+	{store.ActionK8sBlocked, Trail, 5},
 	{store.ActionRateLimited, Trail, 3},
 	{store.ActionBudgetExhausted, Trail, 5},
 	{store.ActionResultRedacted, Trail, 4},

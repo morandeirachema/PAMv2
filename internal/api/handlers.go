@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +20,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
+	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
@@ -100,6 +104,9 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		Database string `json:"database"`
 		// Allow: kind http only, one "METHOD /path/pattern" per entry (Phase 33).
 		Allow []string `json:"allow"`
+		// CA: kind k8s only, the PEM bundle the API server's certificate must
+		// chain to (Phase 40); empty trusts the system roots.
+		CA string `json:"ca"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -171,12 +178,30 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.URL, t.Allow = base.String(), allow
+	case store.TargetKindK8s:
+		// The URL and the CA get the client's own rules (Phase 40): https
+		// only, whatever PAM_UPSTREAM_ALLOW_HTTP says, since the vaulted
+		// token rides on every request.
+		u, err := k8s.ValidateURL(strings.TrimSpace(in.URL))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := k8s.ValidateCA([]byte(in.CA)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.URL, t.CA = u, in.CA
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mcp or http")
+		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mcp, http or k8s")
 		return
 	}
 	if len(in.Allow) > 0 && t.Kind != store.TargetKindHTTP {
 		writeError(w, http.StatusBadRequest, "allow applies to an http target only")
+		return
+	}
+	if in.CA != "" && t.Kind != store.TargetKindK8s {
+		writeError(w, http.StatusBadRequest, "ca applies to a k8s target only")
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
@@ -187,6 +212,9 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 	detail := fmt.Sprintf("target:%s kind:%s id:%d url:%s", t.Name, t.Kind, t.ID, broker.Field(t.URL, 120))
 	if t.Kind == store.TargetKindHTTP {
 		detail += " allow:" + broker.Field(strings.Join(t.Allow, ", "), 400)
+	}
+	if t.Kind == store.TargetKindK8s {
+		detail += " ca:" + caOf(t.CA)
 	}
 	s.audit(r.Context(), p.Name, "target.create", detail)
 	writeJSON(w, http.StatusCreated, t)
@@ -273,7 +301,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Kind == "" {
-		if t.Kind == store.TargetKindMCP || t.Kind == store.TargetKindHTTP {
+		if t.Kind == store.TargetKindMCP || t.Kind == store.TargetKindHTTP || t.Kind == store.TargetKindK8s {
 			in.Kind = store.CredBearer
 		} else {
 			in.Kind = store.CredPassword
@@ -328,6 +356,18 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		case in.Kind == store.CredEphemeralRole && in.Template == in.Username:
 			writeError(w, http.StatusBadRequest, "template must differ from the administrative username")
+			return
+		}
+	case store.TargetKindK8s:
+		// A service-account token, named by its service account: a target
+		// may hold several (a reader, a restarter) and the agent picks one
+		// with the tools' username argument, as ssh_exec picks an account.
+		switch {
+		case in.Kind != store.CredBearer:
+			writeError(w, http.StatusBadRequest, "a k8s target takes a bearer credential (a service-account token)")
+			return
+		case !k8s.ValidServiceAccount(in.Username):
+			writeError(w, http.StatusBadRequest, "username (the service account the token belongs to, a DNS subdomain) is required")
 			return
 		}
 	case store.TargetKindMCP, store.TargetKindHTTP:
@@ -456,6 +496,10 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		// is a standing grant, as before.
 		ExpiresInMinutes int    `json:"expires_in_minutes"`
 		Justification    string `json:"justification"`
+		// Namespaces: a grant on a k8s target names the only namespaces the
+		// k8s_* tools may reach through it (Phase 40); required there, refused
+		// on every other kind.
+		Namespaces []string `json:"namespaces"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -474,6 +518,11 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "target not found")
 		return
 	}
+	namespaces, err := grantNamespaces(t, in.Namespaces)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	// The agent must exist: a grant to a name nobody holds is a standing
 	// permission waiting for whoever registers the name later.
 	if _, err := s.store.GetAgentKeyByName(r.Context(), in.Agent); err != nil {
@@ -481,7 +530,7 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	g := store.TargetGrant{TargetID: t.ID, Agent: in.Agent, GrantedBy: p.Name, Justification: in.Justification}
+	g := store.TargetGrant{TargetID: t.ID, Agent: in.Agent, GrantedBy: p.Name, Justification: in.Justification, Namespaces: namespaces}
 	expires := "standing"
 	if in.ExpiresInMinutes > 0 {
 		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInMinutes) * time.Minute)
@@ -492,8 +541,53 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create grant"))
 		return
 	}
-	s.audit(r.Context(), p.Name, "grant.create", fmt.Sprintf("target:%s agent:%s id:%d expires_at:%s justification:%s", t.Name, g.Agent, g.ID, expires, broker.Field(in.Justification, 160)))
+	detail := fmt.Sprintf("target:%s agent:%s id:%d expires_at:%s justification:%s", t.Name, g.Agent, g.ID, expires, broker.Field(in.Justification, 160))
+	if len(g.Namespaces) > 0 {
+		detail += " namespaces:" + strings.Join(g.Namespaces, ",")
+	}
+	s.audit(r.Context(), p.Name, "grant.create", detail)
 	writeJSON(w, http.StatusCreated, g)
+}
+
+// maxGrantNamespaces bounds the namespaces one grant names.
+const maxGrantNamespaces = 32
+
+// grantNamespaces checks the namespaces a grant on t names (Phase 40): one to
+// maxGrantNamespaces valid namespace names on a k8s target, deduplicated and
+// sorted; none on any other kind. There is no wildcard: a grant covering every
+// namespace is a cluster-wide grant, and that is the token's RBAC to give.
+func grantNamespaces(t *store.Target, in []string) ([]string, error) {
+	if t.Kind != store.TargetKindK8s {
+		if len(in) > 0 {
+			return nil, errors.New("namespaces apply to a grant on a k8s target only")
+		}
+		return nil, nil
+	}
+	var out []string
+	for _, ns := range in {
+		ns = strings.TrimSpace(ns)
+		if !k8s.ValidNamespace(ns) {
+			return nil, fmt.Errorf("namespace %s is not a namespace name", broker.Field(ns, 64))
+		}
+		if !slices.Contains(out, ns) {
+			out = append(out, ns)
+		}
+	}
+	if len(out) == 0 || len(out) > maxGrantNamespaces {
+		return nil, fmt.Errorf("a grant on a k8s target names 1 to %d namespaces", maxGrantNamespaces)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// caOf names a k8s target's trust anchor for the trail: the SHA-256 of the
+// PEM bundle as stored, or the system roots.
+func caOf(ca string) string {
+	if ca == "" {
+		return "system-roots"
+	}
+	sum := sha256.Sum256([]byte(ca))
+	return "sha256:" + hex.EncodeToString(sum[:8])
 }
 
 func (s *Server) deleteGrant(w http.ResponseWriter, r *http.Request) {

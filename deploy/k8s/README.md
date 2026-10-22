@@ -29,5 +29,11 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
   to agents (MANUAL §6.3.3). It is not in the kustomization by default: uncomment it there, set
   `serviceAccountName: pamvmcp` and `automountServiceAccountToken: true` in the Deployment, set
   `PAM_K8S_DISCOVERY=in-cluster` and `PAM_K8S_ISSUER`, and allow egress to the API server.
+- **Kubernetes tools (optional).** `target-rbac.example.yaml` is for a cluster you register as
+  a `k8s` target (MANUAL §6.15), not for this one: a service account with get/list on the kinds
+  `k8s_get` reads, `get` on `pods/log` and `patch` on the workloads `k8s_rollout_restart`
+  restarts, one RoleBinding per namespace you grant, and no right to secrets, exec, attach,
+  port-forward or proxy. Its token is vaulted as the target's credential, never mounted. Allow
+  egress to those API servers in `networkpolicy.yaml`.
 
 Validate the manifests offline: `kustomize build deploy/k8s | kubeconform -strict`.

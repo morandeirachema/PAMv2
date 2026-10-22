@@ -6,6 +6,37 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.40 — 2026-10-23
+
+- Phase 40 — Kubernetes tools. A target of kind `k8s` is an API server (`https://host[:port]`,
+  https whatever `PAM_UPSTREAM_ALLOW_HTTP` says) and its CA (PEM; empty trusts the system roots);
+  its credentials are `bearer` service-account tokens named by their service account (several
+  allowed, picked with the tools' `username`); a grant on it names its `namespaces` (1–32,
+  required; no wildcard; refused on every other kind). Migration `0024_k8s_targets`.
+- `k8s_get` (one object, or one page of up to 500 with an equality label selector, from a fixed
+  table of eighteen diagnostic kinds; never secrets; managedFields and kubectl's last-applied copy
+  dropped), `k8s_logs` (one container's tail: 1–5000 lines, up to 7 days back, `previous`; no
+  follow) and `k8s_rollout_restart` (deployments, statefulsets, daemonsets, kubectl's
+  strategic-merge patch with `pamvmcp.io/call` and `pamvmcp.io/agent` on the pod template,
+  `fieldManager=pamvmcp`). Every path is built by PAMvMCP from the table and names checked against
+  their RFC 1123 rule before policy: no argument is a path, verb or subresource, so secrets, exec,
+  attach, port-forward and proxy cannot be reached; the verbs are GET and the one PATCH.
+- A call into a namespace the grant does not name (for a delegated call, one any agent in the
+  chain lacks) is refused before the token is opened: `k8s.blocked` under the agent, alerted, an
+  OCSF Detection Finding and a risk signal worth 5. `request_access` takes `namespace` (required on
+  a k8s target, refused elsewhere) and grants exactly it, refusing to widen a live grant.
+  `list_targets` shows a k8s target's URL and the namespaces its grant names.
+- The token goes to the target's API server alone (TLS 1.2+ under its CA, no environment proxy,
+  no redirect followed), bounded by `PAM_K8S_TOOL_TIMEOUT_SEC` (15) and `PAM_K8S_TOOL_MAX_BYTES`
+  (1 MiB: an object over it is an error, a log is cut), and is scrubbed from what comes back.
+  Console: kind `k8s` with its CA, bearer-only credentials, grant namespaces.
+  `deploy/k8s/target-rbac.example.yaml` is the least-privilege Role for the vaulted service
+  account; the example policy reads freely and parks production restarts.
+- Proof: `api.TestKubernetesTools`, `TestKubernetesToolsDelegated`; `k8s.TestToolValidators`,
+  `TestToolOperations`, `TestToolRefusals`; `config.TestK8sToolBounds`; `risk`, `ocsf`; storetest
+  `k8sTarget` on both stores (the PostgreSQL run written, not run locally). A probe that skips the
+  namespace check fails both api tests.
+
 ## v0.1.39 — 2026-10-22
 
 - Phase 39 — SIEM streaming. The primary trail is exported as OCSF (the mapping

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -38,6 +39,7 @@ const (
 	TargetKindMCP      = "mcp"      // an upstream MCP server fronted by the gateway (Phase 5)
 	TargetKindPostgres = "postgres" // a PostgreSQL database reached by the db_query tool (Phase 10)
 	TargetKindHTTP     = "http"     // an HTTP API reached by the http_call tool, inside its allow list (Phase 33)
+	TargetKindK8s      = "k8s"      // a Kubernetes API server reached by the k8s_* tools, inside a grant's namespaces (Phase 40)
 )
 
 // Target is something privileged an agent may be brokered to. It is never
@@ -46,18 +48,22 @@ const (
 type Target struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"` // unique; also the policy's `args.target` value
-	Kind string `json:"kind"` // ssh | postgres | mcp | http
+	Kind string `json:"kind"` // ssh | postgres | mcp | http | k8s
 	// Host/Port apply to Kind=ssh and Kind=postgres; Database to Kind=postgres.
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`
 	Database string `json:"database,omitempty"`
-	// URL applies to Kind=mcp (the upstream server's Streamable HTTP endpoint)
-	// and Kind=http (the base every http_call path is joined to, Phase 33).
+	// URL applies to Kind=mcp (the upstream server's Streamable HTTP endpoint),
+	// Kind=http (the base every http_call path is joined to, Phase 33) and
+	// Kind=k8s (the API server, https://host[:port], Phase 40).
 	URL string `json:"url,omitempty"`
 	// Allow applies to Kind=http: the only requests http_call may make, one
 	// "METHOD /path/pattern" per entry (Phase 33). Validated when the target
 	// is created; an http target with no entry cannot be created.
-	Allow     []string  `json:"allow,omitempty"`
+	Allow []string `json:"allow,omitempty"`
+	// CA applies to Kind=k8s: the PEM bundle the API server's certificate must
+	// chain to (Phase 40); empty trusts the system roots. Public by nature.
+	CA        string    `json:"ca,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -65,7 +71,7 @@ type Target struct {
 const (
 	CredPassword = "password" // ssh password
 	CredSSHKey   = "ssh_key"  // OpenSSH PEM private key
-	CredBearer   = "bearer"   // Authorization: Bearer <secret> toward an upstream MCP server
+	CredBearer   = "bearer"   // Authorization: Bearer <secret> toward an upstream MCP server, an http API or a Kubernetes API server (Phase 40)
 	CredHeader   = "header"   // <HeaderName>: <secret> toward an upstream MCP server
 	// CredOAuthClient is an OAuth 2.0 client-credentials registration toward an
 	// upstream MCP server (Phase 27): the vaulted secret is the client secret,
@@ -216,8 +222,12 @@ type TargetGrant struct {
 	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
 	GrantedBy     string     `json:"granted_by,omitempty"`
 	Justification string     `json:"justification,omitempty"`
-	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
+	// Namespaces applies to a grant on a k8s target (Phase 40): the only
+	// namespaces the k8s_* tools may reach through it. The API refuses a k8s
+	// grant without one and any other grant with one.
+	Namespaces []string   `json:"namespaces,omitempty"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 // Live is the single definition of "this grant still counts": no expiry, or an
@@ -225,6 +235,12 @@ type TargetGrant struct {
 // tool and listing, whether or not the sweep has deleted the row yet.
 func (g TargetGrant) Live(now time.Time) bool {
 	return g.ExpiresAt == nil || now.Before(*g.ExpiresAt)
+}
+
+// Covers reports whether the grant names the namespace (Phase 40). A grant
+// with no namespaces covers none: there is no wildcard.
+func (g TargetGrant) Covers(namespace string) bool {
+	return namespace != "" && slices.Contains(g.Namespaces, namespace)
 }
 
 // User is a human: an administrator, an approver or an auditor. Groups are the

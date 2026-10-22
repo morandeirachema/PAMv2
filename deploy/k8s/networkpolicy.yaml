@@ -55,6 +55,13 @@ spec:
     #   ports:
     #     - { protocol: TCP, port: 6443 }
     #     - { protocol: TCP, port: 443 }
+    # Kubernetes tools (Phase 40, optional): the API servers of your k8s
+    # targets (6443, or 443 on some managed clusters). Use their addresses.
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 6443 }
+    #     - { protocol: TCP, port: 443 }
     # SIEM streaming (Phase 39, optional): the HTTPS collector (443) or the
     # syslog-over-TLS receiver (6514). Use your SIEM's address.
     # - to:

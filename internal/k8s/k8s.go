@@ -169,23 +169,50 @@ type Client struct {
 	max   int64
 }
 
+// ValidateURL is the API server URL rule, https://host[:port] and nothing
+// else; it returns the URL with no trailing slash. A k8s target is held to it
+// when created (Phase 40), so a target that exists is one a client can reach.
+func ValidateURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return "", errors.New("k8s: the API server URL must be https://host[:port] with no path, user info, query or fragment")
+	}
+	u.Path = ""
+	return u.String(), nil
+}
+
+// ValidateCA checks a CA bundle holds at least one PEM certificate; an empty
+// bundle is valid and trusts the system roots.
+func ValidateCA(ca []byte) error {
+	_, err := caPool(ca)
+	return err
+}
+
+func caPool(ca []byte) (*x509.CertPool, error) {
+	if len(ca) == 0 {
+		return nil, nil
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errors.New("k8s: the CA bundle holds no PEM certificate")
+	}
+	return pool, nil
+}
+
 // New validates cfg and builds the client.
 func New(cfg Config) (*Client, error) {
-	u, err := url.Parse(cfg.URL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return nil, errors.New("k8s: the API server URL must be https://host[:port] with no path, user info, query or fragment")
+	if _, err := ValidateURL(cfg.URL); err != nil {
+		return nil, err
 	}
+	u, _ := url.Parse(cfg.URL)
 	if cfg.Token == nil {
 		return nil, errors.New("k8s: no token source")
 	}
-	tc := &tls.Config{MinVersion: tls.VersionTLS12}
-	if len(cfg.CA) > 0 {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(cfg.CA) {
-			return nil, errors.New("k8s: the CA bundle holds no PEM certificate")
-		}
-		tc.RootCAs = pool
+	pool, err := caPool(cfg.CA)
+	if err != nil {
+		return nil, err
 	}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -240,6 +267,11 @@ func Path(segments ...string) string {
 // Do sends one request to path (from Path) and reads the answer. A 3xx is
 // ErrRedirect, a non-2xx a *StatusError; the body is bounded.
 func (c *Client) Do(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) (*Response, error) {
+	return c.do(ctx, method, path, query, body, contentType, "application/json")
+}
+
+// do is Do with the Accept header named: a pod's log is text, not JSON.
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, body []byte, contentType, accept string) (*Response, error) {
 	if !strings.HasPrefix(path, "/") || strings.Contains(path, "//") || strings.ContainsAny(path, "?#") {
 		return nil, errors.New("k8s: malformed API path")
 	}
@@ -264,7 +296,7 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		return nil, fmt.Errorf("k8s: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	if body != nil && contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

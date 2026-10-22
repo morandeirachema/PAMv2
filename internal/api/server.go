@@ -28,6 +28,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
@@ -129,6 +130,10 @@ type Options struct {
 	// K8sDiscovery lists the cluster's labelled agent workloads and binds one
 	// to a new agent in a call (Phase 37); nil answers 404 on both routes.
 	K8sDiscovery *Discovery
+	// K8sTools bounds the k8s_* tools' requests to a k8s target's API server
+	// (Phase 40): a timeout per request and the bytes read of one answer.
+	// Zero values take the client's defaults.
+	K8sTools k8s.ToolConfig
 	// ApprovalLinks mints one signed, single-use decision link per human a
 	// parked call's rule names and serves /api/approvals/{id}/decide (Phase 38).
 	// PublicURL is the administration listener's address as those humans reach

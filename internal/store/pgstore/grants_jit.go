@@ -10,11 +10,12 @@ import (
 
 // --- grant lifecycle (Phase 23) ---
 
-const grantCols = "id, target_id, agent, created_at, expires_at, granted_by, justification, last_used_at"
+const grantCols = "id, target_id, agent, created_at, expires_at, granted_by, justification, namespaces, last_used_at"
 
 func scanGrant(r pgx.CollectableRow) (store.TargetGrant, error) {
 	var g store.TargetGrant
-	err := r.Scan(&g.ID, &g.TargetID, &g.Agent, &g.CreatedAt, &g.ExpiresAt, &g.GrantedBy, &g.Justification, &g.LastUsedAt)
+	err := r.Scan(&g.ID, &g.TargetID, &g.Agent, &g.CreatedAt, &g.ExpiresAt, &g.GrantedBy, &g.Justification, &g.Namespaces, &g.LastUsedAt)
+	g.Namespaces = allowOrNil(g.Namespaces)
 	return g, err
 }
 

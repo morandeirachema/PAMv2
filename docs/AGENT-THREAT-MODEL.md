@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–39 shipped (v0.1.39); controls below name the phase that
+> Last updated: 2026-10-23 · Reflects: Phases 0–40 shipped (v0.1.40); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -74,6 +74,7 @@ shaped the way it is.
 | **Markup injection into approval cards** | An agent puts `<https://evil\|Approve>`, `<!channel>` or `[click](https://evil)` in an argument so the card the approver reads lies about the call or carries a link of the attacker's | Agent-supplied text reaches Slack only as `plain_text` (the fallback text escaped) and Teams markdown-escaped, folded to one line and bounded; the only links on a card are the ones PAMvMCP minted (Phase 38) |
 | **Plaintext upstream** | The injected bearer travels over `http://` | `https://` required unless `PAM_UPSTREAM_ALLOW_HTTP`; CA pinning via `PAM_UPSTREAM_CA` (5); the same rule for http targets (33) |
 | **Request forgery through a brokered API** | An injected prompt has the agent aim a credentialed request somewhere the token was never meant for: another path on the API (`/admin`), another host (`//evil.example`, `@evil.example`), a traversal (`/a/../admin`, `%2e%2e`, `%2F`), a redirect that carries the header away, a proxy | `http_call` reaches only the registered origin and only what the target's allow list names: the path is decoded and checked segment by segment and re-encoded onto the base (never parsed as a URL), escapes are refused before policy, the path and query must arrive in the canonical form that is sent so a policy rule cannot be stepped around by spelling, an allow-list miss is refused before the credential is opened and recorded as `http.blocked` (a risk signal), the agent sets no header, environment proxies are ignored and redirects are returned, not followed (33) |
+| **Cluster escape through a Kubernetes tool** | An injected prompt has an SRE agent read a secret (`kind: secrets`, `name: ../secrets/db`), open a shell (`pods/exec`, `attach`, a port-forward, a `proxy` path), reach a namespace it was never meant for (`kube-system`), or run under the restarter's token for a read | The `k8s_*` tools take no path, verb or subresource: PAMvMCP builds every request from a fixed table of diagnostic kinds (no secrets) and names checked against their RFC 1123 rule before policy, so a secret, `exec`, `attach`, port-forward and proxy have no path at all and the verbs are GET and one restart PATCH; a namespace the grant does not name (for a delegated call, one any agent in the chain lacks) is refused before the token is opened, recorded as `k8s.blocked`, alerted and counted in the agent's risk; several tokens make the agent name the service account, which policy matches; the token goes only to the target's API server under its CA, no proxy, no redirect, and is scrubbed from what comes back. The token's own RBAC is the outer boundary (`deploy/k8s/target-rbac.example.yaml`) (40) |
 
 ## Known gaps
 
@@ -91,6 +92,12 @@ hardening items are still stated there.
   agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
   offboarding are the containment levers. The registry's kind and environment are what an
   administrator recorded, not an attestation of the client.
+- **The Kubernetes tools trust the token's RBAC for what is inside a namespace.** PAMvMCP holds an
+  agent to the namespaces its grant names and to the kinds in its table, but within those it is the
+  service account's Role that says whether `configmaps` or a `patch` are allowed; a token with
+  cluster-admin would let `k8s_get` read every configmap in a granted namespace. Vault a token bound
+  to the example Role, per namespace. A configmap is not a secret store, but whatever an operator
+  put there reaches the agent, scrubbed only of secret-shaped values.
 - **The SIEM gets what the trail holds, eventually.** The export is at-least-once and lags
   by its interval (seconds; more while the SIEM is down); rows written while it cannot deliver
   wait in the store, so an attacker who wipes the database before they leave takes those with
@@ -122,6 +129,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | **Phase 40.** New MCP-specific row: cluster escape through a Kubernetes tool. The `k8s_*` tools build every request from a fixed table and validated names (no secrets, exec, attach, port-forward or proxy), hold a call to the namespaces its grant names before the token is opened (`k8s.blocked`, a risk signal), and send the token to the target's API server alone; a new boundary states that within a namespace the token's RBAC decides. |
 | 2026-10-22 | **Phase 39.** ATLAS "evade detection": the trail streams as OCSF to the operator's SIEM, off PAMvMCP's own store, at-least-once and never past a row still committing; an export that fails is recorded and alerted, and a SIEM that is down never slows a call. New known boundary: what has not left yet can be lost with the store, and syslog over TLS carries no acknowledgement. |
 | 2026-10-22 | **Phase 38.** Two new MCP-specific rows: decision-link theft or prefetch, and markup injection into approval cards. Links are signed, per human, single-use, GET-safe and re-checked at the click; the residual risk (a holder decides once as its human) is stated with the delivery pattern that limits it. |
 | 2026-10-22 | **Phase 37.** New MCP-specific row: shadow agents. Kubernetes discovery finds labelled workloads nobody registered and bindings whose workload is gone, and binds a running one by its service-account subject on an administrator's request; discovery's read-only bearer is pinned to the API server. Known boundary: discovery sees only workloads that carry the label; an agent deployed without it stays invisible to discovery (and, without a key or binding, to PAMvMCP). |
