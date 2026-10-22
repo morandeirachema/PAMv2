@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/risk"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // Phase 24 — risk signals. The score is read from the record (risk.Score), so
@@ -37,7 +39,34 @@ func (s *Server) riskWindow() time.Duration {
 
 // riskReport scores one agent over the configured window.
 func (s *Server) riskReport(ctx context.Context, agent string) (risk.Report, error) {
-	return risk.Score(ctx, s.store, agent, time.Now().Add(-s.riskWindow()))
+	since, err := s.riskSince(ctx, agent)
+	if err != nil {
+		return risk.Report{}, err
+	}
+	return risk.Score(ctx, s.store, agent, since)
+}
+
+// riskFloorKey names the setting that holds when an administrator last
+// enabled the agent (gap G47). Every replica reads the same row.
+func riskFloorKey(agent string) string { return "risk_floor." + agent }
+
+// riskSince is where an agent's window starts: the rolling window, or the
+// moment an administrator last enabled it if that is later, so a re-enabled
+// agent is judged on what it does next, not suspended again by the signals
+// that suspended it (gap G47). A garbled floor forgives nothing.
+func (s *Server) riskSince(ctx context.Context, agent string) (time.Time, error) {
+	since := time.Now().Add(-s.riskWindow())
+	raw, err := s.store.GetSetting(ctx, riskFloorKey(agent))
+	if errors.Is(err, store.ErrNotFound) {
+		return since, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	if floor, perr := time.Parse(time.RFC3339Nano, raw); perr == nil && floor.After(since) {
+		return floor, nil
+	}
+	return since, nil
 }
 
 // riskReports scores every agent, highest score first, then by name. One
@@ -113,7 +142,7 @@ func (s *Server) riskCheck(ctx context.Context, agent string) {
 	if s.opts.RiskSuspendAt <= 0 {
 		return
 	}
-	rep, err := risk.Score(ctx, s.store, agent, time.Now().Add(-s.riskWindow()))
+	rep, err := s.riskReport(ctx, agent)
 	if err != nil {
 		s.log.Error("risk score unavailable; no suspension decided", "agent", agent, "err", err)
 		return

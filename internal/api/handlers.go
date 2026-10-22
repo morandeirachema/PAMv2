@@ -594,6 +594,10 @@ func (s *Server) setAgentDisabled(disabled bool) http.HandlerFunc {
 		action := "agent.enable"
 		if disabled {
 			action = "agent.disable"
+		} else if err := s.store.PutSetting(r.Context(), riskFloorKey(k.Name), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			// Enabled regardless; without the floor the old signals still count
+			// and a threshold may suspend the agent again (gap G47).
+			s.log.Error("risk floor not recorded on enable", "agent", k.Name, "err", err)
 		}
 		p := principalFrom(r.Context())
 		s.audit(r.Context(), p.Name, action, fmt.Sprintf("agent:%s id:%d", k.Name, id))

@@ -626,11 +626,13 @@ and `request_access` are careful not to reveal.
 
 *Closed:* `release_access` answers `no grant to release on that target` for an unknown name and for a target the agent holds no grant on alike; only a real release says which target it was. Proof: `api.TestJustInTimeAccess` releases an ungranted existing target and a name that does not exist and gets the same reason.
 
-### G47. A re-enabled risk-suspended agent is suspended again by its next refusal — open
+### G47. A re-enabled risk-suspended agent is suspended again by its next refusal — closed (review fixes, v0.1.30)
 
 Re-enabling clears nothing in the rolling window, so the score is still at or above the
 threshold and the next `denied` or `failed` outcome suspends the agent again; an administrator's
 re-enable has no effect until the window (24 h by default) moves past the old signals.
+
+*Closed:* enabling an agent writes the setting `risk_floor.<agent>` with the time, and the score window starts at the later of that and the rolling window (`riskSince`, used by the reports and the suspension check), so a re-enabled agent is judged on what it does next. Proof: `api.TestReenableRestartsRiskWindow` (suspended at 4, re-enabled, one denial leaves it active at 2, a second suspends it again); on the old code the first denial after the re-enable suspended it. `api.TestRiskSignalsAndSuspension` now checks the ranking before the re-enable and a clean score after it.
 
 ### G48. The start-up vault check locks every vault row in one transaction — open
 
