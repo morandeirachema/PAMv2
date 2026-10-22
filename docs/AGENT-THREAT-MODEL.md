@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–24 shipped (v0.1.23); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–25 shipped (v0.1.24); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -27,7 +27,7 @@ by *what policy allows*.
 | **LLM03** | Supply chain (poisoned model / tool) | A subverted model emits malicious calls; a poisoned upstream tool description steers the agent | Server-defined registry, unknown tools denied (2); upstream tools **pinned** — a changed description or schema hides the tool and audits the drift (5) |
 | **LLM04** | Data & model poisoning | — | Out of scope (actions, not training data) |
 | **LLM05** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2); a result is scrubbed of secrets before it becomes the agent's context, so a credential a target prints cannot be carried into the next prompt (21) |
-| **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19); a policy change is rehearsed against the recorded calls and a would-be call judged without running it, so a widening lands on purpose, never by a typo (20); access can be time-bound: an agent asks for a window with a justification, policy or a human sizes it, the grant expires on its own or is handed back, and from that instant the target is gone on every replica (23) |
+| **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19); a policy change is rehearsed against the recorded calls and a would-be call judged without running it, so a widening lands on purpose, never by a typo (20); access can be time-bound: an agent asks for a window with a justification, policy or a human sizes it, the grant expires on its own or is handed back, and from that instant the target is gone on every replica (23); what the inventory has let accumulate is reviewed from the record itself: idle agents, orphans, standing and unused grants, keys and credentials past their age, each certified for a period or revoked through the inventory's own path (25) |
 | **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side |
 | **LLM08** | Vector/embedding weaknesses | — | Out of scope |
 | **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8) |
@@ -43,6 +43,7 @@ by *what policy allows*.
 | Exfiltration via the model | reading a secret out through tool output | no secret-returning tool; results capped; chain records result hash + size |
 | Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints |
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
+| Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25) |
 
 ## MCP-specific threats → controls
 
@@ -98,6 +99,7 @@ hardening items are still stated there.
 | 2026-10-22 | **Phase 20.** LLM06: a policy change is rehearsed against the recorded calls (`/api/policy/simulate`) and a would-be call is judged without running it (`/api/policy/evaluate`); neither runs, chains or counts, and a bad candidate never touches the policy in force. |
 | 2026-10-22 | **Phase 21.** LLM02 and LLM05: the credential PAMvMCP opened and every secret-shaped value are removed from a result before the agent sees it, native and upstream alike; the chain counts it and the operator is alerted. A secret with no recognisable shape still passes: the guardrail complements least privilege, it does not replace it. |
 | 2026-10-22 | **Phase 24.** Detection and response from the record: a per-agent risk score from rows attributed by actor, readable by auditors; at `PAM_RISK_SUSPEND_AT` the agent is suspended at the signal that crossed it (key dead, parked calls withdrawn, `agent.suspended` under `system`, alerted). New ATLAS row: persistence after refusals. |
+| 2026-10-22 | **Phase 25.** Governance from the record: seven findings computed on every read (idle, orphaned, no expiry, unused, standing, old credential, unreachable), certified for one period or revoked through the inventory's own paths, audited under the reviewer. LLM06 extended; new ATLAS row: dormant and abandoned access. |
 | 2026-10-21 | **Phase 18.** LLM10 again: the declared client string and the tool name are bounded before they are cached, chained or echoed, and `initialize` is refused on a live session in both its forms. Gaps G32–G39 closed. |
 | 2026-10-19 | **Phase 17.** Upstream echoes cannot leak the injected credential; approvers see only their queue; an agent can withdraw; the schema gate refuses what it cannot check; keys rotate in place; policy changes land live but never broken. |
 | 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |

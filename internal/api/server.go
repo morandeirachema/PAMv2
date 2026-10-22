@@ -82,6 +82,12 @@ type Options struct {
 	// is suspended automatically after a denial, refusal or redaction (0 = off).
 	RiskWindow    time.Duration
 	RiskSuspendAt int
+	// ReviewIdle is the access-review period (Phase 25): an agent or grant
+	// unused for longer is a finding, and a certification hides a finding for
+	// this long (0 = 30 days). ReviewCredAge is the age past which a credential
+	// is a finding (0 = 90 days).
+	ReviewIdle    time.Duration
+	ReviewCredAge time.Duration
 }
 
 // Server holds the wired dependencies and the route table.
@@ -196,6 +202,7 @@ func (s *Server) routes() {
 	s.policyRoutes(m)
 	// Risk signals (Phase 24): every agent's score, one agent's signals.
 	s.riskRoutes(m)
+	s.reviewRoutes(m)
 }
 
 // --- middleware ---

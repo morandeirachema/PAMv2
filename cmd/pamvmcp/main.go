@@ -268,6 +268,11 @@ func run() error {
 		// threshold is an operator's choice, off unless PAM_RISK_SUSPEND_AT is set.
 		opts.RiskWindow = time.Duration(cfg.RiskWindowH) * time.Hour
 		opts.RiskSuspendAt = cfg.RiskSuspendAt
+		// Access reviews (Phase 25): findings are computed on read; the periods
+		// decide what counts as idle and as an old credential.
+		opts.ReviewIdle = time.Duration(cfg.ReviewIdleDays) * 24 * time.Hour
+		opts.ReviewCredAge = time.Duration(cfg.ReviewCredDays) * 24 * time.Hour
+		log.Info("access reviews", "idle_days", cfg.ReviewIdleDays, "cred_days", cfg.ReviewCredDays)
 		if cfg.RiskSuspendAt > 0 {
 			log.Info("risk suspension on", "suspend_at", cfg.RiskSuspendAt, "window_h", cfg.RiskWindowH)
 		} else {

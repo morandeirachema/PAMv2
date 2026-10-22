@@ -190,7 +190,7 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 22 | Kill switch: per agent and global, persisted in the store, effective on every replica within a second; calls denied before policy, collections and decisions refused, nothing parked is lost | ✅ v0.1.21 |
 | 23 | Time-bound grants and just-in-time access: `request_access` / `release_access` under policy, grants that expire and are absent everywhere at once, who granted and why | ✅ v0.1.22 |
 | 24 | Risk signals: a per-agent score and level from the record, automatic suspension at a threshold | ✅ v0.1.23 |
-| 25 | Access reviews: idle agents, unused and standing grants, orphans, old credentials; certify or revoke | ⬜ |
+| 25 | Access reviews: idle agents, unused and standing grants, orphans, old credentials; certify or revoke | ✅ v0.1.24 |
 | 26 | Workload identity: JWT-bearing agents (OIDC, Kubernetes, SPIFFE) bound to issuer + subject | ⬜ |
 | 27 | Secretless upstreams: `oauth_client` credentials minted per call, the static secret never reaches the MCP server | ⬜ |
 | 28 | OAuth 2.1 protected resource: RFC 9728 metadata, resource audience, scopes | ⬜ |

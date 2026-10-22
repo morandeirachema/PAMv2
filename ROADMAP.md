@@ -269,15 +269,15 @@ feeds identity signals to Cortex for response.
 - `PAM_RISK_SUSPEND_AT` (0 = off): right after a denied or failed outcome, a rate or budget refusal or a redaction, an agent whose score has reached the threshold is suspended on the spot with the Phase 19 primitives (key disabled, parked calls withdrawn as `failed: suspended: risk`), `agent.suspended` is written under `system` with the score and level, and the operator is alerted: the Forcepoint-style automatic response, inside the broker. Reversible with `enable`.
 - Proof: a clean agent is `low`; five denials make it `elevated`, three blocked commands take it to 28 and it still runs; the sixth denial reaches 30 and suspends it: 401 at once, the trail row, the alert, the parked call withdrawn; the other agent is untouched; with the threshold off the score is reported and nothing is enforced.
 
-### Phase 25 — Access reviews ⬜ (v0.1.24)
+### Phase 25 — Access reviews ✅ (2026-10-22, v0.1.24)
 
 NHI Governance moves from discovery to ownership, least privilege and decommissioning "stale,
 orphaned and abandoned" identities; Idira replaces periodic reviews with continuous evaluation.
 
-- `GET /api/reviews`: findings computed live: agents idle for `PAM_REVIEW_IDLE_DAYS` (30), grants unused as long, standing grants with no expiry, agents suspended by offboarding (orphans), keys with no expiry, credentials older than `PAM_REVIEW_CRED_DAYS` (90), targets no agent can reach. Each finding carries kind, subject, evidence and the suggested action.
-- Decisions: `POST /api/reviews/{kind}/{id}/certify` keeps it and silences the finding for one period; `…/revoke` applies the suggestion (delete the grant, retire the agent). Both audited under the reviewer (`review.certified`, `review.revoked`); certifications live in a `reviews` table (migration 0011).
-- Console *Access Reviews*: one screen, 1=Certify 4=Revoke.
-- Proof: an idle agent and a never-used standing grant surface; certifying silences for the period; revoking deletes the grant and the finding; an owner-offboarded agent is an orphan until retired or re-owned.
+- `GET /api/reviews`: findings computed live from the inventory on every read, never stored (`internal/review`), seven rules each a line long: `agent_idle` (an active agent unused for `PAM_REVIEW_IDLE_DAYS`, 30), `agent_orphaned` (an agent whose owner is no longer a user; offboarding leaves exactly this), `key_no_expiry`, `grant_unused` (a live grant unused as long), `grant_standing` (a live grant with no expiry), `credential_old` (older than `PAM_REVIEW_CRED_DAYS`, 90), `target_unreachable` (no agent holds a live grant). Each finding carries kind, subject, the row id, the evidence in days and the suggested action; sorted by kind then id.
+- Decisions, `manage_agents`: `POST /api/reviews/{kind}/{id}/certify {note}` keeps the finding as it is and hides it for one period (a `reviews` row, migration 0012, replaced by the next decision); `…/revoke` applies the suggestion through the inventory's own paths (a grant deleted as `DELETE /api/grants/{id}` does it, an agent retired as the registry does it, an old credential deleted), so the trail reads the same either way; findings only a human can act on (`key_no_expiry`, `target_unreachable`) answer 409. Both audited under the reviewer (`review.certified`, `review.revoked`).
+- Console menu 10, *Access Reviews*: one screen, 1=Certify (with a note) 4=Revoke (confirmed) 5=Display; auditors and approvers read it, administrators decide.
+- Proof (`api.TestAccessReviews`, `review` unit tests, storetest `reviews`): an idle agent and a never-used standing grant surface with their evidence; certifying hides the finding for the period and leaves a row; revoking deletes the grant (and the target becomes unreachable) or retires the agent (key 401, `agent.retired` and `review.revoked` in the trail); an offboarded owner's agent is an orphan until re-owned; the two non-actions are 409; an auditor lists and cannot decide; an agent key is 401.
 
 ### Phase 26 — Workload identity: JWT-bearing agents ⬜ (v0.1.25)
 

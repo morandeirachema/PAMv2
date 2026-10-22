@@ -6,6 +6,25 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.24 — 2026-10-22
+
+- Phase 25 — access reviews. New package `internal/review`: seven findings computed from the
+  inventory on every read (`agent_idle`, `agent_orphaned`, `key_no_expiry`, `grant_unused`,
+  `grant_standing`, `credential_old`, `target_unreachable`), each with the row id, the evidence in
+  days and the suggested action; `PAM_REVIEW_IDLE_DAYS` (default 30) and `PAM_REVIEW_CRED_DAYS`
+  (default 90) are the periods.
+- `GET /api/reviews` (`read_audit`) lists the open findings and how many are certified;
+  `POST /api/reviews/{kind}/{id}/certify {note}` (`manage_agents`) keeps a finding for one period
+  (`store.ReviewStore`, table `reviews`, migration `0012_reviews`, replaced by the next decision);
+  `…/revoke` applies the suggestion through the inventory's own paths (grant deleted, agent
+  retired, credential deleted) and answers 409 for the two findings only a human can act on.
+  Audited `review.certified` / `review.revoked` under the reviewer.
+- The registry's retire path is one function (`api.retireAgent`) shared by `POST
+  /api/agents/{id}/retire` and the review's revoke, so both leave the same `agent.retired` row.
+- Console menu 10 *Access Reviews*: 1=Certify 4=Revoke 5=Display.
+- Proof: `review` unit tests (every rule, the strict idle boundary, a source error is an error),
+  storetest `reviews`, `api.TestAccessReviews` and `api.TestAccessReviewPeriods` end to end.
+
 ## v0.1.23 — 2026-10-22
 
 - Phase 24 — risk signals. New package `internal/risk`: a per-agent score over a rolling window

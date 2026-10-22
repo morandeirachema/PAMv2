@@ -95,6 +95,12 @@ type Config struct {
 	// or above which an agent is suspended automatically (0 = off).
 	RiskWindowH   int
 	RiskSuspendAt int
+	// ReviewIdleDays is the access-review period (Phase 25; 1…3650, default
+	// 30): an agent or grant unused for longer is a finding, and certifying a
+	// finding hides it for this long. ReviewCredDays is the age past which a
+	// credential is a finding (1…3650, default 90).
+	ReviewIdleDays int
+	ReviewCredDays int
 	// AlertWebhookURL, when set, receives a JSON POST for every security event:
 	// a parked call, a denial, a blocked command, a drifted upstream tool, an
 	// agent hitting a limit. Best-effort, never blocks the action.
@@ -164,6 +170,8 @@ func Load() (*Config, error) {
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
 	cfg.RiskWindowH = intEnv("PAM_RISK_WINDOW_H", 24, &errs)
 	cfg.RiskSuspendAt = intEnv("PAM_RISK_SUSPEND_AT", 0, &errs)
+	cfg.ReviewIdleDays = intEnv("PAM_REVIEW_IDLE_DAYS", 30, &errs)
+	cfg.ReviewCredDays = intEnv("PAM_REVIEW_CRED_DAYS", 90, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
@@ -224,6 +232,9 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.RiskSuspendAt < 0 {
 		errs = append(errs, errors.New("PAM_RISK_SUSPEND_AT must not be negative (0 = off)"))
+	}
+	if cfg.ReviewIdleDays < 1 || cfg.ReviewIdleDays > 3650 || cfg.ReviewCredDays < 1 || cfg.ReviewCredDays > 3650 {
+		errs = append(errs, errors.New("PAM_REVIEW_IDLE_DAYS and PAM_REVIEW_CRED_DAYS must be 1 to 3650 days"))
 	}
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))

@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–24 shipped (v0.1.23). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–25 shipped (v0.1.24). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -116,6 +116,10 @@ pointers, as for keys);
 `AuditCountStore` (Phase 24, migration
 `0011_audit_count_index`: `audit_events (actor, action, ts)`): `CountAuditActions`, the
 primary-trail twin of `CountChainActions`, by actor and action set over a window;
+`ReviewStore` (Phase 25, migration `0012_reviews`: `reviews(kind, subject_id, certified_by,
+certified_at, until, note)`, primary key `(kind, subject_id)`): `PutCertification` (upsert: the
+latest decision holds) and `ListCertifications(now)` (rows whose `until` is still ahead, by kind
+then id); findings are never stored;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -292,6 +296,21 @@ The guardrail on the way out (Phase 21). `Set` is an ordered list of named patte
 
 The score from the record (Phase 24). `Counter` is the two count methods (`CountChainActions`, `CountAuditActions`); `weights` is the contract, one row per action: chain `broker.tool_call.denied` ×2 (a human's denial of a parked call lands there too), chain `broker.tool_call.failed` ×1, trail `command.blocked` ×5, `agent.rate_limited` ×3, `agent.budget_exhausted` ×5, `broker.result.redacted` ×4; `Weights()` exposes a copy. `Score(ctx, st, agent, since)` counts each action by actor (never from detail text) and returns a `Report` (`Agent`, `Level`, `Score`, `Since`, `Signals`: only the actions that occurred, highest points first); a count error is returned, never read as zero. `LevelOf`: `low` below 10, `elevated` from 10, `high` from 30. The api side (`api/risk.go`): `riskRoutes` (`GET /api/risk`, `GET /api/agents/{id}/risk`, `read_audit`); `riskAfter`, the dispatcher's hook after `volumeRefusal` and after `ProcessCall`, acting on `denied` and `failed` only, and `onRedacted`, both calling `riskCheck`: with `Options.RiskSuspendAt > 0`, a score at or above it on a still-active key → `SetAgentKeyDisabled(true)`, `broker.WithdrawAllOf(agent, "suspended: risk")`, `agent.suspended` under `system` (`score:`, `level:`, `threshold:`, `parked:`) through `mustAudit` (a trail failure is logged and the suspension stands), an alert of the same type. An executed call runs no check and a human never does. `Options.RiskWindow` (0 → 24h) comes from `PAM_RISK_WINDOW_H`. Upstream drift is audited under `system`, not the agent, so it is not a signal: nothing is counted that is not attributed by actor.
 
+### 2.14 `review` ✅
+
+Access-review findings from the inventory as it is (Phase 25). `Source` is the five list
+methods; `Findings(ctx, st, now, idle, credAge)` applies seven rules, one per `Kind`
+(`agent_idle`, `agent_orphaned`, `key_no_expiry`, `grant_unused`, `grant_standing`,
+`credential_old`, `target_unreachable`), and returns them sorted by kind (listing order) then
+row id, so replicas and refreshes agree. A `Finding` carries the row id the decision acts on,
+a human subject (`agent`, `agent@target`, `target/username`), evidence in whole days and the
+suggestion. Rules: retired agents are skipped; an expired-unswept grant is absent; the idle
+boundary is strict (`>`); orphan means the owner is no longer a user, case-insensitively. A
+source error is an error, never an empty review. `api/reviews.go` wraps it: `reviewFindings`
+splits off the certified ones (`ListCertifications`), `certifyReview` writes the row for one
+`ReviewIdle`, `revokeReview` dispatches by kind to the inventory's own paths (grant delete,
+`retireAgent`, credential delete) and answers 409 for the two kinds only a human can act on.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity`; a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -333,6 +352,8 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24h, from the chain (0 = off) |
 | `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§2.13) |
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically after a denial, refusal or redaction (0 = off) |
+| `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period in days (1–3650): idle agents and unused grants, and how long a certification hides a finding (§2.14) |
+| `PAM_REVIEW_CRED_DAYS` | `90` | Age in days past which a credential is a finding (1–3650) (§2.14) |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort, 256-event queue, one worker |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
@@ -375,6 +396,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `agent.killed` | 22 | actor is the human; `agent:`, `id:`, `reason:` (quoted, bounded), `parked:` withdrawn; the key is suspended and the parked calls withdrawn (`broker.tool_call.withdrawn`, reason `killed`) before the row |
 | `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
 | `agent.suspended` | 24 | actor `system`; the risk score reached `PAM_RISK_SUSPEND_AT` right after a signal: `agent:`, `id:`, `owner:`, `reason:risk`, `score:`, `level:`, `threshold:`, `parked:` withdrawn; alerted under the same type; reversed by `agent.enable` |
+| `review.certified` / `review.revoked` | 25 | actor is the reviewer; `kind:`, `id:`, `subject:` (quoted, bounded) and `until:` + `note:` (certify) or `action:` (`grant_deleted` / `agent_retired` / `credential_deleted`); the action's own row (`grant.delete`, `agent.retired`, `credential.delete`) sits beside it |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -431,6 +453,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 22: `api.TestKillSwitchAcrossReplicas` (two servers over one store: engage on A, a call on B denied with the reason and chained, resume and withdraw refused without spending the token, decision 409, initialize and tools/list still answering, the state visible from B; release on B, A executes within a second and the parked call is still pending; kill one agent on A: 401 on B, parked call withdrawn and collected as `failed: killed` after re-enable, the other agent untouched, 409 on a retired agent; auditor 403, reason required, double engage/release 409; the trail names the human and the alerts fire), `broker.TestKillSwitchGate` (denied before policy with the reason, chained; bare reason; released executes; chain down → `failed … verdict not recorded`), storetest `settings`. ✅
 - Phase 23: `storetest` gains `grantLifecycle` (fields round trip, `Live`, clone isolation, `TouchGrant`, a sweep that deletes and returns exactly the expired rows and nothing on a second pass, release by pair); `api.TestJustInTimeAccess` (no grant → invisible and refused; `request_access` parks; the owner is 403 and the group approver 200; collected `granted_by: bob` with a ~30-minute expiry; the target lists and `uptime` runs on the in-process sshd; the row carries issuer, justification and last use; release → invisible, refused, nothing to release twice; a rule issues `policy:jit-stg` and a repeat returns `existing: true`; over the rule's bound is `denied`, over the cap or without a justification `failed` before policy; an expired grant lists nothing before the sweep, the sweep removes it and audits `grant.expired` under `system`; a REST grant with `expires_in_minutes` carries the expiry and `admin`, out-of-range is 400). ✅
 - Phase 24: `risk` (level boundaries 9/10/29/30, weights and signal order over a fake counter, a count error returned, not zeroed); `storetest` gains `auditCount`; `api.TestRiskSignalsAndSuspension` (clean = `low`; five denials = `elevated` at 10; three blocked commands = 28 and the agent still runs; the sixth denial = 30 suspends it: 401 at once, `agent.suspended` under `system` with `score:30 level:high parked:1`, alert; the other agent `low` and alive; after `enable` the withdrawn parked call collects `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads the list highest first, an unknown id is 404), `TestRiskThresholdOff` (40 points reported, nothing enforced). ✅
+- Phase 25: `review` (every rule on its own row over a fake source, listing order and ids, evidence in days, the strict idle boundary, a source error is an error); `storetest` gains `reviews` (absent until written, replaced by a second decision, kinds kept apart, hidden after the period, ordered); `api.TestAccessReviews` (idle agent and unused grant from touched timestamps, a standing grant and an unreachable target from the inventory, certify hides and records with the note bound, revoke deletes the grant then retires the agent through the registry's path with the key 401 and both trail rows, an offboarded owner's agent is an orphan until re-owned, the two non-actions 409, unknown kind and id 404, auditor reads but cannot decide, agent key 401); `api.TestAccessReviewPeriods`.
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -444,6 +467,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | 2026-10-22 | **Phase 20 (v0.1.19).** `api/simulate.go` (`policyRoutes`, `evaluatePolicy`, `simulatePolicy`, `verdictActions`, `liveEngine`, `ActionPolicyEvaluated`/`ActionPolicySimulated`), `broker/fields.go` (`ParseFields`, `CallerOf`, `ArgCap`, `ValidToolName`), `cmd/pamvmcp/checkpolicy.go` (`-checkpolicy`), console `evalpolicy` screen (menu 7). Routes 36 → 38. No schema or env change. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** New package `redact` (§2.12): `Set`, `Builtin`, `Load`/`Parse`, `Exact`, `ScrubString`/`ScrubValue`/`Scrub`, `Watch`. `broker`: `opened` holder + `MarkOpened`, `WithRedactor`, `WithOnRedacted`, `Outcome.Redactions`, `redactions:N` on every executed chain row, `ActionResultRedacted` (`store/actions.go`). `api`: `MarkOpened` in `ssh_exec`, `db_query`, `upstreamClient`; `onRedacted` → trail + alert. `config.RedactFile` / `PAM_REDACT_FILE`; main wiring + watcher. `sshtest` `showpw`, `mcptest` `pem`. Wire change: an outcome may carry `redactions`. No route or schema change. |
 | 2026-10-22 | **Phase 24 (v0.1.23).** New package `risk` (§2.13): `Counter`, `Weight`/`Weights`, `Signal`, `Report`, `Score`, `LevelOf`. `store`: `AuditCountStore.CountAuditActions` (memstore/pgstore `audit_count.go`, migration `0011_audit_count_index`, storetest `auditCount`); `ActionCommandBlocked`, `ActionRateLimited`, `ActionBudgetExhausted` now live in `store/actions.go` (api re-exports the two containment names; `ssh_exec`/`db_query` use the constant). `api/risk.go`: `riskRoutes`, `listRisk`, `agentRisk`, `riskAfter`, `riskCheck`, `ActionAgentSuspended`; hooks after `volumeRefusal`, after `ProcessCall`, in `onRedacted`. `Options.RiskWindow`/`RiskSuspendAt` from `config.RiskWindowH`/`RiskSuspendAt` (`PAM_RISK_WINDOW_H`, `PAM_RISK_SUSPEND_AT`). Console `risk` screen (menu 9). Two routes added. |
+| 2026-10-22 | **Phase 25 (v0.1.24).** New package `review` (§2.14): `Kinds`, `Known`, `Finding`, `Source`, `Findings`. `store`: `Certification`, `ReviewStore.{PutCertification,ListCertifications}` (memstore/pgstore `reviews.go`, migration `0012_reviews`, `Reset` truncates it). `api/reviews.go`: `reviewRoutes` (`GET /api/reviews`, `POST /api/reviews/{kind}/{id}/certify`, `…/revoke`), `ActionReviewCertified`/`ActionReviewRevoked`, `reviewFindings`, `reviewTarget`; `registry.go`: `retireAgentHandler` + the shared `retireAgent(ctx, k, actor)` and `errAuditUnavailable`; `Options.ReviewIdle`/`ReviewCredAge`; `config.ReviewIdleDays`/`ReviewCredDays`. Console menu 10 `reviews`. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |
 | 2026-10-19 | **v0.1.16 hardening.** Pinned CI tools, TLS warnings on both database legs, unrecorded verdicts named in `finish`, `policy.scopeValue`, `ReserveCredentialID` + sealed insert, k8s egress/PDB/spread, no re-initialize on a live session, constant-time `custody` compare, tests for custody and the admin handlers. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** One commit per Low finding: `api.redactor`, `broker.PendingApprovalsFor`, `WithdrawByToken` + `broker/withdraw`, `SweepResumeTokens`, `summarizeRuns` total floor + migration `0007_chain_clock`, console postgres, `policy.Watch`/`cmdguard.Watch` + `broker.SetEngine`/`api.SetGuard` + `PAM_CONFIG_RELOAD_SEC`, `maxAgentKeyDays`, `storeErrorMessage`, `alert.Webhook` queue + `Sign`/`Verify` + `PAM_ALERT_WEBHOOK_SECRET`, `broker.UnsupportedSchema` + bounds/items/additionalProperties, `SetAgentKeyToken`/`SetUserToken` + rotate routes. Routes 34 → 36. |

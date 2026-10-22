@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–24 (v0.1.23). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–25 (v0.1.24). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -110,8 +110,10 @@ message naming the variable.
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
-| `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§6.8) |
-| `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.8) |
+| `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§6.9) |
+| `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.9) |
+| `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period (1–3650): an agent or grant unused for longer is a finding, and a certified finding stays hidden this long (§6.10) |
+| `PAM_REVIEW_CRED_DAYS` | `90` | Age past which a credential is a `credential_old` finding (1–3650) (§6.10) |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
@@ -159,7 +161,8 @@ what your role permits:
 | 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
 | 7 | Evaluate Policy: agent, tool, arguments → the live verdict, rule, scope and reason; nothing runs (§7.1) | auditors, approvers, admins |
 | 8 | Emergency Stop: the cluster-wide kill switch, STOP or RELEASE with a reason, confirmed (§10.1); while it holds every screen carries a red `*** KILL SWITCH ENGAGED ***` line | approvers, admins |
-| 9 | Display Agent Risk: every agent's score and level over the window, highest first → 5=Display the signals (§6.8) | auditors, approvers, admins |
+| 9 | Display Agent Risk: every agent's score and level over the window, highest first → 5=Display the signals (§6.9) | auditors, approvers, admins |
+| 10 | Access Reviews: the findings computed from the inventory right now → 1=Certify with a note, 4=Revoke (confirmed), 5=Display (§6.10) | auditors and approvers read; administrators decide |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -443,7 +446,7 @@ now shows `prd-web-01` and `ssh_exec` runs under policy as usual; `release_acces
 or the expiry does. Rules on `ssh_exec` and `db_query` still apply inside the window: the grant
 says *where*, policy says *what*.
 
-### 6.8 Risk signals and automatic suspension
+### 6.9 Risk signals and automatic suspension
 
 PAMvMCP scores every agent from what the record already says about it, over a rolling window
 (`PAM_RISK_WINDOW_H`, default 24 hours). Nothing is inferred from text: each signal is a count
@@ -478,6 +481,60 @@ costs nothing extra. A suspension is a `disable`: `POST /api/agents/{id}/enable`
 9 on the agent) lifts it, and the window keeps counting, so re-enabling without reading the
 signals invites the next one. Choose N from your own record: watch `/api/risk` for a week
 before enforcing.
+
+### 6.10 Access reviews
+
+Nothing in an inventory stays correct on its own: agents stop being used, grants outlive the
+task, owners leave, keys never expire, credentials age. PAMvMCP computes the review from the
+inventory as it is **every time you ask**, so there is no campaign to schedule and nothing to
+go stale; the only thing it stores is your decision to keep a finding.
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/reviews" | jq .
+```
+
+```json
+{"findings":[
+  {"kind":"agent_idle","subject":"sre-copilot","id":5,"evidence":"last used 41d ago","suggest":"retire the agent"},
+  {"kind":"grant_standing","subject":"ci-runner@stg-web-01","id":13,"evidence":"no expiry; granted by admin 120d ago","suggest":"delete the grant and let the agent request a time-bound one"},
+  {"kind":"target_unreachable","subject":"prd-db-01","id":2,"evidence":"no agent holds a live grant to it; created 90d ago","suggest":"grant an agent or delete the target (not a revoke action)"}
+ ],"certified":1,"idle_days":30,"cred_days":90}
+```
+
+The seven rules, each one line (`internal/review`):
+
+| Kind | Fires when | Revoke does |
+|---|---|---|
+| `agent_idle` | an active agent was never used (or last used) longer than `PAM_REVIEW_IDLE_DAYS` ago | retires the agent (§6.3) |
+| `agent_orphaned` | the agent's owner is no longer a user (offboarding leaves exactly this; the agent is already suspended) | retires the agent; or transfer the owner instead (§6.3) |
+| `key_no_expiry` | an active agent key has no expiry | nothing (409): rotate it with an expiry |
+| `grant_unused` | a live grant was never used (or last used) longer than the period ago | deletes the grant |
+| `grant_standing` | a live grant has no expiry (standing privilege) | deletes the grant; the agent can `request_access` a time-bound one (§6.8) |
+| `credential_old` | a credential is older than `PAM_REVIEW_CRED_DAYS` | deletes the credential; vault a rotated one |
+| `target_unreachable` | no agent holds a live grant to the target | nothing (409): grant an agent or delete the target |
+
+Retired agents are never reviewed; an expired, not-yet-swept grant counts as absent. The idle
+boundary is strict: exactly the period is not yet idle.
+
+**Deciding** needs `manage_agents`. Certify keeps the finding as it is and hides it for one
+period; the row (`reviews` table) names you, the time, the note, and is replaced by your next
+decision on the same finding. Revoke applies the suggestion through the same paths the
+inventory uses, so the trail reads the same whether you clicked the grant or the review:
+
+```bash
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/reviews/grant_standing/13/certify" \
+  -d '{"note":"ci-runner needs stg-web-01 for the nightly job"}'
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/reviews/agent_idle/5/revoke"
+# → {"finding":{…},"action":"agent_retired"}
+```
+
+Both are audited under your name: `review.certified` (`kind:`, `id:`, `subject:`, `until:`,
+`note:`) and `review.revoked` (`kind:`, `id:`, `subject:`, `action:`), beside the `grant.delete`,
+`agent.retired` or `credential.delete` row the action itself writes. A decision on a finding that
+no longer exists is 404 (the screen was stale); a kind that is not one of the seven is 404.
+
+Console: menu 10, *Access Reviews*: Opt / Kind / Subject / Evidence / Suggest, `1=Certify`
+(a note is asked), `4=Revoke` (confirmed), `5=Display`.
 
 ## 7. Policy
 
@@ -847,6 +904,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 21 (v0.1.20): §6.7 result redaction, `PAM_REDACT_FILE` in §3, §6.5 the host printing its own password, §12 the alert, §13 two rows. |
 | 2026-10-22 | Phase 23 (v0.1.22): §6.4 time-bound grants (`expires_in_minutes`, `granted_by`, `justification`, `last_used_at`, the sweep), §6.7 `request_access` / `release_access` with a worked flow, §3 `PAM_JIT_MAX_MIN`, §4.1 grants screen columns and F6 fields. |
 | 2026-10-22 | Phase 24 (v0.1.23): §6.8 risk signals and automatic suspension, `PAM_RISK_WINDOW_H` and `PAM_RISK_SUSPEND_AT` in §3, §4.1 menu 9. |
+| 2026-10-22 | Phase 25 (v0.1.24): §6.10 access reviews (the seven findings, certify, revoke), `PAM_REVIEW_IDLE_DAYS` and `PAM_REVIEW_CRED_DAYS` in §3, §4.1 menu 10; the risk section renumbered §6.9 (it shared 6.8 with just-in-time access). |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |

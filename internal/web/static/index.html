@@ -120,6 +120,7 @@ const screens = {
       if (can('read_audit')) it.push(['7', 'Evaluate Policy', 'evalpolicy']);
       if (can('approve')) it.push(['8', 'Emergency Stop', 'killswitch']);
       if (can('read_audit')) it.push(['9', 'Display Agent Risk', 'risk']);
+      if (can('read_audit')) it.push(['10', 'Access Reviews', 'reviews']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -502,6 +503,31 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
       if (engaged && !reason) return say('Reason required', true);
       if (!confirm(engaged ? 'ENGAGE the kill switch? Every agent call is refused on every replica until it is released.' : 'Release the kill switch? Agents resume at once.')) return;
       try { S.kill = await api('POST', '/api/killswitch', { engaged, reason }); say(engaged ? 'Kill switch ENGAGED' : 'Kill switch released'); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  reviews: {
+    async load() { try { const r = await api('GET', '/api/reviews'); S.data.rows = r.findings || []; S.data.certified = r.certified || 0; S.data.idle = r.idle_days; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const manage = can('manage_agents');
+      const rows = (S.data.rows || []).map((f, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(f.kind)}</td><td>${esc(f.subject)}</td><td>${esc(f.evidence)}</td><td>${esc(f.suggest)}</td></tr>`).join('');
+      return header('Access Reviews') + `
+ Type options, press Enter.          <span class="dim">Computed now from the inventory; ${esc(S.data.certified || 0)} certified finding(s) hidden for ${esc(S.data.idle || '')} days.</span>
+   ${manage ? '1=Certify   4=Revoke   ' : ''}5=Display
+<table><tr><th>Opt</th><th>Kind</th><th>Subject</th><th>Evidence</th><th>Suggest</th></tr>${rows || '<tr><td colspan="5" class="dim">Nothing to review.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const f = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '1': { if (!can('manage_agents')) return say('Not authorized', true); const note = prompt(`Certify ${f.kind} on ${f.subject} (keep it as it is for the review period). Note:`, ''); if (note === null) return; await api('POST', `/api/reviews/${f.kind}/${f.id}/certify`, { note }); say(`Certified ${f.subject}`); break; }
+          case '4': { if (!can('manage_agents')) return say('Not authorized', true); if (!confirm(`Revoke ${f.kind} on ${f.subject}? This will: ${f.suggest}.`)) return; const r = await api('POST', `/api/reviews/${f.kind}/${f.id}/revoke`); say(`Revoked ${f.subject}: ${r.action}`); break; }
+          case '5': return go('display', { title: `Display Finding — ${f.subject}`, obj: f });
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
     }
   },
 
