@@ -162,7 +162,8 @@ func (s *Server) riskCheck(ctx context.Context, agent string) {
 	if s.opts.Broker != nil {
 		parked = s.opts.Broker.WithdrawAllOf(ctx, agent, "suspended: risk")
 	}
-	detail := fmt.Sprintf("agent:%s id:%d owner:%s reason:risk score:%d level:%s threshold:%d parked:%d", k.Name, k.ID, k.Owner, rep.Score, rep.Level, s.opts.RiskSuspendAt, parked)
+	delegations := s.revokeDelegationsOf(ctx, agent, "system") // Phase 31
+	detail := fmt.Sprintf("agent:%s id:%d owner:%s reason:risk score:%d level:%s threshold:%d parked:%d delegations:%d", k.Name, k.ID, k.Owner, rep.Score, rep.Level, s.opts.RiskSuspendAt, parked, delegations)
 	if err := s.mustAudit(ctx, "system", ActionAgentSuspended, detail); err != nil {
 		s.log.Error("agent suspended for risk but the trail is down; the suspension stands", "agent", agent, "score", rep.Score, "err", err)
 	}

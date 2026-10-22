@@ -140,6 +140,8 @@ type Config struct {
 	DBMaxRows int
 	// JITMaxMin caps the minutes one request_access grant may ask for.
 	JITMaxMin int
+	// DelegationMaxMin caps the minutes one delegated bearer lives (Phase 31).
+	DelegationMaxMin int
 	// DBSSLMode is the sslmode toward postgres targets: require (default),
 	// verify-full, verify-ca, or disable (lab only).
 	DBSSLMode string
@@ -204,6 +206,7 @@ func Load() (*Config, error) {
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.DBMaxRows = intEnv("PAM_DB_MAX_ROWS", 500, &errs)
 	cfg.JITMaxMin = intEnv("PAM_JIT_MAX_MIN", 480, &errs)
+	cfg.DelegationMaxMin = intEnv("PAM_DELEGATION_MAX_MIN", 60, &errs)
 
 	errs = append(errs, validate(cfg)...)
 	if len(errs) > 0 {
@@ -297,6 +300,9 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.JITMaxMin <= 0 || cfg.JITMaxMin > 30*24*60 {
 		errs = append(errs, errors.New("PAM_JIT_MAX_MIN must be 1 to 43200 (30 days)"))
+	}
+	if cfg.DelegationMaxMin <= 0 || cfg.DelegationMaxMin > 24*60 {
+		errs = append(errs, errors.New("PAM_DELEGATION_MAX_MIN must be 1 to 1440 (one day)"))
 	}
 	switch cfg.DBSSLMode {
 	case "require", "verify-full", "verify-ca", "disable":

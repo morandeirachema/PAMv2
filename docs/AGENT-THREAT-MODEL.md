@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped and the review fixes (v0.1.30); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–31 shipped (v0.1.31); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -56,6 +56,7 @@ shaped the way it is.
 | **Tool shadowing across servers** | Two servers expose `query`; the malicious one wins the name | Every upstream tool is namespaced `<target>__<tool>`; target names may not contain `__` (5) |
 | **Confused deputy / token passthrough** | A gateway hands the upstream's token to the client, or forwards the client's token upstream | The agent authenticates to PAMvMCP with its own key; the upstream credential is vaulted and injected by the broker; neither ever crosses to the other side (2, 5) |
 | **Assistant-held human token** | A human hands their own token to an assistant; a prompt injection in the assistant's context turns it into "approve call X" or "kill agent Y" | The administration MCP surface is read-only by construction: no tool approves, creates, changes or stops anything, so the token in an assistant's hands can only read what the human may read; every call is recorded under the human with the client the assistant declared, the agents' rate applies per human, and the token is revoked by rotating it (30) |
+| **Sub-agent escalation and lost attribution** | An orchestrator spawns sub-agents and hands them its own key, or a sub-agent is given more than its parent may do; afterwards nobody can tell which agent did what, or on whose authority | The parent never shares its credential: `delegate` mints a separate, short-lived bearer for a registered child, narrowed to tools the parent may call and to targets every agent in the chain holds, never longer-lived than the parent; every row names the child as actor, the chain and the root owner; policy can require or forbid a delegator; no owner in the chain may approve; the chain is re-checked per request, so stopping the parent stops the child, and kill or retire revokes for good (31) |
 | **Session hijack** | A leaked `Mcp-Session-Id` lets another agent drive a session | Session ids are random, HMAC-signed under a key every replica shares, bound to the authenticating identity, expire, and are refused for anyone else; a session carries no authorization — the bearer is checked on every request (2, 14) |
 | **Stolen or forged agent credential** | A long-lived static key is copied from a workload's environment; a forged token claims an identity | An agent may be bound to a workload identity instead of holding a key (26): the issuer's short-lived token is verified against the issuer's published keys, the configured audience and its validity window, then resolved by (issuer, subject) alone; `alg: none` and unknown algorithms are refused; an unbound subject, a wrong audience and a forgery are the same opaque 401; policy tells a bound agent from a key (`caller.identity_kind`) so production can insist on attestation |
 | **Token replay across resources** | A token minted for another MCP server, or with broader intent, is presented here | With `PAM_OAUTH_RESOURCE` set every token must name this resource in `aud` (RFC 8707), and its scopes bound which methods it reaches before anything is dispatched or chained (28) |
@@ -96,6 +97,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 31.** New MCP-specific row: sub-agent escalation and lost attribution. Delegation is narrowed (tools the parent may call, targets the whole chain holds, the parent's lifetime), attributed (`actor_chain:` on every row), separated (no owner in the chain approves) and revocable from above (re-checked per request). |
 | 2026-10-22 | **Review fixes (v0.1.30).** LLM02: database results are redacted like every other result (G40); an unauthenticated token can no longer stall workload login (G42); `release_access` reveals no target names (G46). |
 | 2026-10-22 | **Phase 29.** LLM07 and the key lifecycle: the bootstrap key is bootstrap only (refused and audited once an administrator exists), the master key re-wraps all-or-nothing with a start-up check, the head signer rotates with a hand-over the previous key signs and a lineage every replica follows. The rotation remainder of G31 is closed. |
 | 2026-10-22 | **Phase 22.** New row: runaway or compromised agent. The kill switch is the containment control the model lacked: per agent and cluster-wide, persisted, replica-wide within a second, fail-closed when its state cannot be read, and never losing a parked call. |

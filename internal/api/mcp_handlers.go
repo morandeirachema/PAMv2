@@ -44,7 +44,7 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		id, err := s.opts.Agents.Verify(r.Context(), strings.TrimSpace(h[7:]))
+		id, err := s.agents.Verify(r.Context(), strings.TrimSpace(h[7:]))
 		if err != nil {
 			s.opts.AuthFailures.Allow(ip) // counts the failure (gap G5)
 			w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
@@ -265,6 +265,9 @@ func callDetail(id *agentid.Identity, c broker.Call, out broker.Outcome) string 
 	}
 	if c.Client != "" {
 		d += " client:" + broker.Field(c.Client, 64)
+	}
+	if chain := id.Chain(); chain != "" {
+		d += " actor_chain:" + chain // Phase 31: server-built from validated names
 	}
 	return d
 }

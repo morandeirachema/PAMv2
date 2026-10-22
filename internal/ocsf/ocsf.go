@@ -38,6 +38,15 @@ var findingExact = map[string]bool{
 	store.ActionAgentSuspended:    true,
 }
 
+// activityExact names the API Activity of actions the suffix rules below
+// would misread: a delegated bearer is created when issued and ends when
+// revoked or expired (Phase 31).
+var activityExact = map[string]int{
+	store.ActionDelegationIssued:  1, // Create
+	store.ActionDelegationRevoked: 4, // Delete
+	store.ActionDelegationExpired: 4, // Delete
+}
+
 // IsFinding reports whether an action maps to a Detection Finding.
 func IsFinding(action string) bool {
 	return findingExact[action] || strings.HasSuffix(action, ".refused") || strings.HasSuffix(action, ".blocked")
@@ -80,6 +89,8 @@ func one(e store.AuditEvent, product string) map[string]any {
 	base["category_uid"], base["category_name"] = 6, "Application Activity"
 	activity := 3 // Update
 	switch {
+	case activityExact[e.Action] != 0:
+		activity = activityExact[e.Action]
 	case strings.HasSuffix(e.Action, ".create"), strings.HasSuffix(e.Action, ".executed"), strings.HasSuffix(e.Action, ".pinned"):
 		activity = 1 // Create
 	case strings.HasSuffix(e.Action, ".delete"):

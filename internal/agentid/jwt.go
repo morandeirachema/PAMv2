@@ -13,6 +13,9 @@ import (
 const (
 	KindKey = "key" // a static agent key (Phase 2)
 	KindJWT = "jwt" // a workload token bound to the agent (Phase 26)
+	// KindDelegated is a bearer another agent minted for this one through the
+	// delegate tool (Phase 31).
+	KindDelegated = "delegated"
 )
 
 // KindOf is the identity kind an agent row authenticates by.
@@ -69,7 +72,10 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 		return nil, ErrUnauthenticated
 	}
 	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT}
-	if k.ExpiresAt != nil {
+	// The identity lasts as long as the earlier of the key and the token, so
+	// nothing derived from it (a delegation, Phase 31) can outlive the token.
+	id.ExpiresAt = claims.Expiry
+	if k.ExpiresAt != nil && (id.ExpiresAt.IsZero() || k.ExpiresAt.Before(id.ExpiresAt)) {
 		id.ExpiresAt = *k.ExpiresAt
 	}
 	// Scopes gate the front door only for issuers that enforce them (Phase

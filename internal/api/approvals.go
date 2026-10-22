@@ -81,10 +81,16 @@ func (s *Server) decideApproval(approve bool) http.HandlerFunc {
 }
 
 // revalidateAgent is the broker's decision-time hook: the parked key must still
-// exist and be active (not disabled, not expired, not deleted). A store error
-// fails closed — a stop button that stops working when the database hiccups is
-// not a stop button.
+// exist and be active (not disabled, not expired, not deleted). A delegated
+// call is held to its bearer's rules instead (Phase 31): the delegation and
+// every ancestor live, every agent in the chain active. A store error fails
+// closed — a stop button that stops working when the database hiccups is not
+// a stop button.
 func (s *Server) revalidateAgent(ctx context.Context, id *agentid.Identity) bool {
+	if id.Delegated() {
+		_, err := agentid.CheckDelegation(ctx, s.store, id.Delegation, time.Now())
+		return err == nil
+	}
 	k, err := s.store.GetAgentKey(ctx, id.KeyID)
 	return err == nil && k.Active(time.Now())
 }

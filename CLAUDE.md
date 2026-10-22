@@ -31,7 +31,7 @@ The pgstore conformance suite needs a live database and is skipped otherwise:
 ```bash
 PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
   go test -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
-  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres'
+  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres'
 # -p 1: the packages share the database and Reset() it; the database must use password auth
 # (scram), not trust, or the wrong-password proofs cannot fail
 ```

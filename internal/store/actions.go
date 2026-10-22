@@ -71,3 +71,12 @@ const (
 	ActionInsufficientScope      = "auth.insufficient_scope"
 	ActionBootstrapRefused       = "auth.bootstrap_refused"
 )
+
+// Delegation chains (Phase 31): a parent agent minted a delegated bearer for a
+// child (actor is the parent), a human revoked one, the sweep removed an
+// expired one (actor system).
+const (
+	ActionDelegationIssued  = "delegation.issued"
+	ActionDelegationRevoked = "delegation.revoked"
+	ActionDelegationExpired = "delegation.expired"
+)

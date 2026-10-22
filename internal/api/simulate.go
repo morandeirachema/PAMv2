@@ -85,6 +85,10 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		Agent string         `json:"agent"`
 		Tool  string         `json:"tool"`
 		Args  map[string]any `json:"args"`
+		// Delegation judges the call as the child of that delegation would
+		// make it (Phase 31): delegator, chain, root owner and subset come
+		// from the stored row, never from the request.
+		Delegation int64 `json:"delegation"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -93,6 +97,19 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	if !broker.ValidToolName(in.Tool) {
 		writeError(w, http.StatusBadRequest, "tool name must match ^[A-Za-z0-9_-]{1,64}$")
 		return
+	}
+	var del *store.Delegation
+	if in.Delegation != 0 {
+		d, err := s.store.GetDelegation(r.Context(), in.Delegation)
+		if err != nil {
+			writeError(w, storeStatus(err), "delegation not found")
+			return
+		}
+		if a := strings.TrimSpace(in.Agent); a != "" && a != d.Child {
+			writeError(w, http.StatusBadRequest, "agent must be the delegation's child (or omitted)")
+			return
+		}
+		del, in.Agent = d, d.Child
 	}
 	k, err := s.store.GetAgentKeyByName(r.Context(), strings.TrimSpace(in.Agent))
 	if err != nil {
@@ -111,9 +128,17 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	// The identity is rebuilt from the stored key row, never from the request:
 	// the owner and every attribute policy may read come from the registry.
 	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k)}
+	if del != nil {
+		if id, err = agentid.DelegatedIdentity(r.Context(), s.store, del); err != nil {
+			writeError(w, http.StatusConflict, "the delegation's chain no longer resolves")
+			return
+		}
+	}
 	caller := broker.CallerOf(id)
 	var v verdict
-	if tool, known := s.opts.Broker.Registry().Get(in.Tool); known {
+	if !id.MayUse(in.Tool) {
+		v = verdict{Effect: string(policy.EffectDeny), Reason: broker.ReasonNotDelegated}
+	} else if tool, known := s.opts.Broker.Registry().Get(in.Tool); known {
 		if err := broker.ValidateArgs(tool, in.Args); err != nil {
 			v = verdict{Effect: evaluateEffectRefused, Reason: err.Error()}
 		}
@@ -122,7 +147,11 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		v = verdictOf(eng.Evaluate(caller, in.Tool, in.Args))
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, ActionPolicyEvaluated, fmt.Sprintf("agent:%s tool:%s effect:%s rule:%s", broker.Field(k.Name, 64), broker.Field(in.Tool, 64), v.Effect, broker.Field(v.RuleID, 64)))
+	detail := fmt.Sprintf("agent:%s tool:%s effect:%s rule:%s", broker.Field(k.Name, 64), broker.Field(in.Tool, 64), v.Effect, broker.Field(v.RuleID, 64))
+	if del != nil {
+		detail += fmt.Sprintf(" delegation:%d actor_chain:%s", del.ID, del.ActorChain)
+	}
+	s.audit(r.Context(), p.Name, ActionPolicyEvaluated, detail)
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -206,6 +235,9 @@ walk:
 			if _, approved := f["approver"]; approved && ev.Action == broker.ActionToolCallRequested {
 				continue // the execution of a parked call, counted at its pending row
 			}
+			if ev.Action == broker.ActionToolCallDenied && f["reason"] == broker.ReasonNotDelegated {
+				continue // refused before policy: outside a delegated subset (Phase 31)
+			}
 			if sim.Rows == limit {
 				break walk
 			}
@@ -231,6 +263,11 @@ walk:
 				registry[ev.Actor] = c
 			}
 			id.AgentKind, id.Environment, id.Kind = c[0], c[1], c[2]
+			// A delegated call (Phase 31) replays as delegated, with the
+			// delegator and the chain its row recorded.
+			if chain := agentid.SplitChain(f["actor_chain"]); len(chain) >= 2 {
+				id.Kind, id.ActorChain, id.Delegator = agentid.KindDelegated, chain, chain[len(chain)-2]
+			}
 			caller := broker.CallerOf(id)
 			from := verdictOf(live.Evaluate(caller, f["tool"], args))
 			to := verdictOf(cand.Evaluate(caller, f["tool"], args))

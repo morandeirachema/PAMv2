@@ -270,6 +270,13 @@ func run() error {
 					} else if n > 0 {
 						log.Info("expired grants swept", "count", n)
 					}
+					// Delegated bearers (Phase 31) stop authenticating at their
+					// expiry; the sweep removes the row and audits each one.
+					if n, err := api.SweepExpiredDelegations(ctx, st, now); err != nil {
+						log.Error("expired delegation sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("expired delegations swept", "count", n)
+					}
 				}
 			}
 		}()
@@ -378,6 +385,7 @@ func run() error {
 		}
 		opts.DB = dbexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, SSLMode: cfg.DBSSLMode}
 		opts.JITMaxMinutes = cfg.JITMaxMin
+		opts.DelegationMaxMinutes = cfg.DelegationMaxMin
 		switch cfg.DBSSLMode {
 		case "disable":
 			log.Warn("PAM_DB_SSLMODE=disable: the injected database password travels to targets in the clear")

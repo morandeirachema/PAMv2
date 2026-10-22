@@ -554,15 +554,18 @@ func (s *Store) SweepResumeTokens(ctx context.Context, now time.Time) (int, erro
 
 // --- parked calls ---
 
-const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at"
+const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at, actor_chain, owners"
 
 func scanParked(r pgx.Row) (store.ParkedCall, error) {
 	var p store.ParkedCall
 	var args []byte
-	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt)
+	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt, &p.ActorChain, &p.Owners)
 	p.Args = args
 	if p.Approvers == nil {
 		p.Approvers = []string{}
+	}
+	if len(p.Owners) == 0 {
+		p.Owners = nil
 	}
 	return p, err
 }
@@ -576,8 +579,12 @@ func (s *Store) CreateParkedCall(ctx context.Context, p *store.ParkedCall) error
 	if len(args) == 0 {
 		args = []byte("{}")
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC())
+	owners := p.Owners
+	if owners == nil {
+		owners = []string{}
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC(), p.ActorChain, owners)
 	return mapErr(err)
 }
 

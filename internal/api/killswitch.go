@@ -211,7 +211,8 @@ func (s *Server) killAgent(w http.ResponseWriter, r *http.Request) {
 		parked = s.opts.Broker.WithdrawAllOf(r.Context(), k.Name, "killed")
 	}
 	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, store.ActionAgentKilled, fmt.Sprintf("agent:%s id:%d reason:%s parked:%d", k.Name, id, broker.Field(reason, 160), parked)); err != nil {
+	delegations := s.revokeDelegationsOf(r.Context(), k.Name, p.Name) // Phase 31
+	if err := s.mustAudit(r.Context(), p.Name, store.ActionAgentKilled, fmt.Sprintf("agent:%s id:%d reason:%s parked:%d delegations:%d", k.Name, id, broker.Field(reason, 160), parked, delegations)); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the agent was killed but not recorded — record it again")
 		return
 	}

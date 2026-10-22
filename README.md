@@ -158,7 +158,7 @@ auditor, and a deliberately austere **AS/400 green-screen console** to use them 
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–18 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–31 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 19–30 are the committed next run, one tag each.
@@ -196,7 +196,8 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 28 | OAuth 2.1 protected resource: RFC 9728 metadata, the resource required in every token's audience (RFC 8707), `pam:inventory` / `pam:tools` scopes gated before dispatch | ✅ v0.1.27 |
 | 29 | Custody rotation: `-rewrap` re-seals every vault token under a new master key in one transaction and the server refuses to start while one does not open; the head signer rotates with a signed hand-over and a lineage every replica follows; the bootstrap key is bootstrap only (`PAM_API_KEY_MODE`) | ✅ v0.1.28 |
 | 30 | Read-only MCP for humans' own assistants: `/admin/mcp` on the administration listener, the human's own token, eleven `pam___*` tools gated like their REST twins, every call in the trail, opt-in | ✅ v0.1.29 |
-| 31–43 | Delegation chains · session recording · `http_call` · SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 31 | Delegation chains: `delegate` mints a short-lived bearer for a registered sub-agent, narrowed to tools the delegator may call and to targets the whole chain holds; `actor_chain` on every row, `caller.delegator` in policy, four-eyes over every owner in the chain, stopping the delegator stops the child | ✅ v0.1.31 |
+| 32–43 | Session recording · `http_call` · SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 

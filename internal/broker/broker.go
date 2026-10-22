@@ -331,7 +331,7 @@ func (b *Broker) ToolsFor(id *agentid.Identity) []Tool {
 	caller := callerOf(id)
 	out := make([]Tool, 0, len(all))
 	for _, t := range all {
-		if b.Engine().MayEverAllow(caller, t.Name()) {
+		if id.MayUse(t.Name()) && b.Engine().MayEverAllow(caller, t.Name()) {
 			out = append(out, t)
 		}
 	}
@@ -353,6 +353,12 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	if on, why := b.engaged(ctx); on {
 		out.killed = true
 		return b.finish(ctx, id, c, out, StatusDenied, why, false)
+	}
+	// A delegated identity names only the tools it was handed (Phase 31). The
+	// refusal is a verdict — the child asked for authority it does not hold —
+	// chained before arguments are stored or policy consulted.
+	if !id.MayUse(c.Tool) {
+		return b.finish(ctx, id, c, out, StatusDenied, ReasonNotDelegated, false)
 	}
 	// Oversized arguments are refused before any work: the cap bounds audit-row
 	// bloat and a hostile payload alike.
@@ -437,7 +443,7 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// emptied as soon as the tool returns, so the plaintext outlives the
 	// execution by nothing; an error message gets the exact scrub too.
 	o := &opened{}
-	res, err := tool.Execute(withRule(withOpened(ectx, o), out.RuleID), id.Principal(), c.Args)
+	res, err := tool.Execute(withCaller(withRule(withOpened(ectx, o), out.RuleID), id, out.CallID), id.Principal(), c.Args)
 	exact := o.take()
 	if err != nil {
 		msg, _ := redact.Exact(err.Error(), exact)
@@ -513,8 +519,13 @@ func callerOf(id *agentid.Identity) policy.Caller {
 	if id == nil {
 		return policy.Caller{}
 	}
-	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment}
+	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment,
+		Delegator: id.Delegator, Chain: id.ActorChain}
 }
+
+// ReasonNotDelegated is the denial a delegated identity gets for a tool
+// outside its delegated subset (Phase 31).
+const ReasonNotDelegated = "tool not delegated to this agent"
 
 // canonicalArgs renders arguments as canonical JSON (json.Marshal sorts map keys
 // at every depth) and returns it with its SHA-256 hex. A nil map is "{}".
@@ -552,6 +563,11 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 		// Always present on an executed row, zero included, so a reviewer can
 		// tell "nothing was removed" from "nobody counted".
 		detail += fmt.Sprintf(" redactions:%d", out.Redactions)
+	}
+	if chain := id.Chain(); chain != "" {
+		// Server-built from validated agent names (no space, no colon), so
+		// the chain is written bare and HMAC-covered with the rest (Phase 31).
+		detail += " actor_chain:" + chain
 	}
 	if c.SessionID != "" {
 		detail += " session:" + Field(c.SessionID, 64)

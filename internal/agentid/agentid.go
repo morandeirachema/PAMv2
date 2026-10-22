@@ -11,6 +11,7 @@ package agentid
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ type Identity struct {
 	AgentName  string
 	OnBehalfOf string    // the accountable human (AgentKey.Owner)
 	KeyID      int64     // the agent-key row, for re-validation at approval time
-	ExpiresAt  time.Time // zero when the key never expires
+	ExpiresAt  time.Time // zero when nothing expires: the key, or the earlier of the key and a workload token (Phase 31)
 	// AgentKind and Environment are the registry's context (Phase 19): the
 	// client family and the environment an administrator recorded for the key,
 	// read by policy as caller.agent_kind and caller.environment. Both come from
@@ -43,6 +44,38 @@ type Identity struct {
 	// an issuer that ignores scopes); an empty non-nil set means the token may
 	// do nothing on the front door.
 	Scopes []string
+	// Delegation is the delegation row a delegated bearer resolved to (Phase
+	// 31; 0 for every other identity). Then AgentName is the child, OnBehalfOf
+	// the root agent's owner, Delegator the agent that delegated, ActorChain
+	// every agent the authority passed through (root first, the child last),
+	// Tools the delegated subset (nil = not narrowed) and Owners every human
+	// owning an agent in the chain, none of whom may approve the call.
+	Delegation int64
+	Delegator  string
+	ActorChain []string
+	Tools      []string
+	Owners     []string
+}
+
+// Delegated reports whether the identity came from a delegated bearer.
+func (id *Identity) Delegated() bool { return id != nil && id.Delegation > 0 }
+
+// Chain renders the actor chain as the audit records it (`orch>worker`), or
+// "" for an identity that was not delegated.
+func (id *Identity) Chain() string {
+	if !id.Delegated() {
+		return ""
+	}
+	return strings.Join(id.ActorChain, ">")
+}
+
+// MayUse reports whether the identity may name a tool at all: every tool for
+// an undelegated identity, only the delegated subset otherwise.
+func (id *Identity) MayUse(tool string) bool {
+	if id == nil || id.Tools == nil {
+		return true
+	}
+	return slices.Contains(id.Tools, tool)
 }
 
 // Principal is the auth.Principal the broker authorizes the call under.
@@ -51,10 +84,15 @@ func (id *Identity) Principal() *auth.Principal {
 }
 
 // Subject is the stable identifier a resume token or a session is bound to: the
-// key row, because agent names are human-chosen.
+// key row, because agent names are human-chosen; for a delegated identity the
+// delegation row (Phase 31), so a child's session, parked calls and resume
+// tokens belong to that one delegation and die with it.
 func (id *Identity) Subject() string {
 	if id == nil {
 		return ""
+	}
+	if id.Delegation > 0 {
+		return DelegationSubjectPrefix + itoa(id.Delegation)
 	}
 	return "agent-key:" + itoa(id.KeyID)
 }
