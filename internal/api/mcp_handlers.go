@@ -209,7 +209,11 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			if !ok {
 				return nil, mcp.Errorf(mcp.CodeInvalidParams, "no parked call of yours matches that token")
 			}
-			s.audit(ctx, id.AgentName, broker.ActionToolCallWithdrawn, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
+			// A refusal by the kill switch changed nothing (Phase 22): the call
+			// stays parked, so there is no withdrawal to record.
+			if !broker.IsKillSwitchRefusal(out) {
+				s.audit(ctx, id.AgentName, broker.ActionToolCallWithdrawn, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
+			}
 			return toolResult(out), nil
 		},
 		// broker/resume collects a parked call's outcome with its single-use token.
@@ -226,7 +230,7 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			if !ok {
 				return nil, mcp.Errorf(mcp.CodeInvalidParams, "invalid, expired or already-used resume token")
 			}
-			if out.Status != broker.StatusPendingApproval {
+			if out.Status != broker.StatusPendingApproval && !broker.IsKillSwitchRefusal(out) {
 				s.audit(ctx, id.AgentName, broker.ActionToolCallResumed, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
 			}
 			return toolResult(out), nil

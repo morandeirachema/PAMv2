@@ -70,7 +70,7 @@
 // and never displayed back; a token the server returns ONCE is shown once.
 // ---------------------------------------------------------------------------
 const term = document.getElementById('term');
-const S = { key: sessionStorage.getItem('pam.key') || '', me: null, screen: 'signon', stack: [], msg: '', err: false, data: {}, sel: 0, once: null };
+const S = { key: sessionStorage.getItem('pam.key') || '', me: null, screen: 'signon', stack: [], msg: '', err: false, data: {}, sel: 0, once: null, kill: null };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = (s, n) => { s = String(s ?? ''); return s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length); };
@@ -106,7 +106,9 @@ const screens = {
   },
 
   menu: {
-    load() { render(); },
+    // The menu refreshes the kill-switch state so the banner is current on
+    // every return to it; the state is read, never assumed.
+    async load() { try { S.kill = await api('GET', '/api/killswitch'); } catch (_) { S.kill = null; } render(); },
     items() {
       const it = [];
       if (can('read_inventory')) it.push(['1', 'Work with Targets', 'targets']);
@@ -116,6 +118,7 @@ const screens = {
       if (can('read_audit')) it.push(['5', 'Display Audit Trail', 'audit']);
       if (can('read_audit')) it.push(['6', 'Display Agent Runs', 'runs']);
       if (can('read_audit')) it.push(['7', 'Evaluate Policy', 'evalpolicy']);
+      if (can('approve')) it.push(['8', 'Emergency Stop', 'killswitch']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -253,7 +256,7 @@ ${rows}
       const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td>${esc(a.kind || '—')}</td><td>${esc(a.environment || '—')}</td><td class="${a.status !== 'active' ? 'red' : ''}">${esc((a.status || 'active').toUpperCase())}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
       return header('Work with Agents') + `
  Type options, press Enter.
-   2=Change owner   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable
+   2=Change owner   3=Kill   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable
 <table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>Kind</th><th>Env</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
@@ -262,6 +265,7 @@ ${rows}
       try {
         switch (o.v) {
           case '2': return go('agentowner', { agent: a });
+          case '3': { const reason = prompt(`Kill agent ${a.name}? Its key stops at once on every replica and its parked calls are withdrawn. Reason:`); if (reason === null) return; if (!reason.trim()) return say('Reason required', true); const r = await api('POST', `/api/agents/${a.id}/kill`, { reason }); say(`Agent ${a.name} killed — ${r.parked_withdrawn} parked calls withdrawn`); break; }
           case '4': if (!confirm(`Delete agent ${a.name}? Prefer Disable while investigating.`)) return; await api('DELETE', `/api/agents/${a.id}`); say(`Agent ${a.name} deleted`); break;
           case '5': return go('display', { title: 'Display Agent', obj: a });
           case '6': { if (!confirm(`Rotate the key of ${a.name}? The current key stops working at once.`)) return; const r = await api('POST', `/api/agents/${a.id}/rotate`); S.once = { label: `New key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; break; }
@@ -446,6 +450,38 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
     }
   },
 
+  // Emergency Stop (Phase 22): one cluster-wide switch. STOP refuses every
+  // agent call, collection, withdrawal and decision on every replica within a
+  // second; RELEASE is a second, audited act. Both need a reason on record.
+  killswitch: {
+    async load() { try { S.kill = await api('GET', '/api/killswitch'); } catch (e) { S.kill = null; say(e.message, true); return; } render(); },
+    render() {
+      const k = S.kill || {};
+      const state = k.engaged
+        ? `<span class="red">ENGAGED</span> by ${esc(k.by || '?')} at ${esc(k.at || '?')} — ${esc(k.reason || '')}`
+        : `released${k.by ? ` <span class="dim">(last released by ${esc(k.by)} at ${esc(k.at)} — ${esc(k.reason || '')})</span>` : ''}`;
+      return header('Emergency Stop') + `
+ Kill switch . . . . : ${state}
+
+ While engaged, every agent tool call is denied before policy, no parked call
+ can be collected or withdrawn, and no approval can be decided — on every
+ replica, within one second. Sessions and tool listings keep answering so the
+ agents fail legibly. Releasing is recorded under your name as well.
+
+   Action . . . . . . . <input id="f-action" size="8" autocomplete="off">   <span class="dim">STOP or RELEASE</span>
+   Reason . . . . . . . <input id="f-reason" size="60" autocomplete="off">
+` + msg() + fkeys('Enter=Apply   F5=Refresh   F12=Cancel');
+    },
+    async enter() {
+      const action = v('f-action').toUpperCase(); const reason = v('f-reason');
+      if (action !== 'STOP' && action !== 'RELEASE') return say('Action must be STOP or RELEASE', true);
+      const engaged = action === 'STOP';
+      if (engaged && !reason) return say('Reason required', true);
+      if (!confirm(engaged ? 'ENGAGE the kill switch? Every agent call is refused on every replica until it is released.' : 'Release the kill switch? Agents resume at once.')) return;
+      try { S.kill = await api('POST', '/api/killswitch', { engaged, reason }); say(engaged ? 'Kill switch ENGAGED' : 'Kill switch released'); } catch (e) { say(e.message, true); }
+    }
+  },
+
   display: {
     load() { render(); },
     render() {
@@ -459,7 +495,9 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
 // --- chrome ------------------------------------------------------------------
 function header(title) {
   const who = S.me ? `${S.me.name} (${S.me.role})` : '';
-  return `<div class="row"><span class="white">PAMVMCP</span><span class="white">${esc(title)}</span><span class="dim">${esc(who)}</span></div><div class="row"><span class="dim">${now()}</span><span class="dim">System: PAMVMCP</span></div><hr>`;
+  // While the kill switch holds, every screen says so (Phase 22).
+  const stop = (S.kill && S.kill.engaged) ? `<div class="row"><span class="red">*** KILL SWITCH ENGAGED *** ${esc(S.kill.reason || '')}</span><span class="red">by ${esc(S.kill.by || '?')}</span></div>` : '';
+  return `<div class="row"><span class="white">PAMVMCP</span><span class="white">${esc(title)}</span><span class="dim">${esc(who)}</span></div><div class="row"><span class="dim">${now()}</span><span class="dim">System: PAMVMCP</span></div>${stop}<hr>`;
 }
 function msg() { return `<div class="msg ${S.err ? 'err' : ''}">${esc(S.msg)}</div>`; }
 function fkeys(s) { return `<hr><div class="fkeys">${esc(s)}</div>`; }

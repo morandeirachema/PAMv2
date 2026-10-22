@@ -91,6 +91,8 @@ type Server struct {
 	syncMu      sync.Mutex
 	// guard is the deny list in force, swappable at runtime (gap G27).
 	guard atomic.Pointer[cmdguard.Guard]
+	// kill caches the cluster-wide kill switch for at most a second (Phase 22).
+	kill killCache
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -103,6 +105,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	}
 	s.routes()
 	s.registryRoutes()
+	s.killRoutes()
 	if s.mcpEnabled() {
 		if len(opts.SessionKey) < 16 {
 			return nil, errors.New("api: Options.SessionKey must be at least 16 bytes when the MCP front door is on")
@@ -112,6 +115,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithArgsStore(st)
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		opts.Broker.WithOnRedacted(s.onRedacted)
+		opts.Broker.WithKillSwitch(s.killSwitchEngaged)
 		s.approvalRoutes()
 		s.upstreamRoutes()
 		s.auditRoutes()

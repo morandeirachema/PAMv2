@@ -51,6 +51,9 @@ var (
 	// ErrAuditUnavailable is returned when a human decision cannot be written to
 	// the chain; the call is not executed (gap G7).
 	ErrAuditUnavailable = errors.New("broker: audit chain unavailable; decision not recorded, call refused")
+	// ErrKillSwitch: the cluster-wide stop is engaged (Phase 22); the parked
+	// call stays parked and nothing is decided.
+	ErrKillSwitch = errors.New("broker: kill switch engaged; decisions are refused until it is released")
 )
 
 // ApprovalStore is the slice of the store the approval flow needs.
@@ -277,6 +280,10 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 		return Outcome{}, ErrNoSuchApproval
 	}
 	id, call, pending := identityOf(p), callOf(p), outcomeOf(p)
+	if on, why := b.engaged(ctx); on {
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:kill-switch")
+		return Outcome{}, fmt.Errorf("%w: %s", ErrKillSwitch, why)
+	}
 	if !approverPermitted(a, p.Approvers) {
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:not-an-approver")
 		return Outcome{}, ErrNotApprover
@@ -395,6 +402,9 @@ func (b *Broker) WithdrawByToken(ctx context.Context, requester *agentid.Identit
 	if err != nil {
 		return Outcome{}, false
 	}
+	if on, why := b.engaged(ctx); on {
+		return Outcome{CallID: callID, Status: StatusFailed, Reason: why, killed: true}, true
+	}
 	return b.Withdraw(ctx, callID, requester)
 }
 
@@ -468,6 +478,11 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 	callID, err := b.approvals.PeekResumeToken(ctx, jti, id.Subject(), now)
 	if err != nil {
 		return Outcome{}, false
+	}
+	// While the kill switch holds nothing is collected and the token is not
+	// spent: the agent may poll again once it is released (Phase 22).
+	if on, why := b.engaged(ctx); on {
+		return Outcome{CallID: callID, Status: StatusFailed, Reason: why, killed: true}, true
 	}
 	if p, err := b.approvals.GetParkedCall(ctx, callID); err == nil {
 		return outcomeOf(p), true // still waiting for a human

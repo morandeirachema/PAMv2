@@ -187,7 +187,7 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 19 | Agent registry: purpose, kind, environment, lifecycle with retirement, owner transfer; policy on `caller.agent_kind` and `caller.environment` | ✅ v0.1.18 |
 | 20 | Policy simulation: evaluate one would-be call under the live policy, replay the recorded calls through a candidate policy and list the verdicts that would change, `-checkpolicy` for CI | ✅ v0.1.19 |
 | 21 | Result guardrails: the credential the broker opened and secret-shaped values redacted from results, counted in the chain | ✅ v0.1.20 |
-| 22 | Kill switch: per agent and global, persisted in the store, effective on every replica | ⬜ |
+| 22 | Kill switch: per agent and global, persisted in the store, effective on every replica within a second; calls denied before policy, collections and decisions refused, nothing parked is lost | ✅ v0.1.21 |
 | 23 | Time-bound grants and just-in-time access: `request_access` / `release_access`, expiring grants, who granted and why | ⬜ |
 | 24 | Risk signals: a per-agent score and level from the chain, automatic suspension over a threshold | ⬜ |
 | 25 | Access reviews: idle agents, unused and standing grants, orphans, old credentials; certify or revoke | ⬜ |

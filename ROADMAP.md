@@ -238,15 +238,15 @@ before it happens; Prisma AIRS screens what crosses the agent boundary.
 - Applied to native and upstream results before the result cap, in place on the decoded value so JSON stays valid and a benign result is untouched; the holder of opened values is emptied as the tool returns. The outcome carries `redactions` (omitted when zero); every executed chain row carries `redactions:N`, zero included; a count above zero writes `broker.result.redacted` to the primary trail under the agent and alerts under the same type.
 - Proof: `api.TestResultRedaction`: `ssh_exec` of a command that prints the account's password returns with the secret gone and `redactions:1` on the chain, an upstream tool returning a private key comes back scrubbed twice, a benign result is untouched with `redactions:0`, the trail and the alert name the agent, no secret anywhere; `broker.TestOpenedSecretsScrubbedAndForgotten`; the `redact` unit suite.
 
-### Phase 22 — Kill switch ⬜ (v0.1.21)
+### Phase 22 — Kill switch ✅ (2026-10-22, v0.1.21)
 
 Idira ships an *Agent Kill Switch*; BeyondTrust's Forcepoint integration revokes a risky agent's
 access at once.
 
-- Per agent: `POST /api/agents/{id}/kill` (admin or approver) suspends the key, withdraws every parked call (the agent collects `failed: killed`), and the next request on any replica is 401; audited `agent.killed` with the reason; alerted.
-- Global: `POST /api/killswitch {engaged, reason}` persisted in the store (a `settings` table, migration 0009) so every replica sees it on its next request: `tools/call` and `broker/resume` are refused `denied: kill switch engaged` (chained, so the refusals are in the record), approvals answer 409, `initialize` and `tools/list` keep working so clients fail legibly. `GET /api/killswitch` feeds the console banner; release is a second, audited call.
-- Console: an emergency-stop option with confirmation; `*** KILL SWITCH ENGAGED ***` on every screen while it holds.
-- Proof: two replicas, engage on A, a call on B is refused at once; a parked call is withdrawn and its token dead; release restores; killing one agent leaves the others untouched.
+- Per agent: `POST /api/agents/{id}/kill {reason}` (approvers and administrators) suspends the key, withdraws every parked call (the agent collects `failed: killed` once an administrator re-enables it), and the next request on any replica is 401; audited `agent.killed` with the reason and the parked count; alerted; a retired agent is 409.
+- Global: `POST /api/killswitch {engaged, reason}` persisted in the store (a `settings` table, migration 0009) and read by every replica within a second: `tools/call` is `denied: kill switch engaged: <reason>` before arguments are stored or policy consulted (chained, fail-closed like every verdict), `broker/resume` and `broker/withdraw` answer `failed` without spending the token, approvals answer 409 (chained as a refusal), `initialize` and `tools/list` keep working so clients fail legibly. `GET /api/killswitch` feeds the console banner; release is a second, audited call; a replica that cannot read the switch refuses.
+- Console: menu 8 *Emergency Stop* (STOP / RELEASE with a reason, confirmed); option 3=Kill on the agents screen; `*** KILL SWITCH ENGAGED ***` on every screen while it holds.
+- Proof (`api.TestKillSwitchAcrossReplicas`, `broker.TestKillSwitchGate`, storetest `settings`): two replicas, engage on A, a call on B is denied at once and the denial is in the chain; the parked call can be neither collected nor withdrawn and its token is not spent; the decision is 409; sessions and listings still answer; release on B restores A within a second with the parked call intact; killing one agent on A is 401 on B, its parked call is withdrawn, the other agent is untouched; an auditor may read the state and may not throw it; the trail names the human for every step and the alerts fire.
 
 ### Phase 23 — Time-bound grants and just-in-time access ⬜ (v0.1.22)
 

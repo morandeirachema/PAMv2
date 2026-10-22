@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–21 shipped (v0.1.20) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–22 shipped (v0.1.21) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -138,6 +138,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 | **Agent registry** | What an agent is for, which client family runs it and where it lives (policy reads the last two); accountability transferable; a terminal retire step that kills the key, drops the grants and withdraws parked calls on every replica | ✅ Phase 19 |
 | **Policy rehearsal** | Judge one would-be call under the live policy; replay the recorded calls through a candidate policy and list the verdicts that would change; `-checkpolicy` for CI. Nothing runs, nothing is chained | ✅ Phase 20 |
+| **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 
 ## 4. Identities and roles
 
@@ -248,6 +249,11 @@ sequenceDiagram
     BR-->>Ag: result
 ```
 
+While the **kill switch** (Phase 22) is engaged, step 1 is answered `denied` before policy, step
+4 is refused with 409 and the call stays parked, and step 8 answers `failed` without spending the
+token. A stop loses nothing in this flow; releasing it lets the flow continue where it was. Killing
+one agent instead withdraws its parked calls outright and suspends its key on every replica.
+
 ### 6.3 An upstream MCP call
 
 ```mermaid
@@ -301,6 +307,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch (§3, §6.2): one cluster-wide stop and a per-agent kill, persisted in the store and honoured by every replica within a second; a stop refuses, it never loses a parked call. No change to zones. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** Policy rehearsal: a human can judge one would-be call under the live rules and replay the recorded calls through a candidate file before it lands; §3 and §7 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** A guardrail on the way out: the credential PAMvMCP opened for a call, and anything shaped like a secret, is removed from the result before the agent sees it, whatever the host or upstream printed; the count is in the chain and the operator hears about it. One new component (the redactor) inside the control plane; no change to zones. |
