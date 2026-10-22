@@ -21,7 +21,7 @@ func (s *Server) approvalRoutes() {
 
 func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
-	q, err := s.opts.Broker.PendingApprovalsFor(r.Context(), broker.Approver{Name: p.Name, Groups: p.ApproverGroups(), IsAdmin: p.IsAdmin()})
+	q, err := s.opts.Broker.PendingApprovalsFor(r.Context(), approverOf(p))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
@@ -45,8 +45,7 @@ func (s *Server) decideApproval(approve bool) http.HandlerFunc {
 			}
 		}
 		p := principalFrom(r.Context())
-		a := broker.Approver{Name: p.Name, Groups: p.ApproverGroups(), IsAdmin: p.IsAdmin()}
-		out, err := s.opts.Broker.Decide(r.Context(), callID, a, approve, in.Reason)
+		out, err := s.opts.Broker.Decide(r.Context(), callID, approverOf(p), approve, in.Reason)
 		detail := fmt.Sprintf("call:%s approve:%t", broker.Field(callID, 64), approve)
 		switch {
 		case errors.Is(err, broker.ErrNoSuchApproval):

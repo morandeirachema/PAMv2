@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–29 shipped (v0.1.28). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped (v0.1.29). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -346,6 +346,30 @@ The token leg of a secretless upstream (Phase 27). `Config{Timeout (10s), CA, Al
 
 Phase 28, inert without `PAM_OAUTH_RESOURCE`. `oauthRoutes` serves RFC 9728 metadata on the front door's mux at the root and path-suffixed well-known paths; `bearerChallenge` adds `resource_metadata` to every 401; `jwtid.Verifier.RequireAudience` makes every token name the resource in `aud` (RFC 8707); `Claims.Scopes`/`ScopesEnforced` and `Issuer.Scopes` (`enforce` default, `ignore`) feed `agentid.Identity.Scopes` (nil = not gated). `scopeRefusal` runs in `serveMCP` before the session and dispatch: `requiredScope` maps each request of a body or batch (`mcp.Requests`) to `pam:inventory`, `pam:tools` or either; a miss is 403 `insufficient_scope` + JSON-RPC `-32001`, nothing chained, `auth.insufficient_scope` throttled per agent per minute.
 
+### 2.18 The administration MCP surface (`api/admin_mcp.go`) ✅
+
+A read-only MCP endpoint for humans' own assistants (Phase 30), on the administration mux
+only: `adminMCPRoutes(s.mux)` registers `POST|DELETE|GET /admin/mcp` when `Options.AdminMCP`
+is set (`New` refuses the option without the front door, which supplies the sessions and the
+broker's read paths), and `MCPHandler()` never carries it. `humanAuth` resolves the human
+exactly as `authz` does (`X-API-Key` or bearer through `auth.Resolver`, the failed-auth
+throttle) without a capability: the table gates per tool. `serveAdminMCP` applies the agent
+transport's rules (body cap, `MCP-Protocol-Version`, `initialize` opens a session, every other
+request needs a session this human opened, no re-initialize on a live session, batches) with
+the owner `user:<username>` (`user:bootstrap` for the bootstrap administrator). `adminDispatcher`
+is its own method table (`initialize`, `notifications/initialized`, `ping`, `tools/list`,
+`tools/call`), not the broker's: no policy, no chain row, no parked call. `adminTools` is the
+whole table, each `adminTool{name, description, schema, cap, run}` namespaced `pam___` and
+gated by the capability of its REST twin; `run` calls the same store or broker function the
+REST handler calls (`approverOf`, `riskReports`/`riskReport`, `reviewFindings`, `readKillState`
+are shared). `tools/list` shows only what `p.Can`; `tools/call` orders its refusals: the
+per-human rate (`CountAuditActions` over `admin_mcp.tool_call` for the last minute against
+`Options.RatePerMin`; a count error refuses; `admin_mcp.rate_limited` written at most once a
+minute per replica through `adminRateMemo`), unknown tool, capability, `checkAdminArgs` (every
+argument declared, the declared type), then `run`; a result over `adminMCPResultCap` (256 KiB)
+is an error, never a cut. Every call writes `admin_mcp.tool_call` under the human with
+`tool:`, `client:` (the declared client, clipped as for agents), `status:` and `reason:`.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -439,6 +463,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `review.certified` / `review.revoked` | 25 | actor is the reviewer; `kind:`, `id:`, `subject:` (quoted, bounded) and `until:` + `note:` (certify) or `action:` (`grant_deleted` / `agent_retired` / `credential_deleted`); the action's own row (`grant.delete`, `agent.retired`, `credential.delete`) sits beside it |
 | `audit.signer_rotated` | 29 | chain row AND trail row, actor is the administrator; the chain row carries `kid:`, `public_key:`, `previous_kid:`, `name:`, `handover_sig:` (the old signer's endorsement) and its id is the new signer's `from_id`; the trail row `kid:`, `previous_kid:`, `from_id:` |
 | `auth.bootstrap_refused` | 29 | actor `bootstrap`; `PAM_API_KEY` presented after an administrator exists under `PAM_API_KEY_MODE=bootstrap`; written at most once a minute per replica |
+| `admin_mcp.tool_call` | 30 | actor is the human whose token the assistant holds; `tool:` (quoted, bounded), `client:` (declared, bounded), `status:executed|refused|failed`, `reason:` on a refusal or failure; the rate is counted from these rows |
+| `admin_mcp.rate_limited` | 30 | actor is the human; `tool:`, `client:`, `rate:`, `used:`; written at most once a minute per replica while the assistant is over `PAM_AGENT_RATE_PER_MIN` |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -487,6 +513,10 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 20. A head is signed by the key the lineage names for its `last_id`, each key endorsed by its
     predecessor (`handover_sig`), and the chain HMAC key never rotates with the signer; the
     bootstrap key is refused once an administrator exists unless `always` was chosen on purpose (Phase 29).
+21. The administration MCP surface can read what the human can read and write nothing: every
+    tool is gated by the capability of its REST twin, the table has no writing entry, nothing
+    on it reaches policy, the chain or a parked call, and every call is recorded under the
+    human with the client the assistant declared (Phase 30).
 
 ## 7. Testing
 
@@ -512,6 +542,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 25: `review` (every rule on its own row over a fake source, listing order and ids, evidence in days, the strict idle boundary, a source error is an error); `storetest` gains `reviews` (absent until written, replaced by a second decision, kinds kept apart, hidden after the period, ordered); `api.TestAccessReviews` (idle agent and unused grant from touched timestamps, a standing grant and an unreachable target from the inventory, certify hides and records with the note bound, revoke deletes the grant then retires the agent through the registry's path with the key 401 and both trail rows, an offboarded owner's agent is an orphan until re-owned, the two non-actions 409, unknown kind and id 404, auditor reads but cannot decide, agent key 401); `api.TestAccessReviewPeriods`.
 - Phase 26: `jwtid` (RS256, ES256 and EdDSA against a live JWKS; every refusal wraps `ErrInvalid`: audience, array audience, expired, not yet valid, issued in the future, no expiry, no subject, `alg: none`, unknown issuer, unknown kid, not a JWS, tampered payload, tampered signature; a token inside the skew accepted; refresh on an unknown kid rate-limited, a rotated key picked up after the window and the retired one refused, an unreachable JWKS refused; `jwks_file`; the loader's ten refusals; a nil verifier refuses; `Watch` swaps a good file and reports a bad one); `storetest` gains `agentBinding` (sentinel, round trip, one live binding per pair, a key agent untouched, disabled reported, retirement releases the pair); `api.TestWorkloadIdentity` (binding needs a configured issuer and both halves; no key returned; a second binding 409; rotate 409; the token authenticates and its call is attributed; the key agent is denied by `caller.identity_kind: jwt`; a session is bound to the row; eight opaque 401s; a disabled binding; the trail names the binding; `evaluate` says `jwt`; the rotated issuer key refused before the window; binding refused without an issuers file).
 - Phase 29: `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts), `api.TestSignerRotation` (head before/after, the chain row, the endorsed lineage, verify `ok` across the hand-over, replica B signs with the new key, approver 403), `api.TestBootstrapKeyIsBootstrapOnly` (first admin minted, refused six seconds later, one trail row per minute, `always` keeps working), `auditchain.TestSignerHandover`; `storetest` gains `rewrap` (every kind visited with its ids, replacement, no-op, rollback on error).
+- Phase 30: `api.TestAdminMCP` (two parked calls under two approver groups; an agent key and a wrong token 401; an approver's `tools/list` shows its tools and not `list_agents`, which is refused and recorded; each approver's assistant sees exactly its own parked call; no method or tool decides and the parked call is unchanged; one human's session 404 for another; an auditor's runs, one run, an unknown run, the trail, the verification recorded as `audit.verify`, risk for all and for one, reviews, grants for a target, an unknown target, an undeclared argument, the kill switch; executed rows name the human and the client; the chain holds only the agent's two rows; the per-human rate refuses the 31st call, records once, leaves another human alone; `DELETE` by a stranger 404, by the owner 204), `TestAdminMCPOffByDefault` (404; `Options.AdminMCP` without the front door refused by `New`), `TestAdminMCPNotOnAgentListener` (split listener: 404 on the agent side; the bootstrap administrator sees all eleven tools and `list_agents` answers on the administration side). ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -523,6 +554,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | Date | Change |
 | --- | --- |
 | 2026-10-22 | **Phase 29 (v0.1.28).** `store.RewrapStore` + `RewrapItem` (memstore/pgstore `rewrap.go`, storetest `rewrap`), `store.ActionSignerRotated`; `cmd/pamvmcp/rewrap.go` (`rewrap`, `checkVault`, `startupVaultCheck`, `runRewrap`, flag `-rewrap`, `PAM_MASTER_KEY_OLD`); `auditchain.{SetSignKey,SignHandover,VerifyHandover}`; `api/signer.go` (`signerRoutes`, `signerEntry`, `signerCache`, `readLineage`, `syncSigner`, `rotateSigner`), `chainHead` returns `lineage`; `auth.Resolver.{BootstrapOnly,WithClock}`, `auth.ActionBootstrapRefused`, `config.APIKeyMode` / `PAM_API_KEY_MODE`. Closes the G31 remainder. |
+| 2026-10-22 | **Phase 30 (v0.1.29).** `api/admin_mcp.go` (§2.18): `adminMCPRoutes`, `humanAuth`, `adminSubject`, `serveAdminMCP`/`closeAdminMCP`, `adminDispatcher`, `adminTools` (eleven `pam___*` entries), `checkAdminArgs`, `adminRateMemo`, `approverOf` (now used by `approvals.go` too); `risk.go` factored into `riskReport`/`riskReports`; `Options.AdminMCP`, `Server.adminRate`; `store.ActionAdminMCPToolCall`/`ActionAdminMCPRateLimited`; `config.AdminMCP` (`PAM_ADMIN_MCP`, refused without the front door); §5 two rows; §6 invariant 16. No schema change. |
 | 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch: `store.SettingStore` (memstore/pgstore `settings.go`, migration `0009_settings`, storetest `settings`), `broker.WithKillSwitch`/`engaged`/`KillSwitchReason`/`ErrKillSwitch`/`IsKillSwitchRefusal` (the gate right after the name shape in `ProcessCall`; `Resume`/`WithdrawByToken` refuse without spending; `Decide` refuses and chains `approval.refused reason:kill-switch`), `api/killswitch.go` (`killRoutes`, `killState`, `killCache` with a one-second TTL, `killSwitchEngaged` fail-closed, `setKillSwitch` put-then-audit-else-put-back, `killAgent`), `approvals.go` maps `ErrKillSwitch` to 409, `mcp_handlers.go` records nothing for a refused resume or withdraw, console menu 8 `killswitch` screen + option 3 + the header banner. Routes 39 → 42. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
 | 2026-10-22 | **Phase 23 (v0.1.22).** `store.TargetGrant.{ExpiresAt,GrantedBy,Justification,LastUsedAt}` + `Live`, `store.GrantLifecycleStore` (memstore/pgstore `grants_jit.go`, migration `0010_grant_expiry`, storetest `grantLifecycle`), `broker.ArgChecker` + `withRule`/`RuleOf` (`rulectx.go`), `api/tool_jit.go` (`request_access`, `release_access`, `SweepExpiredGrants`), `grantedTarget`/`agentTargets` apply `Live` and touch, `createGrant` takes `expires_in_minutes`/`justification`, `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`, main's ticker sweeps grants, console grants columns + F6 fields, `deploy/policy.example.yaml` JIT rules. No route change. |

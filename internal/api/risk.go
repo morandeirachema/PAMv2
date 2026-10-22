@@ -35,22 +35,23 @@ func (s *Server) riskWindow() time.Duration {
 	return s.opts.RiskWindow
 }
 
-// listRisk reports every agent, highest score first, then by name. One report
-// is a handful of counts, so the cost is bounded by the size of the registry.
-func (s *Server) listRisk(w http.ResponseWriter, r *http.Request) {
-	keys, err := s.store.ListAgentKeys(r.Context())
+// riskReport scores one agent over the configured window.
+func (s *Server) riskReport(ctx context.Context, agent string) (risk.Report, error) {
+	return risk.Score(ctx, s.store, agent, time.Now().Add(-s.riskWindow()))
+}
+
+// riskReports scores every agent, highest score first, then by name. One
+// report is a handful of counts, so the cost is bounded by the registry.
+func (s *Server) riskReports(ctx context.Context) ([]risk.Report, error) {
+	keys, err := s.store.ListAgentKeys(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "store error")
-		return
+		return nil, err
 	}
-	since := time.Now().Add(-s.riskWindow())
 	reps := make([]risk.Report, 0, len(keys))
 	for _, k := range keys {
-		rep, err := risk.Score(r.Context(), s.store, k.Name, since)
+		rep, err := s.riskReport(ctx, k.Name)
 		if err != nil {
-			s.log.Error("risk score failed", "agent", k.Name, "err", err)
-			writeError(w, http.StatusServiceUnavailable, "audit log unavailable; no score")
-			return
+			return nil, fmt.Errorf("risk score for %s: %w", k.Name, err)
 		}
 		reps = append(reps, rep)
 	}
@@ -60,6 +61,17 @@ func (s *Server) listRisk(w http.ResponseWriter, r *http.Request) {
 		}
 		return reps[i].Agent < reps[j].Agent
 	})
+	return reps, nil
+}
+
+// listRisk reports every agent; the REST face of riskReports.
+func (s *Server) listRisk(w http.ResponseWriter, r *http.Request) {
+	reps, err := s.riskReports(r.Context())
+	if err != nil {
+		s.log.Error("risk score failed", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; no score")
+		return
+	}
 	writeJSON(w, http.StatusOK, reps)
 }
 
@@ -75,7 +87,7 @@ func (s *Server) agentRisk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "agent not found")
 		return
 	}
-	rep, err := risk.Score(r.Context(), s.store, k.Name, time.Now().Add(-s.riskWindow()))
+	rep, err := s.riskReport(r.Context(), k.Name)
 	if err != nil {
 		s.log.Error("risk score failed", "agent", k.Name, "err", err)
 		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; no score")
