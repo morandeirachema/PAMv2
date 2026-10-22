@@ -289,14 +289,14 @@ attestation. Kubernetes service-account tokens and SPIFFE JWT-SVIDs are both OID
 - The bound row's `token_hash` is the sentinel `bound:<id>`, filled by the store from the sequence in the insert itself, so nothing an agent presents resolves through the key path; `agentid.Chain` orders the two verifiers by the bearer's shape and tries both. No new dependency: JWS verification over the standard library (`internal/jwtid`).
 - Proof: an in-process issuer (`jwtid/jwtidtest`, RSA, P-256 and Ed25519 keys served as a JWKS); a token for the bound subject authenticates and its call is attributed like a key agent's; a wrong audience, an expired or not-yet-valid token, `alg: none`, a tampered signature, an unknown key, an unknown issuer, an unbound subject, a dotted key and a disabled binding are the same opaque 401; policy tells a static-key agent from a JWT agent; `evaluate` judges the bound agent as `jwt`; the issuer's key rotation is picked up on the next unknown `kid` once the refresh window passes, and a flood of unknown kids is one fetch.
 
-### Phase 27 — Secretless upstreams ⬜ (v0.1.26)
+### Phase 27 — Secretless upstreams ✅ (2026-10-22, v0.1.26)
 
 BeyondTrust Workload Credentials replace static secrets with "short-lived, auto-expiring
 credentials"; Idira's default is zero standing privilege.
 
-- Credential kind `oauth_client` for `mcp` targets: `token_url`, `client_id`, `scope` and the vaulted client secret. `Execute` mints an access token by client credentials (RFC 6749 §4.4), keeps it in memory until `expires_in` minus a skew, and injects it as the bearer; the static secret travels only to the token endpoint, never to the MCP server. The cache is dropped on kill, on credential change and on a 401.
-- `mcptest` grows a token endpoint that accepts only the vaulted client secret and an MCP server that accepts only its own live tokens.
-- Proof: the upstream never sees the client secret; a token expiring mid-run is re-minted; a wrong secret fails loudly and audits; two replicas each mint their own.
+- Credential kind `oauth_client` for `mcp` targets: `token_url`, `client_id`, `scope` and the vaulted client secret. `Execute` mints an access token by client credentials (RFC 6749 §4.4, HTTP Basic client authentication), keeps it in memory until `expires_in` minus a 30 s skew (five minutes when the endpoint sends none; not at all when shorter than the skew), and injects it as the bearer; the static secret travels only to the token endpoint, never to the MCP server. The cache is per replica, dropped when the credential or its target is deleted and when the upstream answers 401 (the call is then retried once with a fresh token, `upstream.token_refreshed`); a token that cannot be minted fails the call before the upstream is reached (`upstream.token_failed`, the reason scrubbed of the secret).
+- `internal/oauthcc` is the minter (standard library, TLS 1.2+, `PAM_UPSTREAM_CA`, redirects never followed, bearer `token_type` required, errors scrubbed); `mcptest` grows a token endpoint that accepts only the vaulted client secret and an MCP server that accepts only its own live tokens.
+- Proof: `api.TestSecretlessUpstream`: the upstream saw only minted bearers and never the client secret; a cached token is reused; a revoked token is replaced once; a one-second token is re-minted after expiry; a deleted credential forgets its token; two replicas each mint their own; a wrong secret fails loudly and audits with nothing leaked in the outcome, the chain or the trail.
 
 ### Phase 28 — OAuth 2.1 protected resource ⬜ (v0.1.27)
 

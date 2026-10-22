@@ -61,6 +61,11 @@ const (
 	CredSSHKey   = "ssh_key"  // OpenSSH PEM private key
 	CredBearer   = "bearer"   // Authorization: Bearer <secret> toward an upstream MCP server
 	CredHeader   = "header"   // <HeaderName>: <secret> toward an upstream MCP server
+	// CredOAuthClient is an OAuth 2.0 client-credentials registration toward an
+	// upstream MCP server (Phase 27): the vaulted secret is the client secret,
+	// which travels only to TokenURL; the MCP server sees a short-lived access
+	// token minted per call and never the secret.
+	CredOAuthClient = "oauth_client"
 )
 
 // Credential is a vaulted secret for a target. SecretEnc is the vault token and
@@ -72,9 +77,15 @@ type Credential struct {
 	Username string `json:"username"` // the account (ssh) — empty for bearer/header
 	Kind     string `json:"kind"`
 	// HeaderName applies to Kind=header (e.g. "X-Api-Key").
-	HeaderName string    `json:"header_name,omitempty"`
-	SecretEnc  string    `json:"-"`
-	CreatedAt  time.Time `json:"created_at"`
+	HeaderName string `json:"header_name,omitempty"`
+	// TokenURL, ClientID and Scope apply to Kind=oauth_client: the token
+	// endpoint the client secret is presented to, the public client id and the
+	// scope requested (may be empty). None of the three is a secret.
+	TokenURL  string    `json:"token_url,omitempty"`
+	ClientID  string    `json:"client_id,omitempty"`
+	Scope     string    `json:"scope,omitempty"`
+	SecretEnc string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // AgentKey is an AI agent's identity: an opaque bearer stored only as its

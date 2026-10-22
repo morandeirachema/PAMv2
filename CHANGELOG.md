@@ -6,6 +6,33 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.26 — 2026-10-22
+
+- Phase 27 — secretless upstreams. Credential kind `oauth_client` for `mcp` targets:
+  `token_url`, `client_id`, `scope` (public, listed as metadata) and the vaulted client secret.
+  Inside `Execute` the gateway mints an access token by the client-credentials grant (RFC 6749
+  §4.4, HTTP Basic client authentication) and injects it as the bearer; the static secret travels
+  only to the token endpoint, never to the MCP server. Tokens are cached per credential and per
+  replica until `expires_in` minus 30 s (five minutes when absent; never when shorter than the
+  skew), forgotten when the credential or its target is deleted, and replaced once when the
+  upstream answers 401 (`upstream.token_refreshed`); a token that cannot be minted fails the call
+  before the upstream is reached (`failed: upstream token could not be minted …`,
+  `upstream.token_failed` under the agent). Secret and token are both marked opened, so the
+  Phase 21 scrub and the gateway redactor remove them from anything that comes back; no error
+  text carries either.
+- New package `internal/oauthcc` (standard library only: TLS 1.2+, `PAM_UPSTREAM_CA`, redirects
+  never followed, 10 s timeout, 64 KiB bodies, bearer `token_type` required, errors scrubbed);
+  `mcp.ErrUnauthorized`; `store.CredOAuthClient` and `Credential.{TokenURL, ClientID, Scope}`
+  (migration `0014_credential_oauth`); `mcptest.WithClientCredentials` / `RevokeTokens` / `Auths` /
+  `TokenRequests`; `credential.create` rows carry `token_url:` and `client_id:` for the new kind.
+- Proof: `oauthcc` unit tests (Basic auth and form fields, cache and skew, short and missing
+  expiry, `Forget`/`ForgetAll`, non-bearer refused, error bodies scrubbed, redirects not followed,
+  plaintext refused); `api.TestSecretlessUpstream` (the upstream saw only minted bearers and never
+  the secret; cached reuse; a revoked token replaced once; a one-second token re-minted after
+  expiry; a deleted credential forgets its token; a second replica mints its own; a wrong secret
+  fails before the upstream is reached with nothing leaked in the outcome, the chain or the
+  trail); storetest `credentialOAuth`.
+
 ## v0.1.25 — 2026-10-22
 
 - Phase 26 — workload identity: JWT-bearing agents. New package `internal/jwtid` (standard

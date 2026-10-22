@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–26 shipped (v0.1.25); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–27 shipped (v0.1.26); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -23,7 +23,7 @@ by *what policy allows*.
 | # | Risk | How it reaches a privileged action | Control (phase) |
 |---|---|---|---|
 | **LLM01** | Prompt injection | A crafted prompt makes the agent call a dangerous tool / arguments | Policy evaluated on caller + tool + **arguments** server-side (2); the agent never holds a credential to misuse directly (1–3); `require_approval` for the dangerous class (4) |
-| **LLM02** | Sensitive information disclosure | Agent coaxed into exfiltrating a secret | No tool returns a credential by default; `reveal_credential` does not exist in the toolset; results are capped (2); the upstream bearer is injected inside `Execute` and never appears in a result (5); the credential a tool opened and anything shaped like a secret (keys, cloud and SaaS tokens, password assignments, URL passwords) are scrubbed from every result before the agent sees it, counted in the chain and alerted, and the built-in patterns cannot be switched off (21) |
+| **LLM02** | Sensitive information disclosure | Agent coaxed into exfiltrating a secret | No tool returns a credential by default; `reveal_credential` does not exist in the toolset; results are capped (2); the upstream bearer is injected inside `Execute` and never appears in a result (5); the credential a tool opened and anything shaped like a secret (keys, cloud and SaaS tokens, password assignments, URL passwords) are scrubbed from every result before the agent sees it, counted in the chain and alerted, and the built-in patterns cannot be switched off (21); with an `oauth_client` credential the upstream never holds a static secret at all: a short-lived token minted per call stands in for it, both are scrubbed, and a token the endpoint will not issue stops the call before the upstream is reached (27) |
 | **LLM03** | Supply chain (poisoned model / tool) | A subverted model emits malicious calls; a poisoned upstream tool description steers the agent | Server-defined registry, unknown tools denied (2); upstream tools **pinned** — a changed description or schema hides the tool and audits the drift (5) |
 | **LLM04** | Data & model poisoning | — | Out of scope (actions, not training data) |
 | **LLM05** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2); a result is scrubbed of secrets before it becomes the agent's context, so a credential a target prints cannot be carried into the next prompt (21) |
@@ -102,6 +102,7 @@ hardening items are still stated there.
 | 2026-10-22 | **Phase 26.** New row: stolen or forged agent credential. An agent bound to a workload identity has no key to steal; its token is checked for signature, audience and validity against an issuer the operator configured and resolved to the agent by its binding; policy can require it. |
 | 2026-10-22 | **Phase 24.** Detection and response from the record: a per-agent risk score from rows attributed by actor, readable by auditors; at `PAM_RISK_SUSPEND_AT` the agent is suspended at the signal that crossed it (key dead, parked calls withdrawn, `agent.suspended` under `system`, alerted). New ATLAS row: persistence after refusals. |
 | 2026-10-22 | **Phase 25.** Governance from the record: seven findings computed on every read (idle, orphaned, no expiry, unused, standing, old credential, unreachable), certified for one period or revoked through the inventory's own paths, audited under the reviewer. LLM06 extended; new ATLAS row: dormant and abandoned access. |
+| 2026-10-22 | **Phase 27.** LLM02: a secretless upstream credential: the client secret is presented to the token endpoint only, the MCP server sees a token that expires on its own, a revoked token is replaced once, a deleted credential takes its token with it, and nothing that comes back or is recorded carries either. |
 | 2026-10-21 | **Phase 18.** LLM10 again: the declared client string and the tool name are bounded before they are cached, chained or echoed, and `initialize` is refused on a live session in both its forms. Gaps G32–G39 closed. |
 | 2026-10-19 | **Phase 17.** Upstream echoes cannot leak the injected credential; approvers see only their queue; an agent can withdraw; the schema gate refuses what it cannot check; keys rotate in place; policy changes land live but never broken. |
 | 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |

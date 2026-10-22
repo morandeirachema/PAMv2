@@ -17,6 +17,11 @@ import (
 	"time"
 )
 
+// ErrUnauthorized is returned when the upstream answers HTTP 401: the injected
+// credential was refused. The gateway uses it to forget a minted token and try
+// once more with a fresh one (Phase 27).
+var ErrUnauthorized = errors.New("mcp: upstream returned HTTP 401")
+
 // ClientConfig is how PAMvMCP reaches upstream MCP servers.
 type ClientConfig struct {
 	// Timeout bounds one request (default 30s).
@@ -212,6 +217,10 @@ func (c *Client) post(ctx context.Context, body []byte) (*http.Response, error) 
 	}
 	if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent {
 		return resp, nil
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		resp.Body.Close()
+		return nil, ErrUnauthorized
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		resp.Body.Close()

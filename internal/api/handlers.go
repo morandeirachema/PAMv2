@@ -15,6 +15,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -170,6 +171,7 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "target not found")
 		return
 	}
+	creds, _ := s.store.ListCredentials(r.Context(), id)
 	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
 		writeError(w, storeStatus(err), "cannot delete target")
 		return
@@ -178,6 +180,9 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 	// moved, so every other replica drops them at its next request (gap G2).
 	if t.Kind == store.TargetKindMCP && s.opts.Broker != nil {
 		s.registerUpstreamTools(t, nil)
+	}
+	for _, c := range creds {
+		s.minter.Forget(mintKey(c.ID)) // minted tokens die with the registration (Phase 27)
 	}
 	p := principalFrom(r.Context())
 	s.audit(r.Context(), p.Name, "target.delete", fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, id))
@@ -216,7 +221,12 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		Username   string `json:"username"`
 		Kind       string `json:"kind"`
 		HeaderName string `json:"header_name"`
-		Secret     string `json:"secret"`
+		// TokenURL, ClientID and Scope: kind oauth_client (Phase 27); the
+		// secret is then the client secret.
+		TokenURL string `json:"token_url"`
+		ClientID string `json:"client_id"`
+		Scope    string `json:"scope"`
+		Secret   string `json:"secret"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -237,6 +247,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	if in.Secret == "" {
 		writeError(w, http.StatusBadRequest, "secret is required")
 		return
+	}
+	if in.Kind != store.CredOAuthClient {
+		in.TokenURL, in.ClientID, in.Scope = "", "", "" // registration fields belong to oauth_client only
 	}
 	switch t.Kind {
 	case store.TargetKindSSH:
@@ -262,8 +275,8 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		}
 	case store.TargetKindMCP:
 		switch {
-		case in.Kind != store.CredBearer && in.Kind != store.CredHeader:
-			writeError(w, http.StatusBadRequest, "an mcp target takes a bearer or header credential")
+		case in.Kind != store.CredBearer && in.Kind != store.CredHeader && in.Kind != store.CredOAuthClient:
+			writeError(w, http.StatusBadRequest, "an mcp target takes a bearer, header or oauth_client credential")
 			return
 		case in.Kind == store.CredHeader && !headerNameRE.MatchString(in.HeaderName):
 			writeError(w, http.StatusBadRequest, "header_name is required for a header credential")
@@ -271,6 +284,20 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		case in.Kind == store.CredHeader && strings.EqualFold(in.HeaderName, "Authorization"):
 			writeError(w, http.StatusBadRequest, "use kind bearer for the Authorization header")
 			return
+		case in.Kind == store.CredOAuthClient && (in.ClientID == "" || len(in.ClientID) > 256):
+			writeError(w, http.StatusBadRequest, "client_id (1–256 characters) is required for an oauth_client credential")
+			return
+		case in.Kind == store.CredOAuthClient && len(in.Scope) > 512:
+			writeError(w, http.StatusBadRequest, "scope is too long (512 characters at most)")
+			return
+		}
+		if in.Kind == store.CredOAuthClient {
+			// The client secret will be presented to this endpoint: it gets the
+			// same scheme rule as the upstream URL itself (Phase 27).
+			if err := oauthcc.ValidateTokenURL(in.TokenURL, s.opts.Upstream.AllowHTTP); err != nil {
+				writeError(w, http.StatusBadRequest, "token_url: "+err.Error())
+				return
+			}
 		}
 		// One injected credential per upstream: a second would silently win or lose.
 		existing, _ := s.store.ListCredentials(r.Context(), t.ID)
@@ -292,14 +319,18 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "vault error")
 		return
 	}
-	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, SecretEnc: enc}
+	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, TokenURL: in.TokenURL, ClientID: in.ClientID, Scope: in.Scope, SecretEnc: enc}
 	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
 		writeError(w, storeStatus(err), "cannot create credential")
 		return
 	}
 	p := principalFrom(r.Context())
+	detail := fmt.Sprintf("target:%s cred:%d user:%s kind:%s", t.Name, c.ID, c.Username, c.Kind)
+	if c.Kind == store.CredOAuthClient {
+		detail += fmt.Sprintf(" token_url:%s client_id:%s", broker.Field(c.TokenURL, 160), broker.Field(c.ClientID, 64))
+	}
 	// A credential nobody can account for must not exist: audit or roll back.
-	if err := s.mustAudit(r.Context(), p.Name, "credential.create", fmt.Sprintf("target:%s cred:%d user:%s kind:%s", t.Name, c.ID, c.Username, c.Kind)); err != nil {
+	if err := s.mustAudit(r.Context(), p.Name, "credential.create", detail); err != nil {
 		_ = s.store.DeleteCredential(r.Context(), c.ID)
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; credential not created")
 		return
@@ -322,6 +353,9 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "cannot delete credential")
 		return
 	}
+	// A token minted from a deleted registration must not outlive it here
+	// (Phase 27); the upstream's own expiry bounds it there.
+	s.minter.Forget(mintKey(id))
 	p := principalFrom(r.Context())
 	s.audit(r.Context(), p.Name, "credential.delete", fmt.Sprintf("cred:%d target_id:%d user:%s", id, c.TargetID, c.Username))
 	w.WriteHeader(http.StatusNoContent)

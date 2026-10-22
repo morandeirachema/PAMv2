@@ -192,7 +192,7 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 24 | Risk signals: a per-agent score and level from the record, automatic suspension at a threshold | ✅ v0.1.23 |
 | 25 | Access reviews: idle agents, unused and standing grants, orphans, old credentials; certify or revoke | ✅ v0.1.24 |
 | 26 | Workload identity: JWT-bearing agents (OIDC, Kubernetes, SPIFFE) bound to issuer + subject | ✅ v0.1.25 |
-| 27 | Secretless upstreams: `oauth_client` credentials minted per call, the static secret never reaches the MCP server | ⬜ |
+| 27 | Secretless upstreams: `oauth_client` credentials minted per call, the static secret never reaches the MCP server | ✅ v0.1.26 |
 | 28 | OAuth 2.1 protected resource: RFC 9728 metadata, resource audience, scopes | ⬜ |
 | 29 | Custody rotation: KEK re-wrap, chain-signer rotation, the bootstrap key is bootstrap only | ⬜ |
 | 30 | Read-only MCP for humans' own assistants, under the user's identity, opt-in | ⬜ |
