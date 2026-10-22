@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped (v0.1.29); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped and the review fixes (v0.1.30); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -96,6 +96,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Review fixes (v0.1.30).** LLM02: database results are redacted like every other result (G40); an unauthenticated token can no longer stall workload login (G42); `release_access` reveals no target names (G46). |
 | 2026-10-22 | **Phase 29.** LLM07 and the key lifecycle: the bootstrap key is bootstrap only (refused and audited once an administrator exists), the master key re-wraps all-or-nothing with a start-up check, the head signer rotates with a hand-over the previous key signs and a lineage every replica follows. The rotation remainder of G31 is closed. |
 | 2026-10-22 | **Phase 22.** New row: runaway or compromised agent. The kill switch is the containment control the model lacked: per agent and cluster-wide, persisted, replica-wide within a second, fail-closed when its state cannot be read, and never losing a parked call. |
 | 2026-10-22 | **Phase 19.** LLM06: policy reads the agent's recorded kind and environment; retirement is terminal and replica-wide, and withdraws parked calls so no stale approval can exist for a decommissioned agent. New row: orphaned or abandoned agents. |

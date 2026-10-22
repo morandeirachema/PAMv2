@@ -177,7 +177,8 @@ A read-only code review of the last three phases, every finding verified before 
 > **at the point of action** (identity, JIT privilege, policy, guardrails, audit, revocation) and
 > leaves out what needs an estate PAMvMCP does not have (SaaS discovery connectors, endpoint
 > agents, browsers). Order is a hard constraint. Phases 19–30 are the committed next run; 31–43
-> follow. One tag per phase: Phase N ships as `v0.1.(N−1)`.
+> follow. One tag per phase: Phases 19–30 shipped as `v0.1.(N−1)`; the review fixes after Phase 30
+> took `v0.1.30`, so from Phase 31 on Phase N ships as `v0.1.N`.
 
 ### Capability map
 
@@ -330,7 +331,9 @@ PathfinderAI answers questions about identity risk in plain language.
 - Sessions are the agent surface's signed ids bound to `user:<username>`; every `tools/call` is recorded in the primary trail as `admin_mcp.tool_call` under the human with the declared client and `executed | refused | failed`; the agents' per-minute rate applies per human, counted from those rows (`admin_mcp.rate_limited` once a minute when it bites). Results are bounded (256 KiB: an oversize listing is an error that says to narrow the request).
 - Proof (`api.TestAdminMCP`, `TestAdminMCPOffByDefault`, `TestAdminMCPNotOnAgentListener`): off by default (404, and refused outright without the front door); an approver's assistant lists exactly the parked calls that approver may decide, two approvers in different groups each see their own, and no method or tool decides anything; a tool outside the role is refused and recorded; an auditor's assistant reads runs, one run, the trail, the chain verification (recorded as `audit.verify` like REST), risk and reviews; an agent key and a wrong token are opaque 401s; one human's session is 404 for another; nothing wrote to the chain; the 31st call in a minute is refused and recorded once, the 32nd refused and not recorded again, another human unaffected; with a split listener `/admin/mcp` is 404 on the agent side and the bootstrap administrator sees all eleven tools on the administration side.
 
-### Phase 31 — Delegation chains ⬜ (v0.1.30)
+- Review fixes after the v0.1.29 tag (v0.1.30): a code review of Phases 19–30 recorded G40–G49 in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) and closed them one commit each: database rows reach the redactor (G40) · a kill-switch stop is chained as `broker.tool_call.stopped` and is never agent risk (G41) · no JWKS fetch under the verifier lock, every attempt throttled (G42) · signer rotation swaps the lineage it read (G43) · policy replay judges bound agents as `jwt` (G44) · retire first, withdraw after (G45) · `release_access` is no existence oracle (G46) · a re-enable restarts the risk window (G47) · the start-up vault check reads without locking (G48) · every Phase 19–30 action name in `store/actions.go` (G49).
+
+### Phase 31 — Delegation chains ⬜ (v0.1.31)
 
 Idira audits "agent, client ID and user identity for every tool interaction"; BeyondTrust
 attributes each action to its source, "human or agent", and discovers sub-agents. A native
@@ -340,38 +343,38 @@ child's chain rows carry `actor_chain: parent>child` (RFC 8693 `act` semantics),
 resolves to the root owner, `caller.delegator` is a policy attribute, revoking the parent kills
 the children.
 
-### Phase 32 — Session recording ⬜ (v0.1.31)
+### Phase 32 — Session recording ⬜ (v0.1.32)
 
 Idira's "Action and communication audit logging"; PAM session monitoring. Executed results are
 retained vault-sealed (`CallResultAAD`) for `PAM_RESULT_RETENTION_DAYS`, readable by auditors at
 `GET /api/runs/{session}/results/{call}` and in the run screen; the sweep expires them; off by
 default.
 
-### Phase 33 — `http_call` native tool ⬜ (v0.1.32)
+### Phase 33 — `http_call` native tool ⬜ (v0.1.33)
 
 BeyondTrust bounds "which services, plugins and MCP servers an agent may connect to". Target kind
 `http`: base URL, an allow list of method + path patterns, a vaulted header credential injected
 inside `Execute`, response bounded and redacted, redirects never followed.
 
-### Phase 34 — SSH certificates: secretless hosts ⬜ (v0.1.33)
+### Phase 34 — SSH certificates: secretless hosts ⬜ (v0.1.34)
 
 Zero standing privilege on hosts: PAMvMCP holds a vaulted SSH CA key (`ssh_ca` credential) and
 signs a user certificate per call (principal, a validity of minutes, `source-address`); the host
 trusts the CA; there is no password to rotate or leak; `sshtest` learns to trust a CA.
 
-### Phase 35 — Ephemeral database roles ⬜ (v0.1.34)
+### Phase 35 — Ephemeral database roles ⬜ (v0.1.35)
 
 Zero standing privilege on data: a vaulted admin role creates `pam_<call>` `IN ROLE <template>
 VALID UNTIL` per call, the statement runs as it, `DROP ROLE` after; attribution visible in
 `pg_stat_activity`; gated by `PAM_TEST_DATABASE_URL` in CI.
 
-### Phase 36 — Credential rotation on the target ⬜ (v0.1.35)
+### Phase 36 — Credential rotation on the target ⬜ (v0.1.36)
 
 Password Safe rotation: `POST /api/credentials/{id}/rotate` for postgres (`ALTER ROLE … PASSWORD`)
 and ssh passwords (`chpasswd` over the current session), verified by a fresh login before the
 vault is updated and rolled back otherwise; `PAM_ROTATE_AFTER_DAYS` feeds the reviews.
 
-### Phase 37 — Kubernetes discovery connector ⬜ (v0.1.36)
+### Phase 37 — Kubernetes discovery connector ⬜ (v0.1.37)
 
 Idira's *Agent Discovery and Registry* and BeyondTrust's discovery of shadow agents, for the one
 environment PAMvMCP lives in: `GET /api/discovery/k8s` lists workloads labelled `pamvmcp.io/agent`
@@ -379,34 +382,34 @@ through the API server with the pod's own service account, classifies them regis
 unregistered / stale, and registers one by its service-account `{issuer, subject}` binding
 (Phase 26) in one call.
 
-### Phase 38 — Approval channels ⬜ (v0.1.37)
+### Phase 38 — Approval channels ⬜ (v0.1.38)
 
 Entitle-style approvals where humans work: the alert webhook grows Slack- and Teams-shaped cards
 with signed, single-use decision links (`POST /api/approvals/{id}/decide?t=…`), the same four-eyes
 and groups, the reason captured.
 
-### Phase 39 — SIEM streaming ⬜ (v0.1.38)
+### Phase 39 — SIEM streaming ⬜ (v0.1.39)
 
 Identity signals to detection (Idira → Cortex, Identity Security Insights): `PAM_SIEM_URL` batch
 export of OCSF rows with a durable cursor (at-least-once) and an RFC 5424 syslog-over-TLS option;
 back-pressure never blocks the broker.
 
-### Phase 40 — Kubernetes tools ⬜ (v0.1.39)
+### Phase 40 — Kubernetes tools ⬜ (v0.1.40)
 
 `k8s_get`, `k8s_logs`, `k8s_rollout_restart` through the API server with a vaulted
 service-account token, namespace-scoped grants, no `exec`.
 
-### Phase 41 — `winrm_exec` ⬜ (v0.1.40)
+### Phase 41 — `winrm_exec` ⬜ (v0.1.41)
 
 WinRM over HTTPS, the same guard → grant → chain → open → run path, proven against an in-process
 WS-Man stub.
 
-### Phase 42 — SQL Server `db_query` ⬜ (v0.1.41)
+### Phase 42 — SQL Server `db_query` ⬜ (v0.1.42)
 
 Target kind `mssql`, one statement, read-only through a dedicated role and
 `ApplicationIntent=ReadOnly`, gated by `PAM_TEST_MSSQL_URL` in CI.
 
-### Phase 43 — Evidence packs and posture ⬜ (v0.1.42)
+### Phase 43 — Evidence packs and posture ⬜ (v0.1.43)
 
 Idira's *Govern*: "recording and reviewing every privilege decision, assignment, revocation and
 exception". `GET /api/audit/export?from=&to=` produces a signed bundle (rows, arguments, head,
