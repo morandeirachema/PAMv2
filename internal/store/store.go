@@ -72,6 +72,12 @@ const (
 	// which travels only to TokenURL; the MCP server sees a short-lived access
 	// token minted per call and never the secret.
 	CredOAuthClient = "oauth_client"
+	// CredSSHCA is an SSH certificate authority for an ssh target (Phase 34):
+	// the vaulted secret is the authority's private key, Username the principal
+	// every certificate names, PublicKey the line hosts trust. No password or
+	// key the host accepts exists anywhere: each call signs its own short-lived
+	// certificate.
+	CredSSHCA = "ssh_ca"
 )
 
 // Credential is a vaulted secret for a target. SecretEnc is the vault token and
@@ -87,9 +93,13 @@ type Credential struct {
 	// TokenURL, ClientID and Scope apply to Kind=oauth_client: the token
 	// endpoint the client secret is presented to, the public client id and the
 	// scope requested (may be empty). None of the three is a secret.
-	TokenURL  string    `json:"token_url,omitempty"`
-	ClientID  string    `json:"client_id,omitempty"`
-	Scope     string    `json:"scope,omitempty"`
+	TokenURL string `json:"token_url,omitempty"`
+	ClientID string `json:"client_id,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	// PublicKey applies to Kind=ssh_ca: the authority's public key as an
+	// authorized_keys line, the TrustedUserCAKeys entry hosts install. Public
+	// by nature; derived from the private key when the row is created.
+	PublicKey string    `json:"public_key,omitempty"`
 	SecretEnc string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 }

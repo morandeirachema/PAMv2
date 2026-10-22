@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–33 shipped (v0.1.33); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–34 shipped (v0.1.34); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -23,7 +23,7 @@ by *what policy allows*.
 | # | Risk | How it reaches a privileged action | Control (phase) |
 |---|---|---|---|
 | **LLM01** | Prompt injection | A crafted prompt makes the agent call a dangerous tool / arguments | Policy evaluated on caller + tool + **arguments** server-side (2); the agent never holds a credential to misuse directly (1–3); `require_approval` for the dangerous class (4) |
-| **LLM02** | Sensitive information disclosure | Agent coaxed into exfiltrating a secret | No tool returns a credential by default; `reveal_credential` does not exist in the toolset; results are capped (2); the upstream bearer is injected inside `Execute` and never appears in a result (5); the credential a tool opened and anything shaped like a secret (keys, cloud and SaaS tokens, password assignments, URL passwords) are scrubbed from every result before the agent sees it, counted in the chain and alerted, and the built-in patterns cannot be switched off (21); with an `oauth_client` credential the upstream never holds a static secret at all: a short-lived token minted per call stands in for it, both are scrubbed, and a token the endpoint will not issue stops the call before the upstream is reached (27) |
+| **LLM02** | Sensitive information disclosure | Agent coaxed into exfiltrating a secret | No tool returns a credential by default; `reveal_credential` does not exist in the toolset; results are capped (2); the upstream bearer is injected inside `Execute` and never appears in a result (5); the credential a tool opened and anything shaped like a secret (keys, cloud and SaaS tokens, password assignments, URL passwords) are scrubbed from every result before the agent sees it, counted in the chain and alerted, and the built-in patterns cannot be switched off (21); with an `oauth_client` credential the upstream never holds a static secret at all: a short-lived token minted per call stands in for it, both are scrubbed, and a token the endpoint will not issue stops the call before the upstream is reached (27); with an `ssh_ca` credential the host holds no password or key at all: the vaulted authority signs one certificate per call, valid for minutes, for one principal, recorded before it is presented, so a certificate lifted from a session is dead before it could be replayed (34) |
 | **LLM03** | Supply chain (poisoned model / tool) | A subverted model emits malicious calls; a poisoned upstream tool description steers the agent | Server-defined registry, unknown tools denied (2); upstream tools **pinned** — a changed description or schema hides the tool and audits the drift (5) |
 | **LLM04** | Data & model poisoning | — | Out of scope (actions, not training data) |
 | **LLM05** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2); a result is scrubbed of secrets before it becomes the agent's context, so a credential a target prints cannot be carried into the next prompt (21) |
@@ -44,6 +44,7 @@ by *what policy allows*.
 | Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints |
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
 | Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25) |
+| Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing |
 
 ## MCP-specific threats → controls
 
@@ -104,6 +105,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 34.** LLM02 and a new ATLAS row, standing host credentials: with an `ssh_ca` credential the host holds no password; each call presents a certificate signed for it alone, valid for minutes, traceable from the host's log to the chain, recorded before it is presented. |
 | 2026-10-22 | **Phase 33.** Request forgery through a brokered API: `http_call` holds an agent to one origin and an allow list of method + path patterns, refuses escape-shaped paths before policy, never follows a redirect or a proxy with the token, and scores an allow-list miss like a blocked command. LLM06 is narrowed for APIs the way the command guard narrows hosts. |
 | 2026-10-22 | **Phase 32.** LLM09: session recording keeps what each call returned to the agent, sealed to its call and run and re-verified against the chain on every read; every read is recorded fail-closed. New known boundary: retained results are production data at rest for the retention period. |
 | 2026-10-22 | **Phase 31.** New MCP-specific row: sub-agent escalation and lost attribution. Delegation is narrowed (tools the parent may call, targets the whole chain holds, the parent's lifetime), attributed (`actor_chain:` on every row), separated (no owner in the chain approves) and revocable from above (re-checked per request). |

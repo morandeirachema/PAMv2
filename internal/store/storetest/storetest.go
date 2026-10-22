@@ -27,6 +27,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"parkedCalls", testParkedCalls}, {"callOutcomes", testCallOutcomes}, {"callArgs", testCallArgs},
 		{"agentRegistry", testAgentRegistry}, {"credentialOAuth", testCredentialOAuth}, {"settings", testSettings}, {"grantLifecycle", testGrantLifecycle}, {"auditCount", testAuditCount}, {"reviews", testReviews}, {"agentBinding", testAgentBinding}, {"rewrap", testRewrap}, {"delegations", testDelegations}, {"callResults", testCallResults},
 		{"httpTarget", testHTTPTarget},
+		{"credentialSSHCA", testCredentialSSHCA},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })

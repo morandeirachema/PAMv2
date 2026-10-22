@@ -91,3 +91,9 @@ const (
 	ActionRunResultUnrecorded = "run.result_unrecorded"
 	ActionRunResultsExpired   = "run.results_expired"
 )
+
+// ActionSSHCertIssued records a per-call SSH user certificate (Phase 34),
+// under the agent, before it is presented: principal, serial, key id, expiry
+// and the authority's fingerprint, so a login in a host's auth log is traced to
+// its call.
+const ActionSSHCertIssued = "ssh.cert_issued"

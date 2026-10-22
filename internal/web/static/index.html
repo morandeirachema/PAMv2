@@ -196,11 +196,11 @@ ${rows}
       const rows = (S.data.rows || []).map((c, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(c.id)}</td><td>${esc(c.username || '—')}</td><td>${esc(c.kind)}</td><td>${esc(c.header_name || '')}</td><td>${esc(c.created_at)}</td></tr>`).join('');
       return header(`Work with Credentials — ${esc(S.data.target.name)}`) + `
  Type options, press Enter.          <span class="dim">Secrets are vaulted and never displayed.</span>
-   4=Delete
+   4=Delete   5=Display
 <table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Kind</th><th>Header</th><th>Created</th></tr>${rows}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
-    async enter() { const o = opts(); if (!o) return; const c = S.data.rows[o.i]; if (o.v !== '4') return say('Invalid option', true); if (!can('manage_credentials')) return say('Not authorized', true); if (!confirm(`Delete credential ${c.id}?`)) return; try { await api('DELETE', `/api/credentials/${c.id}`); say('Credential deleted'); this.load(); } catch (e) { say(e.message, true); } },
+    async enter() { const o = opts(); if (!o) return; const c = S.data.rows[o.i]; if (o.v === '5') return go('display', { title: `Display Credential ${c.id}`, obj: c }); if (o.v !== '4') return say('Invalid option', true); if (!can('manage_credentials')) return say('Not authorized', true); if (!confirm(`Delete credential ${c.id}?`)) return; try { await api('DELETE', `/api/credentials/${c.id}`); say('Credential deleted'); this.load(); } catch (e) { say(e.message, true); } },
     create() { if (!can('manage_credentials')) return say('Not authorized', true); go('createcred', { target: S.data.target }); }
   },
 
@@ -208,7 +208,7 @@ ${rows}
     load() { render(); },
     render() {
       const t = S.data.target;
-      const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option>'
+      const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option><option value="ssh_ca">ssh_ca</option>'
         : t.kind === 'postgres' ? '<option value="password">password</option>'
         : '<option value="bearer">bearer</option><option value="header">header</option>';
       return header(`Create Credential — ${esc(t.name)}`) + `
@@ -219,12 +219,17 @@ ${rows}
    Header name  . . . . <input id="f-hdr" size="30" autocomplete="off">   <span class="dim">header kind only, e.g. X-Api-Key</span>
    Secret . . . . . . . <textarea id="f-secret" autocomplete="off"></textarea>
    <span class="dim">Paste a password, a PEM private key, or a bearer. It is sealed in the vault on Enter.</span>
+   <span class="dim">ssh_ca: the certificate authority's private key; Username is the principal. Hosts trust its public key.</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
       const body = { kind: v('f-kind'), secret: document.getElementById('f-secret').value };
       if (v('f-user')) body.username = v('f-user'); if (v('f-hdr')) body.header_name = v('f-hdr');
-      try { await api('POST', `/api/targets/${S.data.target.id}/credentials`, body); back(); say('Credential created'); } catch (e) { say(e.message, true); }
+      try {
+        const c = await api('POST', `/api/targets/${S.data.target.id}/credentials`, body); back();
+        if (c && c.public_key) return go('display', { title: 'CA Public Key — install on hosts as TrustedUserCAKeys', obj: { id: c.id, principal: c.username, public_key: c.public_key } });
+        say('Credential created');
+      } catch (e) { say(e.message, true); }
     }
   },
 

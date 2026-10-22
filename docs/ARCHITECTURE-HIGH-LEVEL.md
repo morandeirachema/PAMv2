@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–33 shipped (v0.1.33) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–34 shipped (v0.1.34) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -133,6 +133,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
+| **SSH certificates** | An `ssh_ca` credential: hosts trust a certificate authority only the vault holds and have no password; each call presents a certificate signed for it alone (one principal, minutes of validity, the call in its key id, optionally one network), recorded before it is presented | ✅ Phase 34 |
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
 | **Native tool: `http_call`** | One request to a registered HTTP API with the JIT-injected bearer or header, only for the method + path patterns the target's allow list names; the path checked segment by segment and re-encoded onto the base, redirects returned never followed, the response bounded and redacted; a miss is `http.blocked` and agent risk | ✅ Phase 33 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
@@ -212,7 +213,9 @@ one SQL statement with the vaulted role password, in a READ ONLY transaction unl
 the agent ask for `read_write`. `ssh_exec` was the first: the agent asks for `{target, command}`; PAMvMCP checks the grant, runs the command
 guard, writes the chain event, decrypts the credential, dials the machine, runs exactly that
 command, and returns `{output, exit_code, truncated}`. The credential exists in memory for the
-length of the dial and appears in no result, log or audit row.
+length of the dial and appears in no result, log or audit row. With an `ssh_ca` credential
+(Phase 34) nothing the host accepts is stored at all: the vaulted authority signs a certificate
+for that one call, valid for minutes, and the host's own log names the call that used it.
 
 `http_call` (Phase 33) brings the same shape to the APIs an agent would otherwise be handed a
 token for. The administrator registers the base URL and an **allow list** of method + path
@@ -360,6 +363,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates (§3, §5.1): a host can trust PAMvMCP's vaulted authority instead of holding a password; every call signs its own short-lived certificate, recorded before it is presented. No change to zones; the credential leg of §6.1 signs instead of injecting. |
 | 2026-10-22 | **Phase 33 (v0.1.33).** HTTP APIs join Zone 3 as native targets (`http_call`): one request per call to the registered origin, inside the target's allow list, the token injected per call; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-22 | **Phase 32 (v0.1.32).** Session recording (§1, §3, §6.1): with a retention set, the result the agent received is sealed beside the chain row that digests it, readable by auditors per run, every read recorded. A new store table; no change to zones. |
 | 2026-10-22 | **Phase 31 (v0.1.31).** The sub-agent of Zone 0 is real (§2, §3): a delegated bearer an orchestrator mints under policy, narrowed to its own tools and the chain's targets, the chain on every record, stopped with anything above it. No new zone or flow: the same front door, the same broker loop. |

@@ -149,7 +149,9 @@ flowchart TB
 Two ways to broker a privilege:
 
 - **Native tools.** PAMvMCP *is* the tool: `ssh_exec` dials the machine with the vaulted
-  credential and runs exactly the command the policy allowed; `db_query` runs one SQL statement
+  credential (or, with an `ssh_ca` credential, a user certificate signed for that one call by a
+  vaulted SSH certificate authority, so the host holds no password at all) and runs exactly the
+  command the policy allowed; `db_query` runs one SQL statement
   on a PostgreSQL database with the vaulted role, read-only unless policy let the agent ask
   otherwise; `http_call` makes one request to a registered HTTP API with the vaulted token
   injected, only to the method + path patterns the administrator allowed, redirects returned
@@ -164,7 +166,7 @@ auditor, and a deliberately austere **AS/400 green-screen console** to use them 
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–33 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–34 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -205,7 +207,8 @@ one tag each.
 | 31 | Delegation chains: `delegate` mints a short-lived bearer for a registered sub-agent, narrowed to tools the delegator may call and to targets the whole chain holds; `actor_chain` on every row, `caller.delegator` in policy, four-eyes over every owner in the chain, stopping the delegator stops the child | ✅ v0.1.31 |
 | 32 | Session recording: every executed result kept vault-sealed, exactly as the agent received it, for `PAM_RESULT_RETENTION_DAYS`; auditors read it per run, re-verified against the chain, every read recorded; off by default | ✅ v0.1.32 |
 | 33 | `http_call`: one request to a registered HTTP API, only the method + path patterns its allow list names, the vaulted token injected, redirects never followed, the response bounded and redacted | ✅ v0.1.33 |
-| 34–43 | SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 34 | SSH certificates: an `ssh_ca` credential signs a user certificate per call (one principal, minutes of validity, optional `source-address`, the call in its key id); hosts trust the authority and hold no password | ✅ v0.1.34 |
+| 35–43 | Ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 

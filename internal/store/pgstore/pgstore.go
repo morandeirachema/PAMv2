@@ -143,7 +143,7 @@ func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
 
 // --- credentials ---
 
-const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, secret_enc, created_at"
+const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, secret_enc, created_at"
 
 func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
 	var id int64
@@ -153,11 +153,11 @@ func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
 
 func (s *Store) CreateCredential(ctx context.Context, c *store.Credential) error {
 	if c.ID > 0 {
-		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, token_url, client_id, scope, secret_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at`,
-			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.SecretEnc).Scan(&c.CreatedAt))
+		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, secret_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at`,
+			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.SecretEnc).Scan(&c.CreatedAt))
 	}
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, token_url, client_id, scope, secret_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at`,
-		c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.SecretEnc).Scan(&c.ID, &c.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, token_url, client_id, scope, public_key, secret_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at`,
+		c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.SecretEnc).Scan(&c.ID, &c.CreatedAt))
 }
 
 func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc string) error {
@@ -167,7 +167,7 @@ func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc str
 func (s *Store) GetCredential(ctx context.Context, id int64) (*store.Credential, error) {
 	var c store.Credential
 	err := s.pool.QueryRow(ctx, `SELECT `+credCols+` FROM credentials WHERE id = $1`, id).
-		Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.SecretEnc, &c.CreatedAt)
+		Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.SecretEnc, &c.CreatedAt)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -181,7 +181,7 @@ func (s *Store) ListCredentials(ctx context.Context, targetID int64) ([]store.Cr
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Credential, error) {
 		var c store.Credential
-		err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.SecretEnc, &c.CreatedAt)
+		err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.SecretEnc, &c.CreatedAt)
 		return c, err
 	})
 }

@@ -6,6 +6,35 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.34 — 2026-10-22
+
+- Phase 34 — SSH certificates: secretless hosts. A new credential kind, `ssh_ca`, holds an SSH
+  certificate authority's private key (ed25519, ECDSA, or RSA ≥ 2048; unencrypted, since the
+  vault seals it; a public key, a passphrase-protected key, DSA and short RSA are refused) with
+  `username` as the one principal it signs for. Creation derives the public half and returns it
+  as `public_key`, the `TrustedUserCAKeys` line hosts install; it is kept on the row (migration
+  `0018_credential_public_key`) and shown by the listing and the console's `5=Display`.
+- `ssh_exec` on an `ssh_ca` credential signs a user certificate for that call alone: a fresh
+  ed25519 key pair, the principal, a random serial, valid from 30 s before signing until
+  `PAM_SSH_CERT_TTL_SEC` after (default 120, 30–3600), key id `pamvmcp:<agent>:<call>`, the
+  `source-address` option from `PAM_SSH_CERT_SOURCE` when set, and no extensions. The host
+  needs no password and no authorized key; a certificate copied out of a session is dead within
+  minutes. `ssh.cert_issued` (target, call, principal, serial, key id, expiry, authority
+  fingerprint) is written under the agent before the certificate is presented, fail-closed. The
+  ephemeral key is zeroed after the command; a row whose public key no longer matches its
+  authority is refused before anything reaches the host. The result carries the certificate's
+  serial, key id and expiry.
+- `broker.CallIDOf(ctx)` gives tools the executing call's id; `sshexec.Config` gains `CertTTL`,
+  `CertSourceAddress`, `Now`, `IssueUserCert`, `ExecCert` and `CAPublicKey`;
+  `sshtest.StartCA` is an in-process sshd that trusts one authority for one user.
+- Proof: `api.TestSSHCertificates` (a command on a host with no password; the certificate the
+  host saw names the principal, the call's key id and a window within the TTL, and matches the
+  `ssh.cert_issued` row; another principal and another authority refused by the host; a
+  mismatched row never reaches it; the authority's key in no response, trail, chain or result),
+  `TestSSHCertificatesRefusedByHost` (expired, outside `source-address`; inside it works),
+  `TestSSHCertificateNotPresentedUnaudited`, `sshexec.TestExecCert`, `TestCAPublicKey`,
+  `TestRSAAndECDSAAuthorities`, `config.TestSSHCertKnobs`, storetest `credentialSSHCA`.
+
 ## v0.1.33 — 2026-10-22
 
 - Phase 33 — the `http_call` native tool. Target kind `http` (migration `0017_target_allow`):

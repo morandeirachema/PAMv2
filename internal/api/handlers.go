@@ -17,6 +17,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
+	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -280,11 +281,12 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	if in.Kind != store.CredOAuthClient {
 		in.TokenURL, in.ClientID, in.Scope = "", "", "" // registration fields belong to oauth_client only
 	}
+	var publicKey, caFingerprint string
 	switch t.Kind {
 	case store.TargetKindSSH:
 		switch {
-		case in.Kind != store.CredPassword && in.Kind != store.CredSSHKey:
-			writeError(w, http.StatusBadRequest, "an ssh target takes a password or ssh_key credential")
+		case in.Kind != store.CredPassword && in.Kind != store.CredSSHKey && in.Kind != store.CredSSHCA:
+			writeError(w, http.StatusBadRequest, "an ssh target takes a password, ssh_key or ssh_ca credential")
 			return
 		case in.Username == "":
 			writeError(w, http.StatusBadRequest, "username is required")
@@ -292,6 +294,18 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		case in.Kind == store.CredSSHKey && !strings.Contains(in.Secret, "PRIVATE KEY"):
 			writeError(w, http.StatusBadRequest, "an ssh_key credential must be a PEM private key")
 			return
+		}
+		if in.Kind == store.CredSSHCA {
+			// The authority must be able to sign before it is sealed, and its
+			// public half is kept beside it for the hosts that will trust it
+			// (Phase 34): the only moment outside a call the private key is
+			// in hand, so the only moment it is derived.
+			line, fp, err := sshexec.CAPublicKey(in.Secret)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "an ssh_ca credential must be an unencrypted ed25519, ECDSA or RSA (2048+) private key: "+err.Error())
+				return
+			}
+			publicKey, caFingerprint = line, fp
 		}
 	case store.TargetKindPostgres:
 		switch {
@@ -348,7 +362,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "vault error")
 		return
 	}
-	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, TokenURL: in.TokenURL, ClientID: in.ClientID, Scope: in.Scope, SecretEnc: enc}
+	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, TokenURL: in.TokenURL, ClientID: in.ClientID, Scope: in.Scope, PublicKey: publicKey, SecretEnc: enc}
 	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
 		writeError(w, storeStatus(err), "cannot create credential")
 		return
@@ -357,6 +371,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	detail := fmt.Sprintf("target:%s cred:%d user:%s kind:%s", t.Name, c.ID, c.Username, c.Kind)
 	if c.Kind == store.CredOAuthClient {
 		detail += fmt.Sprintf(" token_url:%s client_id:%s", broker.Field(c.TokenURL, 160), broker.Field(c.ClientID, 64))
+	}
+	if c.Kind == store.CredSSHCA {
+		detail += " ca:" + caFingerprint
 	}
 	// A credential nobody can account for must not exist: audit or roll back.
 	if err := s.mustAudit(r.Context(), p.Name, "credential.create", detail); err != nil {

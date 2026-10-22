@@ -32,6 +32,15 @@ type Config struct {
 	HostKeyCallback ssh.HostKeyCallback
 	// MaxOutput caps the bytes kept (default DefaultMaxOutput).
 	MaxOutput int
+	// CertTTL is how long a per-call user certificate is valid for (default
+	// DefaultCertTTL), counted from the moment it is signed (Phase 34).
+	CertTTL time.Duration
+	// CertSourceAddress, when set, is written into every certificate as the
+	// source-address critical option: comma-separated addresses or CIDRs the
+	// host accepts it from. Empty omits the option.
+	CertSourceAddress string
+	// Now is the signing clock; nil is time.Now. Tests move it.
+	Now func() time.Time
 }
 
 // Result is a command's outcome. A non-zero exit is a result, not an error;
@@ -77,6 +86,12 @@ func (c Config) Exec(ctx context.Context, host string, port int, user, secret, c
 	if err != nil {
 		return Result{}, err
 	}
+	return c.run(ctx, host, port, user, auth, command)
+}
+
+// run dials, authenticates with auth and runs command: the one path both a
+// vaulted secret (Exec) and a per-call certificate (ExecCert) take.
+func (c Config) run(ctx context.Context, host string, port int, user string, auth ssh.AuthMethod, command string) (Result, error) {
 	hk := c.HostKeyCallback
 	if hk == nil {
 		hk = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented trust-any default; pin with PAM_SSH_KNOWN_HOSTS
