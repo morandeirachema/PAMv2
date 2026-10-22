@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
@@ -21,6 +22,7 @@ func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&dbQueryTool{s: s})
 	reg.Register(&requestAccessTool{s: s})
 	reg.Register(&releaseAccessTool{s: s})
+	reg.Register(&delegateTool{s: s})
 }
 
 // errNotAuthorized is the one refusal every tool gives for a target the agent
@@ -28,36 +30,53 @@ func (s *Server) registerTools(reg *broker.Registry) {
 // but a target name that is also a policy value cannot be hidden from a rule.
 var errNotAuthorized = errors.New("agent not authorized for target")
 
-// agentTargets returns the targets the agent is granted, in store order. Grants
-// are stored target-side, so this is one pass over the grant table.
+// grantHolders is every agent whose grant a target needs for this call: the
+// presenter, and for a delegated identity every agent its authority passed
+// through (Phase 31), so a delegation never reaches a target an agent above
+// the child could not. Outside an execution it is the agent alone.
+func grantHolders(ctx context.Context, agent string) []string {
+	if id := broker.IdentityOf(ctx); id.Delegated() && id.AgentName == agent {
+		return id.ActorChain
+	}
+	return []string{agent}
+}
+
+// agentTargets returns the targets the agent is granted (every holder, for a
+// delegated call), in store order. Grants are stored target-side, so this is
+// one pass over the grant table.
 func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target, error) {
 	grants, err := s.store.ListGrants(ctx, 0)
 	if err != nil {
 		return nil, err
 	}
+	holders := grantHolders(ctx, agent)
 	now := time.Now()
-	granted := map[int64]bool{}
+	held := map[int64]map[string]bool{}
 	for _, g := range grants {
-		if g.Agent == agent && g.Live(now) {
-			granted[g.TargetID] = true
+		if g.Live(now) && slices.Contains(holders, g.Agent) {
+			if held[g.TargetID] == nil {
+				held[g.TargetID] = map[string]bool{}
+			}
+			held[g.TargetID][g.Agent] = true
 		}
 	}
 	all, err := s.store.ListTargets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]store.Target, 0, len(granted))
+	out := make([]store.Target, 0, len(held))
 	for _, t := range all {
-		if granted[t.ID] {
+		if len(held[t.ID]) == len(holders) {
 			out = append(out, t)
 		}
 	}
 	return out, nil
 }
 
-// grantedTarget resolves a target by name and checks the agent's grant. A
-// grant past its expiry is absent (Phase 23), whether or not the sweep has
-// deleted the row yet; a live one is stamped as used at most once a minute.
+// grantedTarget resolves a target by name and checks the agent's grant (every
+// holder's, for a delegated call). A grant past its expiry is absent (Phase
+// 23), whether or not the sweep has deleted the row yet; a live one is stamped
+// as used at most once a minute.
 func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.Target, error) {
 	t, err := s.store.GetTargetByName(ctx, name)
 	if err != nil {
@@ -68,15 +87,20 @@ func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.
 		return nil, err
 	}
 	now := time.Now()
-	for _, g := range grants {
-		if g.Agent == agent && g.Live(now) {
-			if g.LastUsedAt == nil || now.Sub(*g.LastUsedAt) >= time.Minute {
-				_ = s.store.TouchGrant(ctx, g.ID, now)
-			}
-			return t, nil
+	var used []store.TargetGrant
+	for _, holder := range grantHolders(ctx, agent) {
+		i := slices.IndexFunc(grants, func(g store.TargetGrant) bool { return g.Agent == holder && g.Live(now) })
+		if i < 0 {
+			return nil, errNotAuthorized
+		}
+		used = append(used, grants[i])
+	}
+	for _, g := range used {
+		if g.LastUsedAt == nil || now.Sub(*g.LastUsedAt) >= time.Minute {
+			_ = s.store.TouchGrant(ctx, g.ID, now)
 		}
 	}
-	return nil, errNotAuthorized
+	return t, nil
 }
 
 type listTargetsTool struct{ s *Server }

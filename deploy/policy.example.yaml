@@ -132,3 +132,20 @@ rules:
   #     args.target: { in: [prd-db-01, prd-web-01] }
   #     caller.identity_kind: { not: jwt }
   #   effect: deny
+
+  # Delegation chains (Phase 31): an orchestrator hands a sub-agent a short-lived
+  # bearer narrowed to tools it may call itself; the sub-agent reaches only
+  # targets both hold, and its rows carry actor_chain. Policy decides who may
+  # delegate, to whom and for how long; caller.delegator lets a rule speak about
+  # calls made under a delegation. (Commented out: enable for your orchestrators.)
+  # - id: orchestrator-delegates
+  #   tool: delegate
+  #   agents: [sre-copilot]
+  #   when:
+  #     args.agent: { in: [sre-worker-1, sre-worker-2] }
+  #     args.minutes: { lte: 30 }
+  #   effect: allow
+  # - id: delegated-reads
+  #   tool: list_targets
+  #   when: { caller.delegator: sre-copilot }
+  #   effect: allow

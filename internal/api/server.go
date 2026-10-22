@@ -86,6 +86,9 @@ type Options struct {
 	// JITMaxMinutes caps one request_access grant (Phase 23); 0 = the default
 	// of 480.
 	JITMaxMinutes int
+	// DelegationMaxMinutes caps one delegated bearer (Phase 31); 0 = the
+	// default of 60.
+	DelegationMaxMinutes int
 	// Alerts receives security events; nil drops them.
 	Alerts alert.Notifier
 	// SessionKey signs MCP session ids so every replica accepts the ids the
@@ -118,6 +121,9 @@ type Server struct {
 	mux      *http.ServeMux
 	mcpMux   *http.ServeMux
 	sessions *mcp.Sessions
+	// agents is Options.Agents with delegated bearers in front (Phase 31):
+	// what the front door verifies with.
+	agents agentid.Verifier
 	// pinsVersion is the store's pin fingerprint this replica's registry reflects.
 	pinsVersion atomic.Value // string
 	syncMu      sync.Mutex
@@ -156,12 +162,17 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 			return nil, errors.New("api: Options.SessionKey must be at least 16 bytes when the MCP front door is on")
 		}
 		s.sessions = mcp.NewSessions(opts.SessionKey, 24*time.Hour)
+		// A bearer the delegate tool minted is verified against the store on
+		// every request (Phase 31); everything else goes to the configured
+		// verifier as before.
+		s.agents = agentid.WithDelegations(opts.Agents, agentid.NewDelegationVerifier(st))
 		s.registerTools(opts.Broker.Registry())
 		opts.Broker.WithArgsStore(st)
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		opts.Broker.WithOnRedacted(s.onRedacted)
 		opts.Broker.WithKillSwitch(s.killSwitchEngaged)
 		s.approvalRoutes()
+		s.delegationRoutes()
 		s.upstreamRoutes()
 		s.auditRoutes()
 		s.signerRoutes()

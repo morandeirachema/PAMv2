@@ -1,6 +1,10 @@
 package broker
 
-import "context"
+import (
+	"context"
+
+	"github.com/morandeirachema/pamvmcp/internal/agentid"
+)
 
 type ruleKey struct{}
 
@@ -16,4 +20,33 @@ func withRule(ctx context.Context, ruleID string) context.Context {
 func RuleOf(ctx context.Context) string {
 	v, _ := ctx.Value(ruleKey{}).(string)
 	return v
+}
+
+type callerKey struct{}
+
+// callerCtx is what an executing tool may read about the call it serves.
+type callerCtx struct {
+	id     *agentid.Identity
+	callID string
+}
+
+// withCaller marks the execution context with the verified identity and the
+// call id (Phase 31): a target tool intersects the grants of every agent in a
+// delegated identity's chain, and the delegate tool reads the authority it is
+// asked to hand on. Nothing in it comes from the call's arguments.
+func withCaller(ctx context.Context, id *agentid.Identity, callID string) context.Context {
+	return context.WithValue(ctx, callerKey{}, callerCtx{id: id, callID: callID})
+}
+
+// IdentityOf returns the identity the executing call runs under, or nil
+// outside an execution.
+func IdentityOf(ctx context.Context) *agentid.Identity {
+	v, _ := ctx.Value(callerKey{}).(callerCtx)
+	return v.id
+}
+
+// CallIDOf returns the id of the executing call, or "".
+func CallIDOf(ctx context.Context) string {
+	v, _ := ctx.Value(callerKey{}).(callerCtx)
+	return v.callID
 }

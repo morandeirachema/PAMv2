@@ -34,6 +34,7 @@ type Memstore struct {
 	keyMaterial map[string]string
 	settings    map[string]string
 	certs       map[string]store.Certification // Phase 25, keyed kind:id
+	delegations map[int64]store.Delegation     // Phase 31
 }
 
 // New returns an empty store.
@@ -47,6 +48,7 @@ func New() *Memstore {
 		keyMaterial: map[string]string{},
 		settings:    map[string]string{},
 		certs:       map[string]store.Certification{},
+		delegations: map[int64]store.Delegation{},
 		tokens:      map[string]store.ResumeToken{},
 		pins:        map[int64][]store.UpstreamPin{},
 		parked:      map[string]store.ParkedCall{},
@@ -647,6 +649,9 @@ func (m *Memstore) CountChainActions(_ context.Context, actor string, actions []
 func cloneParked(p store.ParkedCall) store.ParkedCall {
 	p.Args = append(json.RawMessage(nil), p.Args...)
 	p.Approvers = append([]string(nil), p.Approvers...)
+	if p.Owners != nil {
+		p.Owners = append([]string(nil), p.Owners...)
+	}
 	return p
 }
 

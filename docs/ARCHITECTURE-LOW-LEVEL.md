@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped and the review fixes (v0.1.30). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–31 shipped (v0.1.31). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -81,7 +81,8 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `RunSummary` | `SessionID, Agent, Owner, Client, FirstAt, LastAt, Events, Executed, Denied, Pending` | Phase 11; `ListRuns`, `ListChainBySession` |
 | `ResumeToken` | `JTI (sha256 of token), CallID, Subject, ExpiresAt, UsedAt` | single-use, bound to the parking agent |
 | `KeyMaterial` | `Name, Value json:"-"` | vault envelopes of long-lived keys (chain HMAC key, signer seed) |
-| `ParkedCall` | `CallID, Agent, Owner, KeyID, Subject, SessionID, Client, Tool, Args (JSON), RuleID, Reason, Scope, Approvers, JTI json:"-", RequestedAt, ExpiresAt` | Phase 9; `DeleteParkedCall` is the decision claim |
+| `ParkedCall` | `CallID, Agent, Owner, KeyID, Subject, SessionID, Client, Tool, Args (JSON), RuleID, Reason, Scope, Approvers, JTI json:"-", RequestedAt, ExpiresAt, ActorChain, Owners` | Phase 9; `DeleteParkedCall` is the decision claim; `ActorChain`/`Owners` set when a delegated identity parked it (Phase 31): the chain and every owner along it, none of whom may decide |
+| `Delegation` | `ID, TokenHash json:"-", Parent, ParentDelegation, Child, Tools, ActorChain, RootOwner, CallID, ExpiresAt, RevokedAt, RevokedBy, CreatedAt` + computed `status` | Phase 31; a delegated bearer stored as SHA-256 only; `ParentDelegation` links a nested delegation to the one its parent held (0 at the root); `Live(now)` = not revoked and not expired; `Status` = `revoked` \| `expired` \| `live` |
 | call outcome | `CallID, sealed (vault envelope under CallOutcomeAAD), ExpiresAt` | Phase 9; `PutCallOutcome` upserts, `SweepCallOutcomes` expires |
 | call args | `hash (sha256 of canonical JSON), args (JSONB)` | Phase 13; `PutCallArgs` is insert-if-absent, written before policy, fail-closed |
 | `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `DeletePin` (drift); `PinsVersion` fingerprints the set (count, latest, content hash) so a replica can tell its registry is stale; `Hash = sha256(name \0 description \0 canonical(schema))` |
@@ -95,7 +96,7 @@ under one serialization so two writers cannot fork the chain.
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. Tables: `targets`,
 `credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
-`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`, `settings` (Phase 22).
+`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`, `settings` (Phase 22), `delegations` (Phase 31).
 Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs in a
 transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_timestamp()`, taken after the lock, so it orders with `id`); `ConsumeResumeToken` is one conditional
 `UPDATE … WHERE used_at IS NULL RETURNING`; `PutKeyMaterial` is `ON CONFLICT DO NOTHING` →
@@ -132,6 +133,13 @@ never resolves through the key path and no placeholder ever sits in the UNIQUE c
 identifiers its AAD derives from, writes back what `fn` returns and nothing for an unchanged token;
 pgstore runs the walk in one transaction (`FOR UPDATE`, each table read in full before it is written),
 memstore applies the replacements only after every call succeeded, so an error leaves every token as it was; `VaultTokens(fn)` walks the same envelopes read-only (no transaction, no `FOR UPDATE`, paged by key), which the start-up check uses so a restarting replica never blocks a live one (gap G48);
+`DelegationStore` (Phase 31, migration `0015_delegations`: the `delegations` table with a unique
+`token_hash` and an index on `expires_at`, plus `actor_chain` and `owners` on `parked_calls`):
+`CreateDelegation` (`ErrConflict` on a duplicate hash), `GetDelegation`, `GetDelegationByTokenHash`
+(an empty hash is `ErrNotFound`), `ListDelegations` (oldest first), `RevokeDelegation` (one
+conditional `UPDATE … WHERE revoked_at IS NULL`; `ErrConflict` when already revoked, `ErrNotFound`
+when unknown) and `SweepExpiredDelegations` (one `DELETE … RETURNING`); no vault envelope, so
+`Rewrap` is unchanged;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -179,6 +187,7 @@ audit. Routes (final set grows per phase):
 | `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
 | `POST /api/policy/evaluate` (`{agent, tool, args}` → the live verdict; `refused` = stopped before policy; 404 unknown agent), `POST /api/policy/simulate` (`{policy, since, limit}` → a candidate replayed over the recorded verdict rows; 400 on a bad candidate, the live engine untouched) | read_audit | 20 |
 | `GET /api/risk` (every agent's score, highest first), `GET /api/agents/{id}/risk` (one agent's signals; 404 unknown) | read_audit | 24 |
+| `GET /api/delegations[?agent=]` (every row not yet swept, with `status`; the bearer never), `POST /api/delegations/{id}/revoke` (`{reason}`; 404 unknown, 409 already revoked; withdraws the parked calls of it and of everything nested under it; 503 when the trail is down, the revocation standing) | read_audit / approve | 31 |
 
 ### 2.5 `agentid` ✅
 
@@ -190,7 +199,25 @@ return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best
 `Chain(static, jwt)` tries the JWT verifier first for a bearer with exactly two dots and the
 static one first otherwise, then the other, so a refusal is the refusal of both and nothing
 about the shape is trusted beyond the order. `KindOf(row)` is the kind a key row would carry
-(used by `evaluate`).
+(used by `evaluate`). A JWT identity's `ExpiresAt` is the earlier of the key's and the token's
+(Phase 31), so nothing derived from it outlives the token.
+
+**Delegated identities (Phase 31, `delegation.go`).** `NewDelegationToken` = `pamd_` + 64
+lowercase hex (no built-in redaction pattern can match it). `DelegationVerifier.Verify` hashes a
+`pamd_` bearer, loads the row and calls `ResolveDelegation`: every link from the row up through
+`ParentDelegation` live, at most `MaxDelegationDepth` (3) links, each ancestor's `Child` equal to
+the link below's `Parent`, the chain as long as the ancestry plus one, and every agent named in
+`ActorChain` active (`AgentKey.Active`) — so disabling, killing, suspending or retiring any agent
+above the child, or revoking or expiring any link, refuses the bearer on every replica at its next
+request; nothing is cached. `DelegatedIdentity` builds `Identity{AgentName: child, KeyID: child's
+key, AgentKind/Environment: the child's, Kind: "delegated", Delegation, Delegator, ActorChain,
+Tools, Owners (every agent's owner, deduplicated case-insensitively), OnBehalfOf: the root agent's
+current owner, ExpiresAt: the earlier of the row and the child's key}`; `Subject()` is
+`delegation:<id>` (`DelegationOf` reads it back), so sessions, parked calls and resume tokens bind
+to the one delegation. `MayUse(tool)` (nil `Tools` = every tool), `Delegated()`, `Chain()`
+(`a>b`). `CheckDelegation(id)` is the decision-time re-check. `WithDelegations(next, d)` sends a
+`pamd_` bearer to `d` first and then to `next`, and anything else to `next` alone; `api.New`
+wraps `Options.Agents` with it whenever the front door is on.
 
 ### 2.6 `auditchain` ✅
 
@@ -217,7 +244,7 @@ rules:
     not_agents: [<identity>...]            # optional exclusion
     when:
       args.<field>: <value> | {not|in|not_in|present|gte|gt|lte|lt}
-      caller.<agent|on_behalf_of|identity_kind|agent_kind|environment>: <same operators>   # agent_kind/environment absent when unset (Phase 19)
+      caller.<agent|on_behalf_of|identity_kind|agent_kind|environment|delegator|actor_chain>: <same operators>   # agent_kind/environment absent when unset (Phase 19); delegator/actor_chain absent unless delegated (Phase 31)
     effect: allow | deny | require_approval
     approvers: [<group>...]                # required on require_approval
     ttl_seconds: <int>                     # require_approval only; narrows PAM_APPROVAL_TTL_MIN
@@ -228,12 +255,16 @@ rules:
 `Load` rejects unknown keys and operators, a `require_approval` with no approvers, a
 `ttl_seconds` on any other effect, and a `when` naming an unknown `caller.*` attribute.
 `Evaluate(caller, tool, args) Decision`. `MayEverAllow(caller, tool)` drives `tools/list`.
+`Caller.Delegator`/`Chain` (Phase 31): `caller.delegator` is the agent that delegated,
+`caller.actor_chain` the chain as `a>b>c`, both absent for a caller with its own credential;
+`caller.identity_kind` is `delegated` for such a caller; `not_agents` excludes the presenter, the
+accountable owner and **every agent in the chain**, so an exclusion cannot be escaped by delegating.
 
 ### 2.8 `broker` ✅
 
 `Tool` interface: `Name()`, `Description()`, `InputSchema() map[string]string` (`"string"`,
 `"int"`, `"bool"`, trailing `?` = optional), `Capability()`, `Execute(ctx, principal, args)`.
-`ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → kill switch (Phase 22: while the getter installed by `WithKillSwitch` reports engaged, `denied` with `kill switch engaged: <reason>`, chained and fail-closed like every verdict; `Resume` and `WithdrawByToken` answer `failed` without spending the token and the front door records nothing for them, `IsKillSwitchRefusal`; `Decide` chains `approval.refused reason:kill-switch` and returns `ErrKillSwitch`) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
+`ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → kill switch (Phase 22: while the getter installed by `WithKillSwitch` reports engaged, `denied` with `kill switch engaged: <reason>`, chained and fail-closed like every verdict; `Resume` and `WithdrawByToken` answer `failed` without spending the token and the front door records nothing for them, `IsKillSwitchRefusal`; `Decide` chains `approval.refused reason:kill-switch` and returns `ErrKillSwitch`) → delegated subset (Phase 31: a delegated identity naming a tool outside its `Tools` is `denied` with `tool not delegated to this agent`, chained, before arguments are stored or policy consulted; `ToolsFor` hides the same tools) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) → full arguments stored by digest (fail closed) → `policy.Evaluate` → capability
 backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
 `context.WithoutCancel` + `WithExecTimeout` (10m), with an `opened` holder in the context that tools fill through `MarkOpened` as they decrypt → **redaction** (Phase 21: `redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
@@ -268,6 +299,19 @@ request), applies the cap and the schema gate, then `Engine.Evaluate`; `simulate
 candidate with `policy.Load`, walks `ListChainAfter` in pages of 500 over the `verdictActions`
 rows (`requested` without `approver:`, `denied`, `pending_approval`), fetches the arguments by
 `args_sha256`, and compares effects; both audit under the human and never touch the chain.
+
+**Delegation in the broker (Phase 31).** `execute` hands `Execute` a context carrying the
+identity and the call id (`withCaller`; read with `IdentityOf(ctx)` and `CallIDOf(ctx)`), so
+target tools intersect the grants of the whole chain and `delegate` reads the authority it hands
+on. `chainEvent` and `chainApproval` append `actor_chain:a>b` (bare: built from validated names) to
+every row of a delegated call, HMAC-covered with the detail. `park` stores `ActorChain` and
+`Owners`; `identityOf` rebuilds `Delegation` (from the subject), `Kind`, `ActorChain`, `Delegator`
+and `Owners`, so the decision-time revalidator re-walks the delegation and the approved execution
+intersects the same grants. Four-eyes refuses `p.Owner` (the root owner) and every name in
+`p.Owners`. `WithdrawAllOf(agent)` now withdraws every parked call whose chain names the agent;
+`WithdrawSubjects(subjects)` and the general `WithdrawWhere(match)` serve revocation. A `delegate`
+result is `Sensitive` (never cut short, never cached; a parked one rests sealed in the outcome
+store until collected). `PendingApproval.ActorChain` shows the chain to the approver.
 
 `ArgChecker` (Phase 23) is an optional `Tool` extension, `CheckArgs(args) error`, that
 `ProcessCall` applies right after `ValidateArgs` and before the digest store and policy: bounds
@@ -378,9 +422,37 @@ argument declared, the declared type), then `run`; a result over `adminMCPResult
 is an error, never a cut. Every call writes `admin_mcp.tool_call` under the human with
 `tool:`, `client:` (the declared client, clipped as for agents), `status:` and `reason:`.
 
+### 2.19 Delegation chains (`api/delegation.go`) ✅
+
+Phase 31. `delegateTool` (`delegate {agent, minutes, tools}`, a `RawSchemaTool`: `tools` is a real
+array of at most 32 names, `minutes` 1 … `PAM_DELEGATION_MAX_MIN`; `CheckArgs` refuses an empty
+subset and a malformed name before policy). `Execute`: the delegator is re-read from the store
+(`delegator`: through `CheckDelegation` for a delegated caller, else its active key row), so an
+approval landing later sees the authority as it is then; the chain may not exceed three hops and
+`delegate` cannot be handed on at the third; the child must be an active registered agent not
+already in the chain (unknown, suspended and retired read alike); each tool must exist, be in the
+delegator's own subset, be one `MayEverAllow` admits for the delegator, and a `<target>__<tool>`
+needs its target granted to every agent in the chain (`heldByAll`); the expiry is the earlier of
+now + `minutes`, the delegator's own expiry and the presented identity's (a workload token's `exp`
+when the call runs at once). The row is written, `delegation.issued` goes through `mustAudit`
+(failure revokes the row as `system` and refuses), and the result `{delegation, agent, token,
+tools, actor_chain, expires_at}` is `Sensitive`. `grantHolders(ctx, agent)` is the presenter, or
+the whole chain for a delegated execution: `grantedTarget` needs a live grant for each (and
+touches each), `agentTargets` lists only targets every holder holds. `revalidateAgent` checks a
+delegated parked call with `CheckDelegation`. `revokeDelegationsOf(agent, by)` revokes every live
+delegation whose chain names the agent, called by kill (by the human), retire (by the human) and
+risk suspension (by `system`), whose trail rows gain `delegations:N`; a plain disable revokes
+nothing (the chain check pauses the children until enable). `listDelegations`,
+`revokeDelegation` (+ `descendants`), `SweepExpiredDelegations(ctx, st, now)` (main's minute
+ticker; `delegation.expired` per row under `system`). `evaluatePolicy` accepts `delegation` (the
+row's child, judged with `DelegatedIdentity`, a tool outside the subset answering `deny` with the
+not-delegated reason); `simulatePolicy` replays a row carrying `actor_chain:` as delegated and
+skips not-delegated refusals (no policy verdict). `callDetail` adds `actor_chain:` to the trail.
+`Options.DelegationMaxMinutes` ← `PAM_DELEGATION_MAX_MIN`; `Server.agents` is the wrapped verifier.
+
 ## 3. Front-door wire flow (per tool call)
 
-1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
+1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
 1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `CountChainActions(agent, {requested, denied, failed, pending}, now-1m) >= PAM_AGENT_RATE_PER_MIN`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
 2. Transport checks: body ≤ 1 MiB; with a resource configured, a scoped token's methods against its scopes (§2.17, Phase 28); `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
    by this identity.
@@ -431,6 +503,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
 | `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
 | `PAM_JIT_MAX_MIN` | `480` | Longest `request_access` window in minutes (1–43200) |
+| `PAM_DELEGATION_MAX_MIN` | `60` | Longest `delegate` bearer in minutes (1–1440); never past the delegator's own expiry |
 | `PAM_DB_SSLMODE` | `require` | `require` \| `verify-full` \| `verify-ca` \| `disable` toward postgres targets |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS |
@@ -476,6 +549,10 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `auth.bootstrap_refused` | 29 | actor `bootstrap`; `PAM_API_KEY` presented after an administrator exists under `PAM_API_KEY_MODE=bootstrap`; written at most once a minute per replica |
 | `admin_mcp.tool_call` | 30 | actor is the human whose token the assistant holds; `tool:` (quoted, bounded), `client:` (declared, bounded), `status:executed|refused|failed`, `reason:` on a refusal or failure; the rate is counted from these rows |
 | `admin_mcp.rate_limited` | 30 | actor is the human; `tool:`, `client:`, `rate:`, `used:`; written at most once a minute per replica while the assistant is over `PAM_AGENT_RATE_PER_MIN` |
+| `delegation.issued` | 31 | actor is the delegating agent; `id:`, `parent:`, `child:`, `actor_chain:`, `tools:` (quoted), `minutes:`, `expires_at:`, `root_owner:`, `call:`, `granted_by:` (an approver, or `policy:<rule>`); written through `mustAudit` (unwritable → the row is revoked, nothing handed out); never the bearer. OCSF API Activity *Create* |
+| `delegation.revoked` | 31 | actor is the human; `id:`, `parent:`, `child:`, `actor_chain:`, `below:` (nested delegations ended with it), `parked:` withdrawn, `reason:` (quoted). Kill, retire and risk suspension revoke silently and count them as `delegations:N` on their own row. OCSF *Delete* |
+| `delegation.expired` | 31 | actor `system`, written by the minute sweep: `id:`, `parent:`, `child:`, `actor_chain:`, `expires_at:`. OCSF *Delete* |
+| `actor_chain:` on broker rows | 31 | every chain and trail row of a call a delegated identity made (`requested`, the outcome, `pending_approval`, approval rows, `withdrawn`, `resumed`) carries `actor_chain:a>b`; the actor is the presenting child and `on_behalf_of` the root agent's owner; a call outside the delegated subset is `broker.tool_call.denied` with `reason:"tool not delegated to this agent"` |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -528,6 +605,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     tool is gated by the capability of its REST twin, the table has no writing entry, nothing
     on it reaches policy, the chain or a parked call, and every call is recorded under the
     human with the client the assistant declared (Phase 30).
+22. A delegation never widens access: the child reaches only the delegated tools, each one the
+    delegator could be allowed, and only targets every agent in the chain holds; it never
+    outlives the delegator's own expiry; it authenticates only while the row, every ancestor
+    and every agent in the chain are live (checked per request, nothing cached); every row of
+    a delegated call names the chain and the root owner; and no owner of an agent in the chain
+    may approve the call (Phase 31).
 
 ## 7. Testing
 
@@ -554,6 +637,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 26: `jwtid` (RS256, ES256 and EdDSA against a live JWKS; every refusal wraps `ErrInvalid`: audience, array audience, expired, not yet valid, issued in the future, no expiry, no subject, `alg: none`, unknown issuer, unknown kid, not a JWS, tampered payload, tampered signature; a token inside the skew accepted; refresh on an unknown kid rate-limited, a rotated key picked up after the window and the retired one refused, an unreachable JWKS refused; `jwks_file`; the loader's ten refusals; a nil verifier refuses; `Watch` swaps a good file and reports a bad one); `storetest` gains `agentBinding` (sentinel, round trip, one live binding per pair, a key agent untouched, disabled reported, retirement releases the pair); `api.TestWorkloadIdentity` (binding needs a configured issuer and both halves; no key returned; a second binding 409; rotate 409; the token authenticates and its call is attributed; the key agent is denied by `caller.identity_kind: jwt`; a session is bound to the row; eight opaque 401s; a disabled binding; the trail names the binding; `evaluate` says `jwt`; the rotated issuer key refused before the window; binding refused without an issuers file).
 - Phase 29: `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts), `api.TestSignerRotation` (head before/after, the chain row, the endorsed lineage, verify `ok` across the hand-over, replica B signs with the new key, approver 403), `api.TestBootstrapKeyIsBootstrapOnly` (first admin minted, refused six seconds later, one trail row per minute, `always` keeps working), `auditchain.TestSignerHandover`; `storetest` gains `rewrap` (every kind visited with its ids, replacement, no-op, rollback on error).
 - Phase 30: `api.TestAdminMCP` (two parked calls under two approver groups; an agent key and a wrong token 401; an approver's `tools/list` shows its tools and not `list_agents`, which is refused and recorded; each approver's assistant sees exactly its own parked call; no method or tool decides and the parked call is unchanged; one human's session 404 for another; an auditor's runs, one run, an unknown run, the trail, the verification recorded as `audit.verify`, risk for all and for one, reviews, grants for a target, an unknown target, an undeclared argument, the kill switch; executed rows name the human and the client; the chain holds only the agent's two rows; the per-human rate refuses the 31st call, records once, leaves another human alone; `DELETE` by a stranger 404, by the owner 204), `TestAdminMCPOffByDefault` (404; `Options.AdminMCP` without the front door refused by `New`), `TestAdminMCPNotOnAgentListener` (split listener: 404 on the agent side; the bootstrap administrator sees all eleven tools and `list_agents` answers on the administration side). ✅
+- Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -564,6 +648,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 31 (v0.1.31).** Delegation chains: `store.Delegation` + `DelegationStore` (memstore/pgstore `delegations.go`, migration `0015_delegations`, storetest `delegations`), `ParkedCall.{ActorChain,Owners}`, `store.ActionDelegation{Issued,Revoked,Expired}`; `agentid/delegation.go` (`DelegationVerifier`, `ResolveDelegation`, `DelegatedIdentity`, `CheckDelegation`, `WithDelegations`, `NewDelegationToken`, `DelegationOf`, `SplitChain`, `MaxDelegationDepth`), `Identity.{Delegation,Delegator,ActorChain,Tools,Owners}` + `Delegated`/`Chain`/`MayUse`, `KindDelegated`, a JWT identity expires with its token; `policy.Caller.{Delegator,Chain}`, `caller.delegator`/`caller.actor_chain`, chain-wide `not_agents`; `broker`: the subset gate, `withCaller`/`IdentityOf`/`CallIDOf`, `actor_chain:` on chain rows, four-eyes over `Owners`, `WithdrawWhere`/`WithdrawSubjects`, `ReasonNotDelegated`; `api/delegation.go` (§2.19), `grantHolders`, `Server.agents`, `Options.DelegationMaxMinutes`, `revalidateAgent` for delegations, `evaluate` by `delegation`, kill/retire/risk revoke; `ocsf.activityExact`; `config.DelegationMaxMin` (`PAM_DELEGATION_MAX_MIN`); main sweeps delegations. Routes +2. |
 | 2026-10-22 | **Phase 29 (v0.1.28).** `store.RewrapStore` + `RewrapItem` (memstore/pgstore `rewrap.go`, storetest `rewrap`), `store.ActionSignerRotated`; `cmd/pamvmcp/rewrap.go` (`rewrap`, `checkVault`, `startupVaultCheck`, `runRewrap`, flag `-rewrap`, `PAM_MASTER_KEY_OLD`); `auditchain.{SetSignKey,SignHandover,VerifyHandover}`; `api/signer.go` (`signerRoutes`, `signerEntry`, `signerCache`, `readLineage`, `syncSigner`, `rotateSigner`), `chainHead` returns `lineage`; `auth.Resolver.{BootstrapOnly,WithClock}`, `auth.ActionBootstrapRefused`, `config.APIKeyMode` / `PAM_API_KEY_MODE`. Closes the G31 remainder. |
 | 2026-10-22 | **Review fixes (v0.1.30).** G40–G49: `redact.walkOther` and `[][]any`; `store.ActionToolCallStopped`, `broker.ActionOf`; `jwtid` `fetchMu`/`retryEmpty`; `store.SettingStore.SwapSetting`; replay `KindOf`; retire-then-withdraw; one `release_access` answer; `risk_floor.<agent>` and `riskSince`; `store.RewrapStore.VaultTokens`; the Phase 19–30 action constants in `store/actions.go`. No migration. |
 | 2026-10-22 | **Phase 30 (v0.1.29).** `api/admin_mcp.go` (§2.18): `adminMCPRoutes`, `humanAuth`, `adminSubject`, `serveAdminMCP`/`closeAdminMCP`, `adminDispatcher`, `adminTools` (eleven `pam___*` entries), `checkAdminArgs`, `adminRateMemo`, `approverOf` (now used by `approvals.go` too); `risk.go` factored into `riskReport`/`riskReports`; `Options.AdminMCP`, `Server.adminRate`; `store.ActionAdminMCPToolCall`/`ActionAdminMCPRateLimited`; `config.AdminMCP` (`PAM_ADMIN_MCP`, refused without the front door); §5 two rows; §6 invariant 16. No schema change. |

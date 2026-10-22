@@ -90,6 +90,9 @@ type PendingApproval struct {
 	Approvers   []string  `json:"approvers"`
 	RequestedAt time.Time `json:"requested_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
+	// ActorChain is set for a call a delegated identity made (Phase 31), so the
+	// approver sees which agents the authority passed through.
+	ActorChain string `json:"actor_chain,omitempty"`
 }
 
 // WithApproval wires the approval flow: the store that holds tokens, parked
@@ -167,6 +170,7 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 		CallID: out.CallID, Agent: id.AgentName, Owner: id.OnBehalfOf, KeyID: id.KeyID, Subject: id.Subject(),
 		SessionID: c.SessionID, Client: c.Client, Tool: c.Tool, Args: args,
 		RuleID: d.RuleID, Reason: d.Reason, Scope: d.Scope, Approvers: d.Approvers, JTI: jti, RequestedAt: now, ExpiresAt: expires,
+		ActorChain: id.Chain(), Owners: id.Owners,
 	}
 	if err := b.approvals.CreateParkedCall(ctx, p); err != nil {
 		b.log.Error("parking failed", "call", out.CallID, "err", err)
@@ -195,9 +199,27 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 	return out
 }
 
-// identityOf rebuilds the parked agent's identity from the row.
+// identityOf rebuilds the parked agent's identity from the row. A delegated
+// call keeps its delegation (from the subject), its chain and its owners, so
+// the decision-time check re-walks the delegation, the trail rows written
+// after the decision carry the chain, and an approved execution intersects
+// the same grants the request would have (Phase 31).
 func identityOf(p *store.ParkedCall) *agentid.Identity {
-	return &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID}
+	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID}
+	if d := agentid.DelegationOf(p.Subject); d > 0 {
+		id.Delegation, id.Kind, id.Owners = d, agentid.KindDelegated, p.Owners
+		id.ActorChain = agentid.SplitChain(p.ActorChain)
+		if n := len(id.ActorChain); n >= 2 {
+			id.Delegator = id.ActorChain[n-2]
+		}
+	}
+	return id
+}
+
+// inChain reports whether agent is the parked call's presenter or any agent
+// its authority passed through.
+func inChain(p *store.ParkedCall, agent string) bool {
+	return p.Agent == agent || slices.Contains(agentid.SplitChain(p.ActorChain), agent)
 }
 
 // callOf rebuilds the parked call.
@@ -231,6 +253,7 @@ func (b *Broker) PendingApprovals(ctx context.Context) ([]PendingApproval, error
 		out = append(out, PendingApproval{
 			CallID: p.CallID, Tool: p.Tool, Args: callOf(p).Args, Agent: p.Agent, Owner: p.Owner,
 			RuleID: p.RuleID, Reason: p.Reason, Scope: p.Scope, Approvers: p.Approvers, RequestedAt: p.RequestedAt, ExpiresAt: p.ExpiresAt,
+			ActorChain: p.ActorChain,
 		})
 	}
 	return out, nil
@@ -288,7 +311,9 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:not-an-approver")
 		return Outcome{}, ErrNotApprover
 	}
-	if strings.EqualFold(a.Name, p.Owner) {
+	// Four-eyes covers the root owner the call is on behalf of and, for a
+	// delegated call, every owner of an agent in the chain (Phase 31).
+	if strings.EqualFold(a.Name, p.Owner) || slices.ContainsFunc(p.Owners, func(o string) bool { return strings.EqualFold(a.Name, o) }) {
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes")
 		return Outcome{}, ErrFourEyes
 	}
@@ -431,23 +456,36 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 }
 
 // WithdrawAllOf cancels every parked call of one agent on behalf of an
-// administrator (Phase 19: retirement, and whatever else ends an agent's run).
-// Each row delete is the claim, so a human deciding the same call at the same
-// instant loses or wins whole; the agent collects `failed: <reason>` on any
-// replica. Returns how many calls were withdrawn.
+// administrator (Phase 19: retirement, and whatever else ends an agent's run),
+// including every call made under a delegation that passed through it (Phase
+// 31): stopping a parent stops its children. Each row delete is the claim, so
+// a human deciding the same call at the same instant loses or wins whole; the
+// agent collects `failed: <reason>` on any replica. Returns how many calls
+// were withdrawn.
 func (b *Broker) WithdrawAllOf(ctx context.Context, agent, reason string) int {
+	return b.WithdrawWhere(ctx, func(p *store.ParkedCall) bool { return inChain(p, agent) }, reason)
+}
+
+// WithdrawSubjects cancels every parked call bound to one of the subjects (a
+// revoked delegation and those below it, Phase 31).
+func (b *Broker) WithdrawSubjects(ctx context.Context, subjects []string, reason string) int {
+	return b.WithdrawWhere(ctx, func(p *store.ParkedCall) bool { return slices.Contains(subjects, p.Subject) }, reason)
+}
+
+// WithdrawWhere cancels every parked call match selects, as WithdrawAllOf.
+func (b *Broker) WithdrawWhere(ctx context.Context, match func(p *store.ParkedCall) bool, reason string) int {
 	if b.approvals == nil {
 		return 0
 	}
 	rows, err := b.approvals.ListParkedCalls(ctx, time.Now().UTC())
 	if err != nil {
-		b.log.Error("withdraw-all: listing parked calls failed", "agent", agent, "err", err)
+		b.log.Error("withdraw: listing parked calls failed", "reason", reason, "err", err)
 		return 0
 	}
 	n := 0
 	for i := range rows {
 		p := &rows[i]
-		if p.Agent != agent {
+		if !match(p) {
 			continue
 		}
 		if err := b.approvals.DeleteParkedCall(ctx, p.CallID); err != nil {
@@ -554,6 +592,9 @@ func (b *Broker) chainApproval(ctx context.Context, id *agentid.Identity, p *sto
 	detail := fmt.Sprintf("call:%s tool:%s args_sha256:%s decider:%s", p.CallID, Field(p.Tool, 64), argsHash, Field(decider, 64))
 	if extra != "" {
 		detail += " " + extra
+	}
+	if chain := id.Chain(); chain != "" {
+		detail += " actor_chain:" + chain
 	}
 	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: p.Scope, SessionID: p.SessionID, Client: p.Client})
 	if err != nil {

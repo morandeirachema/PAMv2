@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 shipped and the review fixes (v0.1.30) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–31 shipped (v0.1.31) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -56,7 +56,7 @@ session path at all. Consequences:
 flowchart TB
     subgraph Z0["Zone 0: agents (untrusted)"]
         AG["AI agent · MCP client<br/>Claude Code, IDE agents, orchestrators"]
-        SUB["Sub-agent<br/>(delegated identity, later phase)"]
+        SUB["Sub-agent<br/>(delegated bearer, Phase 31)"]
     end
 
     subgraph ZH["Zone H: humans (semi-trusted, authenticated)"]
@@ -147,6 +147,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
 | **Custody rotation** | Every long-lived key has a rotation path with no mixed state: the master key by an all-or-nothing re-wrap checked at start, the head signer by a signed hand-over every replica follows, and the bootstrap key by stopping to work once an administrator exists | ✅ Phase 29 |
+| **Delegation chains** | An orchestrator mints a short-lived bearer for a registered sub-agent, narrowed to tools it may call itself; the sub-agent's calls are its own, carry the actor chain and the root owner, reach only targets the whole chain holds, need an approver outside the chain, and stop when anything above them stops | ✅ Phase 31 |
 | **Administration MCP** | A read-only MCP endpoint on the administration listener for humans' own assistants, under the human's own token: eleven `pam___*` tools gated like their REST twins, every call in the trail under the human, the agents' rate per human, nothing that writes; not the broker, so no policy, chain row or parked call | ✅ Phase 30 |
 
 ## 4. Identities and roles
@@ -165,8 +166,15 @@ may instead be **bound to a workload identity**: a token from an issuer the oper
 Kubernetes service account, a SPIFFE JWT-SVID, an OIDC provider) whose subject is the binding
 authenticates it, no key exists to copy, and policy sees `caller.identity_kind: jwt`. With a
 resource configured (Phase 28) PAMvMCP is an OAuth 2.1 protected resource: such tokens must
-name it as their audience, and their scopes (`pam:inventory`, `pam:tools`) bound what they may ask. RFC 8693
-delegation, so a sub-agent's call carries its whole actor chain, is a later phase.
+name it as their audience, and their scopes (`pam:inventory`, `pam:tools`) bound what they may ask.
+
+Since Phase 31 an orchestrating agent can **delegate**: the `delegate` tool, under policy, mints
+a short-lived bearer for a registered sub-agent, narrowed to tools the orchestrator may call
+itself. The sub-agent authenticates as itself with the chain attached (RFC 8693 `act`, written
+flat as `orch>worker`): it reaches only targets every agent in the chain holds, every record of
+its calls names the chain and the root owner, policy sees `caller.delegator`, and no owner of an
+agent in the chain may approve its call. The chain is re-checked on every request, so stopping
+any agent above the sub-agent stops the sub-agent too; nothing is cached.
 
 An agent also carries **context** an administrator records, never anything it declares about
 itself: a purpose, a *kind* (the client family: `claude-code`, `cursor`, …) and an
@@ -334,6 +342,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 31 (v0.1.31).** The sub-agent of Zone 0 is real (§2, §3): a delegated bearer an orchestrator mints under policy, narrowed to its own tools and the chain's targets, the chain on every record, stopped with anything above it. No new zone or flow: the same front door, the same broker loop. |
 | 2026-10-22 | **Phase 29 (v0.1.28).** Custody rotation (§3, §4): the master key re-wraps all-or-nothing and is checked at start, the head signer rotates with an endorsed lineage every replica follows, the bootstrap key is bootstrap only. No change to zones or flows. |
 | 2026-10-22 | **Review fixes (v0.1.30).** G40–G49 closed: database results are redacted, an operator stop is not agent risk, workload login cannot be stalled by one issuer, signer rotation is a compare-and-swap. No change to zones or flows. |
 | 2026-10-22 | **Phase 30 (v0.1.29).** A human's own assistant joins Zone H as an MCP client of the administration path (§2): it reads with the human's token and writes nothing. §3 extended. Zone boundaries unchanged: the agent listener never carries the surface. |

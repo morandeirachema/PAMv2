@@ -147,11 +147,18 @@ type Caller struct {
 	// value operator on them never matches an agent without context.
 	AgentKind   string
 	Environment string
+	// Delegator and Chain describe a delegated caller (Phase 31): the agent
+	// that delegated and every agent the authority passed through, root first
+	// and the presenter last. Both are empty for a caller that holds its own
+	// credential, so caller.delegator is absent then and a value operator on it
+	// never matches an undelegated call.
+	Delegator string
+	Chain     []string
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -168,6 +175,10 @@ func (c Caller) attr(field string) (string, bool) {
 		return c.AgentKind, c.AgentKind != ""
 	case "environment":
 		return c.Environment, c.Environment != ""
+	case "delegator":
+		return c.Delegator, c.Delegator != ""
+	case "actor_chain":
+		return strings.Join(c.Chain, ">"), len(c.Chain) > 0
 	}
 	return "", false
 }
@@ -194,14 +205,15 @@ type Rule struct {
 }
 
 // matchesCaller reports whether the rule's principal side admits the caller.
-// Agents matches the presenter; NotAgents excludes the presenter or the
-// accountable party, because an exclusion that only looked at the presenter
-// would be escaped by delegating.
+// Agents matches the presenter; NotAgents excludes the presenter, the
+// accountable party or any agent the authority passed through (Phase 31),
+// because an exclusion that only looked at the presenter would be escaped by
+// delegating.
 func (r Rule) matchesCaller(c Caller) bool {
 	if len(r.Agents) > 0 && !slices.Contains(r.Agents, c.Agent) {
 		return false
 	}
-	for _, id := range []string{c.Agent, c.OnBehalfOf} {
+	for _, id := range append([]string{c.Agent, c.OnBehalfOf}, c.Chain...) {
 		if id != "" && slices.Contains(r.NotAgents, id) {
 			return false
 		}

@@ -234,6 +234,7 @@ type Store interface {
 	ReviewStore
 	AgentBindingStore
 	RewrapStore
+	DelegationStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -483,6 +484,12 @@ type ParkedCall struct {
 	JTI         string          `json:"-"` // the resume token's hash
 	RequestedAt time.Time       `json:"requested_at"`
 	ExpiresAt   time.Time       `json:"expires_at"`
+	// ActorChain and Owners are set when a delegated identity parked the call
+	// (Phase 31): the agents the authority passed through (`orch>worker`) and
+	// every human owning one of them, none of whom may approve it. Owner is the
+	// root agent's owner, the human the call is on behalf of.
+	ActorChain string   `json:"actor_chain,omitempty"`
+	Owners     []string `json:"owners,omitempty"`
 }
 
 // ParkedCallStore persists parked calls. DeleteParkedCall is the claim: the one

@@ -191,7 +191,8 @@ func (s *Server) retireAgent(ctx context.Context, k *store.AgentKey, actor strin
 	if s.opts.Broker != nil {
 		parked = s.opts.Broker.WithdrawAllOf(ctx, k.Name, "agent retired")
 	}
-	if err := s.mustAudit(ctx, actor, store.ActionAgentRetired, fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d", k.Name, k.ID, k.Owner, grants, parked)); err != nil {
+	delegations := s.revokeDelegationsOf(ctx, k.Name, actor) // Phase 31
+	if err := s.mustAudit(ctx, actor, store.ActionAgentRetired, fmt.Sprintf("agent:%s id:%d owner:%s grants:%d parked:%d delegations:%d", k.Name, k.ID, k.Owner, grants, parked, delegations)); err != nil {
 		return grants, parked, fmt.Errorf("%w: %v", errAuditUnavailable, err)
 	}
 	s.alert(ctx, store.ActionAgentRetired, actor, fmt.Sprintf("agent %s retired by %s: %d grants removed, %d parked calls withdrawn", k.Name, actor, grants, parked))

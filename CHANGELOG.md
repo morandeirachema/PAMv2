@@ -6,6 +6,37 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.31 — 2026-10-22
+
+- Phase 31 — delegation chains. A native `delegate {agent, minutes, tools}` tool lets an
+  orchestrating agent mint a short-lived bearer (`pamd_` + 64 hex, stored as SHA-256, returned
+  once in a `Sensitive` result) for a registered child agent, narrowed to tools the delegator
+  may call itself; policy decides who may delegate, to whom and for how long, like any tool.
+  `PAM_DELEGATION_MAX_MIN` (default 60, at most a day); never past the delegator's own expiry.
+- The child authenticates as itself with the chain attached: `caller.identity_kind:
+  delegated`, the new `caller.delegator` and `caller.actor_chain`, `on_behalf_of` the root
+  agent's current owner. It sees and calls only the delegated subset (`denied: tool not
+  delegated to this agent` otherwise) and reaches only targets every agent in the chain is
+  granted. `not_agents` now excludes every agent in a chain. Nesting up to three hops.
+- Every request re-walks the ancestry, so disabling the delegator pauses the child at once on
+  every replica; killing, retiring or risk-suspending an agent also revokes every delegation
+  whose chain names it (`delegations:N` on `agent.killed`, `agent.retired`, `agent.suspended`)
+  and withdraws the parked calls made under them. `GET /api/delegations` (`read_audit`),
+  `POST /api/delegations/{id}/revoke` (`approve`; ends everything nested under it); the minute
+  sweep removes expired rows.
+- Chain and trail rows of a delegated call carry `actor_chain:a>b`; four-eyes refuses every
+  owner along the chain; parked calls keep the chain and owners (`parked_calls.actor_chain`,
+  `owners`). New actions `delegation.issued` (fail-closed), `delegation.revoked`,
+  `delegation.expired` (OCSF API Activity Create/Delete). `POST /api/policy/evaluate` takes a
+  `delegation` id; `simulate` replays delegated rows as delegated. A workload identity now
+  expires with its token. Migration `0015_delegations`.
+- Proof: `api.TestDelegateMintsANarrowedBearer`, `TestDelegationFourEyes`,
+  `TestStoppingTheParentStopsTheChild`, `TestDelegationExpiryAndRevoke`,
+  `TestNestedDelegation`, `TestDelegationWhatIf`, live `TestDelegationAcrossReplicasPostgres`;
+  `agentid.TestDelegationVerifier`, `TestWithDelegations`, `TestDelegationTokenShape`;
+  `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`;
+  storetest `delegations`.
+
 ## v0.1.30 — 2026-10-22
 
 - Review fixes for Phases 19–30. A code review of `v0.1.17..v0.1.29` is recorded in

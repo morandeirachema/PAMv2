@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 and the review fixes (v0.1.30). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–31 (v0.1.31). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -127,6 +127,7 @@ message naming the variable.
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
 | `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
 | `PAM_JIT_MAX_MIN` | `480` | Longest window one `request_access` may ask for, in minutes (1–43200) |
+| `PAM_DELEGATION_MAX_MIN` | `60` | Longest life of one `delegate` bearer, in minutes (1–1440); it never outlives the delegating agent either (§6.11) |
 | `PAM_DB_SSLMODE` | `require` | TLS toward postgres targets: `require`, `verify-full`, `verify-ca`, or `disable` (lab only) |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS |
@@ -627,6 +628,89 @@ no longer exists is 404 (the screen was stale); a kind that is not one of the se
 Console: menu 10, *Access Reviews*: Opt / Kind / Subject / Evidence / Suggest, `1=Certify`
 (a note is asked), `4=Revoke` (confirmed), `5=Display`.
 
+### 6.11 Delegation chains: `delegate`
+
+An orchestrating agent that spawns sub-agents should not hand them its own key. Instead it
+calls `delegate`, and PAMvMCP mints a **short-lived bearer for a registered child agent**,
+narrowed to tools the orchestrator may call itself. The child is an ordinary agent (§6.3) with
+its own owner; the bearer lets it act *for the orchestrator*, and every record says so.
+
+| Argument | Meaning |
+|---|---|
+| `agent` | the registered child (must be active, and not already in the chain) |
+| `minutes` | 1 … `PAM_DELEGATION_MAX_MIN` (default 60); the bearer also ends when the delegator's own key, delegation or workload token does |
+| `tools` | up to 32 tool names, each one the delegator may call (it exists, policy could allow the delegator, it is in the delegator's own subset when the delegator is itself delegated; an upstream `<target>__<tool>` also needs its target granted along the chain) |
+
+`delegate` is a brokered tool, so **policy decides who may delegate, to whom and for how
+long**, and `require_approval` works as for any tool:
+
+```yaml
+- id: orchestrator-delegates
+  tool: delegate
+  agents: [sre-copilot]
+  when:
+    args.agent: { in: [sre-worker-1, sre-worker-2] }
+    args.minutes: { lte: 30 }
+  effect: allow
+- id: delegated-reads-only
+  tool: list_targets
+  when: { caller.delegator: sre-copilot }   # absent for any agent using its own credential
+  effect: allow
+```
+
+The result is `{delegation, agent, token, tools, actor_chain, expires_at}`. The `token`
+(`pamd_` followed by 64 hex characters) is returned **once** and stored only as its SHA-256; the
+result is marked sensitive, so it is never shortened or cached, and a parked `delegate` keeps its
+outcome sealed by the vault until the orchestrator collects it. The orchestrator passes the token
+to the sub-agent, which uses it as its bearer on its own MCP session (§9):
+
+```bash
+# the orchestrator, on its own session
+{"name":"delegate","arguments":{"agent":"sre-worker-1","minutes":15,"tools":["list_targets","ssh_exec"]}}
+# → {"delegation":7,"agent":"sre-worker-1","token":"pamd_3f…","tools":["list_targets","ssh_exec"],
+#    "actor_chain":"sre-copilot>sre-worker-1","expires_at":"…"}
+# the sub-agent: Authorization: Bearer pamd_3f…
+```
+
+What the sub-agent gets, and does not:
+
+- It is **itself**, with the chain attached: the trail's actor is `sre-worker-1`, every chain and
+  trail row of its calls carries `actor_chain:sre-copilot>sre-worker-1`, `on_behalf_of` is the
+  owner of the root agent (`sre-copilot`'s owner), and policy sees `caller.identity_kind:
+  delegated`, `caller.delegator` and `caller.actor_chain`.
+- Only the delegated tools: `tools/list` shows the subset (narrowed again by policy); any other
+  tool is `denied` with `tool not delegated to this agent` before policy.
+- Only targets **every agent in the chain** is granted: a target granted to the worker but not to
+  the orchestrator stays invisible and unreachable through the delegation (the worker's own key
+  still reaches it). Delegation never widens access.
+- Four-eyes covers the chain: neither the root owner nor the owner of any agent in the chain may
+  approve the sub-agent's parked call (§10); the queue shows `actor_chain`.
+- It may hand on what it holds if `delegate` is in its subset, up to three hops
+  (`a>b>c>d`); delegating back up the chain is refused.
+
+Stopping it, from above:
+
+| You do | The sub-agent |
+|---|---|
+| disable the delegator (§6.3) | refused at its next request on every replica; works again when the delegator is enabled (the chain is checked per request) |
+| kill (§10.1), retire (§6.3) or a risk suspension (§6.9) of any agent in the chain | refused at once; the delegations whose chain names that agent are **revoked for good** (re-enabling does not bring them back) and their parked calls withdrawn; the agent's row counts them (`delegations:N`) |
+| revoke the delegation | refused at once, with everything nested under it; parked calls withdrawn |
+| nothing | the bearer expires; the minute sweep deletes the row and audits `delegation.expired` |
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/delegations?agent=sre-worker-1"      # read_audit
+# [{"id":7,"parent":"sre-copilot","child":"sre-worker-1","tools":[…],"actor_chain":"sre-copilot>sre-worker-1",
+#   "root_owner":"alice","expires_at":"…","status":"live",…}]
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/delegations/7/revoke" -d '{"reason":"task done"}'   # approve
+# {"delegation":{…,"status":"revoked","revoked_by":"bob"},"below":0,"parked":1}
+```
+
+The trail: `delegation.issued` under the orchestrator (the id, parent, child, chain, tools,
+minutes, expiry, root owner, the call and who allowed it, never the token; refused outright if the
+trail cannot record it), `delegation.revoked` under the human, `delegation.expired` under
+`system`. A what-if for a delegated call: `POST /api/policy/evaluate {"delegation": 7, "tool": …}`
+(§7.1).
+
 ## 7. Policy
 
 `PAM_POLICY_FILE` is YAML. Rules are evaluated top to bottom; the first match wins; **no match
@@ -658,8 +742,10 @@ Operators on a condition: a bare value (equals), `not`, `in`, `not_in`, `present
 cannot be satisfied by leaving the argument out. Use `{ present: false }` to say "this argument
 must not be supplied". Conditions may also read the verified caller: `caller.agent`,
 `caller.on_behalf_of`, `caller.identity_kind` (`key` for a static key, `jwt` for an agent bound to a
-workload identity, §6.3.1), and the registry context `caller.agent_kind` and
-`caller.environment` (§6.3). The two context attributes are **absent** for an agent whose
+workload identity, §6.3.1, `delegated` for a delegated bearer, §6.11), the registry context
+`caller.agent_kind` and `caller.environment` (§6.3), and for a delegated caller
+`caller.delegator` and `caller.actor_chain` (`orch>worker`; both absent otherwise). `not_agents`
+excludes an agent wherever it sits in a chain, so it cannot be escaped by delegating. The two context attributes are **absent** for an agent whose
 administrator set none, so a value operator on them never admits an agent without context:
 
 ```yaml
@@ -1110,6 +1196,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 31 (v0.1.31): §6.11 delegation chains (`delegate`, what the sub-agent gets, stopping it from above, `/api/delegations`), §3 `PAM_DELEGATION_MAX_MIN`, §7 `caller.delegator` / `caller.actor_chain` / `identity_kind: delegated` and chain-wide `not_agents`. |
 | 2026-10-22 | Phase 29 (v0.1.28): §12 re-wrap, signer rotation and the bootstrap-only key with the upgrade note; §3 `PAM_API_KEY_MODE`, `PAM_MASTER_KEY_OLD`; §2 `-rewrap`; §8 the lineage; §13 two rows. |
 | 2026-10-22 | Phase 30 (v0.1.29): §9.1 your assistant on PAMvMCP (`/admin/mcp`, the eleven read-only tools and their capabilities, the token as you acting, the per-human rate), `PAM_ADMIN_MCP` in §3. |
 | 2026-10-22 | Review fixes (v0.1.30): §6.8 `release_access` answers, §6.9 a re-enable restarts the risk window, §8 OCSF findings and concurrent signer rotation, §10.1 stopped calls, §6.3.1 JWKS retry, §7.1 replay of bound agents. |
