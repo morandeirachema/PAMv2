@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–22 shipped (v0.1.21). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–23 shipped (v0.1.22). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -74,7 +74,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp), Host, Port, Database, URL, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL |
 | `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header), HeaderName, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON` (Phase 19); a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
-| `TargetGrant` | `ID, TargetID, Agent (name)` | the only path from an agent to a target |
+| `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies (Phase 23) |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
 | `AuditEvent` | `ID, TS, Actor, Action, Detail` | the primary trail |
 | `ChainEvent` | `ID, TS, Actor, OnBehalfOf, Action, Detail, Scope, SessionID, Client, PrevHash json:"-", HMAC` | the broker chain (§2.6); `SessionID`/`Client` index a run and are HMAC-covered whenever set (Phase 12) |
@@ -107,6 +107,12 @@ deleted; `ErrConflict` when already retired, `ErrNotFound` when unknown; both st
 empty hash in `GetAgentKeyByTokenHash`); `SettingStore` (Phase 22, migration `0009_settings`:
 `settings(key, value, updated_at)`): `GetSetting` (`ErrNotFound` when unset) and `PutSetting`
 (`ON CONFLICT DO UPDATE`, the last writer wins, which is what a cluster-wide switch needs);
+`GrantLifecycleStore` (Phase 23, migration `0010_grant_expiry`: `expires_at`, `granted_by`,
+`justification`, `last_used_at` on `target_grants`, a partial index on `expires_at`):
+`TouchGrant`, `SweepExpiredGrants` (one `DELETE … WHERE expires_at <= now RETURNING`, so two
+replicas sweeping at once never both claim a row), `DeleteGrantFor(targetID, agent)`;
+`CreateGrant` persists the new fields and `ListGrants` returns them (memstore clones the time
+pointers, as for keys);
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -229,6 +235,21 @@ candidate with `policy.Load`, walks `ListChainAfter` in pages of 500 over the `v
 rows (`requested` without `approver:`, `denied`, `pending_approval`), fetches the arguments by
 `args_sha256`, and compares effects; both audit under the human and never touch the chain.
 
+`ArgChecker` (Phase 23) is an optional `Tool` extension, `CheckArgs(args) error`, that
+`ProcessCall` applies right after `ValidateArgs` and before the digest store and policy: bounds
+the type schema cannot express (a window of minutes, a justification's length) refuse the call
+as `failed` before anyone is asked to approve it. `withRule(ctx, ruleID)` / `RuleOf(ctx)`
+(`rulectx.go`) carry the allowing rule's id into `Execute` the way `WithApproved`/`ApprovedBy`
+carry the approver, so a tool that writes a record of its own can attribute it.
+`api/tool_jit.go`: `request_access` (needs no grant; the target must exist, `target not
+available` otherwise; a live grant already held is returned with `existing: true`; an expired
+one not yet swept is replaced; `granted_by` = `ApprovedBy` or `policy:` + `RuleOf`; audits
+`grant.jit_issued`) and `release_access` (`DeleteGrantFor`; `no grant to release`; audits
+`grant.released`); `api.SweepExpiredGrants(ctx, st, now)` is what main's minute ticker calls
+beside `SweepExpiredParked`, auditing `grant.expired` per row under `system`. `grantedTarget`
+and `agentTargets` apply `Live(now)`; `grantedTarget` stamps `last_used_at` at most once a
+minute. `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`.
+
 ### 2.9 `mcp` ✅
 
 **Server (Streamable HTTP, revisions 2025-06-18 / 2025-03-26 / 2024-11-05 negotiated):**
@@ -307,6 +328,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
 | `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
+| `PAM_JIT_MAX_MIN` | `480` | Longest `request_access` window in minutes (1–43200) |
 | `PAM_DB_SSLMODE` | `require` | `require` \| `verify-full` \| `verify-ca` \| `disable` toward postgres targets |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP TLS |
@@ -322,7 +344,9 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `credential.create` / `credential.delete` | 1 | never carries the secret |
 | `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19 |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
-| `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14) |
+| `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
+| `grant.jit_issued` / `grant.released` | 23 | under the agent: `target:` `agent:` `id:` `minutes:` `expires_at:` `granted_by:"…"` `justification:"…"` / `target:` `agent:` |
+| `grant.expired` | 23 | actor `system`, written by the minute sweep: `target:` `agent:` `id:` `granted_by:"…"` `expires_at:` |
 | `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) |
 | `auth.denied` | 1 | a request refused for a missing capability |
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix), `approver:` when a human approved it, `session:`, `client:` |
@@ -369,6 +393,10 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 14. While the kill switch is engaged no brokered call runs, no parked call is collected or
     withdrawn and no decision is taken, on any replica; its state is one store row read at most
     a second ago, and a replica that cannot read it refuses (Phase 22).
+15. A grant past its expiry is absent for every tool and listing on every replica
+    (`store.TargetGrant.Live`) before any sweep runs; the sweep only removes the row and audits
+    it. A `request_access` whose window or justification is out of bounds is refused before
+    policy, so no human is ever asked to approve a call that cannot run.
 
 ## 7. Testing
 
@@ -389,6 +417,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 20: `api.TestPolicySimulation` (recorded allow and deny rows replayed; evaluate writes no chain row and changes no counted call, `refused` before policy, 404/400 paths; a tightened candidate reports exactly the newly denied calls and a loosened one the newly allowed denial; `since`, `limit`; a bad candidate is 400 with the loader's message and the live engine still answers; an auditor may, an agent key is 401); `broker.TestParseFieldsRoundTrip`, `TestParseFieldsMalformed`, `TestValidToolName`; `main.TestCheckPolicy`. ✅
 - Phase 21: `redact` (every built-in on a positive and a negative sample, exact longest-first and counted once, JSON validity across escapes and numbers, an extra-pattern file, zero patterns refused, `Watch` reload and keep-previous); `broker.TestOpenedSecretsScrubbedAndForgotten` (opened values scrubbed, forgotten before `ProcessCall` returns, counted in the outcome, the cache, the chain and the hook); `api.TestResultRedaction` end to end (the host prints its own password and the agent gets the token once, an upstream private key comes back scrubbed twice, a benign result is untouched with `redactions:0`, trail and alert under the agent, no secret anywhere). ✅
 - Phase 22: `api.TestKillSwitchAcrossReplicas` (two servers over one store: engage on A, a call on B denied with the reason and chained, resume and withdraw refused without spending the token, decision 409, initialize and tools/list still answering, the state visible from B; release on B, A executes within a second and the parked call is still pending; kill one agent on A: 401 on B, parked call withdrawn and collected as `failed: killed` after re-enable, the other agent untouched, 409 on a retired agent; auditor 403, reason required, double engage/release 409; the trail names the human and the alerts fire), `broker.TestKillSwitchGate` (denied before policy with the reason, chained; bare reason; released executes; chain down → `failed … verdict not recorded`), storetest `settings`. ✅
+- Phase 23: `storetest` gains `grantLifecycle` (fields round trip, `Live`, clone isolation, `TouchGrant`, a sweep that deletes and returns exactly the expired rows and nothing on a second pass, release by pair); `api.TestJustInTimeAccess` (no grant → invisible and refused; `request_access` parks; the owner is 403 and the group approver 200; collected `granted_by: bob` with a ~30-minute expiry; the target lists and `uptime` runs on the in-process sshd; the row carries issuer, justification and last use; release → invisible, refused, nothing to release twice; a rule issues `policy:jit-stg` and a repeat returns `existing: true`; over the rule's bound is `denied`, over the cap or without a justification `failed` before policy; an expired grant lists nothing before the sweep, the sweep removes it and audits `grant.expired` under `system`; a REST grant with `expires_in_minutes` carries the expiry and `admin`, out-of-range is 400). ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -398,6 +427,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | --- | --- |
 | 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch: `store.SettingStore` (memstore/pgstore `settings.go`, migration `0009_settings`, storetest `settings`), `broker.WithKillSwitch`/`engaged`/`KillSwitchReason`/`ErrKillSwitch`/`IsKillSwitchRefusal` (the gate right after the name shape in `ProcessCall`; `Resume`/`WithdrawByToken` refuse without spending; `Decide` refuses and chains `approval.refused reason:kill-switch`), `api/killswitch.go` (`killRoutes`, `killState`, `killCache` with a one-second TTL, `killSwitchEngaged` fail-closed, `setKillSwitch` put-then-audit-else-put-back, `killAgent`), `approvals.go` maps `ErrKillSwitch` to 409, `mcp_handlers.go` records nothing for a refused resume or withdraw, console menu 8 `killswitch` screen + option 3 + the header banner. Routes 39 → 42. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
+| 2026-10-22 | **Phase 23 (v0.1.22).** `store.TargetGrant.{ExpiresAt,GrantedBy,Justification,LastUsedAt}` + `Live`, `store.GrantLifecycleStore` (memstore/pgstore `grants_jit.go`, migration `0010_grant_expiry`, storetest `grantLifecycle`), `broker.ArgChecker` + `withRule`/`RuleOf` (`rulectx.go`), `api/tool_jit.go` (`request_access`, `release_access`, `SweepExpiredGrants`), `grantedTarget`/`agentTargets` apply `Live` and touch, `createGrant` takes `expires_in_minutes`/`justification`, `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`, main's ticker sweeps grants, console grants columns + F6 fields, `deploy/policy.example.yaml` JIT rules. No route change. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** `api/simulate.go` (`policyRoutes`, `evaluatePolicy`, `simulatePolicy`, `verdictActions`, `liveEngine`, `ActionPolicyEvaluated`/`ActionPolicySimulated`), `broker/fields.go` (`ParseFields`, `CallerOf`, `ArgCap`, `ValidToolName`), `cmd/pamvmcp/checkpolicy.go` (`-checkpolicy`), console `evalpolicy` screen (menu 7). Routes 36 → 38. No schema or env change. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** New package `redact` (§2.12): `Set`, `Builtin`, `Load`/`Parse`, `Exact`, `ScrubString`/`ScrubValue`/`Scrub`, `Watch`. `broker`: `opened` holder + `MarkOpened`, `WithRedactor`, `WithOnRedacted`, `Outcome.Redactions`, `redactions:N` on every executed chain row, `ActionResultRedacted` (`store/actions.go`). `api`: `MarkOpened` in `ssh_exec`, `db_query`, `upstreamClient`; `onRedacted` → trail + alert. `config.RedactFile` / `PAM_REDACT_FILE`; main wiring + watcher. `sshtest` `showpw`, `mcptest` `pem`. Wire change: an outcome may carry `redactions`. No route or schema change. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |

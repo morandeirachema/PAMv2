@@ -337,7 +337,7 @@ func (m *Memstore) CreateGrant(_ context.Context, g *store.TargetGrant) error {
 		}
 	}
 	g.ID, g.CreatedAt = m.id(), time.Now().UTC()
-	m.grants[g.ID] = *g
+	m.grants[g.ID] = cloneGrant(*g)
 	return nil
 }
 
@@ -345,6 +345,9 @@ func (m *Memstore) ListGrants(_ context.Context, targetID int64) ([]store.Target
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	all := sortedByID(m.grants, func(g store.TargetGrant) int64 { return g.ID })
+	for i := range all {
+		all[i] = cloneGrant(all[i])
+	}
 	if targetID <= 0 {
 		return all, nil
 	}

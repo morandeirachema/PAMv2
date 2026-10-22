@@ -248,16 +248,16 @@ access at once.
 - Console: menu 8 *Emergency Stop* (STOP / RELEASE with a reason, confirmed); option 3=Kill on the agents screen; `*** KILL SWITCH ENGAGED ***` on every screen while it holds.
 - Proof (`api.TestKillSwitchAcrossReplicas`, `broker.TestKillSwitchGate`, storetest `settings`): two replicas, engage on A, a call on B is denied at once and the denial is in the chain; the parked call can be neither collected nor withdrawn and its token is not spent; the decision is 409; sessions and listings still answer; release on B restores A within a second with the parked call intact; killing one agent on A is 401 on B, its parked call is withdrawn, the other agent is untouched; an auditor may read the state and may not throw it; the trail names the human for every step and the alerts fire.
 
-### Phase 23 — Time-bound grants and just-in-time access ⬜ (v0.1.22)
+### Phase 23 — Time-bound grants and just-in-time access ✅ (2026-10-22, v0.1.22)
 
 Idira's *Agent Identity Broker* grants "just-in-time, least-privilege access for the duration of
 a task" and revokes it when the task completes; Entitle and Password Safe do the same for
 entitlements and secrets.
 
 - `TargetGrant` gains `expires_at`, `granted_by`, `justification`, `last_used_at` (migration 0010). An expired grant is absent for every tool and for `tools/list`; the minute sweep deletes it and audits `grant.expired`.
-- Two native tools: `request_access {target, minutes, justification}` and `release_access {target}`. Policy governs them like any tool (`require_approval` is the expected effect for production); when the call executes, by policy or by a human, the grant is written with its expiry, capped by `PAM_JIT_MAX_MIN` (default 480). `release_access` is the agent handing the privilege back when the task is done.
-- `POST /api/targets/{id}/grants` accepts `expires_in_minutes`; listings and the console show expiry and age.
-- Proof: an agent with no grant requests access, the call parks, the approver grants, the agent sees the target and runs `uptime`, releases, and the target is invisible again; a grant expiring mid-run is refused on the next call; the grant row names who granted it and why.
+- Two native tools: `request_access {target, minutes, justification}` and `release_access {target}`. Policy governs them like any tool (`require_approval` is the expected effect for production); when the call executes, by policy or by a human, the grant is written with its expiry, capped by `PAM_JIT_MAX_MIN` (default 480) and attributed to the approver or to `policy:<rule id>`; a live grant already present is returned unchanged. The window and the justification are refused before policy (`broker.ArgChecker`), so an impossible request is never parked. `release_access` is the agent handing the privilege back when the task is done.
+- `POST /api/targets/{id}/grants` accepts `expires_in_minutes` (≤ 30 days) and `justification`; listings and the console show expiry, issuer and last use.
+- Proven (`api.TestJustInTimeAccess`, storetest `grantLifecycle`): an agent with no grant requests access, the call parks, the owner cannot approve it, the approver grants, the agent collects `granted_by: bob`, sees the target and runs `uptime` on the in-process sshd, releases, and the target is invisible again; a rule issues a staging grant as `policy:jit-stg` and a repeat request changes nothing; an over-cap window or a missing justification is `failed` before policy; an expired grant is absent before the sweep and audited by it; the grant row names who granted it and why.
 
 ### Phase 24 — Risk signals ⬜ (v0.1.23)
 

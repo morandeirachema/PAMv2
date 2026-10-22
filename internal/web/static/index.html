@@ -225,17 +225,19 @@ ${rows}
   grants: {
     async load() { try { S.data.rows = await api('GET', `/api/targets/${S.data.target.id}/grants`); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((g, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(g.id)}</td><td>${esc(g.agent)}</td><td>${esc(g.created_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((g, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(g.id)}</td><td>${esc(g.agent)}</td><td class="${g.expires_at ? 'amber' : ''}">${esc(g.expires_at || 'standing')}</td><td>${esc(g.granted_by || '—')}</td><td>${esc(g.last_used_at || '—')}</td><td>${esc(g.created_at)}</td></tr>`).join('');
       return header(`Work with Grants — ${esc(S.data.target.name)}`) + `
  Type options, press Enter.          <span class="dim">A grant is the only path from an agent to this target.</span>
-   4=Delete
-<table><tr><th>Opt</th><th>Id</th><th>Agent</th><th>Created</th></tr>${rows}</table>
+   4=Delete   5=Display
+<table><tr><th>Opt</th><th>Id</th><th>Agent</th><th>Expires</th><th>Granted by</th><th>Last used</th><th>Created</th></tr>${rows}</table>
 
    Grant agent . . . . . <input id="f-agent" size="30" autocomplete="off">   <span class="dim">F6 to add</span>
+   Minutes . . . . . . . <input id="f-minutes" size="6" value="0" autocomplete="off">   <span class="dim">0 = standing; otherwise the grant expires on its own</span>
+   Justification . . . . <input id="f-just" size="50" autocomplete="off">
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Add grant   F12=Cancel') + hint();
     },
-    async enter() { const o = opts(); if (!o) return this.create(); const g = S.data.rows[o.i]; if (o.v !== '4') return say('Invalid option', true); try { await api('DELETE', `/api/grants/${g.id}`); say('Grant deleted'); this.load(); } catch (e) { say(e.message, true); } },
-    async create() { const a = v('f-agent'); if (!a) return say('Agent name required', true); if (!can('manage_agents')) return say('Not authorized', true); try { await api('POST', `/api/targets/${S.data.target.id}/grants`, { agent: a }); say(`Granted ${a}`); this.load(); } catch (e) { say(e.message, true); } }
+    async enter() { const o = opts(); if (!o) return this.create(); const g = S.data.rows[o.i]; try { switch (o.v) { case '4': await api('DELETE', `/api/grants/${g.id}`); say('Grant deleted'); break; case '5': return go('display', { title: 'Display Grant', obj: g }); default: return say('Invalid option', true); } this.load(); } catch (e) { say(e.message, true); } },
+    async create() { const a = v('f-agent'); if (!a) return say('Agent name required', true); if (!can('manage_agents')) return say('Not authorized', true); const m = parseInt(v('f-minutes') || '0', 10); if (isNaN(m) || m < 0) return say('Minutes must be 0 or more', true); try { await api('POST', `/api/targets/${S.data.target.id}/grants`, { agent: a, expires_in_minutes: m, justification: v('f-just') }); say(m > 0 ? `Granted ${a} for ${m} minutes` : `Granted ${a}`); this.load(); } catch (e) { say(e.message, true); } }
   },
 
   upstreamtools: {

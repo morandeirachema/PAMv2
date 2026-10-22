@@ -69,6 +69,9 @@ type Options struct {
 	// BudgetPerDay caps executed + collected calls per agent per rolling day
 	// (0 = off), counted from the chain.
 	BudgetPerDay int
+	// JITMaxMinutes caps one request_access grant (Phase 23); 0 = the default
+	// of 480.
+	JITMaxMinutes int
 	// Alerts receives security events; nil drops them.
 	Alerts alert.Notifier
 	// SessionKey signs MCP session ids so every replica accepts the ids the

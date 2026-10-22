@@ -93,6 +93,13 @@ type Tool interface {
 	Execute(ctx context.Context, p *auth.Principal, args Args) (Result, error)
 }
 
+// ArgChecker is an optional Tool extension: bounds on the arguments that the
+// type schema cannot express, enforced by ProcessCall after ValidateArgs and
+// before policy. A refusal is a `failed` outcome, never a verdict.
+type ArgChecker interface {
+	CheckArgs(args Args) error
+}
+
 // Registry holds tools by name.
 type Registry struct {
 	mu    sync.RWMutex
@@ -348,6 +355,14 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 		if err := ValidateArgs(tool, c.Args); err != nil {
 			return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
 		}
+		// A tool may bound its arguments beyond their type (a window of
+		// minutes, a justification's length): refused here, before policy,
+		// so a human is never asked to approve a call that cannot run.
+		if ck, ok := tool.(ArgChecker); ok {
+			if err := ck.CheckArgs(c.Args); err != nil {
+				return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
+			}
+		}
 	}
 	// The FULL arguments are persisted, keyed by their digest, before anything
 	// else happens (gap G1): the chain detail bounds each value for readability,
@@ -408,7 +423,7 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// emptied as soon as the tool returns, so the plaintext outlives the
 	// execution by nothing; an error message gets the exact scrub too.
 	o := &opened{}
-	res, err := tool.Execute(withOpened(ectx, o), id.Principal(), c.Args)
+	res, err := tool.Execute(withRule(withOpened(ectx, o), out.RuleID), id.Principal(), c.Args)
 	exact := o.take()
 	if err != nil {
 		msg, _ := redact.Exact(err.Error(), exact)

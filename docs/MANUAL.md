@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–22 (v0.1.21). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–23 (v0.1.22). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -116,6 +116,7 @@ message naming the variable.
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_DB_TIMEOUT_SEC` | `15` | One brokered database connect + statement |
 | `PAM_DB_MAX_ROWS` | `500` | Rows one `db_query` returns before `truncated` |
+| `PAM_JIT_MAX_MIN` | `480` | Longest window one `request_access` may ask for, in minutes (1–43200) |
 | `PAM_DB_SSLMODE` | `require` | TLS toward postgres targets: `require`, `verify-full`, `verify-ca`, or `disable` (lab only) |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS |
@@ -284,15 +285,24 @@ whether an identity is dormant.
 ### 6.4 Grants
 
 A grant lets one named, existing agent reach one target. Without it the target is invisible to
-the agent and every tool refuses it.
+the agent and every tool refuses it. A grant is **standing** (no expiry) or **time-bound**
+(`expires_in_minutes`, up to 30 days when an administrator makes it): past its expiry it is
+absent for every tool and listing on every replica at once, and the minute sweep removes the
+row and audits `grant.expired`. Every grant records who issued it (`granted_by`: your username,
+an approver's, or `policy:<rule>` for one issued by a rule, §6.7), an optional `justification`,
+and when the agent last used it (`last_used_at`, stamped at most once a minute).
 
 ```bash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/grants -d '{"agent":"sre-copilot"}'
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/grants \
+  -d '{"agent":"sre-copilot","expires_in_minutes":120,"justification":"change CHG-4411"}'
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/grants
+# [{"id":4,"target_id":1,"agent":"sre-copilot","expires_at":"2026-10-22T12:00:00Z","granted_by":"admin","justification":"change CHG-4411","created_at":"…"}]
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/grants/4
 ```
 
-Grants say **where**; policy (§7) says **what**.
+Grants say **where**; policy (§7) says **what**. The console's grants screen shows expiry,
+issuer and last use, and F6 takes the minutes (0 = standing) and a justification.
 
 ### 6.5 Running a command: `ssh_exec`
 
@@ -389,6 +399,46 @@ Redaction is a guardrail, not a classifier: it catches the credential PAMvMCP it
 and the common shapes. A secret with no recognisable shape passes. Keep the deny list and
 least-privilege accounts as the first line, and the chain's count as the signal that a target
 is printing things it should not.
+### 6.8 Just-in-time access: `request_access` and `release_access`
+
+Zero standing privilege for real: an agent that holds no grant on a target can **ask** for one,
+bounded in time, and hand it back when the task is done. Both are ordinary brokered tools, so
+policy decides who may ask for what and for how long, and `require_approval` puts a human in
+the loop who sizes the window by approving or not.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `request_access` | `target`, `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), `justification` (required, ≤ 256 characters) | Writes a grant that expires in `minutes`. `granted_by` is the approver who allowed the call, or `policy:<rule id>` when a rule allowed it directly. A live grant already present is returned unchanged (`existing: true`), so a retry never extends a window a human sized. |
+| `release_access` | `target` | Deletes the agent's own grant on the target; it becomes invisible and unreachable again. Handing back is always safe, so a plain `allow` rule is the norm. |
+
+The window and the justification are checked **before policy**: an impossible request is
+`failed`, never parked, so nobody is asked to approve a call that cannot run. The result of a
+granted request is `{target, expires_at, granted_by, existing}`; the trail records
+`grant.jit_issued` and `grant.released` under the agent, `grant.expired` under `system`.
+
+```yaml
+# Staging for an hour without a human; production parks for the on-call.
+- id: staging-jit
+  tool: request_access
+  when: { args.target: { in: [stg-web-01] }, args.minutes: { lte: 60 } }
+  effect: allow
+- id: prod-jit-approval
+  tool: request_access
+  when: { args.target: { in: [prd-web-01] } }
+  effect: require_approval
+  approvers: [sre-oncall]
+  reason: "time-bound production access — human sign-off"
+- id: release
+  tool: release_access
+  effect: allow
+```
+
+A worked flow: the agent calls `request_access {target: prd-web-01, minutes: 30, justification:
+"incident 7"}` → `pending_approval` with a resume token; the on-call approves (§10); the agent
+collects `executed` with `granted_by: bob` and an `expires_at` thirty minutes out; `list_targets`
+now shows `prd-web-01` and `ssh_exec` runs under policy as usual; `release_access` ends it early,
+or the expiry does. Rules on `ssh_exec` and `db_query` still apply inside the window: the grant
+says *where*, policy says *what*.
 
 ## 7. Policy
 
@@ -756,6 +806,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |
 | 2026-10-22 | Phase 21 (v0.1.20): §6.7 result redaction, `PAM_REDACT_FILE` in §3, §6.5 the host printing its own password, §12 the alert, §13 two rows. |
+| 2026-10-22 | Phase 23 (v0.1.22): §6.4 time-bound grants (`expires_in_minutes`, `granted_by`, `justification`, `last_used_at`, the sweep), §6.7 `request_access` / `release_access` with a worked flow, §3 `PAM_JIT_MAX_MIN`, §4.1 grants screen columns and F6 fields. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
