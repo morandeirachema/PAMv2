@@ -206,17 +206,17 @@ A read-only code review of the last three phases, every finding verified before 
 | More brokered actions: Kubernetes, Windows, SQL Server | (backlog) | 40–42 |
 | "Recording and reviewing every privilege decision, assignment, revocation and exception" | Idira *Govern* | 43 |
 
-### Phase 19 — Agent registry: context, ownership, lifecycle ⬜ (v0.1.18)
+### Phase 19 — Agent registry: context, ownership, lifecycle ✅ (2026-10-22, v0.1.18)
 
 Mirrors Idira's *Agent Context and Ownership* and *Agent Lifecycle Management*, and NHI
 Governance's *establish ownership* and *decommission*.
 
-- `AgentKey` gains `purpose` (bounded free text), `kind` (the client family: `claude-code`, `cursor`, `custom`, …; name-shaped), `environment` (`prod`, `staging`, …; name-shaped) and a lifecycle `status`: `active` → `suspended` (today's disabled) → `retired`. Retiring is decommissioning: the key hash is erased, grants deleted, parked calls withdrawn; the row stays for the trail and the name is never reused. Migration 0008.
-- `PATCH /api/agents/{id}` (purpose, kind, environment), `POST /api/agents/{id}/owner` (transfer of accountability to another existing user, audited with both names), `POST /api/agents/{id}/retire`.
-- Policy reads `caller.kind` and `caller.environment`, so a rule can say "production agents only" or "no `custom` client against prod".
-- Console: the agent screen shows the four fields; options to retire and to transfer the owner.
-- Audit vocabulary: `agent.updated`, `agent.owner_changed`, `agent.retired`.
-- Proof: a retired agent's key is an opaque 401 and its grants are gone on another replica; a rule on `caller.environment` admits the staging agent and denies the production one; an owner transfer moves four-eyes with it (the new owner may not approve, the old one may).
+- `AgentKey` gains `purpose` (free text, ≤ 256 runes), `kind` (the client family: `claude-code`, `cursor`, `custom`, …; name-shaped), `environment` (`prod`, `staging`, …; name-shaped) and a computed lifecycle `status`: `active` → `suspended` (disabled or expired; reversible) → `retired` (terminal). Retiring is decommissioning, in one store transaction: `retired_at` set, the key hash replaced by a sentinel nothing can present, the grants deleted; the agent's parked calls are withdrawn (collected as `failed: agent retired`); the row stays for the trail and the name is never reused; enable, disable, edit and a second retire are 409. Migration `0008_agent_registry`.
+- `PATCH /api/agents/{id}` (purpose, kind, environment), `POST /api/agents/{id}/owner` (transfer of accountability to another existing user, stored canonical, audited `from:` `to:`), `POST /api/agents/{id}/retire` (answers `grants_removed`, `parked_withdrawn`); `POST /api/agents` accepts the three context fields.
+- Policy reads `caller.agent_kind` and `caller.environment` (absent when unset, so a value operator never admits an agent without context): "production agents only" or "no `custom` client against prod" is one condition. `deploy/policy.example.yaml` shows it.
+- Console: the agents screen shows kind, environment and status; `2=Change owner`, `7=Retire`; the create screen takes the three fields.
+- Audit vocabulary: `agent.updated`, `agent.owner_changed`, `agent.retired` (the last two fail loud through `mustAudit`); `agent.create` now carries `kind:` and `environment:`.
+- Proof (`api.TestRetireAgentAcrossReplicas`, `TestPolicyReadsAgentContext`, `TestOwnerTransferMovesFourEyes`, `TestAgentContextValidated`; storetest `agentRegistry` on both stores): retired on one replica, the key is an opaque 401 and the session dead on the other, the grants are gone, the queue is empty and the host never ran the withdrawn command; a rule on `caller.environment: prod` admits the production agent and denies the staging one and the one with no context; a `PATCH` is live on the agent's next call; an owner transfer moves four-eyes with it (the new owner's approval is 403, the old owner's executes).
 
 ### Phase 20 — Policy simulation ⬜ (v0.1.19)
 

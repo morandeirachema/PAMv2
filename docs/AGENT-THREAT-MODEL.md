@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-21 · Reflects: Phases 0–18 shipped (v0.1.17); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–19 shipped (v0.1.18); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -27,7 +27,7 @@ by *what policy allows*.
 | **LLM03** | Supply chain (poisoned model / tool) | A subverted model emits malicious calls; a poisoned upstream tool description steers the agent | Server-defined registry, unknown tools denied (2); upstream tools **pinned** — a changed description or schema hides the tool and audits the drift (5) |
 | **LLM04** | Data & model poisoning | — | Out of scope (actions, not training data) |
 | **LLM05** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2) |
-| **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4) |
+| **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19) |
 | **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side |
 | **LLM08** | Vector/embedding weaknesses | — | Out of scope |
 | **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8) |
@@ -58,7 +58,8 @@ shaped the way it is.
 | **Bypass by omission** | A `not_in` block-list satisfied by sending no argument | Every value operator requires presence; `present: false` is the explicit way to speak of absence (2) |
 | **Unbounded output into the context window** | A permitted `cat /var/log/huge` floods the model and the PAM host | Output bounded at the SSH primitive (4 MiB) and again per agent (`PAM_MAX_RESULT_BYTES`); truncation is reported structurally, never inferred (3) |
 | **Approval by the requester** | The human running the agent approves their own agent's call | The agent key's owner is mandatory and may not approve; approvers must belong to the rule's groups (4) |
-| **Stale approval** | A key disabled after a call parked still gets its call executed when a human approves | The agent is re-validated at decision time; disabled or expired → refused (4) |
+| **Stale approval** | A key disabled after a call parked still gets its call executed when a human approves | The agent is re-validated at decision time; disabled, expired or retired → refused (4, 19); retirement withdraws the parked calls outright, so nothing is left to approve (19) |
+| **Orphaned or abandoned agent** | An agent nobody is accountable for keeps its grants for ever | The owner is mandatory and transferable, offboarding suspends what the human owned (14), and retire is the terminal step that removes the grants with the key (19) |
 | **Resume-token theft** | A stranger spends a leaked resume token | Token bound to the parking agent's subject; single use; stored as a hash; spent atomically (4) |
 | **Plaintext upstream** | The injected bearer travels over `http://` | `https://` required unless `PAM_UPSTREAM_ALLOW_HTTP`; CA pinning via `PAM_UPSTREAM_CA` (5) |
 
@@ -75,8 +76,9 @@ hardening items are still stated there.
   shown per run) and never consulted for a decision. PAMvMCP cannot verify which model produced
   a call. The run id is the MCP session PAMvMCP minted, so it cannot be chosen by the agent.
 - **A static key proves possession, not workload.** Until SPIFFE SVIDs ship (roadmap), an
-  agent key is a bearer: whoever holds it is the agent. Expiry, disable and the owner's
-  offboarding are the containment levers.
+  agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
+  offboarding are the containment levers. The registry's kind and environment are what an
+  administrator recorded, not an attestation of the client.
 - **A decided outcome rests in the store** until collected: sealed by the vault under an AAD
   bound to the call, deleted on collection or expiry. A database dump alone does not yield it.
 - **Enumeration through refusal.** A granted-but-denied call refuses differently from a
@@ -88,6 +90,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 19.** LLM06: policy reads the agent's recorded kind and environment; retirement is terminal and replica-wide, and withdraws parked calls so no stale approval can exist for a decommissioned agent. New row: orphaned or abandoned agents. |
 | 2026-10-21 | **Phase 18.** LLM10 again: the declared client string and the tool name are bounded before they are cached, chained or echoed, and `initialize` is refused on a live session in both its forms. Gaps G32–G39 closed. |
 | 2026-10-19 | **Phase 17.** Upstream echoes cannot leak the injected credential; approvers see only their queue; an agent can withdraw; the schema gate refuses what it cannot check; keys rotate in place; policy changes land live but never broken. |
 | 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |

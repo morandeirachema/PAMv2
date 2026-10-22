@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-21 · Reflects: Phases 0–18 (v0.1.17). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–19 (v0.1.18). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -146,7 +146,7 @@ what your role permits:
 | Option | Screen | Who |
 |---|---|---|
 | 1 | Work with Targets (ssh, postgres, mcp) → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
-| 2 | Work with Agents → 4=Delete, 5=Display, 6=Rotate key, 8=Disable, 9=Enable; F6=Create (the key is shown once) | admins |
+| 2 | Work with Agents → 2=Change owner, 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
@@ -236,17 +236,42 @@ An agent key is the agent's identity. It needs a **name** (same shape as a targe
 calls; it is stored as that user's username whatever case you type, so policy's
 `caller.on_behalf_of` and `not_agents` match it exactly. The key is returned once.
 
+The registry (Phase 19) records three more things about an agent, all optional: a **purpose**
+(free text, at most 256 characters, shown in listings), a **kind** (the client family that runs
+it: `claude-code`, `cursor`, `custom`, …) and an **environment** (`prod`, `staging`, …). Kind
+and environment have the shape of a name because they are policy values: a rule can read them
+as `caller.agent_kind` and `caller.environment` (§7), so "production agents only" or "no
+`custom` client against prod" is one condition. Every agent has a **status**: `active`,
+`suspended` (disabled or past its expiry; reversible) or `retired` (decommissioned; final).
+
 ```bash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
-  -d '{"name":"sre-copilot","owner":"alice","expires_in_days":90}'
-# {"agent":{"id":3,"name":"sre-copilot","owner":"alice","disabled":false,"expires_at":"…"},"key":"<once>"}
+  -d '{"name":"sre-copilot","owner":"alice","expires_in_days":90,
+       "purpose":"restarts services on the web tier","kind":"claude-code","environment":"prod"}'
+# {"agent":{"id":3,"name":"sre-copilot","owner":"alice","status":"active","kind":"claude-code",…},"key":"<once>"}
 
 curl -s -H "X-API-Key: $KEY" $PAM/api/agents
+curl -s -XPATCH -H "X-API-Key: $KEY" $PAM/api/agents/3 \
+  -d '{"purpose":"reads logs only","kind":"claude-code","environment":"staging"}'   # context; live on the next call
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/owner -d '{"owner":"bob"}'   # accountability moves; four-eyes follows
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/disable    # reversible stop
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/enable
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/rotate      # new key, shown once; grants and owner kept
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/3/retire      # final: key dead everywhere, grants and parked calls gone
+# {"agent":{…,"status":"retired","retired_at":"…"},"grants_removed":2,"parked_withdrawn":1}
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/agents/3           # also drops its grants
 ```
+
+**Retire, delete or disable?** Disable is the reversible stop for an investigation. Retire is
+decommissioning: in one transaction the key stops authenticating on every replica, its grants
+are deleted and every parked call is withdrawn (the agent collects `failed: agent retired`); the
+row stays so the audit trail keeps its subject and the name can never be reused; nothing can
+enable, edit or retire it again (409). Delete removes the row and frees the name; prefer retire
+for anything that ever ran in production.
+
+Transferring the owner needs the new owner to be an existing user; the trail row
+`agent.owner_changed` names both (`from:` `to:`). From that moment the new owner may not approve
+the agent's calls and the old owner may.
 
 Disable, don't delete, while investigating: the row is the evidence. `last_used_at` tells you
 whether an identity is dormant.
@@ -350,7 +375,19 @@ Operators on a condition: a bare value (equals), `not`, `in`, `not_in`, `present
 `gt`, `lte`, `lt`. **Every value operator requires the argument to be present** — a block list
 cannot be satisfied by leaving the argument out. Use `{ present: false }` to say "this argument
 must not be supplied". Conditions may also read the verified caller: `caller.agent`,
-`caller.on_behalf_of`, `caller.identity_kind`.
+`caller.on_behalf_of`, `caller.identity_kind`, and the registry context `caller.agent_kind` and
+`caller.environment` (§6.3). The two context attributes are **absent** for an agent whose
+administrator set none, so a value operator on them never admits an agent without context:
+
+```yaml
+  - id: prod-restarts-need-a-prod-agent
+    tool: ssh_exec
+    when:
+      caller.environment: prod             # absent on an agent with no environment → no match
+      caller.agent_kind: { in: [claude-code, cursor] }
+      args.target: { in: [prd-web-01] }
+    effect: allow
+```
 
 Writing good policy:
 
@@ -544,7 +581,9 @@ validated never reaches an upstream.
   change `PAM_API_KEY`, restart.
 - **Containing an agent.** `POST /api/agents/{id}/disable` stops it at once (its next call is
   401). Delete its grants to narrow it instead. Offboarding a human: delete their user and
-  disable the agents they own.
+  disable the agents they own. Decommissioning an agent for good: `POST /api/agents/{id}/retire`
+  (§6.3) kills the key everywhere, drops its grants, withdraws its parked calls and keeps the
+  name taken; hand an agent to a new accountable human with `POST /api/agents/{id}/owner`.
 - **Reading logs.** One `request` line per HTTP call with method, path, status and latency; no
   bodies, no headers.
 - **Bounding an agent.** `PAM_AGENT_RATE_PER_MIN` (on by default) stops a runaway loop within a minute;
@@ -580,6 +619,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |

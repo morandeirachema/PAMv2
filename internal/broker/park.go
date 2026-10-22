@@ -420,6 +420,41 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 	return out, true
 }
 
+// WithdrawAllOf cancels every parked call of one agent on behalf of an
+// administrator (Phase 19: retirement, and whatever else ends an agent's run).
+// Each row delete is the claim, so a human deciding the same call at the same
+// instant loses or wins whole; the agent collects `failed: <reason>` on any
+// replica. Returns how many calls were withdrawn.
+func (b *Broker) WithdrawAllOf(ctx context.Context, agent, reason string) int {
+	if b.approvals == nil {
+		return 0
+	}
+	rows, err := b.approvals.ListParkedCalls(ctx, time.Now().UTC())
+	if err != nil {
+		b.log.Error("withdraw-all: listing parked calls failed", "agent", agent, "err", err)
+		return 0
+	}
+	n := 0
+	for i := range rows {
+		p := &rows[i]
+		if p.Agent != agent {
+			continue
+		}
+		if err := b.approvals.DeleteParkedCall(ctx, p.CallID); err != nil {
+			continue
+		}
+		b.rememberJTI(p.CallID, p.JTI)
+		out := outcomeOf(p)
+		out.Status, out.Reason = StatusFailed, reason
+		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
+		if err := b.chainEvent(ctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
+			b.log.Error("audit chain append failed", "call", p.CallID, "err", err)
+		}
+		n++
+	}
+	return n
+}
+
 // Resume spends a resume token and returns the call's outcome. While the call
 // is still parked the token is NOT spent and the pending outcome is returned,
 // so an agent may poll; once decided, the first spend wins, the sealed outcome

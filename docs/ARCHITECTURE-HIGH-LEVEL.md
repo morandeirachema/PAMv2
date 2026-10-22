@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-21 · Reflects: Phases 0–18 shipped (v0.1.17) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–19 shipped (v0.1.18) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -135,6 +135,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
 | **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
+| **Agent registry** | What an agent is for, which client family runs it and where it lives (policy reads the last two); accountability transferable; a terminal retire step that kills the key, drops the grants and withdraws parked calls on every replica | ✅ Phase 19 |
 
 ## 4. Identities and roles
 
@@ -146,8 +147,18 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **auditor** | human | per-user token | read inventory and audit |
 
 An **agent key carries an accountable human owner**, mandatory at creation. Separation of
-duties rests on it: the owner may not approve their own agent's call. Later phases add SPIFFE
+duties rests on it: the owner may not approve their own agent's call. Accountability can be
+transferred to another human, and four-eyes follows it (Phase 19). Later phases add SPIFFE
 JWT-SVIDs and RFC 8693 delegation so a sub-agent's call carries its whole actor chain.
+
+An agent also carries **context** an administrator records, never anything it declares about
+itself: a purpose, a *kind* (the client family: `claude-code`, `cursor`, …) and an
+*environment* (`prod`, `staging`, …). Policy reads the last two as `caller.agent_kind` and
+`caller.environment`, so a rule can bind a privileged action to the kind of client and the
+environment that should hold it. Its **lifecycle** has three states: `active`, `suspended`
+(reversible: disabled or expired) and `retired` (final: the key is dead on every replica, the
+grants are gone, parked calls are withdrawn, the row stays and the name is never reused). This
+is what the vendor platforms call agent context, ownership and lifecycle management.
 
 **Grants** bind an agent to a target. A target with no grant for the calling agent is invisible
 to it (inventory tools answer for granted targets only) and unreachable by every acting tool.
@@ -281,6 +292,7 @@ approval window and is refused on an `allow` or `deny`, where it would mean noth
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |

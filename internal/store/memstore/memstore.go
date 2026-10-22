@@ -239,6 +239,9 @@ func (m *Memstore) GetAgentKeyByName(_ context.Context, name string) (*store.Age
 }
 
 func (m *Memstore) GetAgentKeyByTokenHash(_ context.Context, hash string) (*store.AgentKey, error) {
+	if hash == "" {
+		return nil, store.ErrNotFound
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, k := range m.agentKeys {
@@ -310,6 +313,10 @@ func cloneKey(k store.AgentKey) store.AgentKey {
 	if k.LastUsedAt != nil {
 		t := *k.LastUsedAt
 		k.LastUsedAt = &t
+	}
+	if k.RetiredAt != nil {
+		t := *k.RetiredAt
+		k.RetiredAt = &t
 	}
 	return k
 }

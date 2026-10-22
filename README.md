@@ -184,7 +184,7 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 16 | Database leg tripwire and server-side timeout, paged chain, readiness pings the store, CI proves the HA claim on Postgres and boots the image | ✅ v0.1.14 |
 | 17 | The Low audit findings, one commit each: redaction, scoped approvals queue, withdraw, sweeps, hot reload, signed alerts, stricter schema gate, in-place key rotation | ✅ v0.1.15 |
 | 18 | Second self-audit, one commit each: bounded client string and tool name, batched re-initialize refused, canonical owner, fail-closed pending row, approval rows name the agent, tuple `items` refused, toolchain pinned, listener timeouts | ✅ v0.1.17 |
-| 19 | Agent registry: purpose, kind, environment, lifecycle with retirement, owner transfer; policy on `caller.kind` and `caller.environment` | ⬜ |
+| 19 | Agent registry: purpose, kind, environment, lifecycle with retirement, owner transfer; policy on `caller.agent_kind` and `caller.environment` | ✅ v0.1.18 |
 | 20 | Policy simulation: evaluate one call, replay recorded calls through a candidate policy, `-checkpolicy` | ⬜ |
 | 21 | Result guardrails: the credential the broker opened and secret-shaped values redacted from results, counted in the chain | ⬜ |
 | 22 | Kill switch: per agent and global, persisted in the store, effective on every replica | ⬜ |

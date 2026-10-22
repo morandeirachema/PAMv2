@@ -81,27 +81,64 @@ type Credential struct {
 // SHA-256. Owner is the accountable human and is mandatory — separation of
 // duties (the owner may not approve the agent's own calls) rests on it.
 type AgentKey struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`  // unique; the policy's caller.agent
-	Owner      string     `json:"owner"` // a User.Username
-	TokenHash  string     `json:"-"`
-	Disabled   bool       `json:"disabled"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`  // unique; the policy's caller.agent
+	Owner     string `json:"owner"` // a User.Username
+	TokenHash string `json:"-"`
+	Disabled  bool   `json:"disabled"`
+	// Context (Phase 19): what the agent is for, which client family runs it
+	// (policy's caller.agent_kind) and where it lives (caller.environment).
+	// Kind and Environment are name-shaped so a rule can match them exactly.
+	Purpose     string `json:"purpose,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	// RetiredAt marks a decommissioned agent: the key can never authenticate
+	// again, its grants are gone, the row stays for the trail and the name is
+	// never reused. Retirement is terminal; Disabled is the reversible stop.
+	RetiredAt  *time.Time `json:"retired_at,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
+// Agent lifecycle states, as Status reports them.
+const (
+	AgentActive    = "active"
+	AgentSuspended = "suspended" // disabled or past expiry; reversible
+	AgentRetired   = "retired"   // decommissioned; terminal
+)
+
 // Active is the single definition of "this key may still authenticate": not
-// suspended and not past its expiry.
+// retired, not suspended and not past its expiry.
 func (k AgentKey) Active(now time.Time) bool {
-	if k.Disabled {
-		return false
-	}
-	if k.ExpiresAt != nil && !now.Before(*k.ExpiresAt) {
-		return false
-	}
-	return true
+	return k.Status(now) == AgentActive
 }
+
+// Status is the one lifecycle view of a key: retired beats suspended beats
+// active, so a retired key that is also disabled or expired reports retired.
+func (k AgentKey) Status(now time.Time) string {
+	switch {
+	case k.RetiredAt != nil:
+		return AgentRetired
+	case k.Disabled, k.ExpiresAt != nil && !now.Before(*k.ExpiresAt):
+		return AgentSuspended
+	}
+	return AgentActive
+}
+
+// MarshalJSON adds the computed status, so every listing and response carries
+// the lifecycle view without a second source of truth in the row.
+func (k AgentKey) MarshalJSON() ([]byte, error) {
+	type plain AgentKey
+	return json.Marshal(struct {
+		plain
+		Status string `json:"status"`
+	}{plain(k), k.Status(time.Now())})
+}
+
+// RetiredTokenHash is the sentinel a retired key's token_hash holds. The
+// column is unique, so it carries the id; a SHA-256 hex can never equal it.
+func RetiredTokenHash(id int64) string { return fmt.Sprintf("retired:%d", id) }
 
 // TargetGrant is the only path from an agent to a target: it names the agent
 // that may be brokered to the target. A target with no grant for an agent is
@@ -150,6 +187,7 @@ type Store interface {
 	CallArgsStore
 	UpstreamPinStore
 	KeyMaterialStore
+	AgentRegistryStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -438,4 +476,18 @@ type CallArgsStore interface {
 	// PutCallArgs stores args under hash; storing the same hash again is a no-op.
 	PutCallArgs(ctx context.Context, hash string, args json.RawMessage) error
 	GetCallArgs(ctx context.Context, hash string) (json.RawMessage, error)
+}
+
+// AgentRegistryStore is the agent registry's lifecycle slice (Phase 19):
+// context, accountability transfer and retirement.
+type AgentRegistryStore interface {
+	// UpdateAgentKeyContext replaces purpose, kind and environment.
+	UpdateAgentKeyContext(ctx context.Context, id int64, purpose, kind, environment string) error
+	// SetAgentKeyOwner transfers accountability; four-eyes follows the new owner.
+	SetAgentKeyOwner(ctx context.Context, id int64, owner string) error
+	// RetireAgentKey decommissions the key atomically: retired_at set, disabled,
+	// the token hash replaced by RetiredTokenHash (nothing can present it) and
+	// every grant naming the agent deleted. It returns how many grants went.
+	// An already retired key is ErrConflict; an unknown id ErrNotFound.
+	RetireAgentKey(ctx context.Context, id int64, at time.Time) (grantsRemoved int, err error)
 }

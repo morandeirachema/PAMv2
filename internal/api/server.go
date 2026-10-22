@@ -102,6 +102,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.guard.Store(opts.Guard)
 	}
 	s.routes()
+	s.registryRoutes()
 	if s.mcpEnabled() {
 		if len(opts.SessionKey) < 16 {
 			return nil, errors.New("api: Options.SessionKey must be at least 16 bytes when the MCP front door is on")

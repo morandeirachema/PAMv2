@@ -4,9 +4,27 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.1.18 — 2026-10-22
+
 - Roadmap: Phases 19–43 planned as the agentic-PAM plan (2026-10-22), benchmarked against
   Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder; Phases 19–30 are
   the committed next run, one tag each (Phase N ships as `v0.1.(N−1)`).
+- Phase 19 — the agent registry. An agent key carries `purpose` (≤ 256 runes), `kind` (the
+  client family, name-shaped) and `environment` (name-shaped), settable on `POST /api/agents`
+  and `PATCH /api/agents/{id}`, and a computed `status` (`active` | `suspended` | `retired`) in
+  every response. Policy reads the context as `caller.agent_kind` and `caller.environment`,
+  absent when unset. `POST /api/agents/{id}/owner` transfers accountability to another existing
+  user (four-eyes follows; audited `agent.owner_changed from: to:`). `POST /api/agents/{id}/retire`
+  decommissions in one store transaction: `retired_at`, the token hash replaced by a sentinel,
+  the grants deleted; parked calls are withdrawn (`broker.WithdrawAllOf`, collected as
+  `failed: agent retired`); the row stays and the name is never reused; enable, disable, edit
+  and retire are then 409. Audit `agent.updated`, `agent.owner_changed`, `agent.retired`;
+  `agent.create` carries `kind:` and `environment:`. Migration `0008_agent_registry`;
+  `store.AgentRegistryStore` in both stores and the conformance suite. Console: agents screen
+  shows kind, environment and status, `2=Change owner`, `7=Retire`, create takes the fields.
+  Example rule in `deploy/policy.example.yaml`. Routes 36 → 39.
 
 ## v0.1.17 — 2026-10-21
 

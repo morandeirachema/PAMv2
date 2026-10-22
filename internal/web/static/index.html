@@ -249,20 +249,22 @@ ${rows}
   agents: {
     async load() { try { S.data.rows = await api('GET', '/api/agents'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td class="${a.disabled ? 'red' : ''}">${a.disabled ? 'DISABLED' : 'active'}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td>${esc(a.kind || '—')}</td><td>${esc(a.environment || '—')}</td><td class="${a.status !== 'active' ? 'red' : ''}">${esc((a.status || 'active').toUpperCase())}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
       return header('Work with Agents') + `
  Type options, press Enter.
-   4=Delete   5=Display   6=Rotate key   8=Disable   9=Enable
-<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
+   2=Change owner   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable
+<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>Kind</th><th>Env</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
     async enter() {
       const o = opts(); if (!o) return; const a = S.data.rows[o.i];
       try {
         switch (o.v) {
+          case '2': return go('agentowner', { agent: a });
           case '4': if (!confirm(`Delete agent ${a.name}? Prefer Disable while investigating.`)) return; await api('DELETE', `/api/agents/${a.id}`); say(`Agent ${a.name} deleted`); break;
           case '5': return go('display', { title: 'Display Agent', obj: a });
           case '6': { if (!confirm(`Rotate the key of ${a.name}? The current key stops working at once.`)) return; const r = await api('POST', `/api/agents/${a.id}/rotate`); S.once = { label: `New key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; break; }
+          case '7': { if (!confirm(`Retire agent ${a.name}? This is final: its key dies, its grants and parked calls go, the name is never reused.`)) return; const r = await api('POST', `/api/agents/${a.id}/retire`); say(`Agent ${a.name} retired — ${r.grants_removed} grants removed, ${r.parked_withdrawn} parked calls withdrawn`); break; }
           case '8': await api('POST', `/api/agents/${a.id}/disable`); say(`Agent ${a.name} disabled — its next call is refused`); break;
           case '9': await api('POST', `/api/agents/${a.id}/enable`); say(`Agent ${a.name} enabled`); break;
           default: return say('Invalid option', true);
@@ -282,10 +284,31 @@ ${rows}
    Name . . . . . . . . <input id="f-name" size="30" autocomplete="off">   <span class="dim">lowercase, digits, hyphens</span>
    Owner  . . . . . . . <input id="f-owner" size="30" autocomplete="off">   <span class="dim">an existing user; may never approve this agent's calls</span>
    Expires in days  . . <input id="f-days" size="5" value="90" autocomplete="off">   <span class="dim">0 = never</span>
+   Purpose  . . . . . . <input id="f-purpose" size="50" autocomplete="off">   <span class="dim">what it is for (shown in listings)</span>
+   Kind . . . . . . . . <input id="f-kind" size="20" autocomplete="off">   <span class="dim">client family: claude-code, cursor, custom … (policy: caller.agent_kind)</span>
+   Environment  . . . . <input id="f-env" size="20" autocomplete="off">   <span class="dim">prod, staging … (policy: caller.environment)</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
-      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10) }); back(); S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; render(); } catch (e) { say(e.message, true); }
+      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env') }); back(); S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; render(); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  agentowner: {
+    load() { render(); },
+    render() {
+      const a = S.data.agent || {};
+      return header('Change Agent Owner') + `
+ Type choices, press Enter.
+
+   Agent  . . . . . . . ${esc(a.name)}
+   Current owner  . . . ${esc(a.owner)}
+   New owner  . . . . . <input id="f-owner" size="30" autocomplete="off">   <span class="dim">an existing user; four-eyes follows the new owner</span>
+` + msg() + fkeys('Enter=Change   F12=Cancel');
+    },
+    async enter() {
+      const a = S.data.agent || {};
+      try { await api('POST', `/api/agents/${a.id}/owner`, { owner: v('f-owner') }); back(); say(`Owner of ${a.name} changed`); } catch (e) { say(e.message, true); }
     }
   },
 
