@@ -36,6 +36,7 @@ type Memstore struct {
 	certs       map[string]store.Certification // Phase 25, keyed kind:id
 	delegations map[int64]store.Delegation     // Phase 31
 	results     map[string]store.CallResult    // Phase 32, keyed by call id
+	links       map[string]store.ApprovalLink  // Phase 38, keyed by jti
 }
 
 // New returns an empty store.
@@ -56,6 +57,7 @@ func New() *Memstore {
 		outcomes:    map[string]outcomeRow{},
 		callArgs:    map[string]json.RawMessage{},
 		results:     map[string]store.CallResult{},
+		links:       map[string]store.ApprovalLink{},
 	}
 }
 

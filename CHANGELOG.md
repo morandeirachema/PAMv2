@@ -6,6 +6,39 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.38 — 2026-10-22
+
+- Phase 38 — approval channels. `PAM_ALERT_FORMAT` = `json` (default; the event exactly as
+  before), `slack` (a Block Kit message) or `teams` (an Adaptive Card in the Workflows webhook
+  envelope). A parked call's card shows the agent, owner, actor chain, tool, rule, expiry and the
+  arguments (compact, redacted, at most 300 characters). Agent-supplied text reaches Slack only as
+  `plain_text` and Teams markdown-escaped, so it cannot become a link or a mention. The webhook
+  signature covers whatever body is sent.
+- `PAM_APPROVAL_LINKS=true` (with the front door, `PAM_ALERT_WEBHOOK_URL` and `PAM_PUBLIC_URL`,
+  https or loopback http) puts one signed, single-use decision link on the card per human the
+  rule names who may approve and owns no agent in the call (at most 25):
+  `/api/approvals/{id}/decide?t=pal1.<nonce>.<mac>`. The MAC is keyed from the chain key under
+  custody (its own label) and binds the call; the store keeps the link's SHA-256, its human and
+  the call's expiry (`approval_links`, migration `0022`, `store.ApprovalLinkStore`, storetest
+  `approvalLinks`). Minting is recorded fail-closed as `approval.links_issued`. In `json` the links
+  ride under `approval.approvers` for a relay that DMs each human.
+- `GET` on a link shows the call and a form and decides nothing (no link preview can approve);
+  `POST {decision, reason}` (form or JSON; a denial needs a reason) checks the kill switch (the
+  link survives a stop), spends the link with one conditional `UPDATE`, re-reads the human and
+  decides through the broker's `Decide`: the rule's groups, four-eyes over every owner and the
+  agent's revalidation at the click. Recorded as a console decision plus `via:link reason:"…"`;
+  the call's other links die with the decision. Forged, unknown, spent, expired or no-longer-
+  waiting links are one 404, counted like a failed authentication, `approval.link_refused` (an
+  OCSF Detection Finding) once a minute per address. The minute sweep deletes expired links.
+  `api.decisionAnswer` is the decision mapping both doors share; `broker.RedactSet` exposes the
+  redaction set for the card.
+- Proof: `api.TestApprovalLinks`, `TestApprovalLinkDenyAndRevokedApprovers`,
+  `TestApprovalLinkAcrossReplicas`, `TestApprovalLinksOff`, live
+  `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged`, `TestRenderSlack`,
+  `TestRenderTeams`, `TestParseFormatAndClip`, `TestWebhookSlackSigned`;
+  `config.TestApprovalLinksConfig`; `ocsf`; storetest `approvalLinks` (twenty concurrent spends,
+  one winner) on both stores.
+
 ## v0.1.37 — 2026-10-22
 
 - Phase 37 — Kubernetes discovery. `PAM_K8S_DISCOVERY` (`off` by default, `in-cluster`, or an

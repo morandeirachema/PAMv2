@@ -13,7 +13,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -22,12 +21,15 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 )
 
-// Event is one alert.
+// Event is one alert. Approval is set only on a parked call's alert when the
+// deployment renders cards or mints decision links (Phase 38); without it the
+// JSON payload is exactly the four fields it has always been.
 type Event struct {
-	Type   string    `json:"type"`
-	Actor  string    `json:"actor"`
-	Detail string    `json:"detail"`
-	Time   time.Time `json:"time"`
+	Type     string    `json:"type"`
+	Actor    string    `json:"actor"`
+	Detail   string    `json:"detail"`
+	Time     time.Time `json:"time"`
+	Approval *Approval `json:"approval,omitempty"`
 }
 
 // Notifier delivers events.
@@ -47,9 +49,10 @@ const SignatureHeader = "X-PAMvMCP-Signature"
 // queueSize bounds undelivered events; beyond it new events are dropped.
 const queueSize = 256
 
-// Webhook POSTs each event as JSON to a URL from one worker.
+// Webhook POSTs each event to a URL from one worker, in its format.
 type Webhook struct {
 	url     string
+	format  Format
 	secret  []byte
 	http    *http.Client
 	log     *slog.Logger
@@ -58,12 +61,22 @@ type Webhook struct {
 }
 
 // NewWebhook returns a notifier for url with a per-delivery timeout and an
-// optional signing secret, and starts its worker.
+// optional signing secret, delivering the JSON event, and starts its worker.
 func NewWebhook(url string, timeout time.Duration, secret string) *Webhook {
+	return NewWebhookFormat(url, timeout, secret, FormatJSON)
+}
+
+// NewWebhookFormat is NewWebhook delivering in the given format (Phase 38):
+// the JSON event, a Slack Block Kit message or a Teams Adaptive Card. The
+// signature covers whatever body is sent.
+func NewWebhookFormat(url string, timeout time.Duration, secret string, f Format) *Webhook {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	w := &Webhook{url: url, secret: []byte(secret), http: &http.Client{Timeout: timeout}, log: logging.Component("alert"), queue: make(chan Event, queueSize)}
+	if f == "" {
+		f = FormatJSON
+	}
+	w := &Webhook{url: url, format: f, secret: []byte(secret), http: &http.Client{Timeout: timeout}, log: logging.Component("alert"), queue: make(chan Event, queueSize)}
 	go w.run()
 	return w
 }
@@ -93,7 +106,11 @@ func (w *Webhook) run() {
 }
 
 func (w *Webhook) deliver(ev Event) {
-	body, _ := json.Marshal(ev)
+	body, err := Render(w.format, ev)
+	if err != nil {
+		w.log.Warn("alert not rendered", "type", ev.Type, "err", err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), w.http.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.url, bytes.NewReader(body))

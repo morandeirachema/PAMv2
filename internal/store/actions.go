@@ -111,3 +111,12 @@ const (
 	ActionCredentialRotated         = "credential.rotated"
 	ActionCredentialRotationFailed  = "credential.rotation_failed"
 )
+
+// Approval channels (Phase 38): signed, single-use decision links were minted
+// for the humans a parked call's rule names (actor `system`; never the link),
+// and a link was refused before any decision — forged, unknown, spent,
+// expired, or for a call no longer waiting (actor `anonymous`; throttled).
+const (
+	ActionApprovalLinksIssued = "approval.links_issued"
+	ActionApprovalLinkRefused = "approval.link_refused"
+)

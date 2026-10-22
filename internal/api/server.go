@@ -128,6 +128,16 @@ type Options struct {
 	// K8sDiscovery lists the cluster's labelled agent workloads and binds one
 	// to a new agent in a call (Phase 37); nil answers 404 on both routes.
 	K8sDiscovery *Discovery
+	// ApprovalLinks mints one signed, single-use decision link per human a
+	// parked call's rule names and serves /api/approvals/{id}/decide (Phase 38).
+	// PublicURL is the administration listener's address as those humans reach
+	// it; ApprovalLinkKey signs the links (main derives it from the chain key
+	// under custody). AlertCards puts the parked call itself on its alert for a
+	// Slack or Teams card even without links.
+	ApprovalLinks   bool
+	PublicURL       string
+	ApprovalLinkKey []byte
+	AlertCards      bool
 }
 
 // Server holds the wired dependencies and the route table.
@@ -159,6 +169,8 @@ type Server struct {
 	signer signerCache
 	// adminRate remembers when a throttled assistant was last told (Phase 30).
 	adminRate adminRateMemo
+	// linkMemo throttles approval.link_refused rows per address (Phase 38).
+	linkMemo linkRefusalMemo
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -176,6 +188,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.killRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
 		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")
+	}
+	if opts.ApprovalLinks && (!s.mcpEnabled() || opts.PublicURL == "" || len(opts.ApprovalLinkKey) < 16) {
+		return nil, errors.New("api: Options.ApprovalLinks needs the MCP front door, PublicURL and an ApprovalLinkKey of at least 16 bytes")
 	}
 	if s.mcpEnabled() {
 		if len(opts.SessionKey) < 16 {
@@ -195,6 +210,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
 		}
 		s.approvalRoutes()
+		s.approvalLinkRoutes() // Phase 38: decision links, administration mux only
 		s.delegationRoutes()
 		s.upstreamRoutes()
 		s.auditRoutes()

@@ -342,6 +342,11 @@ func (b *Broker) redactSet() *redact.Set {
 	return redact.Builtin()
 }
 
+// RedactSet is the redaction set in force, for text that leaves PAMvMCP by
+// another door than a tool result (a parked call's arguments on an approval
+// card, Phase 38).
+func (b *Broker) RedactSet() *redact.Set { return b.redactSet() }
+
 // Registry exposes the tool registry so the api layer can register tools.
 func (b *Broker) Registry() *Registry { return b.registry }
 
