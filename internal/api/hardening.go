@@ -187,12 +187,19 @@ func (s *Server) verifyChain(w http.ResponseWriter, r *http.Request) {
 // chainHead returns the signed head for out-of-band archiving, with the signer's
 // public key so a verifier needs nothing else.
 func (s *Server) chainHead(w http.ResponseWriter, r *http.Request) {
+	// The signer may have been rotated on another replica (Phase 29): follow
+	// the lineage before signing, and hand the lineage to the verifier.
+	lineage, err := s.syncSigner(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
+		return
+	}
 	head, err := s.opts.Broker.Chain().Head(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "chain unreadable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"head": head, "public_key": fmt.Sprintf("%x", s.opts.Broker.Chain().PublicKey())})
+	writeJSON(w, http.StatusOK, map[string]any{"head": head, "public_key": fmt.Sprintf("%x", s.opts.Broker.Chain().PublicKey()), "lineage": lineage})
 }
 
 func (s *Server) exportOCSF(w http.ResponseWriter, r *http.Request) {

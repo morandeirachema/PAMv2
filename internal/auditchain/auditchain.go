@@ -81,7 +81,50 @@ func New(key []byte, signKey ed25519.PrivateKey, st store.ChainStore) (*Chain, e
 }
 
 // PublicKey is the head signer's public key, for out-of-band verifiers.
-func (c *Chain) PublicKey() ed25519.PublicKey { return c.signKey.Public().(ed25519.PublicKey) }
+func (c *Chain) PublicKey() ed25519.PublicKey { return c.signer().Public().(ed25519.PublicKey) }
+
+// signer is the key heads are signed with right now, read under the lock so a
+// rotation and a head signature never interleave.
+func (c *Chain) signer() ed25519.PrivateKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.signKey
+}
+
+// SetSignKey switches the head signer (Phase 29, signer rotation). Rows are
+// untouched: the HMAC key is not the signer, so verification of the chain
+// itself does not change, only which public key a head from now on checks
+// against.
+func (c *Chain) SetSignKey(k ed25519.PrivateKey) error {
+	if len(k) != ed25519.PrivateKeySize {
+		return fmt.Errorf("auditchain: invalid ed25519 signing key")
+	}
+	c.mu.Lock()
+	c.signKey = k
+	c.mu.Unlock()
+	return nil
+}
+
+// SignHandover endorses a successor's public key with the current signer: the
+// signature the rotation row carries, so a verifier walking the lineage can
+// check that each key was introduced by the one before it.
+func (c *Chain) SignHandover(next ed25519.PublicKey) string {
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(c.signer(), handoverMsg(next)))
+}
+
+// VerifyHandover checks a SignHandover signature by the previous signer.
+func VerifyHandover(prev, next ed25519.PublicKey, sig string) bool {
+	raw, err := base64.StdEncoding.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	return ed25519.Verify(prev, handoverMsg(next), raw)
+}
+
+// handoverMsg is the domain-separated message a handover signature covers.
+func handoverMsg(next ed25519.PublicKey) []byte {
+	return append([]byte("pamvmcp-signer-handover\x00"), next...)
+}
 
 // KeyID is the short fingerprint of a public key used in signed heads.
 func KeyID(pub ed25519.PublicKey) string {
@@ -199,11 +242,12 @@ func (c *Chain) Head(ctx context.Context) (SignedHead, error) {
 	if h != nil {
 		lastID, head = h.ID, h.HMAC
 	}
+	sk := c.signer()
 	return SignedHead{
 		LastID: lastID,
 		Head:   hex.EncodeToString(head),
-		KID:    KeyID(c.PublicKey()),
-		Sig:    base64.StdEncoding.EncodeToString(ed25519.Sign(c.signKey, headMsg(lastID, head))),
+		KID:    KeyID(sk.Public().(ed25519.PublicKey)),
+		Sig:    base64.StdEncoding.EncodeToString(ed25519.Sign(sk, headMsg(lastID, head))),
 		TS:     time.Now().UTC().Format(time.RFC3339),
 	}, nil
 }

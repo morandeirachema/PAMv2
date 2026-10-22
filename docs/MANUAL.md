@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–28 (v0.1.27). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–29 (v0.1.28). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -73,7 +73,7 @@ curl -s localhost:8080/readyz              # liveness plus a database ping; 503 
 ```
 
 Utility flags: `-genkey` prints a new master key; `-healthcheck` probes `/healthz` (the
-container HEALTHCHECK); `-version` prints build metadata; `-checkpolicy FILE` loads a policy
+container HEALTHCHECK); `-version` prints build metadata; `-rewrap` re-seals every vault token under a new `PAM_MASTER_KEY` (§12); `-checkpolicy FILE` loads a policy
 file with the server's loader and exits 0 only when it loads (§7.1; for CI, needs no other
 configuration).
 
@@ -94,6 +94,8 @@ message naming the variable.
 | `PAM_DATABASE_URL` | — | `postgres://…` (migrated at start), or `memory` for demos and tests |
 | `PAM_MASTER_KEY` | — | Vault root key from `-genkey`. Back it up separately from the database |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
+| `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose (Phase 29) |
+| `PAM_MASTER_KEY_OLD` | — | Read only by `pamvmcp -rewrap`: the key the tokens are sealed under today, while `PAM_MASTER_KEY` is the new one (§12) |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
@@ -748,7 +750,7 @@ record was not edited or shortened:
 
 ```bash
 curl -s -H "X-API-Key: $KEY" $PAM/api/audit/verify              # {"ok":true,"count":…}; 409 if not ok
-curl -s -H "X-API-Key: $KEY" $PAM/api/audit/head                # {"head":{last_id, head, kid, sig, ts}, "public_key": …}
+curl -s -H "X-API-Key: $KEY" $PAM/api/audit/head                # {"head":{last_id, head, kid, sig, ts}, "public_key": …, "lineage": [{kid, public_key, from_id, …}]}
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/verify?min_last_id=<last_id from an archived head>"   # truncation check
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/chain?limit=100"   # the chain rows, oldest first; page with ?after=<last id>
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/ocsf?limit=500"    # OCSF for your SIEM
@@ -770,6 +772,15 @@ schedule; a later `verify?min_last_id=` against it catches a trail that was cut 
 chain alone cannot. The OCSF export emits API Activity (class 6003) for routine rows and a
 Detection Finding (class 2004) for every refusal-shaped one (denials, blocked commands, drift,
 rate and budget refusals), so detection rules key on the class.
+
+**Rotating the head signer.** `POST /api/audit/signer/rotate` (administrators) seals a fresh
+signer seed, appends a chain row `audit.signer_rotated` that names the new public key and
+carries the old signer's endorsement of it (`handover_sig`), and extends the lineage every
+replica reads before it signs a head. `GET /api/audit/head` returns that `lineage`, oldest
+first, each entry saying from which chain row (`from_id`) its key signs; an archived head is
+checked against the entry whose `from_id` is the highest at or below its `last_id`, and each
+entry's `handover_sig` verifies under the entry before it. The chain's HMAC key is not the
+signer, so `verify` does not change across a rotation.
 
 ## 9. Connecting an MCP client
 
@@ -959,8 +970,31 @@ validated never reaches an upstream.
 
 - **Backups.** The database and `PAM_MASTER_KEY` are backed up **separately**; a dump without
   the key yields ciphertext only. Losing the key loses every credential.
-- **Rotating the bootstrap key.** Mint an `admin` user, switch your tooling to its token,
-  change `PAM_API_KEY`, restart.
+- **The bootstrap key is bootstrap only.** With `PAM_API_KEY_MODE=bootstrap` (the default
+  since v0.1.28) `PAM_API_KEY` works only until the first `admin` user exists; within five
+  seconds of that it is an opaque `401` on every replica and `auth.bootstrap_refused` lands in
+  the trail (once a minute at most). Mint an `admin` user first thing, switch your tooling to
+  its token, and treat `PAM_API_KEY` as the one-time bootstrap it is. Upgrading from an earlier
+  version: if anything still drives the API with the bootstrap key after an administrator was
+  created, it stops working at the upgrade; the one-line escape is `PAM_API_KEY_MODE=always`,
+  the right fix is a user token.
+- **Rotating the master key.** Run the re-wrap with the same environment as the server, the
+  NEW key in `PAM_MASTER_KEY` and the current one in `PAM_MASTER_KEY_OLD`, while the server is
+  stopped (Kubernetes: a one-off Job or `kubectl exec` into a replica with both variables):
+
+  ```bash
+  PAM_MASTER_KEY=$(pamvmcp -genkey) PAM_MASTER_KEY_OLD=$CURRENT pamvmcp -rewrap
+  # rewrapped: 17 kept: 0
+  ```
+
+  Every credential, the keys under custody and every stored outcome are re-sealed in one
+  transaction; a token the old key cannot open aborts the run with nothing changed, and a token
+  already under the new key is kept, so an interrupted run is simply run again. Then start the
+  server with the new `PAM_MASTER_KEY` only: it checks at start that every token opens and
+  refuses with `vault: N tokens do not open under PAM_MASTER_KEY; run -rewrap with
+  PAM_MASTER_KEY_OLD` otherwise. Back up the new key before you drop the old one.
+- **Rotating the head signer.** `POST /api/audit/signer/rotate` (§8); nothing restarts and the
+  other replicas follow within a second.
 - **Containing an agent.** `POST /api/agents/{id}/kill {reason}` (approvers and administrators)
   stops it at once on every replica and withdraws its parked calls (§10.1);
   `POST /api/agents/{id}/disable` suspends it without touching its queue (its next call is 401);
@@ -985,6 +1019,8 @@ validated never reaches an upstream.
 |---|---|
 | Startup error naming `PAM_POLICY_FILE` | The MCP front door is on and no policy is set. Set it, or `PAM_MCP_ADDR=off` |
 | `401` on every call | Wrong key, or the user was deleted |
+| `401` with the bootstrap `PAM_API_KEY` after it worked | An `admin` user exists and `PAM_API_KEY_MODE` is `bootstrap` (the default): use that user's token, or set `PAM_API_KEY_MODE=always` on purpose (§12) |
+| Startup error `vault: N tokens do not open under PAM_MASTER_KEY` | The store holds envelopes sealed under another master key: run `pamvmcp -rewrap` with `PAM_MASTER_KEY_OLD` set to the previous key (§12) |
 | `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
@@ -1008,6 +1044,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 29 (v0.1.28): §12 re-wrap, signer rotation and the bootstrap-only key with the upgrade note; §3 `PAM_API_KEY_MODE`, `PAM_MASTER_KEY_OLD`; §2 `-rewrap`; §8 the lineage; §13 two rows. |
 | 2026-10-22 | Phase 22 (v0.1.21): §10.1 the kill switch and killing one agent, §4.1 menu 8 and option 3, §12 containing an agent, §13 two rows. |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |

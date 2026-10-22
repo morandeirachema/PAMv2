@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–28 shipped (v0.1.27). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–29 shipped (v0.1.28). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -125,6 +125,11 @@ then id); findings are never stored;
 `GetAgentKeyByBinding`; `CreateAgentKey` fills the `bound:<id>` sentinel into `token_hash` from
 the sequence in the insert itself (`store.BoundTokenHash`, `AgentKey.Bound`), so a bound row
 never resolves through the key path and no placeholder ever sits in the UNIQUE column;
+`RewrapStore` (Phase 29, no migration): `Rewrap(fn)` visits every vault envelope the store holds
+(`credentials.secret_enc`, `key_material.value`, `call_outcomes.sealed`) as a `RewrapItem` carrying the
+identifiers its AAD derives from, writes back what `fn` returns and nothing for an unchanged token;
+pgstore runs the walk in one transaction (`FOR UPDATE`, each table read in full before it is written),
+memstore applies the replacements only after every call succeeded, so an error leaves every token as it was;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -191,6 +196,14 @@ about the shape is trusted beyond the order. `KindOf(row)` is the kind a key row
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`, Phase 8);
 `Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
 come from custody (`cmd/pamvmcp/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
+**Signer rotation (Phase 29).** `SetSignKey` switches the head signer under the chain's lock (rows and the HMAC key are untouched);
+`SignHandover(next)` is the current signer's ed25519 signature over `"pamvmcp-signer-handover\x00" || next`, checked by `VerifyHandover(prev, next, sig)`.
+`api/signer.go` drives it: `POST /api/audit/signer/rotate` seals a fresh seed as `KeyMaterial` `audit_sign_seed.<kid>`, appends the chain row
+`audit.signer_rotated` (`kid:`, `public_key:`, `previous_kid:`, `name:`, `handover_sig:`), and writes the lineage to the setting `signer_lineage`
+(`[{name, kid, public_key, from_id, at, by, handover_sig}]`, oldest first; the root is the custody seed from row 0). `syncSigner` runs before every
+head signature: at most once a second it re-reads the lineage and, when the current entry is not the seed this replica signs with, opens it from
+key material, checks its public key against the lineage and switches. A concurrent rotation loses on the key-material insert (409). `GET /api/audit/head`
+returns the lineage beside the head, so an archived head is checked against the key current at its `last_id`.
 
 ### 2.7 `policy` ✅
 
@@ -364,6 +377,8 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS, set together |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
 | `PAM_AUDIT_HMAC_KEY` | *(custody)* | base64 of 32 bytes; else generated and sealed in the store |
+| `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key is refused once an `admin` user exists; `always`: permanent (Phase 29) |
+| `PAM_MASTER_KEY_OLD` | — | read only by `-rewrap`: the key the tokens are sealed under today |
 | `PAM_APPROVAL_TTL_MIN` | `15` | Parked-call / resume-token window; rules may narrow it |
 | `PAM_MAX_ARG_BYTES` | `16384` | Tool-call argument cap (0 = none) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Result bytes returned to the agent (0 = none) |
@@ -422,6 +437,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
 | `agent.suspended` | 24 | actor `system`; the risk score reached `PAM_RISK_SUSPEND_AT` right after a signal: `agent:`, `id:`, `owner:`, `reason:risk`, `score:`, `level:`, `threshold:`, `parked:` withdrawn; alerted under the same type; reversed by `agent.enable` |
 | `review.certified` / `review.revoked` | 25 | actor is the reviewer; `kind:`, `id:`, `subject:` (quoted, bounded) and `until:` + `note:` (certify) or `action:` (`grant_deleted` / `agent_retired` / `credential_deleted`); the action's own row (`grant.delete`, `agent.retired`, `credential.delete`) sits beside it |
+| `audit.signer_rotated` | 29 | chain row AND trail row, actor is the administrator; the chain row carries `kid:`, `public_key:`, `previous_kid:`, `name:`, `handover_sig:` (the old signer's endorsement) and its id is the new signer's `from_id`; the trail row `kid:`, `previous_kid:`, `from_id:` |
+| `auth.bootstrap_refused` | 29 | actor `bootstrap`; `PAM_API_KEY` presented after an administrator exists under `PAM_API_KEY_MODE=bootstrap`; written at most once a minute per replica |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -464,6 +481,12 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 17. A static upstream secret never reaches the MCP server when a token endpoint exists: for an `oauth_client` credential the client secret is presented to `token_url` only, the bearer the upstream sees is a token that expires on its own, both are marked opened and redacted from whatever comes back, no error text carries either, and a token the endpoint will not issue stops the call before the upstream is reached (Phase 27).
 18. With `PAM_OAUTH_RESOURCE` set, a token minted for another resource is refused, and a scoped token reaches no tool, session or chain row its scopes do not cover (Phase 28).
+19. Every vault token the store holds opens under the configured `PAM_MASTER_KEY`, checked at
+    start (`startupVaultCheck`) and never discovered at the moment an agent needs the credential;
+    a re-wrap is all-or-nothing (`RewrapStore`), so no store is ever half under one key (Phase 29).
+20. A head is signed by the key the lineage names for its `last_id`, each key endorsed by its
+    predecessor (`handover_sig`), and the chain HMAC key never rotates with the signer; the
+    bootstrap key is refused once an administrator exists unless `always` was chosen on purpose (Phase 29).
 
 ## 7. Testing
 
@@ -488,6 +511,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 24: `risk` (level boundaries 9/10/29/30, weights and signal order over a fake counter, a count error returned, not zeroed); `storetest` gains `auditCount`; `api.TestRiskSignalsAndSuspension` (clean = `low`; five denials = `elevated` at 10; three blocked commands = 28 and the agent still runs; the sixth denial = 30 suspends it: 401 at once, `agent.suspended` under `system` with `score:30 level:high parked:1`, alert; the other agent `low` and alive; after `enable` the withdrawn parked call collects `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads the list highest first, an unknown id is 404), `TestRiskThresholdOff` (40 points reported, nothing enforced). ✅
 - Phase 25: `review` (every rule on its own row over a fake source, listing order and ids, evidence in days, the strict idle boundary, a source error is an error); `storetest` gains `reviews` (absent until written, replaced by a second decision, kinds kept apart, hidden after the period, ordered); `api.TestAccessReviews` (idle agent and unused grant from touched timestamps, a standing grant and an unreachable target from the inventory, certify hides and records with the note bound, revoke deletes the grant then retires the agent through the registry's path with the key 401 and both trail rows, an offboarded owner's agent is an orphan until re-owned, the two non-actions 409, unknown kind and id 404, auditor reads but cannot decide, agent key 401); `api.TestAccessReviewPeriods`.
 - Phase 26: `jwtid` (RS256, ES256 and EdDSA against a live JWKS; every refusal wraps `ErrInvalid`: audience, array audience, expired, not yet valid, issued in the future, no expiry, no subject, `alg: none`, unknown issuer, unknown kid, not a JWS, tampered payload, tampered signature; a token inside the skew accepted; refresh on an unknown kid rate-limited, a rotated key picked up after the window and the retired one refused, an unreachable JWKS refused; `jwks_file`; the loader's ten refusals; a nil verifier refuses; `Watch` swaps a good file and reports a bad one); `storetest` gains `agentBinding` (sentinel, round trip, one live binding per pair, a key agent untouched, disabled reported, retirement releases the pair); `api.TestWorkloadIdentity` (binding needs a configured issuer and both halves; no key returned; a second binding 409; rotate 409; the token authenticates and its call is attributed; the key agent is denied by `caller.identity_kind: jwt`; a session is bound to the row; eight opaque 401s; a disabled binding; the trail names the binding; `evaluate` says `jwt`; the rotated issuer key refused before the window; binding refused without an issuers file).
+- Phase 29: `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts), `api.TestSignerRotation` (head before/after, the chain row, the endorsed lineage, verify `ok` across the hand-over, replica B signs with the new key, approver 403), `api.TestBootstrapKeyIsBootstrapOnly` (first admin minted, refused six seconds later, one trail row per minute, `always` keeps working), `auditchain.TestSignerHandover`; `storetest` gains `rewrap` (every kind visited with its ids, replacement, no-op, rollback on error).
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -498,6 +522,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 29 (v0.1.28).** `store.RewrapStore` + `RewrapItem` (memstore/pgstore `rewrap.go`, storetest `rewrap`), `store.ActionSignerRotated`; `cmd/pamvmcp/rewrap.go` (`rewrap`, `checkVault`, `startupVaultCheck`, `runRewrap`, flag `-rewrap`, `PAM_MASTER_KEY_OLD`); `auditchain.{SetSignKey,SignHandover,VerifyHandover}`; `api/signer.go` (`signerRoutes`, `signerEntry`, `signerCache`, `readLineage`, `syncSigner`, `rotateSigner`), `chainHead` returns `lineage`; `auth.Resolver.{BootstrapOnly,WithClock}`, `auth.ActionBootstrapRefused`, `config.APIKeyMode` / `PAM_API_KEY_MODE`. Closes the G31 remainder. |
 | 2026-10-22 | **Phase 22 (v0.1.21).** The kill switch: `store.SettingStore` (memstore/pgstore `settings.go`, migration `0009_settings`, storetest `settings`), `broker.WithKillSwitch`/`engaged`/`KillSwitchReason`/`ErrKillSwitch`/`IsKillSwitchRefusal` (the gate right after the name shape in `ProcessCall`; `Resume`/`WithdrawByToken` refuse without spending; `Decide` refuses and chains `approval.refused reason:kill-switch`), `api/killswitch.go` (`killRoutes`, `killState`, `killCache` with a one-second TTL, `killSwitchEngaged` fail-closed, `setKillSwitch` put-then-audit-else-put-back, `killAgent`), `approvals.go` maps `ErrKillSwitch` to 409, `mcp_handlers.go` records nothing for a refused resume or withdraw, console menu 8 `killswitch` screen + option 3 + the header banner. Routes 39 → 42. |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry: `store.AgentKey.{Purpose,Kind,Environment,RetiredAt}` + `Status`/`MarshalJSON`/`RetiredTokenHash`, `store.AgentRegistryStore` (memstore/pgstore `registry.go`, migration `0008_agent_registry`, storetest `agentRegistry`), `agentid.Identity.{AgentKind,Environment}`, `policy.Caller.{AgentKind,Environment}` + `caller.agent_kind`/`caller.environment`, `broker.WithdrawAllOf`, `api/registry.go` (`agentContext.validate`, `PATCH /api/agents/{id}`, `POST …/owner`, `POST …/retire`; `enable`/`disable`/`PATCH` are 409 on a retired key), console options 2 and 7 + `agentowner` screen + create fields. Routes 36 → 39. |
 | 2026-10-22 | **Phase 23 (v0.1.22).** `store.TargetGrant.{ExpiresAt,GrantedBy,Justification,LastUsedAt}` + `Live`, `store.GrantLifecycleStore` (memstore/pgstore `grants_jit.go`, migration `0010_grant_expiry`, storetest `grantLifecycle`), `broker.ArgChecker` + `withRule`/`RuleOf` (`rulectx.go`), `api/tool_jit.go` (`request_access`, `release_access`, `SweepExpiredGrants`), `grantedTarget`/`agentTargets` apply `Live` and touch, `createGrant` takes `expires_in_minutes`/`justification`, `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`, main's ticker sweeps grants, console grants columns + F6 fields, `deploy/policy.example.yaml` JIT rules. No route change. |

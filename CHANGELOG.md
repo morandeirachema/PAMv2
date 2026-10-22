@@ -6,6 +6,31 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.28 — 2026-10-22
+
+- Phase 29 — custody rotation, the G31 remainder. `pamvmcp -rewrap` re-seals every vault token
+  (credentials, the keys under custody, stored call outcomes) under `PAM_MASTER_KEY`, opening
+  them with `PAM_MASTER_KEY_OLD`, through the new `store.RewrapStore`: one transaction on
+  PostgreSQL and nothing applied on failure in memory, so a half-converted store cannot exist;
+  a token already under the new key is kept and a token under neither key aborts the run. The
+  server now checks at start that every token opens and refuses with
+  `vault: N tokens do not open under PAM_MASTER_KEY; run -rewrap with PAM_MASTER_KEY_OLD`.
+- `POST /api/audit/signer/rotate` (administrators) rotates the head signer: a fresh seed sealed
+  into key material, a chain row `audit.signer_rotated` naming the new public key and carrying
+  the old signer's endorsement (`handover_sig`), and a lineage (`signer_lineage` setting) every
+  replica follows within a second before it signs a head. `GET /api/audit/head` gains
+  `lineage` (`[{name, kid, public_key, from_id, at, by, handover_sig}]`, oldest first). The chain
+  HMAC key is untouched: verification of the rows does not change. `auditchain` gains
+  `SetSignKey`, `SignHandover`, `VerifyHandover`.
+- **Behaviour change:** `PAM_API_KEY_MODE` defaults to `bootstrap`: the bootstrap key is accepted
+  only while no user with the `admin` role exists (re-checked every five seconds per replica);
+  afterwards it is an opaque `401` and `auth.bootstrap_refused` is written to the trail at most
+  once a minute per replica. Deployments that still drive the API with `PAM_API_KEY` after
+  minting an administrator must either switch to that administrator's token (recommended) or set
+  `PAM_API_KEY_MODE=always` on purpose.
+- Proof: `main.TestRewrap`, `api.TestSignerRotation` (two replicas), `api.TestBootstrapKeyIsBootstrapOnly`,
+  `auditchain.TestSignerHandover`, storetest `rewrap` (the rollback proven on both stores).
+
 ## v0.1.27 — 2026-10-22
 
 - Phase 28 — OAuth 2.1 protected resource. `PAM_OAUTH_RESOURCE` (absolute URL; https under
