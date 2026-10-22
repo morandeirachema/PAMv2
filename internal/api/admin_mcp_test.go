@@ -334,7 +334,7 @@ func TestAdminMCPNotOnAgentListener(t *testing.T) {
 	// And the administration listener does serve it, for the bootstrap administrator too.
 	sid := h.adminInit(adminKey)
 	names := h.adminTools(adminKey, sid)
-	if len(names) != 11 {
+	if len(names) != 12 { // eleven from Phase 30, pam___get_result from Phase 32
 		t.Fatalf("administrator's table: %d tools %v", len(names), names)
 	}
 	sc, msg := h.adminCall(adminKey, sid, "pam___list_agents", nil)

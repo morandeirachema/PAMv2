@@ -47,6 +47,12 @@ func (m *Memstore) Rewrap(_ context.Context, fn func(item store.RewrapItem) (str
 			return err
 		}
 	}
+	for _, callID := range slices.Sorted(maps.Keys(m.results)) {
+		r := m.results[callID]
+		if err := visit(store.RewrapItem{Kind: store.RewrapCallResult, CallID: callID, SessionID: r.SessionID, Token: r.Sealed}); err != nil {
+			return err
+		}
+	}
 	for _, ch := range changes {
 		switch ch.item.Kind {
 		case store.RewrapCredential:
@@ -59,6 +65,10 @@ func (m *Memstore) Rewrap(_ context.Context, fn func(item store.RewrapItem) (str
 			o := m.outcomes[ch.item.CallID]
 			o.sealed = ch.token
 			m.outcomes[ch.item.CallID] = o
+		case store.RewrapCallResult:
+			r := m.results[ch.item.CallID]
+			r.Sealed = ch.token
+			m.results[ch.item.CallID] = r
 		}
 	}
 	return nil
@@ -77,6 +87,10 @@ func (m *Memstore) VaultTokens(_ context.Context, fn func(item store.RewrapItem)
 	}
 	for _, callID := range slices.Sorted(maps.Keys(m.outcomes)) {
 		items = append(items, store.RewrapItem{Kind: store.RewrapCallOutcome, CallID: callID, Token: m.outcomes[callID].sealed})
+	}
+	for _, callID := range slices.Sorted(maps.Keys(m.results)) {
+		r := m.results[callID]
+		items = append(items, store.RewrapItem{Kind: store.RewrapCallResult, CallID: callID, SessionID: r.SessionID, Token: r.Sealed})
 	}
 	m.mu.Unlock()
 	for _, it := range items {

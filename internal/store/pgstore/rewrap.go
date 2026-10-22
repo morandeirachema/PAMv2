@@ -7,7 +7,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
-// Rewrap walks the three tables that hold vault envelopes inside ONE
+// Rewrap walks the four tables that hold vault envelopes inside ONE
 // transaction, rows locked, so a failure anywhere rolls every rewrite back and
 // a mixed state (some tokens under the new key, some under the old) can never
 // be committed. Each table is read in full before it is written: pgx cannot
@@ -101,6 +101,41 @@ func (s *Store) Rewrap(ctx context.Context, fn func(item store.RewrapItem) (stri
 			}
 		}
 	}
+
+	// Retained results (Phase 32) can be the largest table, so they are read
+	// in pages by key inside the same transaction, each page locked and fully
+	// read before it is written.
+	const page = 500
+	last := ""
+	for {
+		rows, err := tx.Query(ctx, `SELECT call_id, session_id, sealed FROM call_results WHERE call_id > $1 ORDER BY call_id LIMIT $2 FOR UPDATE`, last, page)
+		if err != nil {
+			return err
+		}
+		results, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RewrapItem, error) {
+			it := store.RewrapItem{Kind: store.RewrapCallResult}
+			err := r.Scan(&it.CallID, &it.SessionID, &it.Token)
+			return it, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, it := range results {
+			tok, changed, err := visit(it)
+			if err != nil {
+				return err
+			}
+			if changed {
+				if _, err := tx.Exec(ctx, `UPDATE call_results SET sealed = $2 WHERE call_id = $1`, it.CallID, tok); err != nil {
+					return err
+				}
+			}
+			last = it.CallID
+		}
+		if len(results) < page {
+			break
+		}
+	}
 	return tx.Commit(ctx)
 }
 
@@ -173,6 +208,30 @@ func (s *Store) VaultTokens(ctx context.Context, fn func(item store.RewrapItem) 
 			if len(items) < page {
 				break
 			}
+		}
+	}
+	last := ""
+	for {
+		rows, err := s.pool.Query(ctx, `SELECT call_id, session_id, sealed FROM call_results WHERE call_id > $1 ORDER BY call_id LIMIT $2`, last, page)
+		if err != nil {
+			return err
+		}
+		items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RewrapItem, error) {
+			it := store.RewrapItem{Kind: store.RewrapCallResult}
+			err := r.Scan(&it.CallID, &it.SessionID, &it.Token)
+			return it, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, it := range items {
+			if err := visit(it); err != nil {
+				return err
+			}
+			last = it.CallID
+		}
+		if len(items) < page {
+			break
 		}
 	}
 	return nil

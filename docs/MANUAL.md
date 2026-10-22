@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–31 (v0.1.31). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–32 (v0.1.32). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -120,6 +120,7 @@ message naming the variable.
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period (1–3650): an agent or grant unused for longer is a finding, and a certified finding stays hidden this long (§6.10) |
 | `PAM_REVIEW_CRED_DAYS` | `90` | Age past which a credential is a `credential_old` finding (1–3650) (§6.10) |
 | `PAM_ADMIN_MCP` | `false` | Serve `/admin/mcp`, the read-only MCP surface for humans' own assistants, on the administration listener (§9.1). Needs the MCP front door |
+| `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§8.1): keep every executed call's result, as the agent received it, vault-sealed for auditors this many days (0 = off, up to 3650). Needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
@@ -165,7 +166,7 @@ what your role permits:
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
-| 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
+| 6 | Display Agent Runs → 5=Display one conversation, event by event → 5 on an `executed` row = the result the agent received, when session recording kept it (§8.1) | auditors, approvers, admins |
 | 7 | Evaluate Policy: agent, tool, arguments → the live verdict, rule, scope and reason; nothing runs (§7.1) | auditors, approvers, admins |
 | 8 | Emergency Stop: the cluster-wide kill switch, STOP or RELEASE with a reason, confirmed (§10.1); while it holds every screen carries a red `*** KILL SWITCH ENGAGED ***` line | approvers, admins |
 | 9 | Display Agent Risk: every agent's score and level over the window, highest first → 5=Display the signals (§6.9) | auditors, approvers, admins |
@@ -875,6 +876,50 @@ signer, so `verify` does not change across a rotation. Two rotations started at 
 same lineage cannot both take effect: one answers `200`, the other `409` (retry), and the losing
 key never signs a head; its hand-over row stays in the chain as the record of an attempt.
 
+### 8.1 Session recording: what the agent was shown
+
+The chain proves *that* a call ran and carries a digest of what came back; with
+`PAM_RESULT_RETENTION_DAYS` set it also keeps *what* came back, so an investigator can read what
+an agent was shown before it acted on it. Off by default: nothing is retained while it is 0.
+
+- **What is kept** is every executed call's result exactly as the agent received it: after
+  redaction (§6.7) and the result cap (`PAM_MAX_RESULT_BYTES`), never before, so a credential the
+  host printed is kept as `[REDACTED:credential]` and the size of each record is bounded by the
+  cap. Calls a human approved are kept when they execute. A result a tool marks sensitive is
+  never kept (no shipped tool does).
+- **How** it rests: sealed by the vault under the call *and* its run, so a record moved to
+  another call or another run does not open. `-rewrap` re-seals these records with everything
+  else, and the start-up vault check counts them.
+- **For how long:** until the retention runs out. A record past it is gone for every reader at
+  once; the minute sweep deletes it on any replica and writes one `run.results_expired count:N`
+  row per sweep. Lowering the setting does not shorten records already kept; setting it to 0
+  stops new records and lets the old ones expire on time.
+
+```bash
+curl -s -H "X-API-Key: $AUDITOR" $PAM/api/runs/$SESSION                       # find the call: an executed row's call:<id>
+curl -s -H "X-API-Key: $AUDITOR" $PAM/api/runs/$SESSION/results/$CALL
+# {"call":"…","session":"…","agent":"sre-copilot","tool":"ssh_exec",
+#  "recorded_at":"…","expires_at":"…",
+#  "result":{"exit_code":0,"output":"password=[REDACTED:credential]\n","target":"web-01","truncated":false,"username":"root"},
+#  "result_sha256":"9f2c…","result_bytes":113,"chain_id":412,"chain_result_sha256":"9f2c…","verified":true}
+```
+
+`verified` is true only when the digest of the bytes served equals the `result_sha256` on the
+call's executed chain row (`chain_id`): the record is checked against the chain, not trusted on
+its own. The call must belong to the run you ask under; anything else, an unknown call, and a
+record past its retention are `404` (the message says when recording is off). A record that
+does not open under its call and run, because a database write altered or moved it, is `409`
+and is not served. **Every read is recorded** as `run.result_read` under you (`served:`,
+`verified:`), and if that row cannot be written the result is not served (`503`): recorded
+output may hold production data, and nobody reads it unaccounted. Console menu 6, then option 5
+on a run, then option 5 on an `executed` row shows the record in a scrolling pane with
+`VERIFIED`, or `NOT RECORDED`; your assistant reads the same through `pam___get_result` (§9.1).
+
+If a record cannot be written (the database refuses it), the call has still run and the agent
+still has its result: PAMvMCP writes `run.result_unrecorded` under `system` with the call and
+the reason and raises an alert of that type. Watch for it; a gap in the recording is otherwise
+silent.
+
 ## 9. Connecting an MCP client
 
 The front door is Streamable HTTP at `/mcp`. The agent authenticates with
@@ -960,6 +1005,7 @@ it is refused and that refusal is recorded too.
 | `pam___list_approvals` | `approve` | `GET /api/approvals`: the parked calls *you* may decide |
 | `pam___list_runs {limit?}` | `read_audit` | `GET /api/runs` |
 | `pam___get_run {session}` | `read_audit` | `GET /api/runs/{session}` |
+| `pam___get_result {session, call}` | `read_audit` | `GET /api/runs/{session}/results/{call}` (§8.1; recorded as `run.result_read`, like REST) |
 | `pam___audit_tail {limit?}` | `read_audit` | `GET /api/audit` |
 | `pam___verify_chain` | `read_audit` | `GET /api/audit/verify` (recorded as `audit.verify`, like REST) |
 | `pam___risk {agent?}` | `read_audit` | `GET /api/risk`, `GET /api/agents/{id}/risk` |
@@ -1200,6 +1246,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 29 (v0.1.28): §12 re-wrap, signer rotation and the bootstrap-only key with the upgrade note; §3 `PAM_API_KEY_MODE`, `PAM_MASTER_KEY_OLD`; §2 `-rewrap`; §8 the lineage; §13 two rows. |
 | 2026-10-22 | Phase 30 (v0.1.29): §9.1 your assistant on PAMvMCP (`/admin/mcp`, the eleven read-only tools and their capabilities, the token as you acting, the per-human rate), `PAM_ADMIN_MCP` in §3. |
 | 2026-10-22 | Review fixes (v0.1.30): §6.8 `release_access` answers, §6.9 a re-enable restarts the risk window, §8 OCSF findings and concurrent signer rotation, §10.1 stopped calls, §6.3.1 JWKS retry, §7.1 replay of bound agents. |
+| 2026-10-22 | Phase 32 (v0.1.32): §8.1 session recording (what is kept, how it rests, the read endpoint and `verified`, every read recorded, the console and `pam___get_result`, an unrecorded result); `PAM_RESULT_RETENTION_DAYS` in §3. |
 | 2026-10-22 | Phase 22 (v0.1.21): §10.1 the kill switch and killing one agent, §4.1 menu 8 and option 3, §12 containing an agent, §13 two rows. |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |

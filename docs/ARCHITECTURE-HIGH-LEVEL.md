@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–31 shipped (v0.1.31) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–32 shipped (v0.1.32) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -42,7 +42,8 @@ session path at all. Consequences:
 
 - **No session proxy, no recordings of a terminal.** The unit of privilege is a *tool call*,
   typed and bounded, never an interactive stream a human types into. What a human recording
-  gives PAMv1, the per-call audit chain gives PAMvMCP.
+  gives PAMv1, the per-call audit chain gives PAMvMCP, and since Phase 32 session recording keeps
+  each call's result as the agent received it, sealed and checked against that chain.
 - **Humans have three roles — administrator, approver, auditor — and no "user".** Nobody
   connects through PAMvMCP except an agent.
 - **Two brokering modes** (§5): PAMvMCP can *be* the tool (execute a command on a machine
@@ -138,6 +139,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
 | **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
+| **Session recording** | Off by default; with a retention set, every executed result is kept exactly as the agent received it (redacted, capped), sealed by the vault to its call and run, readable by auditors per run and re-verified against the executed chain row, every read recorded under the reader, expired by the minute sweep | ✅ Phase 32 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 | **Agent registry** | What an agent is for, which client family runs it and where it lives (policy reads the last two); accountability transferable; a terminal retire step that kills the key, drops the grants and withdraws parked calls on every replica | ✅ Phase 19 |
 | **Just-in-time access** | A grant may carry an expiry; `request_access` lets an agent ask for a bounded window with a justification, under policy, and a human sizes it by approving; `release_access` hands it back; a grant past its expiry is absent everywhere at once and the sweep audits it | ✅ Phase 23 |
@@ -148,7 +150,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
 | **Custody rotation** | Every long-lived key has a rotation path with no mixed state: the master key by an all-or-nothing re-wrap checked at start, the head signer by a signed hand-over every replica follows, and the bootstrap key by stopping to work once an administrator exists | ✅ Phase 29 |
 | **Delegation chains** | An orchestrator mints a short-lived bearer for a registered sub-agent, narrowed to tools it may call itself; the sub-agent's calls are its own, carry the actor chain and the root owner, reach only targets the whole chain holds, need an approver outside the chain, and stop when anything above them stops | ✅ Phase 31 |
-| **Administration MCP** | A read-only MCP endpoint on the administration listener for humans' own assistants, under the human's own token: eleven `pam___*` tools gated like their REST twins, every call in the trail under the human, the agents' rate per human, nothing that writes; not the broker, so no policy, chain row or parked call | ✅ Phase 30 |
+| **Administration MCP** | A read-only MCP endpoint on the administration listener for humans' own assistants, under the human's own token: `pam___*` tools gated like their REST twins (eleven in Phase 30, `pam___get_result` in Phase 32), every call in the trail under the human, the agents' rate per human, nothing that writes; not the broker, so no policy, chain row or parked call | ✅ Phase 30 |
 
 ## 4. Identities and roles
 
@@ -259,6 +261,9 @@ sequenceDiagram
     T-->>BR: result
     BR->>BR: scrub the opened credential and secret-shaped values
     BR->>AC: tool_call.executed (result hash, bytes, redactions)
+    opt session recording on (Phase 32)
+        BR->>VT: seal the same result bytes (AAD = call/run) → call_results
+    end
     BR-->>Ag: result only, secrets replaced by tokens
 ```
 
@@ -342,6 +347,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 32 (v0.1.32).** Session recording (§1, §3, §6.1): with a retention set, the result the agent received is sealed beside the chain row that digests it, readable by auditors per run, every read recorded. A new store table; no change to zones. |
 | 2026-10-22 | **Phase 31 (v0.1.31).** The sub-agent of Zone 0 is real (§2, §3): a delegated bearer an orchestrator mints under policy, narrowed to its own tools and the chain's targets, the chain on every record, stopped with anything above it. No new zone or flow: the same front door, the same broker loop. |
 | 2026-10-22 | **Phase 29 (v0.1.28).** Custody rotation (§3, §4): the master key re-wraps all-or-nothing and is checked at start, the head signer rotates with an endorsed lineage every replica follows, the bootstrap key is bootstrap only. No change to zones or flows. |
 | 2026-10-22 | **Review fixes (v0.1.30).** G40–G49 closed: database results are redacted, an operator stop is not agent risk, workload login cannot be stalled by one issuer, signer rotation is a compare-and-swap. No change to zones or flows. |

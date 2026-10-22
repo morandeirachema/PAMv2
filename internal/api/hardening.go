@@ -112,6 +112,8 @@ func (s *Server) auditRoutes() {
 	s.mux.Handle("GET /api/runs/{session}", s.authz(auth.CapReadAudit, s.getRun))
 	// The full arguments behind a chain row's args_sha256 (gap G1).
 	s.mux.Handle("GET /api/runs/args/{hash}", s.authz(auth.CapReadAudit, s.getCallArgs))
+	// A retained result, re-verified against the executed chain row (Phase 32).
+	s.mux.Handle("GET /api/runs/{session}/results/{call}", s.authz(auth.CapReadAudit, s.getCallResult))
 }
 
 // getCallArgs resolves a chain row's args_sha256 to the complete arguments and

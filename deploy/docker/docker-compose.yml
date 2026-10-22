@@ -54,6 +54,8 @@ services:
       # Uncomment to pin ssh target host keys / upstream TLS:
       # PAM_SSH_KNOWN_HOSTS: /etc/pamvmcp/known_hosts
       # PAM_UPSTREAM_CA: /etc/pamvmcp/upstream-ca.pem
+      # Uncomment to keep every executed result, sealed, for auditors (session recording):
+      # PAM_RESULT_RETENTION_DAYS: "30"
     volumes:
       # Your policy and deny list replace the shipped examples.
       - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro

@@ -6,6 +6,6 @@ import "context"
 // conformance suite and is never called by the server: an administrator who
 // wants a clean database drops it.
 func (s *Store) Reset(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE targets, credentials, agent_keys, target_grants, users, audit_events, chain_events, resume_tokens, parked_calls, call_outcomes, settings, reviews, delegations, call_args, upstream_pins, key_material RESTART IDENTITY CASCADE`)
+	_, err := s.pool.Exec(ctx, `TRUNCATE targets, credentials, agent_keys, target_grants, users, audit_events, chain_events, resume_tokens, parked_calls, call_outcomes, call_results, settings, reviews, delegations, call_args, upstream_pins, key_material RESTART IDENTITY CASCADE`)
 	return err
 }

@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–31 shipped (v0.1.31). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–32 shipped (v0.1.32). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -85,10 +85,11 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | `Delegation` | `ID, TokenHash json:"-", Parent, ParentDelegation, Child, Tools, ActorChain, RootOwner, CallID, ExpiresAt, RevokedAt, RevokedBy, CreatedAt` + computed `status` | Phase 31; a delegated bearer stored as SHA-256 only; `ParentDelegation` links a nested delegation to the one its parent held (0 at the root); `Live(now)` = not revoked and not expired; `Status` = `revoked` \| `expired` \| `live` |
 | call outcome | `CallID, sealed (vault envelope under CallOutcomeAAD), ExpiresAt` | Phase 9; `PutCallOutcome` upserts, `SweepCallOutcomes` expires |
 | call args | `hash (sha256 of canonical JSON), args (JSONB)` | Phase 13; `PutCallArgs` is insert-if-absent, written before policy, fail-closed |
+| `CallResult` | `CallID, SessionID, Agent, Tool, SHA256, Bytes, Sealed json:"-", CreatedAt (recorded_at), ExpiresAt` | Phase 32; the result as the agent received it, a vault envelope under `CallResultAAD(call, session)`; `Live(now)` = expiry ahead; `PutCallResult` is insert-once (`ErrConflict`), `SweepCallResults` one `DELETE` |
 | `UpstreamPin` | `TargetID, ToolName, Hash, Description, Schema (raw JSON), PinnedAt, PinnedBy` | `ReplacePins` is atomic per target; `DeletePin` (drift); `PinsVersion` fingerprints the set (count, latest, content hash) so a replica can tell its registry is stale; `Hash = sha256(name \0 description \0 canonical(schema))` |
 
 Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"` (the API reserves the id with `ReserveCredentialID`, seals, then inserts the row already sealed),
-`KeyMaterialAAD(name) = "keymaterial:"+name`. Sentinels `ErrNotFound`, `ErrConflict`.
+`KeyMaterialAAD(name) = "keymaterial:"+name`, `CallResultAAD(call, session) = "call-result:<call>/session:<session>"` (Phase 32). Sentinels `ErrNotFound`, `ErrConflict`.
 `AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
 under one serialization so two writers cannot fork the chain.
 
@@ -96,7 +97,7 @@ under one serialization so two writers cannot fork the chain.
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. Tables: `targets`,
 `credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
-`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`, `settings` (Phase 22), `delegations` (Phase 31).
+`chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`, `settings` (Phase 22), `call_results` (Phase 32).
 Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs in a
 transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_timestamp()`, taken after the lock, so it orders with `id`); `ConsumeResumeToken` is one conditional
 `UPDATE … WHERE used_at IS NULL RETURNING`; `PutKeyMaterial` is `ON CONFLICT DO NOTHING` →
@@ -129,7 +130,7 @@ then id); findings are never stored;
 the sequence in the insert itself (`store.BoundTokenHash`, `AgentKey.Bound`), so a bound row
 never resolves through the key path and no placeholder ever sits in the UNIQUE column;
 `RewrapStore` (Phase 29, no migration): `Rewrap(fn)` visits every vault envelope the store holds
-(`credentials.secret_enc`, `key_material.value`, `call_outcomes.sealed`) as a `RewrapItem` carrying the
+(`credentials.secret_enc`, `key_material.value`, `call_outcomes.sealed`, and since Phase 32 `call_results.sealed`, paged by call id inside the same transaction, `RewrapItem.SessionID` carrying the run) as a `RewrapItem` carrying the
 identifiers its AAD derives from, writes back what `fn` returns and nothing for an unchanged token;
 pgstore runs the walk in one transaction (`FOR UPDATE`, each table read in full before it is written),
 memstore applies the replacements only after every call succeeded, so an error leaves every token as it was; `VaultTokens(fn)` walks the same envelopes read-only (no transaction, no `FOR UPDATE`, paged by key), which the start-up check uses so a restarting replica never blocks a live one (gap G48);
@@ -140,6 +141,7 @@ memstore applies the replacements only after every call succeeded, so an error l
 conditional `UPDATE … WHERE revoked_at IS NULL`; `ErrConflict` when already revoked, `ErrNotFound`
 when unknown) and `SweepExpiredDelegations` (one `DELETE … RETURNING`); no vault envelope, so
 `Rewrap` is unchanged;
+`CallResultStore` (Phase 32, migration `0016_call_results`: `call_results(call_id PK, session_id, agent, tool, result_sha256, result_bytes, sealed, created_at, expires_at)`, an index on `expires_at`): `PutCallResult` (a plain insert returning `created_at`; a second row for a call is `23505` → `ErrConflict`), `GetCallResult` (whatever the expiry; readers apply `Live`), `SweepCallResults(now)` (one `DELETE … WHERE expires_at <= now`, the count from the command tag, so two sweeping replicas never both count a row);
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -184,6 +186,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/audit/verify[?min_last_id=]` (409 when not OK; paged walk), `GET /api/audit/head`, `GET /api/audit/chain?after=<id>&limit=` (clamped, oldest-first), `GET /api/audit/ocsf` | read_audit | 8, 16 |
 | `GET /api/runs[?limit=]`, `GET /api/runs/{session}` | read_audit | 11 |
 | `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
+| `GET /api/runs/{session}/results/{call}` (a retained result, re-verified against the executed chain row; 404 not in that run / unknown / past retention, 409 does not open, 503 when the read cannot be audited) | read_audit | 32 |
 | `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
 | `POST /api/policy/evaluate` (`{agent, tool, args}` → the live verdict; `refused` = stopped before policy; 404 unknown agent), `POST /api/policy/simulate` (`{policy, since, limit}` → a candidate replayed over the recorded verdict rows; 400 on a bad candidate, the live engine untouched) | read_audit | 20 |
 | `GET /api/risk` (every agent's score, highest first), `GET /api/agents/{id}/risk` (one agent's signals; 404 unknown) | read_audit | 24 |
@@ -313,6 +316,8 @@ intersects the same grants. Four-eyes refuses `p.Owner` (the root owner) and eve
 result is `Sensitive` (never cut short, never cached; a parked one rests sealed in the outcome
 store until collected). `PendingApproval.ActorChain` shows the chain to the approver.
 
+`WithOnExecuted(fn)` (Phase 32) installs the recording hook: `finish` calls it for every `executed` outcome with a non-nil result that the tool did not mark `Sensitive`, after the chain row, with `Executed{CallID, SessionID, Agent, Tool, Result, SHA256}` where `Result` is `resultBytes(out.Result)`, the same canonical bytes `chainEvent` digests into `result_sha256`/`result_bytes`, so a retained copy hashes to the chain row; direct executions and executions at decision time (`Decide` → `execute` → `finish`) both reach it, and it cannot change the outcome.
+
 `ArgChecker` (Phase 23) is an optional `Tool` extension, `CheckArgs(args) error`, that
 `ProcessCall` applies right after `ValidateArgs` and before the digest store and policy: bounds
 the type schema cannot express (a window of minutes, a justification's length) refuse the call
@@ -421,6 +426,8 @@ minute per replica through `adminRateMemo`), unknown tool, capability, `checkAdm
 argument declared, the declared type), then `run`; a result over `adminMCPResultCap` (256 KiB)
 is an error, never a cut. Every call writes `admin_mcp.tool_call` under the human with
 `tool:`, `client:` (the declared client, clipped as for agents), `status:` and `reason:`.
+Phase 32 adds a twelfth entry, `pam___get_result {session, call}` (`read_audit`), which calls
+`readCallResult` (§2.20) like the REST route, so it writes the same `run.result_read` row.
 
 ### 2.19 Delegation chains (`api/delegation.go`) ✅
 
@@ -450,6 +457,30 @@ not-delegated reason); `simulatePolicy` replays a row carrying `actor_chain:` as
 skips not-delegated refusals (no policy verdict). `callDetail` adds `actor_chain:` to the trail.
 `Options.DelegationMaxMinutes` ← `PAM_DELEGATION_MAX_MIN`; `Server.agents` is the wrapped verifier.
 
+### 2.20 Session recording (`api/recording.go`) ✅
+
+Phase 32, inert unless `Options.ResultRetention > 0` (`PAM_RESULT_RETENTION_DAYS` days). `New`
+installs `recordResult` as the broker's `WithOnExecuted` hook. `recordResult` runs detached from
+the request (`context.WithoutCancel`, 10 s): it seals `Executed.Result` with the vault under
+`store.CallResultAAD(call, session)` and inserts a `CallResult` expiring at now + retention; a
+call with no session, a sealing error or a store error is a `run.result_unrecorded` row under
+`system` (`call:`, `session:`, `agent:`, `tool:`, `reason:`), a log line and an alert of the same
+type; the outcome is untouched. `readCallResult(ctx, principal, session, call)`, shared by
+`getCallResult` and `pam___get_result`: the row must exist, carry that session and be `Live`
+(else 404, the message naming recording off when it is); the envelope must open under
+`CallResultAAD(call, session)` and be valid JSON (else `run.result_read … served:false
+reason:unopenable` through `mustAudit` and 409, never the bytes); `executedDigest` finds the
+call's executed row in `ListChainBySession` with `broker.ParseFields`; `verified` = the chain
+row's `result_sha256` equals the SHA-256 of the bytes opened and the stored digest;
+`run.result_read … served:true verified:` goes through `mustAudit` first (503 and nothing served
+when it cannot be written). The response is `{call, session, agent, tool, recorded_at,
+expires_at, result (raw JSON), result_sha256, result_bytes, chain_id, chain_result_sha256,
+verified}`. `SweepCallResults(ctx, st, now)` is what main's minute ticker calls beside the grant
+sweep, with recording on or off, writing one `run.results_expired count:N before:` row under
+`system` when it removed something. Console: the `run` screen lists its events with an `Opt`
+column; option 5 on a `broker.tool_call.executed` row opens the `result` screen (a scrolling pane,
+`VERIFIED` / `NOT VERIFIED`, or `NOT RECORDED` / `RECORDING REFUSED` with the server's message).
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -457,6 +488,7 @@ skips not-delegated refusals (no policy verdict). `callDetail` adds `actor_chain
 2. Transport checks: body ≤ 1 MiB; with a resource configured, a scoped token's methods against its scopes (§2.17, Phase 28); `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
    by this identity.
 3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8).
+3a. Recording (Phase 32): with `PAM_RESULT_RETENTION_DAYS` set, an executed result is sealed into `call_results` inside the broker's `finish`, after its chain row (§2.20); a failure is trailed under `system` and the outcome stands.
 4. Primary trail: `broker.tool_call.<status>` with `tool:`, `call:`, `agent:`, `owner:`,
    `rule:`, `via:mcp`; `broker.result.redacted` under the agent first when the result lost values (Phase 21).
 4a. Risk (Phase 24): after a `denied` or `failed` outcome, a volume refusal or a redaction, `api.riskCheck` reads the agent's score (§2.13); at or above `PAM_RISK_SUSPEND_AT` the key is disabled, parked calls withdrawn, `agent.suspended` written under `system` and alerted. An executed call runs no check.
@@ -496,6 +528,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically after a denial, refusal or redaction (0 = off) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period in days (1–3650): idle agents and unused grants, and how long a certification hides a finding (§2.14) |
 | `PAM_REVIEW_CRED_DAYS` | `90` | Age in days past which a credential is a finding (1–3650) (§2.14) |
+| `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§2.20): days an executed result is retained vault-sealed (0 = off, up to 3650); needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort, 256-event queue, one worker |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
@@ -553,6 +586,9 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `delegation.revoked` | 31 | actor is the human; `id:`, `parent:`, `child:`, `actor_chain:`, `below:` (nested delegations ended with it), `parked:` withdrawn, `reason:` (quoted). Kill, retire and risk suspension revoke silently and count them as `delegations:N` on their own row. OCSF *Delete* |
 | `delegation.expired` | 31 | actor `system`, written by the minute sweep: `id:`, `parent:`, `child:`, `actor_chain:`, `expires_at:`. OCSF *Delete* |
 | `actor_chain:` on broker rows | 31 | every chain and trail row of a call a delegated identity made (`requested`, the outcome, `pending_approval`, approval rows, `withdrawn`, `resumed`) carries `actor_chain:a>b`; the actor is the presenting child and `on_behalf_of` the root agent's owner; a call outside the delegated subset is `broker.tool_call.denied` with `reason:"tool not delegated to this agent"` |
+| `run.result_read` | 32 | actor is the human who read a retained result (REST or `pam___get_result`); `call:`, `session:`, `agent:`, `tool:` (quoted, bounded), then `served:true verified:<bool>` or `served:false reason:unopenable`; written fail-closed before anything is served; OCSF API Activity *Read* |
+| `run.result_unrecorded` | 32 | actor `system`; an executed result could not be retained (`call:`, `session:`, `agent:`, `tool:`, `reason:` quoted and bounded); the call had already run and its outcome is untouched; alerted under the same type |
+| `run.results_expired` | 32 | actor `system`; one row per minute sweep that removed retained results: `count:`, `before:` (RFC 3339) |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -611,6 +647,11 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     and every agent in the chain are live (checked per request, nothing cached); every row of
     a delegated call names the chain and the root owner; and no owner of an agent in the chain
     may approve the call (Phase 31).
+23. A retained result is exactly what the agent received (redacted and capped, never before),
+    rests only as a vault envelope bound to its call and its run, is served only under that run,
+    only while its retention lasts, only when it opens, and only after the read is recorded
+    under the reader; `verified` is computed against the executed chain row, never taken from
+    the stored row (Phase 32).
 
 ## 7. Testing
 
@@ -638,6 +679,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 29: `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts), `api.TestSignerRotation` (head before/after, the chain row, the endorsed lineage, verify `ok` across the hand-over, replica B signs with the new key, approver 403), `api.TestBootstrapKeyIsBootstrapOnly` (first admin minted, refused six seconds later, one trail row per minute, `always` keeps working), `auditchain.TestSignerHandover`; `storetest` gains `rewrap` (every kind visited with its ids, replacement, no-op, rollback on error).
 - Phase 30: `api.TestAdminMCP` (two parked calls under two approver groups; an agent key and a wrong token 401; an approver's `tools/list` shows its tools and not `list_agents`, which is refused and recorded; each approver's assistant sees exactly its own parked call; no method or tool decides and the parked call is unchanged; one human's session 404 for another; an auditor's runs, one run, an unknown run, the trail, the verification recorded as `audit.verify`, risk for all and for one, reviews, grants for a target, an unknown target, an undeclared argument, the kill switch; executed rows name the human and the client; the chain holds only the agent's two rows; the per-human rate refuses the 31st call, records once, leaves another human alone; `DELETE` by a stranger 404, by the owner 204), `TestAdminMCPOffByDefault` (404; `Options.AdminMCP` without the front door refused by `New`), `TestAdminMCPNotOnAgentListener` (split listener: 404 on the agent side; the bootstrap administrator sees all eleven tools and `list_agents` answers on the administration side). ✅
 - Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
+- Phase 32: `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -648,6 +690,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 32 (v0.1.32).** Session recording: `store.CallResult` + `Live`, `CallResultStore` (memstore/pgstore `results.go`, migration `0016_call_results`, `Reset` truncates it, storetest `callResults`), `CallResultAAD`, `RewrapCallResult` + `RewrapItem.SessionID` (both rewrap walks, `cmd/pamvmcp/rewrap.go`); `broker.Executed`, `WithOnExecuted`, `resultBytes` (shared with `chainEvent`), `Result.Sensitive` now means "never retained"; `api/recording.go` (§2.20: `recordResult`, `readCallResult`, `executedDigest`, `getCallResult`, `SweepCallResults`), route `GET /api/runs/{session}/results/{call}`, `pam___get_result`; `Options.ResultRetention` ← `config.ResultRetentionDays` (`PAM_RESULT_RETENTION_DAYS`); main's ticker sweeps; `store.ActionRunResultRead`/`ActionRunResultUnrecorded`/`ActionRunResultsExpired`; `ocsf` maps `*_read` to activity 2; console `run` screen options + `result` screen; §6 invariant 23. |
 | 2026-10-22 | **Phase 31 (v0.1.31).** Delegation chains: `store.Delegation` + `DelegationStore` (memstore/pgstore `delegations.go`, migration `0015_delegations`, storetest `delegations`), `ParkedCall.{ActorChain,Owners}`, `store.ActionDelegation{Issued,Revoked,Expired}`; `agentid/delegation.go` (`DelegationVerifier`, `ResolveDelegation`, `DelegatedIdentity`, `CheckDelegation`, `WithDelegations`, `NewDelegationToken`, `DelegationOf`, `SplitChain`, `MaxDelegationDepth`), `Identity.{Delegation,Delegator,ActorChain,Tools,Owners}` + `Delegated`/`Chain`/`MayUse`, `KindDelegated`, a JWT identity expires with its token; `policy.Caller.{Delegator,Chain}`, `caller.delegator`/`caller.actor_chain`, chain-wide `not_agents`; `broker`: the subset gate, `withCaller`/`IdentityOf`/`CallIDOf`, `actor_chain:` on chain rows, four-eyes over `Owners`, `WithdrawWhere`/`WithdrawSubjects`, `ReasonNotDelegated`; `api/delegation.go` (§2.19), `grantHolders`, `Server.agents`, `Options.DelegationMaxMinutes`, `revalidateAgent` for delegations, `evaluate` by `delegation`, kill/retire/risk revoke; `ocsf.activityExact`; `config.DelegationMaxMin` (`PAM_DELEGATION_MAX_MIN`); main sweeps delegations. Routes +2. |
 | 2026-10-22 | **Phase 29 (v0.1.28).** `store.RewrapStore` + `RewrapItem` (memstore/pgstore `rewrap.go`, storetest `rewrap`), `store.ActionSignerRotated`; `cmd/pamvmcp/rewrap.go` (`rewrap`, `checkVault`, `startupVaultCheck`, `runRewrap`, flag `-rewrap`, `PAM_MASTER_KEY_OLD`); `auditchain.{SetSignKey,SignHandover,VerifyHandover}`; `api/signer.go` (`signerRoutes`, `signerEntry`, `signerCache`, `readLineage`, `syncSigner`, `rotateSigner`), `chainHead` returns `lineage`; `auth.Resolver.{BootstrapOnly,WithClock}`, `auth.ActionBootstrapRefused`, `config.APIKeyMode` / `PAM_API_KEY_MODE`. Closes the G31 remainder. |
 | 2026-10-22 | **Review fixes (v0.1.30).** G40–G49: `redact.walkOther` and `[][]any`; `store.ActionToolCallStopped`, `broker.ActionOf`; `jwtid` `fetchMu`/`retryEmpty`; `store.SettingStore.SwapSetting`; replay `KindOf`; retire-then-withdraw; one `release_access` answer; `risk_floor.<agent>` and `riskSince`; `store.RewrapStore.VaultTokens`; the Phase 19–30 action constants in `store/actions.go`. No migration. |

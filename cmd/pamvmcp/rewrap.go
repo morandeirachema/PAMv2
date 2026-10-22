@@ -14,9 +14,10 @@ import (
 
 // Phase 29 — KEK re-wrap. PAM_MASTER_KEY is the root of every secret PAMvMCP
 // holds; rotating it means re-sealing every vault token (credentials, the keys
-// under custody, stored call outcomes) under the new key, and doing so without
-// ever leaving the store half-converted. The walk is the store's Rewrap: one
-// transaction on PostgreSQL, nothing applied on failure in memory.
+// under custody, stored call outcomes, retained results) under the new key,
+// and doing so without ever leaving the store half-converted. The walk is the
+// store's Rewrap: one transaction on PostgreSQL, nothing applied on failure in
+// memory.
 
 // rewrapResult counts what a re-wrap did.
 type rewrapResult struct {
@@ -25,7 +26,7 @@ type rewrapResult struct {
 }
 
 // rewrapAAD derives the AAD a token of this kind was sealed under from the
-// item's identifiers: the same three helpers the api and the tools use.
+// item's identifiers: the same helpers the api, the broker and the tools use.
 func rewrapAAD(it store.RewrapItem) (string, error) {
 	switch it.Kind {
 	case store.RewrapCredential:
@@ -34,6 +35,8 @@ func rewrapAAD(it store.RewrapItem) (string, error) {
 		return store.KeyMaterialAAD(it.Name), nil
 	case store.RewrapCallOutcome:
 		return store.CallOutcomeAAD(it.CallID), nil
+	case store.RewrapCallResult:
+		return store.CallResultAAD(it.CallID, it.SessionID), nil
 	}
 	return "", fmt.Errorf("rewrap: unknown token kind %q", it.Kind)
 }
@@ -47,6 +50,8 @@ func rewrapLabel(it store.RewrapItem) string {
 		return "key material " + it.Name
 	case store.RewrapCallOutcome:
 		return "call outcome " + it.CallID
+	case store.RewrapCallResult:
+		return "retained result " + it.CallID
 	}
 	return it.Kind
 }

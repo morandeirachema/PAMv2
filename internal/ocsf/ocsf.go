@@ -95,6 +95,8 @@ func one(e store.AuditEvent, product string) map[string]any {
 		activity = 1 // Create
 	case strings.HasSuffix(e.Action, ".delete"):
 		activity = 4 // Delete
+	case strings.HasSuffix(e.Action, "_read"):
+		activity = 2 // Read: a human read recorded output (Phase 32)
 	}
 	base["activity_id"] = activity
 	base["severity_id"], base["severity"] = 1, "Informational"

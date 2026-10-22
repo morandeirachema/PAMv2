@@ -277,6 +277,14 @@ func run() error {
 					} else if n > 0 {
 						log.Info("expired delegations swept", "count", n)
 					}
+					// Retained results (Phase 32) past their retention; runs
+					// even with recording off, so rows kept before it was
+					// turned off still expire on time.
+					if n, err := api.SweepCallResults(ctx, st, now); err != nil {
+						log.Error("retained result sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("retained results expired", "count", n)
+					}
 				}
 			}
 		}()
@@ -337,6 +345,11 @@ func run() error {
 		opts.ReviewIdle = time.Duration(cfg.ReviewIdleDays) * 24 * time.Hour
 		opts.ReviewCredAge = time.Duration(cfg.ReviewCredDays) * 24 * time.Hour
 		log.Info("access reviews", "idle_days", cfg.ReviewIdleDays, "cred_days", cfg.ReviewCredDays)
+		// Session recording (Phase 32): off unless PAM_RESULT_RETENTION_DAYS is set.
+		opts.ResultRetention = time.Duration(cfg.ResultRetentionDays) * 24 * time.Hour
+		if cfg.ResultRetentionDays > 0 {
+			log.Info("session recording on: executed results are retained vault-sealed for auditors", "retention_days", cfg.ResultRetentionDays)
+		}
 		if cfg.RiskSuspendAt > 0 {
 			log.Info("risk suspension on", "suspend_at", cfg.RiskSuspendAt, "window_h", cfg.RiskWindowH)
 		} else {

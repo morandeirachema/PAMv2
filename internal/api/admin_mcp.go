@@ -461,6 +461,23 @@ var adminTools = []adminTool{
 		},
 	},
 	{
+		name:        adminToolPrefix + "get_result",
+		description: "The result one executed call returned to the agent, as retained by session recording (redacted and capped exactly as the agent saw it), with verified=true when it matches the executed chain row's digest. Same as GET /api/runs/{session}/results/{call}.",
+		schema: argsOf(map[string]any{
+			"session": map[string]any{"type": "string", "description": "the run's session id, from list_runs"},
+			"call":    map[string]any{"type": "string", "description": "the call id, from get_run"},
+		}),
+		cap: auth.CapReadAudit,
+		run: func(ctx context.Context, s *Server, p *auth.Principal, args map[string]any) (any, error) {
+			sess, call := argString(args, "session"), argString(args, "call")
+			if sess == "" || call == "" {
+				return nil, fmt.Errorf("session and call are required")
+			}
+			// The same function, and so the same run.result_read row, as REST.
+			return s.readCallResult(ctx, p, sess, call)
+		},
+	},
+	{
 		name:        adminToolPrefix + "audit_tail",
 		description: "The newest primary-trail rows (who did what, when), newest first. Same as GET /api/audit.",
 		schema:      argsOf(map[string]any{"limit": map[string]any{"type": "integer", "description": "at most this many rows (default 100, max 5000)"}}),
