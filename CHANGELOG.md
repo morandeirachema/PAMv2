@@ -6,6 +6,37 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.36 — 2026-10-22
+
+- Phase 36 — credential rotation on the target. `POST /api/credentials/{id}/rotate`
+  (`manage_credentials`) changes a `password` credential on its `ssh` or `postgres` target and in
+  the vault, together, or neither. Every other kind is 409 with the reason. The new password is
+  40 random letters and digits, generated and sealed before the target is touched, never
+  returned, logged or recorded.
+- The rotation logs in with the vaulted password and holds that session; changes the password
+  over it (ssh: `PAM_ROTATE_SSH_COMMAND`, default `chpasswd`, fed `user:password` on standard
+  input; postgres: `ALTER ROLE CURRENT_USER PASSWORD` with a SCRAM-SHA-256 verifier computed by
+  PAMvMCP); proves the new password with a fresh login; then swaps the vault row on condition that
+  it still holds the envelope the rotation opened (`store.CredentialRotationStore`, migration
+  `0020_credential_rotation`, `Credential.RotatedAt`). It runs detached from the request.
+- Any failure after the target changed puts the old password back over the held session and
+  proves it. Records: `credential.rotation_started` (fail-closed, before the target is touched),
+  `credential.rotated … verified:true`, `credential.rotation_failed` with `stage:` and `state:`
+  (`unchanged`, `rolled_back`, `unknown`: reset by hand), an OCSF Detection Finding and alerted.
+  One rotation per credential at a time across replicas (a lapsing lease in the
+  `credential_rotation.<id>` setting); a second request is 409.
+- Reviews: `PAM_ROTATE_AFTER_DAYS` (0 = off, up to 3650) makes an older rotatable password the
+  finding `credential_unrotated`; revoking it rotates. A secret's age counts from its last
+  rotation for `credential_old` too. `GET /api/reviews` reports `rotate_days`. The console's
+  credential screen rotates (option 7) and shows the last rotation. The ssh and postgres
+  connector settings (timeouts, `PAM_SSH_KNOWN_HOSTS`, `PAM_DB_SSLMODE`) now apply on an
+  administration-only instance too.
+- Proof: `api.TestRotateSSHPassword`, `TestRotateSSHFailures`, `TestRotateVaultFailureRollsBack`,
+  `TestRotateRefusals`, `TestRotationReview`, `TestRotationPasswordShape`, live
+  `TestRotationPostgres` (a `CONNECTION LIMIT 1` role is put back); `review.TestRotationRule`;
+  `config.TestRotationSettings`; `ocsf` classification; storetest `credentialRotation` on both
+  stores. `sshtest` learnt `chpasswd` and the ways a host refuses or half-takes a change.
+
 ## v0.1.35 — 2026-10-22
 
 - Phase 35 — ephemeral database roles. A postgres target takes a new credential kind,

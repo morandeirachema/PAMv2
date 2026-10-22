@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–35 shipped (v0.1.35); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–36 shipped (v0.1.36); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -43,8 +43,8 @@ by *what policy allows*.
 | Exfiltration via the model | reading a secret out through tool output | no secret-returning tool; results capped; chain records result hash + size |
 | Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints |
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
-| Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25) |
-| Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing |
+| Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25); a password past `PAM_ROTATE_AFTER_DAYS` is a finding whose revoke rotates it on the target (36) |
+| Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing. Where a password must remain, it is rotated on the host or database (36): set over a session the old one opened, proven by a fresh login before the vault follows, never seen by anyone; a copy harvested before a rotation dies with it |
 
 ## MCP-specific threats → controls
 
@@ -96,6 +96,11 @@ hardening items are still stated there.
   retained too. Every human with `read_audit` (auditors, approvers, administrators) may read it,
   and every read is recorded under that human before anything is served. Keep the retention as
   short as an investigation needs.
+- **Rotating an ssh password takes the right to set one.** The account runs
+  `PAM_ROTATE_SSH_COMMAND` itself (Phase 36); unless it is root, that is usually a sudoers rule
+  for `chpasswd`, which lets the account set any account's password. Scope it with a wrapper
+  that only changes the caller's own. A rotation PAMvMCP cannot put back is recorded as
+  `unknown` and alerted, never repaired silently: a human resets the account.
 - **Enumeration through refusal.** A granted-but-denied call refuses differently from a
   nonexistent target; an agent can learn a target exists. Not closed here.
 - **`scope` is a label, not a constraint.** It renders into the audit record and asserts the
@@ -105,6 +110,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 36.** Valid accounts and standing host credentials: a vaulted password is rotated on its target and in the vault together, proven by a fresh login first, put back otherwise; the reviews flag passwords past their rotation period. New known boundary: an ssh account that runs `chpasswd` through sudo may set any account's password; scope the rule. |
 | 2026-10-22 | **Phase 35.** Valid accounts on data: an `ephemeral_role` credential leaves no standing database login; each call runs as `pam_<call id>`, a member of a template only, valid for the call's window and dropped after; a drop that cannot run is a finding and an alert, and `VALID UNTIL` still ends the role's logins. |
 | 2026-10-22 | **Phase 34.** LLM02 and a new ATLAS row, standing host credentials: with an `ssh_ca` credential the host holds no password; each call presents a certificate signed for it alone, valid for minutes, traceable from the host's log to the chain, recorded before it is presented. |
 | 2026-10-22 | **Phase 33.** Request forgery through a brokered API: `http_call` holds an agent to one origin and an allow list of method + path patterns, refuses escape-shaped paths before policy, never follows a redirect or a proxy with the token, and scores an allow-list miss like a blocked command. LLM06 is narrowed for APIs the way the command guard narrows hosts. |

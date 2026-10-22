@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–35 shipped (v0.1.35). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–36 shipped (v0.1.36). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -73,8 +73,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
 | `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http), Host, Port, Database, URL, Allow, CreatedAt` | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries, Phase 33; nil for every other kind, memstore clones it) |
-| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client), HeaderName, TokenURL, ClientID, Scope, PublicKey, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation (Phase 34, migration `0018_credential_public_key`) |
-| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|bearer\|header\|oauth_client\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, Template, SecretEnc json:"-", CreatedAt` | `SecretEnc` is the vault token; `Template` is the role an `ephemeral_role` login mints into (Phase 35) |
+| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt` | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation (Phase 34); `Template` is the role an `ephemeral_role` login mints into (Phase 35); `RotatedAt` is the last rotation on the target (Phase 36, nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON` (Phase 19); a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
 | `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies (Phase 23) |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
@@ -147,6 +146,7 @@ when unknown) and `SweepExpiredDelegations` (one `DELETE … RETURNING`); no vau
 migration `0017_target_allow` (Phase 33): `allow TEXT[] NOT NULL DEFAULT '{}'` on `targets`, read
 back as nil when empty so both stores answer alike (storetest `httpTarget`);
 migration `0019_credential_template` (Phase 35, `template` on `credentials`, `credCols` in pgstore; storetest `credentialTemplate`) carries an `ephemeral_role` credential's template, no new method;
+`CredentialRotationStore` (Phase 36, migration `0020_credential_rotation`: `rotated_at TIMESTAMPTZ` on `credentials`, `credCols` in pgstore): `RotateCredentialSecret(id, oldEnc, newEnc, at)`, one conditional `UPDATE … SET secret_enc, rotated_at WHERE id AND secret_enc = oldEnc` (`ErrConflict` when the row holds another envelope, `ErrNotFound` when it is gone); memstore clones the time pointer on every read; storetest `credentialRotation`. The rotation lease lives in the settings table (`credential_rotation.<id>`), no new table;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -179,6 +179,7 @@ audit. Routes (final set grows per phase):
 | `GET /`, `GET /console` (the 5250 console; admin listener only) | — (the page; its API calls carry the key) | 6 |
 | `GET/POST /api/targets`, `GET/DELETE /api/targets/{id}` | read_inventory / manage_targets | 1 |
 | `GET/POST /api/targets/{id}/credentials`, `DELETE /api/credentials/{id}` | read_inventory / manage_credentials | 1 |
+| `POST /api/credentials/{id}/rotate` (a `password` on an ssh or postgres target changed on the target and in the vault; 409 another kind or a rotation in flight, 502 the target refused or the proof failed, with `stage` and `state`; 503 when the start cannot be recorded) | manage_credentials | 36 |
 | `GET/POST /api/targets/{id}/grants`, `DELETE /api/grants/{id}` | read_inventory / manage_agents | 1 |
 | `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable\|rotate`, `DELETE /api/agents/{id}` | manage_agents | 1, 17 |
 | `GET /api/targets/{id}` | read_inventory | 1 |
@@ -391,9 +392,13 @@ The window starts at the later of now minus `PAM_RISK_WINDOW_H` and the agent's 
 ### 2.14 `review` ✅
 
 Access-review findings from the inventory as it is (Phase 25). `Source` is the five list
-methods; `Findings(ctx, st, now, idle, credAge)` applies seven rules, one per `Kind`
-(`agent_idle`, `agent_orphaned`, `key_no_expiry`, `grant_unused`, `grant_standing`,
-`credential_old`, `target_unreachable`), and returns them sorted by kind (listing order) then
+methods; `FindingsWith(ctx, st, now, Periods{Idle, CredAge, RotateAfter})` applies eight rules,
+one per `Kind` (`agent_idle`, `agent_orphaned`, `key_no_expiry`, `grant_unused`,
+`grant_standing`, `credential_old`, `credential_unrotated` (Phase 36), `target_unreachable`);
+`Findings(ctx, st, now, idle, credAge)` is the same with no rotation period. A secret's age is
+`Credential.SecretSince()`; with `RotateAfter > 0` a password on an ssh or postgres target
+(`RotatableKind`) is judged by it alone (`credential_unrotated`) and skipped by `credential_old`.
+The findings are sorted by kind (listing order) then
 row id, so replicas and refreshes agree. A `Finding` carries the row id the decision acts on,
 a human subject (`agent`, `agent@target`, `target/username`), evidence in whole days and the
 suggestion. Rules: retired agents are skipped; an expired-unswept grant is absent; the idle
@@ -401,7 +406,9 @@ boundary is strict (`>`); orphan means the owner is no longer a user, case-insen
 source error is an error, never an empty review. `api/reviews.go` wraps it: `reviewFindings`
 splits off the certified ones (`ListCertifications`), `certifyReview` writes the row for one
 `ReviewIdle`, `revokeReview` dispatches by kind to the inventory's own paths (grant delete,
-`retireAgent`, credential delete) and answers 409 for the two kinds only a human can act on.
+`retireAgent`, credential delete, and for `credential_unrotated` the rotation of §2.21 under its
+lease, whose failure answers as the rotation does and writes no `review.revoked`) and answers
+409 for the two kinds only a human can act on. `GET /api/reviews` adds `rotate_days`.
 ### 2.15 `jwtid` ✅
 
 Workload tokens (Phase 26), standard library only. `Issuer{Issuer, JWKSURL, JWKSFile, Audience, CAFile}`; `LoadIssuers`/`ParseIssuers` (strict YAML: unknown keys, an empty list, a missing audience, two or no key sources, plain `http://` off loopback and a duplicate issuer are refused); `New` (a `jwks_file` is read now and must hold a usable signing key; a `jwks_url` is fetched on first use: 10 s timeout, TLS 1.2+, optional CA pool, no redirects, 1 MiB bound); `Verifier.Verify(ctx, token) (Claims, error)`: compact JWS, `alg` ∈ {RS256 (PKCS#1 v1.5, ≥ 2048-bit), ES256 (P-256, raw R‖S), EdDSA}, anything else including `none` refused; the key by `kid` (a token with no `kid` matches only a one-key set); an unknown `kid` refreshes the JWKS at most once a minute; then, and only after the signature, `sub` present, `aud` (string or array) contains the configured audience, `exp` required and `nbf`/`iat` honoured with 60 s of skew. Every failure wraps `ErrInvalid`; `Known(issuer)` is what the registry asks before binding. `Watch` mirrors `policy.Watch` and hands over a fresh `Verifier`. `jwtidtest.Issuer` is an in-process issuer for tests (three key types, a JWKS endpoint, rotation, an outage switch).
@@ -494,6 +501,38 @@ sweep, with recording on or off, writing one `run.results_expired count:N before
 column; option 5 on a `broker.tool_call.executed` row opens the `result` screen (a scrolling pane,
 `VERIFIED` / `NOT VERIFIED`, or `NOT RECORDED` / `RECORDING REFUSED` with the server's message).
 
+### 2.21 Credential rotation on the target (`api/rotate.go`) ✅
+
+Phase 36. `POST /api/credentials/{id}/rotate` (`manage_credentials`): `rotatable(t, c)` admits
+`password` on `ssh`/`postgres` only (409 with the reason otherwise). `rotateWithLease` detaches
+from the request (`context.WithoutCancel`, a budget of ten connector timeouts), takes the lease
+(`acquireRotationLease`: `SwapSetting(credential_rotation.<id>, "", "<expiry nanos> <nonce>")`;
+on conflict a value that is `free` or past its expiry is swapped over, anything else is
+`ErrConflict` → 409; released by swapping its own value to `free`), re-reads the row under it and
+runs `rotateCredential`: decrypt under `CredentialAAD` → `newRotationPassword()` (40 characters
+from `[A-Za-z0-9]`, rejection-sampled from `crypto/rand`) sealed under the same AAD →
+`credential.rotation_started` through `mustAudit` (503, nothing touched) → `openRotation`, a
+`rotationLeg` holding a session the current password opened (`sshexec.OpenPasswordSession`;
+`dbexec.OpenRoleSession`, application name `pamvmcp rotation`) → `set(next)` over it
+(`PasswordSession.SetPassword`: `PAM_ROTATE_SSH_COMMAND` with `user:password` and a newline on
+stdin, exit 0 required, the password scrubbed from its bounded output; `RoleSession.SetPassword`:
+`ALTER ROLE CURRENT_USER PASSWORD '<ScramVerifier>'`) → `check(next)`, a fresh login that runs
+nothing (`sshexec.CheckPassword`, `dbexec.CheckLogin`) → `RotateCredentialSecret(id, opened
+envelope, new envelope, now)` → `credential.rotated … verified:true rotated_at:`. A `set` that
+errs is re-judged by `check(next)`: the rotation goes on when the new password logs in. After the
+target may have changed, a failure runs `putBack`: `set(old)` over the held session, the
+session ended (a role with `CONNECTION LIMIT 1` needs its slot back), `proveOld` (three fresh
+logins, 0 / 250 / 500 ms apart) → `rolled_back`, else `unknown`. `failed(stage, state, …)` writes
+`credential.rotation_failed … stage: state: reason:` (the target's words with both passwords
+replaced by `[redacted]`, bounded), alerts, and answers `{error, stage, state}` (stages `open`,
+`seal`, `login`, `change`, `verify`, `vault`; `unknown` adds the instruction to reset by hand).
+`Options.RotateSSHCommand` ← `PAM_ROTATE_SSH_COMMAND`, `Options.RotateAfter` ←
+`PAM_ROTATE_AFTER_DAYS`; main now sets `Options.SSH` and `Options.DB` on every instance, the
+front door or not. Console: the credentials screen's `7=Rotate` and its Rotated column.
+`sshtest` gained the password command (`SetPasswordCommand`, `SetPasswordMode` with
+`PasswordChange`/`PasswordFail`/`PasswordUnusable`/`PasswordStuck`, `HoldPasswordChanges`,
+`Password`, `PasswordChanges`).
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -540,7 +579,9 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§2.13) |
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically after a denial, refusal or redaction (0 = off) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period in days (1–3650): idle agents and unused grants, and how long a certification hides a finding (§2.14) |
-| `PAM_REVIEW_CRED_DAYS` | `90` | Age in days past which a credential is a finding (1–3650) (§2.14) |
+| `PAM_REVIEW_CRED_DAYS` | `90` | Age in days past which a credential is a finding (1–3650), counted from its last rotation (§2.14) |
+| `PAM_ROTATE_AFTER_DAYS` | `0` | Rotation period in days for passwords on ssh and postgres targets: an older one is `credential_unrotated` (0 = off, up to 3650) (§2.14, §2.21) |
+| `PAM_ROTATE_SSH_COMMAND` | `chpasswd` | The command that changes an ssh account's password, reading `user:password` on stdin; one line, 1–256 characters (§2.21) |
 | `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§2.20): days an executed result is retained vault-sealed (0 = off, up to 3650); needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | http(s) endpoint receiving JSON security events; 5s timeout, best-effort, 256-event queue, one worker |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
@@ -608,6 +649,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `run.result_read` | 32 | actor is the human who read a retained result (REST or `pam___get_result`); `call:`, `session:`, `agent:`, `tool:` (quoted, bounded), then `served:true verified:<bool>` or `served:false reason:unopenable`; written fail-closed before anything is served; OCSF API Activity *Read* |
 | `run.result_unrecorded` | 32 | actor `system`; an executed result could not be retained (`call:`, `session:`, `agent:`, `tool:`, `reason:` quoted and bounded); the call had already run and its outcome is untouched; alerted under the same type |
 | `run.results_expired` | 32 | actor `system`; one row per minute sweep that removed retained results: `count:`, `before:` (RFC 3339) |
+| `credential.rotation_started` / `credential.rotated` / `credential.rotation_failed` | 36 | actor is the human; `target:`, `cred:`, `user:` (quoted), `kind:` (the target's); `started` is written through `mustAudit` before the target is touched; `rotated` adds `verified:true rotated_at:`; `rotation_failed` adds `stage:` (`open`/`seal`/`login`/`change`/`verify`/`vault`), `state:` (`unchanged`/`rolled_back`/`unknown`) and `reason:` (quoted, bounded, both passwords redacted), is alerted and is an OCSF Detection Finding. No row ever carries a password |
 | `db.role_drop_failed` | 35 | actor `system`; a role minted for one `db_query` call could not be dropped after it: `target:`, `role:` (`pam_<call id>`), `template:`, `call:`, `agent:`, `valid_until:`, `reason:` (bounded); alerted under the same type; an OCSF Detection Finding. The call's outcome is unchanged. `credential.create` carries `template:` for an `ephemeral_role` row |
 
 ## 6. Security-relevant invariants (do not regress)
@@ -691,6 +733,13 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     `Execute` and reaches the server only as a SCRAM verifier, and it is dropped after the call
     whatever the statement did; a refusal that needs no connection creates nothing, and a drop
     that cannot run is recorded and alerted, never silent (Phase 35).
+27. A rotated password reaches the vault only after a fresh login with it succeeded, and only
+    over the envelope the rotation opened; it is generated and sealed before the target is
+    touched, set over a session the old password opened, travels to a host on standard input
+    and to a database as a SCRAM verifier, and is never returned, logged or recorded; any failure
+    after the target changed puts the old password back and proves it, and a rotation that
+    could not is recorded as `unknown`, alerted, never silent; one rotation per credential runs
+    at a time across replicas (Phase 36).
 
 ## 7. Testing
 
@@ -719,6 +768,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 30: `api.TestAdminMCP` (two parked calls under two approver groups; an agent key and a wrong token 401; an approver's `tools/list` shows its tools and not `list_agents`, which is refused and recorded; each approver's assistant sees exactly its own parked call; no method or tool decides and the parked call is unchanged; one human's session 404 for another; an auditor's runs, one run, an unknown run, the trail, the verification recorded as `audit.verify`, risk for all and for one, reviews, grants for a target, an unknown target, an undeclared argument, the kill switch; executed rows name the human and the client; the chain holds only the agent's two rows; the per-human rate refuses the 31st call, records once, leaves another human alone; `DELETE` by a stranger 404, by the owner 204), `TestAdminMCPOffByDefault` (404; `Options.AdminMCP` without the front door refused by `New`), `TestAdminMCPNotOnAgentListener` (split listener: 404 on the agent side; the bootstrap administrator sees all eleven tools and `list_agents` answers on the administration side). ✅
 - Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - Phase 32: `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
+- Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
@@ -732,6 +782,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 36 (v0.1.36).** Credential rotation on the target: `api/rotate.go` (§2.21: `rotateCredentialHandler`, `rotateWithLease`, `acquireRotationLease`, `rotateCredential`, `putBack`, `proveOld`, `rotatable`, `randomPassword`), route `POST /api/credentials/{id}/rotate`; `store.CredentialRotationStore` (`RotateCredentialSecret`, memstore/pgstore `rotation.go`, migration `0020_credential_rotation`, storetest `credentialRotation`), `Credential.RotatedAt` + `SecretSince`; `sshexec/passwd.go` (`PasswordSession`, `OpenPasswordSession`, `SetPassword`, `CheckPassword`, `DefaultPasswordCommand`; `dial` factored from `run`); `dbexec/rotate.go` (`RoleSession`, `OpenRoleSession`, `SetPassword`, `CheckLogin`, `RotationApp`); `review.FindingsWith`/`Periods`/`RotatableKind`, `credential_unrotated`, `credential_old` by `SecretSince`; `store.ActionCredentialRotation{Started,Failed}`/`ActionCredentialRotated`, OCSF finding; `config.RotateAfterDays`/`RotateSSHCommand`; `Options.RotateAfter`/`RotateSSHCommand`; main sets the ssh and postgres connectors on every instance; `sshtest` password command; console option 7; §6 invariant 27. Routes +1. |
 | 2026-10-22 | **Phase 35 (v0.1.35).** Ephemeral database roles: `dbexec/ephemeral.go` (`Ephemeral`, `CreateRole`, `DropRole`, `RoleName`, `NewRolePassword`, `ScramVerifier`, `ValidRoleName`, `ValidTemplate`, `RoleSlack`), `dbexec.Leg`/`QueryLeg`/`Precheck`/`AppName` (every `db_query` leg names agent and call); `broker.withCallID`/`CallIDOf`; `store.CredEphemeralRole`, `Credential.Template` (migration `0019_credential_template`, storetest `credentialTemplate`), `store.ActionDBRoleDropFailed` (OCSF finding); `api.dbQueryTool.runEphemeral`, `pickCredential` by template, `list_credentials` shows the template, `createCredential` validates it; console credential screens take a template. §2.10, §5 one row, §6 invariant 26. No route or env change. |
 | 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates: `store.CredSSHCA`, `Credential.PublicKey` (migration `0018_credential_public_key`, `credCols`, storetest `credentialSSHCA`); `sshexec/cert.go` (`CAPublicKey`, `IssueUserCert`, `UserCert`/`CertInfo`/`Wipe`, `ExecCert`, `ErrCAKey`, `DefaultCertTTL`), `Config.{CertTTL,CertSourceAddress,Now}`, `Exec` factored onto `run`; `sshtest.StartCA`, `Certs`, `Refusals`; `broker.withCall`/`CallIDOf`; `api.sshExecTool.execCert`, `createCredential` accepts `ssh_ca`; `store.ActionSSHCertIssued`; `config.SSHCertTTL`/`SSHCertSource` (`PAM_SSH_CERT_TTL_SEC`, `PAM_SSH_CERT_SOURCE`); console `ssh_ca` kind, `5=Display` on credentials, the public key shown after create; §6 invariant 25. No route change. |
 | 2026-10-22 | **Phase 33 (v0.1.33).** New package `httpexec` (§2.10): `ParseRule`/`ParseAllow`/`Allowed`, `ValidateBase`, `SplitPath`, `CanonicalQuery`, `CheckShape`, `Prepare`, `Config.Do`, `ErrShape`/`ErrNotAllowed`. `store.TargetKindHTTP`, `Target.Allow` (migration `0017_target_allow`, both stores, storetest `httpTarget`), `store.ActionHTTPBlocked`; `api/tool_http.go` (`httpCallTool`, an `ArgChecker`), `api.injectedHeader` factored out of `upstreamClient`, `createTarget`/`createCredential` take `http`, `list_targets` shows `url`/`allow`; `Options.HTTP`; `config.HTTPTimeout`/`HTTPMaxBytes` (`PAM_HTTP_TIMEOUT_SEC`, `PAM_HTTP_MAX_BYTES`); risk weight `http.blocked` ×5; OCSF finding; console target kind `http` with an allow textarea; `deploy/policy.example.yaml` `crm-reads`/`crm-writes`. §6 invariant 24. No route change. |

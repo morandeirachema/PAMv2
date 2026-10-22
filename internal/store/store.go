@@ -110,6 +110,19 @@ type Credential struct {
 	Template  string    `json:"template,omitempty"`
 	SecretEnc string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
+	// RotatedAt is when the secret was last changed on the target and the
+	// vault updated to match (Phase 36); nil for a secret never rotated, whose
+	// age is then counted from CreatedAt.
+	RotatedAt *time.Time `json:"rotated_at,omitempty"`
+}
+
+// SecretSince is when the credential's current secret came into force: its
+// last rotation, or its creation (Phase 36). Reviews judge a secret's age by it.
+func (c Credential) SecretSince() time.Time {
+	if c.RotatedAt != nil {
+		return *c.RotatedAt
+	}
+	return c.CreatedAt
 }
 
 // AgentKey is an AI agent's identity: an opaque bearer stored only as its
@@ -260,6 +273,7 @@ type Store interface {
 	RewrapStore
 	DelegationStore
 	CallResultStore
+	CredentialRotationStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -292,6 +306,16 @@ type CredentialStore interface {
 	// all of them (0), with SecretEnc populated — callers must not serialize it.
 	ListCredentials(ctx context.Context, targetID int64) ([]Credential, error)
 	DeleteCredential(ctx context.Context, id int64) error
+}
+
+// CredentialRotationStore records a secret changed on the target (Phase 36).
+type CredentialRotationStore interface {
+	// RotateCredentialSecret replaces the sealed secret with newEnc and stamps
+	// RotatedAt = at, but only while the row still holds oldEnc: ErrConflict
+	// when it does not (a re-wrap, a second rotation, any other writer),
+	// ErrNotFound when the row is gone. The compare is what keeps a rotation
+	// from overwriting a secret it never verified.
+	RotateCredentialSecret(ctx context.Context, id int64, oldEnc, newEnc string, at time.Time) error
 }
 
 // AgentKeyStore manages agent identities.

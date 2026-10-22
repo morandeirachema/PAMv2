@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–35 (v0.1.35). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–36 (v0.1.36). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -119,7 +119,9 @@ message naming the variable.
 | `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§6.9) |
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.9) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period (1–3650): an agent or grant unused for longer is a finding, and a certified finding stays hidden this long (§6.10) |
-| `PAM_REVIEW_CRED_DAYS` | `90` | Age past which a credential is a `credential_old` finding (1–3650) (§6.10) |
+| `PAM_REVIEW_CRED_DAYS` | `90` | Age past which a credential is a `credential_old` finding (1–3650), counted from its last rotation (§6.10) |
+| `PAM_ROTATE_AFTER_DAYS` | `0` | Rotation period for passwords PAMvMCP can rotate on their targets (ssh, postgres): an older one is the finding `credential_unrotated`, and revoking it rotates (0 = off, up to 3650) (§6.14) |
+| `PAM_ROTATE_SSH_COMMAND` | `chpasswd` | The command that changes an ssh account's password; it reads `user:password` on standard input (e.g. `sudo -n chpasswd`) (§6.14) |
 | `PAM_ADMIN_MCP` | `false` | Serve `/admin/mcp`, the read-only MCP surface for humans' own assistants, on the administration listener (§9.1). Needs the MCP front door |
 | `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§8.1): keep every executed call's result, as the agent received it, vault-sealed for auditors this many days (0 = off, up to 3650). Needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
@@ -166,7 +168,7 @@ what your role permits:
 
 | Option | Screen | Who |
 |---|---|---|
-| 1 | Work with Targets (ssh, postgres, mcp, http; an http target's allow list typed one entry per line on F6) → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 1 | Work with Targets (ssh, postgres, mcp, http; an http target's allow list typed one entry per line on F6) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
@@ -274,6 +276,9 @@ curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/credentials/2
 
 If the audit row for a new credential cannot be written the credential is rolled back and the
 call fails: a secret nobody can account for must not exist.
+
+A `password` on an ssh or postgres target can be **rotated on the target** without anyone seeing
+the new one: `POST /api/credentials/{id}/rotate` (§6.14). Listings show `rotated_at` once it has.
 
 ### 6.3 Agents
 
@@ -678,10 +683,10 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/reviews" | jq .
   {"kind":"agent_idle","subject":"sre-copilot","id":5,"evidence":"last used 41d ago","suggest":"retire the agent"},
   {"kind":"grant_standing","subject":"ci-runner@stg-web-01","id":13,"evidence":"no expiry; granted by admin 120d ago","suggest":"delete the grant and let the agent request a time-bound one"},
   {"kind":"target_unreachable","subject":"prd-db-01","id":2,"evidence":"no agent holds a live grant to it; created 90d ago","suggest":"grant an agent or delete the target (not a revoke action)"}
- ],"certified":1,"idle_days":30,"cred_days":90}
+ ],"certified":1,"idle_days":30,"cred_days":90,"rotate_days":0}
 ```
 
-The seven rules, each one line (`internal/review`):
+The eight rules, each one line (`internal/review`):
 
 | Kind | Fires when | Revoke does |
 |---|---|---|
@@ -690,7 +695,8 @@ The seven rules, each one line (`internal/review`):
 | `key_no_expiry` | an active agent key has no expiry | nothing (409): rotate it with an expiry |
 | `grant_unused` | a live grant was never used (or last used) longer than the period ago | deletes the grant |
 | `grant_standing` | a live grant has no expiry (standing privilege) | deletes the grant; the agent can `request_access` a time-bound one (§6.8) |
-| `credential_old` | a credential is older than `PAM_REVIEW_CRED_DAYS` | deletes the credential; vault a rotated one |
+| `credential_old` | a credential's secret is older than `PAM_REVIEW_CRED_DAYS`, counted from its last rotation (or its creation) | deletes the credential; vault a rotated one |
+| `credential_unrotated` | with `PAM_ROTATE_AFTER_DAYS` set: a password on an ssh or postgres target whose secret is older than that period (such a password is judged by this rule, not by `credential_old`) | rotates it on the target (§6.14) |
 | `target_unreachable` | no agent holds a live grant to the target | nothing (409): grant an agent or delete the target |
 
 Retired agents are never reviewed; an expired, not-yet-swept grant counts as absent. The idle
@@ -711,7 +717,9 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/reviews/agent_idle/5/revoke"
 Both are audited under your name: `review.certified` (`kind:`, `id:`, `subject:`, `until:`,
 `note:`) and `review.revoked` (`kind:`, `id:`, `subject:`, `action:`), beside the `grant.delete`,
 `agent.retired` or `credential.delete` row the action itself writes. A decision on a finding that
-no longer exists is 404 (the screen was stale); a kind that is not one of the seven is 404.
+no longer exists is 404 (the screen was stale); a kind that is not one of the eight is 404.
+Revoking `credential_unrotated` runs the rotation of §6.14, which writes its own rows; when it
+fails the answer is the rotation's (with `stage` and `state`) and no `review.revoked` is written.
 
 Console: menu 10, *Access Reviews*: Opt / Kind / Subject / Evidence / Suggest, `1=Certify`
 (a note is asked), `4=Revoke` (confirmed), `5=Display`.
@@ -929,6 +937,70 @@ SELECT rolname, rolvaliduntil FROM pg_roles
  WHERE rolname ~ '^pam_[0-9a-f]{24}$' AND rolvaliduntil < now();
 -- for each: REASSIGN OWNED BY … TO reporting_ro; DROP OWNED BY …; DROP ROLE …;
 ```
+
+### 6.14 Rotating a password on the target
+
+A vaulted password that never changes is a standing secret. PAMvMCP changes it **where it is
+used**, on the host or the database, and in the vault, together or not at all, and nobody sees the
+new one:
+
+```bash
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/credentials/7/rotate"     # manage_credentials
+# → {"credential":{"id":7,"target_id":1,"username":"deploy","kind":"password",
+#     "created_at":"…","rotated_at":"2026-10-22T16:24:04Z"},"verified":true}
+```
+
+It applies to `password` credentials on `ssh` and `postgres` targets; every other kind answers
+409: a key or a certificate authority you replace by creating a new credential; an
+`ephemeral_role`'s administrative password, an upstream's bearer, header or client secret are
+changed where they are issued and then vaulted again.
+
+What happens, in order:
+
+1. The vaulted password is opened and a new one generated (40 random letters and digits) and
+   sealed under the same binding. Nothing has touched the target yet.
+2. `credential.rotation_started` is written under you. If the trail cannot take it, the answer
+   is 503 and nothing changes.
+3. PAMvMCP logs in **with the current password** and keeps that session open for the rest.
+4. It changes the password over that session. ssh: it runs `PAM_ROTATE_SSH_COMMAND` (default
+   `chpasswd`) with `user:password` on **standard input**, never on the command line, where a
+   process listing or an audit daemon would see it. postgres: `ALTER ROLE CURRENT_USER PASSWORD`
+   with a SCRAM-SHA-256 verifier PAMvMCP computes, so the server's statement log never holds the
+   password; a role may always change its own password, so no extra privilege is needed.
+5. It **logs in again, fresh, with the new password**. Only a password that has logged in goes on.
+6. It swaps the vault row, on condition that the row still holds the password it opened (a
+   re-wrap, a second rotation or a recreated credential in between makes the swap fail).
+7. `credential.rotated … verified:true`. The next `ssh_exec` or `db_query` uses the new password.
+
+If anything fails after step 4 changed the target, PAMvMCP sets the old password back over the
+session it held and proves it with a fresh login. The answer and the `credential.rotation_failed`
+row (alerted; an OCSF Detection Finding) name the **stage** and the **state** it left:
+
+| `state` | Meaning | You do |
+|---|---|---|
+| `unchanged` | The target never took the new password; the vault keeps the old one, which logs in | Read the reason (a refused `chpasswd`, a wrong vaulted password, the host unreachable) |
+| `rolled_back` | The target took the new password, was put back, and the old one logs in again | Read the reason: the new password did not log in (`verify`), or the vault could not take it (`vault`) |
+| `unknown` | The old password no longer logs in and the new one is not in the vault | Reset the account by hand and vault the result (delete and recreate the credential, or rotate after fixing it) |
+
+**The ssh account** must be able to run the command without a terminal or a password prompt:
+root, or a sudoers rule such as `deploy ALL=(root) NOPASSWD: /usr/sbin/chpasswd` with
+`PAM_ROTATE_SSH_COMMAND="sudo -n chpasswd"`. Mind that such a rule lets the account set any
+account's password; scope it with a wrapper if that matters. `passwd` is not suitable (it wants a
+terminal).
+
+**The postgres role** needs two sessions at once (the held one and the proof): a role with
+`CONNECTION LIMIT 1` cannot be rotated and is always put back (`stage:verify`,
+`state:rolled_back`).
+
+One rotation per credential at a time, on every replica: a second request meanwhile is 409, and
+a rotation whose replica died releases the credential when its lease lapses (ten connector
+timeouts plus a minute). A rotation keeps going if your client hangs up, so the target and the
+vault are never left apart by a dropped connection.
+
+**On a schedule.** `PAM_ROTATE_AFTER_DAYS=90` makes every rotatable password whose secret is older
+than 90 days the review finding `credential_unrotated` (§6.10); revoking that finding (menu 10,
+`4=Revoke`) rotates it. Console: menu 1 → 2=Credentials → `7=Rotate`, confirmed; the screen shows
+when each credential last rotated.
 
 ## 7. Policy
 
@@ -1444,6 +1516,11 @@ validated never reaches an upstream.
 | `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
 | `db_query` → `failed: ephemeral role not created: … permission denied to grant role` | The administrative login lacks `ADMIN OPTION` on the template, or `CREATEROLE` (§6.13) |
 | `db.role_drop_failed` in the trail | A role minted for a call could not be dropped; it expires with its `VALID UNTIL`, remove it by hand (§6.13) |
+| `409 a … credential does not rotate on the target` | Only `password` credentials on ssh and postgres targets rotate (§6.14) |
+| `409 a rotation of this credential is already in progress` | Another rotation holds it (on any replica); retry when it has finished, or after its lease lapses |
+| rotate → `502 … chpasswd exited 1` (`stage:change`, `state:unchanged`) | The account cannot run the command non-interactively: run it as root or set `PAM_ROTATE_SSH_COMMAND` (e.g. `sudo -n chpasswd`) with a sudoers rule (§6.14) |
+| rotate → `502 the new password did not log in` (`stage:verify`) | The target took the change but refuses the new password (PAM policy, a `CONNECTION LIMIT 1` role); the old one was put back unless `state` says `unknown` |
+| rotate → `state:unknown` | Neither password logs in through PAMvMCP: reset the account by hand and vault the result (§6.14) |
 | `ssh_exec` → `failed: target has several credentials` | Pass `username` to pick the account |
 | `http_call` → `failed: request blocked: not in the target's allow list` | The method and path are well formed but no allow entry names them; see `http.blocked` in the audit trail. Widen the list on purpose (recreate the target) or have the agent ask for what is listed (§6.12) |
 | `http_call` → `failed: http request refused: path …` | The path is not a plain absolute path (`..`, `//`, an encoded slash, `@`, a `?` in the path, …); refused before policy (§6.12) |
@@ -1469,6 +1546,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 36 (v0.1.36): §6.14 rotating a password on the target (the seven steps, the three states, the ssh account and the postgres role, the lease, the review period), §6.10 `credential_unrotated` and the rotation-aware `credential_old`, §6.2 and §4.1 the rotate option, `PAM_ROTATE_AFTER_DAYS` and `PAM_ROTATE_SSH_COMMAND` in §3, §13 five rows. |
 | 2026-10-22 | Phase 35 (v0.1.35): §6.13 ephemeral database roles (setup, the four steps, attribution, a failed drop and its cleanup), §6.2 the `ephemeral_role` credential, §6.6 `application_name`. |
 | 2026-10-22 | Phase 34 (v0.1.34): §6.5.1 hosts without passwords (the `ssh_ca` credential, `TrustedUserCAKeys`, what a certificate carries, `ssh.cert_issued`, revocation by validity, replacing the authority), §6.2 the `ssh_ca` example, `PAM_SSH_CERT_TTL_SEC` and `PAM_SSH_CERT_SOURCE` in §3, §13 three rows. |
 | 2026-10-22 | Phase 33 (v0.1.33): §6.12 `http_call` (the allow list, the order of checks, what comes back, the token leg), §6.1 http targets, §6.2 their credentials, §1 the target kinds, `PAM_HTTP_TIMEOUT_SEC` and `PAM_HTTP_MAX_BYTES` in §3, §4.1 menu 1, §13 four rows. |

@@ -31,7 +31,7 @@ The pgstore conformance suite needs a live database and is skipped otherwise:
 ```bash
 PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
   go test -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
-  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres'
+  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres'
 # -p 1: the packages share the database and Reset() it; the database must use password auth
 # (scram), not trust, or the wrong-password proofs cannot fail
 ```
@@ -61,7 +61,7 @@ Single binary `cmd/pamvmcp` (`main.go` wires config → logging → vault → st
 **Store.** `store.Store` is composed of per-area interfaces; `memstore` (tests/demo) and `pgstore` (pgx, embedded `migrations/NNNN_*.sql` applied at `Open`) must both pass `store/storetest`. Add a method → add it to the suite. IDs in memstore are shared across tables (audit rows consume ids), so tests must read ids from responses.
 
 Load-bearing couplings:
-1. **Vault AAD parity.** `store.CredentialAAD(targetID, credentialID)` on encrypt (api) and decrypt (tools). The api reserves the id (`ReserveCredentialID`), seals under it, and inserts the row already sealed. Never inline the string.
+1. **Vault AAD parity.** `store.CredentialAAD(targetID, credentialID)` on encrypt (api) and decrypt (tools). The api reserves the id (`ReserveCredentialID`), seals under it, and inserts the row already sealed; a rotation on the target (`api/rotate.go`, Phase 36) seals the new password under the same AAD and swaps it in with `RotateCredentialSecret`, a compare-and-swap on the envelope it opened. Never inline the string.
 2. **Secrets never leave as data.** `Credential.SecretEnc` is `json:"-"`; plaintext exists only inside `Execute`. Untrusted strings reach audit details only through `broker.Field` (quoted, bounded).
 3. **Action names are constants** in `store/actions.go` (re-exported by `broker` as `ActionToolCall*`, `ActionApproval*`); both stores aggregate runs by them and `ocsf` classifies on the literal. Never re-type one.
 

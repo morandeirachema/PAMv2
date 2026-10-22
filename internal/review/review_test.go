@@ -140,3 +140,52 @@ func TestSourceError(t *testing.T) {
 		t.Fatal("Known")
 	}
 }
+
+// Phase 36: a secret's age counts from its last rotation. With a rotation
+// period, a password on an ssh or postgres target is judged by it alone
+// (credential_unrotated); every other credential stays under credential_old.
+// Without one, nothing is credential_unrotated.
+func TestRotationRule(t *testing.T) {
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	created := now.Add(-200 * day)
+	recently := now.Add(-5 * day)
+	longAgo := now.Add(-50 * day)
+	exp := now.Add(day)
+	f := &fake{
+		users:   []store.User{{Username: "alice"}},
+		targets: []store.Target{{ID: 1, Name: "web", Kind: store.TargetKindSSH, CreatedAt: now}, {ID: 2, Name: "db", Kind: store.TargetKindPostgres, CreatedAt: now}, {ID: 3, Name: "api", Kind: store.TargetKindHTTP, CreatedAt: now}},
+		grants:  []store.TargetGrant{{ID: 9, TargetID: 1, Agent: "a", CreatedAt: now, LastUsedAt: &now, ExpiresAt: &exp}, {ID: 10, TargetID: 2, Agent: "a", CreatedAt: now, LastUsedAt: &now, ExpiresAt: &exp}, {ID: 11, TargetID: 3, Agent: "a", CreatedAt: now, LastUsedAt: &now, ExpiresAt: &exp}},
+		creds: []store.Credential{
+			{ID: 30, TargetID: 1, Username: "root", Kind: store.CredPassword, CreatedAt: created},                      // never rotated: unrotated
+			{ID: 31, TargetID: 2, Username: "app", Kind: store.CredPassword, CreatedAt: created, RotatedAt: &recently}, // rotated lately: nothing
+			{ID: 32, TargetID: 2, Username: "etl", Kind: store.CredPassword, CreatedAt: created, RotatedAt: &longAgo},  // rotated long ago: unrotated
+			{ID: 33, TargetID: 1, Username: "ops", Kind: store.CredSSHKey, CreatedAt: created},                         // a key: credential_old
+			{ID: 34, TargetID: 3, Kind: store.CredBearer, CreatedAt: created},                                          // a bearer: credential_old
+			{ID: 35, TargetID: 2, Username: "adm", Kind: store.CredEphemeralRole, CreatedAt: created, Template: "ro"},  // not rotatable: credential_old
+		},
+	}
+	got, err := FindingsWith(context.Background(), f, now, Periods{Idle: 30 * day, CredAge: 90 * day, RotateAfter: 30 * day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"credential_old:web/ops", "credential_old:api/bearer", "credential_old:db/adm", "credential_unrotated:web/root", "credential_unrotated:db/etl"}
+	if !equal(kinds(got), want) {
+		t.Fatalf("got %v want %v", kinds(got), want)
+	}
+	for _, g := range got {
+		if g.ID == 32 && g.Evidence != "rotated 50d ago; rotation period 30d" {
+			t.Fatalf("evidence: %q", g.Evidence)
+		}
+	}
+	// Without a rotation period the passwords fall back to credential_old,
+	// judged from their last rotation.
+	got, _ = FindingsWith(context.Background(), f, now, Periods{Idle: 30 * day, CredAge: 90 * day})
+	want = []string{"credential_old:web/root", "credential_old:web/ops", "credential_old:api/bearer", "credential_old:db/adm"}
+	if !equal(kinds(got), want) {
+		t.Fatalf("no period: got %v want %v", kinds(got), want)
+	}
+	if !RotatableKind(store.CredPassword, store.TargetKindSSH) || RotatableKind(store.CredPassword, store.TargetKindMCP) || RotatableKind(store.CredSSHKey, store.TargetKindSSH) {
+		t.Fatal("RotatableKind")
+	}
+}

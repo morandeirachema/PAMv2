@@ -101,3 +101,13 @@ const ActionSSHCertIssued = "ssh.cert_issued"
 // ActionDBRoleDropFailed (Phase 35): a role minted for one db_query call could
 // not be dropped after it; actor `system`. VALID UNTIL still bounds the role.
 const ActionDBRoleDropFailed = "db.role_drop_failed"
+
+// Credential rotation on the target (Phase 36), actor the human: a rotation
+// started (written fail-closed before the target is touched), it completed
+// (the target and the vault hold the new secret, proven by a fresh login), or
+// it failed, naming the stage it reached and the state it left the target in.
+const (
+	ActionCredentialRotationStarted = "credential.rotation_started"
+	ActionCredentialRotated         = "credential.rotated"
+	ActionCredentialRotationFailed  = "credential.rotation_failed"
+)

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Config is the flat, fully-parsed runtime configuration. The table of every
@@ -121,6 +122,13 @@ type Config struct {
 	// credential is a finding (1…3650, default 90).
 	ReviewIdleDays int
 	ReviewCredDays int
+	// RotateAfterDays is the rotation period, in days, for passwords PAMvMCP
+	// can rotate on their targets (Phase 36; 0…3650, default 0 = off): an older
+	// one is the review finding credential_unrotated. RotateSSHCommand is the
+	// command that changes an ssh account's password, reading `user:password`
+	// on its standard input (default chpasswd; e.g. `sudo -n chpasswd`).
+	RotateAfterDays  int
+	RotateSSHCommand string
 	// ResultRetentionDays keeps every executed call's result, as the agent
 	// received it, vault-sealed for auditors this many days (Phase 32, session
 	// recording; 0…3650, default 0 = off).
@@ -199,6 +207,7 @@ func Load() (*Config, error) {
 		DBSSLMode:          envOr("PAM_DB_SSLMODE", "require"),
 		AlertWebhookURL:    strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 		AlertWebhookSecret: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_SECRET")),
+		RotateSSHCommand:   envOr("PAM_ROTATE_SSH_COMMAND", "chpasswd"),
 	}
 	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
@@ -217,6 +226,7 @@ func Load() (*Config, error) {
 	cfg.RiskSuspendAt = intEnv("PAM_RISK_SUSPEND_AT", 0, &errs)
 	cfg.ReviewIdleDays = intEnv("PAM_REVIEW_IDLE_DAYS", 30, &errs)
 	cfg.ReviewCredDays = intEnv("PAM_REVIEW_CRED_DAYS", 90, &errs)
+	cfg.RotateAfterDays = intEnv("PAM_ROTATE_AFTER_DAYS", 0, &errs)
 	cfg.ResultRetentionDays = intEnv("PAM_RESULT_RETENTION_DAYS", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.SSHCertTTL = time.Duration(intEnv("PAM_SSH_CERT_TTL_SEC", 120, &errs)) * time.Second
@@ -296,6 +306,12 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.ReviewIdleDays < 1 || cfg.ReviewIdleDays > 3650 || cfg.ReviewCredDays < 1 || cfg.ReviewCredDays > 3650 {
 		errs = append(errs, errors.New("PAM_REVIEW_IDLE_DAYS and PAM_REVIEW_CRED_DAYS must be 1 to 3650 days"))
+	}
+	if cfg.RotateAfterDays < 0 || cfg.RotateAfterDays > 3650 {
+		errs = append(errs, errors.New("PAM_ROTATE_AFTER_DAYS must be 0 (off) to 3650 days"))
+	}
+	if c := cfg.RotateSSHCommand; strings.TrimSpace(c) == "" || len(c) > 256 || strings.ContainsFunc(c, unicode.IsControl) {
+		errs = append(errs, errors.New("PAM_ROTATE_SSH_COMMAND must be one line of 1 to 256 characters (default chpasswd)"))
 	}
 	if cfg.ResultRetentionDays < 0 || cfg.ResultRetentionDays > 3650 {
 		errs = append(errs, errors.New("PAM_RESULT_RETENTION_DAYS must be 0 (off) to 3650 days"))

@@ -143,7 +143,7 @@ func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
 
 // --- credentials ---
 
-const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, created_at"
+const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, created_at, rotated_at"
 
 func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
 	var id int64
@@ -167,7 +167,7 @@ func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc str
 func (s *Store) GetCredential(ctx context.Context, id int64) (*store.Credential, error) {
 	var c store.Credential
 	err := s.pool.QueryRow(ctx, `SELECT `+credCols+` FROM credentials WHERE id = $1`, id).
-		Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt)
+		Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt, &c.RotatedAt)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -181,7 +181,7 @@ func (s *Store) ListCredentials(ctx context.Context, targetID int64) ([]store.Cr
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Credential, error) {
 		var c store.Credential
-		err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt)
+		err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt, &c.RotatedAt)
 		return c, err
 	})
 }

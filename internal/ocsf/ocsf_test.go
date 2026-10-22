@@ -43,4 +43,12 @@ func TestMap(t *testing.T) {
 	if !IsFinding(store.ActionDBRoleDropFailed) {
 		t.Fatal("db.role_drop_failed is a security finding")
 	}
+	// Phase 36: a rotation that did not complete is a finding; one that did,
+	// and its start, are API Activity Update.
+	if !IsFinding(store.ActionCredentialRotationFailed) || IsFinding(store.ActionCredentialRotated) || IsFinding(store.ActionCredentialRotationStarted) {
+		t.Fatal("rotation classification")
+	}
+	if r := Map([]store.AuditEvent{{ID: 9, TS: time.Now(), Actor: "admin", Action: store.ActionCredentialRotated, Detail: "cred:1"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 3 {
+		t.Fatalf("%v", r)
+	}
 }

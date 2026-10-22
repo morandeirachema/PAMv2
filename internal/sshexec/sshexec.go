@@ -92,25 +92,12 @@ func (c Config) Exec(ctx context.Context, host string, port int, user, secret, c
 // run dials, authenticates with auth and runs command: the one path both a
 // vaulted secret (Exec) and a per-call certificate (ExecCert) take.
 func (c Config) run(ctx context.Context, host string, port int, user string, auth ssh.AuthMethod, command string) (Result, error) {
-	hk := c.HostKeyCallback
-	if hk == nil {
-		hk = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented trust-any default; pin with PAM_SSH_KNOWN_HOSTS
-	}
-	cfg := &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{auth}, HostKeyCallback: hk, Timeout: c.timeout()}
-
 	dctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
-	addr := net.JoinHostPort(host, fmt.Sprint(port))
-	conn, err := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
+	client, err := c.dial(dctx, host, port, user, auth)
 	if err != nil {
-		return Result{}, fmt.Errorf("ssh dial %s: %w", addr, err)
+		return Result{}, err
 	}
-	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
-	if err != nil {
-		_ = conn.Close()
-		return Result{}, fmt.Errorf("ssh auth failed: %w", err)
-	}
-	client := ssh.NewClient(cc, chans, reqs)
 	defer client.Close()
 
 	sess, err := client.NewSession()
@@ -147,6 +134,29 @@ func (c Config) run(ctx context.Context, host string, port int, user string, aut
 		return res, fmt.Errorf("ssh exec failed: %w", runErr)
 	}
 	return res, nil
+}
+
+// dial connects to host:port and authenticates as user with auth, pinning the
+// host key: the one way every leg (a command, a certificate, a rotation)
+// reaches a host. ctx bounds the TCP dial; the handshake is bounded by the
+// connector timeout.
+func (c Config) dial(ctx context.Context, host string, port int, user string, auth ssh.AuthMethod) (*ssh.Client, error) {
+	hk := c.HostKeyCallback
+	if hk == nil {
+		hk = ssh.InsecureIgnoreHostKey() // #nosec G106 -- documented trust-any default; pin with PAM_SSH_KNOWN_HOSTS
+	}
+	cfg := &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{auth}, HostKeyCallback: hk, Timeout: c.timeout()}
+	addr := net.JoinHostPort(host, fmt.Sprint(port))
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("ssh dial %s: %w", addr, err)
+	}
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("ssh auth failed: %w", err)
+	}
+	return ssh.NewClient(cc, chans, reqs), nil
 }
 
 // limitedBuffer keeps at most max bytes and remembers that it dropped some.

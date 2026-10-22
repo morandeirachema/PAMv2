@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–35 shipped (v0.1.35) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–36 shipped (v0.1.36) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -137,6 +137,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
 | **Native tool: `http_call`** | One request to a registered HTTP API with the JIT-injected bearer or header, only for the method + path patterns the target's allow list names; the path checked segment by segment and re-encoded onto the base, redirects returned never followed, the response bounded and redacted; a miss is `http.blocked` and agent risk | ✅ Phase 33 |
 | **Ephemeral database roles** | An `ephemeral_role` credential: the vaulted login only mints `pam_<call id>` in a template role for one call, the statement runs as it, it is dropped after; no standing login; the server names agent and call | ✅ Phase 35 |
+| **Rotation on the target** | A vaulted password on an ssh or postgres target changed where it is used: over a session the old password opened, proven by a fresh login before the vault follows on condition, put back and proven otherwise; one rotation per credential across replicas; old passwords become review findings | ✅ Phase 36 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
@@ -220,6 +221,15 @@ command, and returns `{output, exit_code, truncated}`. The credential exists in 
 length of the dial and appears in no result, log or audit row. With an `ssh_ca` credential
 (Phase 34) nothing the host accepts is stored at all: the vaulted authority signs a certificate
 for that one call, valid for minutes, and the host's own log names the call that used it.
+
+Where a password must stay, it need not stay the same (Phase 36). An administrator, or a review
+finding past `PAM_ROTATE_AFTER_DAYS`, rotates it **on the target**: PAMvMCP logs in with the
+vaulted password, keeps that session, sets a new password nobody sees over it (on a host through
+`chpasswd` on standard input, on a database as a SCRAM verifier), proves the new one with a fresh
+login and only then swaps the vault row, on condition that it still holds what the rotation
+opened. A failure after the change puts the old password back over the held session; the record
+names what state the target was left in, and the one state a human must repair (`unknown`) is
+alerted.
 
 `http_call` (Phase 33) brings the same shape to the APIs an agent would otherwise be handed a
 token for. The administrator registers the base URL and an **allow list** of method + path
@@ -367,6 +377,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 36 (v0.1.36).** Rotation on the target (§3, §5.1): a vaulted password on an ssh or postgres target is changed where it is used and in the vault together, proven by a fresh login before the vault moves, put back otherwise; the reviews turn old passwords into findings that revoke by rotating. No new zone; the ssh and database connectors now serve an administration-only instance too. |
 | 2026-10-22 | **Phase 35 (v0.1.35).** Ephemeral database roles (§3, §5.1): a database target can hold a login that only mints a per-call role in a template, so no standing database login exists; connections name the agent and call to the server. No change to zones; the database leg of §5.1 gains a create and a drop around the statement. |
 | 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates (§3, §5.1): a host can trust PAMvMCP's vaulted authority instead of holding a password; every call signs its own short-lived certificate, recorded before it is presented. No change to zones; the credential leg of §6.1 signs instead of injecting. |
 | 2026-10-22 | **Phase 33 (v0.1.33).** HTTP APIs join Zone 3 as native targets (`http_call`): one request per call to the registered origin, inside the target's allow list, the token injected per call; §2, §3 and §5.1 extended. No new zone. |

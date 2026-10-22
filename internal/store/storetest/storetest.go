@@ -29,6 +29,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"httpTarget", testHTTPTarget},
 		{"credentialSSHCA", testCredentialSSHCA},
 		{"credentialTemplate", testCredentialTemplate},
+		{"credentialRotation", testCredentialRotation},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
