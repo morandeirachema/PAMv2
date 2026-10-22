@@ -49,6 +49,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
 	"github.com/morandeirachema/pamvmcp/internal/store/pgstore"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamvmcp/internal/winrmexec"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -439,6 +440,8 @@ func run() error {
 		// The k8s_* tools (Phase 40) trust each target's own CA, never the
 		// gateway's roots, and are https only whatever PAM_UPSTREAM_ALLOW_HTTP says.
 		opts.K8sTools = k8s.ToolConfig{Timeout: cfg.K8sToolTimeout, MaxBytes: int64(cfg.K8sToolMaxBytes)}
+		// winrm_exec (Phase 41) trusts each target's own CA and is https only.
+		opts.WinRM = winrmexec.Config{Timeout: cfg.WinRMTimeout}
 		opts.JITMaxMinutes = cfg.JITMaxMin
 		opts.DelegationMaxMinutes = cfg.DelegationMaxMin
 	} else {

@@ -24,6 +24,7 @@ func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&k8sGetTool{s: s})
 	reg.Register(&k8sLogsTool{s: s})
 	reg.Register(&k8sRolloutRestartTool{s: s})
+	reg.Register(&winrmExecTool{s: s})
 	reg.Register(&requestAccessTool{s: s})
 	reg.Register(&releaseAccessTool{s: s})
 	reg.Register(&delegateTool{s: s})
@@ -111,7 +112,7 @@ type listTargetsTool struct{ s *Server }
 
 func (t *listTargetsTool) Name() string { return "list_targets" }
 func (t *listTargetsTool) Description() string {
-	return "List the targets this agent is granted access to (name, kind, host; an http target's url and allow list; a k8s target's url and the namespaces this agent's grant names). Nothing else is visible."
+	return "List the targets this agent is granted access to (name, kind, host; an http target's url and allow list; a k8s target's url and the namespaces this agent's grant names; a winrm target's endpoint). Nothing else is visible."
 }
 func (t *listTargetsTool) InputSchema() map[string]string { return map[string]string{} }
 func (t *listTargetsTool) Capability() auth.Capability    { return auth.CapReadInventory }
@@ -143,6 +144,8 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 				ns = []string{}
 			}
 			row["url"], row["namespaces"] = x.URL, ns
+		case store.TargetKindWinRM:
+			row["url"] = x.URL
 		}
 		out = append(out, row)
 	}

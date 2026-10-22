@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–40 (v0.1.40). Every section is live.
+> Last updated: 2026-10-23 · Reflects: Phases 0–41 (v0.1.41). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -19,8 +19,8 @@ the audit trail. For *why* it is built this way read the
   Nobody connects *through* PAMvMCP.
 - **A target** is something privileged: a machine (SSH, Phase 3), a PostgreSQL database
   (Phase 10), an upstream MCP server (Phase 5), an HTTP API reached only inside an allow
-  list (Phase 33) or a Kubernetes API server reached only in the namespaces a grant names
-  (Phase 40). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
+  list (Phase 33), a Kubernetes API server reached only in the namespaces a grant names
+  (Phase 40) or a Windows host over WinRM/HTTPS (Phase 41). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
   reach one target. No grant, no access.
 - **Policy** decides every call: first matching rule wins, no match is a deny. A rule may
   `allow`, `deny` or `require_approval` (a human decides; the agent collects the result later).
@@ -159,6 +159,7 @@ message naming the variable.
 | `PAM_HTTP_MAX_BYTES` | `1048576` | Response bytes one `http_call` reads before `truncated` (1 KiB–64 MiB); `PAM_MAX_RESULT_BYTES` still bounds what the agent receives (§6.12) |
 | `PAM_K8S_TOOL_TIMEOUT_SEC` | `15` | One request of a `k8s_*` tool to a k8s target's API server (1–120) (§6.15) |
 | `PAM_K8S_TOOL_MAX_BYTES` | `1048576` | Bytes one `k8s_*` answer is read to (64 KiB–16 MiB): an object or listing over it is an error, a log tail is cut at it (§6.15) |
+| `PAM_WINRM_TIMEOUT_SEC` | `30` | One `winrm_exec` call: the shell, the command and its output (1–600) (§6.16) |
 
 **Separate the two surfaces in production.** `PAM_MCP_ADDR=10.1.0.5:8443` puts the agent front
 door on one interface and leaves administration on `PAM_LISTEN_ADDR`; agents then never see the
@@ -187,7 +188,7 @@ what your role permits:
 
 | Option | Screen | Who |
 |---|---|---|
-| 1 | Work with Targets (ssh, postgres, mcp, http, k8s; an http target's allow list typed one entry per line on F6, a k8s target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 1 | Work with Targets (ssh, postgres, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s or winrm target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
@@ -274,6 +275,15 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
   -d "{\"name\":\"prod-cluster\",\"kind\":\"k8s\",\"url\":\"https://10.0.0.1:6443\",\"ca\":$(jq -Rs . < cluster-ca.crt)}"
 ```
 
+A Windows host is `kind: winrm` with its WinRM HTTPS endpoint as `url` (`https://host:5986/wsman`;
+the path defaults to `/wsman`; https only, always) and `ca`, the PEM of the CA that issued the
+listener's certificate (empty trusts the system roots). `winrm_exec` (§6.16) reaches it:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d "{\"name\":\"win-app-01\",\"kind\":\"winrm\",\"url\":\"https://10.0.0.40:5986/wsman\",\"ca\":$(jq -Rs . < winrm-ca.crt)}"
+```
+
 ### 6.2 Credentials
 
 The secret is sealed in the vault on write, bound to the target and the credential row, and
@@ -301,6 +311,9 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
 # service account; it may hold several (a reader, a restarter), picked with `username`
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
   -d "{\"username\":\"pamvmcp-tools\",\"secret\":\"$(kubectl -n pamvmcp-tools create token pamvmcp-tools --duration=720h)\"}"
+# a winrm target (§6.16) takes password credentials of local Windows accounts
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/6/credentials \
+  -d '{"username":"pamsvc","secret":"…"}'
 # an administrative login that mints a role per db_query call (§6.13): no standing login
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/2/credentials \
   -d '{"kind":"ephemeral_role","username":"pamvmcp_minter","template":"reporting_ro","secret":"…"}'
@@ -1204,6 +1217,64 @@ just-in-time grant on a k8s target names one namespace (§6.8): `request_access`
 `namespace`. Egress from PAMvMCP to the API servers goes in the NetworkPolicy (commented in
 `deploy/k8s/networkpolicy.yaml`).
 
+### 6.16 Windows: `winrm_exec`
+
+One non-interactive command on a Windows host, run by `cmd.exe` through the Windows remote
+shell over WinRM/HTTPS, with the vaulted password of a local account. The agent gets the
+command's `stdout`, `stderr`, `exit_code` and `truncated`; a non-zero exit is a result, not an
+error.
+
+```json
+{"name":"winrm_exec","arguments":{"target":"win-app-01","command":"sc query spooler"}}
+→ {"status":"executed","result":{"target":"win-app-01","username":"pamsvc",
+   "stdout":"SERVICE_NAME: spooler\r\n        STATE              : 4  RUNNING\r\n…","stderr":"","exit_code":0,"truncated":false}}
+```
+
+What PAMvMCP does, in order (`ssh_exec`'s order, §6.5):
+
+1. **Policy**, which sees `args.command` and `args.username`. On Windows, where a deny list is
+   easy to step around, policy is the boundary that matters: name the commands an agent may send
+   (`args.command: { in: [...] }`) and park anything that changes the host (the shipped example
+   does).
+2. **Grant**, then the **guard**, before any credential is opened and before the host hears
+   anything. First PAMvMCP refuses what makes the command that runs differ from the command
+   written, which no pattern and no human reading a parked call could see through: `cmd.exe`'s
+   escape `^` outside double quotes (`sh^utdown` runs `shutdown`; a `^` between quotes is an
+   ordinary character and passes), `%VAR:...%` substring or substitution, delayed expansion
+   (`cmd /v`), PowerShell's `-EncodedCommand` (and its prefixes `-e`, `-enc`, `-ec`, …), a
+   PowerShell backtick escape, and any control character (a line break included). Then the deny
+   list (`PAM_COMMAND_DENY_FILE`, the same one `ssh_exec` and `db_query` use) is matched against
+   the command **and its lower-cased form**, because Windows commands are case-insensitive; the
+   shipped [`deploy/command-deny.example.txt`](../deploy/command-deny.example.txt) has a Windows
+   section. Either refusal is `command.blocked` under the agent (`tool:winrm_exec`, a built-in
+   refusal's pattern is `builtin:<construct>`), alerted, and worth 5 in the risk score (§6.9).
+3. **Credential.** The target's only password, or the one whose account `username` names.
+4. **One shell.** Create, Command, Receive until the command is done, Signal terminate,
+   Delete, each request carrying the password as HTTP Basic authentication inside TLS 1.2+
+   against the target's CA, to the registered endpoint alone: no proxy from the environment, no
+   redirect followed. The shell is **deleted whatever happens**, after a timeout too, so nothing
+   lingers under the account. `PAM_WINRM_TIMEOUT_SEC` (30) bounds the call; stdout and stderr
+   together are kept up to 4 MiB (`truncated` past it); every answer from the host is bounded
+   (1 MiB) and parsed strictly (an XML entity is an error, never fetched or expanded).
+5. **The answer**, then the redactor (§6.7): a host that prints the password cannot hand it to
+   the agent.
+
+**On the Windows host.** The WinRM HTTPS listener (5986) with a certificate whose CA you give
+the target, and Basic authentication enabled for the service:
+
+```powershell
+winrm quickconfig -transport:https            # or New-Item WSMan:\localhost\Listener with your certificate
+Set-Item WSMan:\localhost\Service\Auth\Basic $true
+Set-Item WSMan:\localhost\Service\AllowUnencrypted $false   # the default: Basic only inside TLS
+```
+
+Basic authentication works with **local accounts only**; Kerberos and NTLM (domain accounts) are
+not implemented yet, and plaintext WinRM (5985) never will be: Basic sends the password with
+every request. Give the account only what the agent's commands need; it is the account's rights,
+not the guard, that bound what PowerShell can do. A WinRM password is not rotatable on the target
+yet (`POST /api/credentials/{id}/rotate` answers 409); `credential_old` (§6.10) counts its age.
+Egress to 5986 goes in the NetworkPolicy (commented in `deploy/k8s/networkpolicy.yaml`).
+
 ## 7. Policy
 
 `PAM_POLICY_FILE` is YAML. Rules are evaluated top to bottom; the first match wins; **no match
@@ -1868,6 +1939,9 @@ validated never reaches an upstream.
 | `http_call` → `failed: … must be written in canonical form: …` | The path or query is spelled differently from what would be sent (lower-case hex, an escape that is not needed, unsorted keys); resend the form the message names (§6.12) |
 | `400 an http target needs at least one allow entry` | Create the target with `allow`; an http target that allows nothing is refused |
 | `k8s_get` / `k8s_logs` / `k8s_rollout_restart` → `failed: namespace … is outside this agent's grant` | The grant on that k8s target does not name the namespace (see `k8s.blocked` in the trail); add it to a new grant on purpose, or have the agent use `request_access` with `namespace` (§6.15) |
+| `winrm_exec` → `failed: command blocked: … makes what runs differ from what is written` | The command uses a construct PAMvMCP refuses on Windows (`^` outside quotes, `%VAR:...%`, `cmd /v`, `-EncodedCommand`, a backtick, a control character); write it plainly, quoting where cmd needs quotes (§6.16) |
+| `winrm_exec` → `failed: target …: winrm: the host refused the credential (401)` | The vaulted password no longer logs in, Basic authentication is off on the host (`Set-Item WSMan:\localhost\Service\Auth\Basic $true`), or the account is a domain account (Basic takes local accounts only) |
+| `winrm_exec` → `failed: target …: winrm: Create: x509: …` | The listener's certificate does not chain to the target's `ca` or does not name the host in `url`; give the issuing CA's PEM, or use the name the certificate carries |
 | A `k8s_*` call → `failed: target …: k8s: API server answered 403 Forbidden: …` | The service account's RBAC does not allow it in that namespace; give it the role from `deploy/k8s/target-rbac.example.yaml` there. `401 Unauthorized` is a token the cluster no longer honours (expired or deleted): mint a new one and replace the credential |
 | `k8s_get` → `failed: … response body over the bound` | The object or page is larger than `PAM_K8S_TOOL_MAX_BYTES`: narrow it (`label_selector`, a smaller `limit`, one `name`) or raise the bound |
 | `ssh_exec` → `failed: ssh auth failed` with an `ssh_ca` credential | The host does not trust the authority (`TrustedUserCAKeys`), the principal is not accepted for that account (`AuthorizedPrincipalsFile`), the host's clock is more than 30 s behind or past the validity, or PAMvMCP connects from outside `PAM_SSH_CERT_SOURCE` (§6.5.1) |
@@ -1893,6 +1967,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | Phase 41 (v0.1.41): §6.16 `winrm_exec` (the order of checks, the built-in Windows refusals and the case-insensitive deny list, one shell per call, the host's setup and the local-account limit), §6.1 winrm targets, §6.2 their passwords, §1 the target kinds, §3 `PAM_WINRM_TIMEOUT_SEC`, §4.1 menu 1, §13 three rows. |
 | 2026-10-23 | Phase 40 (v0.1.40): §6.15 the Kubernetes tools (the three tools and their arguments, the order of checks, the token's RBAC as the outer boundary, policy), §6.1 k8s targets, §6.2 service-account tokens, §6.4 a grant's namespaces, §6.8 `request_access` `namespace`, §1 the target kinds, §3 `PAM_K8S_TOOL_*`, §4.1 menu 1, §13 three rows. |
 | 2026-10-22 | Phase 39 (v0.1.39): §8.2 streaming the trail to a SIEM (the two sinks, what arrives, at-least-once and de-duplication, one replica at a time, a SIEM that is down, `/api/siem/status`), §3 `PAM_SIEM_*`, §4.1 menu 12, three troubleshooting rows. |
 | 2026-10-22 | Phase 38 (v0.1.38): §10.2 deciding from chat (cards, decision links, the checks at the click, the trust boundary), §3 `PAM_ALERT_FORMAT`, `PAM_APPROVAL_LINKS`, `PAM_PUBLIC_URL`, §12 alerts, three troubleshooting rows. |

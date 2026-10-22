@@ -38,6 +38,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/store"
 	"github.com/morandeirachema/pamvmcp/internal/vault"
 	"github.com/morandeirachema/pamvmcp/internal/web"
+	"github.com/morandeirachema/pamvmcp/internal/winrmexec"
 )
 
 // maxBodyBytes bounds every request body the API decodes.
@@ -134,6 +135,9 @@ type Options struct {
 	// (Phase 40): a timeout per request and the bytes read of one answer.
 	// Zero values take the client's defaults.
 	K8sTools k8s.ToolConfig
+	// WinRM configures the winrm_exec connector (Phase 41): the timeout of one
+	// call and the output kept. Each target's endpoint and CA are its own.
+	WinRM winrmexec.Config
 	// ApprovalLinks mints one signed, single-use decision link per human a
 	// parked call's rule names and serves /api/approvals/{id}/decide (Phase 38).
 	// PublicURL is the administration listener's address as those humans reach

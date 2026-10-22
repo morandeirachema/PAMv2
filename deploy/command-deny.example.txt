@@ -1,6 +1,6 @@
 # PAMvMCP command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
-# per line, matched against every ssh_exec command BEFORE any credential is
-# opened. A match is refused and audited as command.blocked. This is a tripwire
+# per line, matched against every ssh_exec, db_query and winrm_exec command
+# BEFORE any credential is opened (winrm_exec also against it lower-cased). A match is refused and audited as command.blocked. This is a tripwire
 # for the obviously destructive shape, not a containment boundary: policy
 # decides who may run what; this refuses what nobody should.
 \brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\b
@@ -12,6 +12,17 @@
 \bcurl\b.*\|\s*(ba)?sh\b
 \bwget\b.*\|\s*(ba)?sh\b
 \buserdel\b|\bpasswd\b
+# --- Windows (winrm_exec runs the same list, matched case-insensitively, after
+# PAMvMCP itself refuses cmd's ^ escape outside quotes, %VAR:...% editing,
+# cmd /v, PowerShell -EncodedCommand and backtick escapes, and control
+# characters: the constructs that make what runs differ from what is written) ---
+\bformat(\.com)?\s+[a-z]:
+\b(stop-computer|restart-computer)\b
+\bbcdedit\b|\bdiskpart\b|\bcipher\s+/w\b
+\bvssadmin\b.*\bdelete\b|\bwbadmin\b.*\bdelete\b
+\bnet\s+user\b.*\s/(add|delete)\b|\bnet\s+localgroup\s+administrators\b.*\s/add\b
+\b(iex|invoke-expression)\b|frombase64string
+\breg(\.exe)?\s+(add|delete)\s+hklm\\
 # --- SQL (db_query runs the same list; PAMvMCP also refuses the server-side
 # escape hatches below itself — file/program access, dblink, backend signals,
 # role changes — but the real control is a least-privilege role) ---

@@ -62,6 +62,11 @@ spec:
     #   ports:
     #     - { protocol: TCP, port: 6443 }
     #     - { protocol: TCP, port: 443 }
+    # winrm_exec (Phase 41, optional): Windows hosts' WinRM HTTPS listener (5986).
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 5986 }
     # SIEM streaming (Phase 39, optional): the HTTPS collector (443) or the
     # syslog-over-TLS receiver (6514). Use your SIEM's address.
     # - to:

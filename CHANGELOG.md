@@ -6,6 +6,29 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.41 — 2026-10-23
+
+- Phase 41 — `winrm_exec`. A target of kind `winrm` is a WinRM HTTPS endpoint
+  (`https://host:5986/wsman`; https only, always: Basic authentication sends the password in every
+  request) and its CA; its credentials are passwords of local Windows accounts. `winrm_exec
+  {target, command, username?}` runs one command through `cmd.exe` and returns `stdout`, `stderr`,
+  `exit_code` and `truncated`.
+- New package `internal/winrmexec` (standard library only): one shell per call, Create → Command
+  → Receive until Done → Signal → Delete, the Delete run whatever happened, after a timeout too;
+  TLS 1.2+ under the target's CA, no environment proxy, no redirect; `PAM_WINRM_TIMEOUT_SEC` (30);
+  output bounded at 4 MiB, each answer at 1 MiB, parsed strictly (no entity is ever resolved).
+- The guard on Windows: `cmdguard.WindowsEvasion` refuses cmd's `^` outside quotes, `%VAR:...%`
+  editing, `cmd /v`, PowerShell `-EncodedCommand` (and its prefixes) and backtick escapes, and
+  control characters, before the deny list, which is then matched case-insensitively
+  (`Guard.BlockedFold`). Refusals are `command.blocked` (`builtin:<construct>` for the built-in
+  ones), alerted, a risk signal, with nothing opened and nothing sent. The example deny list gains
+  a Windows section; the example policy allow-lists diagnostics and parks service changes.
+- A WinRM password is not rotatable on the target yet (409). Console: kind `winrm`. No migration.
+- Proof: `api.TestWinRMExec`; `winrmexec.TestExec`, `TestExecWrongPassword`,
+  `TestExecFailuresDeleteTheShell`, `TestExecOutputBound`, `TestExecTransport`;
+  `cmdguard.TestWindowsEvasion`, `TestBlockedFold`; `config.TestWinRMTimeout`. A probe that skips
+  the built-in refusals fails `TestWinRMExec`.
+
 ## v0.1.40 — 2026-10-23
 
 - Phase 40 — Kubernetes tools. A target of kind `k8s` is an API server (`https://host[:port]`,

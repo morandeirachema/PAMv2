@@ -193,6 +193,9 @@ type Config struct {
 	// error, a log tail is cut at it (Phase 40).
 	K8sToolTimeout  time.Duration
 	K8sToolMaxBytes int
+	// WinRMTimeout bounds one winrm_exec call: the shell, the command and its
+	// output (Phase 41).
+	WinRMTimeout time.Duration
 	// AdminMCP serves a read-only MCP surface for humans' own assistants at
 	// /admin/mcp on the administration listener (Phase 30). Off by default.
 	AdminMCP bool
@@ -315,6 +318,9 @@ func Load() (*Config, error) {
 		cfg.K8sToolTimeout = time.Duration(secs) * time.Second
 	}
 	cfg.K8sToolMaxBytes = intEnv("PAM_K8S_TOOL_MAX_BYTES", 1<<20, &errs)
+	if secs := intEnv("PAM_WINRM_TIMEOUT_SEC", 30, &errs); secs >= 1 && secs <= 600 {
+		cfg.WinRMTimeout = time.Duration(secs) * time.Second
+	}
 	cfg.JITMaxMin = intEnv("PAM_JIT_MAX_MIN", 480, &errs)
 	cfg.DelegationMaxMin = intEnv("PAM_DELEGATION_MAX_MIN", 60, &errs)
 
@@ -431,6 +437,9 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.K8sToolMaxBytes < 64<<10 || cfg.K8sToolMaxBytes > 16<<20 {
 		errs = append(errs, errors.New("PAM_K8S_TOOL_MAX_BYTES must be 65536 (64 KiB) to 16777216 (16 MiB)"))
+	}
+	if cfg.WinRMTimeout <= 0 {
+		errs = append(errs, errors.New("PAM_WINRM_TIMEOUT_SEC must be 1 to 600 seconds"))
 	}
 	if cfg.SSHCertTTL < 30*time.Second || cfg.SSHCertTTL > time.Hour {
 		errs = append(errs, errors.New("PAM_SSH_CERT_TTL_SEC must be 30 to 3600"))

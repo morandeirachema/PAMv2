@@ -35,7 +35,7 @@ like telling you.
 PAMvMCP is the chokepoint. It is an [MCP](https://modelcontextprotocol.io) server. Your agent
 connects to it like any other MCP server and sees a list of tools. Behind each tool is a
 privileged thing: a command on a machine, a query against a database, a request to an HTTP API,
-a read or a restart on a Kubernetes cluster, a call into another MCP server that holds a cloud
+a read or a restart on a Kubernetes cluster, a command on a Windows host, a call into another MCP server that holds a cloud
 account. PAMvMCP holds every credential itself, in a vault.
 
 For every single tool call, PAMvMCP:
@@ -176,7 +176,7 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–40 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–41 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -224,7 +224,8 @@ one tag each.
 | 38 | Approval channels: a parked call's alert as a Slack or Teams card, with one signed, single-use decision link per human the rule names (never an owner); opening a link decides nothing, the POST decides through the same gates as the console, under that human's name | ✅ v0.1.38 |
 | 39 | SIEM streaming: the trail as OCSF to an HTTPS collector (NDJSON, bearer from a file, signed) or syslog over TLS (RFC 5424/5425), after a durable cursor that moves only once the batch was taken (at-least-once, de-duplicated by row id), one replica at a time under a lease; a SIEM that is down stops the cursor, never a call | ✅ v0.1.39 |
 | 40 | Kubernetes tools: `k8s_get`, `k8s_logs`, `k8s_rollout_restart` against a cluster's API server with a vaulted service-account token, only in the namespaces the grant names, only for a fixed table of kinds; every request built by PAMvMCP, so secrets, exec, attach, port-forward and proxy have no path; a restart names the call in the pod template | ✅ v0.1.40 |
-| 41–43 | `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 41 | `winrm_exec`: one command on a Windows host through cmd.exe over WinRM/HTTPS with the vaulted password; the guard refuses the Windows constructs that make what runs differ from what is written (cmd's caret, variable editing, delayed expansion, PowerShell's encoded commands and escapes) before the deny list, matched in any case; one shell per call, deleted whatever happens | ✅ v0.1.41 |
+| 42–43 | SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 
