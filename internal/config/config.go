@@ -90,6 +90,11 @@ type Config struct {
 	// number an operator reads is the number the gate enforces. Denials and
 	// failures do not consume it.
 	AgentBudgetPerDay int
+	// RiskWindowH is the rolling window, in hours, the per-agent risk score is
+	// counted over (Phase 24; 1…720, default 24). RiskSuspendAt is the score at
+	// or above which an agent is suspended automatically (0 = off).
+	RiskWindowH   int
+	RiskSuspendAt int
 	// AlertWebhookURL, when set, receives a JSON POST for every security event:
 	// a parked call, a denial, a blocked command, a drifted upstream tool, an
 	// agent hitting a limit. Best-effort, never blocks the action.
@@ -157,6 +162,8 @@ func Load() (*Config, error) {
 	cfg.ApprovalGrace = time.Duration(intEnv("PAM_APPROVAL_GRACE_MIN", 5, &errs)) * time.Minute
 	cfg.ConfigReload = time.Duration(intEnv("PAM_CONFIG_RELOAD_SEC", 30, &errs)) * time.Second
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)
+	cfg.RiskWindowH = intEnv("PAM_RISK_WINDOW_H", 24, &errs)
+	cfg.RiskSuspendAt = intEnv("PAM_RISK_SUSPEND_AT", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
@@ -211,6 +218,12 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.MaxArgBytes < 0 || cfg.MaxResultBytes < 0 || cfg.AgentRatePerMin < 0 || cfg.AgentBudgetPerDay < 0 || cfg.AuthRatePerMin < 0 || cfg.TrustedProxyHops < 0 || cfg.ApprovalGrace < 0 || cfg.ConfigReload < 0 {
 		errs = append(errs, errors.New("PAM_MAX_ARG_BYTES, PAM_MAX_RESULT_BYTES, PAM_AGENT_RATE_PER_MIN, PAM_AGENT_BUDGET_PER_DAY, PAM_AUTH_RATE_PER_MIN, PAM_TRUSTED_PROXY_HOPS, PAM_APPROVAL_GRACE_MIN and PAM_CONFIG_RELOAD_SEC must not be negative"))
+	}
+	if cfg.RiskWindowH < 1 || cfg.RiskWindowH > 720 {
+		errs = append(errs, errors.New("PAM_RISK_WINDOW_H must be 1 to 720 hours"))
+	}
+	if cfg.RiskSuspendAt < 0 {
+		errs = append(errs, errors.New("PAM_RISK_SUSPEND_AT must not be negative (0 = off)"))
 	}
 	if cfg.AlertWebhookURL != "" && !strings.HasPrefix(cfg.AlertWebhookURL, "https://") && !strings.HasPrefix(cfg.AlertWebhookURL, "http://") {
 		errs = append(errs, errors.New("PAM_ALERT_WEBHOOK_URL must be an http(s) URL"))

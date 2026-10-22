@@ -119,6 +119,7 @@ const screens = {
       if (can('read_audit')) it.push(['6', 'Display Agent Runs', 'runs']);
       if (can('read_audit')) it.push(['7', 'Evaluate Policy', 'evalpolicy']);
       if (can('approve')) it.push(['8', 'Emergency Stop', 'killswitch']);
+      if (can('read_audit')) it.push(['9', 'Display Agent Risk', 'risk']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -410,6 +411,26 @@ ${rows}
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
     },
     enter() { const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true); go('run', { run: S.data.rows[o.i] }); }
+  },
+
+  risk: {
+    async load() { try { S.data.rows = await api('GET', '/api/risk'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const top = r => (r.signals || []).slice(0, 3).map(s => `${s.action.split('.').pop()}×${s.count}`).join('  ') || '—';
+      const cls = l => l === 'high' ? 'red' : l === 'elevated' ? 'amber' : '';
+      const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.agent)}</td><td class="${cls(r.level)}">${esc(r.level)}</td><td>${esc(r.score)}</td><td>${esc(top(r))}</td></tr>`).join('');
+      return header('Display Agent Risk') + `
+ Type options, press Enter.          <span class="dim">Score over the rolling window: denials, failures, blocked commands, refusals, redactions.</span>
+   5=Display
+<table><tr><th>Opt</th><th>Agent</th><th>Level</th><th>Score</th><th>Top signals</th></tr>${rows || '<tr><td colspan="5" class="dim">No agents.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const r = S.data.rows[o.i];
+      const signals = (r.signals || []).map(s => `${s.action} ×${s.count} (weight ${s.weight}) = ${s.points}`).join('; ') || 'none';
+      go('display', { title: `Display Agent Risk — ${r.agent}`, obj: { agent: r.agent, level: r.level, score: r.score, since: r.since, signals } });
+    }
   },
 
   run: {

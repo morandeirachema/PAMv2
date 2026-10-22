@@ -13,4 +13,5 @@ import (
 func (s *Server) onRedacted(ctx context.Context, agent, tool, callID string, n int) {
 	s.audit(ctx, agent, broker.ActionResultRedacted, fmt.Sprintf("call:%s tool:%s redactions:%d", callID, broker.Field(tool, 64), n))
 	s.alert(ctx, broker.ActionResultRedacted, agent, fmt.Sprintf("%d secret-shaped value(s) removed from the result of %s (call %s)", n, tool, callID))
+	s.riskCheck(ctx, agent) // Phase 24: a redaction is a signal
 }

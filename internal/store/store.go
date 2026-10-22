@@ -205,6 +205,7 @@ type Store interface {
 	AgentRegistryStore
 	SettingStore
 	GrantLifecycleStore
+	AuditCountStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -529,4 +530,11 @@ type GrantLifecycleStore interface {
 	SweepExpiredGrants(ctx context.Context, now time.Time) ([]TargetGrant, error)
 	// DeleteGrantFor removes the (target, agent) grant; ErrNotFound when none.
 	DeleteGrantFor(ctx context.Context, targetID int64, agent string) error
+}
+
+// AuditCountStore counts primary-trail rows by actor over a window (Phase 24):
+// the twin of ChainStore.CountChainActions for the api layer's refusals, which
+// the risk score reads by actor so no point is inferred from detail text.
+type AuditCountStore interface {
+	CountAuditActions(ctx context.Context, actor string, actions []string, since time.Time) (int, error)
 }

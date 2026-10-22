@@ -19,6 +19,12 @@ const (
 	// ActionResultRedacted is the primary-trail row written under the agent
 	// when secret-shaped values were removed from a result (Phase 21).
 	ActionResultRedacted = "broker.result.redacted"
+	// The api layer's refusals, written to the primary trail under the agent.
+	// They live here because the risk score (Phase 24) counts them by actor and
+	// risk cannot import api; api re-exports the two containment names.
+	ActionCommandBlocked  = "command.blocked"
+	ActionRateLimited     = "agent.rate_limited"
+	ActionBudgetExhausted = "agent.budget_exhausted"
 )
 
 // RunDecidedActions are the events that settle a parked call, so Pending is

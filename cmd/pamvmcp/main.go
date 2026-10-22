@@ -264,6 +264,15 @@ func run() error {
 			log.Info("alert webhook configured", "signed", cfg.AlertWebhookSecret != "")
 		}
 		log.Info("agent volume controls", "rate_per_min", cfg.AgentRatePerMin, "budget_per_day", cfg.AgentBudgetPerDay, "auth_failures_per_min", cfg.AuthRatePerMin)
+		// Risk signals (Phase 24): the score is always readable; suspension over a
+		// threshold is an operator's choice, off unless PAM_RISK_SUSPEND_AT is set.
+		opts.RiskWindow = time.Duration(cfg.RiskWindowH) * time.Hour
+		opts.RiskSuspendAt = cfg.RiskSuspendAt
+		if cfg.RiskSuspendAt > 0 {
+			log.Info("risk suspension on", "suspend_at", cfg.RiskSuspendAt, "window_h", cfg.RiskWindowH)
+		} else {
+			log.Info("risk suspension off (PAM_RISK_SUSPEND_AT=0); scores are reported, never enforced", "window_h", cfg.RiskWindowH)
+		}
 		// Command control: a configured deny file that yields no pattern is fatal
 		// rather than a silently disabled control.
 		if cfg.CommandDenyFile != "" {

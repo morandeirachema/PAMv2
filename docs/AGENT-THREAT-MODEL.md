@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–23 shipped (v0.1.22); controls below name the phase that
+> Last updated: 2026-10-22 · Reflects: Phases 0–24 shipped (v0.1.23); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -42,6 +42,7 @@ by *what policy allows*.
 | Valid Accounts / credential access | stealing the credential the agent uses | the agent has none; JIT injection; bearers stored as hashes only |
 | Exfiltration via the model | reading a secret out through tool output | no secret-returning tool; results capped; chain records result hash + size |
 | Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints |
+| Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
 
 ## MCP-specific threats → controls
 
@@ -96,6 +97,7 @@ hardening items are still stated there.
 | 2026-10-22 | **Phase 23.** LLM06: zero standing privilege for real: grants may expire, `request_access` / `release_access` let an agent hold a target only for the duration of a task, an out-of-bounds request is refused before policy so no human approves what cannot run, and the sweep audits every expiry. |
 | 2026-10-22 | **Phase 20.** LLM06: a policy change is rehearsed against the recorded calls (`/api/policy/simulate`) and a would-be call is judged without running it (`/api/policy/evaluate`); neither runs, chains or counts, and a bad candidate never touches the policy in force. |
 | 2026-10-22 | **Phase 21.** LLM02 and LLM05: the credential PAMvMCP opened and every secret-shaped value are removed from a result before the agent sees it, native and upstream alike; the chain counts it and the operator is alerted. A secret with no recognisable shape still passes: the guardrail complements least privilege, it does not replace it. |
+| 2026-10-22 | **Phase 24.** Detection and response from the record: a per-agent risk score from rows attributed by actor, readable by auditors; at `PAM_RISK_SUSPEND_AT` the agent is suspended at the signal that crossed it (key dead, parked calls withdrawn, `agent.suspended` under `system`, alerted). New ATLAS row: persistence after refusals. |
 | 2026-10-21 | **Phase 18.** LLM10 again: the declared client string and the tool name are bounded before they are cached, chained or echoed, and `initialize` is refused on a live session in both its forms. Gaps G32–G39 closed. |
 | 2026-10-19 | **Phase 17.** Upstream echoes cannot leak the injected credential; approvers see only their queue; an agent can withdraw; the schema gate refuses what it cannot check; keys rotate in place; policy changes land live but never broken. |
 | 2026-10-19 | **Phase 16.** `db_query`: the escape hatches a READ ONLY transaction does not stop are refused before any connection, and the server bounds the statement itself; the role must still be least-privilege (manual §6.6). Gaps G6, G13, G14, G18 closed. |

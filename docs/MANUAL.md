@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–23 (v0.1.22). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–24 (v0.1.23). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -110,6 +110,8 @@ message naming the variable.
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
+| `PAM_RISK_WINDOW_H` | `24` | Rolling window, in hours (1–720), the per-agent risk score is counted over (§6.8) |
+| `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.8) |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
@@ -157,6 +159,7 @@ what your role permits:
 | 6 | Display Agent Runs → 5=Display one conversation, event by event | auditors, approvers, admins |
 | 7 | Evaluate Policy: agent, tool, arguments → the live verdict, rule, scope and reason; nothing runs (§7.1) | auditors, approvers, admins |
 | 8 | Emergency Stop: the cluster-wide kill switch, STOP or RELEASE with a reason, confirmed (§10.1); while it holds every screen carries a red `*** KILL SWITCH ENGAGED ***` line | approvers, admins |
+| 9 | Display Agent Risk: every agent's score and level over the window, highest first → 5=Display the signals (§6.8) | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -439,6 +442,42 @@ collects `executed` with `granted_by: bob` and an `expires_at` thirty minutes ou
 now shows `prd-web-01` and `ssh_exec` runs under policy as usual; `release_access` ends it early,
 or the expiry does. Rules on `ssh_exec` and `db_query` still apply inside the window: the grant
 says *where*, policy says *what*.
+
+### 6.8 Risk signals and automatic suspension
+
+PAMvMCP scores every agent from what the record already says about it, over a rolling window
+(`PAM_RISK_WINDOW_H`, default 24 hours). Nothing is inferred from text: each signal is a count
+of rows attributed to the agent, by actor and action, in the chain or the primary trail.
+
+| Signal | Record | Weight |
+|---|---|---|
+| `broker.tool_call.denied` (policy, or a human denying a parked call) | chain | 2 |
+| `broker.tool_call.failed` | chain | 1 |
+| `command.blocked` | trail | 5 |
+| `agent.rate_limited` | trail | 3 |
+| `agent.budget_exhausted` | trail | 5 |
+| `broker.result.redacted` | trail | 4 |
+
+Score = Σ count × weight. Level: `low` under 10, `elevated` from 10, `high` from 30.
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/risk"              # every agent, highest score first
+curl -s -H "X-API-Key: $KEY" "$PAM/api/agents/3/risk"     # one agent: score, level, signals
+```
+
+Both need `read_audit`. The console has the same under menu 9, *Display Agent Risk*, with
+5=Display for the signals behind a number.
+
+**Automatic suspension.** With `PAM_RISK_SUSPEND_AT=N` (default 0, report only), an agent whose
+score reaches N right after a denial, a failure, a rate or budget refusal or a redaction is
+suspended on the spot: its key stops authenticating on every replica, its parked calls are
+withdrawn (the agent would collect `failed: suspended: risk`), the trail records
+`agent.suspended` under `system` with the score and level, and the alert webhook fires. The
+check runs only where a signal is written, never on an executed call, so a well-behaved agent
+costs nothing extra. A suspension is a `disable`: `POST /api/agents/{id}/enable` (console option
+9 on the agent) lifts it, and the window keeps counting, so re-enabling without reading the
+signals invites the next one. Choose N from your own record: watch `/api/risk` for a week
+before enforcing.
 
 ## 7. Policy
 
@@ -807,6 +846,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |
 | 2026-10-22 | Phase 21 (v0.1.20): §6.7 result redaction, `PAM_REDACT_FILE` in §3, §6.5 the host printing its own password, §12 the alert, §13 two rows. |
 | 2026-10-22 | Phase 23 (v0.1.22): §6.4 time-bound grants (`expires_in_minutes`, `granted_by`, `justification`, `last_used_at`, the sweep), §6.7 `request_access` / `release_access` with a worked flow, §3 `PAM_JIT_MAX_MIN`, §4.1 grants screen columns and F6 fields. |
+| 2026-10-22 | Phase 24 (v0.1.23): §6.8 risk signals and automatic suspension, `PAM_RISK_WINDOW_H` and `PAM_RISK_SUSPEND_AT` in §3, §4.1 menu 9. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
