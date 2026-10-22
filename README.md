@@ -193,7 +193,7 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 25 | Access reviews: idle agents, unused and standing grants, orphans, old credentials; certify or revoke | ✅ v0.1.24 |
 | 26 | Workload identity: JWT-bearing agents (OIDC, Kubernetes, SPIFFE) bound to issuer + subject | ✅ v0.1.25 |
 | 27 | Secretless upstreams: `oauth_client` credentials minted per call, the static secret never reaches the MCP server | ✅ v0.1.26 |
-| 28 | OAuth 2.1 protected resource: RFC 9728 metadata, resource audience, scopes | ⬜ |
+| 28 | OAuth 2.1 protected resource: RFC 9728 metadata, the resource required in every token's audience (RFC 8707), `pam:inventory` / `pam:tools` scopes gated before dispatch | ✅ v0.1.27 |
 | 29 | Custody rotation: KEK re-wrap, chain-signer rotation, the bootstrap key is bootstrap only | ⬜ |
 | 30 | Read-only MCP for humans' own assistants, under the user's identity, opt-in | ⬜ |
 | 31–43 | Delegation chains · session recording · `http_call` · SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |

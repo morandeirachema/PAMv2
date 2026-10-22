@@ -72,6 +72,15 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	if k.ExpiresAt != nil {
 		id.ExpiresAt = *k.ExpiresAt
 	}
+	// Scopes gate the front door only for issuers that enforce them (Phase
+	// 28); a token with no scope from such an issuer may do nothing, which is
+	// the empty non-nil set, and an ignoring issuer leaves the set nil.
+	if claims.ScopesEnforced {
+		id.Scopes = claims.Scopes
+		if id.Scopes == nil {
+			id.Scopes = []string{}
+		}
+	}
 	if k.LastUsedAt == nil || now.Sub(*k.LastUsedAt) >= time.Minute {
 		_ = v.st.TouchAgentKey(ctx, k.ID, now)
 	}

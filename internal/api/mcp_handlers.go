@@ -38,14 +38,16 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 		h := r.Header.Get("Authorization")
 		if !strings.HasPrefix(strings.ToLower(h), "bearer ") {
 			s.opts.AuthFailures.Allow(ip)
-			w.Header().Set("WWW-Authenticate", `Bearer realm="pamvmcp"`)
+			// The challenge names the resource metadata when OAuth is configured
+			// (Phase 28); the body stays opaque either way.
+			w.Header().Set("WWW-Authenticate", s.bearerChallenge())
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		id, err := s.opts.Agents.Verify(r.Context(), strings.TrimSpace(h[7:]))
 		if err != nil {
 			s.opts.AuthFailures.Allow(ip) // counts the failure (gap G5)
-			w.Header().Set("WWW-Authenticate", `Bearer realm="pamvmcp", error="invalid_token"`)
+			w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -66,6 +68,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 	}
 	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcp.IsSupported(v) {
 		writeError(w, http.StatusBadRequest, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(mcp.Supported, ", "))
+		return
+	}
+	// A scoped token (Phase 28) is held to its scopes before a session is
+	// opened or anything is dispatched: a refusal here mints, chains and counts
+	// nothing.
+	if s.scopeRefusal(w, r, id, body) {
 		return
 	}
 	var sess *mcp.Session

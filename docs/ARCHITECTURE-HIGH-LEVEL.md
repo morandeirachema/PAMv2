@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–27 shipped (v0.1.26) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–28 shipped (v0.1.27) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -159,7 +159,9 @@ duties rests on it: the owner may not approve their own agent's call. Accountabi
 transferred to another human, and four-eyes follows it (Phase 19). Since Phase 26 an agent
 may instead be **bound to a workload identity**: a token from an issuer the operator trusts (a
 Kubernetes service account, a SPIFFE JWT-SVID, an OIDC provider) whose subject is the binding
-authenticates it, no key exists to copy, and policy sees `caller.identity_kind: jwt`. RFC 8693
+authenticates it, no key exists to copy, and policy sees `caller.identity_kind: jwt`. With a
+resource configured (Phase 28) PAMvMCP is an OAuth 2.1 protected resource: such tokens must
+name it as their audience, and their scopes (`pam:inventory`, `pam:tools`) bound what they may ask. RFC 8693
 delegation, so a sub-agent's call carries its whole actor chain, is a later phase.
 
 An agent also carries **context** an administrator records, never anything it declares about
@@ -337,6 +339,7 @@ nothing, chains nothing and counts against no agent.
 | 2026-10-22 | **Phase 24 (v0.1.23).** Risk signals: the record scores the agent and, at a threshold the operator sets, the broker's own containment step (disable, withdraw, audit, alert) runs without a human; §3 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 25 (v0.1.24).** Access reviews: governance as a live read of the inventory rather than a campaign; a human's only persistent mark is the decision to keep a finding; §3 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 27 (v0.1.26).** Secretless upstreams: the gateway's injected bearer can be a token minted per call from a vaulted client-credentials registration, so zone 3 never holds a static secret of PAMvMCP's; §3 and §5.2 extended. No change to zones. |
+| 2026-10-22 | **Phase 28 (v0.1.27).** OAuth 2.1 protected resource on the agent zone: discovery metadata, resource-bound tokens, scopes gated before dispatch (§4). No new zone or flow. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |

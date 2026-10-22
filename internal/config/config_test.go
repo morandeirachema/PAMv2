@@ -99,3 +99,43 @@ func TestHardeningKnobs(t *testing.T) {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }
+
+// Phase 28: the OAuth resource is an absolute http(s) URL, https under
+// PAM_REQUIRE_HTTPS, needs issuers, and the authorization-server override
+// needs the resource.
+func TestOAuthResource(t *testing.T) {
+	cases := []struct {
+		env  map[string]string
+		want string // substring of the error, "" for success
+	}{
+		{map[string]string{"PAM_OAUTH_RESOURCE": "https://pam.example.com/mcp", "PAM_AGENT_ISSUERS_FILE": "issuers.yaml",
+			"PAM_OAUTH_AUTHORIZATION_SERVERS": "https://as.example.com, https://idp.example.com"}, ""},
+		{map[string]string{"PAM_OAUTH_RESOURCE": "pam.example.com/mcp", "PAM_AGENT_ISSUERS_FILE": "issuers.yaml"}, "absolute http(s) URL"},
+		{map[string]string{"PAM_OAUTH_RESOURCE": "http://pam.example.com/mcp", "PAM_AGENT_ISSUERS_FILE": "issuers.yaml", "PAM_REQUIRE_HTTPS": "true"}, "must be https://"},
+		{map[string]string{"PAM_OAUTH_RESOURCE": "https://pam.example.com/mcp"}, "needs PAM_AGENT_ISSUERS_FILE"},
+		{map[string]string{"PAM_OAUTH_AUTHORIZATION_SERVERS": "https://as.example.com"}, "needs PAM_OAUTH_RESOURCE"},
+		{map[string]string{"PAM_OAUTH_RESOURCE": "https://pam.example.com/mcp", "PAM_AGENT_ISSUERS_FILE": "issuers.yaml",
+			"PAM_OAUTH_AUTHORIZATION_SERVERS": "not a url"}, "PAM_OAUTH_AUTHORIZATION_SERVERS"},
+	}
+	for i, c := range cases {
+		t.Run(strings.Repeat("c", i+1), func(t *testing.T) {
+			setMinimal(t)
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			cfg, err := Load()
+			if c.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cfg.OAuthResource != c.env["PAM_OAUTH_RESOURCE"] || len(cfg.OAuthAuthorizationServers) != 2 || cfg.OAuthAuthorizationServers[1] != "https://idp.example.com" {
+					t.Fatalf("%+v %v", cfg.OAuthResource, cfg.OAuthAuthorizationServers)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, err)
+			}
+		})
+	}
+}

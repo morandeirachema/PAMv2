@@ -38,6 +38,11 @@ type Identity struct {
 	// or KindJWT (a workload token bound to the agent, Phase 26); policy reads
 	// it as caller.identity_kind.
 	Kind string
+	// Scopes is the OAuth scope set the identity carries (Phase 28). nil means
+	// the identity is not gated by scope at all (a static key, or a token from
+	// an issuer that ignores scopes); an empty non-nil set means the token may
+	// do nothing on the front door.
+	Scopes []string
 }
 
 // Principal is the auth.Principal the broker authorizes the call under.

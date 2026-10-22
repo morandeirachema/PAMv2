@@ -298,14 +298,17 @@ credentials"; Idira's default is zero standing privilege.
 - `internal/oauthcc` is the minter (standard library, TLS 1.2+, `PAM_UPSTREAM_CA`, redirects never followed, bearer `token_type` required, errors scrubbed); `mcptest` grows a token endpoint that accepts only the vaulted client secret and an MCP server that accepts only its own live tokens.
 - Proof: `api.TestSecretlessUpstream`: the upstream saw only minted bearers and never the client secret; a cached token is reused; a revoked token is replaced once; a one-second token is re-minted after expiry; a deleted credential forgets its token; two replicas each mint their own; a wrong secret fails loudly and audits with nothing leaked in the outcome, the chain or the trail.
 
-### Phase 28 — OAuth 2.1 protected resource ⬜ (v0.1.27)
+### Phase 28 — OAuth 2.1 protected resource ✅ (2026-10-22, v0.1.27)
 
 The MCP authorization specification prescribes OAuth 2.1 for HTTP transports; Idira's Agent
-Identity Broker is an OAuth 2.1 proxy in front of MCP servers.
+Identity Broker is an OAuth 2.1 proxy in front of MCP servers. PAMvMCP is the protected resource
+and issues nothing: the tokens come from the issuers of Phase 26.
 
-- The MCP listener publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource` (`resource`, `authorization_servers`, `scopes_supported`, `bearer_methods_supported`); 401s carry `WWW-Authenticate: Bearer resource_metadata="…"`; access tokens are checked for the RFC 8707 resource audience. `PAM_OAUTH_RESOURCE`, `PAM_OAUTH_AUTHORIZATION_SERVERS`.
-- Scopes map to capabilities: `pam:tools` for `tools/call` and resume, `pam:inventory` for the listings; a token without the scope is 403 `insufficient_scope` with the challenge.
-- Proof: a client following the discovery flow lands on the right issuer; a token minted for another resource is refused; the scope gates hold; static keys keep working unchanged.
+- `PAM_OAUTH_RESOURCE` (an absolute URL, https under `PAM_REQUIRE_HTTPS`, requires `PAM_AGENT_ISSUERS_FILE`) turns it on; `PAM_OAUTH_AUTHORIZATION_SERVERS` overrides the advertised issuers. Unset, nothing changes.
+- The agent listener publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource` and at the path-suffixed form (§3.1) (`resource`, `authorization_servers`, `scopes_supported`, `bearer_methods_supported`, `resource_name`; cacheable, unauthenticated); every 401 on the front door carries `WWW-Authenticate: Bearer … resource_metadata="…"`.
+- RFC 8707: every token must name the resource in `aud` beside its issuer's configured audience (`jwtid.Verifier.RequireAudience`), so a token minted for another MCP server is refused even from a trusted issuer.
+- Scopes, read from `scope` (or an `scp` array): `pam:inventory` admits `tools/list`, `list_targets` and `list_credentials`; `pam:tools` admits every other `tools/call`, `broker/resume` and `broker/withdraw`; either opens a session. A refused item is HTTP 403 with `error="insufficient_scope", scope="…"` and JSON-RPC error `-32001`, gated before dispatch so nothing is minted, chained or counted; `auth.insufficient_scope` is recorded under the agent at most once a minute. A token with no scope from an enforcing issuer may do nothing. An issuer marked `scopes: ignore` (attested workload tokens: Kubernetes service accounts, SPIFFE JWT-SVIDs) and static keys are not gated.
+- Proof: `api.TestOAuthProtectedResource` (metadata at both paths and 404 without a resource; the challenge on every 401; a token for another resource or with only the issuer audience is 401; `pam:inventory` opens, lists and runs the listings while `ssh_exec` and `broker/resume` are 403 with nothing chained and one throttled trail row; a mixed batch refused whole; both scopes reach policy; a scope-less token from an enforcing issuer cannot initialise; an ignoring issuer and a static key are untouched), `jwtid.TestResourceAudienceAndScopes`, `jwtid.TestIssuersFileScopesFlag`, `config.TestOAuthResource`.
 
 ### Phase 29 — Custody rotation: the G31 remainder ⬜ (v0.1.28)
 

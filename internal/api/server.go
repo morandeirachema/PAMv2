@@ -52,6 +52,14 @@ type Options struct {
 	// nil, or a nil result, when PAM_AGENT_ISSUERS_FILE is unset. The registry
 	// binds an agent only to an issuer PAMvMCP is configured to trust.
 	Issuers func() *jwtid.Verifier
+	// OAuthResource is this MCP server's OAuth 2.1 resource identifier (Phase
+	// 28, PAM_OAUTH_RESOURCE). Set, the front door publishes RFC 9728 metadata,
+	// names it in every 401 challenge, and gates scoped tokens by method; the
+	// verifier behind Issuers must then also RequireAudience it. Empty leaves
+	// every earlier behaviour untouched. OAuthAuthorizationServers overrides
+	// the advertised issuers (default: every configured issuer).
+	OAuthResource             string
+	OAuthAuthorizationServers []string
 	// SplitMCP serves /mcp only through MCPHandler (a second listener) so the
 	// agent surface can sit on a different network from administration.
 	SplitMCP bool
@@ -116,6 +124,8 @@ type Server struct {
 	// minter mints and caches short-lived upstream tokens for oauth_client
 	// credentials (Phase 27); the static client secret never reaches the MCP server.
 	minter *oauthcc.Minter
+	// scopeAudit throttles the insufficient-scope trail rows per agent (Phase 28).
+	scopeAudit scopeAuditStamps
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -151,6 +161,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 			target = s.mcpMux
 		}
 		s.mcpRoutes(target)
+		s.oauthRoutes(target)
 	}
 	return s, nil
 }
