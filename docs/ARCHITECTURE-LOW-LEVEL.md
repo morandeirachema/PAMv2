@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–36 shipped (v0.1.36). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–37 shipped (v0.1.37). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -20,6 +20,7 @@
 ```
 cmd/pamvmcp/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
 cmd/pamvmcp/custody.go    # chain HMAC key + signer seed under vault-sealed custody in the store
+cmd/pamvmcp/discovery.go  # the Kubernetes discovery connector from PAM_K8S_* (Phase 37)
 internal/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
@@ -45,11 +46,13 @@ internal/
   ratelimit/   # fixed-window per-key limiter (agent burst control)                 ✅
   alert/       # webhook notifier for security events (best-effort, detached)       ✅
   ocsf/        # audit trail → OCSF (API Activity 6003 / Detection Finding 2004)    ✅
+  k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists ✅
+    k8stest/   # in-process API server: one bearer, labelled pods, paging (tests)  ✅
 deploy/
   policy.example.yaml   # the shipped example policy
   command-deny.example.txt  # the starting deny list
   docker/               # Dockerfile (distroless, nonroot), compose, .env.example, README
-  k8s/                  # namespace, configmap, deployment, two services, networkpolicy, kustomization, README
+  k8s/                  # namespace, configmap, deployment, two services, networkpolicy, kustomization, README; discovery-rbac.yaml (optional)
 ```
 
 ## 2. Package contracts
@@ -196,6 +199,7 @@ audit. Routes (final set grows per phase):
 | `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
 | `POST /api/policy/evaluate` (`{agent, tool, args}` → the live verdict; `refused` = stopped before policy; 404 unknown agent), `POST /api/policy/simulate` (`{policy, since, limit}` → a candidate replayed over the recorded verdict rows; 400 on a bad candidate, the live engine untouched) | read_audit | 20 |
 | `GET /api/risk` (every agent's score, highest first), `GET /api/agents/{id}/risk` (one agent's signals; 404 unknown) | read_audit | 24 |
+| `GET /api/discovery/k8s` (the labelled workloads by service account, classed against the registry; 404 when off, 502 when the API server refuses), `POST /api/discovery/k8s/register` (`{namespace, service_account, name?, owner, …}`; binds a service account a labelled pod runs under now; 409 when none does, 400 outside `PAM_K8S_NAMESPACES` or an unusable label without a name) | manage_agents | 37 |
 | `GET /api/delegations[?agent=]` (every row not yet swept, with `status`; the bearer never), `POST /api/delegations/{id}/revoke` (`{reason}`; 404 unknown, 409 already revoked; withdraws the parked calls of it and of everything nested under it; 503 when the trail is down, the revocation standing) | read_audit / approve | 31 |
 
 ### 2.5 `agentid` ✅
@@ -533,6 +537,49 @@ front door or not. Console: the credentials screen's `7=Rotate` and its Rotated 
 `PasswordChange`/`PasswordFail`/`PasswordUnusable`/`PasswordStuck`, `HoldPasswordChanges`,
 `Password`, `PasswordChanges`).
 
+### 2.22 Kubernetes discovery (`internal/k8s`, `api/discovery.go`) ✅
+
+Phase 37. `k8s.Client` talks to one API server: `New(Config{URL, CA, Token, Timeout, MaxBytes})`
+refuses a URL that is not `https://host[:port]` with nothing else, and builds a transport with
+`Proxy: nil`, TLS 1.2+ against `CA` (system roots when empty) and `CheckRedirect` returning
+`http.ErrUseLastResponse` (a 3xx is `ErrRedirect`). `Do(ctx, method, path, query, body,
+contentType)` takes a path built by `Path(segments...)` (each segment `url.PathEscape`d; a path
+with `//`, `?` or `#` is refused), asks the `TokenSource` for the bearer on every request
+(`FileToken(path)` re-reads a token file, bounded at 64 KiB, one token; `StaticToken`), bounds the
+body at `MaxBytes` (default 8 MiB; `Response.Truncated`), and turns a non-2xx into `*StatusError{Code,
+Reason, Message}` read from a `metav1.Status` (bounded, control characters removed); a transport
+error drops the `url.Error` wrapper so the query never reaches a log line. `GetJSON` refuses a
+truncated body (`ErrTooLarge`); `List` pages with `limit=500` and `continue`, at most 200 pages;
+`ListPods(ctx, namespace, selector)` returns `Pod{Namespace, Name, Labels, ServiceAccount (default
+when unset), Workload, Phase}`, `Workload` being `Deployment/<rs minus -pod-template-hash>`, the
+controller's `Kind/name`, or `Pod/<name>`. `InCluster()`/`InClusterAt(dir)` read
+`KUBERNETES_SERVICE_HOST`/`PORT` and the mount's `ca.crt` and `token`; `FromFiles(url, ca,
+token)` is the explicit form. `ServiceAccountSubject`, `ParseServiceAccountSubject`,
+`ValidNamespace` (RFC 1123 label), `ValidServiceAccount` (RFC 1123 subdomain).
+
+`api.Discovery{Client, Issuer, Namespaces}` is `Options.K8sDiscovery` (nil → both routes 404 with
+the variable's name), built by `cmd/pamvmcp/discovery.go` (`k8sDiscovery`: the client from
+`PAM_K8S_*`, and the issuer checked against the loaded issuers, else the process stops).
+`discoveryRoutes` registers both routes under `manage_agents`. `listDiscovery` runs `discover`
+(`ListPods` per scanned namespace, or once cluster-wide, with the selector `pamvmcp.io/agent`;
+then `ListAgentKeys`) and the pure `classify(d, pods, agents)`: pods grouped by (namespace,
+service account) in first-seen order; the label values of a group (more than one, or one that is
+not `nameRE`-shaped, is a `problem`); live agents with `Issuer == d.Issuer` by subject;
+`registered` when bound and named as the label, `mismatch` when bound otherwise or with a problem,
+`unregistered` when not bound; the bound subjects left over that `ParseServiceAccountSubject`
+accepts and whose namespace `inScope` are `stale`; sorted by namespace then service account.
+`registerDiscovered` validates the names and the scope, re-reads that namespace with the selector,
+keeps the pods of that service account (none → 409), classifies them alone, takes `name` or the
+label (a problem without a name → 400), and calls `addAgent(ctx, p, agentRequest{…, Identity:
+{d.Issuer, subject}}, " via:discovery namespace: service_account: workloads:")`. `addAgent`
+(`handlers.go`) is the agent-creation core `createAgent` now calls too: name, context, owner,
+expiry, the binding's issuer known, `CreateAgentKey`, `agent.create` through `mustAudit` with the
+extra detail appended (the row deleted and 503 when the trail is down). `clusterError` maps a
+store error to 500 and anything from the API server to 502 with `broker.Field(err, 240)`.
+`k8stest.Server` (`New(t, token)`, `CA`, `PEM`, `Config`, `SetToken`, `SetPageSize`, `AddPod`,
+`RemovePods`, `Requests`) serves `/api/v1/pods` and `/api/v1/namespaces/<ns>/pods` with `key` and
+`key=value` selectors and offset `continue` tokens, and a `Status` 401 for any other bearer.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -599,6 +646,10 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers, token endpoints and http targets |
 | `PAM_HTTP_TIMEOUT_SEC` | `30` | One `http_call` request, connect to last byte (1–600; bounded before the multiplication) |
 | `PAM_HTTP_MAX_BYTES` | `1048576` | Response body bytes one `http_call` reads before `truncated` (1024–67108864) |
+| `PAM_K8S_DISCOVERY` | `off` | Kubernetes discovery (§2.22): `in-cluster`, or an API server `https://host[:port]` read with the two files below; needs `PAM_AGENT_ISSUERS_FILE` and the front door |
+| `PAM_K8S_ISSUER` | — | The cluster's service-account token issuer; required with discovery; must be a loaded issuer at start |
+| `PAM_K8S_NAMESPACES` | *(all)* | Comma-separated namespaces (RFC 1123 labels) discovery scans and judges |
+| `PAM_K8S_CA_FILE` / `PAM_K8S_TOKEN_FILE` | — | With an explicit API server only (refused otherwise): its CA bundle; a token file re-read on every request |
 
 Booleans accept only `true|false|1|0`; anything else is a startup error.
 
@@ -610,7 +661,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory; `target.create` of an http target adds `allow:` (the list, quoted and bounded, Phase 33) |
 | `credential.create` / `credential.delete` | 1 | never carries the secret; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34) |
-| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19 |
+| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
 | `grant.jit_issued` / `grant.released` | 23 | under the agent: `target:` `agent:` `id:` `minutes:` `expires_at:` `granted_by:"…"` `justification:"…"` / `target:` `agent:` |
@@ -740,6 +791,13 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     after the target changed puts the old password back and proves it, and a rotation that
     could not is recorded as `unknown`, alerted, never silent; one rotation per credential runs
     at a time across replicas (Phase 36).
+28. Kubernetes discovery binds only what the cluster runs: a service account is registered only
+    when a pod labelled `pamvmcp.io/agent` runs under it at the moment of the request (re-read,
+    never taken from the request), only under the cluster's issuer, which must be a trusted
+    issuer at start, and only through the registration path every agent takes (owner, name,
+    one live binding, `agent.create`); discovery never mints a key, and its bearer goes to the
+    configured API server alone: no environment proxy, no redirect, re-read from disk per
+    request (Phase 37).
 
 ## 7. Testing
 
@@ -768,6 +826,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 30: `api.TestAdminMCP` (two parked calls under two approver groups; an agent key and a wrong token 401; an approver's `tools/list` shows its tools and not `list_agents`, which is refused and recorded; each approver's assistant sees exactly its own parked call; no method or tool decides and the parked call is unchanged; one human's session 404 for another; an auditor's runs, one run, an unknown run, the trail, the verification recorded as `audit.verify`, risk for all and for one, reviews, grants for a target, an unknown target, an undeclared argument, the kill switch; executed rows name the human and the client; the chain holds only the agent's two rows; the per-human rate refuses the 31st call, records once, leaves another human alone; `DELETE` by a stranger 404, by the owner 204), `TestAdminMCPOffByDefault` (404; `Options.AdminMCP` without the front door refused by `New`), `TestAdminMCPNotOnAgentListener` (split listener: 404 on the agent side; the bootstrap administrator sees all eleven tools and `list_agents` answers on the administration side). ✅
 - Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - Phase 32: `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
+- Phase 37: `api.TestKubernetesDiscovery` (against `k8stest` paging two to a page: the four classes and their counts, the unlabelled pod and the SPIFFE binding left out, the bearer and the selector on every request, an auditor 403; registering the shadow agent re-reads its namespace, records `via:discovery` with the workload, and the workload initializes and calls a tool with a token for its own subject; six refusals create nothing; an explicit name over a bad label is `mismatch`; removed pods turn an agent stale; the namespace scope narrows listing and registration; the rotated token file is used; a refused token is a 502 naming the 401 and not the token), `TestKubernetesDiscoveryOffByDefault`; `k8s.TestListPodsPagingAndTokenRotation`, `TestClientBounds` (no redirect followed, the other origin untouched; a body over the bound; a hung server; an untrusted certificate), `TestConfigValidation` (URL shapes, CA, token files, in-cluster from env and mount, IPv6), `TestServiceAccountSubject`; `config.TestK8sDiscovery`; `main.TestK8sDiscoveryStartup` (an untrusted issuer, a missing token file and in-cluster outside a pod stop the start). A probe that skips the live re-read before binding fails `TestKubernetesDiscovery`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
@@ -782,6 +841,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 37 (v0.1.37).** Kubernetes discovery: new packages `k8s` (`Client`, `Config`, `TokenSource`/`FileToken`/`StaticToken`, `InCluster`/`InClusterAt`/`FromFiles`, `Do`/`GetJSON`/`List`/`ListPods`, `Pod`, `StatusError`, `ErrRedirect`/`ErrTooLarge`, `Path`, `ServiceAccountSubject`/`ParseServiceAccountSubject`, `ValidNamespace`/`ValidServiceAccount`) and `k8s/k8stest` (§1, §2.22); `api/discovery.go` (`Discovery`, `AgentLabel`, `classify`, `listDiscovery`, `registerDiscovered`), `addAgent` + `agentRequest`/`agentBinding` factored out of `createAgent`, `Options.K8sDiscovery`; `cmd/pamvmcp/discovery.go`; `config.K8sDiscovery`/`K8sIssuer`/`K8sNamespaces`/`K8sCAFile`/`K8sTokenFile` + `validateK8s`; routes +2; `agent.create … via:discovery`; console menu 11; `deploy/k8s/discovery-rbac.yaml`; §6 invariant 28. No schema change, no new action. |
 | 2026-10-22 | **Phase 36 (v0.1.36).** Credential rotation on the target: `api/rotate.go` (§2.21: `rotateCredentialHandler`, `rotateWithLease`, `acquireRotationLease`, `rotateCredential`, `putBack`, `proveOld`, `rotatable`, `randomPassword`), route `POST /api/credentials/{id}/rotate`; `store.CredentialRotationStore` (`RotateCredentialSecret`, memstore/pgstore `rotation.go`, migration `0020_credential_rotation`, storetest `credentialRotation`), `Credential.RotatedAt` + `SecretSince`; `sshexec/passwd.go` (`PasswordSession`, `OpenPasswordSession`, `SetPassword`, `CheckPassword`, `DefaultPasswordCommand`; `dial` factored from `run`); `dbexec/rotate.go` (`RoleSession`, `OpenRoleSession`, `SetPassword`, `CheckLogin`, `RotationApp`); `review.FindingsWith`/`Periods`/`RotatableKind`, `credential_unrotated`, `credential_old` by `SecretSince`; `store.ActionCredentialRotation{Started,Failed}`/`ActionCredentialRotated`, OCSF finding; `config.RotateAfterDays`/`RotateSSHCommand`; `Options.RotateAfter`/`RotateSSHCommand`; main sets the ssh and postgres connectors on every instance; `sshtest` password command; console option 7; §6 invariant 27. Routes +1. |
 | 2026-10-22 | **Phase 35 (v0.1.35).** Ephemeral database roles: `dbexec/ephemeral.go` (`Ephemeral`, `CreateRole`, `DropRole`, `RoleName`, `NewRolePassword`, `ScramVerifier`, `ValidRoleName`, `ValidTemplate`, `RoleSlack`), `dbexec.Leg`/`QueryLeg`/`Precheck`/`AppName` (every `db_query` leg names agent and call); `broker.withCallID`/`CallIDOf`; `store.CredEphemeralRole`, `Credential.Template` (migration `0019_credential_template`, storetest `credentialTemplate`), `store.ActionDBRoleDropFailed` (OCSF finding); `api.dbQueryTool.runEphemeral`, `pickCredential` by template, `list_credentials` shows the template, `createCredential` validates it; console credential screens take a template. §2.10, §5 one row, §6 invariant 26. No route or env change. |
 | 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates: `store.CredSSHCA`, `Credential.PublicKey` (migration `0018_credential_public_key`, `credCols`, storetest `credentialSSHCA`); `sshexec/cert.go` (`CAPublicKey`, `IssueUserCert`, `UserCert`/`CertInfo`/`Wipe`, `ExecCert`, `ErrCAKey`, `DefaultCertTTL`), `Config.{CertTTL,CertSourceAddress,Now}`, `Exec` factored onto `run`; `sshtest.StartCA`, `Certs`, `Refusals`; `broker.withCall`/`CallIDOf`; `api.sshExecTool.execCert`, `createCredential` accepts `ssh_ca`; `store.ActionSSHCertIssued`; `config.SSHCertTTL`/`SSHCertSource` (`PAM_SSH_CERT_TTL_SEC`, `PAM_SSH_CERT_SOURCE`); console `ssh_ca` kind, `5=Display` on credentials, the public key shown after create; §6 invariant 25. No route change. |

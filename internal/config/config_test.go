@@ -248,3 +248,58 @@ func TestRotationSettings(t *testing.T) {
 		}
 	}
 }
+
+// Phase 37: Kubernetes discovery is off by default; on, it names its API
+// server (in-cluster, or a URL with a CA and a token file), the cluster's
+// token issuer, and needs the issuers file and the front door it binds
+// workloads for.
+func TestK8sDiscovery(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.K8sDiscoveryOn() {
+		t.Fatalf("default: %v %v", cfg.K8sDiscovery, err)
+	}
+	t.Setenv("PAM_K8S_NAMESPACES", "agents")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "need PAM_K8S_DISCOVERY") {
+		t.Fatalf("namespaces without discovery: %v", err)
+	}
+	t.Setenv("PAM_K8S_DISCOVERY", "in-cluster")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_K8S_ISSUER") || !strings.Contains(err.Error(), "PAM_AGENT_ISSUERS_FILE") {
+		t.Fatalf("in-cluster without issuer: %v", err)
+	}
+	t.Setenv("PAM_K8S_ISSUER", "https://kubernetes.default.svc.cluster.local")
+	t.Setenv("PAM_AGENT_ISSUERS_FILE", "issuers.yaml")
+	cfg, err = Load()
+	if err != nil || !cfg.K8sDiscoveryOn() || cfg.K8sIssuer == "" || len(cfg.K8sNamespaces) != 1 {
+		t.Fatalf("in-cluster: %+v %v", cfg, err)
+	}
+	t.Setenv("PAM_K8S_TOKEN_FILE", "/tmp/t")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "only to an explicit API server URL") {
+		t.Fatalf("token file with in-cluster: %v", err)
+	}
+	t.Setenv("PAM_K8S_DISCOVERY", "https://api.example:6443")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_K8S_CA_FILE and PAM_K8S_TOKEN_FILE") {
+		t.Fatalf("URL without CA file: %v", err)
+	}
+	t.Setenv("PAM_K8S_CA_FILE", "/tmp/ca")
+	if _, err := Load(); err != nil {
+		t.Fatalf("URL with both files: %v", err)
+	}
+	for _, bad := range []string{"http://api:6443", "https://api:6443/x", "kubernetes", "https://u:p@api"} {
+		t.Setenv("PAM_K8S_DISCOVERY", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_K8S_DISCOVERY must be") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	t.Setenv("PAM_K8S_DISCOVERY", "https://api:6443")
+	t.Setenv("PAM_K8S_NAMESPACES", "agents,Bad_NS")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), `"Bad_NS" is not a namespace name`) {
+		t.Fatalf("bad namespace: %v", err)
+	}
+	t.Setenv("PAM_K8S_NAMESPACES", "")
+	t.Setenv("PAM_MCP_ADDR", "off")
+	t.Setenv("PAM_POLICY_FILE", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "the MCP front door") {
+		t.Fatalf("discovery without the front door: %v", err)
+	}
+}

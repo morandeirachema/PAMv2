@@ -24,5 +24,10 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
 - **Scale freely.** Replicas share nothing but the database: the chain keys are under custody there, parked calls and sealed outcomes are rows, the chain append is advisory-locked, MCP session ids are signed under a shared key so any pod accepts any other pod's session, and the upstream tool registry follows the store's pin set at every request. No session affinity is needed.
 - The pod runs as `nonroot`, read-only root filesystem, no capabilities, `restricted`
   Pod Security.
+- **Agent discovery (optional).** `discovery-rbac.yaml` gives PAMvMCP a service account that
+  may `get`/`list` pods, so it can find the workloads labelled `pamvmcp.io/agent` and bind them
+  to agents (MANUAL §6.3.3). It is not in the kustomization by default: uncomment it there, set
+  `serviceAccountName: pamvmcp` and `automountServiceAccountToken: true` in the Deployment, set
+  `PAM_K8S_DISCOVERY=in-cluster` and `PAM_K8S_ISSUER`, and allow egress to the API server.
 
 Validate the manifests offline: `kustomize build deploy/k8s | kubeconform -strict`.

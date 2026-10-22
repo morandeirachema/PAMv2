@@ -13,6 +13,9 @@ spec:
       labels: { app: pamvmcp }
     spec:
       automountServiceAccountToken: false
+      # Kubernetes discovery (Phase 37, optional; apply discovery-rbac.yaml first):
+      # serviceAccountName: pamvmcp
+      # automountServiceAccountToken: true
       # Two replicas on one node are one node away from zero; spread them.
       topologySpreadConstraints:
         - maxSkew: 1
@@ -27,7 +30,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.36
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.37
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }
@@ -40,6 +43,10 @@ spec:
             - { name: PAM_LOG_FORMAT, value: json }
             # Session recording (off by default): keep executed results, sealed, for auditors.
             # - { name: PAM_RESULT_RETENTION_DAYS, value: "30" }
+            # Kubernetes discovery (off by default): labelled agent workloads, bound on request.
+            # - { name: PAM_K8S_DISCOVERY, value: in-cluster }
+            # - { name: PAM_K8S_ISSUER, value: "https://kubernetes.default.svc.cluster.local" }
+            # - { name: PAM_K8S_NAMESPACES, value: "agents" }
           envFrom:
             - secretRef: { name: pamvmcp-secrets }
           volumeMounts:

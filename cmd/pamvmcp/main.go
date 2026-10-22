@@ -312,6 +312,17 @@ func run() error {
 			opts.Agents = agentid.Chain(static, agentid.NewJWTVerifier(get, st))
 			log.Info("agent issuers loaded", "file", cfg.AgentIssuersFile, "issuers", jv.Len())
 		}
+		if cfg.K8sDiscoveryOn() {
+			// Kubernetes discovery (Phase 37): the API server read with this
+			// pod's own service account, workloads bound to agents under the
+			// cluster's token issuer, which must be one PAMvMCP already trusts.
+			d, err := k8sDiscovery(cfg, issuerSet.Load())
+			if err != nil {
+				return err
+			}
+			opts.K8sDiscovery = d
+			log.Info("kubernetes discovery on", "api", d.Client.String(), "issuer", d.Issuer, "namespaces", len(d.Namespaces))
+		}
 		if cfg.OAuthResource != "" {
 			// OAuth 2.1 protected resource (Phase 28): metadata, challenges and
 			// scope gating on the MCP front door.
