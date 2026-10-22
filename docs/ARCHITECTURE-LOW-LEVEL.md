@@ -106,7 +106,9 @@ transaction under `pg_advisory_xact_lock(7431001)` (`ts` defaults to `clock_time
 deleted; `ErrConflict` when already retired, `ErrNotFound` when unknown; both stores refuse an
 empty hash in `GetAgentKeyByTokenHash`); `SettingStore` (Phase 22, migration `0009_settings`:
 `settings(key, value, updated_at)`): `GetSetting` (`ErrNotFound` when unset) and `PutSetting`
-(`ON CONFLICT DO UPDATE`, the last writer wins, which is what a cluster-wide switch needs);
+(`ON CONFLICT DO UPDATE`, the last writer wins, which is what a cluster-wide switch needs) and
+`SwapSetting(key, old, value)` (one conditional statement, `ErrConflict` unless the key holds
+`old`, absent for `""`), which the signer lineage uses (gap G43);
 `GrantLifecycleStore` (Phase 23, migration `0010_grant_expiry`: `expires_at`, `granted_by`,
 `justification`, `last_used_at` on `target_grants`, a partial index on `expires_at`):
 `TouchGrant`, `SweepExpiredGrants` (one `DELETE … WHERE expires_at <= now RETURNING`, so two

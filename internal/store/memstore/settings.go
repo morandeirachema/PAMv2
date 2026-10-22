@@ -24,3 +24,14 @@ func (m *Memstore) PutSetting(_ context.Context, key, value string) error {
 	m.settings[key] = value
 	return nil
 }
+
+func (m *Memstore) SwapSetting(_ context.Context, key, old, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.settings[key]
+	if (old == "" && ok) || (old != "" && (!ok || cur != old)) {
+		return store.ErrConflict
+	}
+	m.settings[key] = value
+	return nil
+}
