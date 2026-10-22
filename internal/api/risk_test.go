@@ -164,16 +164,6 @@ func TestRiskSignalsAndSuspension(t *testing.T) {
 	}
 	h.initialize(h.rogueKey)
 
-	// Reversible: an administrator re-enables; the withdrawn parked call is
-	// collected as failed with the reason.
-	h.want(h.do("POST", "/api/agents/"+strconv.Itoa(botID)+"/enable", adminKey, nil, nil), 200)
-	sid2 := h.initialize(h.botKey)
-	_, out := h.rpc(h.botKey, sid2, "", "broker/resume", map[string]any{"token": token})
-	res := callResult(t, out)
-	if res["status"] != "failed" || !strings.Contains(res["reason"].(string), "suspended: risk") {
-		t.Fatalf("withdrawn parked call: %v", res)
-	}
-
 	// Gating and order: an agent key is 401, an auditor reads the list, bot first.
 	h.want(h.do("GET", "/api/risk", h.botKey, nil, nil), 401)
 	var aud struct {
@@ -186,6 +176,22 @@ func TestRiskSignalsAndSuspension(t *testing.T) {
 		t.Fatalf("list: %+v", all)
 	}
 	h.want(h.do("GET", "/api/agents/999/risk", aud.Token, nil, nil), 404)
+
+	// Reversible: an administrator re-enables; the withdrawn parked call is
+	// collected as failed with the reason.
+	h.want(h.do("POST", "/api/agents/"+strconv.Itoa(botID)+"/enable", adminKey, nil, nil), 200)
+	sid2 := h.initialize(h.botKey)
+	_, out := h.rpc(h.botKey, sid2, "", "broker/resume", map[string]any{"token": token})
+	res := callResult(t, out)
+	if res["status"] != "failed" || !strings.Contains(res["reason"].(string), "suspended: risk") {
+		t.Fatalf("withdrawn parked call: %v", res)
+	}
+	// The re-enable restarts the window (gap G47): bot is judged on what it
+	// does from now, so it starts clean rather than one signal from suspension.
+	if rep := risk(botID); rep.Score != 0 || rep.Level != "low" {
+		t.Fatalf("after the re-enable: %+v", rep)
+	}
+
 }
 
 // With the threshold off the score is reported and nothing is enforced.

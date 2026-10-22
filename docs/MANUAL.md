@@ -568,8 +568,9 @@ withdrawn (the agent would collect `failed: suspended: risk`), the trail records
 `agent.suspended` under `system` with the score and level, and the alert webhook fires. The
 check runs only where a signal is written, never on an executed call, so a well-behaved agent
 costs nothing extra. A suspension is a `disable`: `POST /api/agents/{id}/enable` (console option
-9 on the agent) lifts it, and the window keeps counting, so re-enabling without reading the
-signals invites the next one. Choose N from your own record: watch `/api/risk` for a week
+9 on the agent) lifts it, and the agent's window restarts at that moment: the signals that
+suspended it no longer count, and only what it does next can suspend it again (read them
+before you enable). Choose N from your own record: watch `/api/risk` for a week
 before enforcing.
 
 ### 6.10 Access reviews
