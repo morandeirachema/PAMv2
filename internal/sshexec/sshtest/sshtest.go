@@ -22,10 +22,11 @@ type Server struct {
 	Host string
 	Port int
 	// HostKey is the server's public key, for host-key-pinning tests.
-	HostKey ssh.PublicKey
-	mu      sync.Mutex
-	ran     []string
-	auths   int
+	HostKey  ssh.PublicKey
+	mu       sync.Mutex
+	ran      []string
+	auths    int
+	password string
 }
 
 // Commands returns every command the server executed.
@@ -43,7 +44,8 @@ func (s *Server) FailedAuths() int {
 }
 
 // Start listens on 127.0.0.1 and accepts only user/password. A command whose
-// text begins with "exit " ends with that exit status; "big" prints 1 MiB.
+// text begins with "exit " ends with that exit status; "big" prints 1 MiB;
+// "showpw" prints the account's own password, as a careless script would.
 func Start(t *testing.T, user, password string) *Server {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -54,7 +56,7 @@ func Start(t *testing.T, user, password string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{HostKey: signer.PublicKey()}
+	s := &Server{HostKey: signer.PublicKey(), password: password}
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
 			if c.User() == user && string(pass) == password {
@@ -123,6 +125,8 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 					for i := 0; i < 1024; i++ {
 						_, _ = ch.Write(make([]byte, 1024))
 					}
+				case p.Command == "showpw":
+					_, _ = fmt.Fprintf(ch, "password=%s\n", s.password)
 				case len(p.Command) > 5 && p.Command[:5] == "exit ":
 					n, _ := strconv.Atoi(p.Command[5:])
 					status = uint32(n) // #nosec G115 -- test helper

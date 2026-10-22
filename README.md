@@ -186,7 +186,7 @@ Built phase by phase, every phase functional end to end. Phases 0–18 have ship
 | 18 | Second self-audit, one commit each: bounded client string and tool name, batched re-initialize refused, canonical owner, fail-closed pending row, approval rows name the agent, tuple `items` refused, toolchain pinned, listener timeouts | ✅ v0.1.17 |
 | 19 | Agent registry: purpose, kind, environment, lifecycle with retirement, owner transfer; policy on `caller.agent_kind` and `caller.environment` | ✅ v0.1.18 |
 | 20 | Policy simulation: evaluate one would-be call under the live policy, replay the recorded calls through a candidate policy and list the verdicts that would change, `-checkpolicy` for CI | ✅ v0.1.19 |
-| 21 | Result guardrails: the credential the broker opened and secret-shaped values redacted from results, counted in the chain | ⬜ |
+| 21 | Result guardrails: the credential the broker opened and secret-shaped values redacted from results, counted in the chain | ✅ v0.1.20 |
 | 22 | Kill switch: per agent and global, persisted in the store, effective on every replica | ⬜ |
 | 23 | Time-bound grants and just-in-time access: `request_access` / `release_access`, expiring grants, who granted and why | ⬜ |
 | 24 | Risk signals: a per-agent score and level from the chain, automatic suspension over a threshold | ⬜ |

@@ -6,6 +6,32 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.20 — 2026-10-22
+
+- Phase 21 — result guardrails: secrets never come back. New package `internal/redact`: the
+  credential the broker opened for a call (ssh password or key, database role password,
+  upstream bearer or header) is scrubbed from the result by exact match as
+  `[REDACTED:credential]`, and a built-in pattern set (PEM private keys, AWS access keys and
+  secrets, GitHub and Slack tokens, JWTs, `password=`-style assignments, passwords in URLs)
+  redacts by shape as `[REDACTED:<name>]`; one secret counts once.
+- Tools mark what they open (`broker.MarkOpened`) and the broker scrubs native and upstream
+  results alike before the result cap, in place on the decoded value so JSON stays valid and a
+  benign result is untouched; the holder is emptied as the tool returns; an error message gets
+  the exact scrub.
+- The outcome carries `redactions` (omitted when zero); every executed chain row carries
+  `redactions:N`, zero included; a count above zero writes `broker.result.redacted` to the
+  primary trail under the agent (`call:`, `tool:`, `redactions:`) and sends an alert of the
+  same type.
+- `PAM_REDACT_FILE` adds operator patterns (one Go regexp per line, optional `name=` prefix,
+  `#` comments), hot-reloaded within `PAM_CONFIG_RELOAD_SEC` (`redact.reloaded` /
+  `redact.reload_failed`); a file that yields nothing is a startup error; the built-ins cannot
+  be switched off.
+- Proof: `redact` unit tests (every built-in, exact longest-first, JSON validity, file load and
+  reload), `broker.TestOpenedSecretsScrubbedAndForgotten`, `api.TestResultRedaction` end to
+  end (a host printing its own password, an upstream handing back a private key, a benign
+  result untouched, trail and alert, no secret anywhere). `sshtest` gains `showpw`, `mcptest`
+  gains `pem`.
+
 ## v0.1.19 — 2026-10-22
 
 - Phase 20 — policy simulation. `POST /api/policy/evaluate {agent, tool, args}` answers the live

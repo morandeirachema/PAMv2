@@ -16,6 +16,9 @@ const (
 	ActionApprovalDenied    = "broker.approval.denied"
 	ActionApprovalRefused   = "broker.approval.refused"
 	ActionApprovalExpired   = "broker.approval.expired"
+	// ActionResultRedacted is the primary-trail row written under the agent
+	// when secret-shaped values were removed from a result (Phase 21).
+	ActionResultRedacted = "broker.result.redacted"
 )
 
 // RunDecidedActions are the events that settle a parked call, so Pending is

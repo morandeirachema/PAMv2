@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–20 shipped (v0.1.19) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–21 shipped (v0.1.20) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -118,6 +118,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | Component | Responsibility | Status |
 |---|---|---|
 | **Vault** | Envelope encryption of every secret; pluggable KEK; AAD bound to the owning record | ✅ Phase 0 |
+| **Redactor** | The guardrail on the way out: the credential a tool opened and anything shaped like a secret are removed from every result before the agent sees it, counted in the chain, alerted | ✅ Phase 21 |
 | **Configuration** | Strict `PAM_*` parsing, fail-loud, cross-field validation | ✅ Phase 0 |
 | **Inventory + Admin API** | Targets, credentials (vaulted on write), agent keys, grants, human users; `authz` by capability; audit on every sensitive action | ✅ Phase 1 |
 | **Audit trail** | Append-only, actor on every row; readable by auditors | ✅ Phase 1 |
@@ -220,8 +221,9 @@ sequenceDiagram
     BR->>VT: decrypt credential (AAD = target/credential)
     BR->>T: act with the credential
     T-->>BR: result
-    BR->>AC: tool_call.executed (result hash, bytes, truncated)
-    BR-->>Ag: result only
+    BR->>BR: scrub the opened credential and secret-shaped values
+    BR->>AC: tool_call.executed (result hash, bytes, redactions)
+    BR-->>Ag: result only, secrets replaced by tokens
 ```
 
 ### 6.2 A call that needs a human
@@ -301,6 +303,7 @@ nothing, chains nothing and counts against no agent.
 | --- | --- |
 | 2026-10-22 | **Phase 19 (v0.1.18).** The agent registry (§3, §4): context an administrator records reaches policy as two caller attributes; accountability moves with four-eyes; retirement is a terminal, replica-wide decommissioning step. No change to zones or flows. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** Policy rehearsal: a human can judge one would-be call under the live rules and replay the recorded calls through a candidate file before it lands; §3 and §7 extended. No change to zones or flows. |
+| 2026-10-22 | **Phase 21 (v0.1.20).** A guardrail on the way out: the credential PAMvMCP opened for a call, and anything shaped like a secret, is removed from the result before the agent sees it, whatever the host or upstream printed; the count is in the chain and the operator hears about it. One new component (the redactor) inside the control plane; no change to zones. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |

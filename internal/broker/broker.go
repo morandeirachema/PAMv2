@@ -27,6 +27,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/redact"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -50,6 +51,7 @@ const (
 	ActionToolCallFailed    = store.ActionToolCallFailed
 	ActionToolCallWithdrawn = store.ActionToolCallWithdrawn
 	ActionToolCallResumed   = store.ActionToolCallResumed
+	ActionResultRedacted    = store.ActionResultRedacted
 )
 
 // ActionFor maps a status to its audit action. An unknown status still yields
@@ -147,17 +149,20 @@ type Call struct {
 
 // Outcome is the terminal (or pending) result of a call.
 type Outcome struct {
-	CallID      string         `json:"call_id"`
-	Tool        string         `json:"tool,omitempty"`
-	SessionID   string         `json:"session_id,omitempty"`
-	Status      Status         `json:"status"`
-	Result      map[string]any `json:"result,omitempty"`
-	Reason      string         `json:"reason,omitempty"`
-	RuleID      string         `json:"rule_id,omitempty"`
-	Scope       string         `json:"scope,omitempty"`
-	ApprovalID  string         `json:"approval_id,omitempty"`
-	ResumeToken string         `json:"resume_token,omitempty"`
-	ExpiresAt   *time.Time     `json:"expires_at,omitempty"`
+	CallID    string         `json:"call_id"`
+	Tool      string         `json:"tool,omitempty"`
+	SessionID string         `json:"session_id,omitempty"`
+	Status    Status         `json:"status"`
+	Result    map[string]any `json:"result,omitempty"`
+	// Redactions counts the values removed from Result before it was handed
+	// out (Phase 21): the agent is told something was taken, never what.
+	Redactions  int        `json:"redactions,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
+	RuleID      string     `json:"rule_id,omitempty"`
+	Scope       string     `json:"scope,omitempty"`
+	ApprovalID  string     `json:"approval_id,omitempty"`
+	ResumeToken string     `json:"resume_token,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	// Agent is set only on the outcome a human decision returns (gap G36), so
 	// the approver's trail can name whose call was decided; an agent's own
 	// outcomes never carry it.
@@ -188,6 +193,8 @@ type Broker struct {
 	approvalGrace time.Duration
 	execTimeout   time.Duration
 	revalidate    func(ctx context.Context, id *agentid.Identity) bool
+	redactor      func() *redact.Set
+	onRedacted    func(ctx context.Context, agent, tool, callID string, n int)
 
 	mu    sync.Mutex
 	calls map[string]Outcome
@@ -230,6 +237,27 @@ func (b *Broker) execCeiling() time.Duration {
 // WithArgsStore persists every call's full arguments by digest (gap G1). Without
 // it the chain still carries args_sha256, but nothing resolves the digest.
 func (b *Broker) WithArgsStore(st store.CallArgsStore) *Broker { b.args = st; return b }
+
+// WithRedactor installs the getter for the redaction set applied to every
+// result (Phase 21). A getter, so a reloaded file is seen on the next call.
+// Without one the built-in patterns apply; there is no way to scrub nothing.
+func (b *Broker) WithRedactor(get func() *redact.Set) *Broker { b.redactor = get; return b }
+
+// WithOnRedacted sets the hook run after a result lost n > 0 values, so the
+// api layer can put the event in the primary trail and alert on it.
+func (b *Broker) WithOnRedacted(fn func(ctx context.Context, agent, tool, callID string, n int)) *Broker {
+	b.onRedacted = fn
+	return b
+}
+
+func (b *Broker) redactSet() *redact.Set {
+	if b.redactor != nil {
+		if s := b.redactor(); s != nil {
+			return s
+		}
+	}
+	return redact.Builtin()
+}
 
 // Registry exposes the tool registry so the api layer can register tools.
 func (b *Broker) Registry() *Registry { return b.registry }
@@ -331,9 +359,24 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// own timeouts bound it, and this ceiling is the belt.
 	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), b.execCeiling())
 	defer cancel()
-	res, err := tool.Execute(ectx, id.Principal(), c.Args)
+	// Whatever the tool opens (MarkOpened) is scrubbed from what comes back,
+	// together with anything shaped like a secret (Phase 21). The holder is
+	// emptied as soon as the tool returns, so the plaintext outlives the
+	// execution by nothing; an error message gets the exact scrub too.
+	o := &opened{}
+	res, err := tool.Execute(withOpened(ectx, o), id.Principal(), c.Args)
+	exact := o.take()
 	if err != nil {
-		return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
+		msg, _ := redact.Exact(err.Error(), exact)
+		return b.finish(ctx, id, c, out, StatusFailed, msg, false)
+	}
+	if res.Data != nil {
+		v, n := b.redactSet().ScrubValue(res.Data, exact)
+		res.Data, _ = v.(map[string]any)
+		out.Redactions = n
+	}
+	if out.Redactions > 0 && b.onRedacted != nil {
+		b.onRedacted(ctx, id.AgentName, c.Tool, out.CallID, out.Redactions)
 	}
 	res, cut := capResult(res, b.maxResultBytes)
 	if cut {
@@ -431,6 +474,11 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 		raw, _ := json.Marshal(out.Result)
 		sum := sha256.Sum256(raw)
 		detail += fmt.Sprintf(" result_sha256:%s result_bytes:%d", hex.EncodeToString(sum[:]), len(raw))
+	}
+	if action == ActionToolCallExecuted {
+		// Always present on an executed row, zero included, so a reviewer can
+		// tell "nothing was removed" from "nobody counted".
+		detail += fmt.Sprintf(" redactions:%d", out.Redactions)
 	}
 	if c.SessionID != "" {
 		detail += " session:" + Field(c.SessionID, 64)

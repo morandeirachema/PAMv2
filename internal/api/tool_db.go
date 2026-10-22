@@ -63,6 +63,7 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	if err != nil {
 		return broker.Result{}, errors.New("credential cannot be opened")
 	}
+	broker.MarkOpened(ctx, secret) // scrubbed from the rows, whatever the query selects (Phase 21)
 	res, err := t.s.opts.DB.Query(ctx, target.Host, target.Port, target.Database, cred.Username, secret, sql, readOnly)
 	if err != nil {
 		return broker.Result{}, err
