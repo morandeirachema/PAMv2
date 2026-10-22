@@ -103,3 +103,77 @@ func (s *Store) Rewrap(ctx context.Context, fn func(item store.RewrapItem) (stri
 	}
 	return tx.Commit(ctx)
 }
+
+// VaultTokens reads every vault envelope with plain SELECTs: no transaction,
+// no FOR UPDATE, nothing written, so the start-up check of a restarting
+// replica never blocks the live ones (gap G48). Rows are read in pages by key
+// so a large outcome history is never held in memory at once.
+func (s *Store) VaultTokens(ctx context.Context, fn func(item store.RewrapItem) error) error {
+	const page = 500
+	visit := func(it store.RewrapItem) error {
+		if it.Token == "" {
+			return nil
+		}
+		return fn(it)
+	}
+	var lastID int64
+	for {
+		rows, err := s.pool.Query(ctx, `SELECT id, target_id, secret_enc FROM credentials WHERE id > $1 ORDER BY id LIMIT $2`, lastID, page)
+		if err != nil {
+			return err
+		}
+		items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RewrapItem, error) {
+			it := store.RewrapItem{Kind: store.RewrapCredential}
+			err := r.Scan(&it.ID, &it.TargetID, &it.Token)
+			return it, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, it := range items {
+			if err := visit(it); err != nil {
+				return err
+			}
+			lastID = it.ID
+		}
+		if len(items) < page {
+			break
+		}
+	}
+	for _, q := range []struct{ kind, sql string }{
+		{store.RewrapKeyMaterial, `SELECT name, value FROM key_material WHERE name > $1 ORDER BY name LIMIT $2`},
+		{store.RewrapCallOutcome, `SELECT call_id, sealed FROM call_outcomes WHERE call_id > $1 ORDER BY call_id LIMIT $2`},
+	} {
+		last := ""
+		for {
+			rows, err := s.pool.Query(ctx, q.sql, last, page)
+			if err != nil {
+				return err
+			}
+			items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RewrapItem, error) {
+				it := store.RewrapItem{Kind: q.kind}
+				var key string
+				err := r.Scan(&key, &it.Token)
+				if q.kind == store.RewrapKeyMaterial {
+					it.Name = key
+				} else {
+					it.CallID = key
+				}
+				return it, err
+			})
+			if err != nil {
+				return err
+			}
+			for _, it := range items {
+				if err := visit(it); err != nil {
+					return err
+				}
+				last = it.Name + it.CallID
+			}
+			if len(items) < page {
+				break
+			}
+		}
+	}
+	return nil
+}

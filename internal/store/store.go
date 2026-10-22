@@ -632,4 +632,8 @@ type RewrapItem struct {
 // committed. Tokens that are empty are skipped.
 type RewrapStore interface {
 	Rewrap(ctx context.Context, fn func(item RewrapItem) (string, error)) error
+	// VaultTokens visits the same tokens read-only: no transaction, no row
+	// locks, nothing written, so the start-up vault check never blocks a live
+	// replica (gap G48). An error from fn stops the walk and is returned.
+	VaultTokens(ctx context.Context, fn func(item RewrapItem) error) error
 }
