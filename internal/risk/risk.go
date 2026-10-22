@@ -75,6 +75,8 @@ var weights = []Weight{
 	{store.ActionToolCallDenied, Chain, 2},
 	{store.ActionToolCallFailed, Chain, 1},
 	{store.ActionCommandBlocked, Trail, 5},
+	// Phase 33: http_call's twin of a blocked command, worth the same.
+	{store.ActionHTTPBlocked, Trail, 5},
 	{store.ActionRateLimited, Trail, 3},
 	{store.ActionBudgetExhausted, Trail, 5},
 	{store.ActionResultRedacted, Trail, 4},

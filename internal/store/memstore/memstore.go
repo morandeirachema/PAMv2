@@ -81,8 +81,19 @@ func (m *Memstore) CreateTarget(_ context.Context, t *store.Target) error {
 		}
 	}
 	t.ID, t.CreatedAt = m.id(), time.Now().UTC()
-	m.targets[t.ID] = *t
+	m.targets[t.ID] = cloneTarget(*t)
 	return nil
+}
+
+// cloneTarget copies the allow list, so a caller editing a target it was
+// handed can never edit the stored row (Phase 33).
+func cloneTarget(t store.Target) store.Target {
+	if len(t.Allow) == 0 {
+		t.Allow = nil
+	} else {
+		t.Allow = append([]string(nil), t.Allow...)
+	}
+	return t
 }
 
 func (m *Memstore) GetTarget(_ context.Context, id int64) (*store.Target, error) {
@@ -92,6 +103,7 @@ func (m *Memstore) GetTarget(_ context.Context, id int64) (*store.Target, error)
 	if !ok {
 		return nil, store.ErrNotFound
 	}
+	t = cloneTarget(t)
 	return &t, nil
 }
 
@@ -100,6 +112,7 @@ func (m *Memstore) GetTargetByName(_ context.Context, name string) (*store.Targe
 	defer m.mu.Unlock()
 	for _, t := range m.targets {
 		if t.Name == name {
+			t = cloneTarget(t)
 			return &t, nil
 		}
 	}
@@ -109,7 +122,11 @@ func (m *Memstore) GetTargetByName(_ context.Context, name string) (*store.Targe
 func (m *Memstore) ListTargets(_ context.Context) ([]store.Target, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return sortedByID(m.targets, func(t store.Target) int64 { return t.ID }), nil
+	out := sortedByID(m.targets, func(t store.Target) int64 { return t.ID })
+	for i := range out {
+		out[i] = cloneTarget(out[i])
+	}
+	return out, nil
 }
 
 func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {

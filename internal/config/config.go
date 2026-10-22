@@ -157,6 +157,11 @@ type Config struct {
 	// UpstreamAllowHTTP permits plaintext http:// upstream MCP servers. Off by
 	// default: the credential PAMvMCP injects would travel in the clear.
 	UpstreamAllowHTTP bool
+	// HTTPTimeout bounds one http_call request, connect to last byte, and
+	// HTTPMaxBytes the response body read from an http target (Phase 33). The
+	// TLS roots and the plaintext switch are the upstream gateway's.
+	HTTPTimeout  time.Duration
+	HTTPMaxBytes int
 	// AdminMCP serves a read-only MCP surface for humans' own assistants at
 	// /admin/mcp on the administration listener (Phase 30). Off by default.
 	AdminMCP bool
@@ -210,6 +215,12 @@ func Load() (*Config, error) {
 	cfg.UpstreamTimeout = time.Duration(intEnv("PAM_UPSTREAM_TIMEOUT_SEC", 30, &errs)) * time.Second
 	cfg.DBTimeout = time.Duration(intEnv("PAM_DB_TIMEOUT_SEC", 15, &errs)) * time.Second
 	cfg.DBMaxRows = intEnv("PAM_DB_MAX_ROWS", 500, &errs)
+	// Bounded in seconds before the multiplication, so no value can overflow
+	// into a plausible duration.
+	if secs := intEnv("PAM_HTTP_TIMEOUT_SEC", 30, &errs); secs >= 1 && secs <= 600 {
+		cfg.HTTPTimeout = time.Duration(secs) * time.Second
+	}
+	cfg.HTTPMaxBytes = intEnv("PAM_HTTP_MAX_BYTES", 1<<20, &errs)
 	cfg.JITMaxMin = intEnv("PAM_JIT_MAX_MIN", 480, &errs)
 	cfg.DelegationMaxMin = intEnv("PAM_DELEGATION_MAX_MIN", 60, &errs)
 
@@ -308,6 +319,12 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.SSHTimeout <= 0 || cfg.UpstreamTimeout <= 0 || cfg.DBTimeout <= 0 || cfg.DBMaxRows <= 0 {
 		errs = append(errs, errors.New("PAM_SSH_TIMEOUT_SEC, PAM_UPSTREAM_TIMEOUT_SEC, PAM_DB_TIMEOUT_SEC and PAM_DB_MAX_ROWS must be positive"))
+	}
+	if cfg.HTTPTimeout <= 0 {
+		errs = append(errs, errors.New("PAM_HTTP_TIMEOUT_SEC must be 1 to 600 seconds"))
+	}
+	if cfg.HTTPMaxBytes < 1024 || cfg.HTTPMaxBytes > 64<<20 {
+		errs = append(errs, errors.New("PAM_HTTP_MAX_BYTES must be 1024 to 67108864 (64 MiB)"))
 	}
 	if cfg.JITMaxMin <= 0 || cfg.JITMaxMin > 30*24*60 {
 		errs = append(errs, errors.New("PAM_JIT_MAX_MIN must be 1 to 43200 (30 days)"))

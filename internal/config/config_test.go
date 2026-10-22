@@ -164,3 +164,32 @@ func TestResultRetention(t *testing.T) {
 		t.Fatalf("retention without the front door: %v", err)
 	}
 }
+
+// Phase 33: the http_call bounds default to 30 s and 1 MiB and refuse values
+// outside their ranges, including one that would overflow into a duration.
+func TestHTTPCallBounds(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.HTTPTimeout.Seconds() != 30 || cfg.HTTPMaxBytes != 1<<20 {
+		t.Fatalf("defaults: %v %v %v", cfg.HTTPTimeout, cfg.HTTPMaxBytes, err)
+	}
+	for k, v := range map[string]string{"PAM_HTTP_TIMEOUT_SEC": "0", "PAM_HTTP_MAX_BYTES": "100"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, v)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+				t.Fatalf("%s=%s: %v", k, v, err)
+			}
+		})
+	}
+	for _, v := range []string{"601", "9223372037"} {
+		t.Setenv("PAM_HTTP_TIMEOUT_SEC", v)
+		if _, err := Load(); err == nil {
+			t.Fatalf("PAM_HTTP_TIMEOUT_SEC=%s accepted", v)
+		}
+	}
+	t.Setenv("PAM_HTTP_TIMEOUT_SEC", "5")
+	t.Setenv("PAM_HTTP_MAX_BYTES", "4096")
+	if cfg, err := Load(); err != nil || cfg.HTTPTimeout.Seconds() != 5 || cfg.HTTPMaxBytes != 4096 {
+		t.Fatalf("%v %v", cfg, err)
+	}
+}

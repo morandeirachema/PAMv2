@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–32 (v0.1.32). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–33 (v0.1.33). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -18,7 +18,8 @@ the audit trail. For *why* it is built this way read the
 - **Humans administer, approve and audit.** Three roles: `admin`, `approver`, `auditor`.
   Nobody connects *through* PAMvMCP.
 - **A target** is something privileged: a machine (SSH, Phase 3), a PostgreSQL database
-  (Phase 10) or an upstream MCP server (Phase 5). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
+  (Phase 10), an upstream MCP server (Phase 5) or an HTTP API reached only inside an allow
+  list (Phase 33). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
   reach one target. No grant, no access.
 - **Policy** decides every call: first matching rule wins, no match is a deny. A rule may
   `allow`, `deny` or `require_approval` (a human decides; the agent collects the result later).
@@ -131,8 +132,10 @@ message naming the variable.
 | `PAM_DELEGATION_MAX_MIN` | `60` | Longest life of one `delegate` bearer, in minutes (1–1440); it never outlives the delegating agent either (§6.11) |
 | `PAM_DB_SSLMODE` | `require` | TLS toward postgres targets: `require`, `verify-full`, `verify-ca`, or `disable` (lab only) |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
-| `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS |
-| `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext `http://` upstreams. The injected credential would travel in the clear; keep it off outside a lab |
+| `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS, token endpoints and http targets |
+| `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext `http://` upstreams and http targets. The injected credential would travel in the clear; keep it off outside a lab |
+| `PAM_HTTP_TIMEOUT_SEC` | `30` | One `http_call` request, connect to last byte (1–600) (§6.12) |
+| `PAM_HTTP_MAX_BYTES` | `1048576` | Response bytes one `http_call` reads before `truncated` (1 KiB–64 MiB); `PAM_MAX_RESULT_BYTES` still bounds what the agent receives (§6.12) |
 
 **Separate the two surfaces in production.** `PAM_MCP_ADDR=10.1.0.5:8443` puts the agent front
 door on one interface and leaves administration on `PAM_LISTEN_ADDR`; agents then never see the
@@ -161,7 +164,7 @@ what your role permits:
 
 | Option | Screen | Who |
 |---|---|---|
-| 1 | Work with Targets (ssh, postgres, mcp) → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 1 | Work with Targets (ssh, postgres, mcp, http; an http target's allow list typed one entry per line on F6) → 2=Credentials, 3=Grants, 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
@@ -228,7 +231,14 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
   -d '{"name":"billing-db","kind":"postgres","host":"10.0.0.20","port":5432,"database":"billing"}'
 ```
 
-Upstream MCP targets are `kind: mcp` with a `url` (§11).
+Upstream MCP targets are `kind: mcp` with a `url` (§11). An HTTP API is `kind: http` with a base
+`url` and an `allow` list, the only requests `http_call` may make to it (§6.12):
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d '{"name":"crm","kind":"http","url":"https://crm.internal/api",
+       "allow":["GET /v1/customers/*","GET /v1/reports/**","POST /v1/tickets"]}'
+```
 
 ### 6.2 Credentials
 
@@ -246,6 +256,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
 # server then only ever sees a short-lived token PAMvMCP mints; the secret goes to token_url
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/3/credentials \
   -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw","scope":"mcp:tools","secret":"<client secret>"}'
+# an http target (§6.12) takes the same three kinds as an mcp target, one per target:
+# bearer (Authorization: Bearer …), header (any other header name) or oauth_client
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
+  -d '{"kind":"header","header_name":"X-Api-Key","secret":"…"}'
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/credentials/2
 ```
@@ -711,6 +725,71 @@ minutes, expiry, root owner, the call and who allowed it, never the token; refus
 trail cannot record it), `delegation.revoked` under the human, `delegation.expired` under
 `system`. A what-if for a delegated call: `POST /api/policy/evaluate {"delegation": 7, "tool": …}`
 (§7.1).
+
+### 6.12 Calling an HTTP API: `http_call`
+
+Plenty of privilege lives behind a REST API and a token: a CRM, a ticketing system, an internal
+admin service. An `http` target (§6.1) lets an agent use one without ever holding the token, and
+only inside the boundary you wrote down. The **allow list** is that boundary: one
+`METHOD /path/pattern` per entry, methods `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`; a
+pattern segment is a literal, `*` (exactly one segment, any value) or, last, `**` (everything
+below, and the path itself). Paths are relative to the base URL: with base
+`https://crm.internal/api`, `GET /v1/customers/*` permits `GET https://crm.internal/api/v1/customers/42`
+and nothing deeper.
+
+```json
+{"name":"http_call","arguments":{"target":"crm","method":"GET","path":"/v1/customers/42","query":"fields=name%2Ctier"}}
+→ {"status":"executed","result":{"target":"crm","method":"GET","path":"/api/v1/customers/42","query":"fields=name%2Ctier",
+   "status":200,"headers":{"content-type":"application/json"},"body":{"id":42,"name":"Acme","tier":"gold"},
+   "bytes":41,"truncated":false}}
+```
+
+What PAMvMCP does, in order:
+
+1. **Shape, before policy.** The method must be one of the six; the path must be a plain absolute
+   path: no `.` or `..` segment in any encoding (`%2e%2e` included), no empty segment (so no
+   `//other-host`), no encoded slash or backslash, no `@`, no `%` left after decoding (double
+   encoding), no `?` or `#` (the query has its own argument), no whitespace or control
+   character, raw non-ASCII percent-encoded. The path and the query must be written in their
+   **canonical form**: each segment as Go's `url.PathEscape` writes it (`%2C` for a comma,
+   upper-case hex, nothing escaped that need not be) and the query as `url.Values.Encode`
+   writes it (keys sorted, `+` for a space), because that is what is sent and what policy
+   matches: a rule denying `/v1/admin/reset` cannot be stepped around as `/v1/admin/res%65t`.
+   The refusal names the canonical form, so the agent can resend it. A `GET`/`HEAD` carries no
+   body; `content_type` must be a media type (default `application/json` when there is a
+   body). A request that fails here is `failed` before any rule is consulted, so no human is
+   asked to approve it.
+2. **Policy**, which sees `args.method`, `args.path` and `args.query` like any argument: allow
+   reads, park writes for a human (the shipped example does), deny a path outright.
+3. **Grant**, then the **allow list**. A request policy allows but the list does not name is
+   refused before anything is sent and recorded as `http.blocked` under the agent (`target:`,
+   `method:`, `path:`, `reason:`), alerted, and counted in the agent's risk score like a blocked
+   command (worth 5, §6.9). The list is read when the call runs, so an approved call is held
+   to the list in force at that moment.
+4. **Credential.** The target's `bearer`, `header` or `oauth_client` credential is opened into
+   one header for this one request. The agent sets no header at all.
+5. **One request.** The URL is the base with the decoded path segments re-encoded onto it (the
+   agent's text is never parsed as a URL, and the result must still name the base's scheme, host
+   and port) and the query as given. TLS 1.2+ against the system roots or
+   `PAM_UPSTREAM_CA`; `HTTPS_PROXY` and friends are ignored, so the token cannot be routed through
+   anything you did not register; **redirects are returned, never followed** (a `302` comes back
+   with its `location` header, and the token never reaches the other origin).
+6. **The answer.** `status` (a `404` or `500` is an executed call: the request happened),
+   `headers` (only `content-type`, `content-length`, `location`, `etag`, `last-modified`,
+   `retry-after`; never `set-cookie`), `body` (JSON decoded when the server says JSON, text
+   otherwise; a body that is not UTF-8 is withheld as `body_omitted: "binary"`, so nothing can
+   reach the agent in an encoding the redactor cannot read), `bytes` and `truncated` past
+   `PAM_HTTP_MAX_BYTES`. The redactor (§6.7) then removes the token and any secret-shaped value,
+   and `PAM_MAX_RESULT_BYTES` bounds the whole.
+
+With an `oauth_client` credential the API sees only short-lived tokens PAMvMCP mints (§11);
+when it answers `401` the token is forgotten and the request repeated once with a fresh one
+(`upstream.token_refreshed … tool:http_call`). That replays the request: keep non-idempotent
+operations behind an approval if a replay would matter.
+
+`list_targets` shows the agent an http target's URL and allow list, so it can tell what it may
+ask for. Console: menu 1 creates http targets (one allow entry per line) and lists each with its
+allow list.
 
 ## 7. Policy
 
@@ -1225,6 +1304,10 @@ validated never reaches an upstream.
 | `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |
 | `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
 | `ssh_exec` → `failed: target has several credentials` | Pass `username` to pick the account |
+| `http_call` → `failed: request blocked: not in the target's allow list` | The method and path are well formed but no allow entry names them; see `http.blocked` in the audit trail. Widen the list on purpose (recreate the target) or have the agent ask for what is listed (§6.12) |
+| `http_call` → `failed: http request refused: path …` | The path is not a plain absolute path (`..`, `//`, an encoded slash, `@`, a `?` in the path, …); refused before policy (§6.12) |
+| `http_call` → `failed: … must be written in canonical form: …` | The path or query is spelled differently from what would be sent (lower-case hex, an escape that is not needed, unsorted keys); resend the form the message names (§6.12) |
+| `400 an http target needs at least one allow entry` | Create the target with `allow`; an http target that allows nothing is refused |
 | A result contains `[REDACTED:…]` and `redactions` > 0 | The target or upstream printed the opened credential or a secret-shaped value and the broker removed it (§6.7); `broker.result.redacted` in the audit trail names the call. Fix what prints the secret |
 | Startup error naming `PAM_REDACT_FILE` | The file is missing, has an invalid pattern, or adds no pattern at all |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
@@ -1242,11 +1325,12 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 33 (v0.1.33): §6.12 `http_call` (the allow list, the order of checks, what comes back, the token leg), §6.1 http targets, §6.2 their credentials, §1 the target kinds, `PAM_HTTP_TIMEOUT_SEC` and `PAM_HTTP_MAX_BYTES` in §3, §4.1 menu 1, §13 four rows. |
+| 2026-10-22 | Phase 32 (v0.1.32): §8.1 session recording (what is kept, how it rests, the read endpoint and `verified`, every read recorded, the console and `pam___get_result`, an unrecorded result); `PAM_RESULT_RETENTION_DAYS` in §3. |
 | 2026-10-22 | Phase 31 (v0.1.31): §6.11 delegation chains (`delegate`, what the sub-agent gets, stopping it from above, `/api/delegations`), §3 `PAM_DELEGATION_MAX_MIN`, §7 `caller.delegator` / `caller.actor_chain` / `identity_kind: delegated` and chain-wide `not_agents`. |
 | 2026-10-22 | Phase 29 (v0.1.28): §12 re-wrap, signer rotation and the bootstrap-only key with the upgrade note; §3 `PAM_API_KEY_MODE`, `PAM_MASTER_KEY_OLD`; §2 `-rewrap`; §8 the lineage; §13 two rows. |
 | 2026-10-22 | Phase 30 (v0.1.29): §9.1 your assistant on PAMvMCP (`/admin/mcp`, the eleven read-only tools and their capabilities, the token as you acting, the per-human rate), `PAM_ADMIN_MCP` in §3. |
 | 2026-10-22 | Review fixes (v0.1.30): §6.8 `release_access` answers, §6.9 a re-enable restarts the risk window, §8 OCSF findings and concurrent signer rotation, §10.1 stopped calls, §6.3.1 JWKS retry, §7.1 replay of bound agents. |
-| 2026-10-22 | Phase 32 (v0.1.32): §8.1 session recording (what is kept, how it rests, the read endpoint and `verified`, every read recorded, the console and `pam___get_result`, an unrecorded result); `PAM_RESULT_RETENTION_DAYS` in §3. |
 | 2026-10-22 | Phase 22 (v0.1.21): §10.1 the kill switch and killing one agent, §4.1 menu 8 and option 3, §12 containing an agent, §13 two rows. |
 | 2026-10-22 | Phase 19 (v0.1.18): §4.1 menu 2 options 2 and 7, §6.3 purpose/kind/environment, status, `PATCH`, owner transfer, retire; §7 `caller.agent_kind` and `caller.environment`; §12 decommissioning. |
 | 2026-10-22 | Phase 20 (v0.1.19): §7.1 rehearsing a policy change (evaluate, simulate), §4.1 menu 7, §2 `-checkpolicy`. |

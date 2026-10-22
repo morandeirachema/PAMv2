@@ -86,19 +86,33 @@ func affected(tag pgconn.CommandTag, err error) error {
 
 // --- targets ---
 
-const targetCols = "id, name, kind, host, port, url, database, created_at"
+const targetCols = "id, name, kind, host, port, url, database, allow, created_at"
 
 func scanTarget(row pgx.Row) (*store.Target, error) {
 	var t store.Target
-	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.CreatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CreatedAt); err != nil {
 		return nil, mapErr(err)
 	}
+	t.Allow = allowOrNil(t.Allow)
 	return &t, nil
 }
 
+// allowOrNil reads the empty array of a non-http target as nil, as memstore
+// holds it, so both stores answer the same row the same way.
+func allowOrNil(a []string) []string {
+	if len(a) == 0 {
+		return nil
+	}
+	return a
+}
+
 func (s *Store) CreateTarget(ctx context.Context, t *store.Target) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url, database) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
-		t.Name, t.Kind, t.Host, t.Port, t.URL, t.Database).Scan(&t.ID, &t.CreatedAt))
+	allow := t.Allow
+	if allow == nil {
+		allow = []string{} // the column is NOT NULL; an empty list is the absence of one
+	}
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url, database, allow) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at`,
+		t.Name, t.Kind, t.Host, t.Port, t.URL, t.Database, allow).Scan(&t.ID, &t.CreatedAt))
 }
 
 func (s *Store) GetTarget(ctx context.Context, id int64) (*store.Target, error) {
@@ -116,7 +130,8 @@ func (s *Store) ListTargets(ctx context.Context) ([]store.Target, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Target, error) {
 		var t store.Target
-		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.CreatedAt)
+		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CreatedAt)
+		t.Allow = allowOrNil(t.Allow)
 		return t, err
 	})
 }

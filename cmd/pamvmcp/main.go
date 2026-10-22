@@ -36,6 +36,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/config"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
+	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
@@ -394,8 +395,12 @@ func run() error {
 			opts.Upstream.CA = pool
 		}
 		if cfg.UpstreamAllowHTTP {
-			log.Warn("PAM_UPSTREAM_ALLOW_HTTP: plaintext upstream MCP servers permitted; injected credentials travel in the clear")
+			log.Warn("PAM_UPSTREAM_ALLOW_HTTP: plaintext upstream MCP servers and http targets permitted; injected credentials travel in the clear")
 		}
+		// http_call (Phase 33) reaches http targets under the gateway's TLS
+		// roots and plaintext rule: one policy for every outbound leg that
+		// carries an injected credential.
+		opts.HTTP = httpexec.Config{Timeout: cfg.HTTPTimeout, MaxBytes: int64(cfg.HTTPMaxBytes), CA: opts.Upstream.CA, AllowHTTP: cfg.UpstreamAllowHTTP}
 		opts.DB = dbexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, SSLMode: cfg.DBSSLMode}
 		opts.JITMaxMinutes = cfg.JITMaxMin
 		opts.DelegationMaxMinutes = cfg.DelegationMaxMin

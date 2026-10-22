@@ -26,6 +26,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
+	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
@@ -72,6 +73,9 @@ type Options struct {
 	DB dbexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
+	// HTTP configures the http_call connector (Phase 33): timeout, response
+	// bound, and the upstream TLS roots and plaintext switch.
+	HTTP httpexec.Config
 	// RatePerMin bounds brokered calls per agent per minute, counted from the
 	// chain so it holds across replicas (0 = off).
 	RatePerMin int

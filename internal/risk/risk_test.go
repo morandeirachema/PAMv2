@@ -57,7 +57,7 @@ func TestScoreWeightsAndOrder(t *testing.T) {
 		t.Fatalf("%+v", clean)
 	}
 	// Every weight is positive and every action is a store constant, not a re-typed literal.
-	if len(Weights()) != 6 {
+	if len(Weights()) != 7 {
 		t.Fatalf("weights: %+v", Weights())
 	}
 	for _, w := range Weights() {

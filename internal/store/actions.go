@@ -26,7 +26,10 @@ const (
 	// The api layer's refusals, written to the primary trail under the agent.
 	// They live here because the risk score (Phase 24) counts them by actor and
 	// risk cannot import api; api re-exports the two containment names.
-	ActionCommandBlocked  = "command.blocked"
+	ActionCommandBlocked = "command.blocked"
+	// ActionHTTPBlocked is http_call's twin of command.blocked (Phase 33): a
+	// request outside the target's allow list, refused before any connection.
+	ActionHTTPBlocked     = "http.blocked"
 	ActionRateLimited     = "agent.rate_limited"
 	ActionBudgetExhausted = "agent.budget_exhausted"
 	// ActionSignerRotated is the chain row that hands the head signer over to a

@@ -20,6 +20,7 @@ func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&listCredentialsTool{s: s})
 	reg.Register(&sshExecTool{s: s})
 	reg.Register(&dbQueryTool{s: s})
+	reg.Register(&httpCallTool{s: s})
 	reg.Register(&requestAccessTool{s: s})
 	reg.Register(&releaseAccessTool{s: s})
 	reg.Register(&delegateTool{s: s})
@@ -107,7 +108,7 @@ type listTargetsTool struct{ s *Server }
 
 func (t *listTargetsTool) Name() string { return "list_targets" }
 func (t *listTargetsTool) Description() string {
-	return "List the targets this agent is granted access to (name, kind, host). Nothing else is visible."
+	return "List the targets this agent is granted access to (name, kind, host; an http target's url and allow list). Nothing else is visible."
 }
 func (t *listTargetsTool) InputSchema() map[string]string { return map[string]string{} }
 func (t *listTargetsTool) Capability() auth.Capability    { return auth.CapReadInventory }
@@ -126,6 +127,9 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 			row["url"] = x.URL
 		case store.TargetKindPostgres:
 			row["host"], row["port"], row["database"] = x.Host, x.Port, x.Database
+		case store.TargetKindHTTP:
+			// The allow list is the agent's map of what it may ask for.
+			row["url"], row["allow"] = x.URL, x.Allow
 		}
 		out = append(out, row)
 	}

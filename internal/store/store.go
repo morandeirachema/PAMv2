@@ -37,6 +37,7 @@ const (
 	TargetKindSSH      = "ssh"      // a machine reached over SSH by the ssh_exec tool
 	TargetKindMCP      = "mcp"      // an upstream MCP server fronted by the gateway (Phase 5)
 	TargetKindPostgres = "postgres" // a PostgreSQL database reached by the db_query tool (Phase 10)
+	TargetKindHTTP     = "http"     // an HTTP API reached by the http_call tool, inside its allow list (Phase 33)
 )
 
 // Target is something privileged an agent may be brokered to. It is never
@@ -45,13 +46,18 @@ const (
 type Target struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"` // unique; also the policy's `args.target` value
-	Kind string `json:"kind"` // ssh | mcp
+	Kind string `json:"kind"` // ssh | postgres | mcp | http
 	// Host/Port apply to Kind=ssh and Kind=postgres; Database to Kind=postgres.
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`
 	Database string `json:"database,omitempty"`
-	// URL applies to Kind=mcp: the upstream server's Streamable HTTP endpoint.
-	URL       string    `json:"url,omitempty"`
+	// URL applies to Kind=mcp (the upstream server's Streamable HTTP endpoint)
+	// and Kind=http (the base every http_call path is joined to, Phase 33).
+	URL string `json:"url,omitempty"`
+	// Allow applies to Kind=http: the only requests http_call may make, one
+	// "METHOD /path/pattern" per entry (Phase 33). Validated when the target
+	// is created; an http target with no entry cannot be created.
+	Allow     []string  `json:"allow,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
