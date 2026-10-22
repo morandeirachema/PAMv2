@@ -34,6 +34,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/config"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
+	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
@@ -203,6 +204,7 @@ func run() error {
 	// The result-redaction set the broker reads on every call (Phase 21); a
 	// reloaded file swaps it atomically.
 	var redactSet atomic.Pointer[redact.Set]
+	var issuerSet atomic.Pointer[jwtid.Verifier]
 	if cfg.MCPEnabled() {
 		// The agent front door: policy (fail-loud), the chain under custody, the
 		// broker and the agent verifier.
@@ -250,7 +252,26 @@ func run() error {
 				}
 			}
 		}()
-		opts.Agents = agentid.NewStaticVerifier(st)
+		static := agentid.NewStaticVerifier(st)
+		opts.Agents = static
+		if cfg.AgentIssuersFile != "" {
+			// Workload identity (Phase 26): tokens from these issuers may
+			// authenticate bound agents beside static keys. A file that does
+			// not load refuses to start; a later bad edit keeps the last good set.
+			issuers, err := jwtid.LoadIssuers(cfg.AgentIssuersFile)
+			if err != nil {
+				return fmt.Errorf("agent issuers: %w", err)
+			}
+			jv, err := jwtid.New(issuers)
+			if err != nil {
+				return fmt.Errorf("agent issuers: %w", err)
+			}
+			issuerSet.Store(jv)
+			get := func() *jwtid.Verifier { return issuerSet.Load() }
+			opts.Issuers = get
+			opts.Agents = agentid.Chain(static, agentid.NewJWTVerifier(get, st))
+			log.Info("agent issuers loaded", "file", cfg.AgentIssuersFile, "issuers", jv.Len())
+		}
 		// Containment: a burst limit and a daily budget per agent, and an alert
 		// webhook for the events a human should hear about now.
 		opts.RatePerMin = cfg.AgentRatePerMin
@@ -388,6 +409,18 @@ func run() error {
 				func(err error) {
 					log.Error("redaction file changed but does not load; previous patterns stay in force", "file", cfg.RedactFile, "err", err)
 					audit("redact.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.RedactFile, broker.Field(err.Error(), 200)))
+				})
+		}
+		if cfg.AgentIssuersFile != "" {
+			go jwtid.Watch(ctx, cfg.AgentIssuersFile, cfg.ConfigReload,
+				func(v *jwtid.Verifier) {
+					issuerSet.Store(v)
+					log.Info("agent issuers reloaded", "file", cfg.AgentIssuersFile, "issuers", v.Len())
+					audit("issuers.reloaded", fmt.Sprintf("file:%s issuers:%d", cfg.AgentIssuersFile, v.Len()))
+				},
+				func(err error) {
+					log.Error("issuers file changed but does not load; previous issuers stay in force", "file", cfg.AgentIssuersFile, "err", err)
+					audit("issuers.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.AgentIssuersFile, broker.Field(err.Error(), 200)))
 				})
 		}
 	}

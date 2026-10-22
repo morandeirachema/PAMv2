@@ -1,0 +1,572 @@
+// Package jwtid verifies OIDC-shaped JSON Web Tokens for agent identity
+// (Phase 26): a workload presents a token minted by an issuer the operator
+// trusts (a Kubernetes service-account token, a SPIFFE JWT-SVID, an OIDC
+// provider), PAMvMCP checks the signature against the issuer's JWKS and the
+// claims against the issuer's configured audience, and the agentid package
+// resolves (issuer, subject) to a bound agent. Standard library only: compact
+// JWS parsing, RS256, ES256 and EdDSA, a JWKS cache refreshed on an unknown
+// key id at most once a minute, bounded and redirect-free fetches.
+//
+// What this package does NOT do: issue tokens, accept `alg: none` or any
+// algorithm outside the three above, or trust a token for an audience other
+// than the one configured for its issuer.
+package jwtid
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/asn1"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Issuer is one trusted token issuer: tokens carrying `iss` equal to Issuer
+// are verified against the keys at JWKSURL (or in JWKSFile) and must name
+// Audience in `aud`. CAFile pins the TLS roots used to fetch the JWKS.
+type Issuer struct {
+	Issuer   string `yaml:"issuer"`
+	JWKSURL  string `yaml:"jwks_url"`
+	JWKSFile string `yaml:"jwks_file"`
+	Audience string `yaml:"audience"`
+	CAFile   string `yaml:"ca_file"`
+}
+
+// Claims is what a verified token asserts, reduced to what the broker needs.
+type Claims struct {
+	Issuer   string
+	Subject  string
+	Audience string
+	Expiry   time.Time
+}
+
+// ErrInvalid is the sentinel every verification failure wraps; callers that
+// must not leak a reason (the agent front door) test for it and answer 401.
+var ErrInvalid = errors.New("jwtid: token not accepted")
+
+const (
+	skew          = 60 * time.Second
+	maxTokenBytes = 16 * 1024
+	maxJWKSBytes  = 1 << 20
+	fetchTimeout  = 10 * time.Second
+	refreshEvery  = time.Minute
+	minRSABits    = 2048
+)
+
+// Verifier holds the trusted issuers and their key caches.
+type Verifier struct {
+	mu      sync.Mutex
+	issuers map[string]*issuerState
+	now     func() time.Time
+}
+
+type issuerState struct {
+	cfg         Issuer
+	client      *http.Client
+	keys        map[string]crypto.PublicKey // by kid; "" when the JWKS names none
+	lastRefresh time.Time
+}
+
+// New builds a verifier for the issuers. A JWKS file is read now (an
+// unreadable or empty one is an error, loud at startup); a JWKS URL is fetched
+// on first use and refreshed on an unknown key id.
+func New(issuers []Issuer) (*Verifier, error) {
+	if len(issuers) == 0 {
+		return nil, errors.New("jwtid: no issuers")
+	}
+	v := &Verifier{issuers: make(map[string]*issuerState, len(issuers)), now: time.Now}
+	for _, is := range issuers {
+		if err := validate(is); err != nil {
+			return nil, err
+		}
+		if _, dup := v.issuers[is.Issuer]; dup {
+			return nil, fmt.Errorf("jwtid: issuer %q listed twice", is.Issuer)
+		}
+		st := &issuerState{cfg: is}
+		if is.JWKSFile != "" {
+			raw, err := os.ReadFile(is.JWKSFile) // #nosec G304 -- operator-configured path
+			if err != nil {
+				return nil, fmt.Errorf("jwtid: issuer %q: %w", is.Issuer, err)
+			}
+			keys, err := parseJWKS(raw)
+			if err != nil {
+				return nil, fmt.Errorf("jwtid: issuer %q: jwks_file: %w", is.Issuer, err)
+			}
+			st.keys = keys
+		} else {
+			tr := http.DefaultTransport.(*http.Transport).Clone()
+			tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+			if is.CAFile != "" {
+				pem, err := os.ReadFile(is.CAFile) // #nosec G304 -- operator-configured path
+				if err != nil {
+					return nil, fmt.Errorf("jwtid: issuer %q: ca_file: %w", is.Issuer, err)
+				}
+				pool := x509.NewCertPool()
+				if !pool.AppendCertsFromPEM(pem) {
+					return nil, fmt.Errorf("jwtid: issuer %q: ca_file holds no certificate", is.Issuer)
+				}
+				tr.TLSClientConfig.RootCAs = pool
+			}
+			st.client = &http.Client{Timeout: fetchTimeout, Transport: tr,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		}
+		v.issuers[is.Issuer] = st
+	}
+	return v, nil
+}
+
+func validate(is Issuer) error {
+	if strings.TrimSpace(is.Issuer) == "" {
+		return errors.New("jwtid: an issuer needs `issuer`")
+	}
+	if (is.JWKSURL == "") == (is.JWKSFile == "") {
+		return fmt.Errorf("jwtid: issuer %q needs exactly one of jwks_url or jwks_file", is.Issuer)
+	}
+	if strings.TrimSpace(is.Audience) == "" {
+		return fmt.Errorf("jwtid: issuer %q needs `audience`: a token must be minted for PAMvMCP, not for anything that issuer signs", is.Issuer)
+	}
+	if is.JWKSURL != "" {
+		u, err := url.Parse(is.JWKSURL)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("jwtid: issuer %q: jwks_url is not a URL", is.Issuer)
+		}
+		host := u.Hostname()
+		loop := host == "localhost" || net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()
+		if u.Scheme != "https" && !(u.Scheme == "http" && loop) {
+			return fmt.Errorf("jwtid: issuer %q: jwks_url must be https (http only on loopback)", is.Issuer)
+		}
+	}
+	return nil
+}
+
+// Known reports whether the issuer is configured, for the registry's binding
+// check: an agent is bound only to an issuer PAMvMCP would ever trust.
+func (v *Verifier) Known(issuer string) bool {
+	if v == nil {
+		return false
+	}
+	_, ok := v.issuers[issuer]
+	return ok
+}
+
+// Len is the number of configured issuers.
+func (v *Verifier) Len() int {
+	if v == nil {
+		return 0
+	}
+	return len(v.issuers)
+}
+
+// Issuers lists the configured issuer URLs, sorted by map order (for logs).
+func (v *Verifier) Issuers() []string {
+	out := make([]string, 0, len(v.issuers))
+	for k := range v.issuers {
+		out = append(out, k)
+	}
+	return out
+}
+
+type header struct {
+	Alg string `json:"alg"`
+	Kid string `json:"kid"`
+	Typ string `json:"typ"`
+}
+
+type payload struct {
+	Iss string          `json:"iss"`
+	Sub string          `json:"sub"`
+	Aud json.RawMessage `json:"aud"`
+	Exp *int64          `json:"exp"`
+	Nbf *int64          `json:"nbf"`
+	Iat *int64          `json:"iat"`
+}
+
+// Verify checks the token's signature and claims and returns what it asserts.
+// Every failure wraps ErrInvalid; the message says why, for the server log.
+func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
+	if v == nil {
+		return Claims{}, fmt.Errorf("%w: no issuers configured", ErrInvalid)
+	}
+	token = strings.TrimSpace(token)
+	if len(token) > maxTokenBytes {
+		return Claims{}, fmt.Errorf("%w: token too long", ErrInvalid)
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return Claims{}, fmt.Errorf("%w: not a compact JWS", ErrInvalid)
+	}
+	rawHeader, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return Claims{}, fmt.Errorf("%w: header encoding", ErrInvalid)
+	}
+	var h header
+	if err := json.Unmarshal(rawHeader, &h); err != nil {
+		return Claims{}, fmt.Errorf("%w: header", ErrInvalid)
+	}
+	switch h.Alg {
+	case "RS256", "ES256", "EdDSA":
+	default:
+		return Claims{}, fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, h.Alg)
+	}
+	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return Claims{}, fmt.Errorf("%w: payload encoding", ErrInvalid)
+	}
+	var p payload
+	if err := json.Unmarshal(rawPayload, &p); err != nil {
+		return Claims{}, fmt.Errorf("%w: payload", ErrInvalid)
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return Claims{}, fmt.Errorf("%w: signature encoding", ErrInvalid)
+	}
+	st, ok := v.issuers[p.Iss]
+	if !ok {
+		return Claims{}, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, p.Iss)
+	}
+	key, err := v.keyFor(ctx, st, h.Kid)
+	if err != nil {
+		return Claims{}, err
+	}
+	signingInput := []byte(parts[0] + "." + parts[1])
+	if err := verifySignature(h.Alg, key, signingInput, sig); err != nil {
+		return Claims{}, err
+	}
+	// Claims, only after the signature: an unsigned claim is not a claim.
+	now := v.now()
+	if p.Sub == "" {
+		return Claims{}, fmt.Errorf("%w: no subject", ErrInvalid)
+	}
+	if !audienceContains(p.Aud, st.cfg.Audience) {
+		return Claims{}, fmt.Errorf("%w: audience is not %q", ErrInvalid, st.cfg.Audience)
+	}
+	if p.Exp == nil {
+		return Claims{}, fmt.Errorf("%w: no expiry", ErrInvalid)
+	}
+	exp := time.Unix(*p.Exp, 0)
+	if !now.Before(exp.Add(skew)) {
+		return Claims{}, fmt.Errorf("%w: expired", ErrInvalid)
+	}
+	if p.Nbf != nil && now.Add(skew).Before(time.Unix(*p.Nbf, 0)) {
+		return Claims{}, fmt.Errorf("%w: not yet valid", ErrInvalid)
+	}
+	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
+		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
+	}
+	return Claims{Issuer: p.Iss, Subject: p.Sub, Audience: st.cfg.Audience, Expiry: exp}, nil
+}
+
+// keyFor returns the issuer's key for kid, fetching the JWKS on first use and
+// refreshing it once per minute at most when the kid is unknown (a rotated
+// signer is picked up on its first token; a flood of bogus kids is not a
+// flood of fetches).
+func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (crypto.PublicKey, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if k, ok := lookup(st.keys, kid); ok {
+		return k, nil
+	}
+	if st.client == nil { // a file: nothing to refresh
+		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
+	}
+	if st.keys != nil && v.now().Sub(st.lastRefresh) < refreshEvery {
+		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
+	}
+	keys, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL)
+	st.lastRefresh = v.now()
+	if err != nil {
+		return nil, fmt.Errorf("%w: jwks fetch: %v", ErrInvalid, err)
+	}
+	st.keys = keys
+	if k, ok := lookup(st.keys, kid); ok {
+		return k, nil
+	}
+	return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
+}
+
+// lookup finds the key by kid; a token with no kid matches only a JWKS that
+// holds exactly one key, so a missing kid can never pick among several.
+func lookup(keys map[string]crypto.PublicKey, kid string) (crypto.PublicKey, bool) {
+	if keys == nil {
+		return nil, false
+	}
+	if kid == "" {
+		if len(keys) == 1 {
+			for _, k := range keys {
+				return k, true
+			}
+		}
+		return nil, false
+	}
+	k, ok := keys[kid]
+	return k, ok
+}
+
+func verifySignature(alg string, key crypto.PublicKey, input, sig []byte) error {
+	switch alg {
+	case "RS256":
+		pub, ok := key.(*rsa.PublicKey)
+		if !ok {
+			return fmt.Errorf("%w: RS256 needs an RSA key", ErrInvalid)
+		}
+		if pub.N.BitLen() < minRSABits {
+			return fmt.Errorf("%w: RSA key under %d bits", ErrInvalid, minRSABits)
+		}
+		sum := sha256.Sum256(input)
+		if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, sum[:], sig); err != nil {
+			return fmt.Errorf("%w: signature", ErrInvalid)
+		}
+	case "ES256":
+		pub, ok := key.(*ecdsa.PublicKey)
+		if !ok || pub.Curve != elliptic.P256() {
+			return fmt.Errorf("%w: ES256 needs a P-256 key", ErrInvalid)
+		}
+		if len(sig) != 64 {
+			return fmt.Errorf("%w: signature", ErrInvalid)
+		}
+		// JWS carries R‖S raw (RFC 7518 §3.4); the library verifies DER.
+		der, err := asn1.Marshal(ecdsaSignature{R: new(big.Int).SetBytes(sig[:32]), S: new(big.Int).SetBytes(sig[32:])})
+		if err != nil {
+			return fmt.Errorf("%w: signature", ErrInvalid)
+		}
+		sum := sha256.Sum256(input)
+		if !ecdsa.VerifyASN1(pub, sum[:], der) {
+			return fmt.Errorf("%w: signature", ErrInvalid)
+		}
+	case "EdDSA":
+		pub, ok := key.(ed25519.PublicKey)
+		if !ok {
+			return fmt.Errorf("%w: EdDSA needs an Ed25519 key", ErrInvalid)
+		}
+		if !ed25519.Verify(pub, input, sig) {
+			return fmt.Errorf("%w: signature", ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, alg)
+	}
+	return nil
+}
+
+// ecdsaSignature is the DER shape of an ECDSA signature.
+type ecdsaSignature struct {
+	R, S *big.Int
+}
+
+// audienceContains accepts `aud` as a string or an array of strings (RFC
+// 7519 §4.1.3) and requires the configured audience to be among them.
+func audienceContains(raw json.RawMessage, want string) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return one == want
+	}
+	var many []string
+	if json.Unmarshal(raw, &many) == nil {
+		for _, a := range many {
+			if a == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// --- JWKS ---
+
+type jwk struct {
+	Kty string `json:"kty"`
+	Kid string `json:"kid"`
+	Use string `json:"use"`
+	Alg string `json:"alg"`
+	N   string `json:"n"`
+	E   string `json:"e"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+}
+
+func fetchJWKS(ctx context.Context, c *http.Client, rawURL string) (map[string]crypto.PublicKey, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("jwks: HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxJWKSBytes {
+		return nil, errors.New("jwks: body over 1 MiB")
+	}
+	return parseJWKS(body)
+}
+
+// parseJWKS turns a JWK Set into public keys by kid. Keys of an unsupported
+// type or marked for encryption are skipped; a set that yields nothing usable
+// is an error, because a verifier with no keys accepts nothing and would do
+// so silently.
+func parseJWKS(raw []byte) (map[string]crypto.PublicKey, error) {
+	var set struct {
+		Keys []jwk `json:"keys"`
+	}
+	if err := json.Unmarshal(raw, &set); err != nil {
+		return nil, fmt.Errorf("jwks: %w", err)
+	}
+	out := map[string]crypto.PublicKey{}
+	for _, k := range set.Keys {
+		if k.Use != "" && k.Use != "sig" {
+			continue
+		}
+		pub, err := publicKey(k)
+		if err != nil {
+			return nil, fmt.Errorf("jwks: key %q: %w", k.Kid, err)
+		}
+		if pub == nil {
+			continue
+		}
+		if _, dup := out[k.Kid]; dup {
+			return nil, fmt.Errorf("jwks: key id %q listed twice", k.Kid)
+		}
+		out[k.Kid] = pub
+	}
+	if len(out) == 0 {
+		return nil, errors.New("jwks: no usable signing key")
+	}
+	return out, nil
+}
+
+func publicKey(k jwk) (crypto.PublicKey, error) {
+	switch k.Kty {
+	case "RSA":
+		n, err := b64(k.N)
+		if err != nil {
+			return nil, err
+		}
+		e, err := b64(k.E)
+		if err != nil {
+			return nil, err
+		}
+		exp := new(big.Int).SetBytes(e)
+		if !exp.IsInt64() || exp.Int64() < 3 || exp.Int64() > 1<<31 {
+			return nil, errors.New("bad RSA exponent")
+		}
+		pub := &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(exp.Int64())}
+		if pub.N.BitLen() < minRSABits {
+			return nil, fmt.Errorf("RSA key under %d bits", minRSABits)
+		}
+		return pub, nil
+	case "EC":
+		if k.Crv != "P-256" {
+			return nil, nil // not ES256 material; skipped
+		}
+		x, err := b64(k.X)
+		if err != nil {
+			return nil, err
+		}
+		y, err := b64(k.Y)
+		if err != nil {
+			return nil, err
+		}
+		if len(x) != 32 || len(y) != 32 {
+			return nil, errors.New("bad P-256 coordinates")
+		}
+		// The uncompressed point form; the parser does the on-curve check.
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		if err != nil {
+			return nil, fmt.Errorf("EC point: %w", err)
+		}
+		return pub, nil
+	case "OKP":
+		if k.Crv != "Ed25519" {
+			return nil, nil
+		}
+		x, err := b64(k.X)
+		if err != nil {
+			return nil, err
+		}
+		if len(x) != ed25519.PublicKeySize {
+			return nil, errors.New("bad Ed25519 key length")
+		}
+		return ed25519.PublicKey(x), nil
+	}
+	return nil, nil
+}
+
+func b64(s string) ([]byte, error) {
+	if s == "" {
+		return nil, errors.New("missing key parameter")
+	}
+	return base64.RawURLEncoding.DecodeString(s)
+}
+
+// --- issuers file ---
+
+// LoadIssuers reads the YAML issuers file: `issuers: [{issuer, jwks_url |
+// jwks_file, audience, ca_file}]`. Unknown keys and an empty list are refused.
+func LoadIssuers(path string) ([]Issuer, error) {
+	f, err := os.Open(path) // #nosec G304 -- operator-configured path
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return ParseIssuers(f)
+}
+
+// ParseIssuers is LoadIssuers over a reader.
+func ParseIssuers(r io.Reader) ([]Issuer, error) {
+	var doc struct {
+		Issuers []Issuer `yaml:"issuers"`
+	}
+	dec := yaml.NewDecoder(r)
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, errors.New("jwtid: issuers file is empty")
+		}
+		return nil, fmt.Errorf("jwtid: %w", err)
+	}
+	if len(doc.Issuers) == 0 {
+		return nil, errors.New("jwtid: issuers file lists no issuers")
+	}
+	seen := map[string]bool{}
+	for i := range doc.Issuers {
+		doc.Issuers[i].Issuer = strings.TrimSpace(doc.Issuers[i].Issuer)
+		if err := validate(doc.Issuers[i]); err != nil {
+			return nil, err
+		}
+		if seen[doc.Issuers[i].Issuer] {
+			return nil, fmt.Errorf("jwtid: issuer %q listed twice", doc.Issuers[i].Issuer)
+		}
+		seen[doc.Issuers[i].Issuer] = true
+	}
+	return doc.Issuers, nil
+}

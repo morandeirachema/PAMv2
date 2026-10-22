@@ -1,0 +1,111 @@
+package agentid
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// Identity kinds, as policy reads them in caller.identity_kind.
+const (
+	KindKey = "key" // a static agent key (Phase 2)
+	KindJWT = "jwt" // a workload token bound to the agent (Phase 26)
+)
+
+// KindOf is the identity kind an agent row authenticates by.
+func KindOf(k *store.AgentKey) string {
+	if k != nil && k.Bound() {
+		return KindJWT
+	}
+	return KindKey
+}
+
+// bindingStore is the slice of the store the JWT verifier needs.
+type bindingStore interface {
+	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*store.AgentKey, error)
+	TouchAgentKey(ctx context.Context, id int64, at time.Time) error
+}
+
+// JWTVerifier resolves a workload token to the agent bound to its (issuer,
+// subject). The token's signature and claims are jwtid's business; the
+// binding, the lifecycle (Active) and the dormancy stamp are the same rules a
+// static key obeys. Every failure is ErrUnauthenticated: a token for an
+// unbound subject, a bad audience and a forged signature look alike.
+type JWTVerifier struct {
+	get func() *jwtid.Verifier // the current issuer set (hot-reloaded)
+	st  bindingStore
+	now func() time.Time
+}
+
+// NewJWTVerifier returns a verifier over the issuer set get returns (nil
+// means no issuers: everything is refused) and the store's bindings.
+func NewJWTVerifier(get func() *jwtid.Verifier, st bindingStore) *JWTVerifier {
+	return &JWTVerifier{get: get, st: st, now: time.Now}
+}
+
+// Verify implements Verifier.
+func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, error) {
+	bearer = strings.TrimSpace(bearer)
+	if bearer == "" || v.get == nil {
+		return nil, ErrUnauthenticated
+	}
+	jv := v.get()
+	if jv == nil {
+		return nil, ErrUnauthenticated
+	}
+	claims, err := jv.Verify(ctx, bearer)
+	if err != nil {
+		return nil, ErrUnauthenticated
+	}
+	k, err := v.st.GetAgentKeyByBinding(ctx, claims.Issuer, claims.Subject)
+	if err != nil {
+		return nil, ErrUnauthenticated
+	}
+	now := v.now()
+	if !k.Active(now) {
+		return nil, ErrUnauthenticated
+	}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT}
+	if k.ExpiresAt != nil {
+		id.ExpiresAt = *k.ExpiresAt
+	}
+	if k.LastUsedAt == nil || now.Sub(*k.LastUsedAt) >= time.Minute {
+		_ = v.st.TouchAgentKey(ctx, k.ID, now)
+	}
+	return id, nil
+}
+
+// chain tries verifiers in an order chosen by the bearer's shape: a compact
+// JWS (exactly two dots) goes to the JWT verifier first, anything else to the
+// static verifier first; the other is tried after, so a refusal is the
+// refusal of both. Nothing about the shape is trusted beyond the ordering.
+type chain struct {
+	static Verifier
+	jwt    Verifier
+}
+
+// Chain combines the static-key verifier with the JWT verifier. Either may be
+// nil (then it is skipped).
+func Chain(static, jwt Verifier) Verifier {
+	return &chain{static: static, jwt: jwt}
+}
+
+func (c *chain) Verify(ctx context.Context, bearer string) (*Identity, error) {
+	bearer = strings.TrimSpace(bearer)
+	order := []Verifier{c.static, c.jwt}
+	if strings.Count(bearer, ".") == 2 {
+		order = []Verifier{c.jwt, c.static}
+	}
+	for _, v := range order {
+		if v == nil {
+			continue
+		}
+		if id, err := v.Verify(ctx, bearer); err == nil {
+			return id, nil
+		}
+	}
+	return nil, ErrUnauthenticated
+}

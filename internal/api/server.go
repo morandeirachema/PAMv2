@@ -26,6 +26,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
+	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
@@ -46,6 +47,10 @@ type Options struct {
 	// the MCP front door on; the api registers its tools into Broker.Registry().
 	Agents agentid.Verifier
 	Broker *broker.Broker
+	// Issuers returns the trusted token issuers for bound agents (Phase 26);
+	// nil, or a nil result, when PAM_AGENT_ISSUERS_FILE is unset. The registry
+	// binds an agent only to an issuer PAMvMCP is configured to trust.
+	Issuers func() *jwtid.Verifier
 	// SplitMCP serves /mcp only through MCPHandler (a second listener) so the
 	// agent surface can sit on a different network from administration.
 	SplitMCP bool

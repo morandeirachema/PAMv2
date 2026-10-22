@@ -440,6 +440,12 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		Owner         string `json:"owner"`
 		ExpiresInDays int    `json:"expires_in_days"`
 		agentContext
+		// Identity binds the agent to a workload identity instead of a key
+		// (Phase 26): a token from Issuer whose subject is Subject.
+		Identity *struct {
+			Issuer  string `json:"issuer"`
+			Subject string `json:"subject"`
+		} `json:"identity"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -472,15 +478,34 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("expires_in_days must be 0 (never) to %d", maxAgentKeyDays))
 		return
 	}
-	token, err := newToken()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "rng error")
-		return
-	}
 	// The owner is stored as the user's canonical username (gap G34): policy
 	// compares caller.on_behalf_of and not_agents exactly, while four-eyes and
 	// offboarding compare case-insensitively, and both must name the same person.
-	k := store.AgentKey{Name: in.Name, Owner: owner.Username, TokenHash: auth.TokenHash(token), Purpose: in.Purpose, Kind: in.Kind, Environment: in.Environment}
+	k := store.AgentKey{Name: in.Name, Owner: owner.Username, Purpose: in.Purpose, Kind: in.Kind, Environment: in.Environment}
+	var token string
+	if in.Identity != nil {
+		// A bound agent (Phase 26) holds no key: a token minted by the issuer
+		// for this subject authenticates it. The issuer must be one PAMvMCP is
+		// configured to trust, or the binding could never authenticate and
+		// would only reserve a name.
+		iss, sub := strings.TrimSpace(in.Identity.Issuer), strings.TrimSpace(in.Identity.Subject)
+		if iss == "" || sub == "" || len(iss) > maxBindingLen || len(sub) > maxBindingLen {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("identity needs issuer and subject, each at most %d characters", maxBindingLen))
+			return
+		}
+		if s.opts.Issuers == nil || !s.opts.Issuers().Known(iss) {
+			writeError(w, http.StatusBadRequest, "identity.issuer is not a configured issuer (PAM_AGENT_ISSUERS_FILE)")
+			return
+		}
+		k.Issuer, k.Subject = iss, sub
+	} else {
+		var err error
+		if token, err = newToken(); err != nil {
+			writeError(w, http.StatusInternalServerError, "rng error")
+			return
+		}
+		k.TokenHash = auth.TokenHash(token)
+	}
 	if in.ExpiresInDays > 0 {
 		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)
 		k.ExpiresAt = &exp
@@ -490,14 +515,26 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment))); err != nil {
+	identity := "identity:key"
+	if k.Bound() {
+		identity = "identity:jwt issuer:" + broker.Field(k.Issuer, 128) + " subject:" + broker.Field(k.Subject, 128)
+	}
+	if err := s.mustAudit(r.Context(), p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity)); err != nil {
 		_ = s.store.DeleteAgentKey(r.Context(), k.ID)
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; agent not created")
+		return
+	}
+	if k.Bound() {
+		writeJSON(w, http.StatusCreated, map[string]any{"agent": k})
 		return
 	}
 	// The plaintext key is returned exactly once; only its hash is stored.
 	writeJSON(w, http.StatusCreated, map[string]any{"agent": k, "key": token})
 }
+
+// maxBindingLen bounds an issuer URL or a subject (a SPIFFE ID or a
+// Kubernetes service-account name are far shorter).
+const maxBindingLen = 512
 
 func (s *Server) setAgentDisabled(disabled bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -543,6 +580,10 @@ func (s *Server) rotateAgent(w http.ResponseWriter, r *http.Request) {
 	k, err := s.store.GetAgentKey(r.Context(), id)
 	if err != nil {
 		writeError(w, storeStatus(err), "agent not found")
+		return
+	}
+	if k.Bound() {
+		writeError(w, http.StatusConflict, "bound identity has no key to rotate; rotate the issuer's signing key instead")
 		return
 	}
 	token, err := newToken()

@@ -45,6 +45,11 @@ type Config struct {
 	// regular expression per line, an optional `name=` prefix, '#' comments)
 	// added to the built-in set, which always applies (Phase 21).
 	RedactFile string
+	// AgentIssuersFile is an optional YAML file of trusted token issuers
+	// (`issuers: [{issuer, jwks_url | jwks_file, audience, ca_file}]`); when
+	// set, an agent may be bound to an issuer and subject instead of holding a
+	// static key (Phase 26).
+	AgentIssuersFile string
 
 	LogLevel  string
 	LogFormat string
@@ -146,6 +151,7 @@ func Load() (*Config, error) {
 		PolicyFile:         strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
 		CommandDenyFile:    strings.TrimSpace(os.Getenv("PAM_COMMAND_DENY_FILE")),
 		RedactFile:         strings.TrimSpace(os.Getenv("PAM_REDACT_FILE")),
+		AgentIssuersFile:   strings.TrimSpace(os.Getenv("PAM_AGENT_ISSUERS_FILE")),
 		LogLevel:           envOr("PAM_LOG_LEVEL", "info"),
 		LogFormat:          envOr("PAM_LOG_FORMAT", "json"),
 		TLSCert:            strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),

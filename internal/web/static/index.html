@@ -257,11 +257,11 @@ ${rows}
   agents: {
     async load() { try { S.data.rows = await api('GET', '/api/agents'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td>${esc(a.kind || '—')}</td><td>${esc(a.environment || '—')}</td><td class="${a.status !== 'active' ? 'red' : ''}">${esc((a.status || 'active').toUpperCase())}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td>${esc(a.issuer ? 'jwt' : 'key')}</td><td>${esc(a.kind || '—')}</td><td>${esc(a.environment || '—')}</td><td class="${a.status !== 'active' ? 'red' : ''}">${esc((a.status || 'active').toUpperCase())}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
       return header('Work with Agents') + `
  Type options, press Enter.
    2=Change owner   3=Kill   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable
-<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>Kind</th><th>Env</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
+<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>Identity</th><th>Kind</th><th>Env</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
     async enter() {
@@ -296,10 +296,12 @@ ${rows}
    Purpose  . . . . . . <input id="f-purpose" size="50" autocomplete="off">   <span class="dim">what it is for (shown in listings)</span>
    Kind . . . . . . . . <input id="f-kind" size="20" autocomplete="off">   <span class="dim">client family: claude-code, cursor, custom … (policy: caller.agent_kind)</span>
    Environment  . . . . <input id="f-env" size="20" autocomplete="off">   <span class="dim">prod, staging … (policy: caller.environment)</span>
+   Issuer . . . . . . . <input id="f-issuer" size="50" autocomplete="off">   <span class="dim">optional: bind to a workload identity instead of a key (a configured issuer)</span>
+   Subject  . . . . . . <input id="f-subject" size="50" autocomplete="off">   <span class="dim">the token's sub, e.g. system:serviceaccount:agents:deployer</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
-      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env') }); back(); S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; render(); } catch (e) { say(e.message, true); }
+      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env'), identity: v('f-issuer') ? { issuer: v('f-issuer'), subject: v('f-subject') } : undefined }); back(); if (r.key) { S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; } else { say(`Agent ${r.agent.name} bound to ${r.agent.issuer} — it authenticates with that issuer's tokens; there is no key`); } render(); } catch (e) { say(e.message, true); }
     }
   },
 

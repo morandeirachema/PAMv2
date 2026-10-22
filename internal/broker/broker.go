@@ -499,7 +499,7 @@ func callerOf(id *agentid.Identity) policy.Caller {
 	if id == nil {
 		return policy.Caller{}
 	}
-	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: "key", AgentKind: id.AgentKind, Environment: id.Environment}
+	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment}
 }
 
 // canonicalArgs renders arguments as canonical JSON (json.Marshal sorts map keys

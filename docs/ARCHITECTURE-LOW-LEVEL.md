@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–25 shipped (v0.1.24). Items marked
+> Last updated: 2026-10-22 · Reflects: Phases 0–26 shipped (v0.1.25). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -120,6 +120,11 @@ primary-trail twin of `CountChainActions`, by actor and action set over a window
 certified_at, until, note)`, primary key `(kind, subject_id)`): `PutCertification` (upsert: the
 latest decision holds) and `ListCertifications(now)` (rows whose `until` is still ahead, by kind
 then id); findings are never stored;
+`AgentBindingStore` (Phase 26, migration `0013_agent_identity`: `issuer`, `subject` on
+`agent_keys`, one live binding per pair by a unique partial index on `retired_at IS NULL`):
+`GetAgentKeyByBinding`; `CreateAgentKey` fills the `bound:<id>` sentinel into `token_hash` from
+the sequence in the insert itself (`store.BoundTokenHash`, `AgentKey.Bound`), so a bound row
+never resolves through the key path and no placeholder ever sits in the UNIQUE column;
 `23505` → `ErrConflict`, `23503`/`ErrNoRows` → `ErrNotFound`. `Reset` truncates everything (the
 suite only). **storetest** (`storetest.Run(t, open)`) is the contract both implementations pass.
 
@@ -170,9 +175,15 @@ audit. Routes (final set grows per phase):
 
 ### 2.5 `agentid` ✅
 
-`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt, AgentKind, Environment}` (the last two are the registry context read from the key row, Phase 19; never from the call); `Subject()` = `agent-key:<id>` (what sessions and resume tokens bind to); `Verifier.Verify(ctx, bearer)`.
+`Identity{AgentName, OnBehalfOf, KeyID, ExpiresAt, AgentKind, Environment, Kind}` (`AgentKind` and `Environment` are the registry context read from the key row, Phase 19; `Kind` is `key` or `jwt`, Phase 26; never from the call); `Subject()` = `agent-key:<id>` (what sessions and resume tokens bind to); `Verifier.Verify(ctx, bearer)`.
 `StaticVerifier` hashes the bearer and looks it up; disabled, expired and unknown keys all
 return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best-effort.
+`JWTVerifier` (Phase 26) hands the bearer to `jwtid` (§2.15) and resolves the verified
+`(issuer, subject)` with `GetAgentKeyByBinding` under the same `Active()` and dormancy rules;
+`Chain(static, jwt)` tries the JWT verifier first for a bearer with exactly two dots and the
+static one first otherwise, then the other, so a refusal is the refusal of both and nothing
+about the shape is trusted beyond the order. `KindOf(row)` is the kind a key row would carry
+(used by `evaluate`).
 
 ### 2.6 `auditchain` ✅
 
@@ -310,10 +321,13 @@ source error is an error, never an empty review. `api/reviews.go` wraps it: `rev
 splits off the certified ones (`ListCertifications`), `certifyReview` writes the row for one
 `ReviewIdle`, `revokeReview` dispatches by kind to the inventory's own paths (grant delete,
 `retireAgent`, credential delete) and answers 409 for the two kinds only a human can act on.
+### 2.15 `jwtid` ✅
+
+Workload tokens (Phase 26), standard library only. `Issuer{Issuer, JWKSURL, JWKSFile, Audience, CAFile}`; `LoadIssuers`/`ParseIssuers` (strict YAML: unknown keys, an empty list, a missing audience, two or no key sources, plain `http://` off loopback and a duplicate issuer are refused); `New` (a `jwks_file` is read now and must hold a usable signing key; a `jwks_url` is fetched on first use: 10 s timeout, TLS 1.2+, optional CA pool, no redirects, 1 MiB bound); `Verifier.Verify(ctx, token) (Claims, error)`: compact JWS, `alg` ∈ {RS256 (PKCS#1 v1.5, ≥ 2048-bit), ES256 (P-256, raw R‖S), EdDSA}, anything else including `none` refused; the key by `kid` (a token with no `kid` matches only a one-key set); an unknown `kid` refreshes the JWKS at most once a minute; then, and only after the signature, `sub` present, `aud` (string or array) contains the configured audience, `exp` required and `nbf`/`iat` honoured with 60 s of skew. Every failure wraps `ErrInvalid`; `Known(issuer)` is what the registry asks before binding. `Watch` mirrors `policy.Watch` and hands over a fresh `Verifier`. `jwtidtest.Issuer` is an in-process issuer for tests (three key types, a JWKS endpoint, rotation, an outage switch).
 
 ## 3. Front-door wire flow (per tool call)
 
-1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity`; a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
+1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
 1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `CountChainActions(agent, {requested, denied, failed, pending}, now-1m) >= PAM_AGENT_RATE_PER_MIN`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
 2. Transport checks: body ≤ 1 MiB; `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
    by this identity.
@@ -337,6 +351,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_POLICY_FILE` | — (required unless MCP off) | Broker policy YAML |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns on top of the built-ins (§2.12); reloaded with the deny list; zero patterns is fatal |
+| `PAM_AGENT_ISSUERS_FILE` | *(empty)* | Trusted token issuers for bound agents (§2.15); reloaded with the policy; a file that does not load refuses to start |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS, set together |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -391,7 +406,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
 | `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
-| `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` | 17, 21 | actor `system`; a changed file swapped in, or refused with the previous one kept |
+| `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` / `issuers.reloaded` / `issuers.reload_failed` | 17, 21, 26 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 | `killswitch.engaged` / `killswitch.released` | 22 | actor is the human; `reason:` (quoted, bounded); written through `mustAudit` and the state put back when the trail is down, so a stop nobody can account for is not thrown. A call refused by it is a `broker.tool_call.denied` row whose reason starts `kill switch engaged`; a refused decision is `broker.approval.refused … reason:kill-switch` (trail and chain) |
 | `agent.killed` | 22 | actor is the human; `agent:`, `id:`, `reason:` (quoted, bounded), `parked:` withdrawn; the key is suspended and the parked calls withdrawn (`broker.tool_call.withdrawn`, reason `killed`) before the row |
 | `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
@@ -431,6 +446,11 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
     (`store.TargetGrant.Live`) before any sweep runs; the sweep only removes the row and audits
     it. A `request_access` whose window or justification is out of bounds is refused before
     policy, so no human is ever asked to approve a call that cannot run.
+16. A workload token authenticates only when its signature verifies against the JWKS of a
+    configured issuer, its `aud` names that issuer's configured audience, it is inside its
+    validity window, and its (issuer, subject) is bound to a live agent; `alg: none` is never
+    accepted; a bound agent holds no key (`bound:<id>`) and nothing an agent presents resolves
+    a bound row through the key path (Phase 26).
 
 ## 7. Testing
 
@@ -454,6 +474,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 - Phase 23: `storetest` gains `grantLifecycle` (fields round trip, `Live`, clone isolation, `TouchGrant`, a sweep that deletes and returns exactly the expired rows and nothing on a second pass, release by pair); `api.TestJustInTimeAccess` (no grant → invisible and refused; `request_access` parks; the owner is 403 and the group approver 200; collected `granted_by: bob` with a ~30-minute expiry; the target lists and `uptime` runs on the in-process sshd; the row carries issuer, justification and last use; release → invisible, refused, nothing to release twice; a rule issues `policy:jit-stg` and a repeat returns `existing: true`; over the rule's bound is `denied`, over the cap or without a justification `failed` before policy; an expired grant lists nothing before the sweep, the sweep removes it and audits `grant.expired` under `system`; a REST grant with `expires_in_minutes` carries the expiry and `admin`, out-of-range is 400). ✅
 - Phase 24: `risk` (level boundaries 9/10/29/30, weights and signal order over a fake counter, a count error returned, not zeroed); `storetest` gains `auditCount`; `api.TestRiskSignalsAndSuspension` (clean = `low`; five denials = `elevated` at 10; three blocked commands = 28 and the agent still runs; the sixth denial = 30 suspends it: 401 at once, `agent.suspended` under `system` with `score:30 level:high parked:1`, alert; the other agent `low` and alive; after `enable` the withdrawn parked call collects `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads the list highest first, an unknown id is 404), `TestRiskThresholdOff` (40 points reported, nothing enforced). ✅
 - Phase 25: `review` (every rule on its own row over a fake source, listing order and ids, evidence in days, the strict idle boundary, a source error is an error); `storetest` gains `reviews` (absent until written, replaced by a second decision, kinds kept apart, hidden after the period, ordered); `api.TestAccessReviews` (idle agent and unused grant from touched timestamps, a standing grant and an unreachable target from the inventory, certify hides and records with the note bound, revoke deletes the grant then retires the agent through the registry's path with the key 401 and both trail rows, an offboarded owner's agent is an orphan until re-owned, the two non-actions 409, unknown kind and id 404, auditor reads but cannot decide, agent key 401); `api.TestAccessReviewPeriods`.
+- Phase 26: `jwtid` (RS256, ES256 and EdDSA against a live JWKS; every refusal wraps `ErrInvalid`: audience, array audience, expired, not yet valid, issued in the future, no expiry, no subject, `alg: none`, unknown issuer, unknown kid, not a JWS, tampered payload, tampered signature; a token inside the skew accepted; refresh on an unknown kid rate-limited, a rotated key picked up after the window and the retired one refused, an unreachable JWKS refused; `jwks_file`; the loader's ten refusals; a nil verifier refuses; `Watch` swaps a good file and reports a bad one); `storetest` gains `agentBinding` (sentinel, round trip, one live binding per pair, a key agent untouched, disabled reported, retirement releases the pair); `api.TestWorkloadIdentity` (binding needs a configured issuer and both halves; no key returned; a second binding 409; rotate 409; the token authenticates and its call is attributed; the key agent is denied by `caller.identity_kind: jwt`; a session is bound to the row; eight opaque 401s; a disabled binding; the trail names the binding; `evaluate` says `jwt`; the rotated issuer key refused before the window; binding refused without an issuers file).
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -466,6 +487,7 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 | 2026-10-22 | **Phase 23 (v0.1.22).** `store.TargetGrant.{ExpiresAt,GrantedBy,Justification,LastUsedAt}` + `Live`, `store.GrantLifecycleStore` (memstore/pgstore `grants_jit.go`, migration `0010_grant_expiry`, storetest `grantLifecycle`), `broker.ArgChecker` + `withRule`/`RuleOf` (`rulectx.go`), `api/tool_jit.go` (`request_access`, `release_access`, `SweepExpiredGrants`), `grantedTarget`/`agentTargets` apply `Live` and touch, `createGrant` takes `expires_in_minutes`/`justification`, `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`, main's ticker sweeps grants, console grants columns + F6 fields, `deploy/policy.example.yaml` JIT rules. No route change. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** `api/simulate.go` (`policyRoutes`, `evaluatePolicy`, `simulatePolicy`, `verdictActions`, `liveEngine`, `ActionPolicyEvaluated`/`ActionPolicySimulated`), `broker/fields.go` (`ParseFields`, `CallerOf`, `ArgCap`, `ValidToolName`), `cmd/pamvmcp/checkpolicy.go` (`-checkpolicy`), console `evalpolicy` screen (menu 7). Routes 36 → 38. No schema or env change. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** New package `redact` (§2.12): `Set`, `Builtin`, `Load`/`Parse`, `Exact`, `ScrubString`/`ScrubValue`/`Scrub`, `Watch`. `broker`: `opened` holder + `MarkOpened`, `WithRedactor`, `WithOnRedacted`, `Outcome.Redactions`, `redactions:N` on every executed chain row, `ActionResultRedacted` (`store/actions.go`). `api`: `MarkOpened` in `ssh_exec`, `db_query`, `upstreamClient`; `onRedacted` → trail + alert. `config.RedactFile` / `PAM_REDACT_FILE`; main wiring + watcher. `sshtest` `showpw`, `mcptest` `pem`. Wire change: an outcome may carry `redactions`. No route or schema change. |
+| 2026-10-22 | **Phase 26 (v0.1.25).** New package `jwtid` (§2.15) + `jwtid/jwtidtest`; `store.AgentKey.{Issuer,Subject}`, `Bound`, `BoundTokenHash`, `AgentBindingStore.GetAgentKeyByBinding` (memstore/pgstore `binding.go`, migration `0013_agent_identity`), `CreateAgentKey` fills the sentinel from the sequence; `agentid.Identity.Kind`, `KindKey`/`KindJWT`, `KindOf`, `JWTVerifier`, `Chain`; `broker.callerOf` passes the real kind; `api.Options.Issuers`, `createAgent` with `identity` (`agent.create … identity:jwt issuer: subject:`), `rotateAgent` 409 on a bound agent, `evaluate` judges a bound agent as `jwt`; `config.AgentIssuersFile` / `PAM_AGENT_ISSUERS_FILE`; `main.go` builds `Chain(static, jwt)` and watches the file (`issuers.reloaded` / `issuers.reload_failed`); console Identity column and issuer/subject on create. |
 | 2026-10-22 | **Phase 24 (v0.1.23).** New package `risk` (§2.13): `Counter`, `Weight`/`Weights`, `Signal`, `Report`, `Score`, `LevelOf`. `store`: `AuditCountStore.CountAuditActions` (memstore/pgstore `audit_count.go`, migration `0011_audit_count_index`, storetest `auditCount`); `ActionCommandBlocked`, `ActionRateLimited`, `ActionBudgetExhausted` now live in `store/actions.go` (api re-exports the two containment names; `ssh_exec`/`db_query` use the constant). `api/risk.go`: `riskRoutes`, `listRisk`, `agentRisk`, `riskAfter`, `riskCheck`, `ActionAgentSuspended`; hooks after `volumeRefusal`, after `ProcessCall`, in `onRedacted`. `Options.RiskWindow`/`RiskSuspendAt` from `config.RiskWindowH`/`RiskSuspendAt` (`PAM_RISK_WINDOW_H`, `PAM_RISK_SUSPEND_AT`). Console `risk` screen (menu 9). Two routes added. |
 | 2026-10-22 | **Phase 25 (v0.1.24).** New package `review` (§2.14): `Kinds`, `Known`, `Finding`, `Source`, `Findings`. `store`: `Certification`, `ReviewStore.{PutCertification,ListCertifications}` (memstore/pgstore `reviews.go`, migration `0012_reviews`, `Reset` truncates it). `api/reviews.go`: `reviewRoutes` (`GET /api/reviews`, `POST /api/reviews/{kind}/{id}/certify`, `…/revoke`), `ActionReviewCertified`/`ActionReviewRevoked`, `reviewFindings`, `reviewTarget`; `registry.go`: `retireAgentHandler` + the shared `retireAgent(ctx, k, actor)` and `errAuditUnavailable`; `Options.ReviewIdle`/`ReviewCredAge`; `config.ReviewIdleDays`/`ReviewCredDays`. Console menu 10 `reviews`. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** Second audit, one commit per finding: `mcp.MaxClientLen` and `Sessions.SetClient` clipping, `broker.toolNameRE` shape refusal in `ProcessCall`, `mcp.ContainsMethod` in `serveMCP`, canonical owner in `createAgent`, fail-closed `pending_approval` in `park`, `Outcome.Agent` via `decidedBy` in `Decide`, `UnsupportedSchema` reports `items[]`, `toolchain go1.27.3`, `main.newHTTPServer` timeouts. No route, schema or env change. |

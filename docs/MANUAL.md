@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–25 (v0.1.24). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–26 (v0.1.25). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -97,6 +97,7 @@ message naming the variable.
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
+| `PAM_AGENT_ISSUERS_FILE` | *(empty)* | Trusted token issuers for bound agents (§6.3.1): YAML `issuers: [{issuer, jwks_url \| jwks_file, audience, ca_file}]`; reloaded like the policy. With it set, an agent may be bound to an issuer and subject and authenticate with that issuer's tokens instead of a key |
 | `PAM_LOG_LEVEL` / `PAM_LOG_FORMAT` | `info` / `json` | Operational logs |
 | `PAM_TLS_CERT` / `PAM_TLS_KEY` | *(empty)* | Native HTTPS; set both |
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
@@ -287,6 +288,66 @@ the agent's calls and the old owner may.
 
 Disable, don't delete, while investigating: the row is the evidence. `last_used_at` tells you
 whether an identity is dormant.
+
+### 6.3.1 Workload identity: agents without a key
+
+A static key is a secret the workload has to hold, and anything it holds can be copied. Since
+Phase 26 an agent can instead be **bound to a workload identity**: a token minted by an issuer
+you trust, whose subject names the workload. Kubernetes projected service-account tokens,
+SPIFFE JWT-SVIDs and plain OIDC tokens all fit; nothing is stored for the agent but the pair.
+
+First tell PAMvMCP whom to trust, in the file `PAM_AGENT_ISSUERS_FILE` names (reloaded within
+`PAM_CONFIG_RELOAD_SEC`; a bad edit is audited as `issuers.reload_failed` and the previous set
+stays in force):
+
+```yaml
+issuers:
+  # A Kubernetes cluster: projected service-account tokens carry iss, sub and
+  # the audience you ask for in the pod spec. The keys are on the API server.
+  - issuer: https://kubernetes.default.svc
+    jwks_url: https://kubernetes.default.svc/openid/v1/jwks
+    ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    audience: pamvmcp
+  # A SPIFFE trust domain: JWT-SVIDs from the workload API, keys published
+  # by the OIDC discovery provider.
+  - issuer: https://oidc.example-spire.internal
+    jwks_url: https://oidc.example-spire.internal/keys
+    audience: pamvmcp
+```
+
+Each issuer needs `issuer` (what the token's `iss` must equal), exactly one of `jwks_url`
+(`https://`, or `http://` on loopback only) or `jwks_file`, and `audience`: a token is accepted
+only for the audience you configured, never for anything else that issuer signs. `ca_file`
+pins the roots used to fetch the keys. Signatures may be RS256, ES256 or EdDSA; `alg: none`
+and everything else is refused; `exp` is required and `nbf`/`iat` are honoured with a minute of
+skew. A key the JWKS does not name triggers one refresh (at most once a minute), which is how
+an issuer's key rotation is picked up.
+
+Then bind the agent. It gets no key; the response carries none:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
+  -d '{"name":"deployer","owner":"alice","kind":"custom","environment":"prod",
+       "identity":{"issuer":"https://kubernetes.default.svc",
+                   "subject":"system:serviceaccount:agents:deployer"}}'
+# {"agent":{"id":4,"name":"deployer","owner":"alice","status":"active",
+#           "issuer":"https://kubernetes.default.svc","subject":"system:serviceaccount:agents:deployer",…}}
+```
+
+The workload sends its token where a key would go, `Authorization: Bearer <token>` (§9); for a
+Kubernetes pod that is the projected token file, requested with `audience: pamvmcp`. PAMvMCP
+verifies the signature against the issuer's keys, the audience, the validity window, resolves
+(issuer, subject) to the agent, and from there everything is the agent's: owner, grants,
+policy, the trail. A wrong audience, an expired token, an unknown key, an unknown issuer, an
+unbound subject or a disabled agent are the same opaque 401 a bad key gets.
+
+What changes for policy: `caller.identity_kind` is `jwt` for a bound agent and `key` for the
+rest, so production can insist on an attested identity (§7). What does not change: the owner is
+still mandatory and four-eyes still rests on it; disable, retire and the kill switch work as for
+a key. A bound agent has no key to rotate (`/rotate` is 409): rotate at the issuer, and the next
+token's key id is picked up. One live binding per (issuer, subject); retiring the agent keeps
+its row and releases the pair for a successor. The console's agents screen shows `jwt` or `key`
+in the Identity column, and the create screen takes the issuer and subject.
 
 ### 6.4 Grants
 
@@ -566,7 +627,8 @@ Operators on a condition: a bare value (equals), `not`, `in`, `not_in`, `present
 `gt`, `lte`, `lt`. **Every value operator requires the argument to be present** — a block list
 cannot be satisfied by leaving the argument out. Use `{ present: false }` to say "this argument
 must not be supplied". Conditions may also read the verified caller: `caller.agent`,
-`caller.on_behalf_of`, `caller.identity_kind`, and the registry context `caller.agent_kind` and
+`caller.on_behalf_of`, `caller.identity_kind` (`key` for a static key, `jwt` for an agent bound to a
+workload identity, §6.3.1), and the registry context `caller.agent_kind` and
 `caller.environment` (§6.3). The two context attributes are **absent** for an agent whose
 administrator set none, so a value operator on them never admits an agent without context:
 
@@ -725,6 +787,11 @@ stored: any replica accepts a session another replica minted, so no load-balance
 needed, and a client `DELETE` simply lets the id expire. A `tools/call` returns `{status: executed|denied|
 pending_approval|failed, result, reason, rule_id, call_id, resume_token?}`; `denied` and
 `failed` set `isError`, `pending_approval` does not.
+
+A bound agent (§6.3.1) sends its workload token in the same header, `Authorization: Bearer
+<token>`, and nothing else differs: the session, the tools, the limits and the trail are the
+agent's. For a Kubernetes pod the token is the projected file, re-read before each session so a
+rotated token is the one presented.
 
 ## 10. Approving a parked call
 
@@ -905,6 +972,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 23 (v0.1.22): §6.4 time-bound grants (`expires_in_minutes`, `granted_by`, `justification`, `last_used_at`, the sweep), §6.7 `request_access` / `release_access` with a worked flow, §3 `PAM_JIT_MAX_MIN`, §4.1 grants screen columns and F6 fields. |
 | 2026-10-22 | Phase 24 (v0.1.23): §6.8 risk signals and automatic suspension, `PAM_RISK_WINDOW_H` and `PAM_RISK_SUSPEND_AT` in §3, §4.1 menu 9. |
 | 2026-10-22 | Phase 25 (v0.1.24): §6.10 access reviews (the seven findings, certify, revoke), `PAM_REVIEW_IDLE_DAYS` and `PAM_REVIEW_CRED_DAYS` in §3, §4.1 menu 10; the risk section renumbered §6.9 (it shared 6.8 with just-in-time access). |
+| 2026-10-22 | Phase 26 (v0.1.25): §6.3.1 workload identity (the issuers file, binding an agent, Kubernetes and SPIFFE examples), `PAM_AGENT_ISSUERS_FILE` in §3, §7 the two values of `caller.identity_kind`, §9 the token as bearer. |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |

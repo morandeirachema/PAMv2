@@ -121,3 +121,14 @@ rules:
     tool: reveal_credential
     effect: deny
     reason: "agents receive results, never credentials"
+
+  # Workload identity (Phase 26): an agent bound to a trusted issuer authenticates
+  # with that issuer's token and policy sees caller.identity_kind: jwt, so a
+  # production rule can insist on an attested identity rather than a key that
+  # could have been copied. (Commented out: enable once you have bound agents.)
+  # - id: prod-needs-attested-identity
+  #   tool: ssh_exec
+  #   when:
+  #     args.target: { in: [prd-db-01, prd-web-01] }
+  #     caller.identity_kind: { not: jwt }
+  #   effect: deny

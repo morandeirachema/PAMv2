@@ -6,6 +6,60 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.25 — 2026-10-22
+
+- Phase 26 — workload identity: JWT-bearing agents. New package `internal/jwtid` (standard
+  library only): compact JWS parsing, RS256 / ES256 / EdDSA, a JWKS cache per issuer refreshed
+  on an unknown `kid` at most once a minute (10 s timeout, 1 MiB bound, TLS 1.2+, no redirects,
+  optional `ca_file`), claims `iss`, `sub`, `aud` (string or array), `exp` (required), `nbf`,
+  `iat` with 60 s of skew; `alg: none` and every other algorithm refused; every failure wraps
+  one `ErrInvalid`.
+- `PAM_AGENT_ISSUERS_FILE`: YAML `issuers: [{issuer, jwks_url | jwks_file, audience, ca_file}]`
+  (unknown keys, an empty list, a missing audience, two sources or plain `http://` off loopback
+  are refused at startup); hot-reloaded like the policy (`issuers.reloaded` /
+  `issuers.reload_failed`, a bad edit keeps the last good set).
+- An agent may be **bound** to `{issuer, subject}` instead of holding a key: `POST /api/agents`
+  with `identity` (the issuer must be configured; no `key` in the response; `agent.create`
+  names the binding), `store.AgentKey.{Issuer,Subject}`, `Bound()`, the `bound:<id>` sentinel
+  in `token_hash` (migration `0013_agent_identity`, one live binding per pair; retirement keeps
+  the row and releases the pair), `store.AgentBindingStore.GetAgentKeyByBinding`;
+  `POST /api/agents/{id}/rotate` on a bound agent is 409.
+- `agentid.JWTVerifier` (same `Active()` and dormancy rules as a key), `agentid.Chain(static,
+  jwt)` (ordered by the bearer's shape, both tried), `Identity.Kind` (`key` | `jwt`) reaching
+  policy as `caller.identity_kind`; `evaluate` judges a bound agent as `jwt`. The console's
+  agents screen shows the identity kind and the create screen takes an optional issuer and
+  subject.
+- Proof: `jwtid` unit tests (three algorithms; every refusal; refresh on an unknown kid, rate
+  limited, a rotated key picked up and the retired one refused; an unreachable JWKS; the
+  issuers file loader's refusals; the watcher), storetest `agentBinding`, and
+  `api.TestWorkloadIdentity` end to end (binding, token, policy on `identity_kind`, every
+  opaque 401, rotate 409, a disabled binding, the trail and the chain, `evaluate`).
+
+- Phase 24 — risk signals. New package `internal/risk`: a per-agent score over a rolling window
+  (`PAM_RISK_WINDOW_H`, default 24 h) from rows attributed to the agent by actor: chain
+  `denied` ×2 and `failed` ×1; trail `command.blocked` ×5, `agent.rate_limited` ×3,
+  `agent.budget_exhausted` ×5, `broker.result.redacted` ×4. Levels `low` (< 10), `elevated`
+  (10–29), `high` (≥ 30). The weight table is the contract and lives in one place; a count that
+  cannot be read is an error, never a zero.
+- `GET /api/risk` (every agent, highest score first) and `GET /api/agents/{id}/risk` (the
+  signals behind the number), both `read_audit`; console menu 9, *Display Agent Risk*.
+- `PAM_RISK_SUSPEND_AT` (default 0, report only): right after a denied or failed outcome, a rate
+  or budget refusal or a redaction, an agent whose score has reached the threshold is suspended
+  on the spot (key disabled, parked calls withdrawn as `failed: suspended: risk`,
+  `agent.suspended` in the trail under `system` with `score:` and `level:`, alerted). Reversible
+  with `POST /api/agents/{id}/enable`. An executed call runs no check.
+- Store: `AuditCountStore.CountAuditActions`, the primary-trail twin of `CountChainActions`,
+  with migration `0011_audit_count_index`. The containment action names `command.blocked`,
+  `agent.rate_limited` and `agent.budget_exhausted` now live in `store/actions.go` beside the
+  broker's; the api re-exports its two and the tools use the constant.
+- Proof: `api.TestRiskSignalsAndSuspension` (a clean agent is `low`; five denials make it
+  `elevated` at 10; three blocked commands take it to 28 and it still runs; the sixth denial
+  reaches 30 and suspends it: 401 at once, the `agent.suspended` row with `score:30` and
+  `parked:1`, the alert; the other agent untouched; re-enabled, the withdrawn parked call is
+  collected as `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads
+  the sorted list), `TestRiskThresholdOff`, `risk` unit tests for the level boundaries, the
+  signal order and the fail-loud path, storetest `auditCount`.
+
 ## v0.1.24 — 2026-10-22
 
 - Phase 25 — access reviews. New package `internal/review`: seven findings computed from the
@@ -91,32 +145,6 @@ _Nothing yet._
 - Console: menu 8 *Emergency Stop* (STOP / RELEASE with a reason, confirmed), option 3=Kill on
   the agents screen, and a red `*** KILL SWITCH ENGAGED ***` line on every screen while it holds.
 - Proof: `api.TestKillSwitchAcrossReplicas`, `broker.TestKillSwitchGate`, storetest `settings`.
-## v0.1.23 — 2026-10-22
-
-- Phase 24 — risk signals. New package `internal/risk`: a per-agent score over a rolling window
-  (`PAM_RISK_WINDOW_H`, default 24 h) from rows attributed to the agent by actor: chain
-  `denied` ×2 and `failed` ×1; trail `command.blocked` ×5, `agent.rate_limited` ×3,
-  `agent.budget_exhausted` ×5, `broker.result.redacted` ×4. Levels `low` (< 10), `elevated`
-  (10–29), `high` (≥ 30). The weight table is the contract and lives in one place; a count that
-  cannot be read is an error, never a zero.
-- `GET /api/risk` (every agent, highest score first) and `GET /api/agents/{id}/risk` (the
-  signals behind the number), both `read_audit`; console menu 9, *Display Agent Risk*.
-- `PAM_RISK_SUSPEND_AT` (default 0, report only): right after a denied or failed outcome, a rate
-  or budget refusal or a redaction, an agent whose score has reached the threshold is suspended
-  on the spot (key disabled, parked calls withdrawn as `failed: suspended: risk`,
-  `agent.suspended` in the trail under `system` with `score:` and `level:`, alerted). Reversible
-  with `POST /api/agents/{id}/enable`. An executed call runs no check.
-- Store: `AuditCountStore.CountAuditActions`, the primary-trail twin of `CountChainActions`,
-  with migration `0011_audit_count_index`. The containment action names `command.blocked`,
-  `agent.rate_limited` and `agent.budget_exhausted` now live in `store/actions.go` beside the
-  broker's; the api re-exports its two and the tools use the constant.
-- Proof: `api.TestRiskSignalsAndSuspension` (a clean agent is `low`; five denials make it
-  `elevated` at 10; three blocked commands take it to 28 and it still runs; the sixth denial
-  reaches 30 and suspends it: 401 at once, the `agent.suspended` row with `score:30` and
-  `parked:1`, the alert; the other agent untouched; re-enabled, the withdrawn parked call is
-  collected as `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads
-  the sorted list), `TestRiskThresholdOff`, `risk` unit tests for the level boundaries, the
-  signal order and the fail-loud path, storetest `auditCount`.
 
 ## v0.1.20 — 2026-10-22
 
@@ -143,24 +171,6 @@ _Nothing yet._
   end (a host printing its own password, an upstream handing back a private key, a benign
   result untouched, trail and alert, no secret anywhere). `sshtest` gains `showpw`, `mcptest`
   gains `pem`.
-## v0.1.22 — 2026-10-22
-
-- Phase 23 — time-bound grants and just-in-time access. `store.TargetGrant` gains `expires_at`,
-  `granted_by`, `justification` and `last_used_at` (migration `0010_grant_expiry`); `Live(now)`
-  is the one rule, so a grant past its expiry is absent for every tool and listing on every
-  replica before the minute sweep deletes the row and audits `grant.expired` under `system`.
-- Two native tools: `request_access {target, minutes, justification}` writes a grant that
-  expires in `minutes` (1 … `PAM_JIT_MAX_MIN`, default 480), attributed to the approver who
-  allowed the call or to `policy:<rule id>`; a live grant already present is returned unchanged.
-  `release_access {target}` hands the grant back. The window and the justification are refused
-  before policy (`broker.ArgChecker`), so an impossible request is never parked.
-- `POST /api/targets/{id}/grants` accepts `expires_in_minutes` (≤ 30 days) and `justification`
-  and records the administrator as `granted_by`; the console's grants screen shows expiry, issuer
-  and last use and takes both on F6. `deploy/policy.example.yaml` gains JIT rules.
-- Proof: `api.TestJustInTimeAccess` (park, four-eyes, approve, collect with `granted_by`, the
-  target appears and `uptime` runs on the in-process sshd, release, invisible again, a rule-issued
-  staging grant, the repeat-request rule, the three refusals, an expired grant absent before the
-  sweep and audited by it, the REST bounds); `storetest` case `grantLifecycle`.
 
 ## v0.1.19 — 2026-10-22
 

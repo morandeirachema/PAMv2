@@ -109,7 +109,7 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	// The identity is rebuilt from the stored key row, never from the request:
 	// the owner and every attribute policy may read come from the registry.
-	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment}
+	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k)}
 	caller := broker.CallerOf(id)
 	var v verdict
 	if tool, known := s.opts.Broker.Registry().Get(in.Tool); known {
