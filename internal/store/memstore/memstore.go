@@ -213,8 +213,14 @@ func (m *Memstore) CreateAgentKey(_ context.Context, k *store.AgentKey) error {
 		if strings.EqualFold(e.Name, k.Name) {
 			return store.ErrConflict
 		}
+		if k.Issuer != "" && e.RetiredAt == nil && e.Issuer == k.Issuer && e.Subject == k.Subject {
+			return store.ErrConflict
+		}
 	}
 	k.ID, k.CreatedAt = m.id(), time.Now().UTC()
+	if k.Issuer != "" {
+		k.TokenHash = store.BoundTokenHash(k.ID)
+	}
 	m.agentKeys[k.ID] = cloneKey(*k)
 	return nil
 }

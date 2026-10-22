@@ -92,6 +92,11 @@ type AgentKey struct {
 	Purpose     string `json:"purpose,omitempty"`
 	Kind        string `json:"kind,omitempty"`
 	Environment string `json:"environment,omitempty"`
+	// Issuer and Subject bind the agent to a workload identity (Phase 26): a
+	// token minted by Issuer whose `sub` is Subject authenticates as this
+	// agent. A bound agent holds no static key; TokenHash is the bound sentinel.
+	Issuer  string `json:"issuer,omitempty"`
+	Subject string `json:"subject,omitempty"`
 	// RetiredAt marks a decommissioned agent: the key can never authenticate
 	// again, its grants are gone, the row stays for the trail and the name is
 	// never reused. Retirement is terminal; Disabled is the reversible stop.
@@ -139,6 +144,15 @@ func (k AgentKey) MarshalJSON() ([]byte, error) {
 // RetiredTokenHash is the sentinel a retired key's token_hash holds. The
 // column is unique, so it carries the id; a SHA-256 hex can never equal it.
 func RetiredTokenHash(id int64) string { return fmt.Sprintf("retired:%d", id) }
+
+// BoundTokenHash is the sentinel a bound agent's token_hash holds (Phase 26):
+// the column is UNIQUE and a SHA-256 hex never looks like this, so nothing an
+// agent presents can ever resolve to a bound row through the key path.
+func BoundTokenHash(id int64) string { return fmt.Sprintf("bound:%d", id) }
+
+// Bound reports whether the agent authenticates by workload identity rather
+// than by a static key.
+func (k AgentKey) Bound() bool { return k.Issuer != "" }
 
 // TargetGrant is the only path from an agent to a target: it names the agent
 // that may be brokered to the target. A target with no grant for an agent is
@@ -207,6 +221,7 @@ type Store interface {
 	GrantLifecycleStore
 	AuditCountStore
 	ReviewStore
+	AgentBindingStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -559,4 +574,14 @@ type ReviewStore interface {
 	PutCertification(ctx context.Context, c *Certification) error
 	// ListCertifications returns the rows still in force at now, by kind then id.
 	ListCertifications(ctx context.Context, now time.Time) ([]Certification, error)
+}
+
+// AgentBindingStore resolves a workload identity to its agent (Phase 26).
+type AgentBindingStore interface {
+	// GetAgentKeyByBinding returns the live (not retired) agent bound to the
+	// (issuer, subject) pair, or ErrNotFound. Disabled and expired rows are
+	// returned; the verifier decides, as for hashes. CreateAgentKey fills the
+	// bound sentinel into TokenHash when Issuer is set and refuses a second
+	// live binding of the same pair with ErrConflict.
+	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*AgentKey, error)
 }

@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–25 shipped (v0.1.24) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–26 shipped (v0.1.25) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -142,20 +142,24 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
+| **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
 
 ## 4. Identities and roles
 
 | Identity | Kind | Authenticates with | May |
 |---|---|---|---|
-| **agent** | non-human | `Authorization: Bearer <agent key>` on `/mcp` | call brokered tools; list the targets it is granted |
+| **agent** | non-human | `Authorization: Bearer <agent key>`, or `Bearer <workload token>` for an agent bound to an issuer (Phase 26), on `/mcp` | call brokered tools; list the targets it is granted |
 | **admin** | human | `X-API-Key` (bootstrap) or a per-user token | manage targets, credentials, agents, grants, users; read audit; approve (superuser) |
 | **approver** | human | per-user token | read inventory and audit; decide parked calls |
 | **auditor** | human | per-user token | read inventory and audit |
 
 An **agent key carries an accountable human owner**, mandatory at creation. Separation of
 duties rests on it: the owner may not approve their own agent's call. Accountability can be
-transferred to another human, and four-eyes follows it (Phase 19). Later phases add SPIFFE
-JWT-SVIDs and RFC 8693 delegation so a sub-agent's call carries its whole actor chain.
+transferred to another human, and four-eyes follows it (Phase 19). Since Phase 26 an agent
+may instead be **bound to a workload identity**: a token from an issuer the operator trusts (a
+Kubernetes service account, a SPIFFE JWT-SVID, an OIDC provider) whose subject is the binding
+authenticates it, no key exists to copy, and policy sees `caller.identity_kind: jwt`. RFC 8693
+delegation, so a sub-agent's call carries its whole actor chain, is a later phase.
 
 An agent also carries **context** an administrator records, never anything it declares about
 itself: a purpose, a *kind* (the client family: `claude-code`, `cursor`, …) and an
@@ -324,6 +328,7 @@ nothing, chains nothing and counts against no agent.
 | 2026-10-22 | **Phase 23 (v0.1.22).** Just-in-time access (§3, §4): grants can expire, an agent can ask for a window and hand it back, a human sizes it by approving, and nothing standing is left behind. No change to zones; the grant flow is the approval flow of §6 with a grant as the side effect. |
 | 2026-10-22 | **Phase 20 (v0.1.19).** Policy rehearsal: a human can judge one would-be call under the live rules and replay the recorded calls through a candidate file before it lands; §3 and §7 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 21 (v0.1.20).** A guardrail on the way out: the credential PAMvMCP opened for a call, and anything shaped like a secret, is removed from the result before the agent sees it, whatever the host or upstream printed; the count is in the chain and the operator hears about it. One new component (the redactor) inside the control plane; no change to zones. |
+| 2026-10-22 | **Phase 26 (v0.1.25).** Workload identity (§3, §4): an agent may be bound to a trusted issuer and subject instead of holding a key; the token is verified against the issuer's published keys and the configured audience, then resolved to the agent, and policy can insist on it. No change to zones or flows: the same front door, the same bearer header. |
 | 2026-10-22 | **Phase 24 (v0.1.23).** Risk signals: the record scores the agent and, at a threshold the operator sets, the broker's own containment step (disable, withdraw, audit, alert) runs without a human; §3 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 25 (v0.1.24).** Access reviews: governance as a live read of the inventory rather than a campaign; a human's only persistent mark is the decision to keep a finding; §3 extended. No change to zones or flows. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |

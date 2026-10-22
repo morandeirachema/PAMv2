@@ -177,19 +177,28 @@ func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
 
 // --- agent keys ---
 
-const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at, purpose, kind, environment, retired_at"
+const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at, purpose, kind, environment, retired_at, issuer, subject"
 
 func scanKey(row pgx.Row) (*store.AgentKey, error) {
 	var k store.AgentKey
-	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt); err != nil {
+	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt, &k.Issuer, &k.Subject); err != nil {
 		return nil, mapErr(err)
 	}
 	return &k, nil
 }
 
+// CreateAgentKey inserts the row; a bound agent (Issuer set) gets the bound
+// sentinel as its token hash, built from the id the sequence hands out in the
+// same statement, so no transient placeholder ever sits in the UNIQUE column.
 func (s *Store) CreateAgentKey(ctx context.Context, k *store.AgentKey) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (name, owner, token_hash, disabled, expires_at, purpose, kind, environment) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at`,
-		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt, k.Purpose, k.Kind, k.Environment).Scan(&k.ID, &k.CreatedAt))
+	err := mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (id, name, owner, token_hash, disabled, expires_at, purpose, kind, environment, issuer, subject)
+		SELECT nid, $1, $2, CASE WHEN $9 <> '' THEN 'bound:' || nid::text ELSE $3 END, $4, $5, $6, $7, $8, $9, $10
+		FROM nextval('agent_keys_id_seq') AS nid RETURNING id, created_at`,
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt, k.Purpose, k.Kind, k.Environment, k.Issuer, k.Subject).Scan(&k.ID, &k.CreatedAt))
+	if err == nil && k.Issuer != "" {
+		k.TokenHash = store.BoundTokenHash(k.ID)
+	}
+	return err
 }
 
 func (s *Store) GetAgentKey(ctx context.Context, id int64) (*store.AgentKey, error) {
@@ -214,7 +223,7 @@ func (s *Store) ListAgentKeys(ctx context.Context) ([]store.AgentKey, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.AgentKey, error) {
 		var k store.AgentKey
-		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt)
+		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt, &k.Issuer, &k.Subject)
 		return k, err
 	})
 }

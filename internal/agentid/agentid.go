@@ -34,6 +34,10 @@ type Identity struct {
 	// the store, never from anything the agent declares.
 	AgentKind   string
 	Environment string
+	// Kind is how the identity was established: KindKey (a static agent key)
+	// or KindJWT (a workload token bound to the agent, Phase 26); policy reads
+	// it as caller.identity_kind.
+	Kind string
 }
 
 // Principal is the auth.Principal the broker authorizes the call under.
@@ -88,7 +92,7 @@ func (v *StaticVerifier) Verify(ctx context.Context, bearer string) (*Identity, 
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindKey}
 	if k.ExpiresAt != nil {
 		id.ExpiresAt = *k.ExpiresAt
 	}

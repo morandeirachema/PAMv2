@@ -279,15 +279,15 @@ orphaned and abandoned" identities; Idira replaces periodic reviews with continu
 - Console menu 10, *Access Reviews*: one screen, 1=Certify (with a note) 4=Revoke (confirmed) 5=Display; auditors and approvers read it, administrators decide.
 - Proof (`api.TestAccessReviews`, `review` unit tests, storetest `reviews`): an idle agent and a never-used standing grant surface with their evidence; certifying hides the finding for the period and leaves a row; revoking deletes the grant (and the target becomes unreachable) or retires the agent (key 401, `agent.retired` and `review.revoked` in the trail); an offboarded owner's agent is an orphan until re-owned; the two non-actions are 409; an auditor lists and cannot decide; an agent key is 401.
 
-### Phase 26 — Workload identity: JWT-bearing agents ⬜ (v0.1.25)
+### Phase 26 — Workload identity: JWT-bearing agents ✅ (2026-10-22, v0.1.25)
 
 BeyondTrust Workload Credentials: "a workload authenticates with an OIDC identity token, a policy
 engine evaluates the request, and a scoped credential is issued"; Idira ties workload identity to
 attestation. Kubernetes service-account tokens and SPIFFE JWT-SVIDs are both OIDC-shaped JWTs.
 
-- `PAM_AGENT_ISSUERS_FILE`: trusted issuers (`issuer`, `jwks_url` or `jwks_file`, `audience`), hot-reloaded. An agent may be bound to `{issuer, subject}` instead of holding a static key (`POST /api/agents` with `identity`); `agentAuth` verifies RS256 / ES256 / EdDSA signatures against the issuer's JWKS (cached, refreshed on an unknown `kid`, bounded), `exp`, `nbf`, `aud`, and resolves the agent by its binding. `caller.identity_kind` becomes `jwt`, so a rule can insist on an attested identity for production.
-- No new dependency: JWS verification over the standard library.
-- Proof: an in-process issuer; a token for the bound subject authenticates; a wrong audience, an expired token, an unknown key or an unbound subject is an opaque 401; policy tells a static-key agent from a JWT agent; the issuer's key rotation is picked up on the next unknown `kid`.
+- `PAM_AGENT_ISSUERS_FILE`: trusted issuers (`issuer`, `jwks_url` or `jwks_file`, `audience`, `ca_file`), hot-reloaded (`issuers.reloaded` / `issuers.reload_failed`; a bad edit keeps the last good set). An agent may be bound to `{issuer, subject}` instead of holding a static key (`POST /api/agents` with `identity`; no key is returned; `rotate` is 409); `agentAuth` verifies RS256 / ES256 / EdDSA signatures against the issuer's JWKS (cached, refreshed on an unknown `kid` at most once a minute, 1 MiB bound, no redirects), `exp` (required), `nbf`, `iat`, `aud` (string or array) with 60 s of skew, and resolves the agent by its binding (`GetAgentKeyByBinding`, migration `0013_agent_identity`, one live binding per pair; retirement releases it). `caller.identity_kind` is `jwt` for a bound agent and `key` otherwise, so a rule can insist on an attested identity for production.
+- The bound row's `token_hash` is the sentinel `bound:<id>`, filled by the store from the sequence in the insert itself, so nothing an agent presents resolves through the key path; `agentid.Chain` orders the two verifiers by the bearer's shape and tries both. No new dependency: JWS verification over the standard library (`internal/jwtid`).
+- Proof: an in-process issuer (`jwtid/jwtidtest`, RSA, P-256 and Ed25519 keys served as a JWKS); a token for the bound subject authenticates and its call is attributed like a key agent's; a wrong audience, an expired or not-yet-valid token, `alg: none`, a tampered signature, an unknown key, an unknown issuer, an unbound subject, a dotted key and a disabled binding are the same opaque 401; policy tells a static-key agent from a JWT agent; `evaluate` judges the bound agent as `jwt`; the issuer's key rotation is picked up on the next unknown `kid` once the refresh window passes, and a flood of unknown kids is one fetch.
 
 ### Phase 27 — Secretless upstreams ⬜ (v0.1.26)
 
