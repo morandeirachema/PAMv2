@@ -440,6 +440,8 @@ Booleans accept only `true|false|1|0`; anything else is a startup error.
 
 ## 5. Audit action vocabulary
 
+Every action name below is a constant in `store/actions.go` (the broker re-exports the call and approval names, `api` and `auth` the few they declare), so a counter, a store aggregation or the OCSF classifier names it without importing `api` or re-typing the literal (gap G49). OCSF classifies `auth.insufficient_scope`, `auth.bootstrap_refused`, `agent.suspended` and `broker.tool_call.stopped` as Detection Findings beside the earlier refusals.
+
 | Action | Phase | Meaning |
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory |

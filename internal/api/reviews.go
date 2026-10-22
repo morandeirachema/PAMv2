@@ -25,8 +25,8 @@ import (
 
 // Review action names (primary trail, actor is the reviewer).
 const (
-	ActionReviewCertified = "review.certified"
-	ActionReviewRevoked   = "review.revoked"
+	ActionReviewCertified = store.ActionReviewCertified
+	ActionReviewRevoked   = store.ActionReviewRevoked
 )
 
 // Default periods when the operator sets none.

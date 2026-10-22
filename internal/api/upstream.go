@@ -371,11 +371,11 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		// The upstream no longer honours a token it issued (revoked, rotated,
 		// clocks apart): forget it and try once with a fresh one (Phase 27).
 		t.s.minter.Forget(key)
-		t.s.audit(ctx, p.Name, "upstream.token_refreshed", fmt.Sprintf("target:%s", t.target.Name))
+		t.s.audit(ctx, p.Name, store.ActionUpstreamTokenRefreshed, fmt.Sprintf("target:%s", t.target.Name))
 		res, _, err = t.forward(ctx, p, target, args)
 	}
 	if err != nil && errors.Is(err, errTokenMint) {
-		t.s.audit(ctx, p.Name, "upstream.token_failed", fmt.Sprintf("target:%s reason:%s", t.target.Name, broker.Field(err.Error(), 160)))
+		t.s.audit(ctx, p.Name, store.ActionUpstreamTokenFailed, fmt.Sprintf("target:%s reason:%s", t.target.Name, broker.Field(err.Error(), 160)))
 	}
 	return res, err
 }

@@ -151,9 +151,9 @@ func (s *Server) setKillSwitch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.forgetKillCache()
-	action, verb := "killswitch.engaged", "engaged"
+	action, verb := store.ActionKillSwitchEngaged, "engaged"
 	if !next.Engaged {
-		action, verb = "killswitch.released", "released"
+		action, verb = store.ActionKillSwitchReleased, "released"
 	}
 	if err := s.mustAudit(r.Context(), p.Name, action, "reason:"+broker.Field(reason, 160)); err != nil {
 		prevRaw, _ := json.Marshal(prev)
@@ -211,11 +211,11 @@ func (s *Server) killAgent(w http.ResponseWriter, r *http.Request) {
 		parked = s.opts.Broker.WithdrawAllOf(r.Context(), k.Name, "killed")
 	}
 	p := principalFrom(r.Context())
-	if err := s.mustAudit(r.Context(), p.Name, "agent.killed", fmt.Sprintf("agent:%s id:%d reason:%s parked:%d", k.Name, id, broker.Field(reason, 160), parked)); err != nil {
+	if err := s.mustAudit(r.Context(), p.Name, store.ActionAgentKilled, fmt.Sprintf("agent:%s id:%d reason:%s parked:%d", k.Name, id, broker.Field(reason, 160), parked)); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the agent was killed but not recorded — record it again")
 		return
 	}
-	s.alert(r.Context(), "agent.killed", p.Name, fmt.Sprintf("agent %s killed by %s: %s (%d parked calls withdrawn)", k.Name, p.Name, reason, parked))
+	s.alert(r.Context(), store.ActionAgentKilled, p.Name, fmt.Sprintf("agent %s killed by %s: %s (%d parked calls withdrawn)", k.Name, p.Name, reason, parked))
 	k.Disabled = true
 	writeJSON(w, http.StatusOK, map[string]any{"agent": k, "parked_withdrawn": parked})
 }

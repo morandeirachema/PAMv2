@@ -440,11 +440,11 @@ func run() error {
 				func(s *redact.Set) {
 					redactSet.Store(s)
 					log.Info("result redaction patterns reloaded", "file", cfg.RedactFile, "patterns", s.Len())
-					audit("redact.reloaded", fmt.Sprintf("file:%s patterns:%d", cfg.RedactFile, s.Len()))
+					audit(store.ActionRedactReloaded, fmt.Sprintf("file:%s patterns:%d", cfg.RedactFile, s.Len()))
 				},
 				func(err error) {
 					log.Error("redaction file changed but does not load; previous patterns stay in force", "file", cfg.RedactFile, "err", err)
-					audit("redact.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.RedactFile, broker.Field(err.Error(), 200)))
+					audit(store.ActionRedactReloadFailed, fmt.Sprintf("file:%s reason:%s", cfg.RedactFile, broker.Field(err.Error(), 200)))
 				})
 		}
 		if cfg.AgentIssuersFile != "" {
@@ -452,11 +452,11 @@ func run() error {
 				func(v *jwtid.Verifier) {
 					issuerSet.Store(v.RequireAudience(cfg.OAuthResource))
 					log.Info("agent issuers reloaded", "file", cfg.AgentIssuersFile, "issuers", v.Len())
-					audit("issuers.reloaded", fmt.Sprintf("file:%s issuers:%d", cfg.AgentIssuersFile, v.Len()))
+					audit(store.ActionIssuersReloaded, fmt.Sprintf("file:%s issuers:%d", cfg.AgentIssuersFile, v.Len()))
 				},
 				func(err error) {
 					log.Error("issuers file changed but does not load; previous issuers stay in force", "file", cfg.AgentIssuersFile, "err", err)
-					audit("issuers.reload_failed", fmt.Sprintf("file:%s reason:%s", cfg.AgentIssuersFile, broker.Field(err.Error(), 200)))
+					audit(store.ActionIssuersReloadFailed, fmt.Sprintf("file:%s reason:%s", cfg.AgentIssuersFile, broker.Field(err.Error(), 200)))
 				})
 		}
 	}

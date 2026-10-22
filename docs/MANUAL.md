@@ -775,7 +775,8 @@ Archive the signed head somewhere PAMvMCP cannot reach (a ticket, a WORM bucket)
 schedule; a later `verify?min_last_id=` against it catches a trail that was cut short, which a
 chain alone cannot. The OCSF export emits API Activity (class 6003) for routine rows and a
 Detection Finding (class 2004) for every refusal-shaped one (denials, blocked commands, drift,
-rate and budget refusals), so detection rules key on the class.
+rate and budget refusals, calls the kill switch stopped, scope and bootstrap-key refusals, risk
+suspensions), so detection rules key on the class.
 
 **Rotating the head signer.** `POST /api/audit/signer/rotate` (administrators) seals a fresh
 signer seed, appends a chain row `audit.signer_rotated` that names the new public key and

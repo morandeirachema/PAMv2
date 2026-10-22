@@ -11,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // Phase 20 — policy simulation. A policy change is the one edit that silently
@@ -21,8 +22,8 @@ import (
 
 // Simulation action names (primary trail, actor is the human).
 const (
-	ActionPolicyEvaluated = "policy.evaluated"
-	ActionPolicySimulated = "policy.simulated"
+	ActionPolicyEvaluated = store.ActionPolicyEvaluated
+	ActionPolicySimulated = store.ActionPolicySimulated
 )
 
 // verdictActions are the chain rows that carry one call's policy verdict with
