@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,10 +38,21 @@ func (s *Server) upstreamRoutes() {
 	s.mux.Handle("GET /api/targets/{id}/tools", s.authz(auth.CapReadInventory, s.listUpstreamTools))
 }
 
+// errTokenMint is the failure of the token leg of an oauth_client credential
+// (Phase 27): the upstream was never reached, so nothing ran.
+var errTokenMint = errors.New("upstream token could not be minted")
+
+// mintKey is the minter's cache key for a credential row: the id, never the secret.
+func mintKey(credID int64) string { return "cred:" + strconv.FormatInt(credID, 10) }
+
 // upstreamClient opens a client to an mcp target with its vaulted credential
 // injected. The plaintext becomes a header on the client and is returned only
 // as a redactor: everything the upstream says back passes through it, so an
 // upstream that echoes its request cannot hand the agent the credential (G21).
+// For an oauth_client credential the header is a short-lived token minted
+// from the vaulted client secret, which travels only to the token endpoint
+// (Phase 27); the redactor then carries the mint key so a 401 can forget it.
+// On an error the redactor is still returned when it has one.
 func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Client, *redactor, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil {
@@ -49,7 +61,7 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 	hdr := http.Header{}
 	red := &redactor{}
 	for _, c := range creds {
-		if c.Kind != store.CredBearer && c.Kind != store.CredHeader {
+		if c.Kind != store.CredBearer && c.Kind != store.CredHeader && c.Kind != store.CredOAuthClient {
 			continue
 		}
 		secret, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(t.ID, c.ID))
@@ -58,18 +70,29 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 		}
 		red.add(secret)
 		broker.MarkOpened(ctx, secret) // and the broker scrubs it again from the result (Phase 21)
-		if c.Kind == store.CredBearer {
+		switch c.Kind {
+		case store.CredBearer:
 			hdr.Set("Authorization", "Bearer "+secret)
-		} else {
+		case store.CredHeader:
 			hdr.Set(c.HeaderName, secret)
+		case store.CredOAuthClient:
+			key := mintKey(c.ID)
+			tok, err := s.minter.Token(ctx, key, c.TokenURL, c.ClientID, secret, c.Scope)
+			if err != nil {
+				return nil, red, fmt.Errorf("%w: %s", errTokenMint, red.text(err.Error()))
+			}
+			red.add(tok)
+			red.mintKey = key
+			broker.MarkOpened(ctx, tok)
+			hdr.Set("Authorization", "Bearer "+tok)
 		}
 	}
 	client, err := mcp.NewClient(s.opts.Upstream, t.URL, hdr)
 	if err != nil {
-		return nil, nil, err
+		return nil, red, err
 	}
 	if err := client.Initialize(ctx); err != nil {
-		return nil, nil, red.err(err)
+		return nil, red, red.err(err)
 	}
 	return client, red, nil
 }
@@ -77,7 +100,11 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 // redactor replaces injected secret values with "[redacted]" in anything an
 // upstream sends back. Secrets shorter than 8 bytes are not redacted (the
 // replacement would mangle ordinary text); such a credential is a misconfiguration.
-type redactor struct{ secrets []string }
+// mintKey is set when the injected bearer was minted (Phase 27).
+type redactor struct {
+	secrets []string
+	mintKey string
+}
 
 func (r *redactor) add(s string) {
 	if len(s) >= 8 {
@@ -339,14 +366,36 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 	if target.ID != t.target.ID {
 		return broker.Result{}, errors.New("upstream target changed since its tools were pinned; an administrator must re-pin")
 	}
+	res, key, err := t.forward(ctx, p, target, args)
+	if err != nil && key != "" && errors.Is(err, mcp.ErrUnauthorized) {
+		// The upstream no longer honours a token it issued (revoked, rotated,
+		// clocks apart): forget it and try once with a fresh one (Phase 27).
+		t.s.minter.Forget(key)
+		t.s.audit(ctx, p.Name, "upstream.token_refreshed", fmt.Sprintf("target:%s", t.target.Name))
+		res, _, err = t.forward(ctx, p, target, args)
+	}
+	if err != nil && errors.Is(err, errTokenMint) {
+		t.s.audit(ctx, p.Name, "upstream.token_failed", fmt.Sprintf("target:%s reason:%s", t.target.Name, broker.Field(err.Error(), 160)))
+	}
+	return res, err
+}
+
+// forward is one attempt: connect with the injected credential, check the pin
+// against the live list, call. It also returns the mint key when the bearer
+// was minted for this attempt, so Execute can forget it on a 401.
+func (t *upstreamTool) forward(ctx context.Context, p *auth.Principal, target *store.Target, args broker.Args) (broker.Result, string, error) {
 	client, red, err := t.s.upstreamClient(ctx, target)
+	key := ""
+	if red != nil {
+		key = red.mintKey
+	}
 	if err != nil {
-		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, err)
+		return broker.Result{}, key, fmt.Errorf("upstream %s: %w", t.target.Name, err)
 	}
 	defer client.Close(ctx)
 	live, err := client.ListTools(ctx)
 	if err != nil {
-		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
+		return broker.Result{}, key, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
 	}
 	var found *mcp.ToolInfo
 	for i := range live {
@@ -365,18 +414,18 @@ func (t *upstreamTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		t.s.opts.Broker.Registry().Unregister(t.Name())
 		t.s.audit(ctx, p.Name, "upstream.tools_drifted", fmt.Sprintf("target:%s tool:%s pinned:%s", t.target.Name, broker.Field(t.pin.ToolName, 64), t.pin.Hash[:16]))
 		t.s.alert(ctx, "upstream.tools_drifted", p.Name, fmt.Sprintf("upstream %s changed tool %s; hidden until re-pinned", t.target.Name, t.pin.ToolName))
-		return broker.Result{}, fmt.Errorf("upstream tool %s changed since it was pinned; an administrator must re-pin %s", t.pin.ToolName, t.target.Name)
+		return broker.Result{}, key, fmt.Errorf("upstream tool %s changed since it was pinned; an administrator must re-pin %s", t.pin.ToolName, t.target.Name)
 	}
 	res, err := client.CallTool(ctx, t.pin.ToolName, args)
 	if err != nil {
-		return broker.Result{}, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
+		return broker.Result{}, key, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
 	}
 	t.s.audit(ctx, p.Name, "upstream.call", fmt.Sprintf("target:%s tool:%s is_error:%t", t.target.Name, broker.Field(t.pin.ToolName, 64), res.IsError))
 	data := map[string]any{"upstream": t.target.Name, "tool": t.pin.ToolName, "is_error": res.IsError, "content": red.content(res.Content)}
 	if res.StructuredContent != nil {
 		data["structured_content"] = red.value(res.StructuredContent)
 	}
-	return broker.Result{Data: data}, nil
+	return broker.Result{Data: data}, key, nil
 }
 
 func schemaOrDefault(s json.RawMessage) json.RawMessage {

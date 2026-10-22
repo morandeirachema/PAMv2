@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–26 shipped (v0.1.25) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–27 shipped (v0.1.26) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -131,6 +131,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
+| **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
@@ -204,7 +205,11 @@ them (a hash of names, descriptions and input schemas). Each upstream tool becom
 tool named `<target>__<tool>`, listed to agents that are granted the target and that policy
 could ever allow, and governed by the same rule engine as a native tool. On an allowed call the
 broker forwards the arguments to the upstream with the vaulted credential injected as a header
-and returns the upstream's result.
+and returns the upstream's result. With an `oauth_client` credential (Phase 27) the vaulted
+secret is a client-credentials registration: inside each call PAMvMCP mints a short-lived token
+from it at the token endpoint and injects that, so the MCP server never holds a static secret;
+a token the upstream stops honouring is replaced once, and a deleted credential takes its
+token with it.
 
 Pinning matters: a tool description is an instruction the agent's model reads. An upstream
 that changes a description or schema after onboarding (the "rug pull") has its changed tool
@@ -331,6 +336,7 @@ nothing, chains nothing and counts against no agent.
 | 2026-10-22 | **Phase 26 (v0.1.25).** Workload identity (§3, §4): an agent may be bound to a trusted issuer and subject instead of holding a key; the token is verified against the issuer's published keys and the configured audience, then resolved to the agent, and policy can insist on it. No change to zones or flows: the same front door, the same bearer header. |
 | 2026-10-22 | **Phase 24 (v0.1.23).** Risk signals: the record scores the agent and, at a threshold the operator sets, the broker's own containment step (disable, withdraw, audit, alert) runs without a human; §3 extended. No change to zones or flows. |
 | 2026-10-22 | **Phase 25 (v0.1.24).** Access reviews: governance as a live read of the inventory rather than a campaign; a human's only persistent mark is the decision to keep a finding; §3 extended. No change to zones or flows. |
+| 2026-10-22 | **Phase 27 (v0.1.26).** Secretless upstreams: the gateway's injected bearer can be a token minted per call from a vaulted client-credentials registration, so zone 3 never holds a static secret of PAMvMCP's; §3 and §5.2 extended. No change to zones. |
 | 2026-10-21 | **Phase 18 (v0.1.17).** A second self-audit closed one commit at a time: what an agent declares about itself is bounded before it is kept, the two forms of re-initialize are refused alike, a parked call the chain cannot show is not parked, and the toolchain is pinned past an advisory. No change to zones or flows. |
 | 2026-10-19 | **Phase 17 (v0.1.15).** The Low findings close one by one; policy and deny-list changes now reach a running fleet without a restart, refused when broken. |
 | 2026-10-19 | **Phase 16 (v0.1.14).** The database leg gets its tripwire and server-side bound; verification and listing page; readiness means the store answers; CI proves the HA claim where it is enforced. Every High and Medium audit finding is closed. |

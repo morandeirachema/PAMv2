@@ -29,6 +29,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -112,6 +113,9 @@ type Server struct {
 	guard atomic.Pointer[cmdguard.Guard]
 	// kill caches the cluster-wide kill switch for at most a second (Phase 22).
 	kill killCache
+	// minter mints and caches short-lived upstream tokens for oauth_client
+	// credentials (Phase 27); the static client secret never reaches the MCP server.
+	minter *oauthcc.Minter
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -122,6 +126,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	if opts.Guard != nil {
 		s.guard.Store(opts.Guard)
 	}
+	s.minter = oauthcc.New(oauthcc.Config{Timeout: opts.Upstream.Timeout, CA: opts.Upstream.CA, AllowHTTP: opts.Upstream.AllowHTTP})
 	s.routes()
 	s.registryRoutes()
 	s.killRoutes()

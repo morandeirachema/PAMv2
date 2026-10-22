@@ -6,6 +6,8 @@
 package mcptest
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 )
@@ -26,12 +29,28 @@ type Tool struct {
 
 // Server is the running upstream.
 type Server struct {
-	URL    string
-	mu     sync.Mutex
-	tools  []Tool
-	calls  []Call
-	denied int
-	sse    bool
+	URL string
+	// TokenURL is the client-credentials token endpoint, set by
+	// WithClientCredentials (Phase 27).
+	TokenURL string
+	mu       sync.Mutex
+	tools    []Tool
+	calls    []Call
+	denied   int
+	sse      bool
+	bearer   string
+	cc       *clientCredentials
+	auths    []string
+	tokenReq int
+}
+
+// clientCredentials is the token-endpoint mode: the MCP endpoint accepts only
+// tokens this server minted and that are still live, never the client secret.
+type clientCredentials struct {
+	clientID string
+	secret   string
+	ttl      time.Duration
+	minted   map[string]time.Time
 }
 
 // Call is one tools/call the upstream received.
@@ -44,12 +63,21 @@ type Call struct {
 // Start serves on a loopback httptest server, accepting only `Bearer <bearer>`.
 func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 	t.Helper()
-	s := &Server{tools: tools}
+	s := &Server{tools: tools, bearer: bearer}
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+bearer {
-			s.mu.Lock()
+		if r.URL.Path == "/token" {
+			s.token(w, r)
+			return
+		}
+		auth := r.Header.Get("Authorization")
+		s.mu.Lock()
+		s.auths = append(s.auths, auth)
+		ok := s.authorized(auth)
+		if !ok {
 			s.denied++
-			s.mu.Unlock()
+		}
+		s.mu.Unlock()
+		if !ok {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -152,4 +180,83 @@ func (s *Server) Denied() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.denied
+}
+
+// WithClientCredentials switches the upstream to OAuth client-credentials
+// (Phase 27): TokenURL accepts only Basic clientID:secret with
+// grant_type=client_credentials and mints random bearers that live for ttl;
+// the MCP endpoint then accepts only those live tokens. The fixed bearer
+// given to Start is no longer accepted.
+func (s *Server) WithClientCredentials(clientID, secret string, ttl time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cc = &clientCredentials{clientID: clientID, secret: secret, ttl: ttl, minted: map[string]time.Time{}}
+	s.TokenURL = s.URL + "/token"
+}
+
+// RevokeTokens forgets every minted token, so the next MCP request with an
+// old one is 401 (a rotation on the upstream's side).
+func (s *Server) RevokeTokens() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cc != nil {
+		s.cc.minted = map[string]time.Time{}
+	}
+}
+
+// Auths returns every Authorization value the MCP endpoint saw, in order,
+// so a test can assert the client secret never arrived there.
+func (s *Server) Auths() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.auths...)
+}
+
+// TokenRequests counts hits on the token endpoint.
+func (s *Server) TokenRequests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tokenReq
+}
+
+// authorized is called under s.mu.
+func (s *Server) authorized(auth string) bool {
+	if s.cc == nil {
+		return auth == "Bearer "+s.bearer
+	}
+	tok, ok := strings.CutPrefix(auth, "Bearer ")
+	if !ok {
+		return false
+	}
+	exp, ok := s.cc.minted[tok]
+	return ok && time.Now().Before(exp)
+}
+
+// token is the client-credentials endpoint.
+func (s *Server) token(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokenReq++
+	w.Header().Set("Content-Type", "application/json")
+	if s.cc == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	id, secret, ok := r.BasicAuth()
+	if r.Method != http.MethodPost || !ok || id != s.cc.clientID || secret != s.cc.secret {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+		return
+	}
+	if err := r.ParseForm(); err != nil || r.PostForm.Get("grant_type") != "client_credentials" {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"unsupported_grant_type"}`))
+		return
+	}
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	tok := "mint-" + hex.EncodeToString(b[:])
+	s.cc.minted[tok] = time.Now().Add(s.cc.ttl)
+	out, _ := json.Marshal(map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(s.cc.ttl / time.Second)})
+	_, _ = w.Write(out)
 }

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–26 (v0.1.25). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–27 (v0.1.26). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -235,6 +235,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
 # ssh key (OpenSSH PEM)
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
   -d "{\"username\":\"deploy\",\"kind\":\"ssh_key\",\"secret\":$(jq -Rs . < id_ed25519)}"
+# OAuth client-credentials registration toward an upstream MCP server (§11): the MCP
+# server then only ever sees a short-lived token PAMvMCP mints; the secret goes to token_url
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/3/credentials \
+  -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw","scope":"mcp:tools","secret":"<client secret>"}'
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/credentials/2
 ```
@@ -883,6 +887,9 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
 # 2. its credential: a bearer, or any other header (one per upstream)
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"bearer","secret":"…"}'
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"header","header_name":"X-Api-Key","secret":"…"}'
+#    …or an OAuth client-credentials registration (secretless: the MCP server only ever sees
+#    a short-lived token PAMvMCP mints per call; the client secret goes to token_url alone)
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw","scope":"mcp:tools","secret":"…"}'
 # 3. PIN its tools: PAMvMCP connects, lists them, stores name + description + schema + hash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/<id>/tools
@@ -895,6 +902,21 @@ could allow it see it in `tools/list` with the upstream's own description and in
 PAMvMCP enforces that schema before policy runs (an undeclared, missing or mistyped argument is
 refused), then forwards the arguments to the upstream with the credential injected. The agent
 gets the upstream's answer, including the upstream's own `is_error`, and never the credential.
+
+**Secretless upstreams (`oauth_client`).** With an `oauth_client` credential the static secret
+never reaches the MCP server. Inside each call PAMvMCP presents it to `token_url` (HTTP Basic
+client authentication, `grant_type=client_credentials`, plus `scope` when set) and injects the
+access token it gets back as the bearer. The token is cached on the replica until `expires_in`
+minus 30 seconds (five minutes when the endpoint sends no `expires_in`; not at all when the
+token lives less than that skew), so a run of calls costs one mint; it is forgotten when the
+credential or its target is deleted; and when the upstream answers 401 the call is retried once
+with a fresh token (`upstream.token_refreshed` in the trail). A token the endpoint will not
+issue fails the call before the upstream is reached (`failed: upstream token could not be
+minted …`, audited `upstream.token_failed` under the agent); the reason names the endpoint's
+`error` code, never the secret. `token_url` follows the upstream URL's rule: `https://`, or
+`http://` only under `PAM_UPSTREAM_ALLOW_HTTP`, verified against `PAM_UPSTREAM_CA` when set;
+`client_id` is required, `scope` optional, and both are listed as metadata; the secret never is.
+The token endpoint must issue a `bearer` token type; anything else is refused and not cached.
 
 **Pinning is the rug-pull defence.** A tool description is text your model reads and obeys.
 Before every forwarded call PAMvMCP re-reads the upstream's tool list and compares the tool to
@@ -973,6 +995,7 @@ validated never reaches an upstream.
 | 2026-10-22 | Phase 24 (v0.1.23): §6.8 risk signals and automatic suspension, `PAM_RISK_WINDOW_H` and `PAM_RISK_SUSPEND_AT` in §3, §4.1 menu 9. |
 | 2026-10-22 | Phase 25 (v0.1.24): §6.10 access reviews (the seven findings, certify, revoke), `PAM_REVIEW_IDLE_DAYS` and `PAM_REVIEW_CRED_DAYS` in §3, §4.1 menu 10; the risk section renumbered §6.9 (it shared 6.8 with just-in-time access). |
 | 2026-10-22 | Phase 26 (v0.1.25): §6.3.1 workload identity (the issuers file, binding an agent, Kubernetes and SPIFFE examples), `PAM_AGENT_ISSUERS_FILE` in §3, §7 the two values of `caller.identity_kind`, §9 the token as bearer. |
+| 2026-10-22 | Phase 27 (v0.1.26): §6.2 and §11 the `oauth_client` credential kind and secretless upstreams (minted tokens, cache lifetime, the 401 retry, the token-leg failure). |
 | 2026-10-21 | Phase 18 (v0.1.17): §1 postgres targets named, §6.3 the owner is stored canonically, §10 the decision response names the agent, §11 `items` as an array is skipped. |
 | 2026-10-19 | Phase 16 (v0.1.14): §6.6 the role is the control and the tripwire, §2 readyz, §8 chain paging. |
 | 2026-10-19 | Phase 15 (v0.1.13): §3 throttling knobs, §10 executing state and grace, §12 defaults. |
