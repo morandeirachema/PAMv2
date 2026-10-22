@@ -330,7 +330,8 @@ only for the audience you configured, never for anything else that issuer signs.
 pins the roots used to fetch the keys. Signatures may be RS256, ES256 or EdDSA; `alg: none`
 and everything else is refused; `exp` is required and `nbf`/`iat` are honoured with a minute of
 skew. A key the JWKS does not name triggers one refresh (at most once a minute), which is how
-an issuer's key rotation is picked up.
+an issuer's key rotation is picked up; an issuer whose keys have not loaded yet is retried at
+most every ten seconds, and a slow or unreachable JWKS delays only that issuer's tokens.
 
 Then bind the agent. It gets no key; the response carries none:
 

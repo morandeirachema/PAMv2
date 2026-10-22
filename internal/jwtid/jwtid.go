@@ -90,7 +90,10 @@ const (
 	maxJWKSBytes  = 1 << 20
 	fetchTimeout  = 10 * time.Second
 	refreshEvery  = time.Minute
-	minRSABits    = 2048
+	// retryEmpty spaces the attempts at an issuer whose keys have never
+	// loaded: sooner than a refresh, but never once per token (gap G42).
+	retryEmpty = 10 * time.Second
+	minRSABits = 2048
 )
 
 // Verifier holds the trusted issuers and their key caches.
@@ -126,7 +129,11 @@ type issuerState struct {
 	cfg         Issuer
 	client      *http.Client
 	keys        map[string]crypto.PublicKey // by kid; "" when the JWKS names none
-	lastRefresh time.Time
+	lastRefresh time.Time                   // the last fetch attempt, successful or not
+	// fetchMu lets one fetch per issuer run at a time, outside the verifier
+	// lock, so a slow or unreachable JWKS stalls only that issuer's tokens
+	// and only once per window (gap G42).
+	fetchMu sync.Mutex
 }
 
 // New builds a verifier for the issuers. A JWKS file is read now (an
@@ -360,23 +367,47 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 // refreshing it once per minute at most when the kid is unknown (a rotated
 // signer is picked up on its first token; a flood of bogus kids is not a
 // flood of fetches).
+// keyFor returns the issuer's key for kid, fetching the JWKS when the kid is
+// unknown. The verifier lock guards the key maps only and is never held across
+// the network (gap G42): one fetch per issuer runs at a time under that
+// issuer's fetchMu, callers for the same issuer wait for it and look again,
+// and every attempt, failed ones and the first included, opens a window
+// (refreshEvery, or retryEmpty while no keys have loaded) in which an unknown
+// kid is refused without another fetch. The key is found before the signature
+// is checked, so this path is reachable unauthenticated and must stay cheap.
 func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (crypto.PublicKey, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	if k, ok := lookup(st.keys, kid); ok {
+	k, ok := lookup(st.keys, kid)
+	v.mu.Unlock()
+	if ok {
 		return k, nil
 	}
 	if st.client == nil { // a file: nothing to refresh
 		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
 	}
-	if st.keys != nil && v.now().Sub(st.lastRefresh) < refreshEvery {
+	st.fetchMu.Lock()
+	defer st.fetchMu.Unlock()
+	v.mu.Lock()
+	if k, ok := lookup(st.keys, kid); ok { // fetched while this caller waited
+		v.mu.Unlock()
+		return k, nil
+	}
+	gap := refreshEvery
+	if st.keys == nil {
+		gap = retryEmpty
+	}
+	if !st.lastRefresh.IsZero() && v.now().Sub(st.lastRefresh) < gap {
+		v.mu.Unlock()
 		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
 	}
-	keys, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL)
 	st.lastRefresh = v.now()
+	v.mu.Unlock()
+	keys, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL)
 	if err != nil {
 		return nil, fmt.Errorf("%w: jwks fetch: %v", ErrInvalid, err)
 	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	st.keys = keys
 	if k, ok := lookup(st.keys, kid); ok {
 		return k, nil

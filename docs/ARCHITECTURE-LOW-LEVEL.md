@@ -339,6 +339,8 @@ splits off the certified ones (`ListCertifications`), `certifyReview` writes the
 ### 2.15 `jwtid` ✅
 
 Workload tokens (Phase 26), standard library only. `Issuer{Issuer, JWKSURL, JWKSFile, Audience, CAFile}`; `LoadIssuers`/`ParseIssuers` (strict YAML: unknown keys, an empty list, a missing audience, two or no key sources, plain `http://` off loopback and a duplicate issuer are refused); `New` (a `jwks_file` is read now and must hold a usable signing key; a `jwks_url` is fetched on first use: 10 s timeout, TLS 1.2+, optional CA pool, no redirects, 1 MiB bound); `Verifier.Verify(ctx, token) (Claims, error)`: compact JWS, `alg` ∈ {RS256 (PKCS#1 v1.5, ≥ 2048-bit), ES256 (P-256, raw R‖S), EdDSA}, anything else including `none` refused; the key by `kid` (a token with no `kid` matches only a one-key set); an unknown `kid` refreshes the JWKS at most once a minute; then, and only after the signature, `sub` present, `aud` (string or array) contains the configured audience, `exp` required and `nbf`/`iat` honoured with 60 s of skew. Every failure wraps `ErrInvalid`; `Known(issuer)` is what the registry asks before binding. `Watch` mirrors `policy.Watch` and hands over a fresh `Verifier`. `jwtidtest.Issuer` is an in-process issuer for tests (three key types, a JWKS endpoint, rotation, an outage switch).
+`keyFor` never holds the verifier lock across the network: one fetch per issuer runs under that issuer's `fetchMu`, every attempt (failed and first ones included) opens a window (`refreshEvery`, or `retryEmpty` = 10 s while no keys have loaded) in which an unknown kid is refused without a fetch, so the unauthenticated key lookup stays cheap (gap G42).
+
 ### 2.16 `oauthcc` ✅
 
 
