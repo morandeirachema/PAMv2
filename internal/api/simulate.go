@@ -184,7 +184,7 @@ func (s *Server) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	sim := simulation{Changes: []simulationChange{}, UnmatchedRules: []string{}}
 	matched := map[string]bool{}
-	registry := map[string][2]string{} // agent name -> {kind, environment}, one lookup each
+	registry := map[string][3]string{} // agent name -> {agent kind, environment, identity kind}, one lookup each
 	var after int64
 walk:
 	for {
@@ -215,19 +215,21 @@ walk:
 				sim.Skipped++
 				continue
 			}
-			// The chain names the agent and its owner; the identity kind is not
-			// recorded (every identity so far is a key), and neither are the
-			// registry attributes, so the replay applies the agent's CURRENT kind
-			// and environment (Phase 19), looked up once per agent.
+			// The chain names the agent and its owner; neither the registry
+			// attributes nor the identity kind is recorded, so the replay applies
+			// the agent's CURRENT kind and environment (Phase 19) and whether it
+			// is bound to a workload identity (Phase 26, gap G44), looked up once
+			// per agent. An agent no longer in the registry replays as a key.
 			id := &agentid.Identity{AgentName: ev.Actor, OnBehalfOf: ev.OnBehalfOf}
-			if ctxOf, ok := registry[ev.Actor]; ok {
-				id.AgentKind, id.Environment = ctxOf[0], ctxOf[1]
-			} else if k, err := s.store.GetAgentKeyByName(r.Context(), ev.Actor); err == nil {
-				registry[ev.Actor] = [2]string{k.Kind, k.Environment}
-				id.AgentKind, id.Environment = k.Kind, k.Environment
-			} else {
-				registry[ev.Actor] = [2]string{}
+			c, ok := registry[ev.Actor]
+			if !ok {
+				c = [3]string{"", "", agentid.KindKey}
+				if k, err := s.store.GetAgentKeyByName(r.Context(), ev.Actor); err == nil {
+					c = [3]string{k.Kind, k.Environment, agentid.KindOf(k)}
+				}
+				registry[ev.Actor] = c
 			}
+			id.AgentKind, id.Environment, id.Kind = c[0], c[1], c[2]
 			caller := broker.CallerOf(id)
 			from := verdictOf(live.Evaluate(caller, f["tool"], args))
 			to := verdictOf(cand.Evaluate(caller, f["tool"], args))
