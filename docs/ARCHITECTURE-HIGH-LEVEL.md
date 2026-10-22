@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–32 shipped (v0.1.32) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–33 shipped (v0.1.33) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -84,6 +84,7 @@ flowchart TB
         LNX["Machines (SSH)"]
         PG["PostgreSQL databases"]
         UP["Upstream MCP servers<br/>DB · cloud · SaaS · internal tools"]
+        API3["HTTP APIs<br/>allow-listed method + path"]
     end
 
     AG -->|"Bearer agent key"| FD
@@ -103,6 +104,7 @@ flowchart TB
     BR -->|"JIT credential"| LNX
     BR -->|"JIT role password"| PG
     BR -->|"JIT bearer / header"| UP
+    BR -->|"JIT bearer / header"| API3
 ```
 
 | Zone | Trust | What crosses the boundary |
@@ -111,7 +113,7 @@ flowchart TB
 | **H · humans** | authenticated, role-bound | REST/console with an admin key or per-user token; approvers decide parked calls; auditors read; a human's own assistant reads through `/admin/mcp` with the same token and can write nothing (30) |
 | **1 · control plane** | trusted; the only place a plaintext secret ever exists, transiently | — |
 | **2 · data** | restricted; holds ciphertext and the audit trail | the vault KEK is **not** here — a database dump alone yields nothing |
-| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header |
+| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names (33) |
 
 The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
 network interface than Zone H traffic: agents never see the administration surface.
@@ -132,6 +134,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
+| **Native tool: `http_call`** | One request to a registered HTTP API with the JIT-injected bearer or header, only for the method + path patterns the target's allow list names; the path checked segment by segment and re-encoded onto the base, redirects returned never followed, the response bounded and redacted; a miss is `http.blocked` and agent risk | ✅ Phase 33 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
@@ -210,6 +213,16 @@ the agent ask for `read_write`. `ssh_exec` was the first: the agent asks for `{t
 guard, writes the chain event, decrypts the credential, dials the machine, runs exactly that
 command, and returns `{output, exit_code, truncated}`. The credential exists in memory for the
 length of the dial and appears in no result, log or audit row.
+
+`http_call` (Phase 33) brings the same shape to the APIs an agent would otherwise be handed a
+token for. The administrator registers the base URL and an **allow list** of method + path
+patterns: the boundary BeyondTrust describes as "which services … an agent may connect to",
+written down per target. The agent names a method and a path; nothing it sends is ever parsed as
+a URL. The path is decoded and checked segment by segment (no `..`, no empty segment, no encoded
+separator, no `@`), matched against the list, and re-encoded onto the base, so the request can
+only go to the registered origin, and a redirect is handed back rather than followed, so the
+injected token cannot be carried elsewhere either. A miss on the list is a security event with
+the same weight as a blocked command.
 
 ### 5.2 Upstream MCP gateway — PAMvMCP fronts the tool
 
@@ -347,6 +360,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 33 (v0.1.33).** HTTP APIs join Zone 3 as native targets (`http_call`): one request per call to the registered origin, inside the target's allow list, the token injected per call; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-22 | **Phase 32 (v0.1.32).** Session recording (§1, §3, §6.1): with a retention set, the result the agent received is sealed beside the chain row that digests it, readable by auditors per run, every read recorded. A new store table; no change to zones. |
 | 2026-10-22 | **Phase 31 (v0.1.31).** The sub-agent of Zone 0 is real (§2, §3): a delegated bearer an orchestrator mints under policy, narrowed to its own tools and the chain's targets, the chain on every record, stopped with anything above it. No new zone or flow: the same front door, the same broker loop. |
 | 2026-10-22 | **Phase 29 (v0.1.28).** Custody rotation (§3, §4): the master key re-wraps all-or-nothing and is checked at start, the head signer rotates with an endorsed lineage every replica follows, the bootstrap key is bootstrap only. No change to zones or flows. |

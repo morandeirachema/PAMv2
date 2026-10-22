@@ -51,11 +51,14 @@ services:
       PAM_POLICY_FILE: /etc/pamvmcp/policy.yaml
       PAM_COMMAND_DENY_FILE: /etc/pamvmcp/command-deny.txt
       PAM_LOG_FORMAT: json
-      # Uncomment to pin ssh target host keys / upstream TLS:
+      # Uncomment to pin ssh target host keys / upstream and http-target TLS:
       # PAM_SSH_KNOWN_HOSTS: /etc/pamvmcp/known_hosts
       # PAM_UPSTREAM_CA: /etc/pamvmcp/upstream-ca.pem
       # Uncomment to keep every executed result, sealed, for auditors (session recording):
       # PAM_RESULT_RETENTION_DAYS: "30"
+      # http_call bounds (Phase 33): one request's time and the response bytes read.
+      # PAM_HTTP_TIMEOUT_SEC: "30"
+      # PAM_HTTP_MAX_BYTES: "1048576"
     volumes:
       # Your policy and deny list replace the shipped examples.
       - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro

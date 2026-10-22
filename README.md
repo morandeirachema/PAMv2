@@ -132,6 +132,7 @@ flowchart TB
         LNX["Machines<br/>SSH"]
         PG["PostgreSQL<br/>databases"]
         UP["Upstream MCP servers<br/>clouds · SaaS · internal tools"]
+        HTTP["HTTP APIs<br/>allow-listed method + path"]
     end
 
     AGENT --> MCP --> POL --> BRK
@@ -142,6 +143,7 @@ flowchart TB
     BRK -->|"JIT credential"| LNX
     BRK -->|"JIT role password"| PG
     BRK -->|"JIT bearer / header"| UP
+    BRK -->|"JIT bearer / header"| HTTP
 ```
 
 Two ways to broker a privilege:
@@ -149,7 +151,9 @@ Two ways to broker a privilege:
 - **Native tools.** PAMvMCP *is* the tool: `ssh_exec` dials the machine with the vaulted
   credential and runs exactly the command the policy allowed; `db_query` runs one SQL statement
   on a PostgreSQL database with the vaulted role, read-only unless policy let the agent ask
-  otherwise.
+  otherwise; `http_call` makes one request to a registered HTTP API with the vaulted token
+  injected, only to the method + path patterns the administrator allowed, redirects returned
+  rather than followed.
 - **Upstream MCP gateway.** PAMvMCP *fronts* another MCP server that holds a privilege: its
   tools are discovered, **pinned** (so a changed description cannot quietly re-instruct your
   model), namespaced `<target>__<tool>`, and brokered one call at a time with the upstream's
@@ -160,7 +164,7 @@ auditor, and a deliberately austere **AS/400 green-screen console** to use them 
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–32 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–33 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -200,7 +204,8 @@ one tag each.
 | 30 | Read-only MCP for humans' own assistants: `/admin/mcp` on the administration listener, the human's own token, eleven `pam___*` tools gated like their REST twins, every call in the trail, opt-in | ✅ v0.1.29 |
 | 31 | Delegation chains: `delegate` mints a short-lived bearer for a registered sub-agent, narrowed to tools the delegator may call and to targets the whole chain holds; `actor_chain` on every row, `caller.delegator` in policy, four-eyes over every owner in the chain, stopping the delegator stops the child | ✅ v0.1.31 |
 | 32 | Session recording: every executed result kept vault-sealed, exactly as the agent received it, for `PAM_RESULT_RETENTION_DAYS`; auditors read it per run, re-verified against the chain, every read recorded; off by default | ✅ v0.1.32 |
-| 33–43 | `http_call` · SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
+| 33 | `http_call`: one request to a registered HTTP API, only the method + path patterns its allow list names, the vaulted token injected, redirects never followed, the response bounded and redacted | ✅ v0.1.33 |
+| 34–43 | SSH certificates · ephemeral database roles · rotation on the target · Kubernetes discovery · approval channels · SIEM streaming · Kubernetes tools · `winrm_exec` · SQL Server · evidence packs | ⬜ |
 
 ## Quick start
 

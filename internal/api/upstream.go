@@ -54,6 +54,28 @@ func mintKey(credID int64) string { return "cred:" + strconv.FormatInt(credID, 1
 // (Phase 27); the redactor then carries the mint key so a 401 can forget it.
 // On an error the redactor is still returned when it has one.
 func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Client, *redactor, error) {
+	hdr, red, err := s.injectedHeader(ctx, t)
+	if err != nil {
+		return nil, red, err
+	}
+	client, err := mcp.NewClient(s.opts.Upstream, t.URL, hdr)
+	if err != nil {
+		return nil, red, err
+	}
+	if err := client.Initialize(ctx); err != nil {
+		return nil, red, red.err(err)
+	}
+	return client, red, nil
+}
+
+// injectedHeader opens a target's bearer, header or oauth_client credential
+// into the header PAMvMCP sends on the agent's behalf: the gateway's toward an
+// mcp target, http_call's toward an http target (Phase 33). Every value is
+// marked opened for the broker's redactor and kept in the returned redactor
+// for error text; for an oauth_client credential the header carries a token
+// minted from the vaulted client secret, and the redactor the mint key. On an
+// error the redactor is still returned when it has one.
+func (s *Server) injectedHeader(ctx context.Context, t *store.Target) (http.Header, *redactor, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("inventory unavailable: %w", err)
@@ -87,14 +109,7 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 			hdr.Set("Authorization", "Bearer "+tok)
 		}
 	}
-	client, err := mcp.NewClient(s.opts.Upstream, t.URL, hdr)
-	if err != nil {
-		return nil, red, err
-	}
-	if err := client.Initialize(ctx); err != nil {
-		return nil, red, red.err(err)
-	}
-	return client, red, nil
+	return hdr, red, nil
 }
 
 // redactor replaces injected secret values with "[redacted]" in anything an

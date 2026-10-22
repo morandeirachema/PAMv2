@@ -36,6 +36,8 @@ var findingExact = map[string]bool{
 	store.ActionInsufficientScope: true,
 	store.ActionBootstrapRefused:  true,
 	store.ActionAgentSuspended:    true,
+	// Phase 33: a request outside an http target's allow list.
+	store.ActionHTTPBlocked: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below

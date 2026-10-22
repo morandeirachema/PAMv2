@@ -6,6 +6,47 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.33 — 2026-10-22
+
+- Phase 33 — the `http_call` native tool. Target kind `http` (migration `0017_target_allow`):
+  a base URL (https, or plain http only with `PAM_UPSTREAM_ALLOW_HTTP`; no user info, query or
+  fragment) and an allow list of `METHOD /path/pattern` entries (`GET`, `HEAD`, `POST`, `PUT`,
+  `PATCH`, `DELETE`; `*` is one segment, a final `**` the subtree), parsed at creation exactly as
+  the tool parses it. One `bearer`, `header` or `oauth_client` credential per target, as for an
+  `mcp` target; the Phase 27 token leg applies unchanged.
+- `http_call {target, method, path, query?, body?, content_type?}` (`internal/httpexec`,
+  `api/tool_http.go`). The request's shape is checked before policy (`ArgChecker`): `.`/`..` in
+  any encoding, `//host`, encoded slashes and backslashes, `@`, double encoding, query or fragment
+  characters in the path, whitespace, control characters, a body on a `GET`/`HEAD` and a content
+  type that is not a media type are `failed` before anyone is asked to approve, as is a path or
+  query not in its canonical form (the refusal names it), so what policy matches is what is
+  sent. Then grant →
+  allow list → credential → decrypt (`MarkOpened`) → one request. A miss on the allow list is
+  `http.blocked` under the agent (alerted, a risk signal worth 5 like `command.blocked`, an OCSF
+  Detection Finding) and nothing is sent. The URL is the decoded segments re-encoded onto the
+  base, never agent input parsed as a URL, and must still name the registered origin. The agent
+  sets no header; proxies from the environment are ignored; TLS 1.2+ under `PAM_UPSTREAM_CA`;
+  redirects are returned with their `Location` and never followed.
+- `PAM_HTTP_TIMEOUT_SEC` (30, 1–600) and `PAM_HTTP_MAX_BYTES` (1 MiB, 1 KiB–64 MiB) bound one
+  request. The result is `{status, headers, body, bytes, truncated}` with a short header
+  allowlist, the body JSON-decoded when the server says JSON, text otherwise, never a non-UTF-8
+  body; a 4xx/5xx is an executed result. The broker's redactor and result cap apply. `list_targets`
+  shows an http target's URL and allow list. Policy sees `args.method`/`args.path`/`args.query`,
+  exactly as they are sent.
+- `api.injectedHeader` is factored out of the gateway's `upstreamClient`, so `mcp` and `http`
+  targets open their credential the same way. `store.TargetKindHTTP`, `Target.Allow`,
+  `store.ActionHTTPBlocked`; storetest `httpTarget`. The console creates http targets (one allow
+  entry per line) and lists them with their allow list.
+- Proof: `api.TestHTTPCall` (an in-process TLS API accepting only the vaulted bearer and recording
+  every request: an allowed GET; non-canonical spellings refused naming the canonical form; four
+  allow-list misses and ten escape-shaped paths reach nothing,
+  the misses are `http.blocked` and in the agent's risk; a cross-origin redirect is returned and
+  the other origin sees nothing; a 10 000-byte body is cut at 4 096 and `truncated`; an echoed
+  bearer is redacted; a POST parks and reaches the API only after an approver decides; an
+  ungranted http target is invisible and unreachable; the credential is in no result, trail or
+  chain row), `TestHTTPCallOAuthClient` (minted tokens only, a revoked one replaced once, the
+  client secret never at the API), the `httpexec` unit tests, `config.TestHTTPCallBounds`.
+
 ## v0.1.32 — 2026-10-22
 
 - Phase 32 — session recording. `PAM_RESULT_RETENTION_DAYS` (0 = off, the default; up to

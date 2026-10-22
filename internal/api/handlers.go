@@ -14,6 +14,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -94,6 +95,8 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		Port     int    `json:"port"`
 		URL      string `json:"url"`
 		Database string `json:"database"`
+		// Allow: kind http only, one "METHOD /path/pattern" per entry (Phase 33).
+		Allow []string `json:"allow"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -147,8 +150,30 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.URL = in.URL
+	case store.TargetKindHTTP:
+		// The base URL gets the gateway's scheme rule (the injected credential
+		// travels on it), and the allow list is parsed exactly as http_call
+		// will parse it, so a target that exists is a target that can be used.
+		base, err := httpexec.ValidateBase(in.URL, s.opts.Upstream.AllowHTTP)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		allow := make([]string, 0, len(in.Allow))
+		for _, e := range in.Allow {
+			allow = append(allow, strings.Join(strings.Fields(e), " "))
+		}
+		if _, err := httpexec.ParseAllow(allow); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.URL, t.Allow = base.String(), allow
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres or mcp")
+		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mcp or http")
+		return
+	}
+	if len(in.Allow) > 0 && t.Kind != store.TargetKindHTTP {
+		writeError(w, http.StatusBadRequest, "allow applies to an http target only")
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
@@ -156,7 +181,11 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "target.create", fmt.Sprintf("target:%s kind:%s id:%d url:%s", t.Name, t.Kind, t.ID, broker.Field(t.URL, 120)))
+	detail := fmt.Sprintf("target:%s kind:%s id:%d url:%s", t.Name, t.Kind, t.ID, broker.Field(t.URL, 120))
+	if t.Kind == store.TargetKindHTTP {
+		detail += " allow:" + broker.Field(strings.Join(t.Allow, ", "), 400)
+	}
+	s.audit(r.Context(), p.Name, "target.create", detail)
 	writeJSON(w, http.StatusCreated, t)
 }
 
@@ -238,7 +267,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Kind == "" {
-		if t.Kind == store.TargetKindMCP {
+		if t.Kind == store.TargetKindMCP || t.Kind == store.TargetKindHTTP {
 			in.Kind = store.CredBearer
 		} else {
 			in.Kind = store.CredPassword
@@ -273,10 +302,10 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "username (the database role) is required")
 			return
 		}
-	case store.TargetKindMCP:
+	case store.TargetKindMCP, store.TargetKindHTTP:
 		switch {
 		case in.Kind != store.CredBearer && in.Kind != store.CredHeader && in.Kind != store.CredOAuthClient:
-			writeError(w, http.StatusBadRequest, "an mcp target takes a bearer, header or oauth_client credential")
+			writeError(w, http.StatusBadRequest, "an "+t.Kind+" target takes a bearer, header or oauth_client credential")
 			return
 		case in.Kind == store.CredHeader && !headerNameRE.MatchString(in.HeaderName):
 			writeError(w, http.StatusBadRequest, "header_name is required for a header credential")
@@ -302,7 +331,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		// One injected credential per upstream: a second would silently win or lose.
 		existing, _ := s.store.ListCredentials(r.Context(), t.ID)
 		if len(existing) > 0 {
-			writeError(w, http.StatusConflict, "an mcp target holds one credential; delete the existing one first")
+			writeError(w, http.StatusConflict, "an "+t.Kind+" target holds one credential; delete the existing one first")
 			return
 		}
 	}
