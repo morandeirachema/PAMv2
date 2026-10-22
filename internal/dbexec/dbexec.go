@@ -109,23 +109,81 @@ func (c Config) sslmode() string {
 // unlike a shell command's exit code, a failed statement did nothing the agent
 // should read a result from.
 func (c Config) Query(ctx context.Context, host string, port int, dbname, user, secret, sql string, readOnly bool) (Result, error) {
-	// Refusals that need no connection come first: exactly one statement (the
-	// simple protocol would happily run several) and no server-side escape hatch.
+	return c.QueryLeg(ctx, Leg{Host: host, Port: port, Database: dbname, User: user, Secret: secret}, sql, readOnly)
+}
+
+// Leg is one connection to a target database: where, as whom, and the
+// application_name the server shows for it in pg_stat_activity.
+type Leg struct {
+	Host     string
+	Port     int
+	Database string
+	User     string
+	Secret   string
+	// App is the application_name; empty means "pamvmcp db_query".
+	App string
+}
+
+// appNameMax is PostgreSQL's identifier length (NAMEDATALEN − 1): the server
+// silently cuts an application_name past it.
+const appNameMax = 63
+
+// AppName is the application_name a brokered statement runs under,
+// `pamvmcp:<agent>:<call>`, so pg_stat_activity and the server's logs name
+// the agent and the call the chain records. The agent is clipped so the call
+// id, the join key, always survives the server's 63-byte cut.
+func AppName(agent, callID string) string {
+	room := appNameMax - len("pamvmcp:") - 1 - len(callID)
+	if room < 0 {
+		room = 0
+	}
+	if len(agent) > room {
+		agent = agent[:room]
+	}
+	return "pamvmcp:" + agent + ":" + callID
+}
+
+// Precheck refuses what needs no connection to refuse: more than one
+// statement (the simple protocol would happily run several) and the built-in
+// escape hatches. QueryLeg applies it; a caller that must do work on the
+// server before the statement (an ephemeral role, Phase 35) applies it first.
+func Precheck(sql string) error {
 	if strings.Count(strings.TrimRight(strings.TrimSpace(sql), ";"), ";") > 0 {
-		return Result{}, errors.New("db_query runs exactly one statement")
+		return errors.New("db_query runs exactly one statement")
 	}
 	if RefusedByTripwire(sql) {
-		return Result{}, ErrEscapeHatch
+		return ErrEscapeHatch
 	}
+	return nil
+}
+
+// connConfig builds the connection settings for one leg.
+func (c Config) connConfig(leg Leg) (*pgx.ConnConfig, error) {
 	cfg, err := pgx.ParseConfig("")
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	cfg.Host, cfg.Port, cfg.Database, cfg.User, cfg.Password = host, uint16(port), dbname, user, secret // #nosec G115 -- validated 1..65535 by the API
+	cfg.Host, cfg.Port, cfg.Database, cfg.User, cfg.Password = leg.Host, uint16(leg.Port), leg.Database, leg.User, leg.Secret // #nosec G115 -- validated 1..65535 by the API
 	cfg.ConnectTimeout = c.timeout()
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol // one round trip; the statement is the whole message
 	cfg.RuntimeParams["application_name"] = "pamvmcp db_query"
+	if leg.App != "" {
+		cfg.RuntimeParams["application_name"] = leg.App
+	}
 	if err := applySSLMode(cfg, c.sslmode()); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// QueryLeg is Query with the connection named by leg.
+func (c Config) QueryLeg(ctx context.Context, leg Leg, sql string, readOnly bool) (Result, error) {
+	// Refusals that need no connection come first.
+	if err := Precheck(sql); err != nil {
+		return Result{}, err
+	}
+	cfg, err := c.connConfig(leg)
+	if err != nil {
 		return Result{}, err
 	}
 
@@ -133,7 +191,7 @@ func (c Config) Query(ctx context.Context, host string, port int, dbname, user, 
 	defer cancel()
 	conn, err := pgx.ConnectConfig(qctx, cfg)
 	if err != nil {
-		return Result{}, fmt.Errorf("db auth failed: %w", redact(err, secret))
+		return Result{}, fmt.Errorf("db auth failed: %w", redact(err, leg.Secret))
 	}
 	defer conn.Close(context.Background())
 

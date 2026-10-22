@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: pamvmcp
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.34
+          image: ghcr.io/morandeirachema/pamvmcp:v0.1.35
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }

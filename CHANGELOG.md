@@ -6,6 +6,36 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.35 — 2026-10-22
+
+- Phase 35 — ephemeral database roles. A postgres target takes a new credential kind,
+  `ephemeral_role`: `username` is an administrative login holding `CREATEROLE` and `ADMIN` on a
+  `template` role, the vaulted secret is that login's password, and `template` (a plain
+  identifier, never a predefined `pg_` role) is what each call's role joins. `db_query` picks it
+  with `username` set to the template; `list_credentials` shows the template and never the
+  administrative login.
+- Per call, inside `Execute`: `CREATE ROLE pam_<call id> LOGIN INHERIT IN ROLE <template> VALID
+  UNTIL <server clock + PAM_DB_TIMEOUT_SEC + 30 s> CONNECTION LIMIT 1`, its fresh 32-byte password
+  sent only as a SCRAM-SHA-256 verifier (no statement log holds it), granted to the
+  administrative login in the same transaction; the statement runs as the new role (one
+  statement, the tripwire, `READ ONLY` unless `read_write`, all as before); then, detached from
+  the call's cancellation, its sessions are terminated, what it created is reassigned to the
+  template, `DROP OWNED`, `DROP ROLE`. A refusal that needs no connection creates nothing.
+- Every `db_query` connection now carries `application_name = pamvmcp:<agent>:<call id>`, and the
+  minted role is named by the same id, so `pg_stat_activity` and the server's logs join the chain
+  by the call. `broker.CallIDOf(ctx)` gives a tool the id of the call it executes.
+- A drop that cannot run is `db.role_drop_failed` under `system` (an OCSF Detection Finding),
+  alerted; the call's result stands and VALID UNTIL ends the leftover role's logins. Migration
+  `0019_credential_template`; `store.CredEphemeralRole`, `Credential.Template`; the console's
+  credential screens take a template.
+- Proof: `dbexec.TestQueryJITEphemeral` (live: membership, one connection, VALID UNTIL, a SCRAM
+  verifier on record, template-bounded reads, `pg_stat_activity` attribution, a lingering session
+  ended by the drop, a created table handed to the template, failed creations leave no role),
+  `TestEphemeralNames`, `api.TestDBQueryEphemeral` (live through `/mcp`: five calls each run as
+  `pam_<call id>` and are gone after, a failed drop recorded and alerted while the call stays
+  executed, no password anywhere), `TestEphemeralCredential`, `broker.TestCallIDOf`, storetest
+  `credentialTemplate` on both stores.
+
 ## v0.1.34 — 2026-10-22
 
 - Phase 34 — SSH certificates: secretless hosts. A new credential kind, `ssh_ca`, holds an SSH

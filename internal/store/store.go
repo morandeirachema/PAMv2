@@ -78,6 +78,11 @@ const (
 	// key the host accepts exists anywhere: each call signs its own short-lived
 	// certificate.
 	CredSSHCA = "ssh_ca"
+	// CredEphemeralRole is a postgres administrative login holding CREATEROLE
+	// (Phase 35): Username is that role, the vaulted secret its password, and
+	// Template the role a login minted per call joins. The statement runs as
+	// the minted role, which is dropped after the call; no standing login is used.
+	CredEphemeralRole = "ephemeral_role"
 )
 
 // Credential is a vaulted secret for a target. SecretEnc is the vault token and
@@ -99,7 +104,10 @@ type Credential struct {
 	// PublicKey applies to Kind=ssh_ca: the authority's public key as an
 	// authorized_keys line, the TrustedUserCAKeys entry hosts install. Public
 	// by nature; derived from the private key when the row is created.
-	PublicKey string    `json:"public_key,omitempty"`
+	PublicKey string `json:"public_key,omitempty"`
+	// Template applies to Kind=ephemeral_role: the role whose privileges the
+	// per-call login inherits (Phase 35). Not a secret.
+	Template  string    `json:"template,omitempty"`
 	SecretEnc string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 }

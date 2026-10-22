@@ -39,4 +39,8 @@ func TestMap(t *testing.T) {
 	if r := Map([]store.AuditEvent{{ID: 5, TS: time.Now(), Actor: "carol", Action: store.ActionRunResultRead, Detail: "call:x"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 2 || r["type_uid"] != ClassAPIActivity*100+2 {
 		t.Fatalf("%v", r)
 	}
+	// Phase 35: an ephemeral role that outlived its call is a finding.
+	if !IsFinding(store.ActionDBRoleDropFailed) {
+		t.Fatal("db.role_drop_failed is a security finding")
+	}
 }

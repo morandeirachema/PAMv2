@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–34 (v0.1.34). Every section is live.
+> Last updated: 2026-10-22 · Reflects: Phases 0–35 (v0.1.35). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -265,6 +265,9 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/3/credentials \
 # bearer (Authorization: Bearer …), header (any other header name) or oauth_client
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
   -d '{"kind":"header","header_name":"X-Api-Key","secret":"…"}'
+# an administrative login that mints a role per db_query call (§6.13): no standing login
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/2/credentials \
+  -d '{"kind":"ephemeral_role","username":"pamvmcp_minter","template":"reporting_ro","secret":"…"}'
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/credentials/2
 ```
@@ -506,7 +509,8 @@ underneath PAMvMCP), the call is refused before anything reaches the host.
 
 ### 6.6 Querying a database: `db_query`
 
-A `postgres` target takes a `password` credential whose `username` is the database role. The
+A `postgres` target takes a `password` credential whose `username` is the database role, or an
+`ephemeral_role` credential that creates a role for each call and drops it after (§6.13). The
 agent runs **one statement per call**:
 
 ```json
@@ -537,6 +541,10 @@ at `PAM_DB_MAX_ROWS` and the result at `PAM_MAX_RESULT_BYTES`; a SQL error is a 
 outcome with the server's message. `PAM_DB_SSLMODE` is `require` by default; use `verify-full`
 with a CA in production and `disable` only in a lab, since the injected password would travel
 in the clear.
+
+Every connection names itself to the server: `application_name` is `pamvmcp:<agent>:<call id>`
+(the agent clipped so the id always fits PostgreSQL's 63 bytes), so `pg_stat_activity` and a
+server log with `%a` in `log_line_prefix` join the audit chain by the call's id.
 
 ### 6.7 What comes back is scrubbed: result redaction
 
@@ -855,6 +863,72 @@ operations behind an approval if a replay would matter.
 `list_targets` shows the agent an http target's URL and allow list, so it can tell what it may
 ask for. Console: menu 1 creates http targets (one allow entry per line) and lists each with its
 allow list.
+
+### 6.13 Ephemeral database roles: no standing login
+
+A `password` credential is a login that exists all the time, waiting to be used. An
+`ephemeral_role` credential vaults something else: a login whose only power is to **create a
+role for one call**. For each `db_query` call PAMvMCP creates `pam_<call id>`, a member of a
+template role and of nothing else, runs the statement as it, and drops it. Before and after the
+call no login can do what the call did.
+
+Set it up once per database (PostgreSQL 16 or later for the grant options below):
+
+```sql
+-- what the agent's statements may do: grant it to a NOLOGIN template, as narrowly as for any role
+CREATE ROLE reporting_ro NOLOGIN;
+GRANT USAGE ON SCHEMA sales TO reporting_ro;
+GRANT SELECT ON sales.invoices, sales.customers TO reporting_ro;
+-- the vaulted login: it can create roles and add them to the template, and nothing else
+CREATE ROLE pamvmcp_minter LOGIN CREATEROLE PASSWORD '…';
+GRANT reporting_ro TO pamvmcp_minter WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
+```
+
+Never make the administrative login a superuser, and keep `CREATEDB`, `REPLICATION` and
+`BYPASSRLS` off it. `INHERIT FALSE, SET FALSE` means it can hand the template's privileges to the
+roles it mints without holding them itself. Then vault it on the target (§6.2) with
+`"kind":"ephemeral_role","username":"pamvmcp_minter","template":"reporting_ro"`. The template is a
+plain identifier, matched exactly, and is never one of PostgreSQL's predefined `pg_` roles.
+
+Per call, in this order:
+
+1. The connection-free refusals (the deny list, one statement, the tripwire) run first; a refused
+   statement creates nothing.
+2. The administrative login, in one transaction: `CREATE ROLE pam_<call id> LOGIN INHERIT
+   IN ROLE reporting_ro VALID UNTIL <server time + PAM_DB_TIMEOUT_SEC + 30 s> CONNECTION LIMIT 1`.
+   The password is 32 fresh random bytes and reaches the server only as a SCRAM-SHA-256
+   verifier, so not even a `log_statement = 'ddl'` log holds it. In the same transaction it grants
+   itself the new role, which is what lets it clean up afterwards.
+3. The statement runs as `pam_<call id>` exactly as with a password credential: `READ ONLY`
+   unless `mode: read_write`, the timeout set on the server, rows bounded.
+4. Whatever happened (success, SQL error, timeout), the administrative login ends the role's
+   sessions, `REASSIGN OWNED BY pam_<call id> TO reporting_ro` (a table a `read_write` call
+   created stays, owned by the template), `DROP OWNED`, `DROP ROLE`.
+
+The agent chooses the credential by the template: `{"username":"reporting_ro"}` in `db_query`'s
+arguments when a target holds several, and `list_credentials` shows it that way. The result says
+which role ran the statement:
+
+```json
+→ {"status":"executed","result":{"username":"pam_3f9c…","template":"reporting_ro","valid_until":"2026-10-22T15:30:45Z","mode":"read_only","rows":[…],…}}
+```
+
+**Attribution.** The minted role is named by the call id the chain records, and the connection's
+`application_name` is `pamvmcp:<agent>:<call id>`. A row in `pg_stat_activity`, a line in the
+server log, an object's owner before the drop: each leads straight to the `broker.tool_call.*`
+rows of that call.
+
+**When the drop fails** (the administrative login was disabled mid-call, the server went away),
+the call's result still stands (the statement ran) and PAMvMCP writes `db.role_drop_failed` under
+`system` (`target:`, `role:`, `template:`, `call:`, `agent:`, `valid_until:`, `reason:`), an OCSF
+Detection Finding, and raises the same alert. `VALID UNTIL` is the backstop: the leftover role
+cannot log in after the call's window. There is no sweep; list and remove leftovers with:
+
+```sql
+SELECT rolname, rolvaliduntil FROM pg_roles
+ WHERE rolname ~ '^pam_[0-9a-f]{24}$' AND rolvaliduntil < now();
+-- for each: REASSIGN OWNED BY … TO reporting_ro; DROP OWNED BY …; DROP ROLE …;
+```
 
 ## 7. Policy
 
@@ -1368,6 +1442,8 @@ validated never reaches an upstream.
 | `400 unknown agent` on a grant | Grants name existing agents only |
 | `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |
 | `ssh_exec` → `failed: ssh auth failed` | The vaulted credential is wrong for that host, or the host key did not match the pin |
+| `db_query` → `failed: ephemeral role not created: … permission denied to grant role` | The administrative login lacks `ADMIN OPTION` on the template, or `CREATEROLE` (§6.13) |
+| `db.role_drop_failed` in the trail | A role minted for a call could not be dropped; it expires with its `VALID UNTIL`, remove it by hand (§6.13) |
 | `ssh_exec` → `failed: target has several credentials` | Pass `username` to pick the account |
 | `http_call` → `failed: request blocked: not in the target's allow list` | The method and path are well formed but no allow entry names them; see `http.blocked` in the audit trail. Widen the list on purpose (recreate the target) or have the agent ask for what is listed (§6.12) |
 | `http_call` → `failed: http request refused: path …` | The path is not a plain absolute path (`..`, `//`, an encoded slash, `@`, a `?` in the path, …); refused before policy (§6.12) |
@@ -1393,6 +1469,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | Phase 35 (v0.1.35): §6.13 ephemeral database roles (setup, the four steps, attribution, a failed drop and its cleanup), §6.2 the `ephemeral_role` credential, §6.6 `application_name`. |
 | 2026-10-22 | Phase 34 (v0.1.34): §6.5.1 hosts without passwords (the `ssh_ca` credential, `TrustedUserCAKeys`, what a certificate carries, `ssh.cert_issued`, revocation by validity, replacing the authority), §6.2 the `ssh_ca` example, `PAM_SSH_CERT_TTL_SEC` and `PAM_SSH_CERT_SOURCE` in §3, §13 three rows. |
 | 2026-10-22 | Phase 33 (v0.1.33): §6.12 `http_call` (the allow list, the order of checks, what comes back, the token leg), §6.1 http targets, §6.2 their credentials, §1 the target kinds, `PAM_HTTP_TIMEOUT_SEC` and `PAM_HTTP_MAX_BYTES` in §3, §4.1 menu 1, §13 four rows. |
 | 2026-10-22 | Phase 32 (v0.1.32): §8.1 session recording (what is kept, how it rests, the read endpoint and `verified`, every read recorded, the console and `pam___get_result`, an unrecorded result); `PAM_RESULT_RETENTION_DAYS` in §3. |

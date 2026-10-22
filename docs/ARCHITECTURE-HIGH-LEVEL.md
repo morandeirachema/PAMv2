@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–34 shipped (v0.1.34) (status column below).
+> Last updated: 2026-10-22 · Reflects: Phases 0–35 shipped (v0.1.35) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -136,6 +136,7 @@ network interface than Zone H traffic: agents never see the administration surfa
 | **SSH certificates** | An `ssh_ca` credential: hosts trust a certificate authority only the vault holds and have no password; each call presents a certificate signed for it alone (one principal, minutes of validity, the call in its key id, optionally one network), recorded before it is presented | ✅ Phase 34 |
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
 | **Native tool: `http_call`** | One request to a registered HTTP API with the JIT-injected bearer or header, only for the method + path patterns the target's allow list names; the path checked segment by segment and re-encoded onto the base, redirects returned never followed, the response bounded and redacted; a miss is `http.blocked` and agent risk | ✅ Phase 33 |
+| **Ephemeral database roles** | An `ephemeral_role` credential: the vaulted login only mints `pam_<call id>` in a template role for one call, the statement runs as it, it is dropped after; no standing login; the server names agent and call | ✅ Phase 35 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
@@ -210,7 +211,10 @@ privilege that exists only for the duration of a task.
 
 The broker itself performs the privileged action with the vaulted credential. `db_query` runs
 one SQL statement with the vaulted role password, in a READ ONLY transaction unless policy let
-the agent ask for `read_write`. `ssh_exec` was the first: the agent asks for `{target, command}`; PAMvMCP checks the grant, runs the command
+the agent ask for `read_write`. With an `ephemeral_role` credential (Phase 35) the vaulted login
+is not the one the statement runs as: it creates a role for the call, a member of a template
+role, valid for minutes, and drops it after, so on the database there is no standing login that
+can do what the agent did, and the role's name is the call's id. `ssh_exec` was the first: the agent asks for `{target, command}`; PAMvMCP checks the grant, runs the command
 guard, writes the chain event, decrypts the credential, dials the machine, runs exactly that
 command, and returns `{output, exit_code, truncated}`. The credential exists in memory for the
 length of the dial and appears in no result, log or audit row. With an `ssh_ca` credential
@@ -363,6 +367,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-22 | **Phase 35 (v0.1.35).** Ephemeral database roles (§3, §5.1): a database target can hold a login that only mints a per-call role in a template, so no standing database login exists; connections name the agent and call to the server. No change to zones; the database leg of §5.1 gains a create and a drop around the statement. |
 | 2026-10-22 | **Phase 34 (v0.1.34).** SSH certificates (§3, §5.1): a host can trust PAMvMCP's vaulted authority instead of holding a password; every call signs its own short-lived certificate, recorded before it is presented. No change to zones; the credential leg of §6.1 signs instead of injecting. |
 | 2026-10-22 | **Phase 33 (v0.1.33).** HTTP APIs join Zone 3 as native targets (`http_call`): one request per call to the registered origin, inside the target's allow list, the token injected per call; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-22 | **Phase 32 (v0.1.32).** Session recording (§1, §3, §6.1): with a retention set, the result the agent received is sealed beside the chain row that digests it, readable by auditors per run, every read recorded. A new store table; no change to zones. |
