@@ -144,7 +144,7 @@ ${rows}
   targets: {
     async load() { try { S.data.rows = await api('GET', '/api/targets'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.kind === 'http' ? t.url + '  [' + (t.allow || []).join(', ') + ']' : t.kind === 'k8s' || t.kind === 'winrm' ? t.url + (t.ca ? '  [CA pinned]' : '  [system roots]') : t.host + ':' + t.port + (t.database ? '/' + t.database : ''))}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.kind === 'http' ? t.url + '  [' + (t.allow || []).join(', ') + ']' : t.kind === 'k8s' || t.kind === 'winrm' ? t.url + (t.ca ? '  [CA pinned]' : '  [system roots]') : t.host + ':' + t.port + (t.database ? '/' + t.database : '') + (t.kind === 'mssql' ? (t.ca ? '  [CA pinned]' : '  [system roots]') : ''))}</td></tr>`).join('');
       return header('Work with Targets') + `
  Type options, press Enter.
    2=Credentials   3=Grants   4=Delete   5=Display   7=Upstream tools   8=Pin upstream
@@ -174,15 +174,15 @@ ${rows}
  Type choices, press Enter.
 
    Name . . . . . . . . <input id="f-name" size="30" autocomplete="off">   <span class="dim">lowercase, digits, hyphens</span>
-   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="postgres">postgres</option><option value="mcp">mcp</option><option value="http">http</option><option value="k8s">k8s</option><option value="winrm">winrm</option></select>
-   Host (ssh/postgres)  <input id="f-host" size="40" autocomplete="off">
-   Port (ssh/postgres)  <input id="f-port" size="6" autocomplete="off">   <span class="dim">blank = 22 for ssh, 5432 for postgres</span>
-   Database (postgres)  <input id="f-db" size="30" autocomplete="off">
+   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="postgres">postgres</option><option value="mssql">mssql</option><option value="mcp">mcp</option><option value="http">http</option><option value="k8s">k8s</option><option value="winrm">winrm</option></select>
+   Host (ssh/pg/mssql)  <input id="f-host" size="40" autocomplete="off">
+   Port (ssh/pg/mssql)  <input id="f-port" size="6" autocomplete="off">   <span class="dim">blank = 22 for ssh, 5432 for postgres, 1433 for mssql</span>
+   Database (pg/mssql)  <input id="f-db" size="30" autocomplete="off">
    URL (mcp/http/k8s/winrm) <input id="f-url" size="60" autocomplete="off">   <span class="dim">https://…/mcp, an http API's base, a k8s API server https://host:6443, or WinRM https://host:5986/wsman</span>
    Allow (http) . . . . <textarea id="f-allow" autocomplete="off"></textarea>
    <span class="dim">One METHOD /path/pattern per line, e.g. GET /v1/items/*   (* = one segment, a final ** = the subtree)</span>
-   CA (k8s/winrm) . . . <textarea id="f-ca" autocomplete="off"></textarea>
-   <span class="dim">The cluster's or the host's CA, PEM; blank trusts the system roots</span>
+   CA (k8s/winrm/mssql) <textarea id="f-ca" autocomplete="off"></textarea>
+   <span class="dim">The cluster's, the host's or the database server's CA, PEM; blank trusts the system roots</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
@@ -190,7 +190,7 @@ ${rows}
       if (kind === 'mcp') { body.url = v('f-url'); }
       else if (kind === 'http') { body.url = v('f-url'); body.allow = document.getElementById('f-allow').value.split('\n').map(s => s.trim()).filter(Boolean); }
       else if (kind === 'k8s' || kind === 'winrm') { body.url = v('f-url'); const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; }
-      else { body.host = v('f-host'); if (v('f-port')) body.port = parseInt(v('f-port'), 10); if (kind === 'postgres') body.database = v('f-db'); }
+      else { body.host = v('f-host'); if (v('f-port')) body.port = parseInt(v('f-port'), 10); if (kind === 'postgres' || kind === 'mssql') body.database = v('f-db'); if (kind === 'mssql') { const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; } }
       try { const t = await api('POST', '/api/targets', body); back(); say(`Target ${t.name} created (id ${t.id})`); } catch (e) { say(e.message, true); }
     }
   },
@@ -226,15 +226,15 @@ ${rows}
       const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option><option value="ssh_ca">ssh_ca</option>'
         : t.kind === 'postgres' ? '<option value="password">password</option><option value="ephemeral_role">ephemeral_role</option>'
         : t.kind === 'k8s' ? '<option value="bearer">bearer</option>'
-        : t.kind === 'winrm' ? '<option value="password">password</option>'
+        : t.kind === 'winrm' || t.kind === 'mssql' ? '<option value="password">password</option>'
         : '<option value="bearer">bearer</option><option value="header">header</option>';
       return header(`Create Credential — ${esc(t.name)}`) + `
  Type choices, press Enter.
 
    Kind . . . . . . . . <select id="f-kind">${kinds}</select>
-   Username . . . . . . <input id="f-user" size="30" autocomplete="off">   <span class="dim">the account (ssh), the database role (postgres), the service account (k8s), or a local Windows account (winrm)</span>
+   Username . . . . . . <input id="f-user" size="30" autocomplete="off">   <span class="dim">the account (ssh), the database role (postgres), the service account (k8s), a local Windows account (winrm), or a SQL login (mssql)</span>
    Header name  . . . . <input id="f-hdr" size="30" autocomplete="off">   <span class="dim">header kind only, e.g. X-Api-Key</span>
-   Template . . . . . . <input id="f-tpl" size="30" autocomplete="off">   <span class="dim">ephemeral_role only: the role each call's login joins</span>
+   Template . . . . . . <input id="f-tpl" size="30" autocomplete="off">   <span class="dim">ephemeral_role: the role each call's login joins; mssql: the read-only user read_only runs as</span>
    Secret . . . . . . . <textarea id="f-secret" autocomplete="off"></textarea>
    <span class="dim">Paste a password, a PEM private key, or a bearer (for k8s, the service account's token). It is sealed in the vault on Enter.</span>
    <span class="dim">ssh_ca: the certificate authority's private key; Username is the principal. Hosts trust its public key.</span>

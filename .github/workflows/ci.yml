@@ -75,6 +75,35 @@ jobs:
         run: go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight'
 
 
+  mssql:
+    # db_query's SQL Server leg (Phase 42) against a real server: the server's
+    # own parse, the read-only user, ApplicationIntent and the commit. The
+    # container's certificate is its self-signed fallback, hence require.
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Pam-Test-Pa55-2022
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pam-Test-Pa55-2022 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: SQL Server live suites
+        env:
+          PAM_TEST_MSSQL_URL: sqlserver://sa:Pam-Test-Pa55-2022@localhost:1433?database=master&encrypt=true&TrustServerCertificate=true
+          PAM_TEST_MSSQL_TLS: require
+        # -p 1: both packages build the same fixture in the same database.
+        run: go test -race -count=1 -p 1 -v ./internal/mssqlexec ./internal/api -run 'TestMSSQLLive'
+
+
   image:
     runs-on: ubuntu-latest
     steps:

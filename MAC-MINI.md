@@ -1,0 +1,105 @@
+# MAC-MINI.md — work that runs on the Mac mini
+
+The maintainer builds PAMvMCP on two machines. The **MacBook** runs Go and node only: no
+Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. The **Mac mini**
+is where everything that needs that software is run. This file is the hand-off between them.
+Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
+
+**State (2026-10-23).** Phases 0–42 shipped on `main` (v0.1.42). GitHub Actions has not started
+a job since v0.1.30: the runs fail at once with "recent account payments have failed or your
+spending limit needs to be increased" (Billing & plans). So **none of the live suites written
+since then has run anywhere**. Until Actions is back, the Mac mini is the only place they run.
+
+When an item below passes, tick it here and note the date. When it fails, fix it in a
+follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unreleased` in
+`CHANGELOG.md`, and leave the phase's tag where it is.
+
+## 1. Phase 42 — SQL Server `db_query` (the reason this file exists)
+
+- [ ] `mssqlexec.TestMSSQLLiveQuery` and `api.TestMSSQLLiveDBQuery` pass against a real SQL Server.
+
+The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
+that proves what PAMvMCP sends and in what order, but not SQL Server's own behaviour. The live
+run is what checks these, none of which the stub can:
+
+1. The `SHOWPLAN_XML` document's shape: root `ShowPlanXML` in the showplan namespace,
+   `BatchSequence/Batch/Statements/StmtSimple`, and the `StatementType` strings
+   (`SELECT`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`). If a type comes back
+   spelled otherwise, adjust `readTypes`/`writeTypes` in `internal/mssqlexec/mssqlexec.go`.
+2. `EXECUTE AS USER = N'…' WITH NO REVERT;` in the setup batch, then `SET SHOWPLAN_XML ON` alone
+   in its batch, are both accepted, and the plan is compiled with the reader's permissions.
+3. `BEGIN TRANSACTION` / `IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION` / `COMMIT TRANSACTION` sent as
+   SQL batches work with the driver's transaction descriptor.
+4. `RowsAffected` from `ExecContext` gives `UPDATE 1`, `INSERT 1`, `DELETE 1`.
+5. The deadline: a long `CROSS JOIN` count stops within about the timeout (the driver's
+   attention), and the call returns.
+6. The reader cannot write when asked directly (`EXECUTE AS USER … ; UPDATE …` → permission denied).
+7. `APP_NAME()` is `pamvmcp:<agent>:<call id>` and `USER_NAME()` is the reader in read_only.
+8. Two statements (with and without `;`) are refused by count; `EXEC`, `IF`, `DECLARE`,
+   `WAITFOR`, `BEGIN TRANSACTION`, `CREATE TABLE` and `SELECT … INTO` (read_only) are refused by type.
+
+Run it (Docker on the Mac mini; the SQL Server images are amd64 only, so on Apple silicon turn
+on Docker Desktop's "Use Rosetta for x86_64/amd64 emulation"):
+
+```bash
+docker run -d --name pamvmcp-mssql --platform linux/amd64 \
+  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Pam-Test-Pa55-2022' \
+  -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+until docker exec pamvmcp-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa \
+  -P 'Pam-Test-Pa55-2022' -Q 'SELECT 1' -b -o /dev/null; do sleep 2; done
+
+export PAM_TEST_MSSQL_URL='sqlserver://sa:Pam-Test-Pa55-2022@127.0.0.1:1433?database=master&encrypt=true&TrustServerCertificate=true'
+export PAM_TEST_MSSQL_TLS=require   # the container's certificate is its self-signed fallback
+go test -race -count=1 -p 1 -v ./internal/mssqlexec ./internal/api -run 'TestMSSQLLive'
+
+docker rm -f pamvmcp-mssql
+```
+
+The fixture (`mssqltest.NewLive`) creates database `pamvmcp_test`, login `pam_mssql_login`, users
+`pam_mssql_login` and `pam_mssql_reader`, and table `dbo.pam_invoices`, and removes all but the
+database afterwards. To also prove `PAM_MSSQL_TLS=verify` or `strict`, give the container a
+certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`), and set
+`PAM_TEST_MSSQL_TLS=verify` (or `strict`) and `PAM_TEST_MSSQL_CA=/path/to/ca.pem`.
+
+## 2. The PostgreSQL live suites (unrun since v0.1.30)
+
+- [ ] The pgstore conformance suite and every PostgreSQL live test pass.
+
+These cover the store contract for every migration since Phase 30 and the live tests of Phases
+31–41 (delegation, recording, rotation, approval links, SIEM). The database must use password
+authentication (SCRAM), not `trust`, or the wrong-password proofs cannot fail:
+
+```bash
+docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pamtest \
+  -e POSTGRES_DB=pamvmcp_test -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 \
+  -p 5432:5432 postgres:17-alpine
+
+PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
+  go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
+  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight'
+
+docker rm -f pamvmcp-pg
+```
+
+## 3. The CI jobs that need Docker (unrun since v0.1.30)
+
+- [ ] The image builds, answers `-version`, and boots on the memory store.
+- [ ] The Kubernetes manifests validate.
+
+```bash
+docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.42 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
+docker run --rm pamvmcp:local -version
+KEY=$(docker run --rm pamvmcp:local -genkey)
+CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:local)
+sleep 3; docker exec "$CID" /pamvmcp -healthcheck && docker logs "$CID" | grep "mcp listening"; docker rm -f "$CID"
+
+kustomize build deploy/k8s | kubeconform -strict -summary
+(cd deploy/docker && cp .env.example .env && docker compose config -q && rm .env)
+```
+
+## 4. What comes after
+
+Phase 43 (evidence packs and posture) needs only Go: it can be built on either machine, and only
+after Phase 42 is proven or knowingly left pending (roadmap order is fixed). When GitHub Actions
+runs again, the `pgstore` and `mssql` jobs take over sections 1 and 2; this file can then shrink
+to whatever still needs a machine of its own.

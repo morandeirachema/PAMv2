@@ -1,0 +1,126 @@
+package mssqlexec_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
+	"github.com/morandeirachema/pamvmcp/internal/mssqlexec/mssqltest"
+)
+
+// TestMSSQLLiveQuery runs the connector against a real SQL Server
+// (PAM_TEST_MSSQL_URL): the server's parse counts statements and names their
+// type, read_only runs as the reader (who cannot write even when asked
+// directly), read_write commits, values come back as an agent reads them, and
+// the wrong password is refused by the server.
+func TestMSSQLLiveQuery(t *testing.T) {
+	fx := mssqltest.NewLive(t)
+	admin := fx.Admin
+	c := mssqlexec.Config{Timeout: 10 * time.Second, TLS: fx.TLS}
+	l := mssqlexec.Leg{Host: fx.Host, Port: fx.Port, Database: fx.Database, User: fx.Login, Secret: fx.Password, ReadAs: fx.Reader, CA: fx.CA, App: "pamvmcp:live:c0ffee"}
+	ctx := context.Background()
+	q := func(sql string, readOnly bool) (map[string]any, error) {
+		t.Helper()
+		res, err := c.Query(ctx, l, sql, readOnly)
+		return map[string]any{"cols": res.Columns, "rows": res.Rows, "n": res.RowCount, "trunc": res.Truncated, "cmd": res.Command}, err
+	}
+	count := func(where string) int { t.Helper(); return fx.Count(t, where) }
+
+	r, err := q("SELECT id, name, amount, ref FROM dbo.pam_invoices ORDER BY id", true)
+	if err != nil || r["n"] != 3 {
+		t.Fatalf("%v %v", r, err)
+	}
+	rows := r["rows"].([][]any)
+	if rows[0][0] != int64(1) || rows[0][1] != "acme" || rows[0][2] != "1250.50" || rows[0][3] != "6F9619FF-8B86-D011-B42D-00C04FC964FF" || rows[1][1] != nil || rows[1][2] != "-0.07" {
+		t.Fatalf("values: %#v", rows)
+	}
+	// Who the statement ran as, and under which application name.
+	r, err = q("SELECT USER_NAME() AS u, APP_NAME() AS app", true)
+	if err != nil || r["rows"].([][]any)[0][0] != fx.Reader || r["rows"].([][]any)[0][1] != "pamvmcp:live:c0ffee" {
+		t.Fatalf("read_only identity: %v %v", r, err)
+	}
+	r, err = q("SELECT USER_NAME() AS u", false)
+	if err != nil || r["rows"].([][]any)[0][0] != fx.Login {
+		t.Fatalf("read_write identity: %v %v", r, err)
+	}
+	// The server's parse: two statements, whatever separates them.
+	for _, s := range []string{
+		"SELECT 1 UPDATE dbo.pam_invoices SET name = N'x'",
+		"SELECT 1; UPDATE dbo.pam_invoices SET name = N'x'",
+		"SELECT 1\nDELETE FROM dbo.pam_invoices",
+	} {
+		if _, err := q(s, false); err == nil || !strings.Contains(err.Error(), "exactly one statement") {
+			t.Fatalf("%q: %v", s, err)
+		}
+	}
+	if count("name = N'x'") != 0 || count("1 = 1") != 3 {
+		t.Fatal("a refused batch ran")
+	}
+	// Types the plan names, refused before they run.
+	for _, tc := range []struct {
+		sql      string
+		readOnly bool
+		want     string
+	}{
+		{"UPDATE dbo.pam_invoices SET name = N'x' WHERE id = 1", true, "read_only call runs a SELECT"},
+		{"SELECT * INTO dbo.pam_copy FROM dbo.pam_invoices", true, "read_only call runs a SELECT"},
+		{"EXEC sp_who", false, "runs SELECT, SELECT INTO"},
+		{"IF 1 = 1 UPDATE dbo.pam_invoices SET name = N'x'", false, "runs SELECT, SELECT INTO"},
+		{"CREATE TABLE dbo.pam_copy (id int)", false, "runs SELECT, SELECT INTO"},
+		{"DECLARE @x int = 1", false, ""},
+		{"WAITFOR DELAY '00:00:01'", false, ""},
+		{"BEGIN TRANSACTION", false, ""},
+	} {
+		if _, err := q(tc.sql, tc.readOnly); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: %v", tc.sql, err)
+		}
+	}
+	var copied int
+	_ = admin.QueryRowContext(ctx, "SELECT COUNT(*) FROM sys.tables WHERE name = 'pam_copy'").Scan(&copied)
+	if copied != 0 || count("name = N'x'") != 0 {
+		t.Fatal("a refused statement ran")
+	}
+	// The reader cannot write even when asked directly: the server's
+	// permissions, which read_only stands on.
+	if _, err := admin.ExecContext(ctx, "EXECUTE AS USER = N'"+fx.Reader+"'; UPDATE dbo.pam_invoices SET name = N'x' WHERE id = 1; REVERT;"); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("the reader could write: %v", err)
+	}
+	_, _ = admin.ExecContext(ctx, "REVERT")
+	// read_write commits.
+	r, err = q("UPDATE dbo.pam_invoices SET name = N'globex' WHERE id = 2", false)
+	if err != nil || r["cmd"] != "UPDATE 1" || count("name = N'globex'") != 1 {
+		t.Fatalf("update: %v %v", r, err)
+	}
+	r, err = q("INSERT INTO dbo.pam_invoices (id, amount) VALUES (4, 1.00)", false)
+	if err != nil || r["cmd"] != "INSERT 1" || count("id = 4") != 1 {
+		t.Fatalf("insert: %v %v", r, err)
+	}
+	// A run-time error rolls back.
+	if _, err := q("INSERT INTO dbo.pam_invoices (id, amount) VALUES (5, 1.00), (5, 2.00)", false); err == nil || count("id = 5") != 0 {
+		t.Fatalf("duplicate key: %v", err)
+	}
+	// Bounds.
+	small := c
+	small.MaxRows = 2
+	if res, err := small.Query(ctx, l, "SELECT id FROM dbo.pam_invoices ORDER BY id", true); err != nil || res.RowCount != 2 || !res.Truncated {
+		t.Fatalf("bound: %+v %v", res, err)
+	}
+	// The wrong password: the server refuses it.
+	bad := l
+	bad.Secret = "Not-The-Vaulted-One"
+	if _, err := c.Query(ctx, bad, "SELECT 1", true); err == nil || !strings.Contains(err.Error(), "db auth failed") || strings.Contains(err.Error(), bad.Secret) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	// A statement past the deadline is cancelled.
+	quick := c
+	quick.Timeout = 2 * time.Second
+	start := time.Now()
+	if _, err := quick.Query(ctx, l, "SELECT COUNT(*) FROM sys.all_objects a CROSS JOIN sys.all_objects b CROSS JOIN sys.all_objects c", true); err == nil {
+		t.Fatal("a long statement outlived the deadline")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("took %v", d)
+	}
+}

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–41 shipped (v0.1.41); controls below name the phase that
+> Last updated: 2026-10-23 · Reflects: Phases 0–42 shipped (v0.1.42); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -76,6 +76,7 @@ shaped the way it is.
 | **Request forgery through a brokered API** | An injected prompt has the agent aim a credentialed request somewhere the token was never meant for: another path on the API (`/admin`), another host (`//evil.example`, `@evil.example`), a traversal (`/a/../admin`, `%2e%2e`, `%2F`), a redirect that carries the header away, a proxy | `http_call` reaches only the registered origin and only what the target's allow list names: the path is decoded and checked segment by segment and re-encoded onto the base (never parsed as a URL), escapes are refused before policy, the path and query must arrive in the canonical form that is sent so a policy rule cannot be stepped around by spelling, an allow-list miss is refused before the credential is opened and recorded as `http.blocked` (a risk signal), the agent sets no header, environment proxies are ignored and redirects are returned, not followed (33) |
 | **Cluster escape through a Kubernetes tool** | An injected prompt has an SRE agent read a secret (`kind: secrets`, `name: ../secrets/db`), open a shell (`pods/exec`, `attach`, a port-forward, a `proxy` path), reach a namespace it was never meant for (`kube-system`), or run under the restarter's token for a read | The `k8s_*` tools take no path, verb or subresource: PAMvMCP builds every request from a fixed table of diagnostic kinds (no secrets) and names checked against their RFC 1123 rule before policy, so a secret, `exec`, `attach`, port-forward and proxy have no path at all and the verbs are GET and one restart PATCH; a namespace the grant does not name (for a delegated call, one any agent in the chain lacks) is refused before the token is opened, recorded as `k8s.blocked`, alerted and counted in the agent's risk; several tokens make the agent name the service account, which policy matches; the token goes only to the target's API server under its CA, no proxy, no redirect, and is scrubbed from what comes back. The token's own RBAC is the outer boundary (`deploy/k8s/target-rbac.example.yaml`) (40) |
 | **Guard evasion on Windows** | An injected prompt dresses a forbidden command so the deny list and the human reading a parked call see something harmless: `sh^utdown /r`, `%COMSPEC:~-7,1%hutdown`, `cmd /v:on` with `!x!`, `powershell -enc <base64>`, ``Stop-`Computer``, `SHUTDOWN` against a lower-case pattern, a line break smuggling a second command | `winrm_exec` refuses cmd's caret outside quotes, variable substring and substitution, delayed expansion, PowerShell encoded commands and backtick escapes, and every control character before the deny list runs, and matches the list against the command lower-cased too; each refusal is `command.blocked` (`builtin:<construct>`), alerted and a risk signal, before any credential opens or the host hears anything. PowerShell remains a language: policy naming the commands an agent may send, and the account's rights, are the boundary (41) |
+| **Statement smuggling on SQL Server** | A rule allows `SELECT` and an injected prompt rides a write on it: `SELECT 1 DELETE FROM invoices` (T-SQL needs no separator), `IF 1=1 UPDATE …`, `EXEC` of a procedure, `SELECT … INTO`, `REVERT` or `EXECUTE AS LOGIN = 'sa'` to shed the reader, `OPENROWSET(BULK …)` to read a file on the host, or a server that offers no TLS so the login is read off the wire | `db_query` asks the server: the batch is compiled under `SHOWPLAN_XML`, which runs nothing, and runs only if the plan names exactly one simple statement of an allowed type (SELECT for read_only; SELECT, SELECT INTO, INSERT, UPDATE, DELETE, MERGE for read_write); read_only runs as the credential's read-only user, entered `WITH NO REVERT` before the plan is asked for, with ApplicationIntent=ReadOnly and a rollback; distributed queries, file-reading functions and role or configuration changes are refused before anything is opened; the login is SQL authentication only and travels inside TLS, verified against the target's CA unless an operator opts into `require` (42) |
 
 ## Known gaps
 
@@ -97,6 +98,13 @@ hardening items are still stated there.
   request, inside TLS only; Kerberos and NTLM (domain accounts, no password on the wire) are not
   implemented. The guard catches the cheap Windows evasions, not every way PowerShell can build a
   command at run time; allow-list commands in policy and keep the account's rights narrow.
+- **On SQL Server, read_only is the reader's privileges.** There is no read-only transaction to
+  ask for; what holds a read is the read-only user the operator created (`db_datareader`, nothing
+  more), the plan's statement type, ApplicationIntent and the rollback. A reader granted more, or
+  a SELECT that calls a function with side effects outside the transaction (a sequence, a CLR or
+  extended procedure), is the operator's to prevent. SQL Server has no server-side statement
+  timeout: at the deadline the driver sends an attention, which the server honours between
+  operations. The login's password is SQL Server's own; Windows authentication is not brokered.
 - **The Kubernetes tools trust the token's RBAC for what is inside a namespace.** PAMvMCP holds an
   agent to the namespaces its grant names and to the kinds in its table, but within those it is the
   service account's Role that says whether `configmaps` or a `patch` are allowed; a token with
@@ -134,6 +142,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | **Phase 42.** New MCP-specific row: statement smuggling on SQL Server. `db_query` has the server's own parse count statements and name their type before anything runs, holds read_only to a read-only user the session cannot leave, refuses distributed queries and file reads before connecting, and sends the login only inside TLS; a new boundary states that read_only on SQL Server is the reader's privileges. |
 | 2026-10-23 | **Phase 41.** New MCP-specific row: guard evasion on Windows. `winrm_exec` refuses the cmd.exe and PowerShell constructs that make what runs differ from what is written before the deny list, matches the list case-insensitively, and sends the password only inside TLS; a new boundary states the Basic/local-account limit. |
 | 2026-10-23 | **Phase 40.** New MCP-specific row: cluster escape through a Kubernetes tool. The `k8s_*` tools build every request from a fixed table and validated names (no secrets, exec, attach, port-forward or proxy), hold a call to the namespaces its grant names before the token is opened (`k8s.blocked`, a risk signal), and send the token to the target's API server alone; a new boundary states that within a namespace the token's RBAC decides. |
 | 2026-10-22 | **Phase 39.** ATLAS "evade detection": the trail streams as OCSF to the operator's SIEM, off PAMvMCP's own store, at-least-once and never past a row still committing; an export that fails is recorded and alerted, and a SIEM that is down never slows a call. New known boundary: what has not left yet can be lost with the store, and syslog over TLS carries no acknowledgement. |

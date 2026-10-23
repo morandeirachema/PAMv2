@@ -269,6 +269,27 @@ func TestWinRMTimeout(t *testing.T) {
 	}
 }
 
+// Phase 42: the SQL Server leg verifies by default, takes strict and require,
+// and has no plaintext posture to ask for.
+func TestMSSQLTLS(t *testing.T) {
+	setMinimal(t)
+	if cfg, err := Load(); err != nil || cfg.MSSQLTLS != "verify" {
+		t.Fatalf("default: %v %v", cfg, err)
+	}
+	for _, v := range []string{"disable", "false", "off", "optional", "VERIFY"} {
+		t.Setenv("PAM_MSSQL_TLS", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_MSSQL_TLS") {
+			t.Fatalf("PAM_MSSQL_TLS=%s: %v", v, err)
+		}
+	}
+	for _, v := range []string{"strict", "require", "verify"} {
+		t.Setenv("PAM_MSSQL_TLS", v)
+		if cfg, err := Load(); err != nil || cfg.MSSQLTLS != v {
+			t.Fatalf("%s: %v %v", v, cfg, err)
+		}
+	}
+}
+
 // Phase 36: rotation is off by default, its period bounded, and the ssh
 // password command one plain line (default chpasswd).
 func TestRotationSettings(t *testing.T) {

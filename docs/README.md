@@ -1,6 +1,6 @@
 # PAMvMCP — documentation
 
-> Last updated: 2026-10-23 · Reflects: Phases 0–41 (v0.1.41).
+> Last updated: 2026-10-23 · Reflects: Phases 0–42 (v0.1.42).
 
 > **Living docs, kept in step with the code.** Every doc here carries a `Last updated ·
 > Reflects Phase N` line and, where it tracks change, a change-log table at the foot.
@@ -29,3 +29,4 @@
 - **[AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md)** — the threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each.
 - **[../ROADMAP.md](../ROADMAP.md)** — phases, status, what is left.
 - **[../CHANGELOG.md](../CHANGELOG.md)** — releases.
+- **[../MAC-MINI.md](../MAC-MINI.md)** — the hand-off to the machine that runs Docker: the live suites still to run (SQL Server, PostgreSQL) and the CI jobs that need a container, with the commands.

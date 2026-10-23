@@ -62,6 +62,13 @@ spec:
     #   ports:
     #     - { protocol: TCP, port: 6443 }
     #     - { protocol: TCP, port: 443 }
+    # db_query on SQL Server (Phase 42, optional): mssql targets' TDS port
+    # (1433, or a named instance's own port; the SQL Server Browser on UDP 1434
+    # is never asked).
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 1433 }
     # winrm_exec (Phase 41, optional): Windows hosts' WinRM HTTPS listener (5986).
     # - to:
     #     - ipBlock: { cidr: 10.0.0.0/8 }

@@ -70,6 +70,33 @@ rules:
     approvers: [dba-oncall, admin]
     ttl_seconds: 600
 
+  # SQL Server (Phase 42): the same tool, the same shape. read_only runs as
+  # the credential's read-only user and must be one SELECT by the server's
+  # own parse; a write parks. (A delegated or JIT grant changes nothing here:
+  # the grant decides reach, the rule decides what runs.)
+  - id: erp-reads-default
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: erp-sql
+      args.mode: { present: false }
+    effect: allow
+  - id: erp-reads-explicit
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: erp-sql
+      args.mode: read_only
+    effect: allow
+  - id: erp-writes
+    tool: db_query
+    when:
+      args.target: erp-sql
+      args.mode: read_write
+    effect: require_approval
+    approvers: [dba-oncall, admin]
+    ttl_seconds: 600
+
   # Upstream MCP servers are brokered tool by tool: <target>__<tool>.
   - id: billing-mcp-reads
     tool: billing-mcp__query
