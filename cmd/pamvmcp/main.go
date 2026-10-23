@@ -8,6 +8,7 @@
 //	-version      print the build version and commit
 //	-checkpolicy  validate a policy file with the server's loader
 //	-rewrap       re-seal every vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD
+//	-verify-export FILE  check an evidence pack offline (-trust, -head, -previous, -allow-unanchored)
 package main
 
 import (
@@ -71,6 +72,12 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
 	checkpolicy := flag.String("checkpolicy", "", "validate a policy file with the server's loader and exit (0 = ok)")
 	doRewrap := flag.Bool("rewrap", false, "re-seal every vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
+	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export) offline and exit (0 = verified)")
+	var vx verifyExportArgs
+	flag.Var(&vx.trust, "trust", "with -verify-export: a public key (hex) or kid you archived; repeatable or comma-separated")
+	flag.Var(&vx.heads, "head", "with -verify-export: a head archived from GET /api/audit/head; repeatable")
+	flag.StringVar(&vx.previous, "previous", "", "with -verify-export: the pack of the period before, to prove no row fell between them")
+	flag.BoolVar(&vx.allowUnanchored, "allow-unanchored", false, "with -verify-export: accept a pack no trusted key or head anchors (self-consistency only)")
 	flag.Parse()
 
 	switch {
@@ -88,6 +95,14 @@ func main() {
 			fatal(err)
 		}
 		fmt.Printf("ok: %d rules\n", n)
+	case *verifyExport != "":
+		ok, err := runVerifyExport(*verifyExport, vx, os.Stdout)
+		if err != nil {
+			fatal(err)
+		}
+		if !ok {
+			os.Exit(1)
+		}
 	case *doRewrap:
 		if err := runRewrap(); err != nil {
 			fatal(err)

@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–42 shipped (v0.1.42) (status column below).
+> Last updated: 2026-10-23 · Reflects: Phases 0–43 shipped (v0.1.43) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -172,6 +172,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Kubernetes discovery** | Off by default. With PAMvMCP's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ Phase 37 |
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
 | **Custody rotation** | Every long-lived key has a rotation path with no mixed state: the master key by an all-or-nothing re-wrap checked at start, the head signer by a signed hand-over every replica follows, and the bootstrap key by stopping to work once an administrator exists | ✅ Phase 29 |
+| **Evidence packs and posture** | A period of the record leaves as one file: the chain rows with their links, the arguments behind every call, the trail, the signed head and the signer lineage, signed by the head signer and recorded with its digest before it leaves; a verifier outside PAMvMCP, holding only a key it archived, checks it with no server; periods that meet split the record exactly. The posture report counts agents by status, standing against time-bound grants and review coverage | ✅ Phase 43 |
 | **Delegation chains** | An orchestrator mints a short-lived bearer for a registered sub-agent, narrowed to tools it may call itself; the sub-agent's calls are its own, carry the actor chain and the root owner, reach only targets the whole chain holds, need an approver outside the chain, and stop when anything above them stops | ✅ Phase 31 |
 | **Administration MCP** | A read-only MCP endpoint on the administration listener for humans' own assistants, under the human's own token: `pam___*` tools gated like their REST twins (eleven in Phase 30, `pam___get_result` in Phase 32), every call in the trail under the human, the agents' rate per human, nothing that writes; not the broker, so no policy, chain row or parked call | ✅ Phase 30 |
 
@@ -431,7 +432,8 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
-| 2026-10-23 | **Phase 42 (v0.1.42).** SQL Server databases join Zone 3 as native targets of `db_query`: one connection per call under TLS with the login's password opened per call, the server's own parse admitting one statement, read_only held by a read-only user the session becomes; §2, §3 and §5.1 extended. No new zone. |
+| 2026-10-23 | **Phase 43 (v0.1.43).** Evidence packs and posture (§3): the record crosses out of Zone 1 to an auditor as a signed file checked offline, the trust anchored in a key archived out of band and carried forward by the signer lineage; a posture report over the inventory. No new zone and no new inbound flow; one outward artefact named. |
+| 2026-10-23 | **Phase 42 (v0.1.42). SQL Server databases join Zone 3 as native targets of `db_query`: one connection per call under TLS with the login's password opened per call, the server's own parse admitting one statement, read_only held by a read-only user the session becomes; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-23 | **Phase 41 (v0.1.41). Windows hosts join Zone 3 as native targets (`winrm_exec`): one command per call over WinRM/HTTPS with the password opened per call, the guard refusing Windows evasions before the deny list, one shell per call; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-23 | **Phase 40 (v0.1.40).** Kubernetes API servers join Zone 3 as native targets (`k8s_get`, `k8s_logs`, `k8s_rollout_restart`): the service-account token opened per call, a grant scoped to namespaces, a fixed table of kinds and no path an agent can shape; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming (§2, §3): the trail leaves the control plane as OCSF to the operator's SIEM, pushed rather than pulled, at-least-once from one replica at a time, with nothing in a request waiting on it. No new zone; one outward flow named. |

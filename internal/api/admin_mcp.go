@@ -507,6 +507,19 @@ var adminTools = []adminTool{
 		},
 	},
 	{
+		name:        adminToolPrefix + "posture",
+		description: "The inventory's posture now: agents by status, standing against time-bound grants, access-review coverage, targets by kind. Same as GET /api/posture.",
+		schema:      noArgs(),
+		cap:         auth.CapReadAudit,
+		run: func(ctx context.Context, s *Server, _ *auth.Principal, _ map[string]any) (any, error) {
+			p, err := s.posture(ctx, time.Now().UTC())
+			if err != nil {
+				return nil, fmt.Errorf("store error")
+			}
+			return p, nil
+		},
+	},
+	{
 		name:        adminToolPrefix + "risk",
 		description: "Risk reports: every agent highest score first, or one agent's score with the signals behind it. Same as GET /api/risk and GET /api/agents/{id}/risk.",
 		schema:      argsOf(map[string]any{"agent": map[string]any{"type": "string", "description": "agent name; omit for every agent"}}),

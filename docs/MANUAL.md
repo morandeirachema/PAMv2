@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–42 (v0.1.42). Every section is live.
+> Last updated: 2026-10-23 · Reflects: Phases 0–43 (v0.1.43). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -201,6 +201,7 @@ what your role permits:
 | 10 | Access Reviews: the findings computed from the inventory right now → 1=Certify with a note, 4=Revoke (confirmed), 5=Display (§6.10) | auditors and approvers read; administrators decide |
 | 11 | Discover Agents (Kubernetes): the labelled workloads by service account and class (registered, unregistered, mismatch, stale) → 1=Register an unregistered one (name, owner, purpose, environment), 5=Display (§6.3.3) | admins |
 | 12 | Display SIEM Export: the sink, the leader, the cursor against the head, the rows behind, this replica's last success and last error (§8.2) | auditors, approvers, admins |
+| 13 | Posture and Evidence Packs: agents by status, standing against time-bound grants, review coverage, targets by kind; Enter exports and saves an evidence pack for the period typed (§8.3) | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -1641,6 +1642,93 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/siem/status          # read_audit
 `last_error` are the replica that answered. Console menu 12 shows the same. On Kubernetes, if
 the NetworkPolicy restricts egress, allow the collector's address (`deploy/k8s/networkpolicy.yaml`).
 
+### 8.3 Evidence packs and posture
+
+An **evidence pack** is one file that takes a period of the record away from PAMvMCP and can be
+checked anywhere, by anyone, with nothing but a key they archived earlier. It answers the
+auditor's question "show me every privilege decision, assignment, revocation and exception
+between these two dates, and prove nothing was edited or left out".
+
+```bash
+curl -s -H "X-API-Key: $KEY" -OJ "$PAM/api/audit/export?from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z"
+# saves pamvmcp-evidence-20261001T000000Z-20261101T000000Z.json; the X-Evidence-SHA256 header is its body's digest
+```
+
+`from` is required, `to` defaults to now and never passes it (RFC 3339 both). Auditors,
+approvers and administrators may export (`read_audit`). The pack holds:
+
+- **the chain rows of the period**, each with its HMAC and the HMAC of the row before it, so a
+  row missing from the middle shows as a broken link; and the server's own walk of every HMAC of
+  the whole chain at the moment of export (`verified`);
+- **the full arguments** of every call those rows name, keyed by the `args_sha256` the chain
+  carries (a digest the store cannot resolve, as on rows older than gap G1's fix, is listed as
+  missing and reported as a warning);
+- **the primary trail of the period**: grants and their removal, agent changes, credential
+  changes, approvals, review decisions, kill switches, refusals;
+- **the chain's signed head** and **the signer lineage**, root first;
+- **a posture snapshot** (below);
+- and a **signature** over all of it by the head signer in force.
+
+A period runs from the first row stamped at or after `from` to the last row before the first
+stamped at or after `to`, by id, so it is contiguous even when replicas' clocks disagree, and
+two packs whose periods meet (`to` of one is `from` of the next) split the chain exactly: export
+monthly and every row is in exactly one pack. A period of more than 50 000 chain or trail rows
+is refused (`413`): export it in shorter periods. Every export is recorded as `audit.export`
+under the human, with the period, the row counts, the signer's kid and the body's SHA-256, so a
+file can be matched to the export that produced it. No secret is ever in a pack: credentials
+never reach the trail or the chain, and the arguments are what agents sent.
+
+**Checking a pack** needs no server, no configuration and no network, only the binary (or the
+image):
+
+```bash
+pamvmcp -verify-export pack.json -trust <public key or kid you archived>
+docker run --rm -v "$PWD:/w:ro" pamvmcp:local -verify-export /w/pack.json -trust 9f8e…   # the same, from an image built with deploy/docker/Dockerfile
+#   ok    lineage          2 signer(s) from root kid 7752a3713f6496a1 to kid 70983939215e17c1, each endorsed by the one before it
+#   ok    signature        the body is signed by kid 70983939215e17c1, the lineage's signer in force
+#   ok    trust            anchored by trusted key 7752a3713f6496a1; every later signer was endorsed by the one before it
+#   ok    chain-verified   the server recomputed 5512 HMACs at export: ok=true broke_at_id=0
+#   ok    chain            1204 rows, ids 4311–5515, each linked to the one before it
+#   ok    head             signed by kid 70983939215e17c1; the chain had reached row 5531 at export
+#   ok    arguments        312 digest(s) named by the rows; 312 carried, each hashing to its digest; 0 the server could not resolve
+#   ok    trail            2210 primary-trail rows inside the period, in order …
+# VERIFIED: 1204 chain rows (ids 4311 to 5515), 312 arguments, 2210 trail rows; signed by kid 70983939215e17c1
+```
+
+Exit status 0 means every check passed. What anchors trust is **`-trust`**: the hex public key
+(or the kid) of a signer you archived out of band, typically the `public_key` of `GET
+/api/audit/head` when the instance was installed. The lineage proves every later signer was
+endorsed by the one before it, so trusting the root covers every rotation since. A head you
+archived (`-head head.json`, the body of `GET /api/audit/head`, repeatable) anchors too, and if
+its row falls inside the period the pack's row must carry the same HMAC, which proves history
+was not rewritten after you archived it. `-previous last-month.json` proves the two packs meet
+with no row between them. Without an anchor the verifier refuses (a pack anyone can forge with a
+key of their own would otherwise pass); `-allow-unanchored` checks self-consistency only, with
+a warning.
+
+What the verifier cannot do: recompute an HMAC (the chain key never leaves the server; the
+server's own walk at export is what the pack carries, signed), or vouch for the trail beyond the
+signature (the trail is not hash-chained). A pack is evidence against everything except the
+signer's key itself: keep the signer's seed in custody (§12), rotate it if exposed, and archive
+heads on a schedule. Whitespace may change (a pack pretty-printed to be read still verifies);
+any other change to the body, a value re-spelled included, breaks the signature.
+
+**Posture** is the inventory's standing right now, the numbers a review board asks for:
+
+```bash
+curl -s -H "X-API-Key: $KEY" $PAM/api/posture
+# {"at":"…","agents":{"total":14,"active":11,"suspended":2,"retired":1,"workload_bound":6,"keys_without_expiry":3},
+#  "grants":{"live":40,"standing":12,"time_bound":28,"lapsed":1,"standing_share":0.3,"standing_by_environment":{"prod":4,"staging":8}},
+#  "reviews":{"open":5,"certified":9,"coverage":0.64,"by_kind":{"grant_standing":{"open":3,"certified":9},…}},
+#  "targets_by_kind":{"ssh":9,"postgres":3,"mssql":1,"k8s":1}}
+```
+
+`standing` grants have no expiry, `time_bound` ones do (Phase 23); `lapsed` are past their expiry
+and reach nothing until the sweep removes them. Review coverage is the certified share of the
+access-review findings (§6.10); 1 when there is nothing to review. Every pack carries the
+posture at its export. Console menu 13 shows it and exports a pack for a period; administration
+MCP clients read it with `pam___posture` (§9.1).
+
 ## 9. Connecting an MCP client
 
 The front door is Streamable HTTP at `/mcp`. The agent authenticates with
@@ -1729,6 +1817,7 @@ it is refused and that refusal is recorded too.
 | `pam___get_result {session, call}` | `read_audit` | `GET /api/runs/{session}/results/{call}` (§8.1; recorded as `run.result_read`, like REST) |
 | `pam___audit_tail {limit?}` | `read_audit` | `GET /api/audit` |
 | `pam___verify_chain` | `read_audit` | `GET /api/audit/verify` (recorded as `audit.verify`, like REST) |
+| `pam___posture` | `read_audit` | `GET /api/posture` (§8.3) |
 | `pam___risk {agent?}` | `read_audit` | `GET /api/risk`, `GET /api/agents/{id}/risk` |
 | `pam___reviews` | `read_audit` | `GET /api/reviews` |
 
@@ -2031,6 +2120,11 @@ validated never reaches an upstream.
 | `http_call` → `failed: … must be written in canonical form: …` | The path or query is spelled differently from what would be sent (lower-case hex, an escape that is not needed, unsorted keys); resend the form the message names (§6.12) |
 | `400 an http target needs at least one allow entry` | Create the target with `allow`; an http target that allows nothing is refused |
 | `k8s_get` / `k8s_logs` / `k8s_rollout_restart` → `failed: namespace … is outside this agent's grant` | The grant on that k8s target does not name the namespace (see `k8s.blocked` in the trail); add it to a new grant on purpose, or have the agent use `request_access` with `namespace` (§6.15) |
+| `GET /api/audit/export` → `413 the period holds more than 50000 … rows` | Export the period in shorter pieces whose `to` and `from` meet; the verifier's `-previous` proves the pieces join (§8.3) |
+| `GET /api/audit/export` → `409 the signer changed while exporting; retry` | Another administrator rotated the head signer during the export; ask again |
+| `-verify-export` → `FAIL  trust  nothing anchors this pack` | Pass `-trust` with the public key (or kid) you archived from `GET /api/audit/head`, or `-head` with an archived head; `-allow-unanchored` checks self-consistency only (§8.3) |
+| `-verify-export` → `FAIL  signature  … the pack was altered` | The body changed after it was signed: a value edited or re-spelled (a tool that rewrites `\u003c` as `<`, or numbers, changes the bytes). Verify the file as it was downloaded; whitespace alone does not matter |
+| `-verify-export` → `FAIL  chain  row N does not link to row M` | A row between them is missing from the pack: the pack is not the period's whole record |
 | `db_query` on mssql → `failed: db plan: … SHOWPLAN permission denied … GRANT SHOWPLAN …` | The read-only user (for `read_only`) or the login's user (for `read_write`) lacks `SHOWPLAN` in the target database: `GRANT SHOWPLAN TO <user>` (§6.17) |
 | `db_query` on mssql → `failed: db setup: … Cannot execute as the database principal …` | The credential's `template` names no user in the target's database, or the login lacks `GRANT IMPERSONATE ON USER::<reader>` (§6.17) |
 | `db_query` on mssql → `failed: db auth failed: … server does not support encryption` | The server offers no TLS. Give it a certificate (or let it use its self-signed fallback with `PAM_MSSQL_TLS=require`); PAMvMCP never sends a login in the clear |
@@ -2064,6 +2158,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | Phase 43 (v0.1.43): §8.3 evidence packs (what a pack holds, how a period is cut, `audit.export`, `pamvmcp -verify-export` with `-trust`, `-head`, `-previous` and `-allow-unanchored`, what the verifier cannot do) and posture (`GET /api/posture`, menu 13, `pam___posture`); §9.1 the tool, §4.1 menu 13, §13 five rows. |
 | 2026-10-23 | Phase 42 (v0.1.42): §6.17 `db_query` on SQL Server (the server's own statement count, read_only as a read-only user, the tripwire, the session, the transport, the server's setup), §6.1 mssql targets, §6.2 their credentials, §6.6 the pointer, §1 the target kinds, §3 `PAM_MSSQL_TLS`, §4.1 menu 1, §13 five rows. |
 | 2026-10-23 | Phase 41 (v0.1.41): §6.16 `winrm_exec` (the order of checks, the built-in Windows refusals and the case-insensitive deny list, one shell per call, the host's setup and the local-account limit), §6.1 winrm targets, §6.2 their passwords, §1 the target kinds, §3 `PAM_WINRM_TIMEOUT_SEC`, §4.1 menu 1, §13 three rows. |
 | 2026-10-23 | Phase 40 (v0.1.40): §6.15 the Kubernetes tools (the three tools and their arguments, the order of checks, the token's RBAC as the outer boundary, policy), §6.1 k8s targets, §6.2 service-account tokens, §6.4 a grant's namespaces, §6.8 `request_access` `namespace`, §1 the target kinds, §3 `PAM_K8S_TOOL_*`, §4.1 menu 1, §13 three rows. |

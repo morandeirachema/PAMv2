@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–42 shipped (v0.1.42); controls below name the phase that
+> Last updated: 2026-10-23 · Reflects: Phases 0–43 shipped (v0.1.43); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -41,7 +41,7 @@ by *what policy allows*.
 | LLM Jailbreak (AML.T0054) | bypassing the model's own guardrails | irrelevant to authorization — the gate is external to the model |
 | Valid Accounts / credential access | stealing the credential the agent uses | the agent has none; JIT injection; bearers stored as hashes only; on a database with an `ephemeral_role` credential the login a statement runs as exists for that call alone, is valid for minutes and is dropped after, and the vaulted login can only mint such roles (35) |
 | Exfiltration via the model | reading a secret out through tool output | no secret-returning tool; results capped; chain records result hash + size |
-| Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints; with SIEM streaming (39) every trail row leaves for a system the attacker of PAMvMCP's database does not hold, as it happens, at-least-once, and an export that stops is itself a Detection Finding once it resumes, so a quiet gap is visible |
+| Evade detection / erode integrity | tampering with the record | keyed-HMAC chain + signed head; verification endpoints; with SIEM streaming (39) every trail row leaves for a system the attacker of PAMvMCP's database does not hold, as it happens, at-least-once, and an export that stops is itself a Detection Finding once it resumes, so a quiet gap is visible; an evidence pack (43) takes a period away as a file signed by the head signer, recorded with its digest before it leaves, and a verifier holding only a key archived out of band checks offline that no row of the period is missing, that the arguments are the ones the chain names, and that history agrees with heads it archived earlier |
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
 | Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25); a password past `PAM_ROTATE_AFTER_DAYS` is a finding whose revoke rotates it on the target (36) |
 | Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing. Where a password must remain, it is rotated on the host or database (36): set over a session the old one opened, proven by a fresh login before the vault follows, never seen by anyone; a copy harvested before a rotation dies with it |
@@ -98,6 +98,12 @@ hardening items are still stated there.
   request, inside TLS only; Kerberos and NTLM (domain accounts, no password on the wire) are not
   implemented. The guard catches the cheap Windows evasions, not every way PowerShell can build a
   command at run time; allow-list commands in policy and keep the account's rights narrow.
+- **An evidence pack is as trustworthy as the head signer's key.** The verifier cannot recompute
+  an HMAC (the chain key stays on the server): it relies on the server's own walk, carried signed,
+  and on the links between rows. Whoever holds the signer's seed could sign a false pack; that is
+  why the trust is anchored in a key or head archived out of band, why the lineage must lead to
+  it, and why heads archived on a schedule catch history rewritten after them. The primary trail
+  is not hash-chained: in a pack, its rows are held by the signature alone.
 - **On SQL Server, read_only is the reader's privileges.** There is no read-only transaction to
   ask for; what holds a read is the read-only user the operator created (`db_datareader`, nothing
   more), the plan's statement type, ApplicationIntent and the rollback. A reader granted more, or
@@ -142,6 +148,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | **Phase 43.** ATLAS "evade detection": evidence packs take a period of the record away signed, recorded with their digest, and checkable offline against a key archived out of band, so a missing row, altered arguments or rewritten history shows without trusting the server at the time of checking. New known boundary: a pack is as trustworthy as the signer's key, and the trail inside it is held by the signature alone. |
 | 2026-10-23 | **Phase 42.** New MCP-specific row: statement smuggling on SQL Server. `db_query` has the server's own parse count statements and name their type before anything runs, holds read_only to a read-only user the session cannot leave, refuses distributed queries and file reads before connecting, and sends the login only inside TLS; a new boundary states that read_only on SQL Server is the reader's privileges. |
 | 2026-10-23 | **Phase 41.** New MCP-specific row: guard evasion on Windows. `winrm_exec` refuses the cmd.exe and PowerShell constructs that make what runs differ from what is written before the deny list, matches the list case-insensitively, and sends the password only inside TLS; a new boundary states the Basic/local-account limit. |
 | 2026-10-23 | **Phase 40.** New MCP-specific row: cluster escape through a Kubernetes tool. The `k8s_*` tools build every request from a fixed table and validated names (no secrets, exec, attach, port-forward or proxy), hold a call to the namespaces its grant names before the token is opened (`k8s.blocked`, a risk signal), and send the token to the target's API server alone; a new boundary states that within a namespace the token's RBAC decides. |

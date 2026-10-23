@@ -60,6 +60,8 @@ var activityExact = map[string]int{
 	store.ActionDelegationExpired: 4, // Delete
 	// Phase 38: decision links minted for a parked call's approvers.
 	store.ActionApprovalLinksIssued: 1, // Create
+	// Phase 43: an evidence pack reads the record.
+	store.ActionAuditExport: 2, // Read
 }
 
 // IsFinding reports whether an action maps to a Detection Finding.

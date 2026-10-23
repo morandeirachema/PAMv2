@@ -124,6 +124,7 @@ const screens = {
       if (can('read_audit')) it.push(['10', 'Access Reviews', 'reviews']);
       if (can('manage_agents')) it.push(['11', 'Discover Agents (Kubernetes)', 'discovery']);
       if (can('read_audit')) it.push(['12', 'Display SIEM Export', 'siem']);
+      if (can('read_audit')) it.push(['13', 'Posture and Evidence Packs', 'posture']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -660,6 +661,43 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
       return header('Display SIEM Export') + `\n${s.enabled && s.lag > 0 && s.failures > 0 ? ' <span class="red">EXPORT FAILING: the cursor is not moving</span>\n' : ''}${body}\n` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
     },
     enter() { back(); }
+  },
+
+  posture: {
+    async load() { try { S.data.p = await api('GET', '/api/posture'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const p = S.data.p || {}; const a = p.agents || {}; const g = p.grants || {}; const r = p.reviews || {};
+      const line = (k, v) => `   ${pad(k, 24)} ${esc(v)}`;
+      const pct = x => Math.round(100 * (x || 0)) + '%';
+      const kinds = Object.entries(r.by_kind || {}).map(([k, c]) => `${k} ${c.open}/${c.certified}`).join(', ');
+      const targets = Object.entries(p.targets_by_kind || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+      return header('Posture and Evidence Packs') + `
+${line('Agents', `${a.active || 0} active, ${a.suspended || 0} suspended, ${a.retired || 0} retired (${a.total || 0})`)}
+${line('  workload-bound', a.workload_bound || 0)}
+${line('  keys never expiring', a.keys_without_expiry || 0)}
+${line('Grants live', `${g.live || 0}: ${g.standing || 0} standing, ${g.time_bound || 0} time-bound (${pct(g.standing_share)} standing)`)}
+${line('  lapsed, not yet swept', g.lapsed || 0)}
+${line('Review coverage', `${pct(r.coverage)}: ${r.certified || 0} certified, ${r.open || 0} open`)}
+${line('  open/certified by kind', kinds || '-')}
+${line('Targets', targets || '-')}
+
+ Export an evidence pack: the period's chain, arguments and trail, signed;
+ check it anywhere with  pamvmcp -verify-export FILE -trust <key you archived>
+
+   From . . . . . . . . <input id="f-from" size="26" autocomplete="off">   <span class="dim">RFC 3339, e.g. 2026-10-01T00:00:00Z</span>
+   To . . . . . . . . . <input id="f-to" size="26" autocomplete="off">   <span class="dim">blank = now</span>
+` + msg() + fkeys('Enter=Export   F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    async enter() {
+      const q = new URLSearchParams({ from: v('f-from') }); if (v('f-to')) q.set('to', v('f-to'));
+      try {
+        const r = await fetch('/api/audit/export?' + q, { headers: { 'X-API-Key': S.key } });
+        if (!r.ok) { let j = null; try { j = await r.json(); } catch (_) { j = null; } return say((j && j.error) || ('HTTP ' + r.status), true); }
+        const blob = await r.blob(); const name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'pamvmcp-evidence.json';
+        const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(link.href);
+        say(`Evidence pack ${name} saved — sha256 ${r.headers.get('X-Evidence-SHA256')} is in the audit trail`);
+      } catch (e) { say(e.message, true); }
+    }
   },
 
   display: {

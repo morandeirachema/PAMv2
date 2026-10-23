@@ -234,6 +234,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.upstreamRoutes()
 		s.auditRoutes()
 		s.signerRoutes()
+		s.evidenceRoutes() // Phase 43: evidence packs
 		if err := s.syncUpstreamTools(context.Background()); err != nil {
 			return nil, fmt.Errorf("api: loading pinned upstream tools: %w", err)
 		}
@@ -308,6 +309,7 @@ func (s *Server) routes() {
 	// Risk signals (Phase 24): every agent's score, one agent's signals.
 	s.riskRoutes(m)
 	s.reviewRoutes(m)
+	s.postureRoutes(m) // Phase 43
 }
 
 // --- middleware ---

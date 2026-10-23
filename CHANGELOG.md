@@ -6,6 +6,31 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.43 — 2026-10-23
+
+- Phase 43 — evidence packs and posture. `GET /api/audit/export?from=&to=` (auditors, approvers,
+  administrators) returns one file holding a period of the record: the chain rows with their HMACs
+  and links, the server's walk of every HMAC at export, the full arguments behind every call, the
+  primary trail, the signed head, the signer lineage and a posture snapshot, signed by the head
+  signer in force (format `pamvmcp-evidence/1`, new package `internal/evidence`). Periods are cut
+  by row id, so packs whose periods meet split the record exactly; at most 50 000 chain and trail
+  rows each. Every export is recorded as `audit.export` with the body's SHA-256 (also the
+  `X-Evidence-SHA256` header) before it leaves. No secret is in a pack.
+- `pamvmcp -verify-export FILE` checks a pack offline: the lineage, the signature, the anchor
+  (`-trust` a key or kid you archived, or `-head` an archived head; refused without one unless
+  `-allow-unanchored`), the server's HMAC walk, the rows' links, signer rotations, the head, the
+  arguments' digests, the trail, archived heads against their rows, and with `-previous` that two
+  packs meet with no row between them. Whitespace in the file may change; nothing else may.
+- `GET /api/posture` (and `pam___posture`, console menu 13, and every pack): agents by status,
+  live grants standing against time-bound, access-review coverage, targets by kind. Console menu
+  13 also exports and saves a pack.
+- `auditchain.LineageEntry`, `VerifyLineage`, `Chain.SignEvidence`/`VerifyEvidence`. No
+  migration, no env var; one action, `audit.export` (OCSF API Activity, Read).
+- Proof: `auditchain.TestVerifyLineage`, `TestSignEvidence`; `evidence.TestVerifyPack`,
+  `TestVerifyPackTampered`, `TestVerifyArchivedHead`, `TestVerifyPrevious`;
+  `api.TestEvidenceExport`; `cmd.TestVerifyExport`; `ocsf`. A probe that drops the period's denial
+  from the export fails `TestEvidenceExport` on the chain link.
+
 ## v0.1.42 — 2026-10-23
 
 - Phase 42 — `db_query` on SQL Server. A target of kind `mssql` is a SQL Server database (`host`,
