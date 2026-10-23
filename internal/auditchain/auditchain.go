@@ -126,6 +126,84 @@ func handoverMsg(next ed25519.PublicKey) []byte {
 	return append([]byte("pamvmcp-signer-handover\x00"), next...)
 }
 
+// LineageEntry is one link of the head signer's lineage (Phase 29): which
+// sealed seed signs heads from which chain row on, endorsed by the previous
+// signer. The lineage is stored oldest first; the last entry is the signer in
+// force. Evidence packs carry it (Phase 43), so a verifier holding nothing but
+// a key it trusts can follow every later key back to it.
+type LineageEntry struct {
+	Name      string `json:"name"`
+	KID       string `json:"kid"`
+	PublicKey string `json:"public_key"` // hex
+	FromID    int64  `json:"from_id"`
+	At        string `json:"at,omitempty"`
+	By        string `json:"by,omitempty"`
+	// Handover is the previous signer's base64 ed25519 signature over this
+	// public key (VerifyHandover); empty for the root.
+	Handover string `json:"handover_sig,omitempty"`
+}
+
+// VerifyLineage checks a lineage on its own: a root with no endorsement, every
+// later key endorsed by the one before it, each kid the fingerprint of its key,
+// and each key in force from a later chain row than the last. It returns the
+// public keys by kid.
+func VerifyLineage(lineage []LineageEntry) (map[string]ed25519.PublicKey, error) {
+	if len(lineage) == 0 {
+		return nil, fmt.Errorf("auditchain: empty signer lineage")
+	}
+	keys := make(map[string]ed25519.PublicKey, len(lineage))
+	var prev ed25519.PublicKey
+	for i, e := range lineage {
+		raw, err := hex.DecodeString(e.PublicKey)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("auditchain: lineage entry %d: not an ed25519 public key", i)
+		}
+		pub := ed25519.PublicKey(raw)
+		if KeyID(pub) != e.KID {
+			return nil, fmt.Errorf("auditchain: lineage entry %d: kid %q is not its key's", i, e.KID)
+		}
+		switch {
+		case i == 0 && e.Handover != "":
+			return nil, fmt.Errorf("auditchain: the lineage root carries an endorsement")
+		case i > 0 && !VerifyHandover(prev, pub, e.Handover):
+			return nil, fmt.Errorf("auditchain: lineage entry %d (kid %s) is not endorsed by kid %s", i, e.KID, lineage[i-1].KID)
+		case i > 0 && e.FromID <= lineage[i-1].FromID:
+			return nil, fmt.Errorf("auditchain: lineage entry %d does not start after the one before it", i)
+		}
+		if _, dup := keys[e.KID]; dup {
+			return nil, fmt.Errorf("auditchain: kid %s appears twice in the lineage", e.KID)
+		}
+		keys[e.KID] = pub
+		prev = pub
+	}
+	return keys, nil
+}
+
+// SignEvidence signs an evidence pack's body with the current head signer
+// (Phase 43) and returns the signer's kid with the signature. The message is
+// domain-separated from heads and handovers, so no signature of one kind can
+// be presented as another.
+func (c *Chain) SignEvidence(body []byte) (kid, sig string) {
+	sk := c.signer()
+	return KeyID(sk.Public().(ed25519.PublicKey)), base64.StdEncoding.EncodeToString(ed25519.Sign(sk, evidenceMsg(body)))
+}
+
+// VerifyEvidence checks a SignEvidence signature.
+func VerifyEvidence(pub ed25519.PublicKey, body []byte, sig string) bool {
+	raw, err := base64.StdEncoding.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	return ed25519.Verify(pub, evidenceMsg(body), raw)
+}
+
+// evidenceMsg is the domain-separated message an evidence signature covers:
+// the SHA-256 of the body's exact bytes.
+func evidenceMsg(body []byte) []byte {
+	sum := sha256.Sum256(body)
+	return append([]byte("pamvmcp-evidence-pack\x00"), sum[:]...)
+}
+
 // KeyID is the short fingerprint of a public key used in signed heads.
 func KeyID(pub ed25519.PublicKey) string {
 	sum := sha256.Sum256(pub)

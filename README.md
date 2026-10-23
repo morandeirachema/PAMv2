@@ -178,7 +178,7 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–42 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–43 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -228,7 +228,7 @@ one tag each.
 | 40 | Kubernetes tools: `k8s_get`, `k8s_logs`, `k8s_rollout_restart` against a cluster's API server with a vaulted service-account token, only in the namespaces the grant names, only for a fixed table of kinds; every request built by PAMvMCP, so secrets, exec, attach, port-forward and proxy have no path; a restart names the call in the pod template | ✅ v0.1.40 |
 | 41 | `winrm_exec`: one command on a Windows host through cmd.exe over WinRM/HTTPS with the vaulted password; the guard refuses the Windows constructs that make what runs differ from what is written (cmd's caret, variable editing, delayed expansion, PowerShell's encoded commands and escapes) before the deny list, matched in any case; one shell per call, deleted whatever happens | ✅ v0.1.41 |
 | 42 | `db_query` on SQL Server: one connection per call under TLS with the vaulted SQL login; the statement compiled under SHOWPLAN_XML first and run only if the server's own parse found exactly one data statement of an allowed type; read_only runs as a dedicated read-only user (`EXECUTE AS USER … WITH NO REVERT`), asks ApplicationIntent=ReadOnly and is rolled back | ✅ v0.1.42 |
-| 43 | Evidence packs and posture | ⬜ |
+| 43 | Evidence packs and posture: a period of the record (chain rows with their links, the arguments behind them, the trail, the signed head, the signer lineage, a posture snapshot) as one file signed by the head signer, recorded with its digest; `pamvmcp -verify-export` checks it offline against a key you archived; `GET /api/posture` counts agents by status, standing against time-bound grants and review coverage | ✅ v0.1.43 |
 
 ## Quick start
 

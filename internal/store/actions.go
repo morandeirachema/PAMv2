@@ -77,6 +77,9 @@ const (
 	ActionReviewRevoked          = "review.revoked"
 	ActionInsufficientScope      = "auth.insufficient_scope"
 	ActionBootstrapRefused       = "auth.bootstrap_refused"
+	// ActionAuditExport is an evidence pack taken (Phase 43): who, the
+	// period, and the digest of the body that matches the file to the row.
+	ActionAuditExport = "audit.export"
 )
 
 // Delegation chains (Phase 31): a parent agent minted a delegated bearer for a

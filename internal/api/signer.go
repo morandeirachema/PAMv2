@@ -39,18 +39,9 @@ const (
 const ActionSignerRotated = store.ActionSignerRotated
 
 // signerEntry is one link of the lineage: which sealed seed signs heads from
-// which chain row on, endorsed by the previous signer.
-type signerEntry struct {
-	Name      string `json:"name"`
-	KID       string `json:"kid"`
-	PublicKey string `json:"public_key"`
-	FromID    int64  `json:"from_id"`
-	At        string `json:"at,omitempty"`
-	By        string `json:"by,omitempty"`
-	// Handover is the previous signer's base64 ed25519 signature over this
-	// public key (auditchain.VerifyHandover); empty for the root.
-	Handover string `json:"handover_sig,omitempty"`
-}
+// which chain row on, endorsed by the previous signer (auditchain.LineageEntry,
+// which evidence packs carry).
+type signerEntry = auditchain.LineageEntry
 
 // signerCache is what this replica knows about the lineage and which seed its
 // chain signs with.

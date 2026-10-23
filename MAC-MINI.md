@@ -5,7 +5,7 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-10-23).** Phases 0–42 shipped on `main` (v0.1.42). GitHub Actions has not started
+**State (2026-10-23).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`. GitHub Actions has not started
 a job since v0.1.30: the runs fail at once with "recent account payments have failed or your
 spending limit needs to be increased" (Billing & plans). So **none of the live suites written
 since then has run anywhere**. Until Actions is back, the Mac mini is the only place they run.
@@ -83,15 +83,19 @@ docker rm -f pamvmcp-pg
 
 ## 3. The CI jobs that need Docker (unrun since v0.1.30)
 
-- [ ] The image builds, answers `-version`, and boots on the memory store.
+- [ ] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack (Phase 43) from inside the image.
 - [ ] The Kubernetes manifests validate.
 
 ```bash
-docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.42 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
+docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.43 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
 docker run --rm pamvmcp:local -version
 KEY=$(docker run --rm pamvmcp:local -genkey)
 CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:local)
-sleep 3; docker exec "$CID" /pamvmcp -healthcheck && docker logs "$CID" | grep "mcp listening"; docker rm -f "$CID"
+sleep 3; docker exec "$CID" /pamvmcp -healthcheck && docker logs "$CID" | grep "mcp listening"
+docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" "http://127.0.0.1:8080/api/audit/export?from=2020-01-01T00:00:00Z" > pack.json
+ROOT=$(docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" http://127.0.0.1:8080/api/audit/head | sed -E 's/.*"public_key":"([0-9a-f]+)".*/\1/')
+docker run --rm -v "$PWD:/w:ro" pamvmcp:local -verify-export /w/pack.json -trust "$ROOT"   # VERIFIED
+docker rm -f "$CID"; rm -f pack.json
 
 kustomize build deploy/k8s | kubeconform -strict -summary
 (cd deploy/docker && cp .env.example .env && docker compose config -q && rm .env)
@@ -99,7 +103,8 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 
 ## 4. What comes after
 
-Phase 43 (evidence packs and posture) needs only Go: it can be built on either machine, and only
-after Phase 42 is proven or knowingly left pending (roadmap order is fixed). When GitHub Actions
-runs again, the `pgstore` and `mssql` jobs take over sections 1 and 2; this file can then shrink
-to whatever still needs a machine of its own.
+Phase 43 (evidence packs and posture) needed only Go and was built on the MacBook; it adds no live
+suite, only the image check in section 3. Every phase of the roadmap has now shipped; whatever
+comes next is not planned yet. When GitHub Actions runs again, the `pgstore` and `mssql` jobs
+take over sections 1 and 2; this file can then shrink to whatever still needs a machine of its
+own.
