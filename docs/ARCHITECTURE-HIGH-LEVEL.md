@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–41 shipped (v0.1.41) (status column below).
+> Last updated: 2026-10-23 · Reflects: Phases 0–42 shipped (v0.1.42) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -83,6 +83,7 @@ flowchart TB
     subgraph Z3["Zone 3: targets (privileged)"]
         LNX["Machines (SSH)"]
         PG["PostgreSQL databases"]
+        MS["SQL Server databases"]
         UP["Upstream MCP servers<br/>DB · cloud · SaaS · internal tools"]
         API3["HTTP APIs<br/>allow-listed method + path"]
         K8S["Kubernetes API servers<br/>granted namespaces, fixed kinds"]
@@ -105,6 +106,7 @@ flowchart TB
     API --> DB
     BR -->|"JIT credential"| LNX
     BR -->|"JIT role password"| PG
+    BR -->|"JIT login password, TLS"| MS
     BR -->|"JIT bearer / header"| UP
     BR -->|"JIT bearer / header"| API3
     BR -->|"JIT service-account token"| K8S
@@ -117,7 +119,7 @@ flowchart TB
 | **H · humans** | authenticated, role-bound | REST/console with an admin key or per-user token; approvers decide parked calls; auditors read; a human's own assistant reads through `/admin/mcp` with the same token and can write nothing (30) |
 | **1 · control plane** | trusted; the only place a plaintext secret ever exists, transiently | — |
 | **2 · data** | restricted; holds ciphertext and the audit trail | the vault KEK is **not** here — a database dump alone yields nothing |
-| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names (33); one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec (40); WinRM over HTTPS to a Windows host, one shell per call, deleted after it (41) |
+| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names (33); one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec (40); WinRM over HTTPS to a Windows host, one shell per call, deleted after it (41); TDS under TLS to a SQL Server database, one connection and one statement per call (42) |
 
 The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
 network interface than Zone H traffic: agents never see the administration surface.
@@ -144,6 +146,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
 | **SSH certificates** | An `ssh_ca` credential: hosts trust a certificate authority only the vault holds and have no password; each call presents a certificate signed for it alone (one principal, minutes of validity, the call in its key id, optionally one network), recorded before it is presented | ✅ Phase 34 |
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
+| **`db_query` on SQL Server** | The same tool on an `mssql` target: one connection per call under TLS with the JIT-opened password of a SQL login; the server's own parse (a plan compiled, nothing run) admits exactly one data statement; read_only runs as a dedicated read-only user, asks ApplicationIntent=ReadOnly and is rolled back; writes park | ✅ Phase 42 |
 | **Native tool: `http_call`** | One request to a registered HTTP API with the JIT-injected bearer or header, only for the method + path patterns the target's allow list names; the path checked segment by segment and re-encoded onto the base, redirects returned never followed, the response bounded and redacted; a miss is `http.blocked` and agent risk | ✅ Phase 33 |
 | **Native tools: `k8s_get`, `k8s_logs`, `k8s_rollout_restart`** | Read objects and logs and restart a workload on a Kubernetes cluster with the JIT-opened service-account token, only in the namespaces the grant names (a delegated call: those every agent in its chain holds), only for the kinds in a fixed table; every API path built by PAMvMCP, so secrets, exec, attach, port-forward and proxy have none; a restart annotates the pod template with the call; a namespace outside the grant is `k8s.blocked` and agent risk | ✅ Phase 40 |
 | **Native tool: `winrm_exec`** | One command on a Windows host through cmd.exe over WinRM/HTTPS with the JIT-opened password of a local account; the guard first refuses the Windows constructs that make what runs differ from what is written (cmd's caret, variable editing, delayed expansion, PowerShell's encoded commands and escapes), then the deny list in any case; one shell per call, deleted whatever happens; https only, the host's answers bounded and parsed strictly | ✅ Phase 41 |
@@ -280,6 +283,15 @@ base64), so a pattern, and a human approving a parked call, would read one thing
 executes. PAMvMCP refuses those constructs outright before the deny list, and matches the list
 without regard to case. Basic authentication sends the password in every request, so there is no
 plaintext WinRM at all; each call is one shell, deleted even after a timeout.
+
+`db_query` reaches SQL Server too (Phase 42), with a twist of its own: T-SQL needs nothing between
+two statements, so no reading of the text can say there is only one. PAMvMCP asks the server: it
+compiles the statement under `SHOWPLAN_XML`, which runs nothing, and runs it only if the server's
+own parse found exactly one data statement of a type the mode allows. SQL Server has no read-only
+transaction either, so read_only is a person on the database, not a flag: the credential names a
+read-only user, the session becomes that user before the statement is even compiled and cannot
+step back, the login asks for a read-only replica, and the transaction is rolled back whatever
+happens. The whole session, login included, is under TLS; there is no plaintext mode.
 
 ### 5.2 Upstream MCP gateway — PAMvMCP fronts the tool
 
@@ -419,7 +431,8 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
-| 2026-10-23 | **Phase 41 (v0.1.41).** Windows hosts join Zone 3 as native targets (`winrm_exec`): one command per call over WinRM/HTTPS with the password opened per call, the guard refusing Windows evasions before the deny list, one shell per call; §2, §3 and §5.1 extended. No new zone. |
+| 2026-10-23 | **Phase 42 (v0.1.42).** SQL Server databases join Zone 3 as native targets of `db_query`: one connection per call under TLS with the login's password opened per call, the server's own parse admitting one statement, read_only held by a read-only user the session becomes; §2, §3 and §5.1 extended. No new zone. |
+| 2026-10-23 | **Phase 41 (v0.1.41). Windows hosts join Zone 3 as native targets (`winrm_exec`): one command per call over WinRM/HTTPS with the password opened per call, the guard refusing Windows evasions before the deny list, one shell per call; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-23 | **Phase 40 (v0.1.40).** Kubernetes API servers join Zone 3 as native targets (`k8s_get`, `k8s_logs`, `k8s_rollout_restart`): the service-account token opened per call, a grant scoped to namespaces, a fixed table of kinds and no path an agent can shape; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming (§2, §3): the trail leaves the control plane as OCSF to the operator's SIEM, pushed rather than pulled, at-least-once from one replica at a time, with nothing in a request waiting on it. No new zone; one outward flow named. |
 | 2026-10-22 | **Phase 38 (v0.1.38).** Approval channels (§3, §6.2): the human in the loop can decide from Slack, Teams or a relay's message through a signed single-use link that carries no key and passes the console's gates at the click; cards render agent text as plain text. A new store table; no new zone: the link endpoint is on the administration listener. |

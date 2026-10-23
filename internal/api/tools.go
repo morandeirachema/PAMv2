@@ -112,7 +112,7 @@ type listTargetsTool struct{ s *Server }
 
 func (t *listTargetsTool) Name() string { return "list_targets" }
 func (t *listTargetsTool) Description() string {
-	return "List the targets this agent is granted access to (name, kind, host; an http target's url and allow list; a k8s target's url and the namespaces this agent's grant names; a winrm target's endpoint). Nothing else is visible."
+	return "List the targets this agent is granted access to (name, kind, host; a database's port and name; an http target's url and allow list; a k8s target's url and the namespaces this agent's grant names; a winrm target's endpoint). Nothing else is visible."
 }
 func (t *listTargetsTool) InputSchema() map[string]string { return map[string]string{} }
 func (t *listTargetsTool) Capability() auth.Capability    { return auth.CapReadInventory }
@@ -129,7 +129,7 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 			row["host"], row["port"] = x.Host, x.Port
 		case store.TargetKindMCP:
 			row["url"] = x.URL
-		case store.TargetKindPostgres:
+		case store.TargetKindPostgres, store.TargetKindMSSQL:
 			row["host"], row["port"], row["database"] = x.Host, x.Port, x.Database
 		case store.TargetKindHTTP:
 			// The allow list is the agent's map of what it may ask for.

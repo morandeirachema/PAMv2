@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–41 shipped (v0.1.41). Items marked
+> Last updated: 2026-10-23 · Reflects: Phases 0–42 shipped (v0.1.42). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -14,7 +14,8 @@
 - Direct dependencies, each where a hand-rolled client would be the wrong trade:
   [`golang.org/x/crypto/ssh`](https://pkg.go.dev/golang.org/x/crypto/ssh) (the `ssh_exec` tool, Phase 3),
   [`gopkg.in/yaml.v3`](https://github.com/go-yaml/yaml) (policy, Phase 2),
-  [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pgstore). Standard library otherwise —
+  [`jackc/pgx/v5`](https://github.com/jackc/pgx) (pgstore),
+  [`microsoft/go-mssqldb`](https://github.com/microsoft/go-mssqldb) (`db_query` on SQL Server, Phase 42; TDS is no protocol to hand-roll). Standard library otherwise —
   including the MCP/JSON-RPC implementation, which is hand-rolled and small on purpose.
 
 ```
@@ -43,6 +44,8 @@ internal/
   dbexec/      # one-statement PostgreSQL query with injected role password          ✅
   httpexec/    # allow-listed HTTP request to a registered base with injected header ✅
   winrmexec/   # one command on a Windows host over WinRM/HTTPS, one shell per call  ✅
+  mssqlexec/   # one statement on SQL Server: TLS, the server's plan counts it, read_only as a reader ✅
+    mssqltest/ # in-process TDS server: one login, scripted batches and plans; the live fixture (tests) ✅
     winrmtest/ # in-process WS-Man server: one user/password, scripted commands, misbehaviour (tests) ✅
     sshtest/   # in-process sshd: one user/password, or certificates of one CA (tests) ✅
   web/         # embedded 5250 console (static/index.html), CSP nonce handler       ✅
@@ -820,6 +823,88 @@ bytes. A WinRM password is not `rotatable` (409) and not `RotatableKind` for the
 `list_targets` shows the endpoint. `config.WinRMTimeout` (`PAM_WINRM_TIMEOUT_SEC`) →
 `Options.WinRM` (set with the front door). No migration (`0025` stays unused), no new action.
 
+### 2.27 SQL Server (`internal/mssqlexec`, `api/tool_db.go`) ✅
+
+Phase 42. **`mssqlexec`** over [`microsoft/go-mssqldb`](https://github.com/microsoft/go-mssqldb)
+(`NewConnectorConfig`: no query-text rewriting; the root package only, so neither Azure nor
+Kerberos is compiled in). `Config{Timeout (15 s), MaxRows (500), MaxBytes (1 MiB), TLS}` — the
+bounds are db_query's own (`PAM_DB_TIMEOUT_SEC`, `PAM_DB_MAX_ROWS`), `TLS` is `TLSVerify`
+(default), `TLSStrict` or `TLSRequire` (`ValidTLSMode`). `Leg{Host, Port, Database, User, Secret,
+ReadAs, CA, App}`. `Config.Query(ctx, leg, sql, readOnly) (dbexec.Result, error)`:
+
+1. `Precheck`: empty, a control character other than tab and line breaks, and `escapeHatches`
+   (`OPENROWSET`/`OPENDATASOURCE`/`OPENQUERY(`, `BULK INSERT`, `fn_xe_file_target_read_file`,
+   `fn_get_audit_file`, `fn_trace_gettable`, `fn_dblog`, `fn_dump_dblog`, the file-, registry- and
+   shell-touching `xp_` procedures, `sp_OA*`, `sp_configure`, `sp_execute_external_script`,
+   `sp_addlinkedserver`, `sp_addlinkedsrvlogin`, `sp_setapprole`, `sp_addsrvrolemember`,
+   `RECONFIGURE`, `EXEC[UTE] AS`, `SETUSER`, `REVERT`, `CREATE ASSEMBLY`) → `ErrEscapeHatch`;
+   read_only with no valid `ReadAs` is refused. Nothing is dialled.
+2. `dsn`: every `msdsn.Config` field from the leg, nothing parsed or read from the environment:
+   `Encryption` `EncryptionRequired` (the whole session under TLS; a server that answers
+   ENCRYPT_OFF or NOT_SUP is refused before the LOGIN7) or `EncryptionStrict` (TDS 8.0, TLS before
+   the prelogin, ALPN `tds/8.0`); `TLSConfig` with `ServerName` = the host, `RootCAs` = the
+   target's CA (nil = system roots), TLS 1.2+, `DynamicRecordSizingDisabled`, and
+   `InsecureSkipVerify` only under `TLSRequire`; `ReadOnlyIntent` = readOnly; `AppName` =
+   `dbexec.AppName(agent, call)`; `Workstation` `pamvmcp`; `Protocols` `[tcp]` (no SQL Server
+   Browser); `DialTimeout` = the timeout; `ConnTimeout` (each network read) = the timeout + 5 s
+   (`attentionGrace`), so at the call's deadline the driver's attention path, which tells the
+   server to stop, runs first; `DisableRetry`. `ValidLogin` refuses a backslash: the driver's
+   NTLM provider would take `DOMAIN\user` as Windows authentication. A routing ENVCHANGE (an
+   availability group sending a read-only login to a secondary) is followed by the driver with
+   `ServerName` set to the routed host, verified under the same roots.
+3. One `sql.Conn` from a `sql.OpenDB` of its own (`SetMaxOpenConns(1)`), closed with the call.
+   Batches, in order: `SET XACT_ABORT ON; SET NOCOUNT OFF; SET IMPLICIT_TRANSACTIONS OFF; SET
+   DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT <ms>;` + (read_only) `EXECUTE AS USER = N'<ReadAs>'
+   WITH NO REVERT;` → `SET SHOWPLAN_XML ON` → `"\n" + sql` (the plan; nothing executes) → `SET
+   SHOWPLAN_XML OFF` → `CheckPlan` → `BEGIN TRANSACTION` → `"\n" + sql` → (read_only) `IF
+   @@TRANCOUNT > 0 ROLLBACK TRANSACTION` | (read_write) `COMMIT TRANSACTION`. The leading line
+   break keeps the driver from sending a text that is one bare name as an RPC to that procedure
+   (its `isProc`); T-SQL ignores it. An error at any step returns, and the connection closes with
+   any transaction open, which the server rolls back.
+4. `ParsePlan(doc)`: `encoding/xml`, strict, a `CharsetReader` that accepts a `utf-16`
+   declaration (the driver has already decoded it) and nothing else, a DOCTYPE an error, the root
+   `ShowPlanXML` exactly once, every element on the path in the showplan namespace; the statements
+   are the children of `ShowPlanXML/BatchSequence/Batch/Statements` (element and upper-cased
+   `StatementType`); nested ones (an IF's branches, a procedure's body) are not returned; a
+   document over 8 MiB is refused. `CheckPlan`: exactly one, a `StmtSimple`, of `readTypes`
+   (`SELECT`) or `writeTypes` (`SELECT`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`);
+   the error names what the server parsed. A plan error 262 gains the `GRANT SHOWPLAN` hint.
+5. A `SELECT` is read through `QueryContext` (`readRows`: bounded by rows and encoded bytes;
+   past a bound read_only stops and the driver cancels with an attention, read_write reads to the
+   end unkept so the statement completes before the commit; `jsonSafe` gives DECIMAL/NUMERIC/MONEY
+   their exact text, a UNIQUEIDENTIFIER its canonical form, times RFC 3339 UTC, other bytes
+   base64); every other type through `ExecContext`, `Command` = `"<TYPE> <rows affected>"` (an
+   `OUTPUT` clause's rows are not returned). SQL errors are `db query failed: …`, a refused login
+   `db auth failed: …`, the secret scrubbed from either.
+
+`ValidHost` (an IP or a DNS name: no `\instance`, port, path or space), `ValidReadAs` (a plain
+identifier, not `dbo`, `guest`, `sys`, `INFORMATION_SCHEMA`), `ValidateCA`. `mssqltest` is an
+in-process server: TDS 7.4 with TLS 1.2 inside prelogin packets (`handshakeConn`) or, `SetStrict`,
+TDS 8.0; `RefuseEncryption`; a LOGIN7 parser (user, de-obfuscated password, database, app name,
+the read-only intent bit, TDS version); SQL batches against a script table
+(`Script{Plan, Columns, Rows, RowCount, Err, PlanErr, Hang}`, columns int, nvarchar,
+nvarchar(max) as PLP, decimal, uniqueidentifier, varbinary), `SET SHOWPLAN_XML` answered with a
+generated plan, `EXECUTE AS USER` against `AddUser`'s names (else error 15517), attentions
+answered with DONE_ATTN; `Conns()` records each connection. `mssqltest.NewLive` builds the live
+fixture on `PAM_TEST_MSSQL_URL` (sysadmin): database `pamvmcp_test`, login `pam_mssql_login` with
+a user in `db_datareader` + `db_datawriter`, user `pam_mssql_reader` WITHOUT LOGIN in
+`db_datareader`, `SHOWPLAN` for both, `IMPERSONATE ON USER::pam_mssql_reader` for the login, table
+`dbo.pam_invoices`; `PAM_TEST_MSSQL_TLS` (default `require`) and `PAM_TEST_MSSQL_CA`.
+
+**The tool** (`api/tool_db.go`): `db_query` takes `postgres` and `mssql` targets; same order
+(grant → kind → deny list `Guard().Blocked`, `command.blocked` + alert → `pickCredential` →
+`mssqlexec.Precheck` → `vault.Decrypt` → `MarkOpened`) → `Options.MSSQL.Query` with
+`ReadAs` = the credential's `Template`. Result as on postgres plus `run_as` (the read-only user)
+for a read_only call. `createTarget` takes `kind: mssql` (`ValidHost`, `database` 1–128
+characters with no control character, `port` default 1433, `ca` through `ValidateCA`, `ca:` in the
+trail); `ca` is accepted on k8s, winrm and mssql; `createCredential` takes only `password` there
+(the default), `username` through `ValidLogin`, `template` through `ValidReadAs` and different
+from the login (case-insensitive), `read_as:<user>` in the trail. An mssql password is not
+`rotatable` (409) and not `RotatableKind`. `list_targets` shows host, port and database.
+`config.MSSQLTLS` (`PAM_MSSQL_TLS`) → `Options.MSSQL` (with `PAM_DB_TIMEOUT_SEC`,
+`PAM_DB_MAX_ROWS`; set on every instance, as `Options.DB` is); `require` is warned about at
+startup. No migration (`0026` stays unused), no new action, no route change.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
@@ -884,6 +969,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_JIT_MAX_MIN` | `480` | Longest `request_access` window in minutes (1–43200) |
 | `PAM_DELEGATION_MAX_MIN` | `60` | Longest `delegate` bearer in minutes (1–1440); never past the delegator's own expiry |
 | `PAM_DB_SSLMODE` | `require` | `require` \| `verify-full` \| `verify-ca` \| `disable` toward postgres targets |
+| `PAM_MSSQL_TLS` | `verify` | `verify` \| `strict` (TDS 8.0) \| `require` (unverified, warned) toward mssql targets; no plaintext value (Phase 42). `PAM_DB_TIMEOUT_SEC` and `PAM_DB_MAX_ROWS` bound both legs |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle to verify upstream MCP, token-endpoint and http-target TLS |
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext upstream MCP servers, token endpoints and http targets |
@@ -915,7 +1001,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | Action | Phase | Meaning |
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory; `target.create` of an http target adds `allow:` (the list, quoted and bounded, Phase 33) |
-| `credential.create` / `credential.delete` | 1 | never carries the secret; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34) |
+| `credential.create` / `credential.delete` | 1 | never carries the secret; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34); an mssql target's adds `read_as:` (the read-only user, Phase 42) |
 | `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
@@ -1084,6 +1170,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     matched as written and lower-cased; every shell it creates is deleted, after a failure or a
     timeout too; the host's answers are bounded and never resolve an entity; the password is in
     no result, trail row, chain row or error (Phase 41).
+33. A `db_query` call on an mssql target sends its login only inside TLS (the whole session,
+    or TDS 8.0's TLS-first), to a server whose certificate chains to the target's CA unless
+    `PAM_MSSQL_TLS=require`, and only as SQL authentication; nothing is dialled before the
+    deny list and the escape hatches have passed; the statement executes only after the server
+    compiled it under SHOWPLAN_XML and its plan named exactly one simple statement of a type the
+    mode allows; a read_only call runs as the credential's read-only user, entered WITH NO REVERT
+    before the plan, with ApplicationIntent=ReadOnly, and is rolled back; the password is in no
+    result, trail row, chain row or error (Phase 42).
 
 ## 7. Testing
 
@@ -1113,6 +1207,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 31: `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - Phase 32: `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
 - Phase 37: `api.TestKubernetesDiscovery` (against `k8stest` paging two to a page: the four classes and their counts, the unlabelled pod and the SPIFFE binding left out, the bearer and the selector on every request, an auditor 403; registering the shadow agent re-reads its namespace, records `via:discovery` with the workload, and the workload initializes and calls a tool with a token for its own subject; six refusals create nothing; an explicit name over a bad label is `mismatch`; removed pods turn an agent stale; the namespace scope narrows listing and registration; the rotated token file is used; a refused token is a 502 naming the 401 and not the token), `TestKubernetesDiscoveryOffByDefault`; `k8s.TestListPodsPagingAndTokenRotation`, `TestClientBounds` (no redirect followed, the other origin untouched; a body over the bound; a hung server; an untrusted certificate), `TestConfigValidation` (URL shapes, CA, token files, in-cluster from env and mount, IPv6), `TestServiceAccountSubject`; `config.TestK8sDiscovery`; `main.TestK8sDiscoveryStartup` (an untrusted issuer, a missing token file and in-cluster outside a pod stop the start). A probe that skips the live re-read before binding fails `TestKubernetesDiscovery`.
+- Phase 42: `mssqlexec.TestPrecheck` (nineteen escape hatches, empty and control-character statements refused; ordinary ones pass), `TestParsePlan` (one statement, a utf-16 declaration, two, an IF counted once; seven documents that are not plans refused), `TestCheckPlan` (types per mode, StmtCond, none, two), `TestValidators`, `TestQuery` (against `mssqltest`: decimal, uniqueidentifier, bytes and NULLs as an agent reads them; one connection over TLS as the vaulted login with the database, the application name and the read-only intent, the seven batches in order with `EXECUTE AS USER … WITH NO REVERT` first and the rollback last; read_write as the login, committed, `UPDATE 1`; nine refusals after the plan, none run and no transaction begun; an unknown reader stops at setup, a missing one before dialling; a run-time error not committed; an escape hatch never connects), `TestQueryBounds` (rows and bytes; read_write read to its end and committed), `TestQueryTransport` (no encryption offered → no login; another CA and the system roots → no login; `require` trusts it; strict is TDS 8.0 and verifies; a wrong password names neither; a backslash login never dials; a hung statement ends at the deadline with an attention); `config.TestMSSQLTLS`; `api.TestMSSQLDBQuery` (eight bad targets, nine bad credentials, the 1433 default, the rotation 409; `list_targets` and `list_credentials`; a read as the reader with read-only intent, `pamvmcp:bot:` and the rollback; an echoed password redacted; the deny list and three escape hatches never connect; two statements and a read_only write refused after the plan; a write parks and runs once, committed, as the login; a stale password is `db auth failed` naming neither; two `command.blocked` rows, the CA and the reader in the trail, the password in no trail or chain row); live `mssqlexec.TestMSSQLLiveQuery` and `api.TestMSSQLLiveDBQuery` (`PAM_TEST_MSSQL_URL`; written, run by the `mssql` CI job and on the Mac mini). Probes that drop the `EXECUTE AS` or skip `CheckPlan` fail `TestQuery` and `TestMSSQLDBQuery`.
 - Phase 41: `winrmexec.TestExec` (against `winrmtest`: three Receives reassembled, stderr and exit code 3, the seven requests in order on one shell as the vaulted user with the SOAP content type, an XML-special command line arriving exactly, no shell left; an NTSTATUS exit code kept; a timed-out Receive asked again), `TestExecWrongPassword` (401 on Create, no command, neither password in the error), `TestExecFailuresDeleteTheShell` (a hung Receive and a never-done command end at the deadline, a fault, a malformed, an entity-laden and an oversized answer are errors, never a crash or an expansion; the shell deleted after each), `TestExecOutputBound` (5 500 bytes kept to 1 024, truncated), `TestExecTransport` (eight bad endpoints, the `/wsman` default, the CA rule, a redirect not followed with the other origin untouched, an untrusted certificate refused, `HTTPS_PROXY` ignored); `cmdguard.TestWindowsEvasion` (sixteen evasions named, nine ordinary commands pass, quoted carets and `-ExecutionPolicy` included), `TestBlockedFold`; `api.TestWinRMExec` (six bad targets, five bad credentials and a namespaced grant refused, the rotation 409; `list_targets` shows the endpoint; a command with the vaulted password, a non-zero exit, an unknown command, a quoted caret, an echoed password redacted, no shell left; nine commands, six built-in evasions and three deny-list matches in other cases, refused with nothing sent to the host; a parked command runs once after the approver; a password the host no longer takes is a 401 that names neither password and runs nothing; a hung host ends at a one-second timeout with the shell deleted; an ssh target refused; nine `command.blocked` rows, six `builtin:`, the CA in the trail, the password in no trail or chain row); `config.TestWinRMTimeout`. A probe that skips the built-in refusals fails `TestWinRMExec`.
 - Phase 40: `k8s.TestToolValidators` (selector grammar: nine accepted, fifteen refused; names, containers, the two tables without secrets or subresources, URL and CA rules), `TestToolOperations` (against `k8stest`: an object trimmed of managedFields and the last-applied copy, a selected page, a paged one with `more`, a log tail, a restart's annotations and generation; the five requests exactly: method, path, query, bearer, the PATCH's content type and body), `TestToolRefusals` (fourteen bad kinds, names, windows and selectors send nothing; a configmap over the bound is `ErrTooLarge`, a log is cut at it; a rotated token is a 401 `StatusError` without the token); `api.TestKubernetesTools` (six bad targets, three bad credentials, five bad grants and a namespace grant on an ssh target refused; `list_targets` shows the namespaces and hides the ungranted cluster; pods, a selection, a trimmed deployment, a configmap; an answer over the bound; nineteen shapes (secrets, `pods/exec`, `pods/log` as a kind, names and namespaces bent into paths, set-based selectors, unknown arguments) refused before policy with nothing sent; four calls outside the grant's namespaces are `k8s.blocked` with nothing sent; logs tailed, a sidecar, cut at 8 192 bytes, a token-printing line redacted; seven bad log windows; a restart parks, runs once after the approver, the PATCH and the pod-template annotations name the call and the agent; two tokens need a `username`, an unknown one is refused, a token the cluster does not honour is a 401 naming no token; an ssh target and the ungranted cluster reach nothing; `request_access` needs a namespace on k8s, refuses one elsewhere, grants exactly it, refuses widening; no request touched secrets, exec, attach, port-forward, proxy or a namespace outside the grants, only GET and PATCH; five `k8s.blocked` rows and the risk signal, the CA and the namespaces trailed, the token in no trail or chain row), `TestKubernetesToolsDelegated` (a delegated sub-agent sees and reaches only the namespace both grants name); storetest `k8sTarget` (the CA and a grant's namespaces round-trip, copies cannot edit the row, the sweep returns them); `config.TestK8sToolBounds`; `risk`, `ocsf`. A probe that skips the namespace check fails both api tests.
 - Phase 39: `siem.TestExportShipsTheTrailAsOCSF` (oldest first in batches of three, the batch header, NDJSON, a denial as a Detection Finding, the cursor and the status at the head), `TestFailureThenRecovery` (three refusals: the cursor stays, two failure rows a minute apart, an alert, the backoff doubling within its jitter, one recovery row, every row behind the cursor delivered), `TestRestartResumesFromTheCursor` (a clean stop hands over at once with no repeat and no gap; a crashed leader's lease is taken only after it lapses), `TestTwoExportersOneLeader` (two exporters for real on one store: never two batches in flight, the cursor strictly forward, every row delivered, the survivor reaching the head, no failure row for a stop), `TestTokenRotatesAndNeverLeaks` (the file re-read per batch; the token in no log line, trail row or status; malformed files refused without their content), `TestRedirectRefusedAndBodySigned`, `TestCorruptCursorRefuses`, `TestLagAlert`, `TestSyslogOverTLS` (an in-process TLS receiver parses every frame: PRI 86/84, the UTC timestamp, the clipped host, MSGID, escaped structured data, BOM, the uid), `TestSyslogReconnects`, `TestSyslogFields`; `api.TestSIEMStatus` (off, before and after the export, auditor reads, 401s), `TestSIEMExportsBrokerRows` (real calls' rows in uid order with their classes), `TestSIEMHungSinkDoesNotSlowCalls` (five calls in their usual milliseconds with the collector hung), live `TestSIEMExportPostgres` (two pools as two replicas; one batch in flight, the cursor forward, every row, the survivor, the status from the database); pgstore live `TestAuditStreamInFlight` (an uncommitted id holds the reader back until it commits; a rolled-back id is passed once the row above is older than the settle window); `config.TestSIEMConfig`; storetest `auditStream`. A probe that moves the cursor past a refused batch fails three of them. ✅
@@ -1131,6 +1226,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | **Phase 42 (v0.1.42).** SQL Server: new package `mssqlexec` (§2.27: `Config.Query`, `Leg`, `Precheck`, `ErrEscapeHatch`, `ParsePlan`, `CheckPlan`, `PlanStatement`, `ValidHost`, `ValidLogin`, `ValidReadAs`, `ValidateCA`, `ValidTLSMode`, the TLS constants) over `microsoft/go-mssqldb` v1.11.2, and `mssqlexec/mssqltest` (the TDS stub, `NewLive`); `db_query` takes `mssql` targets (`run_as` in a read's result); `createTarget`/`createCredential` take `mssql` (`ca` on k8s, winrm and mssql; `template` is an mssql credential's read-only user, `read_as:` in the trail); `list_targets` shows host, port and database; `store.TargetKindMSSQL`; `Options.MSSQL`; `config.MSSQLTLS` (`PAM_MSSQL_TLS`); console kind `mssql`; `deploy/policy.example.yaml` `erp-reads-*`/`erp-writes`; NetworkPolicy comment (1433); CI job `mssql`. §4, §5 (`credential.create`), §6 invariant 33, §7. No migration, no new action, no route change. |
 | 2026-10-23 | **Phase 41 (v0.1.41).** Windows hosts: new package `winrmexec` (§2.26: `Config.Exec`, `Result`, `ValidateEndpoint`, `ValidateCA`, `ErrRedirect`, `ErrTooLarge`, `ErrUnauthorized`, the action and state constants, the SOAP envelope and its strict reader) and `winrmexec/winrmtest`; `cmdguard.WindowsEvasion`, `Guard.BlockedFold`; `api/tool_winrm.go` (`winrmExecTool`, `cutBuiltin`); `createTarget`/`createCredential` take `winrm`, `ca` on k8s and winrm; `list_targets` shows the endpoint; `store.TargetKindWinRM`; `Options.WinRM`; `config.WinRMTimeout` (`PAM_WINRM_TIMEOUT_SEC`); console kind `winrm`, password-only credentials; `deploy/command-deny.example.txt` Windows section; `deploy/policy.example.yaml` `win-diagnostics`/`win-service-restarts`; NetworkPolicy comment (5986). §6 invariant 32. No migration, no new action, no route change. |
 | 2026-10-23 | **Phase 40 (v0.1.40).** Kubernetes tools: `k8s/tools.go` (§2.25: `Resource`, the `readable`/`restartable` tables, `ReadableKinds`, `RestartableKinds`, `Readable`, `Restartable`, `ValidName`, `ValidContainer`, `ValidSelector`, `MaxSelectorTerms`, `ToolConfig`, `Trim`, `GetObject`, `ListObjects`, `MaxListLimit`, `LogOptions`, `MaxTailLines`, `MaxSinceSeconds`, `LogResult`, `PodLogs`, `Restart`, `RestartedAtAnnotation`, `RolloutRestart`); `k8s.ValidateURL`, `ValidateCA`, `caPool`, `Client.do` (Accept named); `k8stest` generic objects, logs, PATCH, `Request.ContentType`/`Body`; `api/tool_k8s.go` (`k8sGetTool`, `k8sLogsTool`, `k8sRolloutRestartTool`, `grantedNamespaces`, `k8sOpen`, `k8sCredential`, `checkK8sCommon`, `optInt`, `CallAnnotation`, `AgentAnnotation`); `createTarget`/`createCredential`/`createGrant` take k8s (`grantNamespaces`, `caOf`, `maxGrantNamespaces`); `request_access` `namespace`; `list_targets` namespaces; `store.TargetKindK8s`, `Target.CA`, `TargetGrant.Namespaces`/`Covers` (migration `0024_k8s_targets`, both stores, storetest `k8sTarget`), `store.ActionK8sBlocked`; `Options.K8sTools`; `config.K8sToolTimeout`/`K8sToolMaxBytes`; risk weight ×5; OCSF finding; console kind `k8s` (CA), bearer-only credentials, grant namespaces; `deploy/policy.example.yaml` `cluster-reads`/`cluster-logs`/`cluster-restarts`/`staging-cluster-jit`; `deploy/k8s/target-rbac.example.yaml`; NetworkPolicy comment. §6 invariant 31. No route change. |
 | 2026-10-22 | **Phase 39 (v0.1.39).** SIEM streaming: `internal/siem` (§2.24: `Exporter`, `New`, `Run`, `Status`, `Config`, `Record`, `Sink`, `CursorKey`/`LeaseKey`, the lease, the backoff, `HTTPSink`/`NewHTTP` with `HeaderBatch`/`HeaderRecords`, `SyslogSink`/`NewSyslog`/`Message`); `store.AuditStreamStore` (`ListAuditAfter`, `AuditBacklog`, `AuditSettle`; memstore and pgstore `audit_stream.go`, storetest `auditStream`, pgstore `SetAuditSettle` for tests); `store.ActionSIEMExportFailed`/`ActionSIEMExportRecovered`/`ActionSIEMLagging`, `ocsf` classifies the failure as a finding; `config` `PAM_SIEM_*` (`validateSIEM`, `loopbackHost`); `cmd/pamvmcp/siem.go`; `api/siem.go` (`Options.SIEM`, `GET /api/siem/status`); console option 12; §1 layout, §2.2, §2.4, §4, §5, §6 invariant 30, §7. No migration. |

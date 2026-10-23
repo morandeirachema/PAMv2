@@ -154,7 +154,9 @@ Two ways to broker a privilege:
   vaulted SSH certificate authority, so the host holds no password at all) and runs exactly the
   command the policy allowed; `db_query` runs one SQL statement
   on a PostgreSQL database with the vaulted role, read-only unless policy let the agent ask
-  otherwise, or as a role created for that one call and dropped after it (no standing login).
+  otherwise, or as a role created for that one call and dropped after it (no standing login);
+  on SQL Server it runs exactly one statement by the server's own parse, a read as a dedicated
+  read-only user, under TLS from the first byte of the login.
   A vaulted password that must remain is **rotated on its target**: changed on the host or
   database and in the vault together, proven by a fresh login first, put back otherwise.
 - **Upstream MCP gateway.** PAMvMCP *fronts* another MCP server that holds a privilege: its
@@ -176,7 +178,7 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–41 have shipped.
+Built phase by phase, every phase functional end to end. Phases 0–42 have shipped.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -225,7 +227,8 @@ one tag each.
 | 39 | SIEM streaming: the trail as OCSF to an HTTPS collector (NDJSON, bearer from a file, signed) or syslog over TLS (RFC 5424/5425), after a durable cursor that moves only once the batch was taken (at-least-once, de-duplicated by row id), one replica at a time under a lease; a SIEM that is down stops the cursor, never a call | ✅ v0.1.39 |
 | 40 | Kubernetes tools: `k8s_get`, `k8s_logs`, `k8s_rollout_restart` against a cluster's API server with a vaulted service-account token, only in the namespaces the grant names, only for a fixed table of kinds; every request built by PAMvMCP, so secrets, exec, attach, port-forward and proxy have no path; a restart names the call in the pod template | ✅ v0.1.40 |
 | 41 | `winrm_exec`: one command on a Windows host through cmd.exe over WinRM/HTTPS with the vaulted password; the guard refuses the Windows constructs that make what runs differ from what is written (cmd's caret, variable editing, delayed expansion, PowerShell's encoded commands and escapes) before the deny list, matched in any case; one shell per call, deleted whatever happens | ✅ v0.1.41 |
-| 42–43 | SQL Server · evidence packs | ⬜ |
+| 42 | `db_query` on SQL Server: one connection per call under TLS with the vaulted SQL login; the statement compiled under SHOWPLAN_XML first and run only if the server's own parse found exactly one data statement of an allowed type; read_only runs as a dedicated read-only user (`EXECUTE AS USER … WITH NO REVERT`), asks ApplicationIntent=ReadOnly and is rolled back | ✅ v0.1.42 |
+| 43 | Evidence packs and posture | ⬜ |
 
 ## Quick start
 

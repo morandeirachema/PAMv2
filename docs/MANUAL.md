@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–41 (v0.1.41). Every section is live.
+> Last updated: 2026-10-23 · Reflects: Phases 0–42 (v0.1.42). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -18,7 +18,7 @@ the audit trail. For *why* it is built this way read the
 - **Humans administer, approve and audit.** Three roles: `admin`, `approver`, `auditor`.
   Nobody connects *through* PAMvMCP.
 - **A target** is something privileged: a machine (SSH, Phase 3), a PostgreSQL database
-  (Phase 10), an upstream MCP server (Phase 5), an HTTP API reached only inside an allow
+  (Phase 10) or a SQL Server one (Phase 42), an upstream MCP server (Phase 5), an HTTP API reached only inside an allow
   list (Phase 33), a Kubernetes API server reached only in the namespaces a grant names
   (Phase 40) or a Windows host over WinRM/HTTPS (Phase 41). **A credential** is a vaulted secret for a target. **A grant** lets one named agent
   reach one target. No grant, no access.
@@ -152,6 +152,7 @@ message naming the variable.
 | `PAM_JIT_MAX_MIN` | `480` | Longest window one `request_access` may ask for, in minutes (1–43200) |
 | `PAM_DELEGATION_MAX_MIN` | `60` | Longest life of one `delegate` bearer, in minutes (1–1440); it never outlives the delegating agent either (§6.11) |
 | `PAM_DB_SSLMODE` | `require` | TLS toward postgres targets: `require`, `verify-full`, `verify-ca`, or `disable` (lab only) |
+| `PAM_MSSQL_TLS` | `verify` | TLS toward mssql targets: `verify` (the certificate against the target's `ca` or the system roots), `strict` (TDS 8.0) or `require` (encrypted, not verified; warned at startup). No plaintext mode (§6.17) |
 | `PAM_UPSTREAM_TIMEOUT_SEC` | `30` | One brokered upstream MCP call |
 | `PAM_UPSTREAM_CA` | *(empty)* | PEM bundle that replaces the system roots for upstream MCP TLS, token endpoints and http targets |
 | `PAM_UPSTREAM_ALLOW_HTTP` | `false` | Permit plaintext `http://` upstreams and http targets. The injected credential would travel in the clear; keep it off outside a lab |
@@ -188,7 +189,7 @@ what your role permits:
 
 | Option | Screen | Who |
 |---|---|---|
-| 1 | Work with Targets (ssh, postgres, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s or winrm target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
@@ -284,6 +285,15 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
   -d "{\"name\":\"win-app-01\",\"kind\":\"winrm\",\"url\":\"https://10.0.0.40:5986/wsman\",\"ca\":$(jq -Rs . < winrm-ca.crt)}"
 ```
 
+A SQL Server database is `kind: mssql` with `host` (an IP or a DNS name; a named instance is
+given by its `port`), `port` (default 1433), `database`, and `ca`, the PEM of the CA that issued
+the server's certificate (empty trusts the system roots). `db_query` (§6.17) reaches it:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d "{\"name\":\"erp-sql\",\"kind\":\"mssql\",\"host\":\"sql01.corp.example\",\"database\":\"erp\",\"ca\":$(jq -Rs . < sql-ca.crt)}"
+```
+
 ### 6.2 Credentials
 
 The secret is sealed in the vault on write, bound to the target and the credential row, and
@@ -314,6 +324,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
 # a winrm target (§6.16) takes password credentials of local Windows accounts
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/6/credentials \
   -d '{"username":"pamsvc","secret":"…"}'
+# an mssql target (§6.17) takes password credentials of SQL logins, each naming the
+# read-only database user its read_only statements run as
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/7/credentials \
+  -d '{"username":"pam_broker","template":"pam_reader","secret":"…"}'
 # an administrative login that mints a role per db_query call (§6.13): no standing login
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/2/credentials \
   -d '{"kind":"ephemeral_role","username":"pamvmcp_minter","template":"reporting_ro","secret":"…"}'
@@ -690,6 +704,9 @@ in the clear.
 Every connection names itself to the server: `application_name` is `pamvmcp:<agent>:<call id>`
 (the agent clipped so the id always fits PostgreSQL's 63 bytes), so `pg_stat_activity` and a
 server log with `%a` in `log_line_prefix` join the audit chain by the call's id.
+
+On a SQL Server (`mssql`) target the tool is the same and two rules differ, because T-SQL needs
+no separator between statements and has no read-only transaction: §6.17.
 
 ### 6.7 What comes back is scrubbed: result redaction
 
@@ -1274,6 +1291,81 @@ every request. Give the account only what the agent's commands need; it is the a
 not the guard, that bound what PowerShell can do. A WinRM password is not rotatable on the target
 yet (`POST /api/credentials/{id}/rotate` answers 409); `credential_old` (§6.10) counts its age.
 Egress to 5986 goes in the NetworkPolicy (commented in `deploy/k8s/networkpolicy.yaml`).
+
+### 6.17 SQL Server: `db_query` on an `mssql` target
+
+The same tool as §6.6, the same arguments, the same result; the target is a SQL Server database:
+
+```json
+{"name":"db_query","arguments":{"target":"erp-sql","sql":"SELECT TOP 20 id, customer, amount FROM dbo.invoices ORDER BY id DESC"}}
+→ {"status":"executed","result":{"target":"erp-sql","database":"erp","username":"pam_broker","run_as":"pam_reader",
+   "mode":"read_only","columns":["id","customer","amount"],"rows":[[812,"acme","1250.50"],…],"row_count":20,"truncated":false}}
+```
+
+Two things work differently from PostgreSQL, and both are SQL Server's doing.
+
+**One statement, by the server's count.** T-SQL needs nothing between two statements
+(`SELECT 1 DELETE FROM invoices` is two), so no reading of the text can tell. PAMvMCP asks the
+server: on the call's own connection it compiles the batch under `SET SHOWPLAN_XML ON`, which
+executes nothing, and runs it only if the plan names **exactly one** statement of a type the mode
+allows: `SELECT` for `read_only`; `SELECT`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE` or
+`MERGE` for `read_write`. Procedures (`EXEC`), control of flow (`IF`, `WHILE`), declarations,
+transactions, `USE` and DDL are refused with the type the server named. A write reports its row
+count (`"command":"UPDATE 3"`); rows from an `OUTPUT` clause are not returned.
+
+**read_only is a person, not a flag.** SQL Server has no read-only transaction. A `read_only`
+call (the default) runs as the credential's **read-only user**: the session executes `EXECUTE AS
+USER = N'<user>' WITH NO REVERT` before the plan is even asked for, so nothing on that connection
+can step back to the login's privileges. The login also asks `ApplicationIntent=ReadOnly`, which
+an availability group's listener routes to a readable secondary (which refuses every write), and
+the transaction is rolled back whatever the statement did. `read_write` runs as the login's own
+database user and commits; park it for a DBA, as the shipped example does.
+
+Before anything is opened, the deny list (§6.6) and a tripwire refuse what can hide inside a
+`SELECT` and reach past the database: `OPENROWSET`, `OPENDATASOURCE`, `OPENQUERY` (other servers,
+and files on the host with `BULK`), `BULK INSERT`, the functions that read trace, audit and
+extended-event files, `xp_cmdshell` and the file and registry `xp_` procedures, `sp_OA*`,
+`sp_configure`/`RECONFIGURE`, `sp_execute_external_script`, linked-server procedures,
+`EXECUTE AS`, `SETUSER`, `REVERT` and `CREATE ASSEMBLY`.
+
+The session: `XACT_ABORT ON` (an error rolls the statement's work back), `LOCK_TIMEOUT` and the
+connector's timeout from `PAM_DB_TIMEOUT_SEC` (SQL Server has no server-side statement timeout:
+at the deadline PAMvMCP sends an attention, which tells the server to stop), `DEADLOCK_PRIORITY
+LOW` (in a deadlock the agent's statement loses, never the application's), rows capped at
+`PAM_DB_MAX_ROWS`. `DECIMAL`, `NUMERIC` and `MONEY` come back as exact decimal text, a
+`uniqueidentifier` in its canonical form. The application name is `pamvmcp:<agent>:<call id>`,
+so `sys.dm_exec_sessions.program_name`, Extended Events and SQL Server Audit join the chain by the
+call's id.
+
+**Transport.** One connection per call, SQL authentication only (a `DOMAIN\user` login is
+refused: Windows authentication is not brokered), and the whole session, login included, inside
+TLS: `PAM_MSSQL_TLS=verify` (default) verifies the server's certificate and name against the
+target's `ca` (empty: the system roots); `strict` is TDS 8.0, TLS before the first byte (SQL
+Server 2022 and later); `require` encrypts without verifying, for a server still on its
+self-signed fallback certificate, and the binary warns at startup. There is no plaintext mode. A
+named instance is reached by its TCP port; the SQL Server Browser is never asked.
+
+**On the server**, once per database (the names are yours; `template` on the credential is the
+read-only user):
+
+```sql
+CREATE LOGIN pam_broker WITH PASSWORD = N'<a long random password>';   -- the vaulted secret
+USE erp;
+CREATE USER pam_broker FOR LOGIN pam_broker;
+CREATE USER pam_reader WITHOUT LOGIN;                 -- read_only runs as this user
+ALTER ROLE db_datareader ADD MEMBER pam_reader;       -- or GRANT SELECT on the schemas it may read
+GRANT SHOWPLAN TO pam_reader;                         -- every statement is compiled under SHOWPLAN_XML first
+GRANT SHOWPLAN TO pam_broker;
+GRANT IMPERSONATE ON USER::pam_reader TO pam_broker;  -- what EXECUTE AS USER needs
+-- read_write: whatever the parked writes need, and no more, e.g.
+ALTER ROLE db_datawriter ADD MEMBER pam_broker;
+```
+
+The reader is the control: give it reads and nothing else (no `db_owner`, no `CONTROL`, no
+`EXECUTE` on procedures with side effects, no `TRUSTWORTHY` database to escape through). The login
+needs no server role at all. An mssql password is not rotatable on the target yet (`POST
+/api/credentials/{id}/rotate` answers 409); `credential_old` (§6.10) counts its age. Egress to
+1433 goes in the NetworkPolicy (commented in `deploy/k8s/networkpolicy.yaml`).
 
 ## 7. Policy
 
@@ -1939,6 +2031,11 @@ validated never reaches an upstream.
 | `http_call` → `failed: … must be written in canonical form: …` | The path or query is spelled differently from what would be sent (lower-case hex, an escape that is not needed, unsorted keys); resend the form the message names (§6.12) |
 | `400 an http target needs at least one allow entry` | Create the target with `allow`; an http target that allows nothing is refused |
 | `k8s_get` / `k8s_logs` / `k8s_rollout_restart` → `failed: namespace … is outside this agent's grant` | The grant on that k8s target does not name the namespace (see `k8s.blocked` in the trail); add it to a new grant on purpose, or have the agent use `request_access` with `namespace` (§6.15) |
+| `db_query` on mssql → `failed: db plan: … SHOWPLAN permission denied … GRANT SHOWPLAN …` | The read-only user (for `read_only`) or the login's user (for `read_write`) lacks `SHOWPLAN` in the target database: `GRANT SHOWPLAN TO <user>` (§6.17) |
+| `db_query` on mssql → `failed: db setup: … Cannot execute as the database principal …` | The credential's `template` names no user in the target's database, or the login lacks `GRANT IMPERSONATE ON USER::<reader>` (§6.17) |
+| `db_query` on mssql → `failed: db auth failed: … server does not support encryption` | The server offers no TLS. Give it a certificate (or let it use its self-signed fallback with `PAM_MSSQL_TLS=require`); PAMvMCP never sends a login in the clear |
+| `db_query` on mssql → `failed: db auth failed: … x509: …` | The server's certificate does not chain to the target's `ca` or does not name `host`; give the issuing CA's PEM and the name the certificate carries, or, for a self-signed fallback, `PAM_MSSQL_TLS=require` |
+| `db_query` on mssql → `failed: db_query runs exactly one statement; the server's parse found 2` | The batch holds two statements, separated or not; send one per call |
 | `winrm_exec` → `failed: command blocked: … makes what runs differ from what is written` | The command uses a construct PAMvMCP refuses on Windows (`^` outside quotes, `%VAR:...%`, `cmd /v`, `-EncodedCommand`, a backtick, a control character); write it plainly, quoting where cmd needs quotes (§6.16) |
 | `winrm_exec` → `failed: target …: winrm: the host refused the credential (401)` | The vaulted password no longer logs in, Basic authentication is off on the host (`Set-Item WSMan:\localhost\Service\Auth\Basic $true`), or the account is a domain account (Basic takes local accounts only) |
 | `winrm_exec` → `failed: target …: winrm: Create: x509: …` | The listener's certificate does not chain to the target's `ca` or does not name the host in `url`; give the issuing CA's PEM, or use the name the certificate carries |
@@ -1967,6 +2064,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-10-23 | Phase 42 (v0.1.42): §6.17 `db_query` on SQL Server (the server's own statement count, read_only as a read-only user, the tripwire, the session, the transport, the server's setup), §6.1 mssql targets, §6.2 their credentials, §6.6 the pointer, §1 the target kinds, §3 `PAM_MSSQL_TLS`, §4.1 menu 1, §13 five rows. |
 | 2026-10-23 | Phase 41 (v0.1.41): §6.16 `winrm_exec` (the order of checks, the built-in Windows refusals and the case-insensitive deny list, one shell per call, the host's setup and the local-account limit), §6.1 winrm targets, §6.2 their passwords, §1 the target kinds, §3 `PAM_WINRM_TIMEOUT_SEC`, §4.1 menu 1, §13 three rows. |
 | 2026-10-23 | Phase 40 (v0.1.40): §6.15 the Kubernetes tools (the three tools and their arguments, the order of checks, the token's RBAC as the outer boundary, policy), §6.1 k8s targets, §6.2 service-account tokens, §6.4 a grant's namespaces, §6.8 `request_access` `namespace`, §1 the target kinds, §3 `PAM_K8S_TOOL_*`, §4.1 menu 1, §13 three rows. |
 | 2026-10-22 | Phase 39 (v0.1.39): §8.2 streaming the trail to a SIEM (the two sinks, what arrives, at-least-once and de-duplication, one replica at a time, a SIEM that is down, `/api/siem/status`), §3 `PAM_SIEM_*`, §4.1 menu 12, three troubleshooting rows. |

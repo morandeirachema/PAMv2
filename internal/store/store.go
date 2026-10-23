@@ -41,6 +41,7 @@ const (
 	TargetKindHTTP     = "http"     // an HTTP API reached by the http_call tool, inside its allow list (Phase 33)
 	TargetKindK8s      = "k8s"      // a Kubernetes API server reached by the k8s_* tools, inside a grant's namespaces (Phase 40)
 	TargetKindWinRM    = "winrm"    // a Windows host reached over WinRM/HTTPS by the winrm_exec tool (Phase 41)
+	TargetKindMSSQL    = "mssql"    // a SQL Server database reached by the db_query tool (Phase 42)
 )
 
 // Target is something privileged an agent may be brokered to. It is never
@@ -49,8 +50,9 @@ const (
 type Target struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"` // unique; also the policy's `args.target` value
-	Kind string `json:"kind"` // ssh | postgres | mcp | http | k8s | winrm
-	// Host/Port apply to Kind=ssh and Kind=postgres; Database to Kind=postgres.
+	Kind string `json:"kind"` // ssh | postgres | mssql | mcp | http | k8s | winrm
+	// Host/Port apply to Kind=ssh, Kind=postgres and Kind=mssql; Database to
+	// Kind=postgres and Kind=mssql.
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`
 	Database string `json:"database,omitempty"`
@@ -63,16 +65,16 @@ type Target struct {
 	// "METHOD /path/pattern" per entry (Phase 33). Validated when the target
 	// is created; an http target with no entry cannot be created.
 	Allow []string `json:"allow,omitempty"`
-	// CA applies to Kind=k8s and Kind=winrm: the PEM bundle the API server's
-	// or the host's certificate must chain to (Phases 40, 41); empty trusts the
-	// system roots. Public by nature.
+	// CA applies to Kind=k8s, Kind=winrm and Kind=mssql: the PEM bundle the
+	// API server's, the host's or the database server's certificate must chain
+	// to (Phases 40, 41, 42); empty trusts the system roots. Public by nature.
 	CA        string    `json:"ca,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 // Credential kinds.
 const (
-	CredPassword = "password" // an ssh, postgres or winrm (Phase 41) account's password
+	CredPassword = "password" // an ssh, postgres, winrm (Phase 41) or mssql (Phase 42) account's password
 	CredSSHKey   = "ssh_key"  // OpenSSH PEM private key
 	CredBearer   = "bearer"   // Authorization: Bearer <secret> toward an upstream MCP server, an http API or a Kubernetes API server (Phase 40)
 	CredHeader   = "header"   // <HeaderName>: <secret> toward an upstream MCP server
@@ -115,7 +117,9 @@ type Credential struct {
 	// by nature; derived from the private key when the row is created.
 	PublicKey string `json:"public_key,omitempty"`
 	// Template applies to Kind=ephemeral_role: the role whose privileges the
-	// per-call login inherits (Phase 35). Not a secret.
+	// per-call login inherits (Phase 35); and to a password on an mssql
+	// target: the read-only database user its read_only statements run as
+	// (Phase 42). Not a secret.
 	Template  string    `json:"template,omitempty"`
 	SecretEnc string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`

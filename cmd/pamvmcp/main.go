@@ -41,6 +41,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/redact"
@@ -457,6 +458,11 @@ func run() error {
 		log.Warn("PAM_DB_SSLMODE=disable: the injected database password travels to targets in the clear")
 	case "require":
 		log.Warn("PAM_DB_SSLMODE=require encrypts the database leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify-full with a CA.")
+	}
+	// db_query's SQL Server leg (Phase 42) shares the postgres leg's bounds.
+	opts.MSSQL = mssqlexec.Config{Timeout: cfg.DBTimeout, MaxRows: cfg.DBMaxRows, TLS: cfg.MSSQLTLS}
+	if cfg.MSSQLTLS == mssqlexec.TLSRequire {
+		log.Warn("PAM_MSSQL_TLS=require encrypts the SQL Server leg but does not verify the server; a machine-in-the-middle could collect the injected password. Prefer verify with the target's CA.")
 	}
 	opts.SSH = sshexec.Config{Timeout: cfg.SSHTimeout, CertTTL: cfg.SSHCertTTL, CertSourceAddress: cfg.SSHCertSource}
 	if cfg.SSHKnownHosts != "" {

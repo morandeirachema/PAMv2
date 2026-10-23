@@ -31,6 +31,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/siem"
@@ -74,6 +75,9 @@ type Options struct {
 	SSH sshexec.Config
 	// DB configures the db_query connector (timeout, row cap, sslmode).
 	DB dbexec.Config
+	// MSSQL configures db_query's SQL Server leg (Phase 42): the same bounds
+	// as DB and the TLS posture; each target's CA is its own.
+	MSSQL mssqlexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
 	// HTTP configures the http_call connector (Phase 33): timeout, response

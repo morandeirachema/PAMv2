@@ -9,23 +9,28 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
+	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
-// dbQueryTool runs one SQL statement on a granted postgres target with the
-// vaulted role credential injected just in time. Same order as ssh_exec: grant →
-// deny list → credential → decrypt → connect. `mode` defaults to read_only, which
-// the SERVER enforces (a READ ONLY transaction), so policy can allow reads and
-// park `read_write` for a human without parsing SQL. With an ephemeral_role
+// dbQueryTool runs one SQL statement on a granted postgres or mssql target
+// with the vaulted credential injected just in time. Same order as ssh_exec:
+// grant → deny list → credential → decrypt → connect. `mode` defaults to
+// read_only, which the SERVER enforces (on postgres a READ ONLY transaction; on
+// SQL Server, Phase 42, the credential's read-only user, impersonated before
+// the statement is even compiled), so policy can allow reads and park
+// `read_write` for a human without parsing SQL. With an ephemeral_role
 // credential (Phase 35) the vaulted login only mints a role for the call, and
 // the statement runs as that role. Every connection carries
-// `application_name = pamvmcp:<agent>:<call id>`.
+// `pamvmcp:<agent>:<call id>` as its application name.
 type dbQueryTool struct{ s *Server }
 
 func (t *dbQueryTool) Name() string { return "db_query" }
 func (t *dbQueryTool) Description() string {
-	return "Run one SQL statement on a granted postgres target. mode is read_only (default; the server refuses writes) " +
-		"or read_write. PAMvMCP authenticates with the vaulted role, or runs it as a role created for this call and dropped after; " +
+	return "Run one SQL statement on a granted postgres or mssql target. mode is read_only (default; the server refuses writes) " +
+		"or read_write. PAMvMCP authenticates with the vaulted role or login, or runs it as a role created for this call and dropped after; " +
+		"on SQL Server a read_only statement runs as the credential's read-only user and must be one SELECT, a read_write one a single " +
+		"SELECT, SELECT INTO, INSERT, UPDATE, DELETE or MERGE, as the server's own parse counts them; " +
 		"the agent receives columns, rows, row_count, truncated or command."
 }
 func (t *dbQueryTool) InputSchema() map[string]string {
@@ -50,8 +55,8 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	if err != nil {
 		return broker.Result{}, err
 	}
-	if target.Kind != store.TargetKindPostgres {
-		return broker.Result{}, fmt.Errorf("target %s is not a postgres target", target.Name)
+	if target.Kind != store.TargetKindPostgres && target.Kind != store.TargetKindMSSQL {
+		return broker.Result{}, fmt.Errorf("target %s is not a postgres or mssql target", target.Name)
 	}
 	// The same deny list that guards ssh commands guards SQL: one policy for
 	// every discrete command path.
@@ -67,7 +72,11 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	}
 	// What needs no connection is refused before anything is opened or, for an
 	// ephemeral credential, created on the server.
-	if err := dbexec.Precheck(sql); err != nil {
+	precheck := dbexec.Precheck
+	if target.Kind == store.TargetKindMSSQL {
+		precheck = mssqlexec.Precheck
+	}
+	if err := precheck(sql); err != nil {
 		return broker.Result{}, err
 	}
 	secret, err := t.s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
@@ -79,7 +88,13 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		App: dbexec.AppName(p.Name, broker.CallIDOf(ctx))}
 	data := map[string]any{"target": target.Name, "database": target.Database, "username": cred.Username, "mode": modeName(readOnly)}
 	var res dbexec.Result
-	if cred.Kind == store.CredEphemeralRole {
+	if target.Kind == store.TargetKindMSSQL {
+		res, err = t.s.opts.MSSQL.Query(ctx, mssqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
+			User: cred.Username, Secret: secret, ReadAs: cred.Template, CA: []byte(target.CA), App: leg.App}, sql, readOnly)
+		if readOnly {
+			data["run_as"] = cred.Template
+		}
+	} else if cred.Kind == store.CredEphemeralRole {
 		res, err = t.runEphemeral(ctx, p.Name, target, cred, leg, sql, readOnly, data)
 	} else {
 		res, err = t.s.opts.DB.QueryLeg(ctx, leg, sql, readOnly)

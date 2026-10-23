@@ -6,6 +6,33 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 _Nothing yet._
 
+## v0.1.42 — 2026-10-23
+
+- Phase 42 — `db_query` on SQL Server. A target of kind `mssql` is a SQL Server database (`host`,
+  `port` default 1433, `database`, and the PEM `ca` its certificate chains to); its credentials
+  are passwords of SQL logins, each naming in `template` the read-only database user its
+  read_only statements run as. No migration.
+- New package `internal/mssqlexec` over `github.com/microsoft/go-mssqldb` v1.11.2 (the first new
+  direct dependency since pgx; the root package only). One connection per call, SQL
+  authentication only, the whole session under TLS: `PAM_MSSQL_TLS` is `verify` (default),
+  `strict` (TDS 8.0) or `require` (unverified, warned at startup); there is no plaintext mode.
+- One statement by the server's own count: the batch is compiled under `SHOWPLAN_XML` (nothing
+  runs) and executed only if the plan names exactly one `SELECT` (read_only) or one `SELECT`,
+  `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE` or `MERGE` (read_write). read_only runs as the
+  read-only user (`EXECUTE AS USER … WITH NO REVERT`, before the plan), asks
+  `ApplicationIntent=ReadOnly` and is rolled back; read_write commits. Distributed queries, file
+  readers, `xp_`/`sp_OA*`, configuration and role changes are refused before connecting.
+- `db_query` results gain `run_as` for a read on SQL Server; `list_targets` shows an mssql
+  target's host, port and database. Console: kind `mssql`. NetworkPolicy comment (1433), compose
+  `PAM_MSSQL_TLS`, example policy `erp-reads-*`/`erp-writes`, CI job `mssql` (SQL Server 2022).
+- An mssql password is not rotatable on the target yet (409).
+- Proof: `mssqlexec.TestPrecheck`, `TestParsePlan`, `TestCheckPlan`, `TestValidators`,
+  `TestQuery`, `TestQueryBounds`, `TestQueryTransport` (against the in-process TDS server
+  `mssqltest`); `config.TestMSSQLTLS`; `api.TestMSSQLDBQuery`. Live `mssqlexec.TestMSSQLLiveQuery`
+  and `api.TestMSSQLLiveDBQuery` (`PAM_TEST_MSSQL_URL`) are written, not run locally: the `mssql`
+  CI job and the Mac mini run them ([MAC-MINI.md](MAC-MINI.md)). Probes that drop the
+  `EXECUTE AS` or skip the plan check fail `TestQuery` and `TestMSSQLDBQuery`.
+
 ## v0.1.41 — 2026-10-23
 
 - Phase 41 — `winrm_exec`. A target of kind `winrm` is a WinRM HTTPS endpoint

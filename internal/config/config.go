@@ -175,6 +175,11 @@ type Config struct {
 	// DBSSLMode is the sslmode toward postgres targets: require (default),
 	// verify-full, verify-ca, or disable (lab only).
 	DBSSLMode string
+	// MSSQLTLS is the TLS posture toward mssql targets (Phase 42): verify
+	// (default: the certificate against the target's CA or the system roots),
+	// strict (TDS 8.0, verified) or require (encrypted, unverified). There is
+	// no plaintext posture.
+	MSSQLTLS string
 	// UpstreamTimeout bounds one brokered call to an upstream MCP server.
 	UpstreamTimeout time.Duration
 	// UpstreamCA is a PEM bundle to verify upstream MCP servers' TLS certificates
@@ -257,6 +262,7 @@ func Load() (*Config, error) {
 		SSHKnownHosts:      strings.TrimSpace(os.Getenv("PAM_SSH_KNOWN_HOSTS")),
 		UpstreamCA:         strings.TrimSpace(os.Getenv("PAM_UPSTREAM_CA")),
 		DBSSLMode:          envOr("PAM_DB_SSLMODE", "require"),
+		MSSQLTLS:           envOr("PAM_MSSQL_TLS", "verify"),
 		AlertWebhookURL:    strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_URL")),
 		AlertWebhookSecret: strings.TrimSpace(os.Getenv("PAM_ALERT_WEBHOOK_SECRET")),
 		AlertFormat:        strings.ToLower(envOr("PAM_ALERT_FORMAT", "json")),
@@ -461,6 +467,11 @@ func validate(cfg *Config) []error {
 	case "require", "verify-full", "verify-ca", "disable":
 	default:
 		errs = append(errs, fmt.Errorf("PAM_DB_SSLMODE must be require, verify-full, verify-ca or disable, got %q", cfg.DBSSLMode))
+	}
+	switch cfg.MSSQLTLS {
+	case "verify", "strict", "require":
+	default:
+		errs = append(errs, fmt.Errorf("PAM_MSSQL_TLS must be verify, strict or require (there is no plaintext mode), got %q", cfg.MSSQLTLS))
 	}
 	switch strings.ToLower(cfg.LogFormat) {
 	case "json", "text":

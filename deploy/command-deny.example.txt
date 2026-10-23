@@ -23,9 +23,10 @@
 \bnet\s+user\b.*\s/(add|delete)\b|\bnet\s+localgroup\s+administrators\b.*\s/add\b
 \b(iex|invoke-expression)\b|frombase64string
 \breg(\.exe)?\s+(add|delete)\s+hklm\\
-# --- SQL (db_query runs the same list; PAMvMCP also refuses the server-side
-# escape hatches below itself — file/program access, dblink, backend signals,
-# role changes — but the real control is a least-privilege role) ---
+# --- SQL (db_query runs the same list, on postgres and SQL Server alike;
+# PAMvMCP also refuses the server-side escape hatches itself — file/program
+# access, dblink and OPENROWSET, backend signals, role changes — but the real
+# control is a least-privilege role) ---
 (?i)\bDROP\s+(DATABASE|SCHEMA|TABLE|ROLE|USER)\b
 (?i)\bTRUNCATE\b
 (?i)\bGRANT\b.*\b(SUPERUSER|ALL\s+PRIVILEGES)\b

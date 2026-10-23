@@ -23,6 +23,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -106,9 +107,9 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		Database string `json:"database"`
 		// Allow: kind http only, one "METHOD /path/pattern" per entry (Phase 33).
 		Allow []string `json:"allow"`
-		// CA: kinds k8s and winrm, the PEM bundle the API server's or the
-		// host's certificate must chain to (Phases 40, 41); empty trusts the
-		// system roots.
+		// CA: kinds k8s, winrm and mssql, the PEM bundle the API server's,
+		// the host's or the database server's certificate must chain to
+		// (Phases 40, 41, 42); empty trusts the system roots.
 		CA string `json:"ca"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -151,6 +152,31 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.Host, t.Port, t.Database = in.Host, in.Port, strings.TrimSpace(in.Database)
+	case store.TargetKindMSSQL:
+		// A SQL Server database (Phase 42), reached on its TCP port: a named
+		// instance is named by that port, never resolved through the SQL
+		// Server Browser. The CA gets the connector's own rule.
+		in.Database = strings.TrimSpace(in.Database)
+		switch {
+		case !mssqlexec.ValidHost(in.Host):
+			writeError(w, http.StatusBadRequest, "host (an IP address or a DNS name: no instance, port or path) is required for an mssql target")
+			return
+		case in.Database == "" || len(in.Database) > 128 || strings.ContainsFunc(in.Database, unicode.IsControl):
+			writeError(w, http.StatusBadRequest, "database (1–128 characters) is required for an mssql target")
+			return
+		}
+		if in.Port == 0 {
+			in.Port = 1433
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			writeError(w, http.StatusBadRequest, "port must be 1-65535")
+			return
+		}
+		if err := mssqlexec.ValidateCA([]byte(in.CA)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		t.Host, t.Port, t.Database, t.CA = in.Host, in.Port, in.Database, in.CA
 	case store.TargetKindMCP:
 		in.URL = strings.TrimSpace(in.URL)
 		if in.URL == "" {
@@ -209,15 +235,15 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		}
 		t.URL, t.CA = u, in.CA
 	default:
-		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mcp, http, k8s or winrm")
+		writeError(w, http.StatusBadRequest, "kind must be ssh, postgres, mssql, mcp, http, k8s or winrm")
 		return
 	}
 	if len(in.Allow) > 0 && t.Kind != store.TargetKindHTTP {
 		writeError(w, http.StatusBadRequest, "allow applies to an http target only")
 		return
 	}
-	if in.CA != "" && t.Kind != store.TargetKindK8s && t.Kind != store.TargetKindWinRM {
-		writeError(w, http.StatusBadRequest, "ca applies to a k8s or winrm target only")
+	if in.CA != "" && t.Kind != store.TargetKindK8s && t.Kind != store.TargetKindWinRM && t.Kind != store.TargetKindMSSQL {
+		writeError(w, http.StatusBadRequest, "ca applies to a k8s, winrm or mssql target only")
 		return
 	}
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
@@ -229,7 +255,7 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 	if t.Kind == store.TargetKindHTTP {
 		detail += " allow:" + broker.Field(strings.Join(t.Allow, ", "), 400)
 	}
-	if t.Kind == store.TargetKindK8s || t.Kind == store.TargetKindWinRM {
+	if t.Kind == store.TargetKindK8s || t.Kind == store.TargetKindWinRM || t.Kind == store.TargetKindMSSQL {
 		detail += " ca:" + caOf(t.CA)
 	}
 	s.audit(r.Context(), p.Name, "target.create", detail)
@@ -303,7 +329,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		ClientID string `json:"client_id"`
 		Scope    string `json:"scope"`
 		// Template: kind ephemeral_role (Phase 35), the role a per-call login
-		// joins; the secret is then the administrative role's password.
+		// joins; the secret is then the administrative role's password. On an
+		// mssql target (Phase 42), the read-only user a password credential's
+		// read_only statements run as.
 		Template string `json:"template"`
 		Secret   string `json:"secret"`
 	}
@@ -331,7 +359,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		in.TokenURL, in.ClientID, in.Scope = "", "", "" // registration fields belong to oauth_client only
 	}
 	var publicKey, caFingerprint string
-	if in.Kind != store.CredEphemeralRole {
+	if in.Kind != store.CredEphemeralRole && t.Kind != store.TargetKindMSSQL {
 		in.Template = ""
 	}
 	switch t.Kind {
@@ -372,6 +400,27 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		case in.Kind == store.CredEphemeralRole && in.Template == in.Username:
 			writeError(w, http.StatusBadRequest, "template must differ from the administrative username")
+			return
+		}
+	case store.TargetKindMSSQL:
+		// A SQL login's password (Phase 42), and the read-only user its
+		// read_only statements run as: SQL Server has no read-only
+		// transaction, so read_only is that user's privileges, held by the
+		// server.
+		switch {
+		case in.Kind != store.CredPassword:
+			writeError(w, http.StatusBadRequest, "an mssql target takes a password credential")
+			return
+		case !mssqlexec.ValidLogin(in.Username):
+			// A backslash would make the driver try Windows (NTLM)
+			// authentication instead of SQL authentication.
+			writeError(w, http.StatusBadRequest, "username (a SQL login: 1–128 characters, no backslash or control character) is required")
+			return
+		case !mssqlexec.ValidReadAs(in.Template):
+			writeError(w, http.StatusBadRequest, "template (the read-only database user read_only statements run as: a plain identifier, not dbo, guest or sys) is required for an mssql credential")
+			return
+		case strings.EqualFold(in.Template, in.Username):
+			writeError(w, http.StatusBadRequest, "template must differ from the login: read_only runs with the read-only user's privileges, not the login's")
 			return
 		}
 	case store.TargetKindWinRM:
@@ -459,6 +508,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Kind == store.CredEphemeralRole {
 		detail += " template:" + c.Template
+	}
+	if t.Kind == store.TargetKindMSSQL {
+		detail += " read_as:" + c.Template
 	}
 	// A credential nobody can account for must not exist: audit or roll back.
 	if err := s.mustAudit(r.Context(), p.Name, "credential.create", detail); err != nil {
