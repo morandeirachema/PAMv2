@@ -521,6 +521,9 @@ it, and until then CI's `govulncheck` step fails. Hardening.
 stage) compiles with the fixed standard library whatever Go the host carries; `govulncheck` is
 clean again. The pin is bumped as advisories land.
 
+*Since:* bumped to `toolchain go1.27.4` for GO-2026-6859 (`net/http`, an HTTP/1 server crash from
+a `MaxBytesReader` header race; fixed in go1.27.4).
+
 ### G39. Both HTTP servers set only `ReadHeaderTimeout` — closed (Phase 18)
 
 `cmd/pamvmcp/main.go` sets no `ReadTimeout` or `IdleTimeout` on either listener. Body size is

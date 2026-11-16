@@ -9,7 +9,7 @@
 
 ## 1. Language, layout, dependencies
 
-- **Go** (module `github.com/morandeirachema/pamvmcp`, `go 1.26`; `toolchain go1.27.3` pins the compiler every build uses, bumped as standard-library advisories land, G38).
+- **Go** (module `github.com/morandeirachema/pamvmcp`, `go 1.26`; `toolchain go1.27.4` pins the compiler every build uses, bumped as standard-library advisories land, G38).
 - Standard layout: `cmd/` entrypoints, `internal/` non-exported packages.
 - Direct dependencies, each where a hand-rolled client would be the wrong trade:
   [`golang.org/x/crypto/ssh`](https://pkg.go.dev/golang.org/x/crypto/ssh) (the `ssh_exec` tool, Phase 3),

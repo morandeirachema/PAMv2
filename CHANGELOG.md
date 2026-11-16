@@ -4,7 +4,8 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-_Nothing yet._
+- `go.mod` pins `toolchain go1.27.4` (GO-2026-6859 in `net/http`: an HTTP/1 server crash from a
+  `MaxBytesReader` header race, reachable through both listeners). `govulncheck` is clean again.
 
 ## v0.1.43 — 2026-10-23
 
