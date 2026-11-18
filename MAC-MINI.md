@@ -23,10 +23,11 @@ follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unre
   server types `SELECT USER_NAME(), APP_NAME()` as `SELECT WITHOUT QUERY`, which was refused. The
   2026-11-18 follow-up admits that type in both modes (item 1 below is now settled for every type
   the test reaches). Everything after line 42 (items 2–8) has **not yet run** against a server;
-  the next CI `mssql` run (or the commands below) settles them.
-- [ ] The `test` job passes with `gosec` v2.30.0 (pinned in CI). Its five findings were annotated
-  on the MacBook, whose older `gosec` cannot see those rules; if the pinned version still reports
-  something (a `#nosec` on the wrong line), fix the annotation.
+  the next CI `mssql` run (or the commands below) settles them. The second run (2026-11-18) passed
+  everything up to the refused-types loop, where a read_only `UPDATE` was refused by the server's
+  own permission check at plan time (229) rather than by the type check: still before it ran.
+  The test now accepts either refusal and logs which one (`go test -v`); read the log to see it.
+- [x] The `test` job passes with `gosec` v2.30.0, pinned in CI (2026-11-18).
 
 The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
 that proves what PAMvMCP sends and in what order, but not SQL Server's own behaviour. The live

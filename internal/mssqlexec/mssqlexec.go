@@ -379,7 +379,7 @@ func planStatement(ctx context.Context, conn *sql.Conn, batch string, readOnly b
 	}
 	rows, err := conn.QueryContext(ctx, batch)
 	if err != nil {
-		return "", fmt.Errorf("db query failed: %w", hint(err))
+		return "", fmt.Errorf("db plan: %w", hint(err))
 	}
 	var stmts []PlanStatement
 	for {
@@ -402,10 +402,10 @@ func planStatement(ctx context.Context, conn *sql.Conn, batch string, readOnly b
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return "", fmt.Errorf("db query failed: %w", hint(err))
+		return "", fmt.Errorf("db plan: %w", hint(err))
 	}
 	if err := rows.Close(); err != nil {
-		return "", fmt.Errorf("db query failed: %w", hint(err))
+		return "", fmt.Errorf("db plan: %w", hint(err))
 	}
 	if _, err := conn.ExecContext(ctx, "SET SHOWPLAN_XML OFF"); err != nil {
 		return "", fmt.Errorf("db plan: %w", err)
@@ -416,7 +416,9 @@ func planStatement(ctx context.Context, conn *sql.Conn, batch string, readOnly b
 // hint names the grant a missing SHOWPLAN permission (error 262) calls for.
 func hint(err error) error {
 	var me mssql.Error
-	if errors.As(err, &me) && me.Number == 262 {
+	// 262 is any "<permission> permission denied in database"; only the
+	// SHOWPLAN one is fixed by a GRANT SHOWPLAN.
+	if errors.As(err, &me) && me.Number == 262 && strings.Contains(strings.ToUpper(me.Message), "SHOWPLAN") {
 		return fmt.Errorf("%w (db_query compiles every statement under SHOWPLAN_XML first: GRANT SHOWPLAN to the login's user and to the read-only user)", err)
 	}
 	return err

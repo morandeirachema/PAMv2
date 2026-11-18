@@ -300,6 +300,15 @@ func TestQuery(t *testing.T) {
 	refuse("DROP TABLE dbo.invoices", mssqltest.Script{}, false, "DROP")
 	refuse("SELECT nope FROM dbo.missing", mssqltest.Script{PlanErr: &mssqltest.Error{Number: 208, Message: "Invalid object name 'dbo.missing'."}}, true, "Invalid object name")
 	refuse("SELECT secret FROM dbo.vault", mssqltest.Script{PlanErr: &mssqltest.Error{Number: 262, Message: "SHOWPLAN permission denied in database 'billing'."}}, true, "GRANT SHOWPLAN")
+	// SQL Server compiles a showplan only for what the user may run, so a
+	// write in read_only is refused by the reader's own permissions at plan
+	// time (seen live, 2026-11-18), before any transaction.
+	refuse("DELETE FROM dbo.invoices", mssqltest.Script{PlanErr: &mssqltest.Error{Number: 229, Message: "The DELETE permission was denied on the object 'invoices', database 'billing', schema 'dbo'."}}, true, "db plan: mssql: The DELETE permission was denied")
+	// 262 is any permission denied in the database; only SHOWPLAN gets the hint.
+	srv.SetScript("CREATE TABLE dbo.copy (id int)", mssqltest.Script{PlanErr: &mssqltest.Error{Number: 262, Message: "CREATE TABLE permission denied in database 'billing'."}})
+	if _, err := c.Query(ctx, leg(srv), "CREATE TABLE dbo.copy (id int)", false); err == nil || !strings.HasPrefix(err.Error(), "db plan: ") || strings.Contains(err.Error(), "GRANT SHOWPLAN") {
+		t.Fatalf("CREATE TABLE denied: %v", err)
+	}
 
 	// A read-only user that cannot be impersonated stops the call at setup.
 	other := leg(srv)
