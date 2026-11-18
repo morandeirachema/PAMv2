@@ -5,10 +5,12 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-10-23).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`. GitHub Actions has not started
-a job since v0.1.30: the runs fail at once with "recent account payments have failed or your
-spending limit needs to be increased" (Billing & plans). So **none of the live suites written
-since then has run anywhere**. Until Actions is back, the Mac mini is the only place they run.
+**State (2026-11-18).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`.
+GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**, when the toolchain
+follow-up ran in full: the `pgstore`, `image` and `manifests` jobs passed (§2 and §3 below are
+done); `mssql` found one real defect and `test` stopped at a newer `gosec`, both fixed in the
+2026-11-18 follow-up (§1). CI now runs the live suites on every push; the Mac mini is for what CI
+cannot settle, and for any tool newer than what the MacBook has (nothing is installed there).
 
 When an item below passes, tick it here and note the date. When it fails, fix it in a
 follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unreleased` in
@@ -16,7 +18,15 @@ follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unre
 
 ## 1. Phase 42 — SQL Server `db_query` (the reason this file exists)
 
-- [ ] `mssqlexec.TestMSSQLLiveQuery` and `api.TestMSSQLLiveDBQuery` pass against a real SQL Server.
+- [x] `api.TestMSSQLLiveDBQuery` passes against a real SQL Server (CI `mssql` job, 2026-11-16).
+- [ ] `mssqlexec.TestMSSQLLiveQuery` passes. On 2026-11-16 it stopped at `live_test.go:42`: the
+  server types `SELECT USER_NAME(), APP_NAME()` as `SELECT WITHOUT QUERY`, which was refused. The
+  2026-11-18 follow-up admits that type in both modes (item 1 below is now settled for every type
+  the test reaches). Everything after line 42 (items 2–8) has **not yet run** against a server;
+  the next CI `mssql` run (or the commands below) settles them.
+- [ ] The `test` job passes with `gosec` v2.30.0 (pinned in CI). Its five findings were annotated
+  on the MacBook, whose older `gosec` cannot see those rules; if the pinned version still reports
+  something (a `#nosec` on the wrong line), fix the annotation.
 
 The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
 that proves what PAMvMCP sends and in what order, but not SQL Server's own behaviour. The live
@@ -61,9 +71,9 @@ database afterwards. To also prove `PAM_MSSQL_TLS=verify` or `strict`, give the 
 certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`), and set
 `PAM_TEST_MSSQL_TLS=verify` (or `strict`) and `PAM_TEST_MSSQL_CA=/path/to/ca.pem`.
 
-## 2. The PostgreSQL live suites (unrun since v0.1.30)
+## 2. The PostgreSQL live suites (unrun from v0.1.30 to 2026-11-16)
 
-- [ ] The pgstore conformance suite and every PostgreSQL live test pass.
+- [x] The pgstore conformance suite and every PostgreSQL live test pass (CI `pgstore` job, 2026-11-16).
 
 These cover the store contract for every migration since Phase 30 and the live tests of Phases
 31–41 (delegation, recording, rotation, approval links, SIEM). The database must use password
@@ -81,10 +91,10 @@ PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?ss
 docker rm -f pamvmcp-pg
 ```
 
-## 3. The CI jobs that need Docker (unrun since v0.1.30)
+## 3. The CI jobs that need Docker (unrun from v0.1.30 to 2026-11-16)
 
-- [ ] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack (Phase 43) from inside the image.
-- [ ] The Kubernetes manifests validate.
+- [x] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack (Phase 43) from inside the image (CI `image` job, 2026-11-16).
+- [x] The Kubernetes manifests validate (CI `manifests` job, 2026-11-16).
 
 ```bash
 docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.43 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
@@ -103,8 +113,8 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 
 ## 4. What comes after
 
-Phase 43 (evidence packs and posture) needed only Go and was built on the MacBook; it adds no live
-suite, only the image check in section 3. Every phase of the roadmap has now shipped; whatever
-comes next is not planned yet. When GitHub Actions runs again, the `pgstore` and `mssql` jobs
-take over sections 1 and 2; this file can then shrink to whatever still needs a machine of its
-own.
+Every phase of the roadmap has shipped; whatever comes next is not planned yet. With GitHub
+Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push; once §1 is
+ticked this file can shrink to whatever still needs a machine of its own. Still open for later:
+the CI annotations say `actions/checkout@v4` and `actions/setup-go@v5` target the deprecated
+Node 20, and `ubuntu-latest` moves to Ubuntu 26.

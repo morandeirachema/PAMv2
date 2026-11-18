@@ -112,7 +112,7 @@ func NewLive(t *testing.T) *Live {
 		l.TLS = "require"
 	}
 	if f := os.Getenv("PAM_TEST_MSSQL_CA"); f != "" {
-		if l.CA, err = os.ReadFile(f); err != nil { // #nosec G304 -- a test's own fixture path
+		if l.CA, err = os.ReadFile(f); err != nil { // #nosec G304 G703 -- a test's own fixture path
 			t.Fatal(err)
 		}
 	}

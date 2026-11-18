@@ -64,11 +64,19 @@ func ValidTLSMode(s string) bool { return s == TLSVerify || s == TLSStrict || s 
 // attention.
 const attentionGrace = 5 * time.Second
 
+// selectWithoutQuery is the type the server's plan gives a SELECT that reads
+// no table (SELECT USER_NAME(), SELECT 1): a read, answered with rows like any
+// SELECT. Seen on SQL Server 2022 in the first live run (2026-11-16).
+const selectWithoutQuery = "SELECT WITHOUT QUERY"
+
 // Statement types db_query runs, as the server's plan names them.
 var (
-	readTypes  = map[string]bool{"SELECT": true}
-	writeTypes = map[string]bool{"SELECT": true, "SELECT INTO": true, "INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true}
+	readTypes  = map[string]bool{"SELECT": true, selectWithoutQuery: true}
+	writeTypes = map[string]bool{"SELECT": true, selectWithoutQuery: true, "SELECT INTO": true, "INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true}
 )
+
+// returnsRows reports whether a statement of this type answers a result set.
+func returnsRows(stype string) bool { return stype == "SELECT" || stype == selectWithoutQuery }
 
 // escapeHatches are what can hide inside an allowed data statement and reach
 // past the database: ad hoc distributed queries and linked servers
@@ -330,7 +338,7 @@ func (c Config) Query(ctx context.Context, leg Leg, query string, readOnly bool)
 	}
 	// A leading line break: the driver sends a text with none, made of one
 	// name, as a stored-procedure call instead of a batch.
-	batch := "\n" + query
+	batch := "\n" + query // #nosec G202 -- the agent's statement is the query; the server's own plan admits it (planStatement) before it runs
 	stype, err := planStatement(qctx, conn, batch, readOnly)
 	if err != nil {
 		return dbexec.Result{}, err
@@ -339,7 +347,7 @@ func (c Config) Query(ctx context.Context, leg Leg, query string, readOnly bool)
 		return dbexec.Result{}, fmt.Errorf("db begin: %w", err)
 	}
 	var res dbexec.Result
-	if stype == "SELECT" {
+	if returnsRows(stype) {
 		res, err = c.readRows(qctx, conn, batch, readOnly)
 	} else {
 		var r sql.Result

@@ -6,6 +6,15 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 - `go.mod` pins `toolchain go1.27.4` (GO-2026-6859 in `net/http`: an HTTP/1 server crash from a
   `MaxBytesReader` header race, reachable through both listeners). `govulncheck` is clean again.
+- GitHub Actions runs again (first full run 2026-11-16): the PostgreSQL live suites, the image
+  check (with the Phase 43 evidence pack) and the manifests pass.
+- Phase 42 follow-up: `db_query` on SQL Server accepts a SELECT that reads no table
+  (`SELECT USER_NAME()`, `SELECT 1`). SQL Server 2022's plan types it `SELECT WITHOUT QUERY`, which
+  the first live run refused; it is now read like any `SELECT`, in both modes. `mssqltest` names a
+  SELECT without `FROM` the same way, and `TestCheckPlan` and `TestQuery` prove it.
+- CI pins `gosec` to v2.30.0 instead of `@latest`. The five findings its new rules raised (G202,
+  G402, G408, G703, G704) are deliberate or false positives (test servers, the loopback
+  healthcheck, the agent's statement admitted by the server's plan) and carry `#nosec` with a reason.
 
 ## v0.1.43 — 2026-10-23
 
