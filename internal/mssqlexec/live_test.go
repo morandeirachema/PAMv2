@@ -58,7 +58,10 @@ func TestMSSQLLiveQuery(t *testing.T) {
 	if count("name = N'x'") != 0 || count("1 = 1") != 3 {
 		t.Fatal("a refused batch ran")
 	}
-	// Types the plan names, refused before they run.
+	// Types the plan names, refused before they run. The server compiles a
+	// showplan only for what the user may run, so a statement the user lacks
+	// the permission for is refused there instead ("db plan: … denied"), also
+	// before it runs: a read_only write by the reader's permissions.
 	for _, tc := range []struct {
 		sql      string
 		readOnly bool
@@ -73,9 +76,11 @@ func TestMSSQLLiveQuery(t *testing.T) {
 		{"WAITFOR DELAY '00:00:01'", false, ""},
 		{"BEGIN TRANSACTION", false, ""},
 	} {
-		if _, err := q(tc.sql, tc.readOnly); err == nil || !strings.Contains(err.Error(), tc.want) {
+		_, err := q(tc.sql, tc.readOnly)
+		if err == nil || !strings.Contains(err.Error(), tc.want) && !(strings.HasPrefix(err.Error(), "db plan: ") && strings.Contains(err.Error(), "denied")) {
 			t.Fatalf("%q: %v", tc.sql, err)
 		}
+		t.Logf("%q refused: %v", tc.sql, err)
 	}
 	var copied int
 	_ = admin.QueryRowContext(ctx, "SELECT COUNT(*) FROM sys.tables WHERE name = 'pam_copy'").Scan(&copied)

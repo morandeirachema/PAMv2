@@ -12,6 +12,12 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   (`SELECT USER_NAME()`, `SELECT 1`). SQL Server 2022's plan types it `SELECT WITHOUT QUERY`, which
   the first live run refused; it is now read like any `SELECT`, in both modes. `mssqltest` names a
   SELECT without `FROM` the same way, and `TestCheckPlan` and `TestQuery` prove it.
+- Phase 42 follow-up: an error while compiling the plan reads `db plan: …`, as the manual already
+  said (it read `db query failed`). SQL Server compiles a showplan only for what the user may run,
+  so the second live run saw a read_only `UPDATE` refused there by the reader's permissions (229)
+  before anything ran; the live test now accepts that refusal as well as the type check's, and logs
+  which one it saw. The `GRANT SHOWPLAN` hint is given only when error 262 names SHOWPLAN, not for
+  every "permission denied in database".
 - CI pins `gosec` to v2.30.0 instead of `@latest`. The five findings its new rules raised (G202,
   G402, G408, G703, G704) are deliberate or false positives (test servers, the loopback
   healthcheck, the agent's statement admitted by the server's plan) and carry `#nosec` with a reason.
