@@ -43,7 +43,7 @@ PAM_TEST_MSSQL_URL='sqlserver://sa:<pw>@127.0.0.1:1433?database=master&encrypt=t
   go test -count=1 -p 1 -v ./internal/mssqlexec ./internal/api -run 'TestMSSQLLive'
 ```
 
-Anything that needs Docker, PostgreSQL, SQL Server or Kubernetes is run on the maintainer's Mac mini, never on the MacBook; **`MAC-MINI.md` lists what is pending there and how to run it** (GitHub Actions has not started a job since v0.1.30). A session on the Mac mini starts with that file.
+Anything that needs Docker, PostgreSQL, SQL Server or Kubernetes is run on the maintainer's Mac mini, never on the MacBook; **`MAC-MINI.md` lists what is pending there and how to run it** (GitHub Actions runs again since 2026-11-16; the Mac mini covers what CI does not). A session on the Mac mini starts with that file.
 
 The console script is parsed by `node --check` inside `go test ./internal/web` (skips without node; CI has it). Validate manifests with `kustomize build deploy/k8s | kubeconform -strict`.
 

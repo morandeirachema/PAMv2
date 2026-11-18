@@ -210,7 +210,7 @@ func StartCA(t *testing.T, user string, ca ssh.PublicKey) *Server {
 		IsUserAuthority: func(auth ssh.PublicKey) bool { return bytes.Equal(auth.Marshal(), ca.Marshal()) },
 	}
 	return s.listen(t, &ssh.ServerConfig{
-		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) { // #nosec G408 -- test sshd; each offered key is checked on its own, no state kept between callbacks
 			cert, ok := key.(*ssh.Certificate)
 			if !ok {
 				return nil, s.refuse("not a certificate")

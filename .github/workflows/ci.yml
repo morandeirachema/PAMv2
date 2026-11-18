@@ -34,7 +34,7 @@ jobs:
         #   G104 unhandled errors — best-effort audit/flush on cleanup paths
         #   G115 integer overflow — safe, bounded conversions
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0   # pinned: a new release adds rules
           "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./...
       - name: build
         run: go build ./...

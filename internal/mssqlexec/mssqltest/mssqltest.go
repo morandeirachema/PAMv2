@@ -48,7 +48,8 @@ type Error struct {
 
 // Script is what one statement does. Plan lists the statement types its
 // showplan names, top level ("SELECT", "UPDATE"; "StmtCond:UPDATE" is an IF
-// around an UPDATE); nil derives one from the statement's first word. A
+// around an UPDATE); nil derives one from the statement's first word (a
+// SELECT with no FROM is "SELECT WITHOUT QUERY", as the real server says). A
 // statement with Columns answers a result set, otherwise RowCount rows
 // affected; Err answers an error instead, at run time (PlanErr at plan time);
 // Hang answers nothing until the client sends an attention.
@@ -240,7 +241,7 @@ func (s *Server) serve(c net.Conn) {
 		// TLS inside TDS prelogin packets, TLS 1.2 as SQL Server's TDS 7.x
 		// speaks it; after the handshake the TLS records travel bare.
 		hc := &handshakeConn{Conn: c}
-		tc := tls.Server(hc, &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, SessionTicketsDisabled: true})
+		tc := tls.Server(hc, &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, SessionTicketsDisabled: true}) // #nosec G402 -- test server: TLS 1.2 is what TDS 7.x prelogin speaks
 		if err := tc.Handshake(); err != nil {
 			return
 		}
@@ -382,6 +383,11 @@ func planXML(text string, plan []string) string {
 		switch word {
 		case "WITH":
 			word = "SELECT"
+		case "SELECT":
+			// As SQL Server 2022 names a SELECT that reads no table.
+			if !strings.Contains(" "+strings.ToUpper(strings.Join(strings.Fields(text), " "))+" ", " FROM ") {
+				word = "SELECT WITHOUT QUERY"
+			}
 		case "EXEC", "EXECUTE":
 			word = "EXECUTE PROC"
 		}

@@ -112,16 +112,16 @@ func TestCheckPlan(t *testing.T) {
 	s := func(typ string) mssqlexec.PlanStatement {
 		return mssqlexec.PlanStatement{Element: "StmtSimple", Type: typ}
 	}
-	for _, typ := range []string{"SELECT"} {
+	for _, typ := range []string{"SELECT", "SELECT WITHOUT QUERY"} {
 		if got, err := mssqlexec.CheckPlan([]mssqlexec.PlanStatement{s(typ)}, true); err != nil || got != typ {
 			t.Fatalf("read %s: %v", typ, err)
 		}
 	}
-	for _, typ := range []string{"SELECT", "SELECT INTO", "INSERT", "UPDATE", "DELETE", "MERGE"} {
+	for _, typ := range []string{"SELECT", "SELECT WITHOUT QUERY", "SELECT INTO", "INSERT", "UPDATE", "DELETE", "MERGE"} {
 		if got, err := mssqlexec.CheckPlan([]mssqlexec.PlanStatement{s(typ)}, false); err != nil || got != typ {
 			t.Fatalf("write %s: %v", typ, err)
 		}
-		if typ != "SELECT" {
+		if typ != "SELECT" && typ != "SELECT WITHOUT QUERY" {
 			if _, err := mssqlexec.CheckPlan([]mssqlexec.PlanStatement{s(typ)}, true); err == nil || !strings.Contains(err.Error(), "read_only") {
 				t.Fatalf("read_only %s: %v", typ, err)
 			}
@@ -253,6 +253,18 @@ func TestQuery(t *testing.T) {
 	cn = srv.Conns()[1]
 	if cn.Login.ReadOnlyIntent || cn.RunAs != "" || strings.Contains(cn.Batches[0], "EXECUTE AS") || cn.Batches[len(cn.Batches)-1] != "COMMIT TRANSACTION" || len(cn.Batches) != 7 {
 		t.Fatalf("read_write connection: %+v", cn)
+	}
+
+	// A SELECT that reads no table: the plan says SELECT WITHOUT QUERY, and
+	// it answers rows like any SELECT, in read_only as the reader.
+	srv.SetScript("SELECT USER_NAME() AS u", mssqltest.Script{Columns: []mssqltest.Column{{Name: "u", Type: "nvarchar"}}, Rows: [][]any{{reader}}})
+	res, err = c.Query(ctx, leg(srv), "SELECT USER_NAME() AS u", true)
+	if err != nil || res.RowCount != 1 || res.Command != "" || res.Rows[0][0] != reader {
+		t.Fatalf("table-less select: %+v %v", res, err)
+	}
+	cn = srv.Conns()[2]
+	if cn.RunAs != reader || cn.Batches[len(cn.Batches)-1] != "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION" {
+		t.Fatalf("table-less select connection: %+v", cn)
 	}
 
 	// Refusals after the plan: the statement is compiled once and never run,

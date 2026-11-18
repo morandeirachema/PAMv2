@@ -1309,7 +1309,8 @@ Two things work differently from PostgreSQL, and both are SQL Server's doing.
 (`SELECT 1 DELETE FROM invoices` is two), so no reading of the text can tell. PAMvMCP asks the
 server: on the call's own connection it compiles the batch under `SET SHOWPLAN_XML ON`, which
 executes nothing, and runs it only if the plan names **exactly one** statement of a type the mode
-allows: `SELECT` for `read_only`; `SELECT`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE` or
+allows: `SELECT` for `read_only` (including one that reads no table, such as `SELECT USER_NAME()`,
+which the server calls `SELECT WITHOUT QUERY`); that, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE` or
 `MERGE` for `read_write`. Procedures (`EXEC`), control of flow (`IF`, `WHILE`), declarations,
 transactions, `USE` and DDL are refused with the type the server named. A write reports its row
 count (`"command":"UPDATE 3"`); rows from an `OUTPUT` clause are not returned.

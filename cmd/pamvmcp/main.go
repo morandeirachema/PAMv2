@@ -141,7 +141,7 @@ func runHealthcheck() error {
 		// asked. Skipping verification here never touches a request from outside.
 		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // #nosec G402 -- loopback liveness probe of our own process (gap G14)
 	}
-	resp, err := client.Get(scheme + "://" + addr + "/healthz")
+	resp, err := client.Get(scheme + "://" + addr + "/healthz") // #nosec G704 -- loopback liveness probe of our own listener address, never a request's input
 	if err != nil {
 		return err
 	}
