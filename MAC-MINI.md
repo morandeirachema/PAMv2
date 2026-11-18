@@ -6,11 +6,10 @@ is where everything that needs that software is run. This file is the hand-off b
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
 **State (2026-11-18).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`.
-GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**, when the toolchain
-follow-up ran in full: the `pgstore`, `image` and `manifests` jobs passed (§2 and §3 below are
-done); `mssql` found one real defect and `test` stopped at a newer `gosec`, both fixed in the
-2026-11-18 follow-up (§1). CI now runs the live suites on every push; the Mac mini is for what CI
-cannot settle, and for any tool newer than what the MacBook has (nothing is installed there).
+GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**; since 2026-11-18
+every CI job is green, the PostgreSQL and SQL Server live suites included, so **nothing is
+pending here**. CI runs the live suites on every push; the Mac mini is for what CI cannot settle,
+and for any tool newer than what the MacBook has (nothing is installed there).
 
 When an item below passes, tick it here and note the date. When it fails, fix it in a
 follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unreleased` in
@@ -19,15 +18,13 @@ follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unre
 ## 1. Phase 42 — SQL Server `db_query` (the reason this file exists)
 
 - [x] `api.TestMSSQLLiveDBQuery` passes against a real SQL Server (CI `mssql` job, 2026-11-16).
-- [ ] `mssqlexec.TestMSSQLLiveQuery` passes. On 2026-11-16 it stopped at `live_test.go:42`: the
-  server types `SELECT USER_NAME(), APP_NAME()` as `SELECT WITHOUT QUERY`, which was refused. The
-  2026-11-18 follow-up admits that type in both modes (item 1 below is now settled for every type
-  the test reaches). Everything after line 42 (items 2–8) has **not yet run** against a server;
-  the next CI `mssql` run (or the commands below) settles them. The second run (2026-11-18) passed
-  everything up to the refused-types loop, where a read_only `UPDATE` was refused by the server's
-  own permission check at plan time (229) rather than by the type check: still before it ran.
-  The test now accepts either refusal and logs which one (`go test -v`); read the log to see it.
-- [x] The `test` job passes with `gosec` v2.30.0, pinned in CI (2026-11-18).
+- [x] `mssqlexec.TestMSSQLLiveQuery` passes against a real SQL Server (CI `mssql` job,
+  2026-11-18, after two follow-ups). The live runs found two things the stub could not know: a
+  SELECT that reads no table is typed `SELECT WITHOUT QUERY` (now admitted, read as rows), and the
+  server compiles a showplan only for what the user may run, so a read_only `UPDATE` is refused at
+  plan time by the reader's permissions (229, `db plan: …`) before the type check. Every other
+  refused case was refused by type: `SELECT INTO` (read_only), `EXECUTE PROC`, `StmtCond`,
+  `CREATE TABLE`, `ASSIGN` (`DECLARE`), `WAITFOR`, `BEGIN TRANSACTION`. Items 1–8 below all ran.
 
 The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
 that proves what PAMvMCP sends and in what order, but not SQL Server's own behaviour. The live
