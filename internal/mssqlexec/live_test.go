@@ -13,8 +13,8 @@ import (
 // TestMSSQLLiveQuery runs the connector against a real SQL Server
 // (PAM_TEST_MSSQL_URL): the server's parse counts statements and names their
 // type, read_only runs as the reader (who cannot write even when asked
-// directly), read_write commits, values come back as an agent reads them, and
-// the wrong password is refused by the server.
+// directly), read_write commits (an UPDATE, an INSERT, a MERGE), values come
+// back as an agent reads them, and the wrong password is refused by the server.
 func TestMSSQLLiveQuery(t *testing.T) {
 	fx := mssqltest.NewLive(t)
 	admin := fx.Admin
@@ -69,6 +69,7 @@ func TestMSSQLLiveQuery(t *testing.T) {
 	}{
 		{"UPDATE dbo.pam_invoices SET name = N'x' WHERE id = 1", true, "read_only call runs a SELECT"},
 		{"SELECT * INTO dbo.pam_copy FROM dbo.pam_invoices", true, "read_only call runs a SELECT"},
+		{"MERGE dbo.pam_invoices AS t USING (VALUES (1, N'x')) AS s (id, name) ON t.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name;", true, "read_only call runs a SELECT"},
 		{"EXEC sp_who", false, "runs SELECT, SELECT INTO"},
 		{"IF 1 = 1 UPDATE dbo.pam_invoices SET name = N'x'", false, "runs SELECT, SELECT INTO"},
 		{"CREATE TABLE dbo.pam_copy (id int)", false, "runs SELECT, SELECT INTO"},
@@ -101,6 +102,13 @@ func TestMSSQLLiveQuery(t *testing.T) {
 	r, err = q("INSERT INTO dbo.pam_invoices (id, amount) VALUES (4, 1.00)", false)
 	if err != nil || r["cmd"] != "INSERT 1" || count("id = 4") != 1 {
 		t.Fatalf("insert: %v %v", r, err)
+	}
+	// A MERGE is one statement, typed MERGE by the server's plan: it updates
+	// the row that matches and inserts the one that does not, and commits.
+	r, err = q("MERGE dbo.pam_invoices AS t USING (VALUES (4, CAST(2.00 AS decimal(10,2))), (6, CAST(3.00 AS decimal(10,2)))) AS s (id, amount) ON t.id = s.id "+
+		"WHEN MATCHED THEN UPDATE SET amount = s.amount WHEN NOT MATCHED THEN INSERT (id, amount) VALUES (s.id, s.amount);", false)
+	if err != nil || r["cmd"] != "MERGE 2" || count("id = 4 AND amount = 2.00") != 1 || count("id = 6 AND amount = 3.00") != 1 {
+		t.Fatalf("merge: %v %v", r, err)
 	}
 	// A run-time error rolls back.
 	if _, err := q("INSERT INTO dbo.pam_invoices (id, amount) VALUES (5, 1.00), (5, 2.00)", false); err == nil || count("id = 5") != 0 {
