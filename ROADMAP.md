@@ -178,7 +178,8 @@ A read-only code review of the last three phases, every finding verified before 
 > leaves out what needs an estate PAMvMCP does not have (SaaS discovery connectors, endpoint
 > agents, browsers). Order is a hard constraint. Phases 19–30 are the committed next run; 31–43
 > follow. One tag per phase: Phases 19–30 shipped as `v0.1.(N−1)`; the review fixes after Phase 30
-> took `v0.1.30`, so from Phase 31 on Phase N ships as `v0.1.N`.
+> took `v0.1.30`, so from Phase 31 on Phase N ships as `v0.1.N`. The follow-ups after Phase 43
+> took `v0.1.44`, so a phase after 43 ships as `v0.1.(N+1)`.
 
 ### Capability map
 
@@ -497,6 +498,7 @@ standing against time-bound grants, agents by status and review coverage.
 - **Posture** (`GET /api/posture`, every instance; `pam___posture`; menu 13; in every pack): agents by status (active, suspended, retired; workload-bound; keys that never expire), live grants standing against time-bound (and their share, and standing grants by the holder's environment; lapsed ones not yet swept), access-review coverage (certified / all findings, by kind), targets by kind.
 - `auditchain.LineageEntry` and `VerifyLineage` (the Phase 29 lineage, now verifiable outside the api), `Chain.SignEvidence`/`VerifyEvidence`. No migration (`0027` unused), one action (`audit.export`, OCSF API Activity Read), no env var.
 - **Proof** (`auditchain.TestVerifyLineage`, `TestSignEvidence`; `evidence.TestVerifyPack`, `TestVerifyPackTampered`, `TestVerifyArchivedHead`, `TestVerifyPrevious`; `api.TestEvidenceExport`; `cmd.TestVerifyExport`; `ocsf`): a pack through a signer rotation verifies against the root key archived at set-up, by kid and by an archived head, and is refused unanchored or under a stranger's key; every alteration after signing fails the signature (a pretty-printed pack still verifies, a re-spelled value does not); a signer that lies is caught where it cannot hide: a row left out breaks a link, altered or dropped arguments fail their digests, a head behind the rows, a broken hand-over, a renamed hand-over row, a broken HMAC walk each fail their check; an archived head disagrees with rewritten history; adjacent packs link and a row removed at the boundary shows; end to end, the export holds every chain row since `from` with its arguments, the period's trail, the two-key lineage and a posture that matches `GET /api/posture`, carries no secret, and is recorded with the digest of the file; two exports that meet partition the rows and link. A probe that drops the period's denial from the export fails `TestEvidenceExport` on the chain link.
+- Follow-ups after the v0.1.43 tag (v0.1.44, 2026-11-22), no new phase: the toolchain pinned at go1.27.4 past GO-2026-6859 (`net/http`, reachable through both listeners) · GitHub Actions running again, and with it the first live SQL Server runs of Phase 42, which found that a SELECT reading no table is typed `SELECT WITHOUT QUERY` (now admitted) and that a read_only write is refused at plan time by the reader's own permissions (`db plan: …`, error 229) · the live suite sends a `MERGE`, so every admitted statement type has now been named by a real server · `gosec` pinned at v2.30.0 in CI. Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict` ([MAC-MINI.md](MAC-MINI.md)).
 
 ## Sources for the plan (read 2026-10-22)
 

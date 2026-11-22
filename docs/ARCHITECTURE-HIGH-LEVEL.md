@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–43 shipped (v0.1.43) (status column below).
+> Last updated: 2026-11-22 · Reflects: Phases 0–43 shipped and the follow-ups (v0.1.44) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -432,6 +432,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-22 | **Follow-ups (v0.1.44).** The toolchain past GO-2026-6859 and what the first live SQL Server runs found in `db_query` (a SELECT that reads no table, a write refused at plan time). No change to zones or flows. |
 | 2026-10-23 | **Phase 43 (v0.1.43).** Evidence packs and posture (§3): the record crosses out of Zone 1 to an auditor as a signed file checked offline, the trust anchored in a key archived out of band and carried forward by the signer lineage; a posture report over the inventory. No new zone and no new inbound flow; one outward artefact named. |
 | 2026-10-23 | **Phase 42 (v0.1.42). SQL Server databases join Zone 3 as native targets of `db_query`: one connection per call under TLS with the login's password opened per call, the server's own parse admitting one statement, read_only held by a read-only user the session becomes; §2, §3 and §5.1 extended. No new zone. |
 | 2026-10-23 | **Phase 41 (v0.1.41). Windows hosts join Zone 3 as native targets (`winrm_exec`): one command per call over WinRM/HTTPS with the password opened per call, the guard refusing Windows evasions before the deny list, one shell per call; §2, §3 and §5.1 extended. No new zone. |

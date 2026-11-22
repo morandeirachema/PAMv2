@@ -5,7 +5,8 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-22).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`.
+**State (2026-11-22).** Phases 0–43 shipped on `main`, the whole plan in `ROADMAP.md`; the
+follow-ups since are v0.1.44.
 GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**; since 2026-11-18
 every CI job is green, the PostgreSQL and SQL Server live suites included. **One item is open
 here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server, which
@@ -29,8 +30,9 @@ follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unre
   refused case was refused by type: `SELECT INTO` (read_only), `EXECUTE PROC`, `StmtCond`,
   `CREATE TABLE`, `ASSIGN` (`DECLARE`), `WAITFOR`, `BEGIN TRANSACTION`. Items 1–8 below all ran,
   but for one spelling in item 1: no live test sent a `MERGE` until 2026-11-22, when
-  `TestMSSQLLiveQuery` gained one (read_write, and refused in read_only); the `mssql` job carries
-  it from that push on.
+  `TestMSSQLLiveQuery` gained one and the `mssql` job passed with it: in read_write the server's
+  plan types it `MERGE` and it commits (`MERGE 2`); in read_only it is refused at plan time by the
+  reader's permissions (229), like the `UPDATE`.
 - [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `mssql` job runs with
   `require` only, because the container's certificate is its self-signed fallback; `verify` (the
   default) and `strict` (TDS 8.0) are proven only against `mssqltest`. It needs a container with a
@@ -106,7 +108,7 @@ docker rm -f pamvmcp-pg
 - [x] The Kubernetes manifests validate (CI `manifests` job, 2026-11-16).
 
 ```bash
-docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.43 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
+docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.44 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
 docker run --rm pamvmcp:local -version
 KEY=$(docker run --rm pamvmcp:local -genkey)
 CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:local)
