@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-23 · Reflects: Phases 0–43 (v0.1.43). Every section is live.
+> Last updated: 2026-11-22 · Reflects: Phases 0–43 and the follow-ups (v0.1.44). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2160,6 +2160,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-22 | Follow-ups (v0.1.44): §6.17 a `SELECT` that reads no table (`SELECT WITHOUT QUERY`) runs in both modes; troubleshooting gains the `db plan: … permission was denied` row (a write refused at plan time by the user's own permissions, before anything runs). |
 | 2026-10-23 | Phase 43 (v0.1.43): §8.3 evidence packs (what a pack holds, how a period is cut, `audit.export`, `pamvmcp -verify-export` with `-trust`, `-head`, `-previous` and `-allow-unanchored`, what the verifier cannot do) and posture (`GET /api/posture`, menu 13, `pam___posture`); §9.1 the tool, §4.1 menu 13, §13 five rows. |
 | 2026-10-23 | Phase 42 (v0.1.42): §6.17 `db_query` on SQL Server (the server's own statement count, read_only as a read-only user, the tripwire, the session, the transport, the server's setup), §6.1 mssql targets, §6.2 their credentials, §6.6 the pointer, §1 the target kinds, §3 `PAM_MSSQL_TLS`, §4.1 menu 1, §13 five rows. |
 | 2026-10-23 | Phase 41 (v0.1.41): §6.16 `winrm_exec` (the order of checks, the built-in Windows refusals and the case-insensitive deny list, one shell per call, the host's setup and the local-account limit), §6.1 winrm targets, §6.2 their passwords, §1 the target kinds, §3 `PAM_WINRM_TIMEOUT_SEC`, §4.1 menu 1, §13 three rows. |

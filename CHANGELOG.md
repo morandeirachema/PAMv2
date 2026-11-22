@@ -4,6 +4,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.1.44 — 2026-11-22
+
+Follow-ups to v0.1.43, no new phase: the toolchain past a reachable `net/http` crash, and what the
+first live SQL Server runs found in Phase 42.
+
 - `go.mod` pins `toolchain go1.27.4` (GO-2026-6859 in `net/http`: an HTTP/1 server crash from a
   `MaxBytesReader` header race, reachable through both listeners). `govulncheck` is clean again.
 - GitHub Actions runs again (first full run 2026-11-16): the PostgreSQL live suites, the image
