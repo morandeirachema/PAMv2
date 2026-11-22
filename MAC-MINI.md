@@ -5,11 +5,14 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-18).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`.
+**State (2026-11-22).** Phases 0–43 shipped on `main` (v0.1.43), the whole plan in `ROADMAP.md`.
 GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**; since 2026-11-18
-every CI job is green, the PostgreSQL and SQL Server live suites included, so **nothing is
-pending here**. CI runs the live suites on every push; the Mac mini is for what CI cannot settle,
-and for any tool newer than what the MacBook has (nothing is installed there).
+every CI job is green, the PostgreSQL and SQL Server live suites included. **One item is open
+here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server, which
+CI does not run. CI runs the live suites on every push; the Mac mini is for what CI cannot
+settle, and for any tool newer than what the MacBook has (nothing is installed there). CI pins
+`gosec` to v2.30.0 (`.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
+`gosec` here are new rules to read, not a regression.
 
 When an item below passes, tick it here and note the date. When it fails, fix it in a
 follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unreleased` in
@@ -24,7 +27,14 @@ follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unre
   server compiles a showplan only for what the user may run, so a read_only `UPDATE` is refused at
   plan time by the reader's permissions (229, `db plan: …`) before the type check. Every other
   refused case was refused by type: `SELECT INTO` (read_only), `EXECUTE PROC`, `StmtCond`,
-  `CREATE TABLE`, `ASSIGN` (`DECLARE`), `WAITFOR`, `BEGIN TRANSACTION`. Items 1–8 below all ran.
+  `CREATE TABLE`, `ASSIGN` (`DECLARE`), `WAITFOR`, `BEGIN TRANSACTION`. Items 1–8 below all ran,
+  but for one spelling in item 1: no live test sent a `MERGE` until 2026-11-22, when
+  `TestMSSQLLiveQuery` gained one (read_write, and refused in read_only); the `mssql` job carries
+  it from that push on.
+- [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `mssql` job runs with
+  `require` only, because the container's certificate is its self-signed fallback; `verify` (the
+  default) and `strict` (TDS 8.0) are proven only against `mssqltest`. It needs a container with a
+  certificate of its own: the last paragraph of this section says how.
 
 The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
 that proves what PAMvMCP sends and in what order, but not SQL Server's own behaviour. The live
@@ -32,8 +42,9 @@ run is what checks these, none of which the stub can:
 
 1. The `SHOWPLAN_XML` document's shape: root `ShowPlanXML` in the showplan namespace,
    `BatchSequence/Batch/Statements/StmtSimple`, and the `StatementType` strings
-   (`SELECT`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`). If a type comes back
-   spelled otherwise, adjust `readTypes`/`writeTypes` in `internal/mssqlexec/mssqlexec.go`.
+   (`SELECT`, `SELECT WITHOUT QUERY`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`). If
+   a type comes back spelled otherwise, adjust `readTypes`/`writeTypes` in
+   `internal/mssqlexec/mssqlexec.go`.
 2. `EXECUTE AS USER = N'…' WITH NO REVERT;` in the setup batch, then `SET SHOWPLAN_XML ON` alone
    in its batch, are both accepted, and the plan is compiled with the reader's permissions.
 3. `BEGIN TRANSACTION` / `IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION` / `COMMIT TRANSACTION` sent as
@@ -65,8 +76,8 @@ docker rm -f pamvmcp-mssql
 
 The fixture (`mssqltest.NewLive`) creates database `pamvmcp_test`, login `pam_mssql_login`, users
 `pam_mssql_login` and `pam_mssql_reader`, and table `dbo.pam_invoices`, and removes all but the
-database afterwards. To also prove `PAM_MSSQL_TLS=verify` or `strict`, give the container a
-certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`), and set
+database afterwards. To prove `PAM_MSSQL_TLS=verify` or `strict` (the open box above), give the
+container a certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`), and set
 `PAM_TEST_MSSQL_TLS=verify` (or `strict`) and `PAM_TEST_MSSQL_CA=/path/to/ca.pem`.
 
 ## 2. The PostgreSQL live suites (unrun from v0.1.30 to 2026-11-16)
@@ -112,7 +123,8 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 ## 4. What comes after
 
 Every phase of the roadmap has shipped; whatever comes next is not planned yet. With GitHub
-Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push; once §1 is
-ticked this file can shrink to whatever still needs a machine of its own. Still open for later:
-the CI annotations say `actions/checkout@v4` and `actions/setup-go@v5` target the deprecated
-Node 20, and `ubuntu-latest` moves to Ubuntu 26.
+Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
+2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
+to whatever still needs a machine of its own. Still open for later: the CI annotations say
+`actions/checkout@v4` and `actions/setup-go@v5` target the deprecated Node 20, and
+`ubuntu-latest` moves to Ubuntu 26.

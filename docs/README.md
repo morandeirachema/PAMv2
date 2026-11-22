@@ -29,4 +29,4 @@
 - **[AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md)** — the threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each.
 - **[../ROADMAP.md](../ROADMAP.md)** — phases, status, what is left.
 - **[../CHANGELOG.md](../CHANGELOG.md)** — releases.
-- **[../MAC-MINI.md](../MAC-MINI.md)** — the hand-off to the machine that runs Docker: the live suites still to run (SQL Server, PostgreSQL) and the CI jobs that need a container, with the commands.
+- **[../MAC-MINI.md](../MAC-MINI.md)** — the hand-off to the machine that runs Docker: how to run the live suites (SQL Server, PostgreSQL) and the container jobs CI also runs, and the one run CI does not make (SQL Server over `verify` or `strict` TLS).

@@ -21,6 +21,13 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 - CI pins `gosec` to v2.30.0 instead of `@latest`. The five findings its new rules raised (G202,
   G402, G408, G703, G704) are deliberate or false positives (test servers, the loopback
   healthcheck, the agent's statement admitted by the server's plan) and carry `#nosec` with a reason.
+- Phase 42 follow-up: `TestMSSQLLiveQuery` sends a `MERGE` (read_write: one row updated, one
+  inserted, `MERGE 2`; refused in read_only). It was the one admitted statement type no live test
+  had sent, so its spelling in the server's plan was unproven.
+- `MAC-MINI.md` no longer says nothing is pending: `PAM_MSSQL_TLS=verify` and `strict` have run
+  only against `mssqltest` (CI's SQL Server offers its self-signed fallback, hence `require`), and
+  that run is listed as the one open item. Its type list names `SELECT WITHOUT QUERY`, it notes the
+  `gosec` pin again, and `docs/README.md` describes the file as it now is.
 
 ## v0.1.43 — 2026-10-23
 
