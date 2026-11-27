@@ -64,7 +64,11 @@ type Body struct {
 	// name, by the args_sha256 they carry, canonical JSON.
 	Arguments map[string]json.RawMessage `json:"arguments"`
 	// ArgumentsMissing are digests the chain names that the store could not
-	// resolve (rows older than gap G1's fix carry none).
+	// resolve. Three kinds of row carry one by design, because the call was
+	// refused before its arguments were stored: a malformed tool name, a
+	// kill-switch stop, and arguments over the cap (gap G52); rows older than
+	// gap G1's fix carry no stored arguments either. Any other row listed
+	// here names arguments the store held and no longer does.
 	ArgumentsMissing []string `json:"arguments_missing,omitempty"`
 	Trail            Trail    `json:"trail"`
 	// Head is the chain's signed head when the pack was produced.

@@ -394,24 +394,40 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	}
 	// The kill switch (Phase 22) is the first gate after the name's shape: a
 	// stop thrown on any replica refuses here, before arguments are stored or
-	// policy consulted, and the refusal is chained as a denial so the record
-	// shows every call that hit it.
+	// policy consulted, and the refusal is chained (as `stopped`, gap G41) so
+	// the record shows every call that hit it.
 	if on, why := b.engaged(ctx); on {
 		out.killed = true
 		return b.finish(ctx, id, c, out, StatusDenied, why, false)
 	}
+	// Oversized arguments are refused before any work: the cap bounds what one
+	// call can make PAMvMCP store.
+	canon, argsHash := canonicalArgs(c.Args)
+	if b.maxArgBytes > 0 && len(canon) > b.maxArgBytes {
+		return b.finish(ctx, id, c, out, StatusFailed, fmt.Sprintf("arguments exceed %d-byte limit", b.maxArgBytes), false)
+	}
+	// The FULL arguments are persisted, keyed by their digest, before any other
+	// gate (gaps G1 and G52): the chain detail bounds each value for
+	// readability, and the digest it carries must point at something a reviewer
+	// can fetch, most of all for a call that was refused: a tool outside a
+	// delegated subset, an undeclared or mistyped argument, a request shape a
+	// tool would not take. Three rows carry a digest with nothing stored behind
+	// it, each by design: a malformed tool name and a kill-switch stop, refused
+	// above before any work, and arguments over the cap, which are too large to
+	// keep. Unstorable arguments refuse the call for the same reason an
+	// unavailable chain does: nothing runs that cannot be reconstructed afterwards.
+	if b.args != nil {
+		if err := b.args.PutCallArgs(ctx, argsHash, canon); err != nil {
+			b.log.Error("storing call arguments failed; refusing tool call", "call", out.CallID, "err", err)
+			out.Status, out.Reason = StatusFailed, "audit log unavailable; call refused"
+			b.remember(out)
+			return out
+		}
+	}
 	// A delegated identity names only the tools it was handed (Phase 31). The
-	// refusal is a verdict — the child asked for authority it does not hold —
-	// chained before arguments are stored or policy consulted.
+	// refusal is a verdict: the child asked for authority it does not hold.
 	if !id.MayUse(c.Tool) {
 		return b.finish(ctx, id, c, out, StatusDenied, ReasonNotDelegated, false)
-	}
-	// Oversized arguments are refused before any work: the cap bounds audit-row
-	// bloat and a hostile payload alike.
-	if b.maxArgBytes > 0 {
-		if raw, _ := json.Marshal(c.Args); len(raw) > b.maxArgBytes {
-			return b.finish(ctx, id, c, out, StatusFailed, fmt.Sprintf("arguments exceed %d-byte limit", b.maxArgBytes), false)
-		}
 	}
 	// Schema validation runs BEFORE policy so a rule is evaluated against the
 	// same typed values the tool will act on. Only for a known tool: an unknown
@@ -428,20 +444,6 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 			if err := ck.CheckArgs(c.Args); err != nil {
 				return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
 			}
-		}
-	}
-	// The FULL arguments are persisted, keyed by their digest, before anything
-	// else happens (gap G1): the chain detail bounds each value for readability,
-	// and the digest it carries must point at something a reviewer can fetch.
-	// Unstorable arguments refuse the call for the same reason an unavailable
-	// chain does — nothing runs that cannot be reconstructed afterwards.
-	if b.args != nil {
-		canon, hash := canonicalArgs(c.Args)
-		if err := b.args.PutCallArgs(ctx, hash, canon); err != nil {
-			b.log.Error("storing call arguments failed; refusing tool call", "call", out.CallID, "err", err)
-			out.Status, out.Reason = StatusFailed, "audit log unavailable; call refused"
-			b.remember(out)
-			return out
 		}
 	}
 
