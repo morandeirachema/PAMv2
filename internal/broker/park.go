@@ -177,7 +177,7 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 		return b.finish(ctx, id, c, out, StatusFailed, "cannot park the call; try again", false)
 	}
 	if err := b.approvals.CreateResumeToken(ctx, &store.ResumeToken{JTI: jti, CallID: out.CallID, Subject: id.Subject(), ExpiresAt: expires}); err != nil {
-		_ = b.approvals.DeleteParkedCall(ctx, out.CallID)
+		b.unpark(ctx, out.CallID)
 		b.log.Error("resume token mint failed", "call", out.CallID, "err", err)
 		return b.finish(ctx, id, c, out, StatusFailed, "cannot park the call; try again", false)
 	}
@@ -190,13 +190,22 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 	// unavailable rather than given a ticket to a call nobody can account for.
 	if err := b.chainEvent(ctx, id, c, ActionToolCallPending, stored, d.Reason+" resume_jti:"+jti[:16]); err != nil {
 		b.log.Error("audit chain unavailable; un-parking call", "call", out.CallID, "err", err)
-		_ = b.approvals.DeleteParkedCall(ctx, out.CallID)
+		b.unpark(ctx, out.CallID)
 		out = Outcome{CallID: out.CallID, Tool: out.Tool, SessionID: out.SessionID, RuleID: out.RuleID, Scope: out.Scope, Status: StatusFailed, Reason: "audit log unavailable; call refused"}
 		b.remember(out)
 		return out
 	}
 	b.remember(stored)
 	return out
+}
+
+// unpark drops a row park has just written. It runs under Settled: the reason
+// the row is being dropped may be that the requester went away, and a parked
+// call nobody holds a token for must not stay decidable (gap G50).
+func (b *Broker) unpark(ctx context.Context, callID string) {
+	sctx, done := Settled(ctx)
+	defer done()
+	_ = b.approvals.DeleteParkedCall(sctx, callID)
 }
 
 // identityOf rebuilds the parked agent's identity from the row. A delegated
@@ -320,12 +329,19 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if err := b.approvals.DeleteParkedCall(ctx, callID); err != nil {
 		return Outcome{}, ErrNoSuchApproval // another replica or human got there first
 	}
+	// The claim is taken: nobody else can decide this call now. What follows
+	// settles it whatever the deciding human's connection does (gap G50); a
+	// decision that stopped here would leave a call no one can decide and the
+	// agent can never collect.
+	ctx = context.WithoutCancel(ctx)
 	b.rememberJTI(callID, p.JTI)
-	if b.revalidate != nil && !b.revalidate(ctx, id) {
+	sctx, done := Settled(ctx)
+	defer done()
+	if b.revalidate != nil && !b.revalidate(sctx, id) {
 		out := pending
 		out.Status, out.Reason = StatusFailed, "agent no longer valid at decision time"
-		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
+		b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
+		_ = b.chainApproval(sctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
 		return decidedBy(out, p), ErrAgentInvalid
 	}
 	// The human decision is chained FAIL-CLOSED (gap G7): an execution must never
@@ -336,20 +352,24 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if !approve {
 		action = ActionApprovalDenied
 	}
-	if err := b.chainApproval(ctx, id, p, a.Name, action, "note:"+Field(note, 160)); err != nil {
+	if err := b.chainApproval(sctx, id, p, a.Name, action, "note:"+Field(note, 160)); err != nil {
 		out := pending
 		out.Status, out.Reason = StatusFailed, "audit log unavailable; decision not recorded"
-		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
+		b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
 		return decidedBy(out, p), ErrAuditUnavailable
 	}
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
-		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
+		b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
 		return decidedBy(out, p), nil
 	}
+	// The execution may take minutes (its own ceiling bounds it), so the
+	// outcome is stored under a context of its own, counted from now.
 	out := b.execute(WithApproved(ctx, a.Name), id, call, pending)
-	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
+	octx, stored := Settled(ctx)
+	defer stored()
+	b.storeOutcome(octx, out, p.Client, p.ExpiresAt)
 	return decidedBy(out, p), nil
 }
 
@@ -445,6 +465,9 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 	if err := b.approvals.DeleteParkedCall(ctx, callID); err != nil {
 		return Outcome{}, false
 	}
+	// Claimed: settled whatever the agent's connection does (gap G50).
+	ctx, done := Settled(ctx)
+	defer done()
 	b.rememberJTI(callID, p.JTI)
 	out := outcomeOf(p)
 	out.Status, out.Reason = StatusFailed, "withdrawn by the requesting agent"
@@ -491,16 +514,26 @@ func (b *Broker) WithdrawWhere(ctx context.Context, match func(p *store.ParkedCa
 		if err := b.approvals.DeleteParkedCall(ctx, p.CallID); err != nil {
 			continue
 		}
-		b.rememberJTI(p.CallID, p.JTI)
-		out := outcomeOf(p)
-		out.Status, out.Reason = StatusFailed, reason
-		b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
-		if err := b.chainEvent(ctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
-			b.log.Error("audit chain append failed", "call", p.CallID, "err", err)
-		}
+		b.settleWithdrawn(ctx, p, reason)
 		n++
 	}
 	return n
+}
+
+// settleWithdrawn records a claimed call as withdrawn: the outcome the agent
+// will collect, then the chain row. Under Settled, so a kill, a retirement or
+// a revocation whose requester went away still leaves every call it claimed
+// accounted for (gap G50).
+func (b *Broker) settleWithdrawn(ctx context.Context, p *store.ParkedCall, reason string) {
+	sctx, done := Settled(ctx)
+	defer done()
+	b.rememberJTI(p.CallID, p.JTI)
+	out := outcomeOf(p)
+	out.Status, out.Reason = StatusFailed, reason
+	b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
+	if err := b.chainEvent(sctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
+		b.log.Error("audit chain append failed", "call", p.CallID, "err", err)
+	}
 }
 
 // Resume spends a resume token and returns the call's outcome. While the call
@@ -535,6 +568,10 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 	if _, err := b.approvals.ConsumeResumeToken(ctx, jti, id.Subject(), now); err != nil {
 		return Outcome{}, false
 	}
+	// The token is spent: the delivery is recorded whatever the agent's
+	// connection does (gap G50), so a collection always counts.
+	ctx, done := Settled(ctx)
+	defer done()
 	raw, err := b.sealer.Decrypt(ctx, sealed, store.CallOutcomeAAD(callID))
 	if err != nil {
 		b.log.Error("opening stored outcome failed", "call", callID, "err", err)
@@ -572,7 +609,10 @@ func (b *Broker) SweepExpiredParked(ctx context.Context, now time.Time) []string
 		out := outcomeOf(p)
 		out.Status, out.Reason = StatusFailed, "approval window expired"
 		b.remember(out)
-		_ = b.chainApproval(ctx, identityOf(p), p, "system", ActionApprovalExpired, "")
+		// Claimed: recorded even when the sweep's own context ends (a shutdown).
+		sctx, done := Settled(ctx)
+		_ = b.chainApproval(sctx, identityOf(p), p, "system", ActionApprovalExpired, "")
+		done()
 		ids = append(ids, p.CallID)
 	}
 	if _, err := b.approvals.SweepCallOutcomes(ctx, now); err != nil {

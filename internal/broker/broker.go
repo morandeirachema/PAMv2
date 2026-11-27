@@ -295,6 +295,21 @@ func (b *Broker) execCeiling() time.Duration {
 	return b.execTimeout
 }
 
+// settleTimeout bounds the record-keeping that follows a point of no return.
+const settleTimeout = 30 * time.Second
+
+// Settled returns the context for what must be recorded once something that
+// cannot be undone has happened: a side effect was requested, a parked call
+// was claimed, a resume token was spent. It keeps ctx's values and drops its
+// cancellation, because the requester (an agent, an approver) must not decide
+// which rows get written by hanging up: net/http cancels a request's context
+// when its client goes away, and a store refuses a call whose context is done
+// (gap G50, completing G17). It is bounded, so a store that hangs cannot hold
+// the goroutine for ever.
+func Settled(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+}
+
 // WithArgsStore persists every call's full arguments by digest (gap G1). Without
 // it the chain still carries args_sha256, but nothing resolves the digest.
 func (b *Broker) WithArgsStore(st store.CallArgsStore) *Broker { b.args = st; return b }
@@ -463,11 +478,14 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 		b.remember(out)
 		return out
 	}
-	// The execution outlives the requester's connection (gap G17): once the
-	// chain says "requested", the outcome recorded must be what the target did,
-	// not "context canceled" because an agent or approver went away. The tools'
-	// own timeouts bound it, and this ceiling is the belt.
-	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), b.execCeiling())
+	// The call is committed. From here nothing rides the requester's connection
+	// (gaps G17 and G50): once the chain says "requested", what is recorded must
+	// be what the target did, and it must be recorded, whether or not the agent
+	// or the approver is still there. The execution runs under its own ceiling
+	// (the tools' own timeouts bound it, this is the belt); the rows that
+	// follow it run under Settled.
+	base := context.WithoutCancel(ctx)
+	ectx, cancel := context.WithTimeout(base, b.execCeiling())
 	defer cancel()
 	// Whatever the tool opens (MarkOpened) is scrubbed from what comes back,
 	// together with anything shaped like a secret (Phase 21). The holder is
@@ -476,9 +494,11 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	o := &opened{}
 	res, err := tool.Execute(withCaller(withRule(withOpened(ectx, o), out.RuleID), id, out.CallID), id.Principal(), c.Args)
 	exact := o.take()
+	rctx, done := Settled(base)
+	defer done()
 	if err != nil {
 		msg, _ := redact.Exact(err.Error(), exact)
-		return b.finish(ctx, id, c, out, StatusFailed, msg, false)
+		return b.finish(rctx, id, c, out, StatusFailed, msg, false)
 	}
 	if res.Data != nil {
 		v, n := b.redactSet().ScrubValue(res.Data, exact)
@@ -486,14 +506,14 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 		out.Redactions = n
 	}
 	if out.Redactions > 0 && b.onRedacted != nil {
-		b.onRedacted(ctx, id.AgentName, c.Tool, out.CallID, out.Redactions)
+		b.onRedacted(rctx, id.AgentName, c.Tool, out.CallID, out.Redactions)
 	}
 	res, cut := capResult(res, b.maxResultBytes)
 	if cut {
 		b.log.Info("result truncated for the agent", "call", out.CallID, "tool", c.Tool, "cap", b.maxResultBytes)
 	}
 	out.Result = res.Data
-	return b.finish(ctx, id, c, out, StatusExecuted, "", res.Sensitive)
+	return b.finish(rctx, id, c, out, StatusExecuted, "", res.Sensitive)
 }
 
 // finish records a terminal outcome in the cache and the chain.

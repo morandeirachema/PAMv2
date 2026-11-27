@@ -297,7 +297,7 @@ accountable owner and **every agent in the chain**, so an exclusion cannot be es
 `ProcessCall` order: tool-name shape (`^[A-Za-z0-9_-]{1,64}$`, else `failed` before any work, the name clipped to 64 runes wherever it is kept; a well-formed unknown name is still a policy denial) → kill switch (Phase 22: while the getter installed by `WithKillSwitch` reports engaged, `denied` with `kill switch engaged: <reason>`, chained and fail-closed like every verdict; `Resume` and `WithdrawByToken` answer `failed` without spending the token and the front door records nothing for them, `IsKillSwitchRefusal`; `Decide` chains `approval.refused reason:kill-switch` and returns `ErrKillSwitch`) → delegated subset (Phase 31: a delegated identity naming a tool outside its `Tools` is `denied` with `tool not delegated to this agent`, chained, before arguments are stored or policy consulted; `ToolsFor` hides the same tools) → arg-size cap → `ValidateArgs` (undeclared / missing / mistyped / empty
 string refused) → full arguments stored by digest (fail closed) → `policy.Evaluate` → capability
 backstop → `tool_call.requested` to the chain (fail closed) → `Execute` under
-`context.WithoutCancel` + `WithExecTimeout` (10m), with an `opened` holder in the context that tools fill through `MarkOpened` as they decrypt → **redaction** (Phase 21: `redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
+`context.WithoutCancel` + `WithExecTimeout` (10m; everything recorded after the tool returns runs under `broker.Settled`, 30 s and detached too, gap G50), with an `opened` holder in the context that tools fill through `MarkOpened` as they decrypt → **redaction** (Phase 21: `redact.Exact` on an error message; `redact.Set.ScrubValue` on the result, the opened values first and then the patterns; the holder is emptied as the tool returns; the count lands in `Outcome.Redactions`, on the executed row as `redactions:N`, and in the `WithOnRedacted` hook when N > 0; the set comes from `WithRedactor`, a getter so a reloaded file is seen on the next call, and is `redact.Builtin()` when none is installed) → `capResult` (strings shortened, then
 array/object fields dropped and listed under `dropped`) → `tool_call.<status>`. The outcome cache
 keeps status only, never results. Status vocabulary: `executed`,
 `denied`, `pending_approval`, `failed`, plus `withdrawn`/`resumed` as actions. Parked calls live
@@ -1243,6 +1243,17 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     row of its period contiguous by id (each with the HMAC of the row before), and carries no
     secret; the offline verifier passes a pack only when a key or an archived head the operator
     supplied anchors its lineage, and never recomputes an HMAC it cannot (Phase 43).
+35. What is recorded after a point of no return does not depend on the requester staying
+    connected (gap G50, completing G17). Once `requested` is chained, the outcome row, the
+    redaction event and the recording run under `broker.Settled` (the caller's values, none of
+    its cancellation, 30 s); so does everything `Decide`, `Withdraw` and the sweeps do after the
+    parked row is deleted (the claim), everything `Resume` does after the token is spent, and
+    `park`'s own un-parking. At the door, `api.uninterrupted` detaches every POST, PATCH and
+    DELETE from its client's connection (bounded by `requestCeiling`, 15 min), so the trail row,
+    the alert and the risk check of a call, and the steps of every administrative change, are
+    not cut short by a client that hangs up; GETs stay cancellable. `net/http` cancels a
+    request's context when the client goes away and `pgx` refuses a call whose context is done:
+    without this an agent chose which rows its call left behind.
 
 ## 7. Testing
 

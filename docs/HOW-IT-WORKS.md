@@ -241,9 +241,15 @@ Then `execute`, for an allowed call (and for an approved one, later):
 | 13 | `broker.tool_call.executed` is appended, carrying the result's SHA-256 and size and the number of redactions | — |
 
 Step 10 is the central invariant: intent reaches the tamper-evident record **before** a side
-effect, so an executed action can never be missing from it. Step 11's detachment
-(`context.WithoutCancel`) exists because once the record says "requested", the recorded outcome
-must be what the target did, not "context canceled" because the agent hung up.
+effect, so an executed action can never be missing from it.
+
+From step 11 on, nothing rides the requester's connection. `net/http` cancels a request's context
+when its client hangs up, and PostgreSQL's driver refuses a call whose context is done, so an
+agent that left mid-call would otherwise choose which rows its call leaves behind. The execution
+runs detached under its own ceiling, and steps 12 and 13 run under `broker.Settled`: the caller's
+values, none of its cancellation, thirty seconds. At the door, `api.uninterrupted` applies the
+same rule to every POST, PATCH and DELETE, so the trail row, the alert and the risk check that
+follow a call are written too. A request that only reads stays cancellable.
 
 The context a tool executes under carries three things the broker put there, none of them from
 the arguments: a holder for the plaintexts the tool opens (`broker.MarkOpened`), the id of the
@@ -1001,6 +1007,12 @@ suspension** stand even when the trail cannot record them, and the caller is tol
 
 One thing cannot be undone: an `executed` call whose final row fails to write. It already has
 its fail-closed `requested` row and a result that is true, so nothing is changed.
+
+A related rule covers the requester rather than the store. Once something cannot be undone (a
+side effect was requested, a parked call was claimed, a token was spent), the record-keeping
+that follows does not depend on the requester staying connected (`broker.Settled`,
+`api.uninterrupted`, §4.3). An agent or an approver that hangs up changes nothing about what is
+written.
 
 ## 17. Storage
 

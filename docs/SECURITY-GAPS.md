@@ -704,7 +704,7 @@ and lease move only by compare-and-swap; evidence, head and hand-over signatures
 domain-separated; the console escapes every value at its sink (`msg`, `line`, `header`, `once`,
 `resultText`); `govulncheck` finds no vulnerability the code can reach.
 
-### G50. The rows that follow an execution, and a decided call's outcome, ride the requester's connection — open
+### G50. The rows that follow an execution, and a decided call's outcome, ride the requester's connection — closed (Phase 44)
 
 High. G17 (Phase 15) detached `Tool.Execute` from the requester's context so that a client that
 hangs up no longer turns a completed action into `failed: context canceled`. Everything
@@ -736,6 +736,24 @@ the chain held `requested` alone, the trail held no row (`audit chain append fai
 canceled`, `audit append failed action=broker.tool_call.executed`). Approved call: the tool ran,
 the chain ended `approval.granted`, `requested`; `storing outcome failed … context canceled`; the
 agent then collected `pending_approval: decided; executing — collect again shortly`.
+
+*Closed:* two rules, one where each point of no return is. **In the broker** (`broker.Settled`:
+the caller's values, none of its cancellation, 30 s): `execute` records under it everything that
+follows the tool (the `executed` or `failed` row, the redaction event, the recording); `Decide`
+drops the requester's cancellation the moment the parked row is deleted, so the re-validation,
+the decision row, the execution and the sealed outcome all happen; `Withdraw`, `WithdrawWhere`
+and the sweep settle each call they claimed; `Resume` records a collection once the token is
+spent; `park` un-parks under it. **At the door** (`api.uninterrupted`): a POST, PATCH or DELETE
+is detached from its client's connection for up to 15 minutes, so the dispatcher's trail row,
+alert and risk check, and the steps of every administrative change (a kill and its withdrawals,
+a credential and its audit row or rollback), run to their end; GETs stay cancellable. Proof:
+`broker.TestExecutedRowSurvivesTheRequester`, `TestDecisionSurvivesTheApprover`,
+`TestClaimIsSettledWhenTheRequesterLeaves` (a store that refuses a done context, a tool whose
+requester leaves while it runs, a claim whose requester leaves the instant it is taken);
+`api.TestRequesterHangsUp` drives the whole stack over HTTP, hangs up on a running call and on a
+running approval, and finds the `executed` rows, both trail rows, the budget count and the
+agent's collected result; `api.TestRequesterHangsUpPostgres` runs the same on `pgx` in CI. Each
+fails on the code before it; with the broker fixed and the door not, the trail row is still lost.
 
 ### G51. The chain row of a call refused for oversized arguments summarises every argument — open
 
