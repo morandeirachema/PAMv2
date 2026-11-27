@@ -834,12 +834,16 @@ refused, beside the tool that was.
 scope. Proof: `api.TestScopeRefusalNamesTheRefusedRequest` (that batch; the row now reads
 `method:"tools/call" scope:"pam:tools" … tool:"ssh_exec"`).
 
-### G55. Module advisory GO-2026-5932 in `golang.org/x/crypto` — open
+### G55. Module advisory GO-2026-5932 in `golang.org/x/crypto` — closed (Phase 44)
 
 Hardening. `govulncheck` reports GO-2026-5932 (the `openpgp` package is unmaintained and unsafe by
 design) against the required module `golang.org/x/crypto@v0.58.0`. Nothing in the build imports
 the package (`go list -deps ./...` names no `openpgp` path), so the report is at module level
 only and the step exits 0. v0.59.0 (2026-11-11) carries the fix.
+
+*Closed:* `golang.org/x/crypto` v0.59.0 (and with it `x/sync` v0.25.0, `x/sys` v0.50.0,
+`x/text` v0.44.0, all indirect); `govulncheck` answers `No vulnerabilities found` at every
+level, and the build, `staticcheck` and the race suite are unchanged by the bump.
 
 ### Documentation drift found by the same review — closed (Phase 44)
 
