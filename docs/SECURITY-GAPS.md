@@ -775,7 +775,7 @@ past, and `args_sha256` beside it is still the digest of every argument. No row'
 now exceed 32 bounded pairs, whatever the cap is set to. Proof: `broker.TestArgsSummaryBounded`
 (the same 100,000 arguments leave a refusal row under 4 KiB that still parses to its reason).
 
-### G52. A chain row can name an `args_sha256` nothing resolves — open
+### G52. A chain row can name an `args_sha256` nothing resolves — closed (Phase 44)
 
 Low. Gap G1 gave every chain row the digest of the call's full arguments and stored those
 arguments by digest, "before anything else happens". The store step in fact comes after five
@@ -789,6 +789,18 @@ has the bounded prefix and cannot tell an argument the store never held from one
 
 *Probe:* an undeclared argument and a wrong type each chained `broker.tool_call.failed` with an
 `args_sha256` for which `GetCallArgs` answered `ErrNotFound`; a call that reached policy resolved.
+
+*Closed:* `ProcessCall` stores the arguments right after the size cap and before the
+delegated-subset, schema and `ArgChecker` gates, which change places with it (the order is now
+name shape, kill switch, size cap, store, delegated subset, schema and bounds, policy). A call
+refused by any gate after the store has its arguments behind its digest. Three rows still carry
+a digest with nothing stored, each on purpose and each named in the code, the manual and
+`internal/evidence`: a malformed tool name and a kill-switch stop (refused before any work) and
+arguments over the cap (too large to keep). One outcome changes: a delegated call that is both
+outside its subset and oversized is now `failed` for its size rather than `denied`. Proof:
+`broker.TestRefusedCallsKeepTheirArguments` (an undeclared argument, a mistyped one, a tool
+outside a delegated subset and a policy denial resolve; the three exceptions answer
+`ErrNotFound`); the first three fail on the code before it.
 
 ### G53. A decided outcome that cannot be stored is only logged — open
 

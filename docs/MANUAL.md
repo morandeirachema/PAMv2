@@ -1511,7 +1511,9 @@ each decision, each execution with the result's digest, each human approval or d
 collection. Console menu 6 shows the same. Each row's `args:` is a bounded prefix for
 reading; its `args_sha256:` is the full digest, and `GET /api/runs/args/<hash>` returns the
 complete arguments with the digest re-checked, so a long command cannot hide its tail from a
-reviewer. The run id is the `Mcp-Session-Id` PAMvMCP minted, so
+reviewer. That holds for refused calls too (a denial, an undeclared argument, a tool outside a
+delegated subset); only three rows carry a digest with nothing stored behind it: a malformed tool
+name, a call stopped by the kill switch, and arguments over `PAM_MAX_ARG_BYTES`. The run id is the `Mcp-Session-Id` PAMvMCP minted, so
 an agent cannot pick it; the client name is what the agent declared and is never trusted for a
 decision.
 

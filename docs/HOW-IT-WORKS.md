@@ -219,14 +219,18 @@ Each gate ends the call. Every outcome is written to the chain by `finish`.
 |---|---|---|
 | 1 | The tool name matches `^[A-Za-z0-9_-]{1,64}$` | `failed` |
 | 2 | The kill switch is not engaged (§13) | `denied` to the agent, chained as `stopped` |
-| 3 | A delegated identity names only tools it was handed | `denied` |
-| 4 | The serialized arguments fit `PAM_MAX_ARG_BYTES` (16 KiB) | `failed` |
-| 5 | For a registered tool: the arguments match its declared schema, then its own bounds (`ArgChecker`) | `failed` |
-| 6 | The full arguments are stored under the SHA-256 of their canonical JSON | `failed`: "audit log unavailable; call refused" |
+| 3 | The serialized arguments fit `PAM_MAX_ARG_BYTES` (16 KiB) | `failed` |
+| 4 | The full arguments are stored under the SHA-256 of their canonical JSON | `failed`: "audit log unavailable; call refused" |
+| 5 | A delegated identity names only tools it was handed | `denied` |
+| 6 | For a registered tool: the arguments match its declared schema, then its own bounds (`ArgChecker`) | `failed` |
 | 7 | `policy.Evaluate(caller, tool, args)` | `deny` → `denied`; `require_approval` → parked (§11); `allow` → continue |
 
-Gate 5 runs before policy on purpose: a rule must be evaluated against the same typed values the
-tool will act on. A tool that is not registered skips gate 5 and falls through to policy, so
+Gate 4 comes as early as it can: a refused call is the one a reviewer most wants in full, so the
+arguments are stored before every gate that can refuse it for what it asked. Only gates 1 to 3
+refuse before anything is stored.
+
+Gate 6 runs before policy on purpose: a rule must be evaluated against the same typed values the
+tool will act on. A tool that is not registered skips gate 6 and falls through to policy, so
 that calling a tool that does not exist is a *denial* (no rule names it), not a validation error.
 
 Then `execute`, for an allowed call (and for an approved one, later):
@@ -762,10 +766,11 @@ rule:"staging-readonly" session:"…" client:"claude-code/2.1"
 ```
 
 `args:` is a bounded summary for a human reading the row (at most 32 arguments, then `…+N`). `args_sha256` is the digest of the
-full canonical arguments, which were stored at gate 6 and can be fetched and re-verified at
+full canonical arguments, which were stored at gate 4 and can be fetched and re-verified at
 `GET /api/runs/args/{hash}`. An `executed` row carries `result_sha256`, `result_bytes` and
-`redactions`. (A call refused before gate 6, for instance by the schema gate, carries a digest
-with nothing stored behind it; an evidence pack lists such digests as `arguments_missing`.)
+`redactions`. (Three rows carry a digest with nothing stored behind it, by design: a malformed
+tool name, a kill-switch stop, and arguments over the cap. An evidence pack lists such digests
+as `arguments_missing`.)
 
 **Verifying.** `GET /api/audit/verify` recomputes every HMAC, a page of 1,000 rows at a time,
 and names the first row that does not reproduce. A broken chain answers 409.
