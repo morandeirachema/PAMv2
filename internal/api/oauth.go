@@ -176,14 +176,16 @@ func (s *Server) scopeRefusal(w http.ResponseWriter, r *http.Request, id *agenti
 	}
 	reqs := mcp.Requests(body)
 	var refused []mcp.Response
-	missing, tool := "", ""
+	// method, tool and missing all describe the FIRST REFUSED request, which in
+	// a batch need not be the first one sent (gap G54).
+	missing, tool, method := "", "", ""
 	for _, req := range reqs {
 		need := requiredScope(req)
 		if need == "" || hasScope(id.Scopes, need) {
 			continue
 		}
 		if missing == "" {
-			missing = need
+			missing, method = need, req.Method
 			if need == scopeAny {
 				missing = ScopeInventory
 			}
@@ -204,7 +206,7 @@ func (s *Server) scopeRefusal(w http.ResponseWriter, r *http.Request, id *agenti
 	if len(refused) == 0 {
 		return false
 	}
-	s.auditScopeRefusal(r, id, reqs[0].Method, tool, missing)
+	s.auditScopeRefusal(r, id, method, tool, missing)
 	w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="insufficient_scope"`, `scope="`+missing+`"`))
 	if len(mcp.Requests(body)) > 1 || strings.HasPrefix(strings.TrimSpace(string(body)), "[") {
 		writeJSON(w, http.StatusForbidden, refused)
