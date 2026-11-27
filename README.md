@@ -266,6 +266,7 @@ point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <
 **[📚 Documentation hub](docs/README.md)**
 
 - **[Manual](docs/MANUAL.md)**: install, configure, onboard, write policy, connect, approve, audit.
+- **[How it works](docs/HOW-IT-WORKS.md)**: the mechanism end to end, written from the code: one tool call gate by gate, identity, authorization, the vault, each tool, approval, the record, what fails closed.
 - **[High-Level Architecture](docs/ARCHITECTURE-HIGH-LEVEL.md)**: actors, trust zones, components, the two brokering modes, data flows.
 - **[Low-Level Architecture](docs/ARCHITECTURE-LOW-LEVEL.md)**: packages and contracts, wire formats, every `PAM_*` variable, the audit vocabulary, the invariants.
 - **[Security Gaps](docs/SECURITY-GAPS.md)**: the self-audit, every known gap ranked with its status. Read it before trusting anything above.

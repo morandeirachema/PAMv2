@@ -4,7 +4,10 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-_Nothing yet._
+- `docs/HOW-IT-WORKS.md`: a walk-through of the mechanism written from the code at v0.1.44 (the
+  start-up order, one tool call gate by gate, identity, authorization, the vault, each tool,
+  approval, the two trails, the replica model, the fail-closed table, a reading order), indexed
+  from `README.md` and `docs/README.md`. Documentation only; no code change.
 
 ## v0.1.44 — 2026-11-22
 

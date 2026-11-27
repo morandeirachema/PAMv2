@@ -1,0 +1,1105 @@
+# PAMvMCP — How it works
+
+> 🟢 **Living document.** The mechanism of PAMvMCP end to end, written from the code: what
+> happens, in what order, and where it lives. The other documents are references (the
+> [manual](MANUAL.md) for operators, the [high-level](ARCHITECTURE-HIGH-LEVEL.md) and
+> [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
+> [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
+>
+> Last updated: 2026-11-27 · Reflects: Phases 0–43 shipped and the follow-ups (v0.1.44). Every
+> statement was read out of the source at commit `f2a9048` and names the file and symbol it comes
+> from, so it can be checked. Defaults are the ones `internal/config/config.go` sets.
+
+> ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
+> production-ready. §19 lists the limits the code itself states.
+
+## Contents
+
+1. [The one idea](#1-the-one-idea)
+2. [The parts](#2-the-parts)
+3. [Start-up: what happens before it listens](#3-start-up-what-happens-before-it-listens)
+4. [The life of one tool call](#4-the-life-of-one-tool-call)
+5. [Identity: who is calling](#5-identity-who-is-calling)
+6. [Authorization: three layers, all required](#6-authorization-three-layers-all-required)
+7. [The policy engine](#7-the-policy-engine)
+8. [The vault: how a secret is held](#8-the-vault-how-a-secret-is-held)
+9. [The tools, one by one](#9-the-tools-one-by-one)
+10. [The guardrails around an execution](#10-the-guardrails-around-an-execution)
+11. [A human in the loop: park, decide, collect](#11-a-human-in-the-loop-park-decide-collect)
+12. [The record: two trails](#12-the-record-two-trails)
+13. [Containment: limits, the kill switch, risk](#13-containment-limits-the-kill-switch-risk)
+14. [Lifecycle and governance](#14-lifecycle-and-governance)
+15. [Several replicas, one system](#15-several-replicas-one-system)
+16. [Fail closed: what is refused, and when](#16-fail-closed-what-is-refused-and-when)
+17. [Storage](#17-storage)
+18. [Deployment and how it is tested](#18-deployment-and-how-it-is-tested)
+19. [Limits the code states about itself](#19-limits-the-code-states-about-itself)
+20. [Where to read the code](#20-where-to-read-the-code)
+
+---
+
+## 1. The one idea
+
+An AI agent that holds a credential can use it for anything, and the only record of what it did
+is what it chooses to say. PAMvMCP removes the credential from the agent.
+
+It is an MCP server. An agent connects to it like to any MCP server and sees tools. Behind each
+tool is something privileged: a command on a machine, a SQL statement, an HTTP request, a
+Kubernetes read or restart, a command on a Windows host, a tool of another MCP server. When the
+agent calls a tool, PAMvMCP:
+
+1. establishes **who** is calling from a credential it verifies (never from the call's arguments);
+2. decides whether **this caller** may make **this call with these arguments**;
+3. if so, opens the target's credential from its vault, performs the action itself, and closes it;
+4. hands back **only the result**, with anything secret-shaped removed;
+5. writes each step to a hash-chained record **before** the action runs.
+
+The agent never receives a credential, and nothing runs that cannot be recorded. Humans do not
+connect *through* PAMvMCP to anything: they administer it, approve calls and read the record.
+
+Everything else in this document is how those five steps are made to hold: across replicas,
+under failure, against an agent that is trying to get around them.
+
+## 2. The parts
+
+One binary, `cmd/pamvmcp`. Everything else is `internal/`. About 31,000 lines of Go and 18,500
+lines of tests; four direct dependencies (`pgx`, `go-mssqldb`, `yaml.v3`, `x/crypto`). The MCP
+protocol layer, the Kubernetes client, the WinRM client, the JWT verifier and the OAuth minter
+are written on the standard library.
+
+| Package | What it is |
+|---|---|
+| `cmd/pamvmcp` | `main.go` wires everything in order; `custody.go` keeps the chain keys; `rewrap.go`, `verifyexport.go`, `checkpolicy.go` are the offline commands |
+| `config` | every `PAM_*` variable, parsed strictly, cross-checked before anything listens |
+| `vault` | envelope encryption of every secret at rest |
+| `store` | the persistence contract; `memstore` (tests, demo) and `pgstore` (PostgreSQL) implement it; `storetest` is the suite both must pass |
+| `auth` | humans: roles, the capability matrix, the key resolver |
+| `agentid` | agents: static keys, workload tokens, delegated bearers, all into one `Identity` |
+| `jwtid` | verifies workload JWTs against trusted issuers' JWKS |
+| `policy` | the decision engine: ordered rules over caller + tool + arguments |
+| `broker` | the one loop every call goes through; parking and approval |
+| `auditchain` | the HMAC hash chain and its ed25519-signed head |
+| `mcp` | JSON-RPC 2.0, protocol negotiation, self-authenticating sessions, the upstream client |
+| `api` | the HTTP surface: the MCP front door, the administration REST API, every tool |
+| `sshexec`, `dbexec`, `mssqlexec`, `httpexec`, `k8s`, `winrmexec` | the connectors: one privileged operation each, bounded |
+| `cmdguard`, `redact` | the deny list on the way in, the scrubber on the way out |
+| `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret |
+| `risk`, `review`, `evidence`, `ocsf`, `siem`, `alert`, `ratelimit` | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
+| `web` | the console: one embedded page in the AS/400 green-screen idiom |
+
+Two HTTP listeners:
+
+- **Administration** (`PAM_LISTEN_ADDR`, default `:8080`): the REST API under `/api`, the console
+  at `/`, health at `/healthz` and `/readyz`.
+- **MCP front door** (`PAM_MCP_ADDR`): `/mcp`, what agents speak to. Unset, it shares the
+  administration listener; set, it gets its own (so agents can sit on another network); `off`
+  makes an administration-only instance with no broker at all.
+
+The routes are registered on two separate `http.ServeMux` values (`api.Server.mux` and
+`mcpMux`), so with split listeners the agent port has no route to the console or to `/api`
+(`api/server.go`, `New` and `routes`).
+
+## 3. Start-up: what happens before it listens
+
+`run()` in `cmd/pamvmcp/main.go`. The order is the design: each step refuses to continue rather
+than start degraded.
+
+1. **Configuration.** `config.Load` reads the environment. A boolean must be `true|false|1|0`; an
+   integer must parse; every error is collected and returned together. Cross-field rules are
+   checked here (TLS certificate and key together, a policy file whenever the front door is on,
+   decision links only with a webhook and a public URL, one SIEM sink, and so on).
+2. **Vault.** `vault.New` parses `PAM_MASTER_KEY` (32 bytes, base64url). A bad key stops here.
+3. **Store.** `memory` or PostgreSQL. `pgstore.Open` pings and applies the embedded migrations
+   under an advisory lock, so two replicas booting together cannot both apply one.
+4. **Vault check.** `startupVaultCheck` walks every vault token the store holds (credentials,
+   keys in custody, sealed outcomes, retained results) and opens each under the master key. One
+   that does not open refuses the start: a credential that would fail the moment an agent needs
+   it fails now instead (`cmd/pamvmcp/rewrap.go`).
+5. **Humans.** `auth.NewResolver` over the bootstrap key and the user table.
+6. **Policy.** `policy.LoadFile`. A file that does not load, or holds no rule, refuses the start.
+7. **Chain keys.** `loadChainKeys` (`custody.go`) reads the chain's HMAC key and the head signer's
+   seed from the store, where they rest sealed by the vault. If absent they are generated and
+   inserted with insert-if-absent; a replica that loses that race reads the winner's. An explicit
+   `PAM_AUDIT_HMAC_KEY` that disagrees with the key in custody refuses the start, because a
+   second key would make honest history read as tampering.
+8. **Derived keys.** Two more keys are derived from the chain key by HMAC with a fixed label:
+   one signs MCP session ids (`pamvmcp-mcp-session`), one signs approval links
+   (`pamvmcp-approval-link`). Every replica derives the same ones.
+9. **Broker.** `broker.New(engine, registry, chain)` with the argument cap, the result cap and
+   the approval store.
+10. **Agent verifiers, deny list, redaction set, connectors.** A configured deny file or
+    redaction file that yields no pattern is fatal: an unmounted ConfigMap must not silently
+    disable a control.
+11. **API.** `api.New` registers every route and every tool, hands the broker its hooks
+    (argument store, re-validation, redaction event, kill switch, recording), and loads the
+    pinned upstream tools. If the pins cannot be read it fails: a replica with a narrowed
+    toolset would answer "unknown tool".
+12. **Background work.** A one-minute ticker sweeps expired parked calls, grants, delegations,
+    retained results and approval links. With `PAM_CONFIG_RELOAD_SEC` (default 30) a watcher per
+    configured file re-reads the policy, the deny list, the redaction file and the issuers file: a good file
+    swaps in atomically and is audited, a bad one is refused and audited and the previous one
+    stays in force. The SIEM exporter, if configured, starts on its own goroutine.
+13. **Listen.** Each server reads headers within 10 s and the whole request within 30 s, and has
+    no write timeout, because a brokered call may run for minutes before its response is written.
+
+## 4. The life of one tool call
+
+This is the path that matters. Everything an agent can make happen goes through it.
+
+```mermaid
+flowchart TD
+    A["POST /mcp with a bearer"] --> B{"agentAuth: bearer to Identity"}
+    B -- "unknown, disabled, expired" --> X1["401, one opaque answer"]
+    B --> C{"session bound to this identity"}
+    C -- "missing or someone else's" --> X2["400 or 404"]
+    C --> D["dispatcher: tools/call"]
+    D --> E{"rate and daily budget, counted from the chain"}
+    E -- "over" --> F1["failed"]
+    E --> G["broker.ProcessCall"]
+    G --> H{"name shape, kill switch, delegated subset, size, schema, argument bounds"}
+    H -- "refused" --> F2["failed or denied, chained"]
+    H --> I["full arguments stored by digest"]
+    I --> J{"policy.Evaluate"}
+    J -- "deny or no rule" --> F3["denied, chained"]
+    J -- "require_approval" --> P["parked: single-use token to the agent, a human decides"]
+    J -- "allow" --> K{"capability backstop"}
+    K --> L["chain: requested, or refuse"]
+    L --> M["Tool.Execute: grant, guard, decrypt, act"]
+    M --> N["scrub secrets, cap size"]
+    N --> O["chain: executed. Result to the agent"]
+```
+
+### 4.1 The front door (`api/mcp_handlers.go`)
+
+`POST /mcp` carries JSON-RPC 2.0 (the MCP Streamable HTTP transport; revisions `2025-06-18`,
+`2025-03-26` and `2024-11-05` are negotiated, `mcp/version.go`).
+
+1. **Throttle.** If this client address has used up its failed-authentication allowance
+   (default 30 a minute), the request is answered 429 before anything is verified.
+2. **Authenticate** (`agentAuth`). The bearer is verified into an `agentid.Identity` (§5). Any
+   failure is the same 401 with the same body: unknown, disabled, expired and retired keys are
+   indistinguishable. The failure is counted against the address.
+3. **Bound the body** at 1 MiB and check the `MCP-Protocol-Version` header.
+4. **Scopes.** If OAuth is configured and the identity carries scopes, a request it is not
+   scoped for is refused 403 here, before a session exists and before anything is chained or
+   counted (`api/oauth.go`, `scopeRefusal`).
+5. **Session.** `initialize` opens a session and returns `Mcp-Session-Id`. Every other request
+   must present the id of a session **this identity** opened. The id is not a table row: it is
+   16 random bytes, an expiry, a protocol-version byte and a 16-byte HMAC over those and the
+   identity's subject (`mcp/session.go`). Any replica verifies it; an id presented by another
+   identity fails the HMAC and reads as "unknown session". A session carries no authorization:
+   the bearer is verified on every request.
+6. **Sync the tool registry** with the store's pinned upstream tools (§9.7), so every replica
+   offers the same tools.
+7. **Dispatch.** One request or a batch of at most 32 (`mcp/jsonrpc.go`). The methods are
+   `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, and two
+   PAMvMCP extensions, `broker/resume` and `broker/withdraw` (§11).
+
+`tools/list` does not return the registry. It returns the tools policy could ever allow this
+caller (`broker.ToolsFor`, `policy.MayEverAllow`): an agent is not handed a map of tools it can
+never use. That narrows the listing only; a call is always evaluated in full.
+
+### 4.2 Volume, before the broker (`api/hardening.go`, `volumeRefusal`)
+
+- **Rate** (`PAM_AGENT_RATE_PER_MIN`, default 120): the agent's `requested`, `denied`, `failed`
+  and `pending_approval` chain rows of the last minute are counted. Every call writes at least
+  one of them, so this counts calls.
+- **Budget** (`PAM_AGENT_BUDGET_PER_DAY`, default off): `executed` and `resumed` rows of the last
+  24 hours. Denials and failures do not consume it.
+
+Both counts come from the chain, so N replicas enforce one limit, and the number an operator
+reads is the number the gate enforces. If the count cannot be read the call is refused: the
+same store could not have recorded it.
+
+### 4.3 The broker loop (`broker/broker.go`, `ProcessCall`)
+
+Each gate ends the call. Every outcome is written to the chain by `finish`.
+
+| # | Gate | Outcome if it fails |
+|---|---|---|
+| 1 | The tool name matches `^[A-Za-z0-9_-]{1,64}$` | `failed` |
+| 2 | The kill switch is not engaged (§13) | `denied` to the agent, chained as `stopped` |
+| 3 | A delegated identity names only tools it was handed | `denied` |
+| 4 | The serialized arguments fit `PAM_MAX_ARG_BYTES` (16 KiB) | `failed` |
+| 5 | For a registered tool: the arguments match its declared schema, then its own bounds (`ArgChecker`) | `failed` |
+| 6 | The full arguments are stored under the SHA-256 of their canonical JSON | `failed`: "audit log unavailable; call refused" |
+| 7 | `policy.Evaluate(caller, tool, args)` | `deny` → `denied`; `require_approval` → parked (§11); `allow` → continue |
+
+Gate 5 runs before policy on purpose: a rule must be evaluated against the same typed values the
+tool will act on. A tool that is not registered skips gate 5 and falls through to policy, so
+that calling a tool that does not exist is a *denial* (no rule names it), not a validation error.
+
+Then `execute`, for an allowed call (and for an approved one, later):
+
+| # | Step | If it fails |
+|---|---|---|
+| 8 | The tool exists | `failed` |
+| 9 | **Capability backstop**: the agent role holds the tool's capability | `denied` |
+| 10 | **`broker.tool_call.requested` is appended to the chain** | the call is refused; nothing runs |
+| 11 | `Tool.Execute` runs under a context detached from the request, with a ten-minute ceiling | an error becomes `failed`, its text scrubbed of anything the tool opened |
+| 12 | The result is scrubbed (§10.3) and capped (§10.4) | — |
+| 13 | `broker.tool_call.executed` is appended, carrying the result's SHA-256 and size and the number of redactions | — |
+
+Step 10 is the central invariant: intent reaches the tamper-evident record **before** a side
+effect, so an executed action can never be missing from it. Step 11's detachment
+(`context.WithoutCancel`) exists because once the record says "requested", the recorded outcome
+must be what the target did, not "context canceled" because the agent hung up.
+
+The context a tool executes under carries three things the broker put there, none of them from
+the arguments: a holder for the plaintexts the tool opens (`broker.MarkOpened`), the id of the
+rule that allowed the call (`broker.RuleOf`), and the verified identity with the call id
+(`broker.IdentityOf`, `broker.CallIDOf`).
+
+### 4.4 What the agent gets back
+
+A `tools/call` result whose text and `structuredContent` are the `broker.Outcome`: `call_id`,
+`status`, and then `result`, or `reason` and `rule_id`, or `approval_id`, `resume_token` and
+`expires_at`. The status is one of `executed`, `denied`, `failed`, `pending_approval`. `isError`
+is true for `failed` and `denied` (a client that trusts the flag must not read a refusal as a
+success) and false for `pending_approval`.
+
+The dispatcher then writes one row to the primary trail (`broker.tool_call.<status> … via:mcp`),
+raises an alert for a parked or denied call, and re-scores the agent's risk if the outcome was a
+denial or failure (§13).
+
+## 5. Identity: who is calling
+
+Everything the policy engine and the record know about the caller comes from `agentid`. Nothing
+comes from what the agent says about itself. The session id and the client name an MCP client
+declares are recorded as provenance and never consulted for a decision.
+
+### 5.1 Three ways to be an agent, one `Identity`
+
+| Kind | Credential | How it is verified |
+|---|---|---|
+| `key` | An opaque bearer: 32 random bytes, returned once at creation | Looked up by its SHA-256; only the hash is stored (`agentid.StaticVerifier`) |
+| `jwt` | A token from a trusted issuer (a Kubernetes service-account token, a SPIFFE JWT-SVID, an OIDC provider) | `jwtid.Verifier`, then the `(issuer, subject)` pair is resolved to the agent bound to it |
+| `delegated` | A bearer another agent minted through the `delegate` tool (`pamd_` + 64 hex) | The delegation row and its whole ancestry are re-walked on every request (§14.3) |
+
+The verifiers are chained by the bearer's shape: a `pamd_` prefix goes to the delegation verifier
+first, a compact JWS (exactly two dots) to the JWT verifier first, anything else to the key
+verifier first. The others are tried after, so a refusal is the refusal of all of them.
+
+All three apply one rule, `store.AgentKey.Active`: not retired, not disabled, not past expiry.
+The resulting `Identity` carries the agent's name, **the human who owns it** (`OnBehalfOf`), the
+registry context an administrator recorded (`AgentKind`, `Environment`), the kind, and for a
+delegated identity the delegator, the chain of agents the authority passed through, the tool
+subset and every owner along the chain.
+
+`Identity.Subject()` is `agent-key:<id>` or `delegation:<id>`. Sessions, parked calls and resume
+tokens are bound to it, so they die with the key or the delegation.
+
+### 5.2 Workload tokens (`jwtid/jwtid.go`)
+
+- Only `RS256`, `ES256` and `EdDSA`. `alg: none` and everything else is refused. RSA keys under
+  2048 bits are refused.
+- The issuer must be one in `PAM_AGENT_ISSUERS_FILE`. Its keys come from a JWKS file or URL; a
+  URL is fetched without following redirects, bounded at 1 MiB, and refreshed on an unknown key
+  id at most once a minute, outside the verifier lock.
+- The signature is checked first. Then: a subject, the issuer's configured audience in `aud`
+  (and, with `PAM_OAUTH_RESOURCE`, the resource itself, RFC 8707), an expiry, `nbf` and `iat`,
+  with 60 seconds of skew.
+- A bound agent has no key at all: its token-hash column holds the sentinel `bound:<id>`, which
+  no SHA-256 can equal.
+
+### 5.3 Humans (`auth/auth.go`)
+
+Humans present `X-API-Key` or a bearer. Each user's token is stored as its SHA-256. Three roles,
+and a fourth that only `agentid` assigns:
+
+| Role | Capabilities |
+|---|---|
+| `admin` | read inventory; manage targets, credentials, agents, users; read audit; approve |
+| `approver` | read inventory; read audit; approve |
+| `auditor` | read inventory; read audit |
+| `agent` | read inventory (its own granted targets); call tools |
+
+Every REST route is wrapped by `authz(capability, handler)` in one route table. A known human
+lacking the capability gets 403 and an `auth.denied` row under their name.
+
+The bootstrap key `PAM_API_KEY` is compared in constant time and resolves to an administrator
+named `admin`. By default (`PAM_API_KEY_MODE=bootstrap`) it works only while no user with the
+admin role exists: it mints the first administrator and then stops, and presenting it afterwards
+is an opaque refusal recorded at most once a minute.
+
+## 6. Authorization: three layers, all required
+
+A call reaches a target only if all three hold. They are checked in different places on purpose.
+
+1. **Policy** (in the broker, before execution): is this caller allowed this tool with these
+   arguments? First match wins; no match is a deny (§7).
+2. **Capability** (in the broker, before execution): does the `agent` role hold the tool's
+   capability? This keeps authorization from resting on a YAML file alone.
+3. **Grant** (inside the tool's `Execute`): does a live `store.TargetGrant` name this agent on
+   this target? Without one the target is invisible (`list_targets` omits it) and unreachable
+   (`api/tools.go`, `grantedTarget`). A grant past its expiry is absent whether or not the sweep
+   has deleted the row yet.
+
+For a delegated call, the grant check requires a live grant for **every agent in the chain**
+(`grantHolders`), so a delegation never reaches a target an agent above the child could not.
+
+The grant is checked at execution time, not at request time. A call approved by a human twenty
+minutes later is held to the grants, the deny list, the allow list and the namespaces in force
+when it runs.
+
+## 7. The policy engine
+
+`internal/policy/policy.go`. A YAML file of ordered rules (`deploy/policy.example.yaml`):
+
+```yaml
+rules:
+  - id: staging-readonly
+    tool: ssh_exec
+    agents: [ci-runner, sre-copilot]
+    when:
+      args.target:  { in: [stg-web-01, stg-web-02] }
+      args.command: { in: ["uptime", "df -h"] }
+    effect: allow
+    scope: "ssh:{target}"
+  - id: prod-ssh-approval
+    tool: ssh_exec
+    when: { args.target: { in: [prd-db-01] } }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    ttl_seconds: 300
+```
+
+**Evaluation** (`Engine.Evaluate`): walk the rules in order; the first whose tool, caller and
+conditions all match decides. No match is `deny` with the reason `no matching policy rule`.
+
+- `tool`: exact name; omitted, the rule matches every tool.
+- `agents`: the presenting agent must be listed. `not_agents`: excludes the presenter, the
+  accountable owner, **or any agent in a delegation chain**, because an exclusion that only
+  looked at the presenter would be escaped by delegating.
+- `when`: every condition must hold (AND). There is no OR, no nesting and no regular expression.
+  A key is `args.<name>` or one of `caller.agent`, `caller.on_behalf_of`,
+  `caller.identity_kind`, `caller.agent_kind`, `caller.environment`, `caller.delegator`,
+  `caller.actor_chain`.
+- Operators: a bare value (equals), `not`, `in`, `not_in`, `present`, `gte`, `gt`, `lte`, `lt`.
+
+**The presence rule.** Every value operator requires the argument to be *present*, including the
+negative ones. `{ not: read_write }` does not match a call that omits the argument. Otherwise a
+block list could be defeated by sending less data. `present: false` is the one way to speak
+about absence, which is why the example policy has two rules for database reads: one for
+`mode: read_only`, one for `mode` omitted.
+
+**What the loader refuses** (`Load`): unknown keys, no rules, a missing or duplicate id, an
+invalid tool name, an invalid effect, `require_approval` without approvers (or approvers on any
+other effect), `ttl_seconds` on a rule that parks nothing, an unknown `caller.` attribute, an
+unknown operator, a condition with more than one operator. A typo must not load as "no
+condition".
+
+**Scope** is a label rendered into the record (`"ssh:{target}"`), not an execution constraint.
+It does assert presence: a template naming an argument the call did not carry turns the decision
+into a deny.
+
+`pamvmcp -checkpolicy FILE` runs the same loader offline. `POST /api/policy/evaluate` answers
+what the live policy would say to one would-be call, and `POST /api/policy/simulate` replays the
+recorded calls through a candidate file and reports which verdicts would change. Neither runs a
+tool or writes a chain row (`api/simulate.go`).
+
+## 8. The vault: how a secret is held
+
+`internal/vault`. Envelope encryption:
+
+```
+plaintext ──AES-256-GCM(DEK, random nonce, AAD)──▶ ciphertext
+DEK (32 random bytes, one per secret) ──wrapped by the KEK──▶ wrappedDEK
+
+token = "v1:" + base64url( uint16(len(wrappedDEK)) ‖ wrappedDEK ‖ nonce(12) ‖ ciphertext )
+```
+
+The KEK is an interface (`vault.KEK`: `Wrap`, `Unwrap`). The one provider in the code is
+`LocalKEK`: AES-256-GCM under `PAM_MASTER_KEY`. Every decryption failure is the same
+`ErrInvalidToken`, whatever the cause.
+
+**The AAD binds each envelope to its record.** A ciphertext copied onto another row fails to
+authenticate instead of revealing a secret that does not belong there. Each AAD is built by one
+function in `store/store.go`, called on both the sealing and the opening side:
+
+| Envelope | AAD |
+|---|---|
+| A credential's secret | `target:<target id>/cred:<credential id>` |
+| A key in custody (chain HMAC key, signer seeds) | `keymaterial:<name>` |
+| A decided call's outcome, waiting to be collected | `call-outcome:<call id>` |
+| A retained result (session recording) | `call-result:<call id>/session:<session id>` |
+
+**Creating a credential** (`api/handlers.go`, `createCredential`): reserve the row id, seal the
+secret under the AAD that names it, insert the row already sealed, then write `credential.create`
+to the trail or delete the row again. A crash can leave an unused id, never a credential with
+an empty secret, and never a credential nobody can account for.
+
+**Secrets do not leave as data.** `store.Credential.SecretEnc` is tagged `json:"-"`: no listing
+can carry even the ciphertext. Agent keys, user tokens, resume tokens, delegated bearers and
+approval links are stored only as SHA-256 hashes and returned once.
+
+**Rotating the master key.** `pamvmcp -rewrap` re-seals every token under the new
+`PAM_MASTER_KEY`, opening each with `PAM_MASTER_KEY_OLD`. It is one transaction on PostgreSQL: a
+token that opens under neither key aborts the walk and nothing changes. Tokens that already open
+under the new key are kept, so an interrupted run converges when repeated.
+
+## 9. The tools, one by one
+
+Twelve native tools are registered in `api/tools.go`; pinned upstream tools are added beside
+them. Every tool implements `broker.Tool`: a name, a description, a declared argument schema, a
+capability, and `Execute`.
+
+Inside every target tool's `Execute` the order is the security argument:
+
+> **grant → the boundary that needs no secret → pick the credential → `vault.Decrypt` → act**
+
+Nothing is decrypted until every refusal that needs no secret has had its chance. The plaintext
+is marked (`broker.MarkOpened`) so the broker scrubs it from whatever comes back, and it goes out
+of scope when the call returns.
+
+| Tool | Target | Credential | Boundary checked before the secret opens |
+|---|---|---|---|
+| `list_targets`, `list_credentials` | any | none (metadata only) | the grant |
+| `ssh_exec` | `ssh` | `password`, `ssh_key`, `ssh_ca` | grant, then the command deny list |
+| `db_query` | `postgres` | `password`, `ephemeral_role` | grant, deny list, one statement, escape-hatch tripwire |
+| `db_query` | `mssql` | `password` plus a read-only user | grant, deny list, tripwire; then the server's own plan |
+| `http_call` | `http` | `bearer`, `header`, `oauth_client` | request shape (before policy); grant; the target's allow list |
+| `k8s_get`, `k8s_logs`, `k8s_rollout_restart` | `k8s` | `bearer` (a service-account token) | shapes and kinds (before policy); grant; the grant's namespaces |
+| `winrm_exec` | `winrm` | `password` | grant, Windows evasion constructs, the deny list (case-insensitive) |
+| `<target>__<tool>` | `mcp` | `bearer`, `header`, `oauth_client` | grant; the pinned target; the pinned tool unchanged |
+| `request_access`, `release_access` | any | none | policy alone (that is the point) |
+| `delegate` | none | none | the delegator's own authority, re-read from the store |
+
+When a target holds several credentials and the call names no `username`, the tool refuses
+rather than guesses: which account a command runs as is a policy matter.
+
+### 9.1 `ssh_exec` (`api/tool_ssh.go`, `sshexec`)
+
+One non-interactive command per call: no PTY, no shell session, no forwarding, no subsystem. The
+dial and the command share one timeout (15 s); combined output is kept up to 4 MiB and marked
+`truncated` beyond. A non-zero exit code is a result, not an error. Host keys are pinned with
+`PAM_SSH_KNOWN_HOSTS`; without it any host key is accepted and the server says so at start.
+
+**SSH certificates** (`ssh_ca`, `sshexec/cert.go`). The vaulted secret is a certificate
+authority's private key, and no password or key the host accepts exists anywhere. Per call:
+generate an ed25519 key pair, sign a user certificate for it (one principal, the key id
+`pamvmcp:<agent>:<call id>`, a random serial, valid from 30 s ago for `PAM_SSH_CERT_TTL_SEC`
+(120 s), no extensions at all, an optional `source-address`), write `ssh.cert_issued` to the
+trail **before the certificate is presented** (if that row cannot be written, the login does not
+happen), log in, wipe the private key. The host's own auth log then carries a key id that names
+the call.
+
+### 9.2 `db_query` on PostgreSQL (`api/tool_db.go`, `dbexec`)
+
+One statement, one connection, no pool. The statement runs inside a transaction whose access
+mode is `READ ONLY` unless the call asked for `mode: read_write`, so a write is refused **by the
+server**, not by a parser's opinion of the SQL. That is what lets policy allow reads and park
+writes for a human without parsing SQL. `statement_timeout` and `lock_timeout` are set on the
+server too. Rows are bounded by count (500) and by encoded size (1 MiB). The connection's
+`application_name` is `pamvmcp:<agent>:<call id>`, so `pg_stat_activity` names the call.
+
+Before any connection, `dbexec.Precheck` refuses more than one statement and a list of
+server-side escape hatches a read-only transaction does not stop (`COPY … PROGRAM`,
+`pg_read_file`, `dblink`, `pg_terminate_backend`, `SET ROLE`, `ALTER SYSTEM`, `CREATE EXTENSION`).
+
+**Ephemeral roles** (`ephemeral_role`, `dbexec/ephemeral.go`). The vaulted login holds only
+`CREATEROLE`. Per call it creates the role `pam_<call id>` (`LOGIN`, a random password sent as a
+SCRAM-SHA-256 verifier so no statement log holds it, `IN ROLE <template>`, `CONNECTION LIMIT 1`,
+`VALID UNTIL` the server's own clock plus the timeout plus 30 s), runs the statement as that
+role, and drops it whatever happened (sessions terminated, owned objects reassigned to the
+template). A drop that fails is recorded as `db.role_drop_failed` and alerted; `VALID UNTIL`
+still ends the role's logins.
+
+### 9.3 `db_query` on SQL Server (`mssqlexec`)
+
+T-SQL needs no separator between statements, so counting semicolons proves nothing. The server's
+parser decides instead: the batch is compiled under `SET SHOWPLAN_XML ON`, which executes
+nothing, and it runs only if the plan names **exactly one** top-level statement of an allowed
+type (`SELECT` for `read_only`; `SELECT`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`
+for `read_write`).
+
+SQL Server has no read-only transaction, so `read_only` is held three other ways: the session
+impersonates a dedicated read-only database user (`EXECUTE AS USER … WITH NO REVERT`) *before
+the plan is even requested*; the login asks `ApplicationIntent=ReadOnly`; and the transaction is
+rolled back whatever the statement did. TLS on every byte: `verify` (default), `strict` (TDS
+8.0) or `require`; there is no plaintext mode. SQL authentication only: a login containing a
+backslash, which would make the driver attempt NTLM, is refused.
+
+### 9.4 `http_call` (`api/tool_http.go`, `httpexec`)
+
+The administrator registers a base URL and an allow list of `METHOD /path/pattern` entries
+(`*` is one segment, a final `**` is any remainder). The agent names a method, a path, optionally
+a query and a body.
+
+Nothing the agent sends is parsed as a URL. The path is split, each segment decoded and checked
+(no `..`, no empty segment, no encoded slash, no double encoding, no `@`), matched against the
+allow list, and re-encoded onto the base, so the request can only go to the registered scheme,
+host and port. The path and query must arrive **in canonical form**, so that the string a policy
+rule matched is the string that is sent: a rule denying `/v1/admin/reset` cannot be stepped
+around as `/v1/admin/res%65t`. That check (`httpexec.CheckShape`) runs before policy, so nobody
+is asked to approve a request that cannot be sent.
+
+Redirects are never followed and environment proxies are never used, so the injected credential
+cannot travel anywhere else. A non-2xx status is a result. A request outside the allow list is
+`http.blocked`: audited, alerted, and a risk signal.
+
+### 9.5 The Kubernetes tools (`api/tool_k8s.go`, `k8s/tools.go`)
+
+Three operations with a vaulted service-account token:
+
+- `k8s_get`: one object, or one page (at most 500) of a kind from a fixed table of 18 namespaced
+  kinds. **Secrets are not in the table.**
+- `k8s_logs`: the tail of one pod's log (at most 5,000 lines, at most 7 days back, no follow).
+- `k8s_rollout_restart`: a deployment, statefulset or daemonset, restarted the way `kubectl`
+  does it (a strategic-merge patch of the pod template's annotations), annotated with
+  `pamvmcp.io/call` and `pamvmcp.io/agent` so the cluster names the call that rolled it.
+
+No argument becomes a path: every API path is built from the table and from names that passed
+their validation rule, each segment escaped. There is no path to `exec`, `attach`,
+`port-forward` or `proxy`. The namespace must be one the agent's grant names (a k8s grant names
+1 to 32 namespaces; there is no wildcard); otherwise the call is `k8s.blocked` before the token
+is opened.
+
+### 9.6 `winrm_exec` (`api/tool_winrm.go`, `winrmexec`, `cmdguard/windows.go`)
+
+One command through `cmd.exe` over WS-Management, HTTPS only (Basic authentication carries the
+password in every request, so there is no plaintext switch). One shell per call: Create,
+Command, Receive until done, Signal, Delete; the Delete runs under its own context so a command
+that timed out never leaves a shell open on the host.
+
+A deny list matches a command *as written*, and on Windows that is not always the command that
+runs. So before the deny list, `cmdguard.WindowsEvasion` refuses the constructs that make them
+differ: `cmd`'s `^` escape outside quotes, `%VAR:…%` substring editing, `cmd /v` delayed
+expansion, PowerShell `-EncodedCommand` (in any abbreviation), backtick escapes, control
+characters. Then the deny list is matched against the command and its lower-cased form.
+
+### 9.7 The upstream MCP gateway (`api/upstream.go`, `mcp/client.go`)
+
+An `mcp` target is another MCP server. PAMvMCP fronts it tool by tool.
+
+**Pinning.** An administrator calls `POST /api/targets/{id}/pin`. PAMvMCP connects as a client
+with the vaulted credential, lists the upstream's tools, and stores each one's name, description
+and input schema with a SHA-256 over the three. A tool whose schema uses a JSON Schema keyword
+the argument gate cannot evaluate (`$ref`, `oneOf`, `anyOf`, `not`, `patternProperties` and so
+on) is not pinned: a gate that silently skipped a keyword would be a gate an upstream could
+write around. Each pinned tool is registered as `<target>__<tool>` and governed by policy like a
+native tool.
+
+**Calling.** On an allowed call the gateway connects, **re-lists the upstream's tools**, and
+compares the tool with its pin. If the name, description or schema changed, the tool is not what
+the administrator approved. A tool description is an instruction a model reads, so a change after
+onboarding (the "rug pull") deletes the pin (which hides the tool on every replica at its next
+request), audits `upstream.tools_drifted`, alerts, and refuses the call until a human pins again.
+Otherwise the
+arguments are forwarded with the credential injected as a header, and everything the upstream
+says back passes through a redactor that removes the injected value.
+
+**Secretless upstreams** (`oauth_client`, `oauthcc`). The vaulted secret is an OAuth client
+secret. It travels only to the token endpoint; the upstream sees a short-lived access token,
+cached until shortly before it expires. If the upstream answers 401, the token is forgotten and
+the call is tried once more with a fresh one.
+
+### 9.8 `request_access` and `release_access` (`api/tool_jit.go`)
+
+A grant is the only path to a target. `request_access` lets an agent *ask* for one bounded in
+time, stating why. It needs no grant (that is the point), so policy alone decides; the expected
+rule for production is `require_approval`. The grant it writes records who issued it (the
+approver's name, or `policy:<rule id>`), the justification and the expiry. Asking again while a
+grant is live returns the existing one unchanged, so a retried request cannot extend a window a
+human sized. `release_access` hands a grant back. The minute sweep deletes what expires and
+audits each as `grant.expired`.
+
+## 10. The guardrails around an execution
+
+### 10.1 The argument gate (`broker/schema.go`)
+
+A native tool declares each argument as `string`, `int` or `bool`, optional with `?`. This is a
+contract, enforced before policy:
+
+- an **undeclared** argument is refused (policy only inspects fields a rule names, so an
+  undeclared one would pass every guard);
+- a **missing required** argument is refused;
+- a **wrong type** is refused (policy compares a stringified value while the tool reads the raw
+  one; a value they disagree about is a value a rule can be made to match while the tool does
+  something else);
+- an **empty string** is refused (present for policy, "no filter" for the tool).
+
+Upstream tools are validated against their pinned JSON Schema, more strictly than JSON Schema in
+one way: a property the schema does not declare is refused unless it says
+`additionalProperties: true`.
+
+### 10.2 The command deny list (`cmdguard`)
+
+One regular expression per line (`PAM_COMMAND_DENY_FILE`), matched against every `ssh_exec`,
+`db_query` and `winrm_exec` command before a credential is opened. A match is `command.blocked`:
+audited, alerted, a risk signal. The package's own comment is exact about what this is: a
+tripwire for the obviously dangerous shape, not a containment boundary. Policy decides who may
+run what; the guard refuses what nobody should.
+
+### 10.3 Result redaction (`redact`, `broker/opened.go`)
+
+Two passes over every string in a result, before the agent sees it:
+
+1. **Exact values.** Every plaintext the tool opened during this call (a password, a key, an
+   injected header, a minted token, an ephemeral role's password) is replaced with
+   `[REDACTED:credential]`, whatever the target printed.
+2. **Patterns.** Private keys, AWS access keys and secrets, GitHub and Slack tokens, JWTs,
+   `password=`-style assignments, credentials in URLs. An operator file can add patterns; the
+   built-ins cannot be turned off.
+
+The agent is told how many values were removed (`redactions`), never what. A redaction is
+written to the trail under the agent, alerted, and counts toward its risk: a tool that hands
+credentials back is seen, not just scrubbed.
+
+### 10.4 The result cap (`broker.capResult`)
+
+By the time a result exists the action has already run, so failing the call would hide the
+output while keeping the side effect. An oversized result (`PAM_MAX_RESULT_BYTES`, 64 KiB) is
+truncated instead: the longest strings are shortened first; if it is still over, non-scalar
+fields are dropped and named under `dropped`; `truncated: true` is set.
+
+## 11. A human in the loop: park, decide, collect
+
+`broker/park.go`. A `require_approval` decision does not run the call and does not block the
+request.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant P as PAMvMCP
+    participant H as Approver
+    participant T as Target
+    A->>P: tools/call (the rule says require_approval)
+    P-->>A: pending_approval, approval_id, resume_token
+    P-->>H: alert: a call is waiting
+    A->>P: broker/resume (may poll)
+    P-->>A: pending_approval (the token is not spent)
+    H->>P: POST /api/approvals/{id}/approve
+    P->>T: execute now, with the vaulted credential
+    T-->>P: result
+    P-->>H: the outcome, without the result
+    A->>P: broker/resume
+    P-->>A: executed, with the result (the token is spent)
+```
+
+**Parking** (`park`). The arguments and the verified identity are held in the store as a
+`ParkedCall`. The agent receives a single-use resume token (32 random bytes; only its hash is
+stored, bound to the agent's subject). The window is the deployment's (`PAM_APPROVAL_TTL_MIN`,
+15 minutes), which a rule's `ttl_seconds` may only narrow. At most 1,024 calls may be parked
+deployment-wide and 32 per agent, so one agent cannot fill the queue. The `pending_approval`
+chain row is fail-closed: a call the chain cannot show as parked is un-parked again.
+
+**Deciding** (`Decide`). The gates, in order:
+
+1. the call exists and is inside its window;
+2. the kill switch is not engaged;
+3. the decider is an administrator, or belongs to one of the rule's `approvers` (matched against
+   the human's name, role and groups);
+4. **four eyes**: the decider is not the agent's owner, nor the owner of any agent in a
+   delegation chain. There is no administrator exception;
+5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's
+   delete succeeds, so two humans cannot both execute;
+6. the agent still authenticates (its key is still active, or its delegation still resolves);
+7. the decision is appended to the chain. If that fails, the call is not executed.
+
+On approval the call executes now, on the replica that took the decision, through the same
+`execute` as an allowed call. The `requested` row names the approver. The outcome is **sealed by
+the vault** into the store. The approver is answered with the outcome *without its result*:
+results belong to the agent that asked.
+
+**Collecting** (`Resume`). `broker/resume` with the token. While the call is still parked the
+token is not spent and the answer is `pending_approval`, so the agent may poll. Once decided, one
+conditional `UPDATE` spends the token (the first caller wins), the sealed outcome is opened,
+deleted and delivered once. A decision taken late in the window leaves a grace period
+(`PAM_APPROVAL_GRACE_MIN`, 5 minutes) to collect.
+
+`broker/withdraw` lets the agent cancel its own parked call. A call nobody decides is swept at
+its expiry and recorded as `broker.approval.expired`.
+
+**Decision links** (`PAM_APPROVAL_LINKS`, `api/approval_links.go`). The parked call's alert can
+carry one signed, single-use link per eligible approver (never an owner of the call), so a human
+decides from Slack or Teams. The token's HMAC binds it to the call; its hash is a store row that
+binds it to one human and one window. A `GET` only shows the call and a form, so a chat client's
+link preview can never decide. The `POST` goes through the same `Decide`, with every gate above
+applied at the moment of the click. A forged, spent or expired link is the same 404, counted
+like a failed authentication.
+
+## 12. The record: two trails
+
+| | Primary trail | Audit chain |
+|---|---|---|
+| Table | `audit_events` | `chain_events` |
+| Holds | everything: administration, lifecycle, refusals, one row per brokered call | the broker's call lifecycle and human decisions |
+| Tamper evidence | none of its own; an evidence pack's signature holds a period of it | every row HMAC-linked to the one before; the head signed |
+| Written | `Server.audit` (best effort, logged on failure) or `Server.mustAudit` (the action is undone or refused if it fails) | `auditchain.Chain.Append` |
+| Leaves by | `GET /api/audit`, OCSF export, SIEM streaming, evidence packs | `GET /api/audit/chain`, `/api/runs`, evidence packs |
+
+### 12.1 The chain (`auditchain/auditchain.go`)
+
+```
+hmac(row) = HMAC-SHA256( key, hmac(previous row) ‖ JSON[actor, on_behalf_of, action, detail, scope
+                                                      (, session_id, client)] )
+```
+
+Each row's HMAC covers the previous row's HMAC and this row's content, so an edit, a reorder or
+a deletion in the middle breaks the chain from that row on. The timestamp is recorded but
+deliberately not covered, so a database's timestamp precision cannot make honest history read as
+tampering.
+
+**No forks.** The link is computed from the head the store reads back *inside the append*,
+never from a cached value. In PostgreSQL the append takes a transaction-scoped advisory lock,
+reads the last row, computes the link and inserts (`pgstore.AppendChainLinked`), so two replicas
+cannot both extend the same head.
+
+**What a row says.** The detail is `key:value` pairs. Every untrusted string goes through
+`broker.Field`, which quotes it as a JSON string and bounds its length, so a value containing a
+space and a colon cannot forge a field:
+
+```
+call:9f2c… tool:"ssh_exec" args_sha256:4b1e… args:{"command"="\"uptime\"","target"="\"stg-web-01\""}
+rule:"staging-readonly" session:"…" client:"claude-code/2.1"
+```
+
+`args:` is a bounded summary for a human reading the row. `args_sha256` is the digest of the
+full canonical arguments, which were stored at gate 6 and can be fetched and re-verified at
+`GET /api/runs/args/{hash}`. An `executed` row carries `result_sha256`, `result_bytes` and
+`redactions`. (A call refused before gate 6, for instance by the schema gate, carries a digest
+with nothing stored behind it; an evidence pack lists such digests as `arguments_missing`.)
+
+**Verifying.** `GET /api/audit/verify` recomputes every HMAC, a page of 1,000 rows at a time,
+and names the first row that does not reproduce. A broken chain answers 409.
+
+**Truncation.** A chain alone cannot detect that its *tail* was cut off. `GET /api/audit/head`
+returns the head signed with ed25519 (over a domain-separated message of the last row's id and
+HMAC). Archived out of band, a signed head later proves a chain is shorter than it was
+(`?min_last_id=`) or that history before it was rewritten.
+
+**Rotating the signer** (`api/signer.go`). A new seed is sealed into custody; a chain row hands
+over to the new public key and carries the old signer's signature endorsing it; the lineage is
+stored with a compare-and-swap so that of two rotations racing, exactly one takes effect. A
+verifier holding only the first key can follow every later key back to it. The HMAC key is
+untouched, so verification of the rows does not change.
+
+### 12.2 Runs
+
+Every chain row carries the MCP session id, so one agent run can be reassembled:
+`GET /api/runs` lists runs with counts, `GET /api/runs/{session}` returns one run's events oldest
+first: what the agent asked, what policy said, what ran, what a human decided, what was collected.
+
+### 12.3 Session recording (`PAM_RESULT_RETENTION_DAYS`, `api/recording.go`)
+
+Off by default. On, every executed result, **exactly as the agent received it** (after redaction
+and the cap), is sealed by the vault under an AAD naming its call and its run, and kept for the
+retention period. Reading one re-hashes the bytes and compares them with the `result_sha256` on
+the chain's `executed` row: `verified: true` means what is served is what the chain digested.
+The read itself is written to the trail first; if that row cannot be written, the result is not
+served.
+
+### 12.4 Evidence packs (`internal/evidence`, `GET /api/audit/export`)
+
+One signed file for a period: the chain rows with their links, the server's own verification of
+the whole chain at export time, the full arguments behind every digest, the primary trail, the
+signed head, the signer lineage, and a posture snapshot (agents by status, standing against
+time-bound grants, review coverage).
+
+`pamvmcp -verify-export FILE -trust <key or kid>` checks it offline, with no server and no
+environment. The chain's HMAC key never leaves the server, so the verifier cannot recompute a
+row's HMAC. What it does check: the signature over the pack's exact bytes; the lineage from a key
+the verifier already trusts to the signer; that every row links to the one before it (no row was
+left out); that the head, and any head archived earlier, agree with the rows; that each call's
+arguments hash to the digest the chain carries; and, with `-previous`, that this pack continues
+the one before it with no row between them.
+
+### 12.5 Streaming to a SIEM (`internal/siem`)
+
+The primary trail, mapped to OCSF (`internal/ocsf`: an API Activity, or a Detection Finding for
+refusal-shaped events), shipped in batches to one sink: an HTTPS collector (NDJSON) or syslog
+over TLS. It never sits in a request's path: it runs on its own goroutine, and a SIEM that is
+down stops the cursor, not the broker.
+
+- **A durable cursor** in the store moves only after the sink took the batch: delivery is
+  at-least-once, and each record carries the row id a SIEM de-duplicates on.
+- **One replica at a time** holds a lease (a compare-and-swap row with an expiry); the others
+  idle and take over when it lapses.
+- **Failure** backs off (doubling, capped at five minutes, with jitter), writes
+  `siem.export_failed` at most once a minute, and alerts when the backlog passes a threshold.
+
+Separately, `internal/alert` posts security events to a webhook (JSON, Slack or Teams), signed
+with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
+an event that cannot be queued is counted and dropped rather than allowed to block an action.
+
+## 13. Containment: limits, the kill switch, risk
+
+**Bounds on everything an agent sends or receives.** Request body 1 MiB; a batch 32 items;
+arguments 16 KiB; a result 64 KiB; the declared client name 128 characters; each connector its
+own output and time bounds.
+
+**Failed authentication** is throttled per client address on both listeners (30 a minute).
+Successful requests are never throttled by it. This counter is per replica, in memory.
+
+**The kill switch** (`api/killswitch.go`). One cluster-wide stop, behind the `approve`
+capability: `POST /api/killswitch {"engaged": true, "reason": "…"}`. The state is one row in the
+store; each replica caches it for at most a second. While engaged, every call is refused before
+policy, no parked call is decided, collected or withdrawn, and no decision link is spent. If the
+state **cannot be read, calls are refused**: a stop button that stops working when the database
+hiccups is not a stop button. A stopped call is chained as `broker.tool_call.stopped`, not
+`denied`, so an operator's stop never counts against an agent's rate or risk.
+
+`POST /api/agents/{id}/kill` stops one agent: its key is suspended, its parked calls withdrawn,
+every delegation through it revoked.
+
+**Risk** (`internal/risk`). Not a model: a weighted count of what the record already attributes
+to the agent over a rolling window (24 hours), so every point traces to rows.
+
+| Signal | Counted from | Weight |
+|---|---|---|
+| `broker.tool_call.denied` | chain | 2 |
+| `broker.tool_call.failed` | chain | 1 |
+| `command.blocked`, `http.blocked`, `k8s.blocked` | trail | 5 each |
+| `agent.rate_limited` | trail | 3 |
+| `agent.budget_exhausted` | trail | 5 |
+| `broker.result.redacted` | trail | 4 |
+
+A score of 10 is `elevated`, 30 is `high`. The score is always readable (`GET /api/risk`).
+Acting on it is the operator's choice: with `PAM_RISK_SUSPEND_AT` set, an agent whose score
+reaches the threshold is suspended automatically, its parked calls withdrawn, its delegations
+revoked, recorded under the actor `system`. When an administrator re-enables it, the window
+restarts from that moment, so it is judged on what it does next.
+
+## 14. Lifecycle and governance
+
+### 14.1 The agent registry (`api/registry.go`)
+
+Every agent is created through one function, `api.addAgent`. It requires an **owner who is an
+existing user**: the human held accountable, and the one person who may not approve the agent's
+calls. An agent may also record a purpose, a client family and an environment, which policy
+reads as `caller.agent_kind` and `caller.environment`.
+
+Three ways to stop an agent, of increasing finality: **disable** (reversible), **kill** (disable,
+plus withdraw its parked calls and revoke its delegations), **retire** (terminal: the key can
+never authenticate again, its grants are deleted, the row stays for the record and the name is
+never reused). Deleting a user suspends every agent that user owned.
+
+### 14.2 Zero standing privilege
+
+Each of these replaces a standing secret or a standing permission with something minted for the
+call or bounded in time:
+
+| Instead of | PAMvMCP can use | Where |
+|---|---|---|
+| a standing grant | a grant with an expiry, requested by the agent with a reason | `request_access` |
+| an SSH password on the host | a certificate signed per call, valid for minutes | `ssh_ca` |
+| a standing database login | a role created for the call and dropped after | `ephemeral_role` |
+| an API secret at the upstream | a short-lived token minted from a client secret | `oauth_client` |
+| a static agent key | the workload's own attested token | workload identity |
+| a password that never changes | rotation on the target | below |
+
+### 14.3 Delegation chains (`api/delegation.go`, `agentid/delegation.go`)
+
+An orchestrating agent calls `delegate` to mint a short-lived bearer for a **registered** child
+agent, narrowed to tools it may call itself. The rules:
+
+- **Never wider than the delegator.** Each tool must exist, be within the delegator's own
+  subset, and be one policy could ever allow the delegator.
+- **Bounded.** At most three hops (`a>b>c>d`), at most 32 tools, at most
+  `PAM_DELEGATION_MAX_MIN` (60) minutes, and never past the delegator's own expiry.
+- **Nothing is cached.** Every request by the child walks the delegation's ancestry and requires
+  every link live and every agent in the chain active. Revoking a delegation, or disabling,
+  killing, suspending or retiring any agent above the child, ends the child's authority on every
+  replica at its next request.
+- **Accountable.** The child is the actor; the root agent's owner is the accountable human;
+  every chain row carries `actor_chain:`; four eyes excludes every owner along the chain; every
+  target needs a grant for every agent in the chain.
+
+### 14.4 Access reviews (`internal/review`)
+
+Eight rules computed from the inventory on every read, so nothing is scheduled and nothing goes
+stale: an idle agent, an orphaned agent (its owner is gone), a key with no expiry, an unused
+grant, a standing grant, an old credential, an unrotated password, a target no agent can reach.
+A reviewer **certifies** a finding (it is hidden for one period, then returns) or **revokes** it,
+which applies the suggestion through the same code path the inventory uses, so the trail reads
+the same either way.
+
+### 14.5 Credential rotation on the target (`api/rotate.go`)
+
+For a password on an `ssh` or `postgres` target. The order is the argument:
+
+1. open the current password and seal the new one, before anything is touched;
+2. record `credential.rotation_started` (or change nothing);
+3. log in with the current password and **keep that session**;
+4. set the new password over it (`chpasswd` reading standard input; `ALTER ROLE CURRENT_USER`
+   with a SCRAM verifier);
+5. prove the new password with a fresh login;
+6. swap the vault row, on condition that it still holds the envelope that was opened.
+
+Anything that fails after step 4 puts the old password back over the held session and proves it.
+A failure records exactly what state the target was left in: `unchanged`, `rolled_back`, or
+`unknown` (a human must reset the account). A lease in the store keeps two rotations of one
+credential from overlapping on any replica. The new password is never returned, logged or
+written to a record.
+
+### 14.6 Other surfaces
+
+- **Kubernetes discovery** (`api/discovery.go`): lists pods labelled `pamvmcp.io/agent`, groups
+  them by service account, and classifies each against the registry (registered, mismatch,
+  unregistered, stale). Registering binds a service account that runs a labelled workload *right
+  now* to a new agent under the cluster's token issuer. Discovery never mints a key.
+- **OAuth 2.1 protected resource** (`api/oauth.go`): with `PAM_OAUTH_RESOURCE`, the front door
+  publishes RFC 9728 metadata and gates scoped tokens: `pam:inventory` for listings,
+  `pam:tools` for everything else.
+- **Administration MCP** (`PAM_ADMIN_MCP`, `api/admin_mcp.go`): `/admin/mcp` on the
+  administration listener only, for a human's own assistant under that human's token. Thirteen
+  read-only tools that run what their REST twins run, behind the same capabilities. Nothing
+  there approves, creates, changes or stops anything.
+- **The console** (`internal/web`): one embedded page, served with a strict Content-Security-
+  Policy and a per-request nonce, calling the REST API with the human's key.
+
+## 15. Several replicas, one system
+
+The Kubernetes manifests run two replicas with no session affinity. Replicas share only the
+database; the design question for every piece of state was where it lives.
+
+| State | Where it lives | What keeps replicas consistent |
+|---|---|---|
+| Chain HMAC key, signer seeds | the store, vault-sealed | insert-if-absent; the loser reads the winner's |
+| Chain appends | `chain_events` | an advisory lock; the head is read inside the append |
+| MCP sessions | nowhere | the id authenticates itself under a key all replicas derive |
+| Parked calls, outcomes | the store | deleting the parked row is the claim |
+| Resume tokens, approval links | the store, hashed | one conditional `UPDATE` spends each |
+| Upstream tool registry | pins in the store; a registry per replica | a fingerprint of the pin set, compared before every request |
+| Kill switch, signer lineage | a settings row | read through a cache of at most one second |
+| Rate limit, daily budget, risk | counted from the chain and the trail | the record is the counter |
+| SIEM export, rotation of one credential | a lease in a settings row | compare-and-swap with an expiry |
+| Migrations | the database | an advisory lock |
+| Sweeps | every replica runs them | single-statement deletes; nothing is claimed twice |
+| Policy, deny list, redaction, issuers | a file each replica mounts | each replica's watcher reloads it |
+| Failed-auth throttle, minted OAuth tokens, declared client names | per replica, in memory | nothing: they are a throttle and two caches |
+
+## 16. Fail closed: what is refused, and when
+
+The rule is in `CLAUDE.md`: *never execute what cannot be audited.* Where it is applied:
+
+| If this cannot be done | Then |
+|---|---|
+| Load the configuration, the policy, the deny list, the redaction file | the server does not start |
+| Open every vault token under the master key | the server does not start |
+| Reconcile an explicit chain key with the one in custody | the server does not start |
+| Read the pinned upstream tools | the server does not start; later, the request is answered 503 |
+| Store the call's full arguments | the call is refused |
+| Append `requested` to the chain | the call is refused; nothing runs |
+| Append `pending_approval` | the call is un-parked |
+| Append the human's decision | the approved call is not executed |
+| Record a verdict (a denial) | the agent is told the record is unavailable, not "denied" |
+| Count the agent's rate or budget | the call is refused |
+| Read the kill switch | calls are refused |
+| Re-validate the agent at decision time | the call is dropped |
+| Write `ssh.cert_issued` | the certificate is not presented |
+| Write `credential.create`, `agent.create` | the row is deleted again |
+| Write `delegation.issued` | the delegation is revoked again |
+| Write `credential.rotation_started` | nothing is changed on the target |
+| Write `approval.links_issued` | the links are deleted; the card goes out without them |
+| Write `run.result_read`, `audit.export` | the result or the pack is not served |
+
+Two deliberate exceptions go the other way, because re-opening access to keep a log tidy would
+be the wrong trade: a **revocation** (a delegation, a kill, a retirement) and a **risk
+suspension** stand even when the trail cannot record them, and the caller is told so.
+
+One thing cannot be undone: an `executed` call whose final row fails to write. It already has
+its fail-closed `requested` row and a result that is true, so nothing is changed.
+
+## 17. Storage
+
+`store.Store` (`store/store.go`) is composed of small per-area interfaces. Two implementations
+must pass the same conformance suite (`store/storetest`): `memstore`, in memory, and `pgstore`,
+over `pgx`. Adding a store method means adding it to the suite.
+
+Eighteen tables, created by numbered SQL files embedded in the binary and applied at `Open`
+(`pgstore/migrations`). A migration is never edited after it ships; a change is a new file.
+
+| Area | Tables |
+|---|---|
+| Inventory | `targets`, `credentials`, `target_grants`, `upstream_pins` |
+| Identities | `agent_keys`, `users`, `delegations` |
+| The record | `audit_events`, `chain_events`, `call_args`, `call_results` |
+| Approvals | `parked_calls`, `resume_tokens`, `call_outcomes`, `approval_links` |
+| Keys and state | `key_material`, `settings`, `reviews` |
+
+What the database holds of a secret is only ever a vault envelope or a SHA-256. The master key
+is not in it: a database dump alone opens nothing.
+
+## 18. Deployment and how it is tested
+
+**Deployment is Docker or Kubernetes only.** The image is a static binary on a distroless,
+non-root base with no shell; its health check is the binary's own `-healthcheck` flag. The
+Compose file runs it beside a PostgreSQL that accepts only SCRAM authentication, both with a
+read-only root filesystem, PAMvMCP itself with every capability dropped. The Kubernetes manifests
+(`deploy/k8s`) run two replicas spread across nodes, non-root with a read-only filesystem, two
+Services (one per listener), a default-deny NetworkPolicy that admits agents to `:8443` and
+administrators to `:8080` by namespace label, and a PodDisruptionBudget. The Secret is created
+out of band, deliberately not listed in the kustomization.
+
+**Test style: prove the property end to end, not with mocks.** Each connector has an in-process
+server that accepts only the right credential: `sshtest` is an sshd that accepts only the
+vaulted password (or only certificates from the vaulted authority), `mcptest` an upstream MCP
+server that accepts only the vaulted bearer and can rewrite its tools, and likewise `mssqltest`,
+`winrmtest`, `k8stest`, `jwtidtest`. The `api` tests build the whole stack over `memstore` and
+drive it through HTTP: `TestSSHExecJIT` runs a command on a host whose sshd accepts only the
+vaulted password, through an agent that never possessed it.
+
+CI runs five jobs: the Go job (`gofmt`, `vet`, `staticcheck`, `govulncheck`, `gosec`, build,
+`go test -race` with coverage); the store suite and the multi-replica tests against a live
+PostgreSQL; the SQL Server suites against SQL Server 2022; an image build that must boot and
+pass its own health check; and manifest validation.
+
+## 19. Limits the code states about itself
+
+These are in the source, usually as a comment beside the code that has the limit.
+
+- **Alpha, educational.** Not audited externally.
+- **The master key is local.** The only KEK provider is `LocalKEK`, which holds
+  `PAM_MASTER_KEY` in process memory. The `KEK` interface is where a KMS or HSM would go.
+- **The deny list and the SQL escape-hatch lists are tripwires**, not boundaries. The controls
+  are policy (name the commands an agent may send) and a least-privilege account on the target.
+  The PostgreSQL one-statement check counts `;` anywhere in the text, so a statement with one
+  inside a literal is refused.
+- **SSH host keys are not verified unless `PAM_SSH_KNOWN_HOSTS` is set**; the server warns at
+  start. `PAM_DB_SSLMODE=require` (the default) and `PAM_MSSQL_TLS=require` encrypt without
+  verifying the server.
+- **The primary trail is not hash-chained.** Only the broker's chain is. An evidence pack's
+  signature is what holds a period of the trail.
+- **The chain's timestamps are not covered by the HMAC**, by design.
+- **An offline verifier cannot recompute row HMACs**: the key never leaves the server. It checks
+  linkage, signatures and digests, and carries the server's own verification, signed.
+- **Session ids and client names are declared, not verified.** They reassemble a run; they
+  decide nothing.
+- **A scope is a label in the record**, not a constraint on what executes.
+- **Exact-value redaction skips secrets shorter than 8 bytes**: replacing them would shred
+  ordinary text, and a credential that short is a misconfiguration.
+- **Alerts are best effort**; the record is the trail, not the webhook.
+- **The failed-authentication throttle is per replica.**
+- **`memstore` keeps nothing across a restart** and exists for tests and demos.
+
+## 20. Where to read the code
+
+In this order, about a dozen files carry the whole mechanism:
+
+| To understand | Read |
+|---|---|
+| How it is wired | `cmd/pamvmcp/main.go` (`run`), `cmd/pamvmcp/custody.go` |
+| The front door | `internal/api/mcp_handlers.go`, `internal/mcp/session.go` |
+| The decision loop | `internal/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
+| Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`) |
+| Policy | `internal/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
+| Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go` |
+| The vault | `internal/vault/vault.go`, `internal/store/store.go` (the AAD functions) |
+| The record | `internal/auditchain/auditchain.go`, `internal/store/actions.go` |
+| One tool, start to finish | `internal/api/tool_ssh.go`, then `internal/sshexec/sshexec.go` |
+| The gateway | `internal/api/upstream.go` |
+| Every route and its capability | `internal/api/server.go` (`routes`) |
+| The persistence contract | `internal/store/store.go`, `internal/store/pgstore/migrations/` |
+
+Then the references: [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) §4 for every
+`PAM_*` variable, §5 for the full audit vocabulary, §6 for the invariants;
+[MANUAL.md](MANUAL.md) for the `curl` recipes; [SECURITY-GAPS.md](SECURITY-GAPS.md) for what the
+self-audits found.
+
+## Change log
+
+| Date | Change |
+| --- | --- |
+| 2026-11-27 | First version, written from the code at v0.1.44 (`f2a9048`): the start-up order, the life of a tool call gate by gate, identity, the three authorization layers, the policy engine, the vault, each tool, the guardrails, approval, the two trails, containment, lifecycle, the replica model, the fail-closed table, storage, deployment and tests, stated limits, a reading order. |
