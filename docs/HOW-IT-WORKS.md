@@ -6,9 +6,9 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-27 · Reflects: Phases 0–43 shipped and the follow-ups (v0.1.44). Every
-> statement was read out of the source at commit `f2a9048` and names the file and symbol it comes
-> from, so it can be checked. Defaults are the ones `internal/config/config.go` sets.
+> Last updated: 2026-11-28 · Reflects: Phases 0–44 shipped (v0.1.45). Every statement was read
+> out of the source at that release and names the file and symbol it comes from, so it can be
+> checked. Defaults are the ones `internal/config/config.go` sets.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -62,7 +62,7 @@ under failure, against an agent that is trying to get around them.
 
 ## 2. The parts
 
-One binary, `cmd/pamvmcp`. Everything else is `internal/`. About 31,000 lines of Go and 18,500
+One binary, `cmd/pamvmcp`. Everything else is `internal/`. About 31,000 lines of Go and 19,400
 lines of tests; four direct dependencies (`pgx`, `go-mssqldb`, `yaml.v3`, `x/crypto`). The MCP
 protocol layer, the Kubernetes client, the WinRM client, the JWT verifier and the OAuth minter
 are written on the standard library.
@@ -1121,4 +1121,5 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 44 (v0.1.45): §4.3 the gates in their new order (arguments stored before the delegated subset and the schema) and what happens after an execution when the requester hangs up; §11 an outcome that cannot be stored; §12.1 the bounded summary and the three rows with nothing behind their digest; §16 the rule about the requester. |
 | 2026-11-27 | First version, written from the code at v0.1.44 (`f2a9048`): the start-up order, the life of a tool call gate by gate, identity, the three authorization layers, the policy engine, the vault, each tool, the guardrails, approval, the two trails, containment, lifecycle, the replica model, the fail-closed table, storage, deployment and tests, stated limits, a reading order. |

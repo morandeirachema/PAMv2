@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-22 · Reflects: Phases 0–43 shipped and the follow-ups (v0.1.44); controls below name the phase that
+> Last updated: 2026-11-28 · Reflects: Phases 0–44 shipped (v0.1.45); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -148,6 +148,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 44 (v0.1.45).** The review of Phases 31–43. An agent can no longer choose which rows its call leaves by hanging up: the `executed` row, the trail row the SIEM reads and the budget count are written whether or not it is still connected (G50), so the LLM10 budget and the audit controls hold against a client that disconnects. A refusal row no longer grows with the arguments it refused (G51), and a refused call keeps its full arguments for review (G52). |
 | 2026-11-22 | **Follow-ups (v0.1.44).** No change to threats or controls. |
 | 2026-10-23 | **Phase 43.** ATLAS "evade detection": evidence packs take a period of the record away signed, recorded with their digest, and checkable offline against a key archived out of band, so a missing row, altered arguments or rewritten history shows without trusting the server at the time of checking. New known boundary: a pack is as trustworthy as the signer's key, and the trail inside it is held by the signature alone. |
 | 2026-10-23 | **Phase 42.** New MCP-specific row: statement smuggling on SQL Server. `db_query` has the server's own parse count statements and name their type before anything runs, holds read_only to a read-only user the session cannot leave, refuses distributed queries and file reads before connecting, and sends the login only inside TLS; a new boundary states that read_only on SQL Server is the reader's privileges. |

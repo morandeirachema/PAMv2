@@ -4,10 +4,45 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-- `docs/HOW-IT-WORKS.md`: a walk-through of the mechanism written from the code at v0.1.44 (the
-  start-up order, one tool call gate by gate, identity, authorization, the vault, each tool,
-  approval, the two trails, the replica model, the fail-closed table, a reading order), indexed
-  from `README.md` and `docs/README.md`. Documentation only; no code change.
+_Nothing yet._
+
+## v0.1.45 — 2026-11-28
+
+- Phase 44: the review of Phases 31–43. A code review of `v0.1.30..v0.1.44`, which no audit had
+  covered, is recorded in `docs/SECURITY-GAPS.md` as G50–G55 (one High, one Medium, three Low,
+  one Hardening) with the documentation drift it found, and closed one commit each, every code
+  fix with a test that fails on the code before it.
+- G50 (High): what is recorded after an execution or a claim no longer rides the requester's
+  connection. An agent that hung up while its call ran left `requested` and nothing else on
+  PostgreSQL (no `executed` row, no trail row and so nothing for the SIEM, no budget spent); an
+  approver whose connection dropped lost the agent its outcome. `broker.Settled` (the caller's
+  values, none of its cancellation, 30 s) now carries everything after a point of no return, and
+  `api.uninterrupted` detaches every POST, PATCH and DELETE from its client for up to 15 minutes.
+  GETs stay cancellable. `TestRequesterHangsUpPostgres` joins the `pgstore` CI job.
+- G51 (Medium): a chain row's `args:` summarises at most 32 arguments and counts the rest
+  (`…+N`), so the row of a call refused for oversized arguments no longer grows with them (a
+  1 MB body used to write a 1.3 MB row against a 16 KiB cap).
+- G52: a call's arguments are stored before the delegated-subset, schema and bounds gates, so a
+  refused call's `args_sha256` resolves. Three rows carry a digest with nothing stored, by
+  design and now on record: a malformed tool name, a kill-switch stop, arguments over the cap.
+  One outcome changes: a delegated call both outside its subset and oversized is `failed` for its
+  size rather than `denied`.
+- G53: a decided outcome that cannot be stored is tried three times, then told to the approver
+  (503, `broker.ErrOutcomeUnstored`) and to the trail (`outcome:unstored` on the decision row),
+  instead of being logged while the agent polls `decided; executing`.
+- G54: `auth.insufficient_scope` names the method of the refused request, not the first of its
+  batch.
+- G55: `golang.org/x/crypto` v0.59.0 (with `x/sync` v0.25.0, `x/sys` v0.50.0, `x/text` v0.44.0),
+  past the module-level GO-2026-5932; `govulncheck` is clean at every level.
+- Documentation drift: `broker.Result.Sensitive` and the manual name `delegate` as the tool that
+  sets it; the migration numbers that name no file (`0021`, `0023`, `0025`–`0028`) are on record
+  in `migrate.go` and the low-level document, and `pgstore.TestMigrationFiles` holds the files to
+  the rule.
+- `docs/HOW-IT-WORKS.md`: a walk-through of the mechanism written from the code (the start-up
+  order, one tool call gate by gate, identity, authorization, the vault, each tool, approval, the
+  two trails, the replica model, the fail-closed table, a reading order), indexed from
+  `README.md` and `docs/README.md`.
+- No migration (`0028` stays unused), no new action, no env var, no route.
 
 ## v0.1.44 — 2026-11-22
 

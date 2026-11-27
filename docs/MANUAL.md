@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-22 · Reflects: Phases 0–43 and the follow-ups (v0.1.44). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–44 (v0.1.45). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2134,6 +2134,7 @@ validated never reaches an upstream.
 | `db_query` on mssql → `failed: db auth failed: … server does not support encryption` | The server offers no TLS. Give it a certificate (or let it use its self-signed fallback with `PAM_MSSQL_TLS=require`); PAMvMCP never sends a login in the clear |
 | `db_query` on mssql → `failed: db auth failed: … x509: …` | The server's certificate does not chain to the target's `ca` or does not name `host`; give the issuing CA's PEM and the name the certificate carries, or, for a self-signed fallback, `PAM_MSSQL_TLS=require` |
 | `db_query` on mssql → `failed: db_query runs exactly one statement; the server's parse found 2` | The batch holds two statements, separated or not; send one per call |
+| `POST /api/approvals/<id>/approve` → 503 `…its outcome could not be stored…` | The decision was recorded and the call ran (or was denied), but the store refused the sealed copy the agent collects, three times. The trail row carries `outcome:unstored`. Read what happened in `GET /api/runs/<session>` and tell the agent's owner: the agent's token answers `decided; executing` until it expires |
 | `winrm_exec` → `failed: command blocked: … makes what runs differ from what is written` | The command uses a construct PAMvMCP refuses on Windows (`^` outside quotes, `%VAR:...%`, `cmd /v`, `-EncodedCommand`, a backtick, a control character); write it plainly, quoting where cmd needs quotes (§6.16) |
 | `winrm_exec` → `failed: target …: winrm: the host refused the credential (401)` | The vaulted password no longer logs in, Basic authentication is off on the host (`Set-Item WSMan:\localhost\Service\Auth\Basic $true`), or the account is a domain account (Basic takes local accounts only) |
 | `winrm_exec` → `failed: target …: winrm: Create: x509: …` | The listener's certificate does not chain to the target's `ca` or does not name the host in `url`; give the issuing CA's PEM, or use the name the certificate carries |
@@ -2162,6 +2163,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 44 (v0.1.45): §8 a refused call keeps its full arguments (three exceptions named) and the sensitive-result note names `delegate`; troubleshooting gains the approval that answers 503 because its outcome could not be stored. A call, a decision or an administrative change now runs to its end when your client hangs up. |
 | 2026-11-22 | Follow-ups (v0.1.44): §6.17 a `SELECT` that reads no table (`SELECT WITHOUT QUERY`) runs in both modes; troubleshooting gains the `db plan: … permission was denied` row (a write refused at plan time by the user's own permissions, before anything runs). |
 | 2026-10-23 | Phase 43 (v0.1.43): §8.3 evidence packs (what a pack holds, how a period is cut, `audit.export`, `pamvmcp -verify-export` with `-trust`, `-head`, `-previous` and `-allow-unanchored`, what the verifier cannot do) and posture (`GET /api/posture`, menu 13, `pam___posture`); §9.1 the tool, §4.1 menu 13, §13 five rows. |
 | 2026-10-23 | Phase 42 (v0.1.42): §6.17 `db_query` on SQL Server (the server's own statement count, read_only as a read-only user, the tripwire, the session, the transport, the server's setup), §6.1 mssql targets, §6.2 their credentials, §6.6 the pointer, §1 the target kinds, §3 `PAM_MSSQL_TLS`, §4.1 menu 1, §13 five rows. |
