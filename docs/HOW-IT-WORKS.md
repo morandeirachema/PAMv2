@@ -761,7 +761,7 @@ call:9f2c… tool:"ssh_exec" args_sha256:4b1e… args:{"command"="\"uptime\"","t
 rule:"staging-readonly" session:"…" client:"claude-code/2.1"
 ```
 
-`args:` is a bounded summary for a human reading the row. `args_sha256` is the digest of the
+`args:` is a bounded summary for a human reading the row (at most 32 arguments, then `…+N`). `args_sha256` is the digest of the
 full canonical arguments, which were stored at gate 6 and can be fetched and re-verified at
 `GET /api/runs/args/{hash}`. An `executed` row carries `result_sha256`, `result_bytes` and
 `redactions`. (A call refused before gate 6, for instance by the schema gate, carries a digest

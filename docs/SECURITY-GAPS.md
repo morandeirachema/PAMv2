@@ -755,7 +755,7 @@ running approval, and finds the `executed` rows, both trail rows, the budget cou
 agent's collected result; `api.TestRequesterHangsUpPostgres` runs the same on `pgx` in CI. Each
 fails on the code before it; with the broker fixed and the door not, the trail row is still lost.
 
-### G51. The chain row of a call refused for oversized arguments summarises every argument — open
+### G51. The chain row of a call refused for oversized arguments summarises every argument — closed (Phase 44)
 
 Medium. `PAM_MAX_ARG_BYTES` (16 KiB) is described as the bound on audit-row bloat, and
 `ProcessCall` refuses a larger call before any work. The refusal is chained like every outcome,
@@ -768,6 +768,12 @@ then walks. With the cap off (`PAM_MAX_ARG_BYTES=0`) every row has the same prop
 *Probe:* a 1,088,891-byte body of 100,000 small arguments against the 16,384-byte cap answered
 `failed: arguments exceed 16384-byte limit` and wrote a chain row of 1,289,058 bytes, 79 times
 the cap.
+
+*Closed:* `argsSummary` shows at most `maxSummaryPairs` (32) arguments, the first in key order,
+and counts the rest as `…+N`; the summary is still one `args:{…}` field that `ParseFields` reads
+past, and `args_sha256` beside it is still the digest of every argument. No row's summary can
+now exceed 32 bounded pairs, whatever the cap is set to. Proof: `broker.TestArgsSummaryBounded`
+(the same 100,000 arguments leave a refusal row under 4 KiB that still parses to its reason).
 
 ### G52. A chain row can name an `args_sha256` nothing resolves — open
 

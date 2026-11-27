@@ -1068,7 +1068,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `grant.expired` | 23 | actor `system`, written by the minute sweep: `target:` `agent:` `id:` `granted_by:"…"` `expires_at:` |
 | `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) |
 | `auth.denied` | 1 | a request refused for a missing capability |
-| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix), `approver:` when a human approved it, `session:`, `client:` |
+| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:`, `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | 21 | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |

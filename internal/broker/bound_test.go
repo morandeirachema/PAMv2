@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -56,5 +57,46 @@ func TestPendingRowFailsClosed(t *testing.T) {
 	}
 	if cached, ok := b.Lookup(out.CallID); !ok || cached.Status != StatusFailed {
 		t.Fatalf("%+v %v", cached, ok)
+	}
+}
+
+// TestArgsSummaryBounded (gap G51): a chain row summarises at most
+// maxSummaryPairs arguments, so the row of a call refused for oversized
+// arguments no longer grows with what it refused.
+func TestArgsSummaryBounded(t *testing.T) {
+	few := Args{"b": "x", "a": 1}
+	if got := argsSummary(few); got != `{"a"="1","b"="\"x\""}` {
+		t.Fatalf("a small summary changed: %s", got)
+	}
+	many := Args{}
+	for i := 0; i < maxSummaryPairs+8; i++ {
+		many[fmt.Sprintf("k%03d", i)] = i
+	}
+	got := argsSummary(many)
+	if !strings.HasPrefix(got, `{"k000"="0","k001"="1",`) || !strings.HasSuffix(got, `,"k031"="31",…+8}`) {
+		t.Fatalf("summary of %d arguments: %s", len(many), got)
+	}
+
+	// The whole path: 100,000 arguments against a 16 KiB cap.
+	st := memstore.New()
+	b, _ := newBroker(t, basePolicy, st)
+	b.WithArgCap(16 * 1024)
+	huge := Args{}
+	for i := 0; i < 100000; i++ {
+		huge[fmt.Sprintf("k%d", i)] = 1
+	}
+	out := b.ProcessCall(context.Background(), bot, Call{Tool: "echo", Args: huge})
+	if out.Status != StatusFailed || !strings.Contains(out.Reason, "exceed") {
+		t.Fatalf("%+v", out)
+	}
+	evs, _ := st.ListChain(context.Background(), 0)
+	row := evs[len(evs)-1]
+	if len(row.Detail) > 4096 {
+		t.Fatalf("the refusal row is %d bytes for a 16 KiB cap", len(row.Detail))
+	}
+	// The summary stays one field: what follows it still parses.
+	f := ParseFields(row.Detail)
+	if !strings.HasSuffix(f["args"], fmt.Sprintf("…+%d}", 100000-maxSummaryPairs)) || len(f["args_sha256"]) != 64 || !strings.Contains(f["reason"], "exceed") {
+		t.Fatalf("row does not parse past the summary: %v", f)
 	}
 }
