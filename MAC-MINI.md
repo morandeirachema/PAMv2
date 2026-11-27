@@ -97,7 +97,7 @@ docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pa
 
 PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
   go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
-  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight'
+  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres'
 
 docker rm -f pamvmcp-pg
 ```

@@ -258,10 +258,36 @@ func (s *Server) SetGuard(g *cmdguard.Guard) { s.guard.Store(g) }
 func (s *Server) Guard() *cmdguard.Guard { return s.guard.Load() }
 
 // Handler returns the administration handler (and /mcp unless SplitMCP).
-func (s *Server) Handler() http.Handler { return s.logRequests(s.mux) }
+func (s *Server) Handler() http.Handler { return s.logRequests(uninterrupted(s.mux)) }
 
 // MCPHandler returns the agent front door alone, for a separate listener.
-func (s *Server) MCPHandler() http.Handler { return s.logRequests(s.mcpMux) }
+func (s *Server) MCPHandler() http.Handler { return s.logRequests(uninterrupted(s.mcpMux)) }
+
+// requestCeiling bounds a request its client can no longer interrupt: the
+// broker's execution ceiling (ten minutes) and room for the record-keeping
+// around it. Longer work bounds itself (an execution, a rotation).
+const requestCeiling = 15 * time.Minute
+
+// uninterrupted detaches every request that changes something from its
+// client's connection (gap G50). net/http cancels a request's context when the
+// client hangs up, and a store refuses a call whose context is done, so a
+// handler that acts and then records (a tool call and its trail row, a kill and
+// its withdrawals, a credential and its audit row or its rollback) would stop
+// between the two at a moment the client chooses. A POST, PATCH or DELETE
+// therefore runs to its end once admitted; the broker holds the same rule on
+// its own for whoever calls it (broker.Settled). Reads stay cancellable:
+// abandoning one loses nothing.
+func uninterrupted(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), requestCeiling)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 // routes is the whole route table, in one place so a reader (and a reviewer)
 // can see every door and the capability behind it.
