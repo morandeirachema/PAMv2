@@ -54,7 +54,17 @@ var (
 	// ErrKillSwitch: the cluster-wide stop is engaged (Phase 22); the parked
 	// call stays parked and nothing is decided.
 	ErrKillSwitch = errors.New("broker: kill switch engaged; decisions are refused until it is released")
+	// ErrOutcomeUnstored is returned WITH the outcome of a decision that was
+	// taken and recorded, and whose call (when approved) ran, but whose outcome
+	// could not be stored for the agent to collect (gap G53). The human who
+	// decided has to know: the agent never will.
+	ErrOutcomeUnstored = errors.New("broker: the call was decided but its outcome could not be stored; the agent cannot collect it")
 )
+
+// outcomeRetry is the wait before each further attempt to store a decided
+// outcome: three attempts in all, so a store that blinks does not cost an
+// agent the result of a call that ran.
+var outcomeRetry = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond}
 
 // ApprovalStore is the slice of the store the approval flow needs.
 type ApprovalStore interface {
@@ -340,7 +350,7 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if b.revalidate != nil && !b.revalidate(sctx, id) {
 		out := pending
 		out.Status, out.Reason = StatusFailed, "agent no longer valid at decision time"
-		b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
+		_ = b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
 		_ = b.chainApproval(sctx, id, p, a.Name, ActionApprovalRefused, "reason:agent-invalid")
 		return decidedBy(out, p), ErrAgentInvalid
 	}
@@ -355,13 +365,15 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if err := b.chainApproval(sctx, id, p, a.Name, action, "note:"+Field(note, 160)); err != nil {
 		out := pending
 		out.Status, out.Reason = StatusFailed, "audit log unavailable; decision not recorded"
-		b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
+		_ = b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
 		return decidedBy(out, p), ErrAuditUnavailable
 	}
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
-		b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
+		if err := b.storeOutcome(sctx, out, p.Client, p.ExpiresAt); err != nil {
+			return decidedBy(out, p), ErrOutcomeUnstored
+		}
 		return decidedBy(out, p), nil
 	}
 	// The execution may take minutes (its own ceiling bounds it), so the
@@ -369,7 +381,9 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	out := b.execute(WithApproved(ctx, a.Name), id, call, pending)
 	octx, stored := Settled(ctx)
 	defer stored()
-	b.storeOutcome(octx, out, p.Client, p.ExpiresAt)
+	if err := b.storeOutcome(octx, out, p.Client, p.ExpiresAt); err != nil {
+		return decidedBy(out, p), ErrOutcomeUnstored
+	}
 	return decidedBy(out, p), nil
 }
 
@@ -410,8 +424,11 @@ func (b *Broker) jtiFor(callID string) string {
 
 // storeOutcome seals a decided outcome for collection on any replica, and
 // drops it from the in-memory cache so a secret-bearing result lives in one
-// place: the sealed row, until the token is spent.
-func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, expires time.Time) {
+// place: the sealed row, until the token is spent. A seal or an insert that
+// fails is tried again (outcomeRetry; the insert replaces, so a retry after a
+// write that did land is harmless); the error it returns means the agent will
+// not be able to collect this call (gap G53).
+func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, expires time.Time) error {
 	// A decision taken late in the window still leaves a grace period to collect
 	// (gap G10): the outcome and the token both live until the later of the
 	// original expiry and now + grace.
@@ -423,17 +440,28 @@ func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, e
 	}
 	out.ResumeToken = ""
 	raw, _ := json.Marshal(sealedOutcome{Outcome: out, Client: client})
-	sealed, err := b.sealer.Encrypt(ctx, string(raw), store.CallOutcomeAAD(out.CallID))
-	if err != nil {
-		b.log.Error("sealing outcome failed", "call", out.CallID, "err", err)
-		return
-	}
-	if err := b.approvals.PutCallOutcome(ctx, out.CallID, sealed, expires); err != nil {
-		b.log.Error("storing outcome failed", "call", out.CallID, "err", err)
+	var err error
+	for attempt := 0; ; attempt++ {
+		var sealed string
+		if sealed, err = b.sealer.Encrypt(ctx, string(raw), store.CallOutcomeAAD(out.CallID)); err == nil {
+			err = b.approvals.PutCallOutcome(ctx, out.CallID, sealed, expires)
+		}
+		if err == nil || attempt == len(outcomeRetry) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			attempt = len(outcomeRetry) - 1 // one last try, then give up
+		case <-time.After(outcomeRetry[attempt]):
+		}
 	}
 	b.mu.Lock()
 	delete(b.calls, out.CallID)
 	b.mu.Unlock()
+	if err != nil {
+		b.log.Error("storing outcome failed; the agent cannot collect this call", "call", out.CallID, "status", out.Status, "err", err)
+	}
+	return err
 }
 
 // WithdrawByToken is Withdraw addressed the way an agent can address it: by the
@@ -471,7 +499,7 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 	b.rememberJTI(callID, p.JTI)
 	out := outcomeOf(p)
 	out.Status, out.Reason = StatusFailed, "withdrawn by the requesting agent"
-	b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
+	_ = b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 	if err := b.chainEvent(ctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
 		b.log.Error("audit chain append failed", "call", callID, "err", err)
 	}
@@ -530,7 +558,7 @@ func (b *Broker) settleWithdrawn(ctx context.Context, p *store.ParkedCall, reaso
 	b.rememberJTI(p.CallID, p.JTI)
 	out := outcomeOf(p)
 	out.Status, out.Reason = StatusFailed, reason
-	b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
+	_ = b.storeOutcome(sctx, out, p.Client, p.ExpiresAt)
 	if err := b.chainEvent(sctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
 		b.log.Error("audit chain append failed", "call", p.CallID, "err", err)
 	}

@@ -802,7 +802,7 @@ outside its subset and oversized is now `failed` for its size rather than `denie
 outside a delegated subset and a policy denial resolve; the three exceptions answer
 `ErrNotFound`); the first three fail on the code before it.
 
-### G53. A decided outcome that cannot be stored is only logged — open
+### G53. A decided outcome that cannot be stored is only logged — closed (Phase 44)
 
 Low. `storeOutcome` seals a decided call's outcome and stores it for the agent to collect. If the
 seal or the insert fails it logs and returns nothing; `Decide` answers the approver as if all were
@@ -811,6 +811,16 @@ nor an outcome and answers `decided; executing — collect again shortly` until 
 The approver is never told that the agent cannot collect a call that ran, and nothing in the
 trail says so. (G50 is the common cause; this is what remains when the store itself fails at
 that moment.)
+
+*Closed:* `storeOutcome` tries the seal and the insert three times (the insert replaces, so a
+retry after a write that did land is harmless) and returns the error. `Decide` then returns the
+outcome together with `broker.ErrOutcomeUnstored`; the api writes the decision's trail row with
+`outcome:unstored`, alerts, and answers the approver 503 with what happened: the decision was
+recorded, the call ended as it did, the agent cannot collect it, the chain has the record. The
+withdrawal paths, which have no human waiting on that call, keep logging. Proof:
+`broker.TestOutcomeThatCannotBeStored` (a store that fails twice still delivers; one that stays
+down returns the sentinel with the executed outcome, and the chain holds every row);
+`api.TestApproverIsToldWhenTheOutcomeIsLost` (503, the message, the trail row; 200 before).
 
 ### G54. A scope refusal's trail row names the batch's first method — open
 

@@ -82,6 +82,19 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 	case errors.Is(err, broker.ErrAuditUnavailable):
 		s.forgetLinks(ctx, callID)
 		return http.StatusServiceUnavailable, "audit chain unavailable; the decision was not recorded and the call was not run", nil
+	case errors.Is(err, broker.ErrOutcomeUnstored):
+		// The decision stands and is in the chain; an approved call ran. What
+		// failed is the sealed copy the agent collects, and only the human who
+		// decided can be told (gap G53): the trail says so and so does the answer.
+		s.forgetLinks(ctx, callID)
+		action := broker.ActionApprovalDenied
+		if approve {
+			action = broker.ActionApprovalGranted
+		}
+		row := detail + fmt.Sprintf(" tool:%s agent:%s status:%s outcome:unstored", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status) + via
+		s.audit(ctx, name, action, row)
+		s.alert(ctx, action, name, fmt.Sprintf("call %s of agent %s was decided (%s) but its outcome could not be stored: the agent cannot collect it", callID, out.Agent, out.Status))
+		return http.StatusServiceUnavailable, fmt.Sprintf("the decision was recorded and the call ended %s, but its outcome could not be stored: the agent cannot collect it. The audit chain has the record", out.Status), nil
 	case err != nil:
 		return http.StatusInternalServerError, "decision failed", nil
 	}
