@@ -822,13 +822,17 @@ withdrawal paths, which have no human waiting on that call, keep logging. Proof:
 down returns the sentinel with the executed outcome, and the chain holds every row);
 `api.TestApproverIsToldWhenTheOutcomeIsLost` (503, the message, the trail row; 200 before).
 
-### G54. A scope refusal's trail row names the batch's first method — open
+### G54. A scope refusal's trail row names the batch's first method — closed (Phase 44)
 
 Low. `scopeRefusal` (Phase 28) records `auth.insufficient_scope` with the method of `reqs[0]`
 and the tool and scope of the first *refused* request. In a batch whose first item the token may
 make (`tools/list` under `pam:inventory`) and whose second it may not (`tools/call ssh_exec`),
 the row reads `method:"tools/list" scope:"pam:tools" tool:"ssh_exec"`: a listing that was never
 refused, beside the tool that was.
+
+*Closed:* `scopeRefusal` records the method of the first refused request with its tool and its
+scope. Proof: `api.TestScopeRefusalNamesTheRefusedRequest` (that batch; the row now reads
+`method:"tools/call" scope:"pam:tools" … tool:"ssh_exec"`).
 
 ### G55. Module advisory GO-2026-5932 in `golang.org/x/crypto` — open
 

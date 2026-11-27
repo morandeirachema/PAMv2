@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -186,5 +187,55 @@ func wantScopeRefusal(t *testing.T, resp *http.Response, scope, metaURL string) 
 	if resp.StatusCode != 403 || !strings.Contains(www, `error="insufficient_scope"`) || !strings.Contains(www, `scope="`+scope+`"`) ||
 		!strings.Contains(www, `resource_metadata="`+metaURL+`"`) || rpc.Error.Code != api.CodeInsufficientScope {
 		t.Fatalf("want 403 insufficient_scope %s: %d %q %s", scope, resp.StatusCode, www, raw)
+	}
+}
+
+// TestScopeRefusalNamesTheRefusedRequest (gap G54): in a batch whose first item
+// the token may make and whose second it may not, the trail row names the
+// method that was refused, not the one that happened to come first.
+func TestScopeRefusalNamesTheRefusedRequest(t *testing.T) {
+	const resource = "https://pam.example.com/mcp"
+	iss := jwtidtest.New(t, "pamvmcp")
+	jv, err := jwtid.New([]jwtid.Issuer{{Issuer: iss.URL, JWKSURL: iss.JWKSURL(), Audience: "pamvmcp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jv.RequireAudience(resource)
+	get := func() *jwtid.Verifier { return jv }
+	late := &lateStore{}
+	h := newMCPHarnessWith(t, inventoryPolicy, func(o *api.Options) {
+		o.Issuers = get
+		o.Agents = agentid.Chain(o.Agents, agentid.NewJWTVerifier(get, late))
+		o.OAuthResource = resource
+	})
+	late.st = h.st
+	h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "oauth-bot", "owner": "alice", "identity": map[string]any{"issuer": iss.URL, "subject": "client-1"}}, nil), 201)
+	inv := iss.Token(t, "ES256", jwtidtest.Claims{Sub: "client-1", Aud: []string{"pamvmcp", resource}, Extra: map[string]any{"scope": "pam:inventory"}})
+	resp, _ := h.rpc(inv, "", "", "initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	h.want(resp, 200)
+	sid := resp.Header.Get("Mcp-Session-Id")
+
+	body, _ := json.Marshal([]map[string]any{
+		{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+		{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "ssh_exec", "arguments": map[string]any{"target": "web-01", "command": "uptime"}}},
+	})
+	req, _ := http.NewRequest("POST", h.srv.URL+"/mcp", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+inv)
+	req.Header.Set("Mcp-Session-Id", sid)
+	req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+	bresp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bresp.Body.Close()
+	if bresp.StatusCode != 403 {
+		t.Fatalf("batch: %d", bresp.StatusCode)
+	}
+	if n := countTrail(t, h.st, "oauth-bot", api.ActionInsufficientScope, `method:"tools/call" scope:"pam:tools"`); n != 1 {
+		evs, _ := h.st.ListAudit(context.Background(), 10)
+		t.Fatalf("the row must name the refused method beside its tool; newest rows: %+v", evs[:2])
+	}
+	if n := countTrail(t, h.st, "oauth-bot", api.ActionInsufficientScope, `tool:"ssh_exec"`); n != 1 {
+		t.Fatalf("the row must name the refused tool: %d", n)
 	}
 }
