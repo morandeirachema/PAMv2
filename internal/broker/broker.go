@@ -76,7 +76,8 @@ type Args = map[string]any
 
 // Result is a tool's output. Sensitive marks a result that carries a secret on
 // purpose: it is never truncated and never handed to the recording hook
-// (Phase 32), so session recording does not retain it; no shipped tool sets it.
+// (Phase 32), so session recording does not retain it. One shipped tool sets
+// it: `delegate`, whose result is the bearer it minted (Phase 31).
 type Result struct {
 	Data      map[string]any
 	Sensitive bool
