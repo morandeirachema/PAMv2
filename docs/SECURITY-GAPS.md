@@ -3,7 +3,8 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-10-22 · Reflects: Phases 0–30 and the review fixes (v0.1.30). **Audit of 2026-10-19:** two
+> Last updated: 2026-11-28 · Reflects: Phases 0–43 and the follow-ups (v0.1.44); the review of 2026-11-28 below is
+> open. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -16,6 +17,11 @@
 >
 > **Review of 2026-10-22:** a code review of Phases 19–30 (`v0.1.17..v0.1.29`), each finding checked
 > against the code before it was recorded (G40–G49).
+>
+> **Review of 2026-11-28:** a code review of Phases 31–43 (`v0.1.30..v0.1.44`), which no audit had
+> covered, and of the request path they sit on; the toolchain run for real; the living documents
+> checked against the code by script. Each finding was confirmed against the code and, where it
+> describes behaviour, by a throwaway probe test (G50–G55).
 
 ## How to read this
 
@@ -655,10 +661,153 @@ counter or the OCSF classifier cannot name them without importing `api` or re-ty
 
 *Closed:* the 22 action names Phases 19–30 introduced are constants in `store/actions.go`; `api` and `auth` re-export the few they had declared (`ActionInsufficientScope`, `ActionAgentSuspended`, `ActionPolicy*`, `ActionReview*`, `ActionBootstrapRefused`), and every inline literal in `api` and `main` now names its constant. With the names importable, OCSF classifies `auth.insufficient_scope`, `auth.bootstrap_refused`, `agent.suspended` and `broker.tool_call.stopped` as Detection Findings. Proof: a search finds none of these literals outside `store/actions.go` in non-test code; `ocsf.TestMap` checks the four classifications.
 
+## Review of Phases 31–43 (2026-11-28)
+
+Phases 31–43 (delegation chains, session recording, `http_call`, SSH certificates, ephemeral
+database roles, rotation on the target, Kubernetes discovery, approval channels, SIEM streaming,
+the Kubernetes tools, `winrm_exec`, SQL Server, evidence packs) shipped after the review of
+2026-10-22 and no audit had covered them: this file stopped at v0.1.30.
+
+**What was read.** Every non-test source those phases added or changed, and the path every call
+takes to reach them (the front door, the broker, policy, identity, the vault, the chain); the
+store files they added, in both stores, and their migrations; the console's render sinks; the
+manifests and CI. **What was run.** `go build`, `go vet`, `staticcheck`, `gosec`, `govulncheck`,
+`go test -race ./...`, `kustomize build deploy/k8s | kubeconform -strict`, all clean but for G55.
+**What was compared by script.** Every `PAM_*` variable the code reads (76), every route it
+registers (69) and every audit action it writes against the manual and the low-level document: no
+difference. **Not covered:** the in-process test servers (`sshtest`, `mcptest`, `mssqltest`,
+`winrmtest`, `k8stest`, `jwtidtest`, `evidencetest`) and the parts of `pgstore.go` and
+`memstore.go` the earlier audits read; the PostgreSQL and SQL Server live suites, which run in CI.
+
+Every finding was checked against the code before it was recorded. G50, G51 and G52 were also
+confirmed by throwaway probe tests, described under each.
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 0 | — |
+| High | 1 | the rows that follow an execution, and an approved call's outcome, depend on the requester staying connected |
+| Medium | 1 | a refusal row that grows with the arguments it refused |
+| Low | 3 | a digest in the chain with nothing behind it; an outcome that fails to store and is only logged; a trail row that names the wrong method |
+| Hardening | 1 | an advisory in a required module |
+
+Verified sound (not findings): delegated bearers re-walk their whole ancestry on every request
+and are never cached; a delegation is never wider than its delegator (tool subset, expiry, the
+grant of every agent in the chain); four-eyes covers every owner along a chain; decision links
+check the MAC before the store is asked, answer one 404 for every failure, never decide on a
+`GET`, and go through the broker's own `Decide`; ephemeral-role DDL interpolates only validated,
+quoted identifiers and a SCRAM verifier; a rotation changes the target only over a session the
+current password opened and swaps the vault by compare-and-swap; `http_call` sends only the
+canonical form it checked and policy matched; every Kubernetes API path is built from the table;
+the Windows evasion check runs before the deny list and before any credential opens; the SHOWPLAN
+gate runs before the statement and under the reader's identity for `read_only`; the SIEM cursor
+and lease move only by compare-and-swap; evidence, head and hand-over signatures are
+domain-separated; the console escapes every value at its sink (`msg`, `line`, `header`, `once`,
+`resultText`); `govulncheck` finds no vulnerability the code can reach.
+
+### G50. The rows that follow an execution, and a decided call's outcome, ride the requester's connection — open
+
+High. G17 (Phase 15) detached `Tool.Execute` from the requester's context so that a client that
+hangs up no longer turns a completed action into `failed: context canceled`. Everything
+`broker.execute` does *after* the tool returns still runs on that context: `finish` appends the
+`executed` (or `failed`) row with it, and `Decide` seals and stores the outcome with it. So does
+the dispatcher's primary-trail row (`Server.audit`), the alert and the risk check. `net/http`
+cancels a request's context when its client's connection closes, and `pgx` refuses a call whose
+context is already done, so on PostgreSQL:
+
+- **An agent that hangs up while its call executes** leaves a `requested` row and nothing else.
+  The action ran. There is no `executed` row and no result digest; the primary trail has no row
+  for the call at all, so the SIEM export, which streams that trail, never carries it; and the
+  daily budget, which counts `executed` rows, is not consumed. The agent chooses the moment.
+- **An approver whose connection drops while an approved call executes** (a closed tab, a
+  reverse proxy's 60-second timeout on a command that takes longer) leaves `approval.granted` and
+  `requested` in the chain and no `executed`; the outcome is never stored, so the agent's
+  `broker/resume` answers `decided; executing — collect again shortly` until its token expires,
+  and the result of a command that ran is lost to it. The trail has no `broker.approval.granted`.
+- The same holds, in a narrower window, after a claim: `Decide`, `Withdraw` and the sweeps delete
+  the parked row (the claim) and then record on the same context; `Resume` spends the token and
+  then deletes the outcome and chains `resumed`; `park` un-parks on that context when its own
+  rows fail.
+
+`memstore` ignores the context, which is why no test saw it.
+
+*Probe:* the whole stack over a store that refuses a call whose context is done (as `pgx` does),
+a tool that takes 400 ms, a client that gives up after 100 ms. Direct call: the tool ran once,
+the chain held `requested` alone, the trail held no row (`audit chain append failed … context
+canceled`, `audit append failed action=broker.tool_call.executed`). Approved call: the tool ran,
+the chain ended `approval.granted`, `requested`; `storing outcome failed … context canceled`; the
+agent then collected `pending_approval: decided; executing — collect again shortly`.
+
+### G51. The chain row of a call refused for oversized arguments summarises every argument — open
+
+Medium. `PAM_MAX_ARG_BYTES` (16 KiB) is described as the bound on audit-row bloat, and
+`ProcessCall` refuses a larger call before any work. The refusal is chained like every outcome,
+and `chainEvent` writes `args:` with `argsSummary`, which bounds each key (32 runes) and each
+value (160) but not their number. The row of a refused call therefore grows with the arguments
+that were refused, up to the 1 MiB request body. An agent inside its rate limit (120 a minute)
+can add on the order of 150 MB a minute to `chain_events`, which every `GET /api/audit/verify`
+then walks. With the cap off (`PAM_MAX_ARG_BYTES=0`) every row has the same property.
+
+*Probe:* a 1,088,891-byte body of 100,000 small arguments against the 16,384-byte cap answered
+`failed: arguments exceed 16384-byte limit` and wrote a chain row of 1,289,058 bytes, 79 times
+the cap.
+
+### G52. A chain row can name an `args_sha256` nothing resolves — open
+
+Low. Gap G1 gave every chain row the digest of the call's full arguments and stored those
+arguments by digest, "before anything else happens". The store step in fact comes after five
+refusals that are themselves chained with a digest: a malformed tool name, the kill switch, a
+tool outside a delegated subset, oversized arguments, and the schema and `ArgChecker` gates. For
+those rows `GET /api/runs/args/{hash}` answers 404 and an evidence pack lists the digest under
+`arguments_missing`, which `internal/evidence` explains only as "rows older than gap G1's fix".
+The rows a reviewer most wants in full are among them: an agent probing a tool with undeclared
+or mistyped arguments, or sending `http_call` a path that is not in canonical form. A reviewer
+has the bounded prefix and cannot tell an argument the store never held from one that was deleted.
+
+*Probe:* an undeclared argument and a wrong type each chained `broker.tool_call.failed` with an
+`args_sha256` for which `GetCallArgs` answered `ErrNotFound`; a call that reached policy resolved.
+
+### G53. A decided outcome that cannot be stored is only logged — open
+
+Low. `storeOutcome` seals a decided call's outcome and stores it for the agent to collect. If the
+seal or the insert fails it logs and returns nothing; `Decide` answers the approver as if all were
+well. The parked row is already gone, so the agent's `broker/resume` finds neither a parked call
+nor an outcome and answers `decided; executing — collect again shortly` until the token expires.
+The approver is never told that the agent cannot collect a call that ran, and nothing in the
+trail says so. (G50 is the common cause; this is what remains when the store itself fails at
+that moment.)
+
+### G54. A scope refusal's trail row names the batch's first method — open
+
+Low. `scopeRefusal` (Phase 28) records `auth.insufficient_scope` with the method of `reqs[0]`
+and the tool and scope of the first *refused* request. In a batch whose first item the token may
+make (`tools/list` under `pam:inventory`) and whose second it may not (`tools/call ssh_exec`),
+the row reads `method:"tools/list" scope:"pam:tools" tool:"ssh_exec"`: a listing that was never
+refused, beside the tool that was.
+
+### G55. Module advisory GO-2026-5932 in `golang.org/x/crypto` — open
+
+Hardening. `govulncheck` reports GO-2026-5932 (the `openpgp` package is unmaintained and unsafe by
+design) against the required module `golang.org/x/crypto@v0.58.0`. Nothing in the build imports
+the package (`go list -deps ./...` names no `openpgp` path), so the report is at module level
+only and the step exits 0. v0.59.0 (2026-11-11) carries the fix.
+
+### Documentation drift found by the same review — open
+
+- `broker.Result.Sensitive` is commented "no shipped tool sets it"; `delegate` (Phase 31) does,
+  and has to: its result is a bearer.
+- The migrations skip `0021` and `0023` and nothing says why. From Phase 37 on a phase keeps a
+  migration number whether or not it changes the schema; the low-level document says so for
+  `0025`, `0026` and `0027` ("stays unused", Phases 41–43) but not for the two numbers that are
+  missing *between* files, and nowhere states the rule. No file with either number was ever
+  committed: Phases 37 and 39 changed no schema. The runner applies files in name order and
+  records each by name, so a gap is harmless, but an operator comparing `schema_migrations` with
+  the directory would wonder.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Review of Phases 31–43 recorded: G50–G55 and the documentation drift, all open. |
 | 2026-10-22 | Review fixes (v0.1.30) close G40–G49, one commit each. |
 | 2026-10-22 | Review of Phases 19–30 recorded: G40–G49, all open. |
 | 2026-10-22 | Phase 29 (v0.1.28) closes the G31 remainder: KEK re-wrap, signer rotation, bootstrap-only key. |
