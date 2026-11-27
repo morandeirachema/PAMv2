@@ -109,7 +109,11 @@ under one serialization so two writers cannot fork the chain.
 
 **pgstore** (`internal/store/pgstore`): `Open(ctx, url)` parses, pings and migrates;
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
-file order each in its own transaction under `pg_advisory_lock(7431002)`. Tables: `targets`,
+file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
+and increasing but not contiguous: from Phase 37 on a phase keeps a number whether or not it
+changes the schema, so `0021` and `0023` (Phases 37 and 39) and `0025`–`0027` (Phases 41–43)
+name no file and never did; a shipped file is never edited or renumbered
+(`pgstore.TestMigrationFiles`). Tables: `targets`,
 `credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
 `chain_events`, `resume_tokens`, `upstream_pins` (`input_schema JSONB`), `key_material`, `settings` (Phase 22), `call_results` (Phase 32), `approval_links` (Phase 38).
 Unique names case-insensitively via `lower()` indexes. `AppendChainLinked` runs in a

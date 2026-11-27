@@ -841,7 +841,7 @@ design) against the required module `golang.org/x/crypto@v0.58.0`. Nothing in th
 the package (`go list -deps ./...` names no `openpgp` path), so the report is at module level
 only and the step exits 0. v0.59.0 (2026-11-11) carries the fix.
 
-### Documentation drift found by the same review — open
+### Documentation drift found by the same review — closed (Phase 44)
 
 - `broker.Result.Sensitive` is commented "no shipped tool sets it"; `delegate` (Phase 31) does,
   and has to: its result is a bearer.
@@ -852,6 +852,14 @@ only and the step exits 0. v0.59.0 (2026-11-11) carries the fix.
   committed: Phases 37 and 39 changed no schema. The runner applies files in name order and
   records each by name, so a gap is harmless, but an operator comparing `schema_migrations` with
   the directory would wonder.
+- `MANUAL.md` §8 repeats the first: "a result a tool marks sensitive is never kept (no shipped
+  tool does)".
+
+*Closed:* the comment and the manual name `delegate`; `migrate.go` and the low-level document
+§2.2 state the numbering rule and the five numbers that name no file, and
+`pgstore.TestMigrationFiles` holds the files to it (well-formed names, numbers unique and
+increasing, exactly those gaps), so a new file that reuses or skips a number without saying so
+fails the build.
 
 ## Change log
 

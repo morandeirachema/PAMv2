@@ -1545,7 +1545,7 @@ an agent was shown before it acted on it. Off by default: nothing is retained wh
   redaction (§6.7) and the result cap (`PAM_MAX_RESULT_BYTES`), never before, so a credential the
   host printed is kept as `[REDACTED:credential]` and the size of each record is bounded by the
   cap. Calls a human approved are kept when they execute. A result a tool marks sensitive is
-  never kept (no shipped tool does).
+  never kept (one shipped tool does: `delegate`, whose result is the bearer it minted).
 - **How** it rests: sealed by the vault under the call *and* its run, so a record moved to
   another call or another run does not open. `-rewrap` re-seals these records with everything
   else, and the start-up vault check counts them.
