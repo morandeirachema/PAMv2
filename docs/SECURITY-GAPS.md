@@ -3,8 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–43 and the follow-ups (v0.1.44); the review of 2026-11-28 below is
-> open. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-28 · Reflects: Phases 0–44 (v0.1.45); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -21,7 +20,7 @@
 > **Review of 2026-11-28:** a code review of Phases 31–43 (`v0.1.30..v0.1.44`), which no audit had
 > covered, and of the request path they sit on; the toolchain run for real; the living documents
 > checked against the code by script. Each finding was confirmed against the code and, where it
-> describes behaviour, by a throwaway probe test (G50–G55).
+> describes behaviour, by a throwaway probe test (G50–G55, closed in Phase 44).
 
 ## How to read this
 
@@ -860,7 +859,7 @@ level, and the build, `staticcheck` and the race suite are unchanged by the bump
   tool does)".
 
 *Closed:* the comment and the manual name `delegate`; `migrate.go` and the low-level document
-§2.2 state the numbering rule and the five numbers that name no file, and
+§2.2 state the numbering rule and the numbers that name no file, and
 `pgstore.TestMigrationFiles` holds the files to it (well-formed names, numbers unique and
 increasing, exactly those gaps), so a new file that reuses or skips a number without saying so
 fails the build.
@@ -869,6 +868,7 @@ fails the build.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 44 (v0.1.45) closes G50–G55 and the documentation drift, one commit each. |
 | 2026-11-28 | Review of Phases 31–43 recorded: G50–G55 and the documentation drift, all open. |
 | 2026-10-22 | Review fixes (v0.1.30) close G40–G49, one commit each. |
 | 2026-10-22 | Review of Phases 19–30 recorded: G40–G49, all open. |

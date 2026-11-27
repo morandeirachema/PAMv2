@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-22 · Reflects: Phases 0–43 shipped and the follow-ups (v0.1.44). Items marked
+> Last updated: 2026-11-28 · Reflects: Phases 0–44 shipped (v0.1.45). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -111,7 +111,7 @@ under one serialization so two writers cannot fork the chain.
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: from Phase 37 on a phase keeps a number whether or not it
-changes the schema, so `0021` and `0023` (Phases 37 and 39) and `0025`–`0027` (Phases 41–43)
+changes the schema, so `0021` and `0023` (Phases 37 and 39) and `0025`–`0028` (Phases 41–44)
 name no file and never did; a shipped file is never edited or renumbered
 (`pgstore.TestMigrationFiles`). Tables: `targets`,
 `credentials`, `agent_keys`, `target_grants`, `users` (`groups TEXT[]`), `audit_events`,
@@ -1307,6 +1307,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 44 (v0.1.45).** The review of Phases 31–43 (G50–G55). `broker.Settled` and `settleTimeout`; `execute` records under it after the tool returns; `Decide`, `Withdraw`, `WithdrawWhere` (`settleWithdrawn`), `SweepExpiredParked`, `Resume` and `park` (`unpark`) settle after the claim or the spend; `api.uninterrupted` and `requestCeiling` on both handlers (§6 invariant 35). `maxSummaryPairs` bounds `argsSummary` (§5). `ProcessCall` order: size cap and argument store before the delegated subset and the schema (§2.8, §2.2). `storeOutcome` retries (`outcomeRetry`) and returns its error; `broker.ErrOutcomeUnstored`; `decisionAnswer` answers 503 with `outcome:unstored` on the row (§2.4, §5). `scopeRefusal` records the refused request's method (§5). `golang.org/x/crypto` v0.59.0. `pgstore.TestMigrationFiles` and the numbering rule (§2.2). No migration (`0028` stays unused), no action, no env var, no route. Tests: `broker/settled_test.go`, `broker/args_test.go`, `api/hangup_test.go`, `pgstore/migrate_test.go`. |
 | 2026-11-22 | **Follow-ups (v0.1.44).** `go.mod` pins `toolchain go1.27.4`. `mssqlexec.TestMSSQLLiveQuery` sends a `MERGE`: every type in `writeTypes` has now been named by a real server's plan. No change to structure, schema or wire formats. |
 | 2026-11-18 | **Phase 42 follow-up (v0.1.44).** `mssqlexec`: `readTypes` and `writeTypes` admit `SELECT WITHOUT QUERY` (SQL Server 2022's type for a table-less SELECT, seen in the first live CI run), read through `readRows` (`returnsRows`); `mssqltest` names a SELECT without FROM that way. Errors while compiling the plan are `db plan: …`, as the manual documented (they read `db query failed`); the `GRANT SHOWPLAN` hint only on a 262 that names SHOWPLAN. CI pins `gosec` v2.30.0; its five new findings carry `#nosec` with a reason. |
 | 2026-10-23 | **Phase 43 (v0.1.43).** Evidence packs and posture: new package `evidence` (§2.28: `File`, `Body`, `Chain`, `ChainRow`, `RowOf`, `Trail`, `Posture` and its parts, `Seal`, `Options`, `Verify`, `Report`, `Check`) and `evidence/evidencetest`; `auditchain.LineageEntry`, `VerifyLineage`, `Chain.SignEvidence`, `VerifyEvidence` (`api.signerEntry` is now an alias); `api/evidence.go` (`GET /api/audit/export`, `GET /api/posture`, `chainPeriod`, `trailPeriod`, `periodArguments`, `posture`); `pam___posture`; `cmd/pamvmcp/verifyexport.go` (`-verify-export`, `-trust`, `-head`, `-previous`, `-allow-unanchored`); `store.ActionAuditExport`, OCSF Read; console menu 13. §5 (`audit.export`), §6 invariant 34, §7. No migration, no new store method, no env var. |
