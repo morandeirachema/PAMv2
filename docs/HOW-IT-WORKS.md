@@ -710,7 +710,9 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
 On approval the call executes now, on the replica that took the decision, through the same
 `execute` as an allowed call. The `requested` row names the approver. The outcome is **sealed by
 the vault** into the store. The approver is answered with the outcome *without its result*:
-results belong to the agent that asked.
+results belong to the agent that asked. If the sealed outcome cannot be stored after three
+attempts, the approver is told so (503, and `outcome:unstored` on the trail row): the call ran
+and the chain says so, but the agent will not be able to collect it.
 
 **Collecting** (`Resume`). `broker/resume` with the token. While the call is still parked the
 token is not spent and the answer is `pending_approval`, so the agent may poll. Once decided, one

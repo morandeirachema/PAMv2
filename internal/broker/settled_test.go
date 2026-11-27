@@ -195,3 +195,76 @@ func TestClaimIsSettledWhenTheRequesterLeaves(t *testing.T) {
 		}
 	})
 }
+
+// flakyOutcomes fails the first `failures` attempts to store an outcome.
+type flakyOutcomes struct {
+	*memstore.Memstore
+	failures int
+	attempts int
+}
+
+func (s *flakyOutcomes) PutCallOutcome(ctx context.Context, id, sealed string, exp time.Time) error {
+	s.attempts++
+	if s.attempts <= s.failures {
+		return context.DeadlineExceeded
+	}
+	return s.Memstore.PutCallOutcome(ctx, id, sealed, exp)
+}
+
+// TestOutcomeThatCannotBeStored (gap G53): a store that blinks does not cost
+// the agent its result, and one that stays down is reported to the human who
+// decided instead of being logged and forgotten.
+func TestOutcomeThatCannotBeStored(t *testing.T) {
+	defer func(d []time.Duration) { outcomeRetry = d }(outcomeRetry)
+	outcomeRetry = []time.Duration{time.Millisecond, time.Millisecond}
+	bg := context.Background()
+	setup := func(t *testing.T, failures int) (*Broker, *flakyOutcomes, Outcome) {
+		st := &flakyOutcomes{Memstore: memstore.New(), failures: failures}
+		b, _ := newBroker(t, approvalPolicy, st)
+		b.WithApproval(st, testSealer(t), time.Hour)
+		parked := b.ProcessCall(bg, bot, Call{Tool: "echo", Args: Args{"target": "db"}, SessionID: "run"})
+		if parked.Status != StatusPendingApproval {
+			t.Fatalf("%+v", parked)
+		}
+		return b, st, parked
+	}
+
+	t.Run("a store that blinks", func(t *testing.T) {
+		b, st, parked := setup(t, 2)
+		if out, err := b.Decide(bg, parked.CallID, bob, true, ""); err != nil || out.Status != StatusExecuted {
+			t.Fatalf("decide: %+v err=%v", out, err)
+		}
+		if st.attempts != 3 {
+			t.Fatalf("attempts = %d, want the third to land", st.attempts)
+		}
+		if got, ok := b.Resume(bg, bot, parked.ResumeToken); !ok || got.Status != StatusExecuted {
+			t.Fatalf("the agent must collect: %+v ok=%v", got, ok)
+		}
+	})
+
+	t.Run("a store that stays down", func(t *testing.T) {
+		b, st, parked := setup(t, 1000)
+		out, err := b.Decide(bg, parked.CallID, bob, true, "")
+		if err != ErrOutcomeUnstored || out.Status != StatusExecuted || out.Agent != "bot" {
+			t.Fatalf("the approver must be told, with the outcome: %+v err=%v", out, err)
+		}
+		if st.attempts != 1+len(outcomeRetry) {
+			t.Fatalf("attempts = %d", st.attempts)
+		}
+		// The call ran and the chain says so; only the agent's copy is missing.
+		want := "tool_call.pending_approval approval.granted tool_call.requested tool_call.executed"
+		if got := strings.Join(chainActions(t, st), " "); got != want {
+			t.Fatalf("chain = %q", got)
+		}
+		if out, err := b.Decide(bg, parked.CallID, bob, true, ""); err != ErrNoSuchApproval {
+			t.Fatalf("a decided call cannot be decided again: %+v %v", out, err)
+		}
+	})
+
+	t.Run("a denial is reported the same way", func(t *testing.T) {
+		b, _, parked := setup(t, 1000)
+		if out, err := b.Decide(bg, parked.CallID, bob, false, "no"); err != ErrOutcomeUnstored || out.Status != StatusDenied {
+			t.Fatalf("%+v err=%v", out, err)
+		}
+	})
+}

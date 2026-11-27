@@ -129,11 +129,13 @@ func TestRequesterHangsUpPostgres(t *testing.T) {
 	requesterHangsUp(t, st)
 }
 
-func requesterHangsUp(t *testing.T, st store.Store) {
-	bg := context.Background()
+// stackOver builds the whole server over st, the way main does, with a broker
+// that can park calls; tests that need a store of their own start here.
+func stackOver(t *testing.T, st store.Store, policyYAML string) (*httptest.Server, *broker.Broker) {
+	t.Helper()
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
-	eng, err := policy.Load(strings.NewReader(hangUpPolicy))
+	eng, err := policy.Load(strings.NewReader(policyYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,10 +153,16 @@ func requesterHangsUp(t *testing.T, st store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool := &gatedTool{started: make(chan struct{}, 4), release: make(chan struct{})}
-	b.Registry().Register(tool)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
+	return srv, b
+}
+
+func requesterHangsUp(t *testing.T, st store.Store) {
+	bg := context.Background()
+	srv, b := stackOver(t, st, hangUpPolicy)
+	tool := &gatedTool{started: make(chan struct{}, 4), release: make(chan struct{})}
+	b.Registry().Register(tool)
 
 	// send posts body; with a context it can be abandoned mid-flight.
 	send := func(ctx context.Context, path, cred, session string, body any) (map[string]any, http.Header, error) {
@@ -286,5 +294,62 @@ func requesterHangsUp(t *testing.T, st store.Store) {
 	}
 	if res, _ := got["result"].(map[string]any); res["done"] != true {
 		t.Fatalf("the collected outcome carries no result: %v", got)
+	}
+}
+
+// lostOutcomes never stores a decided outcome.
+type lostOutcomes struct{ *memstore.Memstore }
+
+func (lostOutcomes) PutCallOutcome(context.Context, string, string, time.Time) error {
+	return context.DeadlineExceeded
+}
+
+// TestApproverIsToldWhenTheOutcomeIsLost (gap G53): the decision was taken and
+// the call ran, but the copy the agent collects could not be stored. The human
+// who decided gets a 503 that says so and the trail row carries
+// `outcome:unstored`, instead of a 200 and a line in a log.
+func TestApproverIsToldWhenTheOutcomeIsLost(t *testing.T) {
+	st := lostOutcomes{memstore.New()}
+	srv, b := stackOver(t, st, hangUpPolicy)
+	tool := &gatedTool{started: make(chan struct{}, 4), release: make(chan struct{})}
+	close(tool.release) // never waits
+	b.Registry().Register(tool)
+	h := &harness{t: t, srv: srv, st: st.Memstore}
+
+	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver"}, nil), 201)
+	var ag struct {
+		Key string `json:"key"`
+	}
+	h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "bot", "owner": "alice"}, &ag), 201)
+	mh := &mcpHarness{harness: h}
+	sid := mh.initialize(ag.Key)
+	_, out := mh.rpc(ag.Key, sid, "", "tools/call", map[string]any{"name": "slow", "arguments": map[string]any{"why": "parked"}})
+	sc := out["result"].(map[string]any)["structuredContent"].(map[string]any)
+	if sc["status"] != "pending_approval" {
+		t.Fatalf("park: %v", sc)
+	}
+	callID := sc["call_id"].(string)
+
+	var refusal map[string]any
+	resp := h.do("POST", "/api/approvals/"+callID+"/approve", adminKey, map[string]any{}, &refusal)
+	h.want(resp, 503)
+	if msg, _ := refusal["error"].(string); !strings.Contains(msg, "could not be stored") || !strings.Contains(msg, "executed") {
+		t.Fatalf("the approver must be told what happened: %v", refusal)
+	}
+	evs, _ := st.ListAudit(context.Background(), 100)
+	var row string
+	for _, e := range evs {
+		if e.Action == broker.ActionApprovalGranted {
+			row = e.Detail
+		}
+	}
+	if !strings.Contains(row, "outcome:unstored") || !strings.Contains(row, "status:executed") {
+		t.Fatalf("the trail must say the outcome was not stored: %q", row)
+	}
+	// The call cannot be decided twice, and the chain has what ran.
+	h.want(h.do("POST", "/api/approvals/"+callID+"/approve", adminKey, map[string]any{}, nil), 404)
+	chain, _ := st.ListChain(context.Background(), 0)
+	if last := chain[len(chain)-1].Action; last != broker.ActionToolCallExecuted {
+		t.Fatalf("last chain row = %s", last)
 	}
 }
