@@ -656,7 +656,15 @@ func Field(s string, max int) string {
 	return string(q)
 }
 
-// argsSummary renders the arguments as sorted, bounded key=value pairs.
+// maxSummaryPairs bounds how many arguments a chain row's `args:` summarises.
+// Each key and value was always bounded; their number was not, so the row of a
+// call refused for oversized arguments grew with the arguments it refused, up
+// to the request body (gap G51). The first pairs in key order are shown and
+// the rest counted; args_sha256 beside it is the digest of all of them.
+const maxSummaryPairs = 32
+
+// argsSummary renders the arguments as sorted, bounded key=value pairs, at
+// most maxSummaryPairs of them, then `…+N` for the N it left out.
 func argsSummary(args Args) string {
 	if len(args) == 0 {
 		return "{}"
@@ -666,8 +674,12 @@ func argsSummary(args Args) string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
+	parts := make([]string, 0, min(len(keys), maxSummaryPairs+1))
+	for i, k := range keys {
+		if i == maxSummaryPairs {
+			parts = append(parts, fmt.Sprintf("…+%d", len(keys)-i))
+			break
+		}
 		v, _ := json.Marshal(args[k])
 		parts = append(parts, Field(k, 32)+"="+Field(string(v), 160))
 	}
