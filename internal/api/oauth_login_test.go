@@ -14,6 +14,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/api"
+	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
@@ -540,7 +541,7 @@ func TestOAuthLoginFailures(t *testing.T) {
 	if n, err := api.SweepOAuthLogins(t.Context(), a.st, time.Now()); err != nil || n != 0 {
 		t.Fatalf("swept a login inside its window: %d %v", n, err)
 	}
-	if n, err := api.SweepOAuthLogins(t.Context(), a.st, time.Now().Add(11*time.Minute)); err != nil || n != 2 { // this one, and notes-2's
+	if n, err := api.SweepOAuthLogins(t.Context(), a.st, time.Now().Add(13*time.Minute)); err != nil || n != 2 { // this one, and notes-2's
 		t.Fatalf("the sweep: %d %v", n, err)
 	}
 	if len(r.credentials(r.tid)) != 0 || len(r.credentials(tid2)) != 0 || r.trail(store.ActionOAuthLoginExpired, "target:notes ") != 1 {
@@ -797,4 +798,55 @@ func TestPerUserLogin(t *testing.T) {
 		t.Fatal("the logins are not on record by user")
 	}
 	r.recordIsClean()
+}
+
+// TestSweepLeavesALoginBeingCompleted (gap G57): a consent given in the last
+// moment of its ten minutes is still being completed when the minute sweep
+// next runs. The sweep leaves the login and its pending credential alone for
+// as long as a completion can take, the callback connects it, and a login
+// nobody completed is still removed afterwards.
+func TestSweepLeavesALoginBeingCompleted(t *testing.T) {
+	r := newLoginRig(t, false, nil)
+	a := r.mcpHarness
+	_, out := r.start(a, adminKey, r.tid, nil)
+	u, _ := url.Parse(out["authorization_url"].(string))
+	expires, err := time.Parse(time.RFC3339Nano, out["expires_at"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The callback's first step, taken a second before the window closes: the
+	// state is spent and the code is being exchanged.
+	l, err := a.st.ConsumeOAuthLogin(t.Context(), auth.TokenHash(u.Query().Get("state")), expires.Add(-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Duration{time.Second, 30 * time.Second, time.Minute + 59*time.Second} {
+		if n, err := api.SweepOAuthLogins(t.Context(), a.st, expires.Add(at)); err != nil || n != 0 {
+			t.Fatalf("the sweep %v past the expiry took %d logins (%v)", at, n, err)
+		}
+		if c, err := a.st.GetCredential(t.Context(), l.CredentialID); err != nil || c.Connected() {
+			t.Fatalf("%v past the expiry the pending credential: %+v %v", at, c, err)
+		}
+	}
+	// The completion lands: the credential is connected, and stays.
+	pending, _ := a.st.GetCredential(t.Context(), l.CredentialID)
+	if err := a.st.ConnectCredential(t.Context(), pending.ID, pending.SecretEnc, pending.SecretEnc+"-connected", "notes.read", expires.Add(20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := api.SweepOAuthLogins(t.Context(), a.st, expires.Add(time.Hour)); err != nil || n != 0 || len(r.credentials(r.tid)) != 1 {
+		t.Fatalf("the sweep took a login that was completed: %d %v", n, err)
+	}
+	// One nobody completes still goes, once the grace has passed too.
+	var second map[string]any
+	a.want(a.do("POST", "/api/targets", adminKey, map[string]any{"name": "notes-2", "kind": "mcp", "url": r.up.URL}, &second), 201)
+	tid2 := int(second["id"].(float64))
+	if code, _ := r.start(a, adminKey, tid2, nil); code != 200 {
+		t.Fatal("a second login")
+	}
+	if n, _ := api.SweepOAuthLogins(t.Context(), a.st, time.Now().Add(11*time.Minute)); n != 0 || len(r.credentials(tid2)) != 1 {
+		t.Fatalf("an abandoned login went inside the grace: %d", n)
+	}
+	if n, _ := api.SweepOAuthLogins(t.Context(), a.st, time.Now().Add(12*time.Minute+time.Second)); n != 1 || len(r.credentials(tid2)) != 0 {
+		t.Fatalf("an abandoned login outlived the grace: %d swept, %d credentials", n, len(r.credentials(tid2)))
+	}
 }

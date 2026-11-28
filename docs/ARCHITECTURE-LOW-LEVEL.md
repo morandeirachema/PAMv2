@@ -1235,8 +1235,10 @@ Phase 27, so the callers' 401 retry and `upstream.token_failed` apply unchanged.
 **Ending** (`revokeLogin`, `revokeAtServer`). `deleteCredential` and `deleteTarget` call the
 server's revocation endpoint before the row goes and record `revoked_at_server:true|false|none`
 (`logins_revoked:N` on a target); the deletion never waits on the answer. `SweepOAuthLogins`
-(the minute ticker) deletes expired login rows and the credentials they never connected
-(`oauth.login_expired` under `system`).
+(the minute ticker) deletes login rows `loginSweepGrace` (two minutes) past their expiry and the
+credentials they never connected (`oauth.login_expired` under `system`); the grace is twice
+`loginCompletionBudget`, the callback's own bound after the spend, so a consent given in the
+window's last moment is not deleted from under its completion (gap G57).
 
 `Options.OAuthStateKey` (main: the chain key under custody with the label
 `pamvmcp-oauth-login`); `PAM_PUBLIC_URL` no longer requires `PAM_APPROVAL_LINKS`. Test doubles:
