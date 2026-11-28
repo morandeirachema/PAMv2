@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–44 shipped (v0.1.45). Every statement was read
+> Last updated: 2026-11-28 · Reflects: Phases 0–45 shipped (v0.1.46). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -198,7 +198,13 @@ flowchart TD
 
 `tools/list` does not return the registry. It returns the tools policy could ever allow this
 caller (`broker.ToolsFor`, `policy.MayEverAllow`): an agent is not handed a map of tools it can
-never use. That narrows the listing only; a call is always evaluated in full.
+never use. That narrows the listing only; a call is always evaluated in full. Two tools are
+added for every caller, `collect_result` and `withdraw_call` (`api.listedTools`): they end an
+approval and no rule governs them (§11).
+
+A `tools/call` for one of those two leaves this path here. The dispatcher answers it
+(`api/tool_parked.go`, `answerParked`) and neither §4.2 nor §4.3 applies: their one argument is
+a resume token, and everything below records a call's arguments.
 
 ### 4.2 Volume, before the broker (`api/hardening.go`, `volumeRefusal`)
 
@@ -264,10 +270,10 @@ rule that allowed the call (`broker.RuleOf`), and the verified identity with the
 ### 4.4 What the agent gets back
 
 A `tools/call` result whose text and `structuredContent` are the `broker.Outcome`: `call_id`,
-`status`, and then `result`, or `reason` and `rule_id`, or `approval_id`, `resume_token` and
-`expires_at`. The status is one of `executed`, `denied`, `failed`, `pending_approval`. `isError`
-is true for `failed` and `denied` (a client that trusts the flag must not read a refusal as a
-success) and false for `pending_approval`.
+`status`, and then `result`, or `reason` and `rule_id`, or `approval_id`, `resume_token`,
+`expires_at` and `next` (which tool collects the call, §11). The status is one of `executed`,
+`denied`, `failed`, `pending_approval`. `isError` is true for `failed` and `denied` (a client
+that trusts the flag must not read a refusal as a success) and false for `pending_approval`.
 
 The dispatcher then writes one row to the primary trail (`broker.tool_call.<status> … via:mcp`),
 raises an alert for a parked or denied call, and re-scores the agent's risk if the outcome was a
@@ -452,7 +458,8 @@ under the new key are kept, so an interrupted run converges when repeated.
 ## 9. The tools, one by one
 
 Twelve native tools are registered in `api/tools.go`; pinned upstream tools are added beside
-them. Every tool implements `broker.Tool`: a name, a description, a declared argument schema, a
+them. Two more, `collect_result` and `withdraw_call`, are native and not registered: the
+dispatcher answers them (§11). Every tool implements `broker.Tool`: a name, a description, a declared argument schema, a
 capability, and `Execute`.
 
 Inside every target tool's `Execute` the order is the security argument:
@@ -678,13 +685,13 @@ sequenceDiagram
     A->>P: tools/call (the rule says require_approval)
     P-->>A: pending_approval, approval_id, resume_token
     P-->>H: alert: a call is waiting
-    A->>P: broker/resume (may poll)
+    A->>P: tools/call collect_result (may poll)
     P-->>A: pending_approval (the token is not spent)
     H->>P: POST /api/approvals/{id}/approve
     P->>T: execute now, with the vaulted credential
     T-->>P: result
     P-->>H: the outcome, without the result
-    A->>P: broker/resume
+    A->>P: tools/call collect_result
     P-->>A: executed, with the result (the token is spent)
 ```
 
@@ -715,14 +722,39 @@ results belong to the agent that asked. If the sealed outcome cannot be stored a
 attempts, the approver is told so (503, and `outcome:unstored` on the trail row): the call ran
 and the chain says so, but the agent will not be able to collect it.
 
-**Collecting** (`Resume`). `broker/resume` with the token. While the call is still parked the
-token is not spent and the answer is `pending_approval`, so the agent may poll. Once decided, one
-conditional `UPDATE` spends the token (the first caller wins), the sealed outcome is opened,
-deleted and delivered once. A decision taken late in the window leaves a grace period
+**Collecting** (`Resume`). The `collect_result` tool with the token. While the call is still
+parked the token is not spent and the answer is `pending_approval`, so the agent may poll. Once
+decided, one conditional `UPDATE` spends the token (the first caller wins), the sealed outcome is
+opened, deleted and delivered once. A decision taken late in the window leaves a grace period
 (`PAM_APPROVAL_GRACE_MIN`, 5 minutes) to collect.
 
-`broker/withdraw` lets the agent cancel its own parked call. A call nobody decides is swept at
-its expiry and recorded as `broker.approval.expired`.
+The `withdraw_call` tool lets the agent cancel its own parked call (`WithdrawByToken`). A call
+nobody decides is swept at its expiry and recorded as `broker.approval.expired`.
+
+**Two tools that are not brokered calls** (`api/tool_parked.go`, `policy/reserved.go`). The
+same two operations exist as JSON-RPC methods, `broker/resume` and `broker/withdraw`, and for a
+long time only as those. A standard MCP client gives its model the tools a server lists and
+cannot send another method, so the tools are what such a client uses; both doors lead to the
+same two functions (`collectParked`, `withdrawParked`) and write the same rows. Neither door
+goes through `ProcessCall`, and for the tools that takes a decision in the dispatcher:
+
+- The token is a bearer. A brokered call's arguments go into the chain row and the argument
+  store; a token that rested there would outlive the call it opens. `answerParked` reads the one
+  argument itself, as a declared schema would be read, and a refusal echoes no value.
+- No rule is consulted. The token is bound to the subject that parked the call
+  (`PeekResumeToken(hash, subject)`), which is all the authorization collecting ever had. So the
+  two names are reserved (`policy.ReservedTool`): a policy with a rule on one does not load,
+  the registry takes nothing under one, and an upstream tool, brokered as `<target>__<tool>`,
+  cannot spell one.
+- Waiting is not a call. Nothing here is counted by the rate limit or the risk signals, and a
+  poll or a refusal writes no row. A delivered outcome writes `resumed`, which the daily budget
+  counts (§4.2).
+
+Because a model reads the result it is given and not this document, a `pending_approval`
+outcome carries `next`, a sentence naming the tool to call, and the `initialize` instructions
+name both. A refusal is a tool result with `isError` rather than a JSON-RPC error, for the same
+reason. What a standard client still cannot do: be told when a human decides (no
+server-initiated stream is opened, so the model must ask again), or recover a token it lost.
 
 **Decision links** (`PAM_APPROVAL_LINKS`, `api/approval_links.go`). The parked call's alert can
 carry one signed, single-use link per eligible approver (never an owner of the call), so a human
@@ -1087,6 +1119,9 @@ These are in the source, usually as a comment beside the code that has the limit
   linkage, signatures and digests, and carries the server's own verification, signed.
 - **Session ids and client names are declared, not verified.** They reassemble a run; they
   decide nothing.
+- **Nothing is pushed to an agent.** `GET /mcp` is 405: a parked call's outcome waits to be
+  collected (`collect_result`), and an agent that never asks, or that lost its resume token,
+  never gets it.
 - **A scope is a label in the record**, not a constraint on what executes.
 - **Exact-value redaction skips secrets shorter than 8 bytes**: replacing them would shred
   ordinary text, and a credential that short is a misconfiguration.
@@ -1103,7 +1138,7 @@ In this order, about a dozen files carry the whole mechanism:
 | How it is wired | `cmd/pamvmcp/main.go` (`run`), `cmd/pamvmcp/custody.go` |
 | The front door | `internal/api/mcp_handlers.go`, `internal/mcp/session.go` |
 | The decision loop | `internal/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
-| Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`) |
+| Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`), `internal/api/tool_parked.go` |
 | Policy | `internal/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
 | Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go` |
 | The vault | `internal/vault/vault.go`, `internal/store/store.go` (the AAD functions) |
@@ -1122,6 +1157,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
-| 2026-11-28 | After v0.1.45 (unreleased): §2 names `repodocs`, the test-only package behind the root README's TL;DR. |
+| 2026-11-28 | Phase 45 (v0.1.46): §4.1 the two tools every caller is listed and where a call for one leaves the path; §9 they are native and not registered; §11 collecting and withdrawing by tool, why neither is a brokered call, what a standard client still cannot do; §19 nothing is pushed to an agent; §20 `api/tool_parked.go`. |
+| 2026-11-28 | After v0.1.45 (released with v0.1.46): §2 names `repodocs`, the test-only package behind the root README's TL;DR. |
 | 2026-11-28 | Phase 44 (v0.1.45): §4.3 the gates in their new order (arguments stored before the delegated subset and the schema) and what happens after an execution when the requester hangs up; §11 an outcome that cannot be stored; §12.1 the bounded summary and the three rows with nothing behind their digest; §16 the rule about the requester. |
 | 2026-11-27 | First version, written from the code at v0.1.44 (`f2a9048`): the start-up order, the life of a tool call gate by gate, identity, the three authorization layers, the policy engine, the vault, each tool, the guardrails, approval, the two trails, containment, lifecycle, the replica model, the fail-closed table, storage, deployment and tests, stated limits, a reading order. |

@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–44 (v0.1.45); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-28 · Reflects: Phases 0–45 (v0.1.46); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -868,6 +868,7 @@ fails the build.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 45 (v0.1.46): no new finding. G23's withdrawal and Phase 4's collection are tools as well as methods (`withdraw_call`, `collect_result`); the resume token they carry is kept out of the chain and the argument store. |
 | 2026-11-28 | Phase 44 (v0.1.45) closes G50–G55 and the documentation drift, one commit each. |
 | 2026-11-28 | Review of Phases 31–43 recorded: G50–G55 and the documentation drift, all open. |
 | 2026-10-22 | Review fixes (v0.1.30) close G40–G49, one commit each. |

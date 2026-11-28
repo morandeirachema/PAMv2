@@ -30,6 +30,9 @@ rules:
   # Anything else over SSH on a production host parks for an approver. The
   # approver must belong to one of the named groups AND must not be the human
   # who owns the agent (four-eyes). The window is narrowed to five minutes.
+  # The agent fetches the outcome with the `collect_result` tool (or cancels
+  # with `withdraw_call`). Those two need no rule and may not have one: a
+  # policy that names either does not load.
   - id: prod-ssh-approval
     tool: ssh_exec
     when:

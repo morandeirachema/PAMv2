@@ -25,8 +25,8 @@ import (
 // keys and the workload tokens of Phase 26 keep working exactly as before.
 //
 // Two scopes: pam:inventory admits the listings (tools/list, list_targets,
-// list_credentials); pam:tools admits every other tools/call, broker/resume
-// and broker/withdraw. Opening a session (initialize, ping) needs either. A
+// list_credentials); pam:tools admits every other tools/call (collect_result
+// and withdraw_call among them), broker/resume and broker/withdraw. Opening a session (initialize, ping) needs either. A
 // token from an issuer marked `scopes: ignore` is not gated at all, which is
 // what attested workload tokens (Kubernetes service accounts, SPIFFE JWT-SVIDs,
 // neither of which carries a scope) need.
@@ -149,6 +149,8 @@ func requiredScope(req mcp.Request) string {
 		case "list_targets", "list_credentials":
 			return ScopeInventory
 		}
+		// Every other tool, collect_result and withdraw_call included (Phase
+		// 45): they are held to the scope their methods are.
 		return ScopeTools
 	case "broker/resume", "broker/withdraw":
 		return ScopeTools

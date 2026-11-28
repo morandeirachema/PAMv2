@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–44 (v0.1.45). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–45 (v0.1.46). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -461,8 +461,8 @@ fetches `/.well-known/oauth-protected-resource/mcp` (RFC 9728: `resource`,
 the resource *and* its issuer's `audience`; a token for another MCP server is a 401.
 
 Two scopes: `pam:inventory` admits `tools/list`, `list_targets` and `list_credentials`;
-`pam:tools` admits every other `tools/call`, `broker/resume` and `broker/withdraw`; either opens
-a session. A request outside the token's scopes is a 403 with `error="insufficient_scope",
+`pam:tools` admits every other `tools/call` (`collect_result` and `withdraw_call` among them),
+`broker/resume` and `broker/withdraw`; either opens a session. A request outside the token's scopes is a 403 with `error="insufficient_scope",
 scope="…"` and JSON-RPC error `-32001`; nothing is chained or counted, and
 `auth.insufficient_scope` is recorded under the agent at most once a minute. A token with no
 scope may do nothing. Mark an issuer `scopes: ignore` for attested workload tokens that carry
@@ -1425,6 +1425,9 @@ Writing good policy:
   authenticate.
 - A rule with `require_approval` must list `approvers`; `ttl_seconds` on an `allow` or `deny`
   is a load error, not a no-op.
+- `collect_result` and `withdraw_call` are **reserved**: no rule may name them, and a policy that
+  does is a load error. An agent collects or withdraws a call it parked without a rule (§9.2); a
+  rule that names no tool is simply never consulted for them.
 
 A bad policy file stops the server at startup with the rule id and the problem. While running,
 the policy file and the deny list are re-read every `PAM_CONFIG_RELOAD_SEC` (30 s): a good edit
@@ -1771,8 +1774,9 @@ another agent opened, forged or expired is `404` (re-initialize); an unknown pro
 is `400`; a disabled or expired key is `401` on the next request. Session ids are signed, not
 stored: any replica accepts a session another replica minted, so no load-balancer affinity is
 needed, and a client `DELETE` simply lets the id expire. A `tools/call` returns `{status: executed|denied|
-pending_approval|failed, result, reason, rule_id, call_id, resume_token?}`; `denied` and
-`failed` set `isError`, `pending_approval` does not.
+pending_approval|failed, result, reason, rule_id, call_id, resume_token?, next?}`; `denied` and
+`failed` set `isError`, `pending_approval` does not, and it carries `next`, a sentence naming
+the tool that collects it (§9.2).
 
 A bound agent (§6.3.1) sends its workload token in the same header, `Authorization: Bearer
 <token>`, and nothing else differs: the session, the tools, the limits and the trail are the
@@ -1839,6 +1843,64 @@ curl -s -XPOST $PAM/admin/mcp -H "X-API-Key: $TOKEN" -H "Mcp-Session-Id: $SID" -
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"pam___list_approvals","arguments":{}}}'
 ```
 
+### 9.2 What a standard client can and cannot do
+
+A standard MCP client (Claude Code, Claude Desktop, an IDE agent) gives its model two things
+from a server: the tools it lists and the `instructions` it answers `initialize` with. It sends
+`initialize`, `tools/list` and `tools/call`, and has no way to send any other method. So
+everything an agent does on PAMvMCP is a tool, the end of an approval included:
+
+| Tool | Argument | What it does |
+|---|---|---|
+| `collect_result` | `resume_token` | The outcome of a call of yours that answered `pending_approval`. Until a human has decided it answers `pending_approval` again and the token stays alive; once decided it answers the call's own outcome (`executed` with its result, `denied`, `failed`) **once**, and the token is spent |
+| `withdraw_call` | `resume_token` | Cancels a call of yours that is still parked: nothing runs, nobody can approve it any more, and `collect_result` then answers `failed`, withdrawn |
+
+```bash
+# the parked call answered {"status":"pending_approval","resume_token":"…","next":"…call collect_result…"}
+curl -s -XPOST $PAM/mcp -H "Authorization: Bearer $AGENT" -H "Mcp-Session-Id: $SID" -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"collect_result","arguments":{"resume_token":"<resume_token>"}}}'
+```
+
+They are not brokered calls, and that is deliberate:
+
+- **Every agent is listed them**, whatever the policy says, a delegated agent too (§6.11: they
+  are nobody's to delegate, and a child collects what it parked whatever subset it was handed).
+  No rule can name them (§7), and `POST /api/policy/evaluate` answers `400` for one instead of
+  an implicit deny that is not what happens. The authorization is the token: it is bound to
+  the agent that parked the call (to the delegation, for a delegated one), so anyone else's
+  `collect_result` is refused and spends nothing.
+- **The token is recorded nowhere.** A brokered call's arguments go to the chain row and the
+  argument store (§8); a resume token is a bearer, so these two never enter that path. What the
+  record shows is what it always showed: `broker.tool_call.resumed` when an outcome is delivered
+  (with the first 16 hex of the token's hash, `resume_jti:`), `broker.tool_call.withdrawn` when a
+  call is cancelled, each under the agent. A poll that finds the call still pending, and a
+  refusal, write nothing.
+- **Waiting is not a call.** The rate limit and the risk signals count calls, so an agent at
+  its limit can still poll for its answer. A delivered outcome counts against the daily budget,
+  as it did through the method.
+- A refusal (no such token, one already used, another agent's, a wrong argument) is a tool
+  result with `isError: true`, `status: failed` and the reason, not a JSON-RPC error, because a
+  result is what a client shows its model. `collect_result` sets `isError` as the collected call
+  would have: for `denied` and `failed`. `withdraw_call` answers the withdrawn call's outcome
+  (`failed`, "withdrawn by the requesting agent") **without** `isError`: the tool did what it
+  was asked.
+- With `PAM_OAUTH_RESOURCE` set they need `pam:tools` (§6.3.2). While the kill switch is engaged
+  they answer `failed` and the token is not spent (§10.1).
+
+What a standard client **cannot** do:
+
+- **Be told.** PAMvMCP opens no server-initiated stream (`GET /mcp` is `405`), so nothing is
+  pushed when a human decides. The model has to call `collect_result` again; the `next` of
+  every `pending_approval` answer and the server's instructions say so, and whether it does is
+  up to the client.
+- **Recover a lost token.** The token exists in the answer to the parked call and nowhere on the
+  server, which keeps only its hash. A model that loses that answer (a conversation closed or
+  compacted) cannot collect: an approved call still ran and the record shows it, and the sealed
+  outcome expires uncollected (§10). The token belongs to the agent, not to the session, so a
+  new session of the same agent that still holds it can collect.
+- **Send `broker/resume` or `broker/withdraw`.** The two JSON-RPC methods remain, for a client
+  written against PAMvMCP that can send them; they do exactly what the tools do.
+
 ## 10. Approving a parked call
 
 ```bash
@@ -1848,7 +1910,7 @@ curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/deny -d '{"re
 ```
 
 When a rule says `require_approval`, the agent's call is **parked**: nothing runs, the agent
-gets `{status: pending_approval, call_id, resume_token, expires_at}`, and the call appears in
+gets `{status: pending_approval, call_id, resume_token, expires_at, next}`, and the call appears in
 the queue above for the humans who may decide it (the rule's `approvers`, and administrators). Who may decide:
 
 - someone in one of the rule's `approvers` (matched against the human's username, role and
@@ -1861,9 +1923,11 @@ parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs t
 right then, with the just-in-time credential; the approver's response carries the status and
 the agent's name, never the result. On deny, the `reason` you give is what the agent reads.
 
-The agent may cancel what it asked for with `broker/withdraw {"token": "<resume_token>"}` (no
+The agent may cancel what it asked for with the `withdraw_call` tool (`{"resume_token": …}`; no
 approver needed; the call leaves the queue and its outcome reads "withdrawn"), and collects
-with `broker/resume {"token": "<resume_token>"}` over MCP:
+with the `collect_result` tool (`{"resume_token": …}`, §9.2). A client that can send its own
+JSON-RPC methods may use `broker/withdraw {"token": …}` and `broker/resume {"token": …}`
+instead: the same two operations. Either way:
 
 - while the call is parked it answers `pending_approval` and the token stays alive, so the
   agent may poll; in the moment between a human's decision and the result being stored it still
@@ -1898,7 +1962,8 @@ auditors), both demanding a reason that goes on the record:
   every replica is answered `denied: kill switch engaged: <reason>` before its arguments are
   stored or policy consulted (the chain records each as `broker.tool_call.stopped`, so the record
   shows every call that hit it, and an operator stop never counts as the agent's risk, rate or
-  denials); `broker/resume` and `broker/withdraw` answer `failed` **without spending the token**;
+  denials); `collect_result` and `withdraw_call` (and the methods `broker/resume` and
+  `broker/withdraw`) answer `failed` **without spending the token**;
   approvals answer `409` and the call stays parked; `initialize` and `tools/list` keep working, so
   agents fail legibly rather than mysteriously. The state is one row in the database that each
   replica re-reads at most once a second, so a stop thrown anywhere holds everywhere within a
@@ -2154,7 +2219,10 @@ validated never reaches an upstream.
 | A decision link says "this decision link is not valid" | It was used (by you or another click), the call was decided, withdrawn or expired, or the link was altered; decide in the console (§10.2) |
 | A decision link answers `403` | The human it was minted for was deleted, lost the approve role, or left the rule's groups since it was sent; the link is spent and the call waits for someone else (§10.2) |
 | Startup error naming `PAM_PUBLIC_URL` | `PAM_APPROVAL_LINKS` is on without it, it is not `https://` (plain `http` only on `localhost`), or it carries a user, query or fragment; or it is set while links are off |
-| `broker/resume` → invalid token | Spent already, expired, or you are not the agent that parked it |
+| `collect_result` → `failed: invalid, expired or already-used resume_token` (`broker/resume` → invalid token) | Spent already (an outcome is delivered once), expired, or you are not the agent that parked it |
+| `withdraw_call` → `failed: no parked call of yours matches that resume_token` | The call was decided, withdrawn or swept before you cancelled, or it is another agent's; `collect_result` fetches a decided call's outcome |
+| The model never fetches an approved call's result | A standard client is not told when a human decides (§9.2): the model must call `collect_result` again with the `resume_token` it was given; if it lost the token, the call ran and the record has it, and the result is gone |
+| Startup or reload error `tool "collect_result" is reserved` | A rule names `collect_result` or `withdraw_call`; no rule decides them (§7): delete it |
 | `502 upstream discovery failed` on pin | The upstream refused or is unreachable: check the URL, the credential, TLS (`PAM_UPSTREAM_CA`) |
 | `<target>__<tool>` → `failed: … changed since it was pinned` | The upstream altered the tool; review and re-pin |
 | `400 plaintext http:// upstream refused` | Use `https://`, or `PAM_UPSTREAM_ALLOW_HTTP=true` in a lab |
@@ -2163,6 +2231,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 45 (v0.1.46): §9.2 what a standard client can and cannot do (the `collect_result` and `withdraw_call` tools, why they are not brokered calls, what such a client still cannot do); §9 the `next` of a pending outcome; §10 collecting and cancelling by tool; §10.1 the kill switch holds both; §7 the two reserved names; §6.3.2 their scope; §13 four rows. |
 | 2026-11-28 | Phase 44 (v0.1.45): §8 a refused call keeps its full arguments (three exceptions named) and the sensitive-result note names `delegate`; troubleshooting gains the approval that answers 503 because its outcome could not be stored. A call, a decision or an administrative change now runs to its end when your client hangs up. |
 | 2026-11-22 | Follow-ups (v0.1.44): §6.17 a `SELECT` that reads no table (`SELECT WITHOUT QUERY`) runs in both modes; troubleshooting gains the `db plan: … permission was denied` row (a write refused at plan time by the user's own permissions, before anything runs). |
 | 2026-10-23 | Phase 43 (v0.1.43): §8.3 evidence packs (what a pack holds, how a period is cut, `audit.export`, `pamvmcp -verify-export` with `-trust`, `-head`, `-previous` and `-allow-unanchored`, what the verifier cannot do) and posture (`GET /api/posture`, menu 13, `pam___posture`); §9.1 the tool, §4.1 menu 13, §13 five rows. |

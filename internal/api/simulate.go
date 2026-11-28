@@ -98,6 +98,12 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "tool name must match ^[A-Za-z0-9_-]{1,64}$")
 		return
 	}
+	// No rule decides a reserved tool (Phase 45), so the implicit deny an
+	// evaluation would answer is not what the front door does.
+	if policy.ReservedTool(in.Tool) {
+		writeError(w, http.StatusBadRequest, in.Tool+" is answered without policy: an agent may always collect or withdraw a call it parked")
+		return
+	}
 	var del *store.Delegation
 	if in.Delegation != 0 {
 		d, err := s.store.GetDelegation(r.Context(), in.Delegation)

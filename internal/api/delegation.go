@@ -13,6 +13,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -147,6 +148,11 @@ func (t *delegateTool) Execute(ctx context.Context, p *auth.Principal, args brok
 	// bound to a target needs that target granted to every agent in the chain.
 	caller := broker.CallerOf(parent)
 	for _, name := range tools {
+		// The two tools over a parked call are every agent's (Phase 45): a
+		// delegation neither hands them out nor holds them back.
+		if policy.ReservedTool(name) {
+			return broker.Result{}, fmt.Errorf("tool %s needs no delegation: every agent may collect or withdraw a call it parked", name)
+		}
 		tool, known := t.s.opts.Broker.Registry().Get(name)
 		if !known || !parent.MayUse(name) || !t.s.opts.Broker.Engine().MayEverAllow(caller, name) {
 			return broker.Result{}, fmt.Errorf("tool %s cannot be delegated: the delegating agent may not call it", name)

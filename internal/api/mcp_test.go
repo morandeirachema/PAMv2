@@ -173,12 +173,12 @@ func TestMCPFrontDoor(t *testing.T) {
 
 	// tools/list is narrowed by policy: rogue is not in creds' agents.
 	_, out := h.rpc(h.botKey, sid, "2025-03-26", "tools/list", nil)
-	if names := toolNames(out); strings.Join(names, ",") != "list_credentials,list_targets" { // ssh_exec hidden: no rule could allow it
+	if names := ruledTools(t, out); strings.Join(names, ",") != "list_credentials,list_targets" { // ssh_exec hidden: no rule could allow it
 		t.Fatalf("bot tools: %v", names)
 	}
 	rsid := h.initialize(h.rogueKey)
 	_, out = h.rpc(h.rogueKey, rsid, "", "tools/list", nil)
-	if names := toolNames(out); strings.Join(names, ",") != "list_targets" {
+	if names := ruledTools(t, out); strings.Join(names, ",") != "list_targets" {
 		t.Fatalf("rogue tools: %v", names)
 	}
 
@@ -296,6 +296,25 @@ func toolNames(out map[string]any) []string {
 	var names []string
 	for _, tl := range out["result"].(map[string]any)["tools"].([]any) {
 		names = append(names, tl.(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+// ruledTools is a tools/list as policy narrows it: the names without the two
+// tools over a parked call, which every agent is listed whatever the rules
+// say (Phase 45) and which must therefore be there.
+func ruledTools(t *testing.T, out map[string]any) []string {
+	t.Helper()
+	names, parked := []string{}, 0
+	for _, n := range toolNames(out) {
+		if policy.ReservedTool(n) {
+			parked++
+			continue
+		}
+		names = append(names, n)
+	}
+	if parked != 2 {
+		t.Fatalf("tools/list does not offer collect_result and withdraw_call: %v", toolNames(out))
 	}
 	return names
 }

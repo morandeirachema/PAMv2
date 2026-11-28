@@ -119,6 +119,12 @@ rules:
 	}
 	resp, _ = h.rpc(inv, sid, "2025-06-18", "broker/resume", map[string]any{"token": "x"})
 	wantScopeRefusal(t, resp, "pam:tools", metaURL)
+	// The two tools over a parked call are held to the scope their methods are
+	// (Phase 45), though no rule governs them.
+	for _, name := range []string{"collect_result", "withdraw_call"} {
+		resp, _ = h.rpc(inv, sid, "2025-06-18", "tools/call", map[string]any{"name": name, "arguments": map[string]any{"resume_token": "x"}})
+		wantScopeRefusal(t, resp, "pam:tools", metaURL)
+	}
 	if n := len(mustChain(t, h)); n != chainBefore {
 		t.Fatalf("a scope refusal reached the chain: %d -> %d rows", chainBefore, n)
 	}
@@ -153,6 +159,11 @@ rules:
 	_, out = h.rpc(both, sid2, "2025-06-18", "tools/call", map[string]any{"name": "ssh_exec", "arguments": map[string]any{"target": "web-01", "command": "uptime"}})
 	if sc := callResult(t, out); sc["status"] != "denied" {
 		t.Fatalf("pam:tools should reach policy: %v", sc)
+	}
+	// ...and reaches the two tools: the answer is theirs (no such token), not a scope refusal.
+	_, out = h.rpc(both, sid2, "2025-06-18", "tools/call", map[string]any{"name": "collect_result", "arguments": map[string]any{"resume_token": "x"}})
+	if sc := callResult(t, out); sc["status"] != "failed" || sc["isError"] != true || !strings.Contains(sc["reason"].(string), "resume_token") {
+		t.Fatalf("collect_result under pam:tools: %v", sc)
 	}
 	// A token with no scope from an enforcing issuer may do nothing, not even open a session.
 	resp, _ = h.rpc(token(""), "", "", "initialize", map[string]any{"protocolVersion": "2025-06-18"})

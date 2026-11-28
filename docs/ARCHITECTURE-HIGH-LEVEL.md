@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–44 shipped (v0.1.45) (status column below).
+> Last updated: 2026-11-28 · Reflects: Phases 0–45 shipped (v0.1.46) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -143,6 +143,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Broker** | The one decision loop: validate → policy → capability backstop → chain → execute → chain; parks approvals; caps results | ✅ Phase 2 |
 | **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
+| **Approvals from a standard client** | `collect_result` and `withdraw_call`: the end of an approval as tools, for clients that can call tools and nothing else. Listed for every agent, answered by the front door outside the broker's loop (no rule, and the resume token recorded nowhere), writing the rows `broker/resume` and `broker/withdraw` write | ✅ Phase 45 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
 | **SSH certificates** | An `ssh_ca` credential: hosts trust a certificate authority only the vault holds and have no password; each call presents a certificate signed for it alone (one principal, minutes of validity, the call in its key id, optionally one network), recorded before it is presented | ✅ Phase 34 |
 | **Native tool: `db_query`** | One SQL statement on a PostgreSQL database with the JIT-injected role password; read-only enforced by the server; writes park | ✅ Phase 10 |
@@ -367,7 +368,7 @@ sequenceDiagram
     BR->>BR: approver ∈ rule's groups · approver ≠ agent owner · agent still valid
     BR->>AC: approval.granted
     BR->>BR: execute (JIT) and remember the outcome
-    Ag->>BR: broker/resume {resume_token} (single use, bound to this agent)
+    Ag->>BR: tools/call collect_result {resume_token} (single use, bound to this agent)
     BR->>AC: tool_call.resumed
     BR-->>Ag: result
 ```
@@ -376,6 +377,13 @@ While the **kill switch** (Phase 22) is engaged, step 1 is answered `denied` bef
 4 is refused with 409 and the call stays parked, and step 8 answers `failed` without spending the
 token. A stop loses nothing in this flow; releasing it lets the flow continue where it was. Killing
 one agent instead withdraws its parked calls outright and suspends its key on every replica.
+
+Step 8 is a tool (Phase 45), because a standard MCP client can call tools and send no other
+method; `broker/resume` is the same step for a client that can. The front door answers it without
+the broker's loop: the token is a bearer and is recorded nowhere, and no rule decides who may
+collect, since the token is bound to the agent that parked the call. Before step 4 the same call
+answers `pending_approval` and the token stays alive, so the agent polls; nothing is pushed to
+it. `withdraw_call` cancels the call instead, any time before step 4.
 
 With **decision links** (Phase 38) step 4 can come from chat: the alert carries one link per human the rule names, signed for this call and stored only as a hash; the human's POST is spent once and then runs exactly the console's checks under that human's name. The link is a credential for one decision: who holds it decides as its human until the call's window closes, which is why the manual asks for per-human delivery.
 
@@ -432,6 +440,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 45 (v0.1.46).** Approvals from a standard MCP client: collecting and withdrawing a parked call are tools (`collect_result`, `withdraw_call`) as well as methods. No change to zones; one component row; §6.2 step 8 is a tool call, answered outside the broker's loop. |
 | 2026-11-28 | **Phase 44 (v0.1.45).** The review of Phases 31–43 (G50–G55). No change to zones or components. One property is added to every flow in §6: what is recorded after an execution or a decision no longer depends on the agent or the approver staying connected. |
 | 2026-11-22 | **Follow-ups (v0.1.44).** The toolchain past GO-2026-6859 and what the first live SQL Server runs found in `db_query` (a SELECT that reads no table, a write refused at plan time). No change to zones or flows. |
 | 2026-10-23 | **Phase 43 (v0.1.43).** Evidence packs and posture (§3): the record crosses out of Zone 1 to an auditor as a signed file checked offline, the trust anchored in a key archived out of band and carried forward by the signer lineage; a posture report over the inventory. No new zone and no new inbound flow; one outward artefact named. |

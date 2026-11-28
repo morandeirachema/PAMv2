@@ -11,6 +11,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/policy"
 )
 
 // mcpRoutes is the agent front door: the Streamable HTTP transport at /mcp.
@@ -169,19 +170,18 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 				"protocolVersion": sess.Version,
 				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 				"serverInfo":      map[string]any{"name": "pamvmcp", "version": s.opts.Version},
+				// The instructions name the two tools (Phase 45): a standard client
+				// gives its model this text and the tool list, and nothing else.
 				"instructions": "Every tool call is authorized against policy and audited. A result with status " +
-					"pending_approval is waiting for a human approver; denied and failed are final.",
+					"pending_approval is waiting for a human approver: call " + policy.ToolCollectResult + " with its resume_token " +
+					"to fetch the outcome once it is decided (until then it answers pending_approval again), or " +
+					policy.ToolWithdrawCall + " to cancel the call. denied and failed are final.",
 			}, nil
 		},
 		"notifications/initialized": func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil },
 		"ping":                      func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil },
 		"tools/list": func(context.Context, json.RawMessage) (any, *mcp.Error) {
-			tools := s.opts.Broker.ToolsFor(id)
-			out := make([]map[string]any, 0, len(tools))
-			for _, t := range tools {
-				out = append(out, map[string]any{"name": t.Name(), "description": t.Description(), "inputSchema": broker.JSONSchema(t)})
-			}
-			return map[string]any{"tools": out}, nil
+			return map[string]any{"tools": s.listedTools(id)}, nil
 		},
 		"tools/call": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
 			var p struct {
@@ -193,6 +193,12 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			}
 			if p.Arguments == nil {
 				p.Arguments = map[string]any{}
+			}
+			// collect_result and withdraw_call are answered here and never enter the
+			// broker's loop (Phase 45): their argument is a bearer, and they need no
+			// rule. See tool_parked.go.
+			if policy.ReservedTool(p.Name) {
+				return s.answerParked(ctx, id, p.Name, p.Arguments), nil
 			}
 			call := broker.Call{SessionID: sess.ID, Client: s.sessions.Get(sess.ID, id.Subject()).Client(), Tool: p.Name, Args: p.Arguments}
 			// Volume controls first: a limited agent costs the broker nothing.
@@ -209,7 +215,8 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			return toolResult(out), nil
 		},
 		// broker/withdraw cancels the caller's own parked call by its resume token
-		// (gap G23). You may always cancel what you asked for; it needs no approver.
+		// (gap G23). A PAMvMCP extension method; the withdraw_call tool is the
+		// same operation for a client that can only call tools (Phase 45).
 		"broker/withdraw": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
 			var p struct {
 				Token string `json:"token"`
@@ -217,20 +224,15 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			if err := json.Unmarshal(params, &p); err != nil || p.Token == "" {
 				return nil, mcp.Errorf(mcp.CodeInvalidParams, "broker/withdraw requires a token")
 			}
-			out, ok := s.opts.Broker.WithdrawByToken(ctx, id, p.Token)
+			out, ok := s.withdrawParked(ctx, id, p.Token)
 			if !ok {
 				return nil, mcp.Errorf(mcp.CodeInvalidParams, "no parked call of yours matches that token")
-			}
-			// A refusal by the kill switch changed nothing (Phase 22): the call
-			// stays parked, so there is no withdrawal to record.
-			if !broker.IsKillSwitchRefusal(out) {
-				s.audit(ctx, id.AgentName, broker.ActionToolCallWithdrawn, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
 			}
 			return toolResult(out), nil
 		},
 		// broker/resume collects a parked call's outcome with its single-use token.
-		// A PAMvMCP extension method: the result belongs to the token, so it is
-		// not reachable through tools/call.
+		// A PAMvMCP extension method; the collect_result tool is the same
+		// operation for a client that can only call tools (Phase 45).
 		"broker/resume": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
 			var p struct {
 				Token string `json:"token"`
@@ -238,12 +240,9 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			if err := json.Unmarshal(params, &p); err != nil || p.Token == "" {
 				return nil, mcp.Errorf(mcp.CodeInvalidParams, "broker/resume requires a token")
 			}
-			out, ok := s.opts.Broker.Resume(ctx, id, p.Token)
+			out, ok := s.collectParked(ctx, id, p.Token)
 			if !ok {
 				return nil, mcp.Errorf(mcp.CodeInvalidParams, "invalid, expired or already-used resume token")
-			}
-			if out.Status != broker.StatusPendingApproval && !broker.IsKillSwitchRefusal(out) {
-				s.audit(ctx, id.AgentName, broker.ActionToolCallResumed, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
 			}
 			return toolResult(out), nil
 		},
@@ -276,8 +275,12 @@ func callDetail(id *agentid.Identity, c broker.Call, out broker.Outcome) string 
 // block plus structured content, with isError true when the tool did not do the
 // thing. A DENIAL counts: a client that trusts the flag would otherwise read a
 // refusal as a successful call that returned some text. pending_approval is
-// deliberately NOT an error — the call is waiting for a human.
+// deliberately NOT an error — the call is waiting for a human — and it says
+// what to call next (Phase 45).
 func toolResult(out broker.Outcome) map[string]any {
+	if out.Status == broker.StatusPendingApproval {
+		out.Next = pendingNext
+	}
 	raw, _ := json.Marshal(out)
 	return map[string]any{
 		"content":           []map[string]any{{"type": "text", "text": string(raw)}},

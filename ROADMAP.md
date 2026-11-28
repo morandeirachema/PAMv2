@@ -521,6 +521,8 @@ standing against time-bound grants, agents by status and review coverage.
 > not have (cloud discovery scanners and origin IDs, protection of developer tokens on endpoints,
 > inspection of agent-to-agent traffic); left for later, an activity map over the chain and
 > ephemeral logins on SQL Server.
+>
+> Phase 45 shipped on 2026-11-28 (v0.1.46); 46–48 remain.
 
 | What prompted it | Where it comes from | Phase |
 |---|---|---|
@@ -529,24 +531,47 @@ standing against time-bound grants, agents by status and review coverage.
 | A policy that "ties together the users who can start a session, the agents they operate through, and the specific tools on a particular MCP server"; audits that carry agent and user identity | Idira *Access Policies for MCP Tool Execution* (2026-08-02) | 47 |
 | The broker as the OAuth client of an MCP server: it keeps the server's OAuth app, and *Automatic OAuth App Registration* registers it by DCR | Idira (2026-07-13, 2026-10-22) | 48 |
 
-### Phase 45 — Approvals from a standard MCP client ⬜ (v0.1.46)
+### Phase 45 — Approvals from a standard MCP client ✅ (2026-11-28, v0.1.46)
 
 A parked call is collected with `broker/resume` and cancelled with `broker/withdraw`, two JSON-RPC
 methods of PAMvMCP's own (Phase 4, gap G23). A standard MCP client gives its model the tools the
-server lists and has no way to send another method, so from one a `require_approval` call is
-approved, runs, and its result can never be fetched: only `allow` rules are usable. Two native
+server lists and has no way to send another method, so from one a `require_approval` call was
+approved, ran, and its result could never be fetched: only `allow` rules were usable. Two native
 tools, `collect_result {resume_token}` and `withdraw_call {resume_token}`, do what the methods do,
 through the same `Broker.Resume` and `Broker.WithdrawByToken`.
 
-- They are answered by the dispatcher, not by `ProcessCall`: the token is a bearer, so it must
-  reach neither the chain's `args:` summary nor the argument store, and collecting what you parked
-  needs no rule, as now. The `resumed` and `withdrawn` rows are the ones the methods write.
-- Listed for every agent; the two names are reserved (no policy rule and no pinned upstream tool
-  may take them); under `PAM_OAUTH_RESOURCE` they need `pam:tools`; the kill switch holds them as
-  it holds the methods, without spending the token. The methods stay.
-- A `pending_approval` outcome and the server's `instructions` name the tool to call. The manual
-  §9 says what a standard client can and cannot do.
-- No migration (`0029` unused), no env var, no new action.
+- They are answered by the dispatcher (`api.answerParked`), not by `ProcessCall`: the token is a
+  bearer, so it reaches neither the chain's `args:` summary nor the argument store, and
+  collecting what you parked needs no rule, as before. The `resumed` and `withdrawn` rows are
+  the ones the methods write, by the same code (`api.collectParked`, `api.withdrawParked`).
+  Waiting is not a call: nothing here counts against the rate limit or the risk signals.
+- Listed for every agent, a delegated one included; the two names are reserved
+  (`policy.ReservedTool`): a policy with a rule on one does not load, the registry takes nothing
+  under one, an upstream tool (`<target>__<tool>`) cannot spell one, `policy/evaluate` answers
+  400 for one and `delegate` refuses to hand one out. Under `PAM_OAUTH_RESOURCE` they need
+  `pam:tools`; the kill switch holds them as it holds the methods, without spending the token.
+  The methods stay.
+- A `pending_approval` outcome carries `next`, a sentence naming the tool to call, and the
+  server's `instructions` name both. A refusal is a tool result with `isError` (what a client
+  shows its model), never a JSON-RPC error; `withdraw_call` answers the withdrawn call's outcome
+  without `isError`. The manual §9.2 says what a standard client can and cannot do: it is not
+  told when a human decides, and a token it loses is gone.
+- **Proof** (`api.TestCollectFromAStandardClient`, `TestWithdrawFromAStandardClient`,
+  `TestParkedToolsRefuseBadArguments`, `TestParkedToolsUnderTheKillSwitch`,
+  `TestParkedToolsNeedNoRule`, `TestDelegatedAgentCollects`, `TestOAuthProtectedResource`;
+  `policy.TestReservedTools`, `TestLoadRejects`; `broker.TestRegistryRefusesReservedNames`): with
+  nothing but `initialize`, `tools/list` and `tools/call`, an agent no rule matches is listed
+  both tools; a call parks, polls as pending without spending its token, is approved, and its
+  result is collected once, from a session opened since; another agent's collection, a second
+  one and every malformed argument are `failed` results that echo no token and leave no row;
+  the chain holds `pending`, `approval.granted`, `requested`, `executed`, `resumed` and the
+  argument store holds the parked call's arguments and not the token's; a withdrawal is the
+  owner's alone and its call can no longer be approved; the kill switch refuses both and the
+  call and its token survive it; a rate-limited agent still collects; a delegated child handed
+  one tool collects what it parked and its delegator cannot. Probes: with the dispatcher's branch
+  removed every one of those `api` tests fails; recording the collection's arguments fails the
+  first on the trail.
+- No migration (`0029` unused), no env var, no new action, no route.
 
 ### Phase 46 — A stop for one target ⬜ (v0.1.47)
 

@@ -112,8 +112,14 @@ type Registry struct {
 // NewRegistry returns an empty registry.
 func NewRegistry() *Registry { return &Registry{tools: map[string]Tool{}} }
 
-// Register adds a tool; the last registration for a name wins.
+// Register adds a tool; the last registration for a name wins. A reserved
+// name (policy.ReservedTool, Phase 45) is not registered: the front door
+// answers it before the registry is consulted, so a tool under it could be
+// listed and never called.
 func (r *Registry) Register(t Tool) {
+	if policy.ReservedTool(t.Name()) {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.tools[t.Name()] = t
@@ -173,6 +179,10 @@ type Outcome struct {
 	ApprovalID  string     `json:"approval_id,omitempty"`
 	ResumeToken string     `json:"resume_token,omitempty"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	// Next tells an agent what to do with a pending_approval outcome (Phase
+	// 45): which tool collects it and which withdraws it. The front door sets
+	// it on what it hands out; nothing stored or chained carries it.
+	Next string `json:"next,omitempty"`
 	// Agent is set only on the outcome a human decision returns (gap G36), so
 	// the approver's trail can name whose call was decided; an agent's own
 	// outcomes never carry it.

@@ -217,6 +217,37 @@ func TestToolsFor(t *testing.T) {
 	}
 }
 
+// namedTool is an echo under another name.
+type namedTool struct {
+	*echoTool
+	name string
+}
+
+func (n namedTool) Name() string { return n.name }
+
+// TestRegistryRefusesReservedNames (Phase 45): nothing is registered under a
+// name the front door answers itself, so no tool can be listed there and
+// never called, under a policy that would allow anything.
+func TestRegistryRefusesReservedNames(t *testing.T) {
+	b, _ := newBroker(t, "rules:\n  - id: anything\n    effect: allow\n", memstore.New())
+	before := len(b.Registry().List())
+	for _, name := range []string{policy.ToolCollectResult, policy.ToolWithdrawCall} {
+		b.Registry().Register(namedTool{&echoTool{}, name})
+		if _, ok := b.Registry().Get(name); ok {
+			t.Errorf("%s was registered", name)
+		}
+	}
+	b.Registry().Register(namedTool{&echoTool{}, "billing__collect_result"}) // an upstream's own tool of that name is its own
+	if got := len(b.Registry().List()); got != before+1 {
+		t.Fatalf("registry holds %d tools, want %d", got, before+1)
+	}
+	for _, tl := range b.ToolsFor(bot) {
+		if policy.ReservedTool(tl.Name()) {
+			t.Errorf("ToolsFor lists %s", tl.Name())
+		}
+	}
+}
+
 func TestFieldEscapes(t *testing.T) {
 	if f := Field("a b:c \"q\" \n", 100); strings.Contains(f, "\n") || !strings.HasPrefix(f, `"`) {
 		t.Fatal(f)
