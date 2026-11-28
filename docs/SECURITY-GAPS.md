@@ -972,13 +972,17 @@ one second, thirty seconds and just under two minutes later takes nothing; the c
 connects the credential and it stays; a login nobody completed is left inside the grace and
 removed past it). The test fails on the sweep with no grace.
 
-### G58. The decision link's page does not say for whom the call was made — open
+### G58. The decision link's page does not say for whom the call was made — closed (Phase 49)
 
 Low. Phase 47 shows the human behind a session wherever an approver decides: the queue
 (`user`), the alert card (*For user*), the console. The page a decision link opens (Phase 38),
 and its JSON form, are built from `linkView`, which was not given the field. An approver who
 decides from the link, which is what the card is for, sees the agent and its owner and not the
 person the call was made for.
+
+*Closed:* `linkView` carries `user` and the page shows *For user* beside the owner. Proof:
+`api.TestTheHumanBehindASession` opens the link of the card it was sent and reads the user on
+the page and in its JSON form; it fails on the page before the fix.
 
 ### G59. With the front door off, a login is refused for a reason that is not the reason — open
 

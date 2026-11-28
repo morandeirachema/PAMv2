@@ -305,10 +305,14 @@ func (s *Server) linkRefused(ctx context.Context, ip, callID, reason string) {
 
 // linkView is what the page (or a JSON client) is shown of the call.
 type linkView struct {
-	CallID     string    `json:"call_id"`
-	Approver   string    `json:"approver"`
-	Agent      string    `json:"agent"`
-	Owner      string    `json:"owner"`
+	CallID   string `json:"call_id"`
+	Approver string `json:"approver"`
+	Agent    string `json:"agent"`
+	Owner    string `json:"owner"`
+	// User is the human behind the session that parked the call (Phase 47):
+	// whoever decides from the link reads for whom, as in the queue and on
+	// the card (gap G58).
+	User       string    `json:"user,omitempty"`
 	ActorChain string    `json:"actor_chain,omitempty"`
 	Tool       string    `json:"tool"`
 	Args       string    `json:"args"`
@@ -319,7 +323,7 @@ type linkView struct {
 
 func (s *Server) viewOf(o *openedLink) linkView {
 	p := o.parked
-	return linkView{CallID: p.CallID, Approver: o.link.Approver, Agent: p.Agent, Owner: p.Owner, ActorChain: p.ActorChain,
+	return linkView{CallID: p.CallID, Approver: o.link.Approver, Agent: p.Agent, Owner: p.Owner, User: p.SessionUser, ActorChain: p.ActorChain,
 		Tool: p.Tool, Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt}
 }
 
@@ -508,7 +512,7 @@ button{background:#000;color:#fff;border:1px solid #3f3;font:inherit;padding:4px
 {{if .Error}}<p class="err">{{.Error}}</p>
 {{else if .Done}}<p class="done">{{.Done}}</p><p class="sub">This link is spent. The agent collects the outcome with its resume token.</p>
 {{else}}{{with .View}}<p class="sub">You are deciding as <b>{{.Approver}}</b>. This link works once.</p>
-<dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
+<dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .User}}<dt>For user</dt><dd>{{.User}}</dd>{{end}}{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
 <dt>Tool</dt><dd>{{.Tool}}</dd>{{if .Rule}}<dt>Rule</dt><dd>{{.Rule}}</dd>{{end}}{{if .Reason}}<dt>Rule reason</dt><dd>{{.Reason}}</dd>{{end}}
 <dt>Call</dt><dd>{{.CallID}}</dd><dt>Expires</dt><dd>{{.ExpiresAt.UTC.Format "2006-01-02 15:04:05 MST"}}</dd></dl>
 <pre>{{.Args}}</pre>{{end}}

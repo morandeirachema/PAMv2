@@ -2009,7 +2009,8 @@ the queue above for the humans who may decide it (the rule's `approvers`, and ad
 - **never the agent's owner**, whatever their role. The accountable human and the approving
   human are two people, always.
 - **never the person the call was made for**, when the session has one (§6.3.4): the queue
-  shows them as `user`, the approval card as *For user*, no decision link is minted for them,
+  shows them as `user`, the approval card and the page a decision link opens as *For user*, no
+  decision link is minted for them,
   and their approve or deny is `403`, recorded `reason:four-eyes` like an owner's.
 
 At decision time the agent is checked again: a key disabled, expired or deleted since the call
