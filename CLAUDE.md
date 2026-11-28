@@ -79,6 +79,7 @@ Test style: prove the property end to end, not with mocks. `sshexec/sshtest` is 
 ## Conventions
 
 - **Living docs, same change.** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE-HIGH-LEVEL.md`, `docs/ARCHITECTURE-LOW-LEVEL.md`, `docs/AGENT-THREAT-MODEL.md` are updated with any change to structure, schema, wire formats, env vars or the audit vocabulary; each architecture doc ends with a change-log table and a `Reflects: Phases …` stamp.
+- **The README's TL;DR.** The root `README.md` opens with a `## TL;DR`. Its `- **Status**` line (release, phases shipped and planned, native tools, kinds of target) is held to `CHANGELOG.md`, `ROADMAP.md`, `internal/api/tools.go` and `internal/store/store.go` by `go test ./internal/repodocs`: update it in the change that releases, plans a phase or adds a tool, and the other bullets when what they say stops being true. Only the root README carries one. `docs/RESEARCH-*.md` are dated snapshots, not living docs.
 - **Sole authorship.** The maintainer, `Chema Morandeira <121612040+morandeirachema@users.noreply.github.com>`, is the only author: no `Co-authored-by` trailers, no AI or bot attribution in commits, PRs or files.
 - **Naming.** **PAMvMCP** in prose; lowercase `pamvmcp` only as an identifier. Target and agent names are `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, because `<target>__<tool>`).
 - **Fail closed, fail loud.** Bad config, an unloadable policy, an empty deny list, an unavailable chain: refuse at startup or refuse the call. Never execute what cannot be audited.

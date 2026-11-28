@@ -4,6 +4,10 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
+- README: a `## TL;DR` opens the root README (what PAMvMCP is, how one call goes, what an agent
+  can reach, who does what, the status, how to run it). Its status line is held to
+  `CHANGELOG.md`, `ROADMAP.md`, the tool registry and the target kinds by `TestRootStatusLine`
+  in `internal/repodocs`, a test-only package. No server code changed.
 - Roadmap: Phases 45–48 are planned (approvals from a standard MCP client, a stop for one
   target, the human behind a session, upstreams that need a login). Nothing is built.
 - Research notes, dated snapshots and not living documents: `docs/RESEARCH-IDIRA-2026-11.md`
