@@ -709,19 +709,60 @@ fronted. Idira makes the broker the server's OAuth client. A credential kind `oa
   unique index per target and user; `targets.user_login`; table `oauth_logins`). Two routes, six
   actions, no env var.
 
+## The closing run: Phases 49–50
+
+> Written 2026-11-28, when the maintainer asked for the build to go on to Phase 50. The run of
+> Phases 45–48 left two things on record as open, and they are the two phases. Every earlier
+> run ended with a code review (Phases 12, 18, the review tagged v0.1.30, and 44) and each
+> found something, so the review comes first and anything it finds is closed before new code
+> lands on top. Then the boundary Phase 47 stated about itself. Phase N ships as `v0.1.(N+1)`
+> and keeps migration `00(N−16)` whether or not it uses it.
+
+### Phase 49 — Fourth review, one commit each (gaps G56–…) ⬜ (v0.1.50)
+
+A code review of Phases 45–48 (`v0.1.45..v0.1.49`), which no audit has covered: the four
+phases added a second way into the approval flow, a stop that changes what a refusal means in
+the record, a human in the identity, and an OAuth client with an unauthenticated callback on
+the administration listener.
+
+- The method of Phase 44: every non-test source those phases added or changed and the request
+  path under them read again; the toolchain run for real; the living documents compared with
+  the code by script (routes, actions, environment variables, migrations, the README's status
+  line); and every behavioural finding confirmed by a throwaway probe before it is recorded.
+  Nothing is recorded that was not reproduced.
+- Recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) from G56 on, with severity, the
+  evidence and the fix; closed one commit each, every code fix with a test that fails on the
+  code before it.
+- No migration is expected (`0033` unused unless a finding needs one).
+
+### Phase 50 — The person behind a session, by who they are ⬜ (v0.1.51)
+
+Phase 47 recognises the human behind a session by the token's `sub`, and four-eyes compares
+that string with a PAMvMCP username. An identity provider whose `sub` is an opaque id (most of
+them) therefore names the user in the record and in policy, and does not stop that person from
+approving their own call. A PAMvMCP human can be bound to the subjects they sign in with.
+
+- `POST /api/users/{id}/subjects {issuer, subject}` and `DELETE`, for administrators; the
+  issuer must be one declared `delegation: user`; one human per (issuer, subject). A user
+  listing shows them.
+- The identity carries the issuer of the session's user beside the `sub`. Four-eyes, and the
+  decision links of an approval card, exclude the PAMvMCP human bound to that (issuer,
+  subject), as well as a username that equals the `sub`; the approval queue and the card name
+  that human when there is one.
+- Policy and the record are unchanged: `caller.user` and `user:` stay the verified `sub`, so a
+  rule and a row written before a binding existed mean what they meant.
+- Migration `0034` (`user_subjects`).
+
 ## What is left (after Phase 48)
 
-The four phases of this run are shipped. Nothing further is planned here. What the record says
-is open:
+The four phases of the run before are shipped; the two above are what is planned. What the
+record says is open, and where it goes:
 
-- **No code review has covered Phases 45–48** (`v0.1.45..v0.1.49`). Every earlier run ended
-  with one (Phases 12, 18, the review tagged v0.1.30, and 44), and each found something.
-- **Four-eyes by name** (Phase 47): the person a call was made for is recognised as an approver
-  only where the identity provider issues their PAMvMCP username as `sub`. A mapping from users
-  to provider subjects would close it; it is a schema change.
+- **No code review has covered Phases 45–48** (`v0.1.45..v0.1.49`): Phase 49.
+- **Four-eyes by name** (Phase 47): Phase 50.
 - **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
   upstream account. Binding the consenting browser to a PAMvMCP human would need that human to
-  authenticate to PAMvMCP in the same browser, which nothing here does.
+  authenticate to PAMvMCP in the same browser, which nothing here does. Not planned.
 - Left out, as before: what needs an estate PAMvMCP does not have (cloud discovery scanners and
   origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
