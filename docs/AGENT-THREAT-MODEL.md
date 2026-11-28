@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–48 shipped (v0.1.49); controls below name the phase that
+> Last updated: 2026-11-28 · Reflects: Phases 0–49 shipped (v0.1.50); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -155,6 +155,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 49 (v0.1.50).** The review of Phases 45–48. No new threat; one control made to hold under a configuration it did not: the refresh of an OAuth login is serialised across replicas for as long as a refresh can take, so a slow token endpoint cannot make two replicas present one refresh token and cost the operator the consent (G56). |
 | 2026-11-28 | **Phase 48 (v0.1.49).** Three new MCP-specific rows: a user's token for a hosted service pasted where an agent can read it, a forged or replayed OAuth callback, and an upstream that names a hostile authorization server. PAMvMCP holds the login as a refresh token it alone presents; the callback is bound by a signed single-use state and a verifier derived from it; discovery is held to what was asked. Known boundaries: a login link is a bearer for one consent, and the upstream chooses its authorization server. |
 | 2026-11-28 | **Phase 47 (v0.1.48).** Two new MCP-specific rows: a shared agent whose callers could not be told apart, and a forged or borrowed user. The person behind a session is taken from a token signed by an issuer the operator declared, bound to the agent by the signed client claim, written on every row, excluded from approving, and part of what a session and a resume token are bound to. Known boundaries: four-eyes by name, and an agent that mishandles its own users' tokens. |
 | 2026-11-28 | **Phase 46 (v0.1.47).** New MCP-specific row: a compromised or misbehaving target. Containment had two sizes, every agent or one agent; it gains the third, one target, which keeps what deleting would lose. The stop is indistinguishable from a missing grant to the agent and explicit in the record, and it cannot be used to inflate an agent's risk score. |

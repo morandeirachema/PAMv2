@@ -34,7 +34,7 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.49** · Phases 0–48 shipped · Phases 49–50 planned · 14 native tools ·
+- **Status**: **v0.1.50** · Phases 0–49 shipped · Phase 50 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -201,14 +201,14 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–48 have shipped; Phase 44 is
-the code review of Phases 31–43, recorded and closed in [Security Gaps](docs/SECURITY-GAPS.md),
+Built phase by phase, every phase functional end to end. Phases 0–49 have shipped; Phases 44
+and 49 are the code reviews of Phases 31–43 and 45–48, recorded and closed in
+[Security Gaps](docs/SECURITY-GAPS.md),
 Phase 45 lets a standard MCP client finish an approval (`collect_result` and `withdraw_call`
 are tools), Phase 46 stops one target without deleting it, Phase 47 puts the person behind a
 session in policy and in the record, and Phase 48 fronts upstreams that take only an OAuth
-login. Phases 49–50 are planned in the [roadmap](ROADMAP.md): the code review of Phases 45–48,
-which have had none yet, and four-eyes that recognises the person behind a session by who they
-are, not by the name their token carries.
+login. Phase 50 is planned in the [roadmap](ROADMAP.md): four-eyes that recognises the person
+behind a session by who they are, not by the name their token carries.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -264,6 +264,7 @@ one tag each.
 | 46 | A stop for one target: an approver or an administrator disables it with a reason and it is absent for every agent, on every replica, exactly as an ungranted target is, while its credentials, grants and pinned tools stay; a refused call is recorded as stopped and is no agent's risk signal; enabling restores it as it was | ✅ v0.1.47 |
 | 47 | The human behind a session: an issuer declared `delegation: user` mints a person's token for an agent, bound by the client it was issued to; policy reads `caller.user`, every chain and trail row of the call says for whom, a parked call and a delegation keep the user, that person cannot approve the call, and one person's session and resume tokens are useless under another's token | ✅ v0.1.48 |
 | 48 | Upstreams that need a login: PAMvMCP becomes the OAuth client of an MCP server or an API that accepts only a user's consent. It finds the authorization server from the upstream's 401 (RFC 9728, RFC 8414), registers itself (RFC 7591), and one consent in a browser (authorization code + PKCE) leaves a refresh token in the vault; each call gets an access token minted from it, rotated as the server rotates, never shown to the agent; a target can require each session user's own login | ✅ v0.1.49 |
+| 49 | Fourth review, one commit each (G56–G59): the lease that serialises an OAuth login's refreshes lasts as long as a refresh can take, the expiry sweep leaves a login that is being completed, the decision link's page says for whom a call was made, a login start says why it is refused | ✅ v0.1.50 |
 
 ## Quick start
 

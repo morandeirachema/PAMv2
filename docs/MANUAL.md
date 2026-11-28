@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–48 (v0.1.49). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–49 (v0.1.50). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2480,6 +2480,7 @@ and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 49 (v0.1.50): §11.1 a pending login is removed a couple of minutes after its ten; §10 the page a decision link opens shows *For user*; §13 the refusal of a login start when the front door is off. |
 | 2026-11-28 | Phase 48 (v0.1.49): §11.1 an upstream that needs a login (`oauth_login`: starting one, what PAMvMCP discovers and checks, what rests where, rotation, ending it, each user's own login); §3 `PAM_PUBLIC_URL` without links; §6.2 the pointer; §13 seven rows. |
 | 2026-11-28 | Phase 47 (v0.1.48): §6.3.4 the human behind a session (`delegation: user` on an issuer, the agent bound by client, what the session carries, what it does not do); §7 `caller.user`; §7.1 `user` on an evaluation and the replay's own; §6.11 a delegation carries the user; §10 the person a call was made for may not approve it; §4.1 the *For user* column; §13 five rows. |
 | 2026-11-28 | Phase 46 (v0.1.47): §10.3 stopping one target (disable and enable, what an agent sees, a call parked for it, what the record says, what does not change); §10.1 names the three stops; §6.1 disabling instead of deleting; §4.1 the State column and option 9 of menu 1; §8.3 `targets_disabled` and the verifier it needs; §13 four rows. |
