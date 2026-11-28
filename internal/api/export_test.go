@@ -20,3 +20,10 @@ func SetRotationPasswordForTest(f func() string) (restore func()) {
 
 // RandomPasswordForTest exposes the generator's draw for its shape test.
 func RandomPasswordForTest(n int) string { return randomPassword(n) }
+
+// RefreshLeaseFor and RefreshWaitFor expose how long a login's refresh lease
+// lasts and how long a call waits for one (gap G56).
+var (
+	RefreshLeaseFor = refreshLeaseFor
+	RefreshWaitFor  = refreshWaitFor
+)

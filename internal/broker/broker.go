@@ -351,6 +351,10 @@ func (b *Broker) execCeiling() time.Duration {
 // settleTimeout bounds the record-keeping that follows a point of no return.
 const settleTimeout = 30 * time.Second
 
+// SettleTimeout is how long a Settled context lasts: what a caller that holds
+// a lease across such record-keeping has to allow for (gap G56).
+const SettleTimeout = settleTimeout
+
 // Settled returns the context for what must be recorded once something that
 // cannot be undone has happened: a side effect was requested, a parked call
 // was claimed, a resume token was spent. It keeps ctx's values and drops its

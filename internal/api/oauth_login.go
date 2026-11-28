@@ -68,13 +68,9 @@ const (
 	// oauthLoginTTL is how long a human has to consent after a start.
 	oauthLoginTTL = 10 * time.Minute
 	// refreshLeasePrefix names the setting that serialises refreshes of one
-	// credential across replicas; refreshLeaseTTL outlives one token request.
+	// credential across replicas (how long it lasts: refreshLeaseFor).
 	refreshLeasePrefix = "oauth_refresh."
-	refreshLeaseTTL    = 45 * time.Second
-	// refreshWait is how long a call waits for another replica's refresh of
-	// the same credential before it gives up.
-	refreshWait     = 15 * time.Second
-	oauthInvalidMsg = "this login link is not valid: it was used, it expired, or it was never issued; start the login again"
+	oauthInvalidMsg    = "this login link is not valid: it was used, it expired, or it was never issued; start the login again"
 )
 
 // loginSecret is what an oauth_login credential keeps sealed: the refresh
@@ -449,6 +445,37 @@ func errNoLogin(t *store.Target) error {
 	return fmt.Errorf("no login on %s for this user: an administrator starts one with POST /api/targets/%d/oauth/start {\"user\": …} and the user consents at the address it answers", t.Name, t.ID)
 }
 
+// defaultTokenTimeout is the minter's own bound on a token request when the
+// upstream timeout is not configured (oauthcc.NewHTTPClient).
+const defaultTokenTimeout = 10 * time.Second
+
+// tokenTimeout is how long one token request may take on this server.
+func tokenTimeout(configured time.Duration) time.Duration {
+	if configured <= 0 {
+		return defaultTokenTimeout
+	}
+	return configured
+}
+
+// refreshLeaseFor is how long the lease that serialises a login's refreshes
+// lasts, given the bound on a token request (gap G56). It has to outlast
+// everything done under it: the request, however long the operator lets one
+// take (PAM_UPSTREAM_TIMEOUT_SEC has no upper limit), and then the swap of a
+// rotated refresh token into the vault, which runs under broker.Settled. A
+// lease that lapsed first would let another replica read the row before it
+// was rewritten and present the same refresh token, which a server that
+// rotates them answers by ending the consent. The margin is for clocks.
+func refreshLeaseFor(request time.Duration) time.Duration {
+	return tokenTimeout(request) + broker.SettleTimeout + 15*time.Second
+}
+
+// refreshWaitFor is how long a call waits for another replica's refresh of
+// the same login before it gives up: as long as that refresh's request may
+// take, so a slow token endpoint queues the calls behind it and fails none.
+func refreshWaitFor(request time.Duration) time.Duration {
+	return tokenTimeout(request) + 5*time.Second
+}
+
 // loginLocks holds one mutex per credential, so calls on this replica make
 // one refresh between them.
 type loginLocks struct {
@@ -488,7 +515,8 @@ func (s *Server) loginToken(ctx context.Context, t *store.Target, c *store.Crede
 	if tok, ok := s.minter.Cached(key); ok {
 		return tok, nil
 	}
-	release, err := s.waitLease(ctx, refreshLeasePrefix+strconv.FormatInt(c.ID, 10), refreshLeaseTTL, refreshWait)
+	request := s.opts.Upstream.Timeout
+	release, err := s.waitLease(ctx, refreshLeasePrefix+strconv.FormatInt(c.ID, 10), refreshLeaseFor(request), refreshWaitFor(request))
 	if err != nil {
 		return "", errors.New("another replica is refreshing this login; try again")
 	}
