@@ -2,14 +2,43 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## v0.1.46 — 2026-11-28
 
-- README: a `## TL;DR` opens the root README (what PAMvMCP is, how one call goes, what an agent
-  can reach, who does what, the status, how to run it). Its status line is held to
-  `CHANGELOG.md`, `ROADMAP.md`, the tool registry and the target kinds by `TestRootStatusLine`
-  in `internal/repodocs`, a test-only package. No server code changed.
-- Roadmap: Phases 45–48 are planned (approvals from a standard MCP client, a stop for one
-  target, the human behind a session, upstreams that need a login). Nothing is built.
+- Phase 45: approvals from a standard MCP client. Collecting a parked call was `broker/resume`
+  and cancelling one `broker/withdraw`, two JSON-RPC methods of PAMvMCP's own. A standard client
+  (Claude Code, Claude Desktop, an IDE agent) gives its model the tools a server lists and sends
+  no other method, so from one a `require_approval` call was approved, ran, and its result could
+  not be fetched. Two tools do what the methods do: `collect_result {resume_token}` and
+  `withdraw_call {resume_token}`.
+- They are answered by the dispatcher and never enter the broker's loop. The resume token is a
+  bearer, and a brokered call's arguments go to the chain row and the argument store; the token
+  reaches neither, nor the trail, and a refusal echoes no value. No rule is consulted: the
+  token is bound to the agent that parked the call, as it always was. The rows written are the
+  methods' (`broker.tool_call.resumed`, `broker.tool_call.withdrawn`). Polling is not a call, so
+  it is not counted against the rate limit or the risk signals.
+- Listed for every agent, delegated ones included. The two names are reserved: a policy with a
+  rule on `collect_result` or `withdraw_call` **no longer loads** (none could have decided
+  anything), nothing is registered under them, `POST /api/policy/evaluate` answers 400 for one
+  and `delegate` refuses to hand one out. With `PAM_OAUTH_RESOURCE` they need `pam:tools`; the
+  kill switch refuses both without spending the token. `broker/resume` and `broker/withdraw`
+  stay.
+- A `pending_approval` outcome carries a new field, `next`, naming the tool to call, and the
+  `initialize` instructions name both tools. A refusal (no such token, one already used,
+  another agent's, a bad argument) is a tool result with `isError`, not a JSON-RPC error;
+  `withdraw_call` answers the withdrawn call's `failed` outcome without `isError`.
+- What a standard client still cannot do is in the manual, §9.2: it is not told when a human
+  decides (the model has to call `collect_result` again), and a resume token it loses cannot be
+  recovered.
+- `tools/list` therefore shows every agent two more tools than before; the README's status line
+  counts 14 native tools, and `internal/repodocs` counts the two reserved names with the
+  registered ones.
+- No migration (`0029` unused), no env var, no new action, no route.
+- Carried from after v0.1.45, with no server code changed: a `## TL;DR` opens the root README
+  (what PAMvMCP is, how one call goes, what an agent can reach, who does what, the status, how
+  to run it). Its status line is held to `CHANGELOG.md`, `ROADMAP.md`, the tool registry and the
+  target kinds by `TestRootStatusLine` in `internal/repodocs`, a test-only package.
+- Roadmap: Phases 45–48 were planned (approvals from a standard MCP client, a stop for one
+  target, the human behind a session, upstreams that need a login); 46–48 remain unbuilt.
 - Research notes, dated snapshots and not living documents: `docs/RESEARCH-IDIRA-2026-11.md`
   (Idira's releases for AI agents, May to November 2026) and `docs/RESEARCH-PAM-AI-2026-11.md`
   (the AI features of the five leading PAM products, shipped and announced), each set against

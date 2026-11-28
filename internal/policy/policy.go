@@ -275,6 +275,12 @@ func Load(r io.Reader) (*Engine, error) {
 		if r.Tool != "" && !toolNameRE.MatchString(r.Tool) {
 			return nil, fmt.Errorf("policy: rule %q: tool %q is not a valid tool name", r.ID, r.Tool)
 		}
+		// A rule on a reserved name would decide nothing, and would read as if it
+		// did (Phase 45): refused, like every other shape that loads as something
+		// other than what the operator wrote.
+		if ReservedTool(r.Tool) {
+			return nil, fmt.Errorf("policy: rule %q: tool %q is reserved: an agent collects or withdraws its own parked call without a rule", r.ID, r.Tool)
+		}
 		switch r.Effect {
 		case EffectAllow, EffectDeny, EffectRequireApproval:
 		default:

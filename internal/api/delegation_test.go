@@ -185,7 +185,7 @@ func TestDelegateMintsANarrowedBearer(t *testing.T) {
 	// The child's surface is the delegated subset, narrowed again by policy.
 	sid := r.initialize(token)
 	_, lst := r.rpc(token, sid, "", "tools/list", nil)
-	if names := strings.Join(toolNames(lst), ","); names != "list_credentials,list_targets,ssh_exec" {
+	if names := strings.Join(ruledTools(t, lst), ","); names != "list_credentials,list_targets,ssh_exec" {
 		t.Fatalf("child tools: %s", names)
 	}
 	// Its session belongs to the delegation, not to the child's own key.

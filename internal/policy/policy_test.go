@@ -150,10 +150,36 @@ func TestLoadRejects(t *testing.T) {
 		"bad caller attr":    "rules:\n  - id: a\n    effect: allow\n    when: { caller.model: x }\n",
 		"bad tool name":      "rules:\n  - id: a\n    tool: 'a b'\n    effect: allow\n",
 		"bad scope":          "rules:\n  - id: a\n    effect: allow\n    scope: 'x{'\n",
+		"reserved collect":   "rules:\n  - id: a\n    tool: collect_result\n    effect: deny\n",
+		"reserved withdraw":  "rules:\n  - id: a\n    tool: withdraw_call\n    effect: allow\n",
 	}
 	for name, y := range bad {
 		if _, err := Load(strings.NewReader(y)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// TestReservedTools (Phase 45): the two tools over a parked call are the only
+// reserved names, the refusal says why, a rule that names no tool still loads
+// (it is never consulted for them), and a name an upstream tool is brokered
+// under, `<target>__<tool>`, cannot be one of them.
+func TestReservedTools(t *testing.T) {
+	for _, name := range []string{ToolCollectResult, ToolWithdrawCall} {
+		if !ReservedTool(name) || strings.Contains(name, "__") {
+			t.Errorf("%s: reserved %v", name, ReservedTool(name))
+		}
+		_, err := Load(strings.NewReader("rules:\n  - id: r\n    tool: " + name + "\n    effect: allow\n"))
+		if err == nil || !strings.Contains(err.Error(), `rule "r"`) || !strings.Contains(err.Error(), "is reserved") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", "collect", "collect_results", "Collect_Result", "billing__collect_result", "ssh_exec"} {
+		if ReservedTool(name) {
+			t.Errorf("%q is reserved", name)
+		}
+	}
+	if _, err := Load(strings.NewReader("rules:\n  - id: everything\n    effect: deny\n")); err != nil {
+		t.Errorf("a rule that names no tool: %v", err)
 	}
 }

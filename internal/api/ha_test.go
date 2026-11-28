@@ -39,8 +39,8 @@ func TestTwoReplicas(t *testing.T) {
 	sid := a.initialize(a.botKey)
 	resp, out := b.rpc(a.botKey, sid, "", "tools/list", nil)
 	b.want(resp, 200)
-	if strings.Join(toolNames(out), ",") != "list_targets" {
-		t.Fatalf("B tools before pin: %v", toolNames(out))
+	if strings.Join(ruledTools(t, out), ",") != "list_targets" {
+		t.Fatalf("B tools before pin: %v", ruledTools(t, out))
 	}
 	resp, _ = b.rpc(a.rogueKey, sid, "", "tools/list", nil)
 	b.want(resp, 404) // another identity cannot drive it, on any replica
@@ -53,8 +53,8 @@ func TestTwoReplicas(t *testing.T) {
 	a.want(a.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, nil), 200)
 	a.want(a.do("POST", fmt.Sprintf("/api/targets/%d/grants", id), adminKey, map[string]any{"agent": "bot"}, nil), 201)
 	_, out = b.rpc(a.botKey, sid, "", "tools/list", nil)
-	if strings.Join(toolNames(out), ",") != "billing__query,list_targets" {
-		t.Fatalf("B did not pick up A's pin: %v", toolNames(out))
+	if strings.Join(ruledTools(t, out), ",") != "billing__query,list_targets" {
+		t.Fatalf("B did not pick up A's pin: %v", ruledTools(t, out))
 	}
 	_, out = b.rpc(a.botKey, sid, "", "tools/call", map[string]any{"name": "billing__query", "arguments": map[string]any{"sql": "select 1"}})
 	if callResult(t, out)["status"] != "executed" {
@@ -68,20 +68,20 @@ func TestTwoReplicas(t *testing.T) {
 		t.Fatalf("drift not refused on B: %v", out)
 	}
 	_, out = a.rpc(a.botKey, sid, "", "tools/list", nil)
-	if strings.Join(toolNames(out), ",") != "list_targets" {
-		t.Fatalf("A still lists the drifted tool: %v", toolNames(out))
+	if strings.Join(ruledTools(t, out), ",") != "list_targets" {
+		t.Fatalf("A still lists the drifted tool: %v", ruledTools(t, out))
 	}
 	// Re-pin on B, visible on A; then delete on A, gone on B; recreate with the
 	// same name on B: no tools until pinned, and no stale copy answers.
 	b.want(b.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, nil), 200)
 	_, out = a.rpc(a.botKey, sid, "", "tools/list", nil)
-	if strings.Join(toolNames(out), ",") != "billing__query,list_targets" {
-		t.Fatalf("A did not see B's re-pin: %v", toolNames(out))
+	if strings.Join(ruledTools(t, out), ",") != "billing__query,list_targets" {
+		t.Fatalf("A did not see B's re-pin: %v", ruledTools(t, out))
 	}
 	a.want(a.do("DELETE", fmt.Sprintf("/api/targets/%d", id), adminKey, nil, nil), 204)
 	_, out = b.rpc(a.botKey, sid, "", "tools/list", nil)
-	if strings.Join(toolNames(out), ",") != "list_targets" {
-		t.Fatalf("B still offers a deleted target's tools: %v", toolNames(out))
+	if strings.Join(ruledTools(t, out), ",") != "list_targets" {
+		t.Fatalf("B still offers a deleted target's tools: %v", ruledTools(t, out))
 	}
 	b.want(b.do("POST", "/api/targets", adminKey, map[string]any{"name": "billing", "kind": "mcp", "url": up.URL}, &tgt), 201)
 	_, out = a.rpc(a.botKey, sid, "", "tools/call", map[string]any{"name": "billing__query", "arguments": map[string]any{"sql": "select 3"}})

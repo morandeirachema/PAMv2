@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–44 shipped (v0.1.45). Items marked
+> Last updated: 2026-11-28 · Reflects: Phases 0–45 shipped (v0.1.46). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -288,7 +288,8 @@ rules:
 ```
 
 `Load` rejects unknown keys and operators, a `require_approval` with no approvers, a
-`ttl_seconds` on any other effect, and a `when` naming an unknown `caller.*` attribute.
+`ttl_seconds` on any other effect, a `when` naming an unknown `caller.*` attribute, and a rule
+whose `tool` is reserved (`ReservedTool`: `ToolCollectResult`, `ToolWithdrawCall`; Phase 45, §2.29).
 `Evaluate(caller, tool, args) Decision`. `MayEverAllow(caller, tool)` drives `tools/list`.
 `Caller.Delegator`/`Chain` (Phase 31): `caller.delegator` is the agent that delegated,
 `caller.actor_chain` the chain as `a>b>c`, both absent for a caller with its own credential;
@@ -374,10 +375,11 @@ minute. `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`.
 `text/event-stream` — the server answers `application/json` (a server MAY). `initialize` returns
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
-forgets the replica's cached client provenance. An `initialize` that carries a live session id, alone or inside a batch (`mcp.ContainsMethod`), is 400 (a new run drops the header); a non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless (Phase 14):** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (4096 entries, each clipped to `mcp.MaxClientLen` = 128 runes before it is cached, so every chain and parked-call column that carries it is bounded too; gap G32). Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `broker/resume`,
-`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), `broker/withdraw {token}` (cancel one's own parked call; the token is peeked, not spent), and the `notifications/initialized` notification. A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
+forgets the replica's cached client provenance. An `initialize` that carries a live session id, alone or inside a batch (`mcp.ContainsMethod`), is 400 (a new run drops the header); a non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless (Phase 14):** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (4096 entries, each clipped to `mcp.MaxClientLen` = 128 runes before it is cached, so every chain and parked-call column that carries it is bounded too; gap G32). Methods: `initialize`, `ping`, `tools/list`, `tools/call`,
+`broker/resume {token}` (a PAMvMCP extension: pending while parked, the outcome once decided, then dead), `broker/withdraw {token}` (cancel one's own parked call; the token is peeked, not spent), and the `notifications/initialized` notification. A standard client cannot send the two extensions: the tools `collect_result` and `withdraw_call` are the same operations, answered by the dispatcher inside `tools/call` (Phase 45, §2.29). A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
-is true for `failed` **and `denied`**, and false for `pending_approval`.
+is true for `failed` **and `denied`**, and false for `pending_approval`, whose outcome carries
+`next`, a sentence naming the tool that collects it (`api.pendingNext`, set by `toolResult`; Phase 45).
 
 **Client:** `NewClient(ClientConfig{Timeout, CA, AllowHTTP}, url, header)`, `Initialize`, `ListTools`, `CallTool`, `Close`; TLS 1.2+ verified against the system roots or `PAM_UPSTREAM_CA`; `http://` refused unless `PAM_UPSTREAM_ALLOW_HTTP`; redirects never followed (a 3xx could move the injected credential); `Accept: application/json, text/event-stream` and both response forms parsed; bodies bounded at 8 MiB; the upstream's `Mcp-Session-Id` kept per client.
 
@@ -969,13 +971,61 @@ signed head; repeatable), `-previous`, `-allow-unanchored`: prints every check, 
 the posture, exits 0 only when every check passed. Console menu 13. No migration (`0027` stays
 unused), one new action (`audit.export`), two routes.
 
+### 2.29 Approvals from a standard MCP client (`api/tool_parked.go`) ✅
+
+A standard MCP client hands its model the tools a server lists and its `instructions`, and sends
+no method but `initialize`, `tools/list` and `tools/call`; `broker/resume` and `broker/withdraw`
+(§2.9) are out of its reach, so from one an approved call ran and its result could not be
+fetched. Phase 45 adds the two operations as tools, `collect_result {resume_token}` and
+`withdraw_call {resume_token}`.
+
+**Reserved names.** `policy.ToolCollectResult` and `policy.ToolWithdrawCall`, with
+`policy.ReservedTool(name)`. `policy.Load` refuses a rule whose `tool` is one (so does every
+caller of it: startup, the reload watcher, `POST /api/policy/simulate`); `broker.Registry.Register`
+does not register a tool under one; an upstream tool is brokered as `<target>__<tool>` and a
+reserved name holds no `__`. `POST /api/policy/evaluate` answers 400 for one (an evaluation
+would answer the implicit deny, which is not what the front door does), and `delegate` refuses
+one in its `tools` (there is nothing to hand out).
+
+**Answered by the dispatcher.** In `mcpDispatcher`'s `tools/call`, a reserved name goes to
+`api.answerParked` before `volumeRefusal` and before `broker.ProcessCall`, and nothing of the
+broker's loop applies: no argument store, no `requested`/`denied`/`failed` row, no rule, no
+`MayUse`, no rate count, no alert, no risk check. Two reasons. The argument is a bearer:
+`ProcessCall` writes a call's arguments to the chain row's `args:` and to `call_args`, where a
+resume token would outlive the call it opens. And the authorization is the token itself, bound
+to the subject that parked the call (`PeekResumeToken(jti, subject)`), exactly as for the
+methods. `parkedToken` reads the one argument as `ValidateArgs` would (nothing undeclared,
+present, a non-empty string; an argument's name is echoed bounded by `broker.Field`, a value
+never). Then `api.collectParked` → `Broker.Resume` and `api.withdrawParked` →
+`Broker.WithdrawByToken`, the two helpers the methods now call too, so the chain rows
+(`resumed` with `resume_jti:`, `withdrawn`) and the trail rows (`via:mcp`) are the same rows
+whichever way the agent asked. The kill switch is held inside those two broker calls, before
+the token is spent.
+
+**Results.** A refusal (no such token, a spent one, another subject's, a bad argument) is
+`parkedRefusal`: `toolResult(Outcome{Tool: <the tool>, Status: failed, Reason})`, `isError` true,
+no call id, never a JSON-RPC error (a client shows its model a result). `collect_result`
+answers the collected call's own outcome through `toolResult`, so `isError` is what the call
+earned. `withdraw_call` answers the withdrawn call's outcome (`failed`, "withdrawn by the
+requesting agent") with `isError` false, true only for a kill-switch refusal.
+
+**Listing and guidance.** `api.listedTools` is `tools/list`: `Broker.ToolsFor(id)` plus the two
+(`parkedTools`, schema `{resume_token: string}`, `required`, `additionalProperties: false`),
+sorted by name, for every identity, delegated ones included. `Outcome.Next` (`next`, omitted
+when empty) is set by `toolResult` on every `pending_approval` outcome to `pendingNext`; the
+`initialize` `instructions` name both tools. Under `PAM_OAUTH_RESOURCE`, `requiredScope` maps
+them to `pam:tools` like any tool that is not a listing (§2.17). No migration (`0029` stays
+unused), no env var, no action, no route.
+
 ## 3. Front-door wire flow (per tool call)
 
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
 1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `CountChainActions(agent, {requested, denied, failed, pending}, now-1m) >= PAM_AGENT_RATE_PER_MIN`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
 2. Transport checks: body ≤ 1 MiB; with a resource configured, a scoped token's methods against its scopes (§2.17, Phase 28); `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
    by this identity.
-3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8).
+3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8). A reserved name
+   (`collect_result`, `withdraw_call`) goes to `api.answerParked` instead, and steps 1a, 3a, 4
+   and 4a do not apply to it: it writes the `resumed` or `withdrawn` rows of §2.29 and no others.
 3a. Recording (Phase 32): with `PAM_RESULT_RETENTION_DAYS` set, an executed result is sealed into `call_results` inside the broker's `finish`, after its chain row (§2.20); a failure is trailed under `system` and the outcome stands.
 4. Primary trail: `broker.tool_call.<status>` with `tool:`, `call:`, `agent:`, `owner:`,
    `rule:`, `via:mcp`; `broker.result.redacted` under the agent first when the result lost values (Phase 21).
@@ -1260,13 +1310,21 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     request's context when the client goes away and `pgx` refuses a call whose context is done:
     without this an agent chose which rows its call left behind.
 
+36. A resume token is recorded nowhere, by whichever door it comes in (Phase 45). The server
+    keeps its hash; the chain shows the first 16 hex of that hash (`resume_jti:`) and nothing
+    else of it. `collect_result` and `withdraw_call` therefore never enter `ProcessCall`, whose
+    rows and argument store hold a call's arguments: the dispatcher answers them, no rule can
+    name them (`policy.Load` refuses it), nothing can be registered under them, and their
+    refusals echo no value. They add no authority: the token is bound to the subject that
+    parked the call, as it is for `broker/resume`, and the rows written are that method's.
+
 ## 7. Testing
 
 - `vault`: round trip, AAD binding, tamper and version rejection, distinct tokens, bad master keys. ✅
 - `config`: defaults, required variables, strict booleans, TLS all-or-nothing, MCP-off needs no policy. ✅
 - `auth`: the matrix, agent not provisionable as a human, resolver over bootstrap + user tokens. ✅
 - `api`: integration over the real handlers — 401/403/409/400 paths, vaulted credential never serialized or audited, owner/agent existence checks, RBAC per role, audit actors, cascade delete, bearer header for humans. ✅
-- `agentid`, `policy` (omission bypass, presence, caller attributes, MayEverAllow, 14 load rejections), `auditchain` (edit, truncation, stranger key), `mcp` (dispatch, batch, negotiation, session eviction/expiry), `broker` (ordering, fail-closed chain, schema, capability backstop, caps), and the `/mcp` integration test in `api`. ✅
+- `agentid`, `policy` (omission bypass, presence, caller attributes, MayEverAllow, 16 load rejections), `auditchain` (edit, truncation, stranger key), `mcp` (dispatch, batch, negotiation, session eviction/expiry), `broker` (ordering, fail-closed chain, schema, capability backstop, caps), and the `/mcp` integration test in `api`. ✅
 - `cmdguard` (parse, nil guard, empty file fatal); `sshexec` under `-race -count=10` (exec, exit status, wrong secret refused, output cap, host-key pin right/wrong, garbage key, cancelled context); `api.TestSSHExecJIT` end to end through `/mcp`. ✅
 - `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
 - `mcp.TestClient` (plaintext refused, bad scheme, initialize/list/call, upstream isError, SSE form, bad bearer 401, close); `broker.TestRawSchemaValidation`; `api.TestUpstreamGateway` end to end (kinds, one credential, 502 before credential, pin + skip, listing narrowed, bearer seen upstream, schema before policy, deny, rug pull refused/hidden/audited, re-pin). ✅
@@ -1296,6 +1354,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 45: `api.TestCollectFromAStandardClient` (with `initialize`, `tools/list` and `tools/call` alone: the instructions and the pending outcome's `next` name the tools; an agent no rule matches is listed both, with their schema; a poll is `pending_approval`, not an error, token unspent; another agent's collection is a `failed` result that echoes no token; after the approval the outcome and its result are collected once, from a session opened since, and a second collection is refused; the call's chain rows are `pending`, `approval.granted`, `requested`, `executed`, `resumed` and the last carries `resume_jti:`; no chain or trail row holds the token or the tool's name; one `resumed` trail row; the parked call's arguments are in the argument store and the token's are not), `TestWithdrawFromAStandardClient` (a stranger cannot, the queue keeps the call; the owner's withdrawal is the call's `failed` outcome without `isError`, the approval is then 404, nothing ran, the cancellation is collected once; rows `pending`, `withdrawn`, `resumed`), `TestParkedToolsRefuseBadArguments` (no argument, the method's `token`, an extra argument, a non-string, an empty string and omitted arguments, for both tools: a `failed` result naming the tool, no token echoed, no chain or trail row, the call still parked), `TestParkedToolsUnderTheKillSwitch` (both answer `failed` with the reason, nothing chained or trailed; after the release the call is in the queue, the token polls, and the approved outcome is collected), `TestParkedToolsNeedNoRule` (at a rate limit of one a second call is refused and three polls and the collection are not; `policy/evaluate` 400 and a candidate policy naming one refused by `policy/simulate`), `TestDelegatedAgentCollects` (delegating one is refused; a child handed `ssh_exec` alone is listed both, its delegator cannot collect its call, it can, and the `resumed` row carries the chain), `TestOAuthProtectedResource` (both are 403 under `pam:inventory` and answered under `pam:tools`); `policy.TestReservedTools` and two rows of `TestLoadRejects`; `broker.TestRegistryRefusesReservedNames`. Probes: with the dispatcher's branch removed every one of the `api` tests above fails (an implicit deny, a rate refusal, `tool not delegated`); recording the collection's arguments fails `TestCollectFromAStandardClient` on the trail; the method's `isError` on a withdrawal fails `TestWithdrawFromAStandardClient`.
 - CI: `test` (gates + race + coverage), `pgstore`, `image` (docker build + `-version` smoke),
   `manifests` (kustomize + kubeconform, compose config).
 
@@ -1308,7 +1367,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
-| 2026-11-28 | **After v0.1.45 (unreleased).** `internal/repodocs`, a test-only package: `TestRootStatusLine` holds the `- **Status**` line of the root README's `## TL;DR` to `CHANGELOG.md` (the newest release), `ROADMAP.md` (phases shipped and planned), `internal/api/tools.go` (native tools registered) and `internal/store/store.go` (target kinds). No server code changed. |
+| 2026-11-28 | **Phase 45 (v0.1.46).** Approvals from a standard MCP client (§2.29, §6 invariant 36). `policy/reserved.go` (`ToolCollectResult`, `ToolWithdrawCall`, `ReservedTool`) and the load refusal (§2.7); `broker.Registry.Register` skips a reserved name; `broker.Outcome.Next` (`next`). `api/tool_parked.go`: `listedTools`, `answerParked`, `parkedToken`, `parkedRefusal`, `collectParked`, `withdrawParked` (the last two now behind `broker/resume` and `broker/withdraw` as well), `pendingNext`; `toolResult` sets `next` on a pending outcome; the `initialize` instructions name the tools (§2.9, §3 step 3). `evaluatePolicy` answers 400 for a reserved tool and `delegate` refuses one. `repodocs` counts the two among the native tools. No migration (`0029` stays unused), no env var, no action, no route. |
+| 2026-11-28 | **After v0.1.45 (released with v0.1.46).** `internal/repodocs`, a test-only package: `TestRootStatusLine` holds the `- **Status**` line of the root README's `## TL;DR` to `CHANGELOG.md` (the newest release), `ROADMAP.md` (phases shipped and planned), `internal/api/tools.go` (native tools registered) and `internal/store/store.go` (target kinds). No server code changed. |
 | 2026-11-28 | **Phase 44 (v0.1.45).** The review of Phases 31–43 (G50–G55). `broker.Settled` and `settleTimeout`; `execute` records under it after the tool returns; `Decide`, `Withdraw`, `WithdrawWhere` (`settleWithdrawn`), `SweepExpiredParked`, `Resume` and `park` (`unpark`) settle after the claim or the spend; `api.uninterrupted` and `requestCeiling` on both handlers (§6 invariant 35). `maxSummaryPairs` bounds `argsSummary` (§5). `ProcessCall` order: size cap and argument store before the delegated subset and the schema (§2.8, §2.2). `storeOutcome` retries (`outcomeRetry`) and returns its error; `broker.ErrOutcomeUnstored`; `decisionAnswer` answers 503 with `outcome:unstored` on the row (§2.4, §5). `scopeRefusal` records the refused request's method (§5). `golang.org/x/crypto` v0.59.0. `pgstore.TestMigrationFiles` and the numbering rule (§2.2). No migration (`0028` stays unused), no action, no env var, no route. Tests: `broker/settled_test.go`, `broker/args_test.go`, `api/hangup_test.go`, `pgstore/migrate_test.go`. |
 | 2026-11-22 | **Follow-ups (v0.1.44).** `go.mod` pins `toolchain go1.27.4`. `mssqlexec.TestMSSQLLiveQuery` sends a `MERGE`: every type in `writeTypes` has now been named by a real server's plan. No change to structure, schema or wire formats. |
 | 2026-11-18 | **Phase 42 follow-up (v0.1.44).** `mssqlexec`: `readTypes` and `writeTypes` admit `SELECT WITHOUT QUERY` (SQL Server 2022's type for a table-less SELECT, seen in the first live CI run), read through `readRows` (`returnsRows`); `mssqltest` names a SELECT without FROM that way. Errors while compiling the plan are `db plan: …`, as the manual documented (they read `db query failed`); the `GRANT SHOWPLAN` hint only on a 262 that names SHOWPLAN. CI pins `gosec` v2.30.0; its five new findings carry `#nosec` with a reason. |

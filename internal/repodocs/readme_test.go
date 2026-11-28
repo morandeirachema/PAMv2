@@ -47,7 +47,7 @@ type facts struct {
 	version string // newest release heading of CHANGELOG.md
 	shipped int    // highest ✅ phase of ROADMAP.md
 	planned []int  // the phases after it
-	tools   int    // native tools registered in internal/api/tools.go
+	tools   int    // native tools: registered in internal/api/tools.go, or reserved in internal/policy/reserved.go
 	kinds   int    // target kinds declared in internal/store/store.go
 }
 
@@ -55,7 +55,10 @@ var (
 	releaseRE = regexp.MustCompile(`(?m)^## (v\d+\.\d+\.\d+)\b`)
 	phaseRE   = regexp.MustCompile(`(?m)^### Phase (\d+) — (.*)$`)
 	toolRE    = regexp.MustCompile(`(?m)^\s*reg\.Register\(&`)
-	kindRE    = regexp.MustCompile(`(?m)^\s*TargetKind\w+\s*=\s*"`)
+	// The two tools the front door answers itself (Phase 45) are native tools an
+	// agent is listed, and are declared where their names are reserved.
+	reservedRE = regexp.MustCompile(`(?m)^\s*Tool[A-Z]\w*\s*=\s*"`)
+	kindRE     = regexp.MustCompile(`(?m)^\s*TargetKind\w+\s*=\s*"`)
 )
 
 func readFacts(t *testing.T, root string) facts {
@@ -101,10 +104,12 @@ func readFacts(t *testing.T, root string) facts {
 		}
 	}
 
-	f.tools = len(toolRE.FindAllString(mustRead(t, root, "internal/api/tools.go"), -1))
+	registered := len(toolRE.FindAllString(mustRead(t, root, "internal/api/tools.go"), -1))
+	reserved := len(reservedRE.FindAllString(mustRead(t, root, "internal/policy/reserved.go"), -1))
+	f.tools = registered + reserved
 	f.kinds = len(kindRE.FindAllString(mustRead(t, root, "internal/store/store.go"), -1))
-	if f.tools == 0 || f.kinds == 0 {
-		t.Fatalf("read %d native tools and %d target kinds; the patterns no longer match the source", f.tools, f.kinds)
+	if registered == 0 || reserved == 0 || f.kinds == 0 {
+		t.Fatalf("read %d registered and %d reserved native tools and %d target kinds; the patterns no longer match the source", registered, reserved, f.kinds)
 	}
 	return f
 }

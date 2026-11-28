@@ -59,7 +59,7 @@ func TestSSHExecJIT(t *testing.T) {
 
 	// ssh_exec is listed for bot now that a rule could allow it.
 	_, out := h.rpc(h.botKey, sid, "", "tools/list", nil)
-	if names := toolNames(out); strings.Join(names, ",") != "list_targets,ssh_exec" {
+	if names := ruledTools(t, out); strings.Join(names, ",") != "list_targets,ssh_exec" {
 		t.Fatalf("tools: %v", names)
 	}
 

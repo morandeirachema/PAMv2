@@ -71,7 +71,7 @@ func TestUpstreamGateway(t *testing.T) {
 	sid := h.initialize(h.botKey)
 	// Listing: query is allowed for bot; drop is denied for everyone, so hidden.
 	_, out := h.rpc(h.botKey, sid, "", "tools/list", nil)
-	names := toolNames(out)
+	names := ruledTools(t, out)
 	if strings.Join(names, ",") != "billing__leak,billing__query,list_targets" {
 		t.Fatalf("tools: %v", names)
 	}
@@ -141,8 +141,8 @@ func TestUpstreamGateway(t *testing.T) {
 	}
 	// Only the drifted tool is hidden; the other pin stays until its own call drifts.
 	_, out = h.rpc(h.botKey, sid, "", "tools/list", nil)
-	if strings.Join(toolNames(out), ",") != "billing__leak,list_targets" {
-		t.Fatalf("drifted tool still listed: %v", toolNames(out))
+	if strings.Join(ruledTools(t, out), ",") != "billing__leak,list_targets" {
+		t.Fatalf("drifted tool still listed: %v", ruledTools(t, out))
 	}
 	if len(up.Calls()) != 2 {
 		t.Fatal("drifted tool was still called")
