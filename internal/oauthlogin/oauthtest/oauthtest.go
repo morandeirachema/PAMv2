@@ -229,10 +229,13 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	back, _ := url.Parse(redirect)
 	out := back.Query()
 	out.Set("state", q.Get("state"))
+	// Both redirects below go to redirect, which was just checked against the
+	// URIs this client registered: sending the browser there is what an
+	// authorization endpoint is for, and it goes nowhere else.
 	fail := func(code string) {
 		out.Set("error", code)
 		back.RawQuery = out.Encode()
-		http.Redirect(w, r, back.String(), http.StatusFound)
+		http.Redirect(w, r, back.String(), http.StatusFound) // #nosec G710 -- the client's registered redirect_uri, checked above
 	}
 	switch {
 	case q.Get("response_type") != "code":
@@ -250,7 +253,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		g: &grant{account: r.Header.Get("X-Account"), clientID: q.Get("client_id"), resource: q.Get("resource"), scope: q.Get("scope")}}
 	out.Set("code", value)
 	back.RawQuery = out.Encode()
-	http.Redirect(w, r, back.String(), http.StatusFound)
+	http.Redirect(w, r, back.String(), http.StatusFound) // #nosec G710 -- the client's registered redirect_uri, checked above
 }
 
 // Consent plays the human at the authorization URL as the named account and
