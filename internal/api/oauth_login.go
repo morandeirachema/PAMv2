@@ -135,7 +135,7 @@ func (s *Server) loginRedirectURI() string {
 }
 
 func (s *Server) sealLogin(ctx context.Context, targetID, credID int64, sec loginSecret) (string, error) {
-	raw, _ := json.Marshal(sec)
+	raw, _ := json.Marshal(sec) // #nosec G117 -- the one place a loginSecret is marshalled, and only to be sealed by the vault on the next line
 	return s.vault.Encrypt(ctx, string(raw), store.CredentialAAD(targetID, credID))
 }
 
