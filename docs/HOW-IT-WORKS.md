@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–48 shipped (v0.1.49). Every statement was read
+> Last updated: 2026-11-28 · Reflects: Phases 0–49 shipped (v0.1.50). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -1255,6 +1255,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 49 (v0.1.50): the review of Phases 45–48; no statement here changed (the lease of §9.7 is now sized from the token request's bound). |
 | 2026-11-28 | Phase 48 (v0.1.49): §9.7 upstreams that need a login (start, callback, the per-call mint with rotation, the end; the pending login as a credential; `user_login`); §2 `oauthlogin`; §9 the credential kinds; §14.2 the table of what replaces what; §16 three rows; §19 two limits; §20 `api/oauth_login.go`. |
 | 2026-11-28 | Phase 47 (v0.1.48): §5.4 the human behind a session (the token of a `delegation: user` issuer, the agent bound by client, the subject, where the user is written); §5.1 the subject with a user; §7 `caller.user`; §11 four eyes over the session's user; §14.3 a delegation carries it. |
 | 2026-11-28 | Phase 46 (v0.1.47): §13 a stop for one target (the state, absence as an ungranted target, `broker.Stopped` and what the record says), retitled for the three stops; §4.1 a disabled upstream's tools leave the listing; §6 the stop is held where the grant is; §16 two rows; §20 `api/target_stop.go`. |

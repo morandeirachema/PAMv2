@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–48 shipped (v0.1.49) (status column below).
+> Last updated: 2026-11-28 · Reflects: Phases 0–49 shipped (v0.1.50) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -451,6 +451,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 49 (v0.1.50).** The review of Phases 45–48 (G56–G59). No change to zones, components or flows: a lease and a sweep were sized to what they cover, and a page and a message say what they should. |
 | 2026-11-28 | **Phase 48 (v0.1.49).** Upstreams that need a login: one component row. Zone 3 gains a party PAMvMCP talks to on its own behalf, the upstream's authorization server, named by the upstream; the administration listener gains one route a browser reaches without a key (the callback), whose only credential is a signed single-use state. Zone 1 still never holds a token of zone 3. |
 | 2026-11-28 | **Phase 47 (v0.1.48).** The human behind a session: one component row; §6.2 four-eyes covers the person a call was made for. No change to zones. The actor is still the agent and the accountable human still its owner; what is new is a third party the record names, taken from a token the operator's identity provider signed and from nothing the agent says. |
 | 2026-11-28 | **Phase 46 (v0.1.47).** A stop for one target, the third incident stop beside the kill switch and the per-agent kill: one component row; §6.2 says what happens to a call parked for a target that is then disabled. No change to zones. The authorization a call needs is unchanged; what a target's row can now also say is that nobody reaches it. |

@@ -718,22 +718,27 @@ fronted. Idira makes the broker the server's OAuth client. A credential kind `oa
 > lands on top. Then the boundary Phase 47 stated about itself. Phase N ships as `v0.1.(N+1)`
 > and keeps migration `00(N−16)` whether or not it uses it.
 
-### Phase 49 — Fourth review, one commit each (gaps G56–…) ⬜ (v0.1.50)
+### Phase 49 — Fourth review, one commit each (gaps G56–G59) ✅ (2026-11-28, v0.1.50)
 
-A code review of Phases 45–48 (`v0.1.45..v0.1.49`), which no audit has covered: the four
-phases added a second way into the approval flow, a stop that changes what a refusal means in
-the record, a human in the identity, and an OAuth client with an unauthenticated callback on
-the administration listener.
-
-- The method of Phase 44: every non-test source those phases added or changed and the request
-  path under them read again; the toolchain run for real; the living documents compared with
-  the code by script (routes, actions, environment variables, migrations, the README's status
-  line); and every behavioural finding confirmed by a throwaway probe before it is recorded.
-  Nothing is recorded that was not reproduced.
-- Recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) from G56 on, with severity, the
-  evidence and the fix; closed one commit each, every code fix with a test that fails on the
-  code before it.
-- No migration is expected (`0033` unused unless a finding needs one).
+- A code review of Phases 45–48 (`v0.1.45..v0.1.49`), which no audit had covered, is recorded in
+  [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md): every non-test source those phases added or
+  changed (54 files, about 3,700 lines) and the path a call takes to reach it, the toolchain run
+  for real (`gosec` at every confidence over the new code as well as CI's), the living documents
+  compared with the code by script (72 variables, 74 routes, 87 actions, the migrations, the
+  tests this roadmap names), and the behavioural findings reproduced by throwaway probes before
+  they were recorded. One Medium (G56), three Low (G57–G59), one scanner note; no High.
+- Closed one commit each, in order: G56 the lease that serialises an OAuth login's refreshes
+  lasts as long as a refresh can take (the token request's own bound plus the swap), where a
+  fixed 45 seconds let two replicas present one refresh token and lose the consent · G57 the
+  expiry sweep leaves a login for two minutes past its window, so a consent given in its last
+  moment is not deleted from under the callback completing it · G58 the page a decision link
+  opens says for whom the call was made · G59 a login start with the front door off says that,
+  not that `PAM_PUBLIC_URL` is unset · the one marshal of a login's secret carries its
+  `#nosec G117`.
+- **Proof**: `api.TestRefreshLeaseOutlastsARefresh`, `TestSlowTokenEndpoint`,
+  `TestSweepLeavesALoginBeingCompleted`, `TestTheHumanBehindASession` (the link's page),
+  `TestLoginStartSaysWhyWithoutAFrontDoor`; each code fix's test fails on the code before it.
+- No migration (`0033` unused), no new action, no env var, no route.
 
 ### Phase 50 — The person behind a session, by who they are ⬜ (v0.1.51)
 
@@ -758,7 +763,7 @@ approving their own call. A PAMvMCP human can be bound to the subjects they sign
 The four phases of the run before are shipped; the two above are what is planned. What the
 record says is open, and where it goes:
 
-- **No code review has covered Phases 45–48** (`v0.1.45..v0.1.49`): Phase 49.
+- ~~No code review has covered Phases 45–48~~: done, Phase 49 (G56–G59, closed).
 - **Four-eyes by name** (Phase 47): Phase 50.
 - **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
   upstream account. Binding the consenting browser to a PAMvMCP human would need that human to

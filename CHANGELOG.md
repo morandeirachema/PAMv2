@@ -2,11 +2,29 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## v0.1.50 — 2026-11-28
 
-- Roadmap: Phases 49–50 are planned (the code review of Phases 45–48; a PAMvMCP human bound to
-  the subjects they sign in with, so four-eyes recognises the person behind a session). Nothing
-  is built.
+- Phase 49: the review of Phases 45–48. A code review of `v0.1.45..v0.1.49`, which no audit had
+  covered, is recorded in `docs/SECURITY-GAPS.md` as G56–G59 (one Medium, three Low) with one
+  scanner note, and closed one commit each, every code fix with a test that fails on the code
+  before it. No High finding.
+- G56 (Medium): the lease that serialises the refreshes of an OAuth login across replicas was a
+  fixed 45 seconds, while the token request under it is bounded by `PAM_UPSTREAM_TIMEOUT_SEC`
+  (30 seconds by default, no upper limit) and the swap of a rotated refresh token takes up to
+  30 seconds more. A slow token endpoint let two replicas present the same refresh token, which
+  a server that rotates them answers by ending the consent. The lease now lasts as long as a
+  refresh can take, and calls wait for another replica's refresh instead of failing.
+- G57: a consent given in the last seconds of a login's ten minutes was deleted by the minute
+  sweep while its callback was still exchanging the code. The sweep now leaves a login for two
+  minutes past its expiry; a state still cannot be spent once its window has closed.
+- G58: the page a decision link opens (and its JSON form) shows the person a call was made for,
+  as the queue and the card did.
+- G59: `POST /api/targets/{id}/oauth/start` with `PAM_MCP_ADDR=off` answers that the front door
+  is off, where it answered that `PAM_PUBLIC_URL` was not set.
+- No migration (`0033` unused), no new action, no env var, no route.
+- Roadmap: Phases 49–50 were planned on 2026-11-28 (this review; a PAMvMCP human bound to the
+  subjects they sign in with, so four-eyes recognises the person behind a session). Phase 50 is
+  not built.
 
 ## v0.1.49 — 2026-11-28
 
