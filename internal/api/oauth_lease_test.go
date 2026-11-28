@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -88,5 +89,18 @@ func TestSlowTokenEndpoint(t *testing.T) {
 	r.as.ExpireAccess()
 	if res := call(b, a.botKey, "notes__query", query); res["status"] != "executed" {
 		t.Fatalf("the consent after the slow refreshes: %v", res)
+	}
+}
+
+// TestLoginStartSaysWhyWithoutAFrontDoor (gap G59): with the MCP front door
+// off there is no agent to reach an upstream, and a login start says so. It
+// used to blame PAM_PUBLIC_URL, which the operator may have set correctly.
+func TestLoginStartSaysWhyWithoutAFrontDoor(t *testing.T) {
+	h := newHarness(t) // the administration API alone: no agents, no broker
+	var tgt, e map[string]any
+	h.want(h.do("POST", "/api/targets", adminKey, map[string]any{"name": "notes", "kind": "mcp", "url": "https://notes.example.internal/mcp"}, &tgt), 201)
+	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/oauth/start", int(tgt["id"].(float64))), adminKey, nil, &e), 409)
+	if msg := fmt.Sprint(e["error"]); !strings.Contains(msg, "front door is off") || strings.Contains(msg, "PAM_PUBLIC_URL") {
+		t.Fatalf("the refusal: %s", msg)
 	}
 }
