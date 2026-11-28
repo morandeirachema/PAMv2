@@ -1220,8 +1220,10 @@ is `""`, or on a `UserLogin` target the session user's (`sessionUserOf`: the exe
 `User`; `errLoginNoUser` for none, `errNoLogin(t)` naming the start route when that user has no
 login; another user's is never a fallback); a pending one is `errLoginPending`. `loginToken`:
 the minter's cached token, else under `loginLocks` (one refresh per credential on this replica)
-and `waitLease(oauth_refresh.<id>)` (one across replicas, waiting up to 15 s; the lease is
-`acquireSettingLease`, shared with Phase 36's rotation) the row is read again, opened,
+and `waitLease(oauth_refresh.<id>)` (one across replicas; the lease is `acquireSettingLease`,
+shared with Phase 36's rotation, and lasts `refreshLeaseFor`: the token request's own bound plus
+`broker.SettleTimeout` for the swap plus a margin, so nothing done under it outlasts it, gap
+G56; a call waits `refreshWaitFor`, as long as another replica's request may take) the row is read again, opened,
 `Minter.Refresh`ed with its `Resource`, and a refresh token that changed is re-sealed and swapped
 with `RotateCredentialSecret` under `broker.Settled` (`oauth.token_rotated`; a swap that fails is
 `upstream.token_failed` and logged). The access token, the refresh token and the client secret

@@ -76,6 +76,8 @@ type Server struct {
 	NoPKCE, NoRefresh, NoRegistration, NoRevocation, PublicOnly, PostOnly bool
 	// WrongIssuer makes the metadata claim another issuer.
 	WrongIssuer bool
+	// TokenDelay makes the token endpoint take that long to answer (SetTokenDelay).
+	tokenDelay time.Duration
 
 	clients       map[string]*client
 	codes         map[string]*code
@@ -308,8 +310,20 @@ func (s *Server) authenticate(r *http.Request) (id, how string, ok bool) {
 	return id, "none", known && c.method == "none"
 }
 
+// SetTokenDelay makes every token request take d before it is answered: a
+// slow authorization server.
+func (s *Server) SetTokenDelay(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokenDelay = d
+}
+
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
+	s.mu.Lock()
+	delay := s.tokenDelay
+	s.mu.Unlock()
+	time.Sleep(delay)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id, how, ok := s.authenticate(r)

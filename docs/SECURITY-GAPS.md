@@ -918,7 +918,7 @@ token, client secret, access token, code or state is in the chain, the trail, a 
 log line; a pending login's client secret is sealed in the credentials table like any other, so
 the vault re-wrap and the start-up check cover it.
 
-### G56. A token request can outlast the lease that serialises refreshes — open
+### G56. A token request can outlast the lease that serialises refreshes — closed (Phase 49)
 
 Medium. `loginToken` (Phase 48) lets one refresh of an OAuth login run at a time across replicas
 by taking a lease in the settings table, because a server that rotates refresh tokens ends the
@@ -938,6 +938,17 @@ Reproduced: with the lease shortened below a delayed token endpoint's answer (30
 token requests with the same refresh token; the server refused one, revoked the consent, and the
 next call on either replica failed with `the login … is no longer valid`; zero live refresh
 tokens remained.
+
+*Closed:* the lease lasts as long as what is done under it can take: `refreshLeaseFor` is the
+token request's own bound (`PAM_UPSTREAM_TIMEOUT_SEC`, or the minter's 10 seconds), plus
+`broker.SettleTimeout` for the swap, plus a margin for clocks; and a call waits for another
+replica's refresh as long as that refresh's request may take (`refreshWaitFor`), so a slow
+token endpoint queues the calls behind it instead of failing them. Proof:
+`api.TestRefreshLeaseOutlastsARefresh` (for six timeouts from the default to ten minutes the
+lease exceeds request plus swap; against the fixed 45 seconds it fails for every timeout from
+30 seconds up, the default included) and `TestSlowTokenEndpoint` (a delayed token endpoint, six
+calls over two replicas with every token expired: all execute, the server refuses no token
+request, one refresh token is live).
 
 ### G57. The expiry sweep deletes a login that is being completed — open
 
