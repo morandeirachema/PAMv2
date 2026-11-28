@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -369,6 +370,15 @@ func TestTheHumanBehindASession(t *testing.T) {
 	}
 	if card.ForUser != "dana" || card.Owner != "olivia" || len(card.Approvers) != 1 || card.Approvers[0].User != "bob" {
 		t.Fatalf("the card: for %q, owner %q, links for %+v", card.ForUser, card.Owner, card.Approvers)
+	}
+	// So does the page the link opens, as a page and as JSON (gap G58): the
+	// link is what the card is for, and it must not say less than the card.
+	link, _ := url.Parse(card.Approvers[0].URL)
+	if code, page := hit(t, r.srv.URL, "GET", link.RequestURI(), nil, nil, ""); code != 200 || !strings.Contains(page, "<dt>For user</dt><dd>dana</dd>") || !strings.Contains(page, "<dt>Owner</dt><dd>olivia</dd>") {
+		t.Fatalf("the link's page: %d %s", code, page)
+	}
+	if code, body := hit(t, r.srv.URL, "GET", link.RequestURI(), nil, nil, "application/json"); code != 200 || !strings.Contains(body, `"user":"dana"`) {
+		t.Fatalf("the link's page as JSON: %d %s", code, body)
 	}
 	var queue []map[string]any
 	r.want(r.do("GET", "/api/approvals", r.bob, nil, &queue), 200)

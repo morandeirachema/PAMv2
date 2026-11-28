@@ -1152,7 +1152,8 @@ session's rows (`broker.ParseFields`).
 approved execution runs for that human and the rows a decision writes say so;
 `PendingApproval.User`; `Decide` refuses an approver whose name equals it (`EqualFold`,
 `ErrFourEyes`, `reason:four-eyes`), as an owner's; `eligibleApprovers` mints no decision link
-for them; `alert.Approval.ForUser` is on the card.
+for them; `alert.Approval.ForUser` is on the card and `linkView.User` on the page a decision
+link opens (gap G58).
 
 **Delegation.** `delegate` writes `Delegation.SessionUser` from the delegating identity
 (`Server.delegator` carries the executing identity's user onto the rebuilt one);
