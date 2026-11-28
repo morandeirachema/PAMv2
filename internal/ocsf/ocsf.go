@@ -73,6 +73,9 @@ var activityExact = map[string]int{
 	store.ActionOAuthLoginStarted:   1, // Create
 	store.ActionOAuthLoginCompleted: 1, // Create
 	store.ActionOAuthLoginExpired:   4, // Delete
+	// Phase 50: a human bound to a subject they sign in with, and unbound.
+	store.ActionUserSubjectBound:   1, // Create
+	store.ActionUserSubjectUnbound: 4, // Delete
 }
 
 // IsFinding reports whether an action maps to a Detection Finding.

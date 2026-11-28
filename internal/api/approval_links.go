@@ -105,7 +105,7 @@ func (s *Server) linkURL(callID, token string) string {
 // call: the people a link is minted for. An administrator outside the rule's
 // groups may still decide, in the console; a link goes only where the rule
 // points. Sorted, so replicas and retries agree.
-func eligibleApprovers(users []store.User, p *store.ParkedCall) []string {
+func eligibleApprovers(users []store.User, p *store.ParkedCall, account string) []string {
 	var out []string
 	for _, u := range users {
 		role, err := auth.ParseRole(u.Role)
@@ -116,10 +116,11 @@ func eligibleApprovers(users []store.User, p *store.ParkedCall) []string {
 		if !pr.Can(auth.CapApprove) {
 			continue
 		}
-		// Nor to the human the call was made for (Phase 47): Decide refuses
-		// them as it refuses an owner, so a link would be one that cannot decide.
-		owner := func(o string) bool { return strings.EqualFold(o, u.Username) }
-		if owner(p.Owner) || slices.ContainsFunc(p.Owners, owner) || (p.SessionUser != "" && owner(p.SessionUser)) {
+		// Nor to the human the call was made for (Phase 47), by the name in
+		// the token or by the binding of who they are (account, Phase 50):
+		// Decide refuses them as it refuses an owner, through the same
+		// broker.Excluded, so a link would be one that cannot decide.
+		if broker.Excluded(p, account, u.Username) {
 			continue
 		}
 		if !slices.ContainsFunc(pr.ApproverGroups(), func(g string) bool { return slices.Contains(p.Approvers, g) }) {
@@ -169,7 +170,7 @@ func (s *Server) pendingEvent(ctx context.Context, id *agentid.Identity, out bro
 		return ev
 	}
 	ev.Approval = &alert.Approval{
-		CallID: p.CallID, Agent: p.Agent, Owner: p.Owner, ForUser: p.SessionUser, ActorChain: p.ActorChain, Tool: p.Tool,
+		CallID: p.CallID, Agent: p.Agent, Owner: p.Owner, ForUser: p.SessionUser, ForUserAccount: s.sessionAccount(ctx, p), ActorChain: p.ActorChain, Tool: p.Tool,
 		Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt,
 	}
 	if s.opts.ApprovalLinks {
@@ -188,7 +189,15 @@ func (s *Server) mintLinks(ctx context.Context, p *store.ParkedCall) ([]alert.Ap
 		s.log.Error("approval links: listing users failed; card sent without links", "call", p.CallID, "err", err)
 		return nil, 0
 	}
-	names := eligibleApprovers(users, p)
+	// Who the call was made for decides who gets no link (Phase 50). If that
+	// cannot be resolved no link is minted at all: the card still goes out
+	// and the queue still decides, through a Decide that checks again.
+	account, err := s.opts.Broker.SessionAccount(ctx, p)
+	if err != nil {
+		s.log.Error("approval links: the session user's binding could not be read; card sent without links", "call", p.CallID, "err", err)
+		return nil, 0
+	}
+	names := eligibleApprovers(users, p, account)
 	more := 0
 	if len(names) > alert.MaxLinks {
 		more, names = len(names)-alert.MaxLinks, names[:alert.MaxLinks]
@@ -312,19 +321,34 @@ type linkView struct {
 	// User is the human behind the session that parked the call (Phase 47):
 	// whoever decides from the link reads for whom, as in the queue and on
 	// the card (gap G58).
-	User       string    `json:"user,omitempty"`
-	ActorChain string    `json:"actor_chain,omitempty"`
-	Tool       string    `json:"tool"`
-	Args       string    `json:"args"`
-	Rule       string    `json:"rule,omitempty"`
-	Reason     string    `json:"reason,omitempty"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	User string `json:"user,omitempty"`
+	// UserAccount is the PAMvMCP human bound to that user, when there is one
+	// (Phase 50): who an opaque `sub` is.
+	UserAccount string    `json:"user_account,omitempty"`
+	ActorChain  string    `json:"actor_chain,omitempty"`
+	Tool        string    `json:"tool"`
+	Args        string    `json:"args"`
+	Rule        string    `json:"rule,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
-func (s *Server) viewOf(o *openedLink) linkView {
+// sessionAccount is broker.SessionAccount for something a human reads (a
+// card, the link's page): a resolution that fails shows no account and is
+// logged. Nothing is decided on it; Decide resolves again and fails closed.
+func (s *Server) sessionAccount(ctx context.Context, p *store.ParkedCall) string {
+	account, err := s.opts.Broker.SessionAccount(ctx, p)
+	if err != nil {
+		s.log.Error("approvals: the session user's binding could not be read; shown without the account", "call", p.CallID, "err", err)
+	}
+	return account
+}
+
+func (s *Server) viewOf(ctx context.Context, o *openedLink) linkView {
 	p := o.parked
 	return linkView{CallID: p.CallID, Approver: o.link.Approver, Agent: p.Agent, Owner: p.Owner, User: p.SessionUser, ActorChain: p.ActorChain,
-		Tool: p.Tool, Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt}
+		UserAccount: s.sessionAccount(ctx, p),
+		Tool:        p.Tool, Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt}
 }
 
 // linkPage is the GET: the call and a form, nothing decided.
@@ -333,7 +357,7 @@ func (s *Server) linkPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v := s.viewOf(o)
+	v := s.viewOf(r.Context(), o)
 	if wantsJSON(r) {
 		noStore(w)
 		writeJSON(w, http.StatusOK, map[string]any{"call": v, "decide": "POST this URL with {\"decision\": \"approve\"|\"deny\", \"reason\": \"…\"}; a denial needs a reason"})
@@ -512,7 +536,7 @@ button{background:#000;color:#fff;border:1px solid #3f3;font:inherit;padding:4px
 {{if .Error}}<p class="err">{{.Error}}</p>
 {{else if .Done}}<p class="done">{{.Done}}</p><p class="sub">This link is spent. The agent collects the outcome with its resume token.</p>
 {{else}}{{with .View}}<p class="sub">You are deciding as <b>{{.Approver}}</b>. This link works once.</p>
-<dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .User}}<dt>For user</dt><dd>{{.User}}</dd>{{end}}{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
+<dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .User}}<dt>For user</dt><dd>{{.User}}{{if .UserAccount}} (PAMvMCP user {{.UserAccount}}){{end}}</dd>{{end}}{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
 <dt>Tool</dt><dd>{{.Tool}}</dd>{{if .Rule}}<dt>Rule</dt><dd>{{.Rule}}</dd>{{end}}{{if .Reason}}<dt>Rule reason</dt><dd>{{.Reason}}</dd>{{end}}
 <dt>Call</dt><dd>{{.CallID}}</dd><dt>Expires</dt><dd>{{.ExpiresAt.UTC.Format "2006-01-02 15:04:05 MST"}}</dd></dl>
 <pre>{{.Args}}</pre>{{end}}

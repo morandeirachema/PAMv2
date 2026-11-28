@@ -191,7 +191,7 @@ func (t *delegateTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		CallID: broker.CallIDOf(ctx), ExpiresAt: exp,
 		// The child acts for the human the root session is for (Phase 47): its
 		// identity reads the user from this row, never from its own bearer.
-		SessionUser: parent.User,
+		SessionUser: parent.User, SessionUserIssuer: parent.UserIssuer,
 	}
 	if err := t.s.store.CreateDelegation(ctx, d); err != nil {
 		return broker.Result{}, errors.New("delegation could not be written")
@@ -233,7 +233,7 @@ func (s *Server) delegator(ctx context.Context, agent string, now time.Time) (*a
 	}
 	// The human behind the session is the executing identity's (Phase 47): it
 	// came from the verified token, or from the parked call that kept it.
-	fresh := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: id.User}
+	fresh := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: id.User, UserIssuer: id.UserIssuer}
 	if k.ExpiresAt != nil {
 		fresh.ExpiresAt = *k.ExpiresAt
 	}

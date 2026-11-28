@@ -2,6 +2,34 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.51 — 2026-11-28
+
+- Phase 50: the person behind a session, by who they are. Phase 47 names the human behind a
+  session by the token's `sub` and four-eyes compared it with a PAMvMCP username, so with an
+  identity provider whose subjects are opaque ids the person could approve their own call. An
+  administrator now binds a human to the subjects they sign in with:
+  `POST /api/users/{id}/subjects {issuer, subject}` and
+  `DELETE /api/users/{id}/subjects/{sid}`; `GET /api/users` lists each human's `subjects`.
+- Four-eyes refuses the human bound to the session user's (issuer, subject), resolved when the
+  decision is taken, as well as a username equal to the `sub`; no decision link is minted for
+  them, and a link issued before the binding is refused too. The queue (`user_account`), the
+  approval card and the decision link's page say who the id is.
+- If the binding cannot be read, nothing is decided: `503` and `reason:four-eyes-unchecked` on
+  a decision, no decision links on the card, `500` on the queue. The call stays parked.
+- The issuer rides with the user on identities, parked calls and delegations
+  (`session_user_issuer` in `GET /api/delegations`); a delegation chain holds one issuer.
+- Policy and the record do not change: `caller.user` and `user:` are still the verified `sub`.
+- New actions `user.subject_bound` and `user.subject_unbound`, each recorded or undone;
+  `user.delete` gains `subjects_unbound:` when the human was bound.
+- Console: Work with Users shows *Signs in as* and gains 5=Display, 7=Bind subject and
+  8=Unbind subject; the approval queue shows the bound account beside the id.
+- Migration `0034_user_subjects` (the table, and `for_user_issuer` on `parked_calls` and
+  `delegations`). A call parked before the upgrade carries no issuer and is judged by the name
+  alone until it is decided or expires. No env var.
+- Limit, on record: a binding is an administrator's statement; nothing checks that the subject
+  is that human's. Removing one lets them approve calls made for that subject again.
+- Roadmap: no phase is planned after this one. Phase 50 has had no code review.
+
 ## v0.1.50 — 2026-11-28
 
 - Phase 49: the review of Phases 45–48. A code review of `v0.1.45..v0.1.49`, which no audit had

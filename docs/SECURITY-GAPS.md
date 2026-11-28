@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–49 (v0.1.50); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-28 · Reflects: Phases 0–50 (v0.1.51); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1009,6 +1009,7 @@ over the code the four phases added.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |
 | 2026-11-28 | Review of Phases 45–48 recorded: G56–G59 and one scanner note, all open. |
 | 2026-11-28 | Phase 48 (v0.1.49): no new finding recorded. Phases 45–48 have not been reviewed: the next audit starts at `v0.1.45`. |

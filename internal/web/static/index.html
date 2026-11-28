@@ -378,11 +378,11 @@ ${rows}
   users: {
     async load() { try { S.data.rows = await api('GET', '/api/users'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td>${esc(u.created_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td class="detail">${esc((u.subjects || []).map(b => b.subject).join(', ') || '—')}</td><td>${esc(u.created_at)}</td></tr>`).join('');
       return header('Work with Users') + `
- Type options, press Enter.
-   4=Delete   6=Rotate token
-<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Role</th><th>Groups</th><th>Created</th></tr>${rows}</table>
+ Type options, press Enter.          <span class="dim">A human bound to the subject they sign in with may not approve the calls made for them.</span>
+   4=Delete   5=Display   6=Rotate token   7=Bind subject   8=Unbind subject
+<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Role</th><th>Groups</th><th>Signs in as</th><th>Created</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
     async enter() {
@@ -390,7 +390,21 @@ ${rows}
       try {
         switch (o.v) {
           case '4': { if (!confirm(`Delete user ${u.username}? The agents they own are suspended.`)) return; const r = await api('DELETE', `/api/users/${u.id}`); say(`User deleted; ${r.agents_suspended} agent(s) suspended`); break; }
+          case '5': return go('display', { title: `Display User — ${u.username}`, obj: u });
           case '6': { if (!confirm(`Rotate the token of ${u.username}? The current token stops working at once.`)) return; const r = await api('POST', `/api/users/${u.id}/rotate`); S.once = { label: `New token for ${r.user.username} — shown ONCE`, value: r.token }; break; }
+          case '7': {
+            const known = (u.subjects || [])[0];
+            const issuer = prompt(`Issuer ${u.username} signs in at (one declared delegation: user):`, known ? known.issuer : ''); if (issuer === null) return; if (!issuer.trim()) return say('An issuer is required', true);
+            const subject = prompt(`Subject (the token's sub) of ${u.username} at that issuer, exactly as issued:`); if (subject === null) return; if (!subject) return say('A subject is required', true);
+            await api('POST', `/api/users/${u.id}/subjects`, { issuer: issuer.trim(), subject }); say(`${u.username} is bound to that subject; they may not approve the calls made for it`); break;
+          }
+          case '8': {
+            const bound = u.subjects || []; if (!bound.length) return say(`${u.username} is bound to no subject`, true);
+            let b = bound[0];
+            if (bound.length > 1) { const id = prompt(`Binding to remove (${bound.map(x => `${x.id}=${x.subject}`).join('   ')}):`); if (id === null) return; b = bound.find(x => String(x.id) === id.trim()); if (!b) return say('No such binding of this user', true); }
+            if (!confirm(`Unbind ${u.username} from ${b.subject} at ${b.issuer}? They may again approve calls made for that subject.`)) return;
+            await api('DELETE', `/api/users/${u.id}/subjects/${b.id}`); say('Unbound'); break;
+          }
           default: return say('Invalid option', true);
         }
         this.load();
@@ -419,9 +433,9 @@ ${rows}
   approvals: {
     async load() { try { S.data.rows = await api('GET', '/api/approvals'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.user || '—')}</td><td>${esc(p.tool)}</td><td class="detail">${esc(JSON.stringify(p.args))}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.user ? p.user + (p.user_account ? ` (${p.user_account})` : '') : '—')}</td><td>${esc(p.tool)}</td><td class="detail">${esc(JSON.stringify(p.args))}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
       return header('Approve Agent Tool Calls') + `
- Type options, press Enter.          <span class="dim">You may not approve a call from an agent you own.</span>
+ Type options, press Enter.          <span class="dim">You may not approve a call from an agent you own, nor one made for you.</span>
    1=Approve   2=Deny   5=Display
 <table><tr><th>Opt</th><th>Call</th><th>Agent</th><th>Owner</th><th>For user</th><th>Tool</th><th>Arguments</th><th>Approvers</th><th>Expires</th></tr>${rows || '<tr><td colspan="9" class="dim">Nothing is waiting for a human.</td></tr>'}</table>
 

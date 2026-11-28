@@ -460,6 +460,12 @@ func clientOf(rawPayload []byte) (string, error) {
 	return "", fmt.Errorf("%w: the token names no client (client_id, azp or act.sub)", ErrInvalid)
 }
 
+// ValidUser reports whether sub could be the human of a `delegation: user`
+// token: not empty and within what validUser admits. A binding of a PAMvMCP
+// human to a subject (Phase 50) is held to it, so no binding names a subject
+// a session could never carry.
+func ValidUser(sub string) bool { return sub != "" && validUser(sub) == nil }
+
 // validUser holds a human's subject to what the record can carry: bounded,
 // valid UTF-8, no control characters.
 func validUser(sub string) error {

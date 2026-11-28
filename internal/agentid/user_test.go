@@ -106,3 +106,61 @@ func TestDelegationChainKeepsOneUser(t *testing.T) {
 func policyCaller(id *Identity) policy.Caller {
 	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, Delegator: id.Delegator, Chain: id.ActorChain, User: id.User}
 }
+
+// TestDelegationChainKeepsOneIssuer (Phase 50): the issuer that named the
+// session's user travels with the user. A delegated identity reads it from
+// its row; a link that names the same `sub` under another issuer, or under
+// none, does not continue the chain, because the same name at another
+// identity provider is another person; and the subject a session is bound to
+// does not change with it.
+func TestDelegationChainKeepsOneIssuer(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	for _, a := range [][2]string{{"orch", "olivia"}, {"worker", "wendy"}, {"helper", "hank"}} {
+		mkAgent(t, st, a[0], a[1], nil)
+	}
+	const idp = "https://idp.example"
+	later := time.Now().Add(time.Hour)
+	mk := func(parent string, parentDel int64, child, chain, token, issuer string) *store.Delegation {
+		t.Helper()
+		d := &store.Delegation{TokenHash: auth.TokenHash(token), Parent: parent, ParentDelegation: parentDel, Child: child,
+			Tools: []string{"list_targets"}, ActorChain: chain, RootOwner: "olivia", ExpiresAt: later, SessionUser: "00u1", SessionUserIssuer: issuer}
+		if err := st.CreateDelegation(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	root := mk("orch", 0, "worker", "orch>worker", "pamd_root", idp)
+	mk("worker", root.ID, "helper", "orch>worker>helper", "pamd_same", idp)
+	mk("worker", root.ID, "helper", "orch>worker>helper", "pamd_other", "https://other.example")
+	mk("worker", root.ID, "helper", "orch>worker>helper", "pamd_none", "")
+	v := NewDelegationVerifier(st)
+
+	id, err := v.Verify(ctx, "pamd_root")
+	if err != nil || id.User != "00u1" || id.UserIssuer != idp {
+		t.Fatalf("the child: %+v %v", id, err)
+	}
+	if id, err := v.Verify(ctx, "pamd_same"); err != nil || id.UserIssuer != idp || id.Chain() != "orch>worker>helper" {
+		t.Fatalf("a grandchild under the same issuer: %+v %v", id, err)
+	}
+	for _, bearer := range []string{"pamd_other", "pamd_none"} {
+		if _, err := v.Verify(ctx, bearer); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("%s continues a chain whose user another issuer named: %v", bearer, err)
+		}
+	}
+	// A chain written before the issuer was kept has none on any link, and
+	// still resolves: the links agree.
+	old := mk("orch", 0, "worker", "orch>worker", "pamd_old", "")
+	mk("worker", old.ID, "helper", "orch>worker>helper", "pamd_old_child", "")
+	if id, err := v.Verify(ctx, "pamd_old_child"); err != nil || id.User != "00u1" || id.UserIssuer != "" {
+		t.Fatalf("a chain that predates the issuer: %+v %v", id, err)
+	}
+	// What a session is bound to is the agent and the `sub`, as before.
+	with, without := &Identity{KeyID: 7, User: "00u1", UserIssuer: idp}, &Identity{KeyID: 7, User: "00u1"}
+	if with.Subject() != without.Subject() || with.Subject() != "agent-key:7;user=00u1" {
+		t.Fatalf("subjects: %q %q", with.Subject(), without.Subject())
+	}
+	if c := policyCaller(with); c.User != "00u1" {
+		t.Fatalf("policy reads %q", c.User)
+	}
+}

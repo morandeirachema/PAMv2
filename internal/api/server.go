@@ -220,6 +220,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.discoveryRoutes()
 	s.killRoutes()
 	s.targetStopRoutes()
+	s.userSubjectRoutes()
 	s.oauthLoginRoutes()
 	s.siemRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {

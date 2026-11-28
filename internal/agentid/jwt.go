@@ -82,6 +82,9 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 		return nil, ErrUnauthenticated
 	}
 	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT, User: claims.User}
+	if id.User != "" {
+		id.UserIssuer = claims.Issuer // who vouches for that `sub` (Phase 50)
+	}
 	// The identity lasts as long as the earlier of the key and the token, so
 	// nothing derived from it (a delegation, Phase 31) can outlive the token.
 	id.ExpiresAt = claims.Expiry

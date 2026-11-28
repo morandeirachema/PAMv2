@@ -63,6 +63,12 @@ type Identity struct {
 	// agent sends. Policy reads it as caller.user, every row of the call
 	// records it, and that human may not approve the call.
 	User string
+	// UserIssuer is the issuer whose token named User (Phase 50), "" when
+	// there is no user. It rides beside the `sub` so the decision can resolve
+	// who that person is: the PAMvMCP human bound to (issuer, subject) may not
+	// approve the call either. Policy and the record do not read it: the same
+	// `sub` means in a rule and in a row what it meant before a binding existed.
+	UserIssuer string
 }
 
 // Delegated reports whether the identity came from a delegated bearer.

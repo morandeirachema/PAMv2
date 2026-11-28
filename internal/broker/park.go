@@ -47,7 +47,10 @@ var (
 	ErrNoSuchApproval = errors.New("broker: no such pending approval")
 	ErrNotApprover    = errors.New("broker: not a member of the rule's approver groups")
 	ErrFourEyes       = errors.New("broker: neither an owner of the agent nor the user the call was made for may approve it")
-	ErrAgentInvalid   = errors.New("broker: the requesting agent is no longer valid; call dropped")
+	// ErrFourEyesUnchecked: who the call was made for could not be resolved
+	// (Phase 50), so nobody is let decide it for now; the call stays parked.
+	ErrFourEyesUnchecked = errors.New("broker: the user the call was made for could not be resolved; the decision was not taken")
+	ErrAgentInvalid      = errors.New("broker: the requesting agent is no longer valid; call dropped")
 	// ErrAuditUnavailable is returned when a human decision cannot be written to
 	// the chain; the call is not executed (gap G7).
 	ErrAuditUnavailable = errors.New("broker: audit chain unavailable; decision not recorded, call refused")
@@ -71,6 +74,11 @@ type ApprovalStore interface {
 	store.ResumeTokenStore
 	store.ParkedCallStore
 	store.CallOutcomeStore
+	// UserBySubject resolves the PAMvMCP human bound to a session's user
+	// (Phase 50). It is part of this store and not an option of its own, so
+	// an approval flow cannot be wired without the half of four-eyes that
+	// needs it.
+	UserBySubject(ctx context.Context, issuer, subject string) (*store.User, error)
 }
 
 // Sealer protects a stored outcome at rest; the vault satisfies it.
@@ -106,6 +114,10 @@ type PendingApproval struct {
 	// User is the human behind the session that parked the call (Phase 47):
 	// the approver sees for whom, and may not be that person.
 	User string `json:"user,omitempty"`
+	// UserAccount is the PAMvMCP human bound to that user's (issuer, subject)
+	// when there is one (Phase 50): who the `sub` is, for an approver reading
+	// an opaque id.
+	UserAccount string `json:"user_account,omitempty"`
 }
 
 // WithApproval wires the approval flow: the store that holds tokens, parked
@@ -183,7 +195,7 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 		CallID: out.CallID, Agent: id.AgentName, Owner: id.OnBehalfOf, KeyID: id.KeyID, Subject: id.Subject(),
 		SessionID: c.SessionID, Client: c.Client, Tool: c.Tool, Args: args,
 		RuleID: d.RuleID, Reason: d.Reason, Scope: d.Scope, Approvers: d.Approvers, JTI: jti, RequestedAt: now, ExpiresAt: expires,
-		ActorChain: id.Chain(), Owners: id.Owners, SessionUser: id.User,
+		ActorChain: id.Chain(), Owners: id.Owners, SessionUser: id.User, SessionUserIssuer: id.UserIssuer,
 	}
 	if err := b.approvals.CreateParkedCall(ctx, p); err != nil {
 		b.log.Error("parking failed", "call", out.CallID, "err", err)
@@ -229,7 +241,7 @@ func (b *Broker) unpark(ctx context.Context, callID string) {
 func identityOf(p *store.ParkedCall) *agentid.Identity {
 	// The session's user rides with the call (Phase 47): the rows a decision
 	// writes carry it, and an approved execution runs for that human.
-	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID, User: p.SessionUser}
+	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID, User: p.SessionUser, UserIssuer: p.SessionUserIssuer}
 	if d := agentid.DelegationOf(p.Subject); d > 0 {
 		id.Delegation, id.Kind, id.Owners = d, agentid.KindDelegated, p.Owners
 		id.ActorChain = agentid.SplitChain(p.ActorChain)
@@ -274,13 +286,53 @@ func (b *Broker) PendingApprovals(ctx context.Context) ([]PendingApproval, error
 	out := make([]PendingApproval, 0, len(rows))
 	for i := range rows {
 		p := &rows[i]
+		// The queue names who the user is when someone is bound to them
+		// (Phase 50). A lookup that fails fails the listing: an approver is
+		// not shown a queue that may be hiding whose call one is.
+		account, err := b.SessionAccount(ctx, p)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, PendingApproval{
 			CallID: p.CallID, Tool: p.Tool, Args: callOf(p).Args, Agent: p.Agent, Owner: p.Owner,
 			RuleID: p.RuleID, Reason: p.Reason, Scope: p.Scope, Approvers: p.Approvers, RequestedAt: p.RequestedAt, ExpiresAt: p.ExpiresAt,
-			ActorChain: p.ActorChain, User: p.SessionUser,
+			ActorChain: p.ActorChain, User: p.SessionUser, UserAccount: account,
 		})
 	}
 	return out, nil
+}
+
+// SessionAccount names the PAMvMCP human bound to the user behind a parked
+// call (Phase 50): the username whose (issuer, subject) binding matches the
+// session's user, or "" when the call has no user, the row carries no issuer
+// (it predates the binding) or nobody is bound. It is the one resolution the
+// decision, the queue, the card and the decision links share, so they cannot
+// disagree on who a call was made for. An error is the store's: the caller
+// must not read it as "nobody".
+func (b *Broker) SessionAccount(ctx context.Context, p *store.ParkedCall) (string, error) {
+	if b.approvals == nil || p.SessionUser == "" || p.SessionUserIssuer == "" {
+		return "", nil
+	}
+	u, err := b.approvals.UserBySubject(ctx, p.SessionUserIssuer, p.SessionUser)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	return u.Username, nil
+}
+
+// Excluded reports whether name may not be the second pair of eyes on the
+// parked call: an owner of an agent in it (the root owner and, for a
+// delegated call, every owner along the chain, Phase 31), the human behind
+// the session when their `sub` is that username (Phase 47), or the PAMvMCP
+// human bound to the session user's (issuer, subject), which is account
+// (SessionAccount, Phase 50). Decide and the minting of decision links both
+// ask here.
+func Excluded(p *store.ParkedCall, account, name string) bool {
+	is := func(o string) bool { return o != "" && strings.EqualFold(name, o) }
+	return is(p.Owner) || slices.ContainsFunc(p.Owners, is) || is(p.SessionUser) || is(account)
 }
 
 // PendingApprovalsFor is PendingApprovals narrowed to what the deciding human
@@ -338,9 +390,20 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	// Four-eyes covers the root owner the call is on behalf of and, for a
 	// delegated call, every owner of an agent in the chain (Phase 31); and the
 	// human behind the session (Phase 47), who asked for the call through the
-	// agent and so cannot be the second pair of eyes on it.
-	if strings.EqualFold(a.Name, p.Owner) || slices.ContainsFunc(p.Owners, func(o string) bool { return strings.EqualFold(a.Name, o) }) ||
-		(p.SessionUser != "" && strings.EqualFold(a.Name, p.SessionUser)) {
+	// agent and so cannot be the second pair of eyes on it. That human is
+	// recognised by a username equal to the token's `sub` and, since Phase
+	// 50, by who they are: the PAMvMCP human bound to the (issuer, subject)
+	// the session carried, resolved now, so a binding made while the call
+	// waited counts. A resolution that fails refuses the decision and leaves
+	// the call parked: nobody is waved through because the store could not
+	// say who they are.
+	account, err := b.SessionAccount(ctx, p)
+	if err != nil {
+		b.log.Error("four-eyes: the session user's binding could not be read; decision refused", "call", callID, "err", err)
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes-unchecked")
+		return Outcome{}, ErrFourEyesUnchecked
+	}
+	if Excluded(p, account, a.Name) {
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes")
 		return Outcome{}, ErrFourEyes
 	}
