@@ -996,12 +996,14 @@ variable that is already right.
 use a login, so none is started` before it looks at the public address. Proof:
 `api.TestLoginStartSaysWhyWithoutAFrontDoor`, which fails on the message before.
 
-### Scanner note found by the same review — open
+### Scanner note found by the same review — closed (Phase 49)
 
 `gosec` at medium confidence reports G117 on `api.loginSecret`: a marshalled struct with a field
 named `refresh_token`. The struct is marshalled for one purpose, to be sealed by the vault under
 the credential's AAD, and is never written anywhere else; the note is right about what the field
-holds and wrong about where it goes. To be annotated with its reason, as every deliberate hit is.
+holds and wrong about where it goes. The one call that marshals it, in `sealLogin`, is annotated
+`#nosec G117` with that reason, as every deliberate hit is; `gosec` at every confidence is clean
+over the code the four phases added.
 
 ## Change log
 
