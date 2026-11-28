@@ -57,6 +57,7 @@ internal/
   siem/        # trail → SIEM: cursor, lease, HTTPS NDJSON and syslog-over-TLS sinks ✅
   k8s/         # Kubernetes API client: one server, CA, rotating token, paged lists; the k8s_* tools' table and operations ✅
     k8stest/   # in-process API server: one bearer, namespaced objects, paging, pod logs, the restart PATCH (tests) ✅
+  repodocs/    # no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code ✅
 deploy/
   policy.example.yaml   # the shipped example policy
   command-deny.example.txt  # the starting deny list
@@ -1307,6 +1308,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **After v0.1.45 (unreleased).** `internal/repodocs`, a test-only package: `TestRootStatusLine` holds the `- **Status**` line of the root README's `## TL;DR` to `CHANGELOG.md` (the newest release), `ROADMAP.md` (phases shipped and planned), `internal/api/tools.go` (native tools registered) and `internal/store/store.go` (target kinds). No server code changed. |
 | 2026-11-28 | **Phase 44 (v0.1.45).** The review of Phases 31–43 (G50–G55). `broker.Settled` and `settleTimeout`; `execute` records under it after the tool returns; `Decide`, `Withdraw`, `WithdrawWhere` (`settleWithdrawn`), `SweepExpiredParked`, `Resume` and `park` (`unpark`) settle after the claim or the spend; `api.uninterrupted` and `requestCeiling` on both handlers (§6 invariant 35). `maxSummaryPairs` bounds `argsSummary` (§5). `ProcessCall` order: size cap and argument store before the delegated subset and the schema (§2.8, §2.2). `storeOutcome` retries (`outcomeRetry`) and returns its error; `broker.ErrOutcomeUnstored`; `decisionAnswer` answers 503 with `outcome:unstored` on the row (§2.4, §5). `scopeRefusal` records the refused request's method (§5). `golang.org/x/crypto` v0.59.0. `pgstore.TestMigrationFiles` and the numbering rule (§2.2). No migration (`0028` stays unused), no action, no env var, no route. Tests: `broker/settled_test.go`, `broker/args_test.go`, `api/hangup_test.go`, `pgstore/migrate_test.go`. |
 | 2026-11-22 | **Follow-ups (v0.1.44).** `go.mod` pins `toolchain go1.27.4`. `mssqlexec.TestMSSQLLiveQuery` sends a `MERGE`: every type in `writeTypes` has now been named by a real server's plan. No change to structure, schema or wire formats. |
 | 2026-11-18 | **Phase 42 follow-up (v0.1.44).** `mssqlexec`: `readTypes` and `writeTypes` admit `SELECT WITHOUT QUERY` (SQL Server 2022's type for a table-less SELECT, seen in the first live CI run), read through `readRows` (`returnsRows`); `mssqltest` names a SELECT without FROM that way. Errors while compiling the plan are `db plan: …`, as the manual documented (they read `db query failed`); the `GRANT SHOWPLAN` hint only on a 262 that names SHOWPLAN. CI pins `gosec` v2.30.0; its five new findings carry `#nosec` with a reason. |

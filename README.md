@@ -20,6 +20,28 @@ and never hands them a credential.</p>
 
 ---
 
+## TL;DR
+
+- **What it is**: an MCP server, in Go, that brokers every privileged tool call an AI agent
+  makes. It holds the credentials in a vault; the agent gets the result and never the secret.
+- **How one call goes**: a verified agent → the tool's argument schema → policy over caller,
+  tool and arguments (first match wins, no match is a deny) → a row in a hash-chained audit trail
+  **before** anything runs → the call executed server-side with the credential opened just in
+  time → the result redacted and bounded. A rule can park the call until a human approves it.
+- **What an agent can reach**: `ssh_exec`, `db_query` (PostgreSQL and SQL Server), `http_call`,
+  `k8s_get` / `k8s_logs` / `k8s_rollout_restart`, `winrm_exec`, and the tools of any upstream
+  MCP server, pinned and re-checked on every call. Nothing without a grant.
+- **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
+  and a green-screen console. There is no human session proxy.
+- **Status**: **v0.1.45** · Phases 0–44 shipped · Phases 45–48 planned · 12 native tools ·
+  7 kinds of target. Alpha and educational: not audited, not production-ready.
+- **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
+- **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
+  [Roadmap](ROADMAP.md).
+
+The status line is held to `CHANGELOG.md`, `ROADMAP.md`, the tool registry and the target kinds
+by `go test ./internal/repodocs`.
+
 ## The problem
 
 You gave an agent a shell on a production box, a database password, or a token for the cloud

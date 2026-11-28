@@ -86,6 +86,7 @@ are written on the standard library.
 | `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret |
 | `risk`, `review`, `evidence`, `ocsf`, `siem`, `alert`, `ratelimit` | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
 | `web` | the console: one embedded page in the AS/400 green-screen idiom |
+| `repodocs` | no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code |
 
 Two HTTP listeners:
 
@@ -1121,5 +1122,6 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | After v0.1.45 (unreleased): §2 names `repodocs`, the test-only package behind the root README's TL;DR. |
 | 2026-11-28 | Phase 44 (v0.1.45): §4.3 the gates in their new order (arguments stored before the delegated subset and the schema) and what happens after an execution when the requester hangs up; §11 an outcome that cannot be stored; §12.1 the bounded summary and the three rows with nothing behind their digest; §16 the rule about the requester. |
 | 2026-11-27 | First version, written from the code at v0.1.44 (`f2a9048`): the start-up order, the life of a tool call gate by gate, identity, the three authorization layers, the policy engine, the vault, each tool, the guardrails, approval, the two trails, containment, lifecycle, the replica model, the fail-closed table, storage, deployment and tests, stated limits, a reading order. |
