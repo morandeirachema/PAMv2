@@ -199,6 +199,12 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	case t.Kind != store.TargetKindMCP && t.Kind != store.TargetKindHTTP:
 		writeError(w, http.StatusBadRequest, "an OAuth login is for an mcp or http target")
 		return
+	case !s.mcpEnabled():
+		// main builds the login's key with the front door; without one there
+		// is no agent to reach an upstream, and the reason given must be
+		// that one, not a variable that may well be set (gap G59).
+		writeError(w, http.StatusConflict, "the MCP front door is off (PAM_MCP_ADDR=off): no agent could use a login, so none is started")
+		return
 	case s.opts.PublicURL == "" || len(s.opts.OAuthStateKey) < 16:
 		writeError(w, http.StatusConflict, "PAM_PUBLIC_URL is not set: the authorization server needs the administration listener's address to send the browser back to")
 		return

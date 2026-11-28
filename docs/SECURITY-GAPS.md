@@ -984,13 +984,17 @@ person the call was made for.
 `api.TestTheHumanBehindASession` opens the link of the card it was sent and reads the user on
 the page and in its JSON form; it fails on the page before the fix.
 
-### G59. With the front door off, a login is refused for a reason that is not the reason — open
+### G59. With the front door off, a login is refused for a reason that is not the reason — closed (Phase 49)
 
 Low. `main` derives `Options.OAuthStateKey` and sets `Options.PublicURL` inside the branch that
 builds the MCP front door. With `PAM_MCP_ADDR=off` the administration API still serves
 `POST /api/targets/{id}/oauth/start`, which answers `409 PAM_PUBLIC_URL is not set` whether or
 not it is. Nothing unsafe follows (no login can be started), but the operator is sent to fix a
 variable that is already right.
+
+*Closed:* `startLogin` answers `409 the MCP front door is off (PAM_MCP_ADDR=off): no agent could
+use a login, so none is started` before it looks at the public address. Proof:
+`api.TestLoginStartSaysWhyWithoutAFrontDoor`, which fails on the message before.
 
 ### Scanner note found by the same review — open
 
