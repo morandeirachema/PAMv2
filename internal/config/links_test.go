@@ -22,10 +22,19 @@ func TestApprovalLinksConfig(t *testing.T) {
 	if cfg, err := Load(); err != nil || cfg.AlertFormat != "slack" {
 		t.Fatalf("slack: %v", err)
 	}
+	// The public address alone is the OAuth login's callback base (Phase 48):
+	// allowed with links off, and held to the same rule either way.
 	t.Setenv("PAM_PUBLIC_URL", "https://pam.example.com")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "used only by PAM_APPROVAL_LINKS") {
-		t.Fatalf("public url without links: %v", err)
+	if cfg, err := Load(); err != nil || cfg.ApprovalLinks || cfg.PublicURL != "https://pam.example.com" {
+		t.Fatalf("public url without links: %+v %v", cfg, err)
 	}
+	for _, bad := range []string{"pam.example.com", "http://pam.example.com", "https://pam.example.com/?x=1"} {
+		t.Setenv("PAM_PUBLIC_URL", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_PUBLIC_URL") {
+			t.Fatalf("%q accepted with links off: %v", bad, err)
+		}
+	}
+	t.Setenv("PAM_PUBLIC_URL", "https://pam.example.com")
 	t.Setenv("PAM_APPROVAL_LINKS", "true")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_ALERT_WEBHOOK_URL") {
 		t.Fatalf("links without a webhook: %v", err)

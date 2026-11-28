@@ -125,7 +125,7 @@ func (t *httpCallTool) send(ctx context.Context, target *store.Target, prep *htt
 		return httpexec.Result{}, key, fmt.Errorf("target %s: %w", target.Name, err)
 	}
 	if len(hdr) == 0 {
-		return httpexec.Result{}, key, errors.New("target has no bearer, header or oauth_client credential")
+		return httpexec.Result{}, key, errors.New("target has no bearer, header, oauth_client or oauth_login credential")
 	}
 	res, err := t.s.opts.HTTP.Do(ctx, prep, hdr)
 	if err != nil {

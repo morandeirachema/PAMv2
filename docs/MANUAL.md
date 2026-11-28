@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–47 (v0.1.48). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–48 (v0.1.49). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -142,7 +142,7 @@ message naming the variable.
 | `PAM_SIEM_INTERVAL_SEC` | `10` | Wait between polls once caught up, and the first backoff after a failure (1–3600) |
 | `PAM_SIEM_TIMEOUT_SEC` | `30` | One batch's delivery, connect to acknowledgement (1–300) |
 | `PAM_SIEM_LAG_ALERT` | `10000` | Rows waiting past which `siem.lagging` is alerted, at most every five minutes (0 = off; up to 1000000) |
-| `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as approvers reach it, which the links are built on: `https://…` (plain `http://` only on a loopback host). Only with `PAM_APPROVAL_LINKS` |
+| `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as humans' browsers reach it: `https://…` (plain `http://` only on a loopback host). Decision links are built on it (§10.2), and it is where an upstream's authorization server sends a browser back after an OAuth login (§11.1), so it may be set with `PAM_APPROVAL_LINKS` off. Unset, a login cannot be started |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_SSH_CERT_TTL_SEC` | `120` | Validity of a per-call SSH user certificate, 30–3600 (§6.5.1) |
@@ -300,6 +300,9 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
 ```
 
 ### 6.2 Credentials
+
+> An upstream that takes no secret you could paste, only a user's OAuth login, is connected
+> with a login instead of a credential you create: §11.1.
 
 The secret is sealed in the vault on write, bound to the target and the credential row, and
 **never returned by any endpoint**. Listings carry metadata only.
@@ -2207,6 +2210,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind
 #    …or an OAuth client-credentials registration (secretless: the MCP server only ever sees
 #    a short-lived token PAMvMCP mints per call; the client secret goes to token_url alone)
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw","scope":"mcp:tools","secret":"…"}'
+#    …or, for a server that takes none of these and wants a user's login: §11.1
 # 3. PIN its tools: PAMvMCP connects, lists them, stores name + description + schema + hash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/<id>/tools
@@ -2250,6 +2254,90 @@ exceed 64 characters), and tools whose input schema uses constructs PAMvMCP cann
 (`$ref`, `oneOf`, `anyOf`, `allOf`, `not`, `if`, `patternProperties`, `items` written as an array), are skipped at pin time,
 counted in the response and audited as `upstream.tool_skipped`: an argument that nothing
 validated never reaches an upstream.
+
+### 11.1 An upstream that needs a login: `oauth_login`
+
+Most hosted MCP servers, and many APIs, issue no bearer you could vault: they want an OAuth
+login, a human consenting in a browser. PAMvMCP then becomes **the server's OAuth client**.
+It needs `PAM_PUBLIC_URL` (§3), because the authorization server has to send the browser back
+somewhere: `<PAM_PUBLIC_URL>/api/oauth/callback`, on the administration listener.
+
+```bash
+# 1. the target, as in §11 (an http target works the same, with http_call; §6.12)
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"notes","kind":"mcp","url":"https://notes.example.com/mcp"}'
+# 2. start a login; the answer is where a human consents, good for ten minutes
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start
+# {"authorization_url":"https://auth.example.com/authorize?…","expires_at":"…","credential_id":7,
+#  "authorization_server":"https://auth.example.com","token_endpoint":"https://auth.example.com/token",
+#  "client_id":"…","registered":true,"redirect_uri":"https://pam.example.com/api/oauth/callback"}
+# 3. open authorization_url in a browser, sign in to the upstream, consent.
+#    The browser lands on PAMvMCP: "Connected: notes".
+# 4. pin and grant as in §11.
+```
+
+What PAMvMCP does at step 2, in order: it asks the target without a credential and reads, from
+its `401`, where the resource's metadata is (RFC 9728; or tries the well-known path); checks
+that the document is about *this* target; reads the authorization server's own metadata (RFC
+8414, or OpenID Connect discovery) and checks it is that server's; refuses a server that does
+not offer PKCE `S256`; registers itself there (RFC 7591), unless you supply
+`{"client_id": …, "client_secret": …}` for a client you registered by hand (no secret = a public
+client); and builds an authorization-code request with PKCE, naming the target as the
+`resource` (RFC 8707). **Read `authorization_server` in the answer before you consent**: the
+upstream chose it, and it is who you are about to sign in to. If the resource lists several,
+the start is `502` naming them, and you choose with `{"authorization_server": …}`. `scope`
+defaults to what the resource says it wants.
+
+What rests where:
+
+- The **refresh token** in the vault, under the credential's own binding, like every other
+  secret; a registered client's secret beside it. Nothing of the login is stored unsealed.
+- The **access token** in memory, per replica, until just before it expires. Each call gets one
+  minted from the refresh token, naming the resource; when the upstream stops honouring it the
+  call is retried once with a fresh one (`upstream.token_refreshed`).
+- A server that **rotates refresh tokens** has the next one swapped into the vault at once
+  (`oauth.token_rotated`, the credential's `rotated_at`). One refresh runs at a time for a
+  login, across all replicas, each reading what the last left: two replicas never present the
+  same refresh token, which a strict server answers by ending the consent.
+- The **agent sees neither token**. Both are scrubbed from whatever the upstream sends back,
+  an upstream that echoes its request included, and from every error.
+
+Until the consent completes the credential is listed without `connected_at` and opens nothing
+(a call or a pin answers that the login has not been completed). Starting again replaces a
+pending login (and, without a `client_id` of yours, registers a new client at the server); a pending login nobody completes is removed after its ten minutes
+(`oauth.login_expired`). The link in step 2 works **once**: the `state` it carries is signed,
+kept only as a hash, and spent by the first callback; a second, a forged or an expired one is
+the same `404` and counts like a failed sign-in. A code obtained for one login cannot complete
+another. If the consent is refused, or the server issues no refresh token (ask for a scope
+that grants offline access), nothing is connected and `oauth.login_failed` says why.
+
+**Ending it.** `DELETE /api/credentials/<id>` revokes the refresh token at the authorization
+server (RFC 7009, where it has a revocation endpoint) and then deletes it here; the row records
+`revoked_at_server:true`, `false` or `none`, and the deletion never waits on the server.
+Deleting the target does the same for every login it holds. If the account's owner ends the
+consent at the upstream instead, the next refresh fails, the agent is told the login is no
+longer valid, and `upstream.token_failed` is recorded: delete the credential and start again.
+
+**Each user's own login.** Create the target with `"user_login": true` and it takes no shared
+connection: each person behind a session (§6.3.4) consents for themselves.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"notes","kind":"mcp","url":"https://notes.example.com/mcp","user_login":true}'
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start -d '{"user":"alice"}'   # send alice the URL
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin -d '{"user":"alice"}'           # whose connection lists the tools
+```
+
+`user` is the session user as the record shows it (`user:"…"`, the `sub` of that person's
+token). A call is served with the connection of the human it is made for, and with nobody
+else's: a delegated child acts through its root session's user's. A call made for someone who
+has not consented is `failed: no login on notes for this user …`, naming the route above; a
+call made for nobody (a key agent, or the agent's own token) is refused outright. Such a target
+holds nothing but logins, and a session's `list_credentials` shows its own and no one else's.
+**Give each person their own link**: whoever consents at it connects *their* upstream account
+as that user's.
+
+Console: menu 1, `6=OAuth login` asks for the user (on such a target) and an optional client,
+and shows the URL to open; the credentials screen shows each login as `PENDING` or `connected`
+and for whom.
 
 ## 12. Operations
 
@@ -2366,7 +2454,14 @@ validated never reaches an upstream.
 | `409 kill switch engaged` on approve | Decisions are refused while the stop holds; the call stays parked and can be decided after the release |
 | A decision link says "this decision link is not valid" | It was used (by you or another click), the call was decided, withdrawn or expired, or the link was altered; decide in the console (§10.2) |
 | A decision link answers `403` | The human it was minted for was deleted, lost the approve role, or left the rule's groups since it was sent; the link is spent and the call waits for someone else (§10.2) |
-| Startup error naming `PAM_PUBLIC_URL` | `PAM_APPROVAL_LINKS` is on without it, it is not `https://` (plain `http` only on `localhost`), or it carries a user, query or fragment; or it is set while links are off |
+| Startup error naming `PAM_PUBLIC_URL` | `PAM_APPROVAL_LINKS` is on without it, it is not `https://` (plain `http` only on `localhost`), or it carries a user, query or fragment. It may be set with links off: OAuth logins use it too (§11.1) |
+| `409 PAM_PUBLIC_URL is not set` on `/oauth/start` | A login needs the address the authorization server sends the browser back to (§11.1) |
+| `502 the target's authorization server could not be found` | The target did not answer `401` with `resource_metadata`, and has no `/.well-known/oauth-protected-resource`; or the document is about another resource, lists several servers (choose one), names a server without metadata or without PKCE `S256`, or one of the URLs is plaintext `http://` without `PAM_UPSTREAM_ALLOW_HTTP`. The message says which |
+| `502 registration at the authorization server failed` | The server has no dynamic registration, or refused it: register PAMvMCP there by hand with the `redirect_uri` the start answers, and pass `client_id` (and `client_secret`) |
+| The browser lands on "this login link is not valid" | The link was used already, its ten minutes passed, the login was started again, or the credential was deleted meanwhile: start the login again (§11.1) |
+| The browser lands on "issued no refresh token" | The server granted an access token only; ask for a scope that grants offline access (`scope` on the start) |
+| `failed: … the login on <target> is no longer valid at its authorization server` | The consent was revoked at the upstream, or the refresh token expired there: delete the credential and connect again |
+| `failed: no login on <target> for this user …` / `… made for no user` | The target was created with `user_login`: that person has not consented (start one with `{"user": …}`), or the session has no person behind it (§6.3.4) |
 | `collect_result` → `failed: invalid, expired or already-used resume_token` (`broker/resume` → invalid token) | Spent already (an outcome is delivered once), expired, or you are not the agent that parked it |
 | `withdraw_call` → `failed: no parked call of yours matches that resume_token` | The call was decided, withdrawn or swept before you cancelled, or it is another agent's; `collect_result` fetches a decided call's outcome |
 | The model never fetches an approved call's result | A standard client is not told when a human decides (§9.2): the model must call `collect_result` again with the `resume_token` it was given; if it lost the token, the call ran and the record has it, and the result is gone |
@@ -2383,6 +2478,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 48 (v0.1.49): §11.1 an upstream that needs a login (`oauth_login`: starting one, what PAMvMCP discovers and checks, what rests where, rotation, ending it, each user's own login); §3 `PAM_PUBLIC_URL` without links; §6.2 the pointer; §13 seven rows. |
 | 2026-11-28 | Phase 47 (v0.1.48): §6.3.4 the human behind a session (`delegation: user` on an issuer, the agent bound by client, what the session carries, what it does not do); §7 `caller.user`; §7.1 `user` on an evaluation and the replay's own; §6.11 a delegation carries the user; §10 the person a call was made for may not approve it; §4.1 the *For user* column; §13 five rows. |
 | 2026-11-28 | Phase 46 (v0.1.47): §10.3 stopping one target (disable and enable, what an agent sees, a call parked for it, what the record says, what does not change); §10.1 names the three stops; §6.1 disabling instead of deleting; §4.1 the State column and option 9 of menu 1; §8.3 `targets_disabled` and the verifier it needs; §13 four rows. |
 | 2026-11-28 | Phase 45 (v0.1.46): §9.2 what a standard client can and cannot do (the `collect_result` and `withdraw_call` tools, why they are not brokered calls, what such a client still cannot do); §9 the `next` of a pending outcome; §10 collecting and cancelling by tool; §10.1 the kill switch holds both; §7 the two reserved names; §6.3.2 their scope; §13 four rows. |

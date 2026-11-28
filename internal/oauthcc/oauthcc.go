@@ -5,6 +5,12 @@
 // credential until shortly before they expire, so a run of calls costs one
 // mint, and are forgotten on demand (credential deleted, upstream said 401).
 //
+// The same minter serves an `oauth_login` credential (Phase 48): the access
+// token is then minted from a vaulted refresh token (Refresh), and the two
+// other requests that connection makes of a token endpoint, the code exchange
+// that opens it (Exchange) and the revocation that ends it (Revoke), are here
+// too, behind the one HTTP client and the one scrubber.
+//
 // Standard library only. Nothing here logs, returns or wraps the client secret
 // or a minted token: every error text is scrubbed of both before it leaves.
 package oauthcc
@@ -68,14 +74,20 @@ type entry struct {
 // the configured CA, no redirects (a 3xx could move the client secret to a
 // host the operator did not register).
 func New(cfg Config) *Minter {
+	return &Minter{http: NewHTTPClient(cfg), allow: cfg.AllowHTTP, now: time.Now, cache: map[string]entry{}}
+}
+
+// NewHTTPClient is the client every OAuth leg uses (the minter, and the
+// discovery and registration of Phase 48): TLS 1.2 minimum, the configured CA,
+// a bounded request, and no redirect followed.
+func NewHTTPClient(cfg Config) *http.Client {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: cfg.CA}
-	hc := &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Minter{http: hc, allow: cfg.AllowHTTP, now: time.Now, cache: map[string]entry{}}
+	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // ValidateTokenURL applies the scheme rule an upstream URL gets: https, or
@@ -176,6 +188,10 @@ func (m *Minter) ForgetAll() {
 	m.cache = map[string]entry{}
 	m.mu.Unlock()
 }
+
+// Cached returns the live token held for key, if any: what a caller asks
+// before it opens a refresh token to mint another (Phase 48).
+func (m *Minter) Cached(key string) (string, bool) { return m.cached(key) }
 
 func (m *Minter) cached(key string) (string, bool) {
 	m.mu.Lock()

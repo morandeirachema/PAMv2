@@ -42,6 +42,9 @@ type Server struct {
 	cc       *clientCredentials
 	auths    []string
 	tokenReq int
+	// guard and metadata make the server an OAuth-protected resource (Protect).
+	guard    func(authorization string) bool
+	metadata []byte
 }
 
 // clientCredentials is the token-endpoint mode: the MCP endpoint accepts only
@@ -69,6 +72,18 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			s.token(w, r)
 			return
 		}
+		s.mu.Lock()
+		metadata := s.metadata
+		s.mu.Unlock()
+		if r.URL.Path == "/.well-known/oauth-protected-resource" {
+			if metadata == nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(metadata)
+			return
+		}
 		auth := r.Header.Get("Authorization")
 		s.mu.Lock()
 		s.auths = append(s.auths, auth)
@@ -78,6 +93,10 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 		}
 		s.mu.Unlock()
 		if !ok {
+			if metadata != nil {
+				// RFC 9728 §5.1: the 401 says where the resource's metadata is.
+				w.Header().Set("WWW-Authenticate", `Bearer realm="mcptest", resource_metadata="`+s.URL+`/.well-known/oauth-protected-resource"`)
+			}
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -220,7 +239,20 @@ func (s *Server) TokenRequests() int {
 }
 
 // authorized is called under s.mu.
+// Protect makes the server an OAuth-protected resource (Phase 48): a request
+// is admitted by allow alone (the static bearer no longer is), a refusal's
+// 401 names the resource's metadata, and that document is served. A test
+// wires it to an oauthtest authorization server's Guard and ResourceMetadata.
+func (s *Server) Protect(allow func(authorization string) bool, metadata []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.guard, s.metadata = allow, metadata
+}
+
 func (s *Server) authorized(auth string) bool {
+	if s.guard != nil {
+		return s.guard(auth)
+	}
 	if s.cc == nil {
 		return auth == "Bearer "+s.bearer
 	}

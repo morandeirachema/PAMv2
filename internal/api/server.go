@@ -33,6 +33,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
+	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/siem"
 	"github.com/morandeirachema/pamvmcp/internal/sshexec"
@@ -151,7 +152,14 @@ type Options struct {
 	ApprovalLinks   bool
 	PublicURL       string
 	ApprovalLinkKey []byte
-	AlertCards      bool
+	// OAuthStateKey signs the state of an OAuth login toward an upstream and
+	// derives its PKCE verifier (Phase 48; main derives it from the chain key
+	// under custody, with its own label, so the replica that receives a
+	// callback verifies a state any replica minted). Logins need it and
+	// PublicURL, the address the authorization server sends the browser back
+	// to; without them a start is refused.
+	OAuthStateKey []byte
+	AlertCards    bool
 	// SIEM is the trail's export to a SIEM (Phase 39), which main runs on its
 	// own goroutine; the api only reads its state for GET /api/siem/status.
 	// nil answers that the export is off.
@@ -189,6 +197,12 @@ type Server struct {
 	adminRate adminRateMemo
 	// linkMemo throttles approval.link_refused rows per address (Phase 38).
 	linkMemo linkRefusalMemo
+	// finder discovers and registers with an upstream's authorization server;
+	// loginLock serialises the refreshes of one login on this replica;
+	// loginMemo throttles oauth.login_refused rows per address (Phase 48).
+	finder    *oauthlogin.Finder
+	loginLock loginLocks
+	loginMemo loginRefusalMemo
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -199,12 +213,14 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	if opts.Guard != nil {
 		s.guard.Store(opts.Guard)
 	}
-	s.minter = oauthcc.New(oauthcc.Config{Timeout: opts.Upstream.Timeout, CA: opts.Upstream.CA, AllowHTTP: opts.Upstream.AllowHTTP})
+	oauthCfg := oauthcc.Config{Timeout: opts.Upstream.Timeout, CA: opts.Upstream.CA, AllowHTTP: opts.Upstream.AllowHTTP}
+	s.minter, s.finder = oauthcc.New(oauthCfg), oauthlogin.New(oauthCfg)
 	s.routes()
 	s.registryRoutes()
 	s.discoveryRoutes()
 	s.killRoutes()
 	s.targetStopRoutes()
+	s.oauthLoginRoutes()
 	s.siemRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
 		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")

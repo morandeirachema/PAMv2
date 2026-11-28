@@ -54,7 +54,14 @@ func mintKey(credID int64) string { return "cred:" + strconv.FormatInt(credID, 1
 // (Phase 27); the redactor then carries the mint key so a 401 can forget it.
 // On an error the redactor is still returned when it has one.
 func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Client, *redactor, error) {
-	hdr, red, err := s.injectedHeader(ctx, t)
+	return s.upstreamClientFor(ctx, t, sessionUserOf(ctx))
+}
+
+// upstreamClientFor is upstreamClient with the user whose login to use named:
+// the executing call's, or the one an administrator names when pinning a
+// target that takes each user's own login (Phase 48).
+func (s *Server) upstreamClientFor(ctx context.Context, t *store.Target, user string) (*mcp.Client, *redactor, error) {
+	hdr, red, err := s.injectedHeaderFor(ctx, t, user)
 	if err != nil {
 		return nil, red, err
 	}
@@ -76,13 +83,57 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 // minted from the vaulted client secret, and the redactor the mint key. On an
 // error the redactor is still returned when it has one.
 func (s *Server) injectedHeader(ctx context.Context, t *store.Target) (http.Header, *redactor, error) {
+	return s.injectedHeaderFor(ctx, t, sessionUserOf(ctx))
+}
+
+// sessionUserOf is the human the executing call is made for (Phase 47), ""
+// outside an execution or for an agent acting on its own.
+func sessionUserOf(ctx context.Context) string {
+	if id := broker.IdentityOf(ctx); id != nil {
+		return id.User
+	}
+	return ""
+}
+
+// injectedHeaderFor is injectedHeader with the session user named. An
+// oauth_login credential (Phase 48) puts an access token minted from the
+// vaulted refresh token in the header. On a target that takes each user's own
+// login the only connection considered is that user's: a call made for nobody,
+// or for a user who has not consented, is refused before anything is opened,
+// and another user's connection is never a fallback.
+func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user string) (http.Header, *redactor, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("inventory unavailable: %w", err)
 	}
 	hdr := http.Header{}
 	red := &redactor{}
-	for _, c := range creds {
+	want := "" // the login every agent shares
+	if t.UserLogin {
+		if user == "" {
+			return nil, red, errLoginNoUser
+		}
+		want = user
+	}
+	for i := range creds {
+		c := creds[i]
+		if c.Kind == store.CredOAuthLogin {
+			if c.ForUser != want {
+				continue
+			}
+			if !c.Connected() {
+				return nil, red, errLoginPending
+			}
+			tok, err := s.loginToken(ctx, t, &c, red)
+			if err != nil {
+				return nil, red, fmt.Errorf("%w: %s", errTokenMint, red.text(err.Error()))
+			}
+			red.add(tok)
+			red.mintKey = mintKey(c.ID)
+			broker.MarkOpened(ctx, tok)
+			hdr.Set("Authorization", "Bearer "+tok)
+			continue
+		}
 		if c.Kind != store.CredBearer && c.Kind != store.CredHeader && c.Kind != store.CredOAuthClient {
 			continue
 		}
@@ -108,6 +159,9 @@ func (s *Server) injectedHeader(ctx context.Context, t *store.Target) (http.Head
 			broker.MarkOpened(ctx, tok)
 			hdr.Set("Authorization", "Bearer "+tok)
 		}
+	}
+	if t.UserLogin && len(hdr) == 0 {
+		return nil, red, errNoLogin(t)
 	}
 	return hdr, red, nil
 }
@@ -198,8 +252,28 @@ func (s *Server) pinUpstream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "mcp target not found")
 		return
 	}
+	// A target that takes each user's own login has no connection of its own
+	// to list tools with: the administrator names whose to use (Phase 48).
+	var in struct {
+		User string `json:"user"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	in.User = strings.TrimSpace(in.User)
+	switch {
+	case t.UserLogin && in.User == "":
+		writeError(w, http.StatusBadRequest, "this target takes each user's own login: name the user whose connection lists its tools")
+		return
+	case !t.UserLogin && in.User != "":
+		writeError(w, http.StatusBadRequest, "user applies to a target created with user_login")
+		return
+	}
 	p := principalFrom(r.Context())
-	pins, skipped, err := s.discoverPins(r.Context(), t, p.Name)
+	pins, skipped, err := s.discoverPins(r.Context(), t, p.Name, in.User)
 	if err != nil {
 		s.audit(r.Context(), p.Name, "upstream.pin_failed", fmt.Sprintf("target:%s reason:%s", t.Name, broker.Field(err.Error(), 160)))
 		writeError(w, http.StatusBadGateway, "upstream discovery failed: "+err.Error())
@@ -220,8 +294,8 @@ func (s *Server) pinUpstream(w http.ResponseWriter, r *http.Request) {
 
 // discoverPins lists the upstream's tools and turns them into pins, skipping
 // names the broker cannot carry.
-func (s *Server) discoverPins(ctx context.Context, t *store.Target, by string) ([]store.UpstreamPin, int, error) {
-	client, red, err := s.upstreamClient(ctx, t)
+func (s *Server) discoverPins(ctx context.Context, t *store.Target, by, user string) ([]store.UpstreamPin, int, error) {
+	client, red, err := s.upstreamClientFor(ctx, t, user)
 	if err != nil {
 		return nil, 0, err
 	}

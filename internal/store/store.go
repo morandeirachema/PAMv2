@@ -77,6 +77,12 @@ type Target struct {
 	DisabledAt     *time.Time `json:"disabled_at,omitempty"`
 	DisabledBy     string     `json:"disabled_by,omitempty"`
 	DisabledReason string     `json:"disabled_reason,omitempty"`
+	// UserLogin applies to Kind=mcp and Kind=http (Phase 48): the target takes
+	// each session user's own OAuth login. Its only credentials are
+	// oauth_login rows with a ForUser, a call is served with the connection of
+	// the human it is made for, and a call made for nobody, or for someone who
+	// has not consented, is refused. Fixed when the target is created.
+	UserLogin bool `json:"user_login,omitempty"`
 }
 
 // Disabled reports whether a human has stopped the target (Phase 46).
@@ -93,6 +99,13 @@ const (
 	// which travels only to TokenURL; the MCP server sees a short-lived access
 	// token minted per call and never the secret.
 	CredOAuthClient = "oauth_client"
+	// CredOAuthLogin is a connection PAMvMCP holds to an upstream as its
+	// OAuth client, opened by a human's consent in a browser (Phase 48): the
+	// vaulted secret is the refresh token (and the client secret, when the
+	// client has one); the upstream sees an access token minted from it per
+	// call. It is never created with a secret in a request: an administrator
+	// starts a login and the authorization server's callback completes it.
+	CredOAuthLogin = "oauth_login"
 	// CredSSHCA is an SSH certificate authority for an ssh target (Phase 34):
 	// the vaulted secret is the authority's private key, Username the principal
 	// every certificate names, PublicKey the line hosts trust. No password or
@@ -137,7 +150,22 @@ type Credential struct {
 	// vault updated to match (Phase 36); nil for a secret never rotated, whose
 	// age is then counted from CreatedAt.
 	RotatedAt *time.Time `json:"rotated_at,omitempty"`
+	// RevokeURL, Resource, ForUser and ConnectedAt apply to Kind=oauth_login
+	// (Phase 48), beside TokenURL, ClientID and Scope. RevokeURL is the
+	// authorization server's revocation endpoint ("" when it has none);
+	// Resource the identifier every token request names (RFC 8707); ForUser
+	// the session user whose consent this is, "" for the one connection every
+	// agent of the target shares; ConnectedAt when the consent was completed,
+	// nil while the login is pending and the row can open nothing. None is a
+	// secret. The column for Resource is oauth_resource.
+	RevokeURL   string     `json:"revoke_url,omitempty"`
+	Resource    string     `json:"resource,omitempty"`
+	ForUser     string     `json:"for_user,omitempty"`
+	ConnectedAt *time.Time `json:"connected_at,omitempty"`
 }
+
+// Connected reports whether an oauth_login credential's consent was completed.
+func (c *Credential) Connected() bool { return c != nil && c.ConnectedAt != nil }
 
 // SecretSince is when the credential's current secret came into force: its
 // last rotation, or its creation (Phase 36). Reviews judge a secret's age by it.
@@ -309,6 +337,7 @@ type Store interface {
 	CredentialRotationStore
 	ApprovalLinkStore
 	AuditStreamStore
+	OAuthLoginStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error

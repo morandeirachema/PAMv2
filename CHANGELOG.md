@@ -2,6 +2,40 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.49 — 2026-11-28
+
+- Phase 48: upstreams that need a login. An MCP server or an API that accepts only a user's
+  OAuth login could not be fronted: there was no secret to vault. A credential of kind
+  `oauth_login`, on an `mcp` or `http` target, makes PAMvMCP that server's OAuth client.
+- `POST /api/targets/{id}/oauth/start` finds the target's authorization server from its 401
+  (RFC 9728, then RFC 8414 or OpenID Connect discovery), registers PAMvMCP there (RFC 7591)
+  unless given `client_id` (and `client_secret`), and answers the URL a human consents at:
+  authorization code with PKCE `S256`, naming the target as the `resource` (RFC 8707). The
+  browser comes back to `<PAM_PUBLIC_URL>/api/oauth/callback` on the administration listener,
+  with a state that is signed, kept as a hash and spent once.
+- **`PAM_PUBLIC_URL` no longer requires `PAM_APPROVAL_LINKS`.** A deployment that set it with
+  links off used to refuse to start; it now starts. Unset, a login cannot be started (409).
+- The refresh token rests in the vault; a call gets an access token minted from it, cached per
+  replica, refreshed when the upstream answers 401, and the agent sees neither. A server that
+  rotates refresh tokens has the next one stored at once; one refresh runs at a time for a
+  login across all replicas.
+- Deleting an `oauth_login` credential, or its target, revokes it at the authorization server
+  (RFC 7009) before it is deleted here; `credential.delete` records `revoked_at_server:`.
+- `"user_login": true` on a new `mcp` or `http` target makes it take each session user's own
+  login (Phase 47 names the user): `oauth/start` then takes `user`, `pin` takes `user`, a call
+  is served with the connection of the human it is made for, and a call for a user without one,
+  or for nobody, is refused. Such a target takes no other credential.
+- A credential of kind `oauth_login` cannot be created with `POST …/credentials`; an `mcp` or
+  `http` target that has one takes no second credential.
+- New actions: `oauth.login_started`, `oauth.login_completed`, `oauth.login_failed`,
+  `oauth.login_refused`, `oauth.login_expired`, `oauth.token_rotated`.
+- Limits, on record: the upstream names its own authorization server (the start answers its
+  name; read it before consenting), and a login link is a bearer for one consent (whoever
+  opens it connects their own upstream account).
+- Migration `0032_oauth_login`, applied at start. New packages `internal/oauthlogin` and its
+  test double `oauthtest`. Console: `6=OAuth login` on the targets screen. No new env var.
+- The roadmap's four planned phases (45–48) are all shipped; none has had a code review yet.
+
 ## v0.1.48 — 2026-11-28
 
 - Phase 47: the human behind a session. An agent's owner is fixed at registration; when one

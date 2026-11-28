@@ -182,8 +182,14 @@ func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, ar
 	if err != nil {
 		return broker.Result{}, fmt.Errorf("inventory unavailable: %w", err)
 	}
+	user := sessionUserOf(ctx)
 	out := make([]map[string]any, 0, len(cs))
 	for _, c := range cs {
+		// A user's OAuth login is that user's (Phase 48): a session for
+		// someone else, or for nobody, is not shown that it exists.
+		if c.Kind == store.CredOAuthLogin && c.ForUser != "" && c.ForUser != user {
+			continue
+		}
 		// Metadata only: SecretEnc never leaves this function. An ephemeral
 		// credential is shown by its template, the name db_query's `username`
 		// takes; the administrative login behind it is not the agent's business.
