@@ -51,7 +51,7 @@ spec:
             # single-use decision link per approver, built on the address approvers reach.
             # - { name: PAM_ALERT_FORMAT, value: slack }
             # - { name: PAM_APPROVAL_LINKS, value: "true" }
-            # - { name: PAM_PUBLIC_URL, value: "https://pam.example.com" }
+            # - { name: PAM_PUBLIC_URL, value: "https://pam.example.com" }   # also the OAuth login callback's base (usable without the links)
             # SIEM streaming (off by default): the trail as OCSF, at-least-once, to one sink;
             # the bearer is a mounted file, re-read for every batch.
             # - { name: PAM_SIEM_URL, value: "https://collector.example/ingest" }

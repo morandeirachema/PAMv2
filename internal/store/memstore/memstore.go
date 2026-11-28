@@ -37,6 +37,7 @@ type Memstore struct {
 	delegations map[int64]store.Delegation     // Phase 31
 	results     map[string]store.CallResult    // Phase 32, keyed by call id
 	links       map[string]store.ApprovalLink  // Phase 38, keyed by jti
+	logins      map[string]store.OAuthLogin    // Phase 48, keyed by state hash
 }
 
 // New returns an empty store.
@@ -58,6 +59,7 @@ func New() *Memstore {
 		callArgs:    map[string]json.RawMessage{},
 		results:     map[string]store.CallResult{},
 		links:       map[string]store.ApprovalLink{},
+		logins:      map[string]store.OAuthLogin{},
 	}
 }
 
@@ -182,6 +184,7 @@ func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 	for cid, c := range m.creds {
 		if c.TargetID == id {
 			delete(m.creds, cid)
+			m.dropLoginsOf(cid)
 		}
 	}
 	for gid, g := range m.grants {
@@ -206,13 +209,22 @@ func (m *Memstore) CreateCredential(_ context.Context, c *store.Credential) erro
 	if _, ok := m.targets[c.TargetID]; !ok {
 		return store.ErrNotFound
 	}
+	// One oauth_login per target and user (Phase 48): the unique index
+	// credentials_oauth_login in pgstore.
+	if c.Kind == store.CredOAuthLogin {
+		for _, e := range m.creds {
+			if e.Kind == store.CredOAuthLogin && e.TargetID == c.TargetID && e.ForUser == c.ForUser {
+				return store.ErrConflict
+			}
+		}
+	}
 	if c.ID == 0 {
 		c.ID = m.id()
 	} else if _, taken := m.creds[c.ID]; taken {
 		return store.ErrConflict
 	}
 	c.CreatedAt = time.Now().UTC()
-	m.creds[c.ID] = *c
+	m.creds[c.ID] = cloneCred(*c)
 	return nil
 }
 
@@ -265,6 +277,7 @@ func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
 		return store.ErrNotFound
 	}
 	delete(m.creds, id)
+	m.dropLoginsOf(id)
 	return nil
 }
 

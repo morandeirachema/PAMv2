@@ -84,7 +84,7 @@ services:
       # approvers reach the administration listener at)
       # PAM_ALERT_FORMAT: slack
       # PAM_APPROVAL_LINKS: "true"
-      # PAM_PUBLIC_URL: https://pam.example.com
+      # PAM_PUBLIC_URL: https://pam.example.com   # also where an OAuth login's callback lands (usable without the links)
       # SIEM streaming: the trail as OCSF to one sink, at-least-once, from one
       # replica at a time; the bearer file is re-read for every batch
       # PAM_SIEM_URL: https://collector.example/ingest

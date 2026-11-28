@@ -111,6 +111,9 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		// the host's or the database server's certificate must chain to
 		// (Phases 40, 41, 42); empty trusts the system roots.
 		CA string `json:"ca"`
+		// UserLogin: kinds mcp and http, the target takes each session user's
+		// own OAuth login instead of one credential for every agent (Phase 48).
+		UserLogin bool `json:"user_login"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -246,6 +249,11 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "ca applies to a k8s, winrm or mssql target only")
 		return
 	}
+	if in.UserLogin && t.Kind != store.TargetKindMCP && t.Kind != store.TargetKindHTTP {
+		writeError(w, http.StatusBadRequest, "user_login applies to an mcp or http target only")
+		return
+	}
+	t.UserLogin = in.UserLogin
 	if err := s.store.CreateTarget(r.Context(), &t); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create target"))
 		return
@@ -257,6 +265,9 @@ func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	if t.Kind == store.TargetKindK8s || t.Kind == store.TargetKindWinRM || t.Kind == store.TargetKindMSSQL {
 		detail += " ca:" + caOf(t.CA)
+	}
+	if t.UserLogin {
+		detail += " user_login:true"
 	}
 	s.audit(r.Context(), p.Name, "target.create", detail)
 	writeJSON(w, http.StatusCreated, t)
@@ -274,6 +285,14 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	creds, _ := s.store.ListCredentials(r.Context(), id)
+	// Its OAuth logins end at their authorization server too (Phase 48): once
+	// the rows are gone there is no refresh token left to revoke with.
+	revoked := 0
+	for i := range creds {
+		if s.revokeLogin(r.Context(), &creds[i]) == "true" {
+			revoked++
+		}
+	}
 	if err := s.store.DeleteTarget(r.Context(), id); err != nil {
 		writeError(w, storeStatus(err), "cannot delete target")
 		return
@@ -287,7 +306,11 @@ func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
 		s.minter.Forget(mintKey(c.ID)) // minted tokens die with the registration (Phase 27)
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "target.delete", fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, id))
+	detail := fmt.Sprintf("target:%s kind:%s id:%d", t.Name, t.Kind, id)
+	if revoked > 0 {
+		detail += fmt.Sprintf(" logins_revoked:%d", revoked)
+	}
+	s.audit(r.Context(), p.Name, "target.delete", detail)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -350,6 +373,16 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		} else {
 			in.Kind = store.CredPassword
 		}
+	}
+	// A login is opened by a consent, never by a secret in a request, and a
+	// target that takes each user's own login holds nothing else (Phase 48).
+	if in.Kind == store.CredOAuthLogin {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("an oauth_login credential is made by a login: POST /api/targets/%d/oauth/start", t.ID))
+		return
+	}
+	if t.UserLogin {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("this target takes each user's own login (user_login): POST /api/targets/%d/oauth/start with the user", t.ID))
+		return
 	}
 	if in.Secret == "" {
 		writeError(w, http.StatusBadRequest, "secret is required")
@@ -532,6 +565,11 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "credential not found")
 		return
 	}
+	// An OAuth login ends at its authorization server before it ends here
+	// (Phase 48): afterwards there is no refresh token left to revoke with.
+	// The deletion does not wait on the answer: a revocation that stands only
+	// when the server is reachable is not one.
+	revoked := s.revokeLogin(r.Context(), c)
 	if err := s.store.DeleteCredential(r.Context(), id); err != nil {
 		writeError(w, storeStatus(err), "cannot delete credential")
 		return
@@ -540,7 +578,11 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	// (Phase 27); the upstream's own expiry bounds it there.
 	s.minter.Forget(mintKey(id))
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "credential.delete", fmt.Sprintf("cred:%d target_id:%d user:%s", id, c.TargetID, c.Username))
+	detail := fmt.Sprintf("cred:%d target_id:%d user:%s", id, c.TargetID, c.Username)
+	if c.Kind == store.CredOAuthLogin {
+		detail += fmt.Sprintf(" kind:%s%s revoked_at_server:%s", c.Kind, loginFor(c.ForUser), revoked)
+	}
+	s.audit(r.Context(), p.Name, "credential.delete", detail)
 	w.WriteHeader(http.StatusNoContent)
 }
 

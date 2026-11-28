@@ -267,6 +267,16 @@ func run() error {
 		lk := hmac.New(sha256.New, hmacKey)
 		lk.Write([]byte("pamvmcp-approval-link"))
 		opts.ApprovalLinkKey = lk.Sum(nil)
+		// The state of an OAuth login toward an upstream (Phase 48), and the
+		// PKCE verifier derived from it, under a third label of the same key:
+		// the replica that receives the callback verifies what any minted.
+		ol := hmac.New(sha256.New, hmacKey)
+		ol.Write([]byte("pamvmcp-oauth-login"))
+		opts.OAuthStateKey = ol.Sum(nil)
+		// The administration listener's public address: decision links are
+		// built on it, and it is where an authorization server sends a
+		// browser back to. Unset, a login cannot be started.
+		opts.PublicURL = cfg.PublicURL
 		chain, err := auditchain.New(hmacKey, signKey, st)
 		if err != nil {
 			return err
@@ -315,6 +325,13 @@ func run() error {
 						log.Error("approval link sweep failed", "err", err)
 					} else if n > 0 {
 						log.Info("expired approval links swept", "count", n)
+					}
+					// OAuth logins nobody completed in time (Phase 48), and the
+					// pending credentials they would have connected.
+					if n, err := api.SweepOAuthLogins(ctx, st, now); err != nil {
+						log.Error("oauth login sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("unfinished oauth logins expired", "count", n)
 					}
 				}
 			}

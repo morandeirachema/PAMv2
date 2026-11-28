@@ -148,7 +148,9 @@ type Config struct {
 	// ApprovalLinks puts one signed, single-use decision link per approver on a
 	// parked call's alert (Phase 38; off by default). PublicURL is the
 	// administration listener's address as approvers reach it, which the links
-	// are built on: https, or http only on a loopback host.
+	// are built on: https, or http only on a loopback host. It is also where
+	// an upstream's authorization server sends a browser back to after an
+	// OAuth login (Phase 48), so it may be set with links off.
 	ApprovalLinks bool
 	PublicURL     string
 
@@ -550,19 +552,18 @@ func validateApprovalLinks(cfg *Config) []error {
 	default:
 		errs = append(errs, fmt.Errorf("PAM_ALERT_FORMAT must be json, slack or teams, got %q", cfg.AlertFormat))
 	}
-	if !cfg.ApprovalLinks {
-		if cfg.PublicURL != "" {
-			errs = append(errs, errors.New("PAM_PUBLIC_URL is used only by PAM_APPROVAL_LINKS (off)"))
-		}
-		return errs
-	}
-	if !cfg.MCPEnabled() || cfg.AlertWebhookURL == "" {
+	if cfg.ApprovalLinks && (!cfg.MCPEnabled() || cfg.AlertWebhookURL == "") {
 		errs = append(errs, errors.New("PAM_APPROVAL_LINKS needs the MCP front door (parked calls) and PAM_ALERT_WEBHOOK_URL (to deliver the links)"))
 	}
 	if cfg.PublicURL == "" {
-		errs = append(errs, errors.New("PAM_APPROVAL_LINKS needs PAM_PUBLIC_URL: the administration listener's address as approvers reach it, e.g. https://pam.example.com"))
+		if cfg.ApprovalLinks {
+			errs = append(errs, errors.New("PAM_APPROVAL_LINKS needs PAM_PUBLIC_URL: the administration listener's address as approvers reach it, e.g. https://pam.example.com"))
+		}
 		return errs
 	}
+	// Set, it is held to the same rule whatever uses it: a decision link
+	// (Phase 38) and the state of an OAuth login's callback (Phase 48) are
+	// both credentials that travel to this address.
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		errs = append(errs, fmt.Errorf("PAM_PUBLIC_URL must be an absolute https URL with no user, query or fragment, got %q", cfg.PublicURL))
@@ -575,7 +576,7 @@ func validateApprovalLinks(cfg *Config) []error {
 			loopback = true
 		}
 		if !loopback || cfg.RequireHTTPS {
-			errs = append(errs, errors.New("PAM_PUBLIC_URL must be https:// (plain http only on a loopback host, and never with PAM_REQUIRE_HTTPS): a decision link is a credential"))
+			errs = append(errs, errors.New("PAM_PUBLIC_URL must be https:// (plain http only on a loopback host, and never with PAM_REQUIRE_HTTPS): a decision link, and the state of an OAuth login, is a credential"))
 		}
 	}
 	return errs

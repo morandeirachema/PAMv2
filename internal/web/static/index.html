@@ -148,7 +148,7 @@ ${rows}
       const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td>${t.disabled_at ? '<span class="red">DISABLED</span>' : 'active'}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.kind === 'http' ? t.url + '  [' + (t.allow || []).join(', ') + ']' : t.kind === 'k8s' || t.kind === 'winrm' ? t.url + (t.ca ? '  [CA pinned]' : '  [system roots]') : t.host + ':' + t.port + (t.database ? '/' + t.database : '') + (t.kind === 'mssql' ? (t.ca ? '  [CA pinned]' : '  [system roots]') : ''))}</td></tr>`).join('');
       return header('Work with Targets') + `
  Type options, press Enter.
-   2=Credentials   3=Grants   4=Delete   5=Display   7=Upstream tools   8=Pin upstream   9=Disable/Enable
+   2=Credentials   3=Grants   4=Delete   5=Display   6=OAuth login   7=Upstream tools   8=Pin upstream   9=Disable/Enable
 <table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Kind</th><th>State</th><th>Address</th></tr>${rows}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
@@ -171,7 +171,18 @@ ${rows}
           try { await api('POST', `/api/targets/${t.id}/${stop ? 'disable' : 'enable'}`, { reason }); say(`Target ${t.name} ${stop ? 'DISABLED' : 'enabled'}`); this.load(); } catch (e) { say(e.message, true); }
           return;
         }
-        case '8': if (t.kind !== 'mcp') return say('Only an mcp target can be pinned', true); try { const r = await api('POST', `/api/targets/${t.id}/pin`); say(`Pinned ${r.pinned.length} tool(s), skipped ${r.skipped}`); } catch (e) { say(e.message, true); } return;
+        // An upstream that needs a login (Phase 48): PAMvMCP becomes its OAuth client; a human consents at the URL shown.
+        case '6': {
+          if (!can('manage_targets')) return say('Not authorized', true);
+          if (t.kind !== 'mcp' && t.kind !== 'http') return say('An OAuth login is for an mcp or http target', true);
+          const body = {};
+          if (t.user_login) { const u = prompt(`${t.name} takes each user's own login. Session user this consent is for:`); if (u === null) return; if (!u.trim()) return say('A user is required', true); body.user = u.trim(); }
+          const cid = prompt('Client id registered at the authorization server (leave empty to let PAMvMCP register itself):', ''); if (cid === null) return;
+          if (cid.trim()) { body.client_id = cid.trim(); const sec = prompt('Client secret (leave empty for a public client):', ''); if (sec === null) return; if (sec) body.client_secret = sec; }
+          try { const r = await api('POST', `/api/targets/${t.id}/oauth/start`, body); go('display', { title: `OAuth login — ${t.name}`, obj: { open_this_url_to_consent: r.authorization_url, valid_until: r.expires_at, authorization_server: r.authorization_server, client_id: r.client_id, registered_by_pamvmcp: r.registered, for_user: r.for_user || '(every agent of the target)' } }); } catch (e) { say(e.message, true); }
+          return;
+        }
+        case '8': { if (t.kind !== 'mcp') return say('Only an mcp target can be pinned', true); const pin = {}; if (t.user_login) { const u = prompt(`${t.name} takes each user's own login. Whose connection lists its tools:`); if (u === null) return; pin.user = u.trim(); } try { const r = await api('POST', `/api/targets/${t.id}/pin`, t.user_login ? pin : undefined); say(`Pinned ${r.pinned.length} tool(s), skipped ${r.skipped}`); } catch (e) { say(e.message, true); } return; }
         default: say('Invalid option', true);
       }
     },
@@ -209,11 +220,11 @@ ${rows}
   credentials: {
     async load() { try { S.data.rows = await api('GET', `/api/targets/${S.data.target.id}/credentials`); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((c, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(c.id)}</td><td>${esc(c.username || '—')}</td><td>${esc(c.kind)}</td><td>${esc(c.header_name || c.template || '')}</td><td>${esc(c.created_at)}</td><td>${esc(c.rotated_at || '—')}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((c, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(c.id)}</td><td>${esc(c.username || '—')}</td><td>${esc(c.kind)}</td><td>${esc(c.kind === 'oauth_login' ? (c.connected_at ? 'connected' : 'PENDING') + (c.for_user ? ' for ' + c.for_user : '') : c.header_name || c.template || '')}</td><td>${esc(c.created_at)}</td><td>${esc(c.rotated_at || '—')}</td></tr>`).join('');
       return header(`Work with Credentials — ${esc(S.data.target.name)}`) + `
  Type options, press Enter.          <span class="dim">Secrets are vaulted and never displayed.</span>
-   4=Delete   5=Display   7=Rotate on the target (password only)
-<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Kind</th><th>Header/Template</th><th>Created</th><th>Rotated</th></tr>${rows}</table>
+   4=Delete (an OAuth login is revoked at its server too)   5=Display   7=Rotate on the target (password only)
+<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Kind</th><th>Header/Template/Login</th><th>Created</th><th>Rotated</th></tr>${rows}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
     async enter() {

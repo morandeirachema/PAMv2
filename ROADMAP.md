@@ -522,7 +522,7 @@ standing against time-bound grants, agents by status and review coverage.
 > inspection of agent-to-agent traffic); left for later, an activity map over the chain and
 > ephemeral logins on SQL Server.
 >
-> Phases 45, 46 and 47 shipped on 2026-11-28 (v0.1.46 to v0.1.48); 48 remains.
+> All four shipped on 2026-11-28 (v0.1.46 to v0.1.49).
 
 | What prompted it | Where it comes from | Phase |
 |---|---|---|
@@ -662,28 +662,71 @@ client acting for a user, or an RFC 8693 token exchange).
 - Migration `0031` (`parked_calls.for_user`, `delegations.for_user`; not `session_user`, a
   reserved word in PostgreSQL); no route, no action, no env var.
 
-### Phase 48 — Upstreams that need a login ⬜ (v0.1.49)
+### Phase 48 — Upstreams that need a login ✅ (2026-11-28, v0.1.49)
 
-The gateway injects a bearer, a header, or a token minted from client credentials (Phase 27). An
-MCP server or an API that accepts only a user's OAuth login, as most hosted ones do, cannot be
+The gateway injected a bearer, a header, or a token minted from client credentials (Phase 27). An
+MCP server or an API that accepts only a user's OAuth login, as most hosted ones do, could not be
 fronted. Idira makes the broker the server's OAuth client. A credential kind `oauth_login` on an
 `mcp` or `http` target does the same.
 
-- PAMvMCP finds the server's authorization server (RFC 9728 protected-resource metadata from its
-  401, RFC 8414 server metadata), registers itself by dynamic client registration (RFC 7591) or
-  takes a client id the administrator supplies, and an administrator completes one
-  authorization-code + PKCE consent in a browser: `POST /api/targets/{id}/oauth/start` answers the
-  URL, and the callback lands on the administration listener, bound to that start by a signed,
-  single-use state.
-- The refresh token rests in the vault under the credential's AAD. Each call gets an access token
+- PAMvMCP finds the server's authorization server (`internal/oauthlogin`: RFC 9728
+  protected-resource metadata from its 401 or the well-known path, RFC 8414 server metadata or
+  OpenID Connect discovery), holding each document to what was asked (the resource, the issuer,
+  PKCE `S256`); registers itself by dynamic client registration (RFC 7591) or takes a client id
+  the administrator supplies; and an administrator completes one authorization-code + PKCE
+  consent in a browser: `POST /api/targets/{id}/oauth/start` answers the URL, and the callback
+  lands on the administration listener (`GET /api/oauth/callback` under `PAM_PUBLIC_URL`, which
+  no longer needs approval links), bound to that start by a signed, single-use state kept as a
+  hash. The PKCE verifier is derived from the state under a key only the servers hold.
+- The refresh token rests in the vault under the credential's AAD, and so does a registered
+  client's secret: a pending login is a credential row not yet connected, so nothing of a login
+  is outside the vault, its re-wrap and its start-up check. Each call gets an access token
   minted from it (the minter of Phase 27; the request names the target as its RFC 8707
-  `resource`), refreshed and rotated as the server rotates it, never handed to the agent and
-  scrubbed from results like any opened secret. Revoking deletes it here and at the server's
-  revocation endpoint where it has one.
-- With Phase 47 a target may require each session user's own consent: that user's connection is
-  used for that user's calls only, and a call by a user with none is refused with where to make
-  one.
-- Migration `0032`.
+  `resource`), refreshed on the upstream's 401 and rotated as the server rotates it, one refresh
+  at a time across replicas, each reading what the last left; never handed to the agent and
+  scrubbed from results like any opened secret. Deleting the credential, or its target, revokes
+  it at the server's revocation endpoint where it has one, then here.
+- With Phase 47 a target may require each session user's own consent (`user_login`): that
+  user's connection is used for that user's calls only, a delegate's included, and a call by a
+  user with none is refused with where to make one; a call made for nobody is refused.
+- **Proof** (`oauthlogin.TestDiscover`, `TestRegisterAndTokens`; `api.TestOAuthLogin`,
+  `TestOAuthLoginFailures`, `TestOAuthLoginFailsClosed`, `TestOAuthLoginOnAnHTTPTarget`,
+  `TestPerUserLogin`; storetest `oauthLogin`), against an in-process authorization server that
+  holds a code to its verifier, client, redirect URI and resource, rotates refresh tokens and
+  ends a consent when a spent one is shown again: an upstream that admits only that server's
+  live tokens is connected by one consent, completed on the replica that did not start it by
+  exactly one of eight simultaneous callbacks; the upstream sees the consenting account's
+  token and an upstream that echoes its request hands the agent nothing; a token that ends is
+  refreshed on the upstream's 401 and the rotated refresh token is the one in the vault; twelve
+  calls at once over two replicas with every token expired all execute and leave one live
+  refresh token; no token, secret or code is in the chain, the trail or a page; a consent
+  revoked at the server fails the call legibly; deletion revokes at the server; a refused
+  consent, a server without a refresh token, another login's code, an expired login and a
+  trail that is down each connect nothing; on a `user_login` target alice's, erin's and a
+  delegate's calls ride their own connections and a user without one, or nobody, is refused.
+  Nine probes, each failing those tests.
+- Migration `0032` (`credentials.revoke_url`, `oauth_resource`, `for_user`, `connected_at`, the
+  unique index per target and user; `targets.user_login`; table `oauth_logins`). Two routes, six
+  actions, no env var.
+
+## What is left (after Phase 48)
+
+The four phases of this run are shipped. Nothing further is planned here. What the record says
+is open:
+
+- **No code review has covered Phases 45–48** (`v0.1.45..v0.1.49`). Every earlier run ended
+  with one (Phases 12, 18, the review tagged v0.1.30, and 44), and each found something.
+- **Four-eyes by name** (Phase 47): the person a call was made for is recognised as an approver
+  only where the identity provider issues their PAMvMCP username as `sub`. A mapping from users
+  to provider subjects would close it; it is a schema change.
+- **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
+  upstream account. Binding the consenting browser to a PAMvMCP human would need that human to
+  authenticate to PAMvMCP in the same browser, which nothing here does.
+- Left out, as before: what needs an estate PAMvMCP does not have (cloud discovery scanners and
+  origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
+  traffic); an activity map over the chain; ephemeral logins on SQL Server.
+- Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
+  ([MAC-MINI.md](MAC-MINI.md)).
 
 ## Sources for the plan (read 2026-10-22)
 

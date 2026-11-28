@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–47 (v0.1.48); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-28 · Reflects: Phases 0–48 (v0.1.49); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -868,6 +868,7 @@ fails the build.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 48 (v0.1.49): no new finding recorded. Phases 45–48 have not been reviewed: the next audit starts at `v0.1.45`. |
 | 2026-11-28 | Phase 47 (v0.1.48): no new finding. Four-eyes (Phase 4, extended to a chain's owners in Phase 31) also excludes the person a call was made for; the subject a session and a resume token are bound to gains that person. |
 | 2026-11-28 | Phase 46 (v0.1.47): no new finding. G41's rule (an operator's stop is never the agent's risk) now covers a disabled target as well as the kill switch: both are recorded as `broker.tool_call.stopped`. |
 | 2026-11-28 | Phase 45 (v0.1.46): no new finding. G23's withdrawal and Phase 4's collection are tools as well as methods (`withdraw_call`, `collect_result`); the resume token they carry is kept out of the chain and the argument store. |

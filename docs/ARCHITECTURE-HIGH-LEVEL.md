@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–47 shipped (v0.1.48) (status column below).
+> Last updated: 2026-11-28 · Reflects: Phases 0–48 shipped (v0.1.49) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -157,6 +157,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Approval channels** | Off by default. A parked call's alert as a Slack or Teams card (agent-supplied text never markup), and with links on, one signed single-use decision link per human the rule names (never an owner): opening it decides nothing, the POST decides through the same gates as the console, under that human, recorded `via:link` | ✅ Phase 38 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
+| **Upstreams that need a login** | An `oauth_login` credential: PAMvMCP is the OAuth client of an MCP server or an API that accepts only a user's consent. It finds the authorization server from the upstream's 401, registers itself, and one authorization-code + PKCE consent in a browser leaves a refresh token in the vault; each call gets an access token minted from it, rotated as the server rotates and never shown to the agent; deleting it revokes it at the server. A target may take each session user's own login | ✅ Phase 48 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
@@ -450,6 +451,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 48 (v0.1.49).** Upstreams that need a login: one component row. Zone 3 gains a party PAMvMCP talks to on its own behalf, the upstream's authorization server, named by the upstream; the administration listener gains one route a browser reaches without a key (the callback), whose only credential is a signed single-use state. Zone 1 still never holds a token of zone 3. |
 | 2026-11-28 | **Phase 47 (v0.1.48).** The human behind a session: one component row; §6.2 four-eyes covers the person a call was made for. No change to zones. The actor is still the agent and the accountable human still its owner; what is new is a third party the record names, taken from a token the operator's identity provider signed and from nothing the agent says. |
 | 2026-11-28 | **Phase 46 (v0.1.47).** A stop for one target, the third incident stop beside the kill switch and the per-agent kill: one component row; §6.2 says what happens to a call parked for a target that is then disabled. No change to zones. The authorization a call needs is unchanged; what a target's row can now also say is that nobody reaches it. |
 | 2026-11-28 | **Phase 45 (v0.1.46).** Approvals from a standard MCP client: collecting and withdrawing a parked call are tools (`collect_result`, `withdraw_call`) as well as methods. No change to zones; one component row; §6.2 step 8 is a tool call, answered outside the broker's loop. |

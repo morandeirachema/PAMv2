@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–47 shipped (v0.1.48). Every statement was read
+> Last updated: 2026-11-28 · Reflects: Phases 0–48 shipped (v0.1.49). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -83,7 +83,8 @@ are written on the standard library.
 | `api` | the HTTP surface: the MCP front door, the administration REST API, every tool |
 | `sshexec`, `dbexec`, `mssqlexec`, `httpexec`, `k8s`, `winrmexec` | the connectors: one privileged operation each, bounded |
 | `cmdguard`, `redact` | the deny list on the way in, the scrubber on the way out |
-| `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret |
+| `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret, or from a vaulted refresh token |
+| `oauthlogin` | finds an upstream's authorization server and registers PAMvMCP with it as an OAuth client |
 | `risk`, `review`, `evidence`, `ocsf`, `siem`, `alert`, `ratelimit` | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
 | `web` | the console: one embedded page in the AS/400 green-screen idiom |
 | `repodocs` | no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code |
@@ -509,10 +510,10 @@ of scope when the call returns.
 | `ssh_exec` | `ssh` | `password`, `ssh_key`, `ssh_ca` | grant, then the command deny list |
 | `db_query` | `postgres` | `password`, `ephemeral_role` | grant, deny list, one statement, escape-hatch tripwire |
 | `db_query` | `mssql` | `password` plus a read-only user | grant, deny list, tripwire; then the server's own plan |
-| `http_call` | `http` | `bearer`, `header`, `oauth_client` | request shape (before policy); grant; the target's allow list |
+| `http_call` | `http` | `bearer`, `header`, `oauth_client`, `oauth_login` | request shape (before policy); grant; the target's allow list |
 | `k8s_get`, `k8s_logs`, `k8s_rollout_restart` | `k8s` | `bearer` (a service-account token) | shapes and kinds (before policy); grant; the grant's namespaces |
 | `winrm_exec` | `winrm` | `password` | grant, Windows evasion constructs, the deny list (case-insensitive) |
-| `<target>__<tool>` | `mcp` | `bearer`, `header`, `oauth_client` | grant; the pinned target; the pinned tool unchanged |
+| `<target>__<tool>` | `mcp` | `bearer`, `header`, `oauth_client`, `oauth_login` | grant; the pinned target; the pinned tool unchanged |
 | `request_access`, `release_access` | any | none | policy alone (that is the point) |
 | `delegate` | none | none | the delegator's own authority, re-read from the store |
 
@@ -644,6 +645,31 @@ says back passes through a redactor that removes the injected value.
 secret. It travels only to the token endpoint; the upstream sees a short-lived access token,
 cached until shortly before it expires. If the upstream answers 401, the token is forgotten and
 the call is tried once more with a fresh one.
+
+**Upstreams that need a login** (`oauth_login`, `oauthlogin`, `api/oauth_login.go`). A server
+that takes only a user's OAuth login has no secret to vault until somebody consents. PAMvMCP
+becomes its OAuth client:
+
+1. *Start* (`POST /api/targets/{id}/oauth/start`). The target is asked without a credential;
+   its 401 names its metadata (RFC 9728), which names its authorization server, whose own
+   metadata (RFC 8414) names the endpoints. Each document is held to what was asked: the
+   resource, the issuer, PKCE `S256`. PAMvMCP registers itself there (RFC 7591) or uses a client
+   the administrator supplies, and answers the URL a human consents at.
+2. *Callback* (`GET /api/oauth/callback`, administration listener). The authorization server
+   sends the browser back with a code and the `state`: a signed bearer for this one completion,
+   stored as a hash and spent by one conditional `UPDATE`. The PKCE verifier is not stored at
+   all: it is an HMAC of the state's nonce under a key only the servers hold. The code is
+   exchanged and the refresh token sealed into the vault under the credential's AAD.
+3. *Each call* (`loginToken`). An access token is minted from the refresh token and cached per
+   replica. A server that rotates refresh tokens ends the one presented, so one refresh runs at
+   a time for a login, on this replica (a lock) and on every other (a lease), and it reads the
+   row again first; the next refresh token is swapped into the vault on the envelope read.
+4. *End*. Deleting the credential revokes it at the server (RFC 7009), then here.
+
+The pending login is itself a credential row, not yet connected: its client secret is sealed
+like any other, so nothing about a login rests outside the vault. A target created with
+`user_login` holds one login per session user (§5.4) and serves a call with the connection of
+the human it is made for, or refuses it; no one else's is a fallback.
 
 ### 9.8 `request_access` and `release_access` (`api/tool_jit.go`)
 
@@ -988,6 +1014,7 @@ call or bounded in time:
 | an SSH password on the host | a certificate signed per call, valid for minutes | `ssh_ca` |
 | a standing database login | a role created for the call and dropped after | `ephemeral_role` |
 | an API secret at the upstream | a short-lived token minted from a client secret | `oauth_client` |
+| a token a user pasted from a hosted service | the service's own login, held as a refresh token PAMvMCP alone presents | `oauth_login` |
 | a static agent key | the workload's own attested token | workload identity |
 | a password that never changes | rotation on the target | below |
 
@@ -1094,6 +1121,9 @@ The rule is in `CLAUDE.md`: *never execute what cannot be audited.* Where it is 
 | Read the kill switch | calls are refused |
 | Write `target.disabled` or `target.enabled` | the target is put back as it was; the human gets 503 |
 | Read which targets are disabled, for `tools/list` | the listing fails |
+| Write `oauth.login_started` | the pending login is deleted; nothing was started |
+| Write `oauth.login_completed` | the token is revoked at the server and the credential deleted |
+| Take the refresh lease of a login, or read its row under it | the call fails; no token is presented |
 | Re-validate the agent at decision time | the call is dropped |
 | Write `ssh.cert_issued` | the certificate is not presented |
 | Write `credential.create`, `agent.create` | the row is deleted again |
@@ -1180,6 +1210,12 @@ These are in the source, usually as a comment beside the code that has the limit
   linkage, signatures and digests, and carries the server's own verification, signed.
 - **Session ids and client names are declared, not verified.** They reassemble a run; they
   decide nothing.
+- **An upstream names its own authorization server.** PAMvMCP checks that each document is
+  about what was asked and fetches only https URLs without following redirects, but who holds
+  the consent is the upstream's choice; the start answers the server's name so a human reads it
+  before signing in.
+- **A login link is a bearer for one consent.** Whoever opens it connects *their* upstream
+  account. On a `user_login` target the administrator hands each person their own.
 - **Nothing is pushed to an agent.** `GET /mcp` is 405: a parked call's outcome waits to be
   collected (`collect_result`), and an agent that never asks, or that lost its resume token,
   never gets it.
@@ -1206,7 +1242,7 @@ In this order, about a dozen files carry the whole mechanism:
 | The vault | `internal/vault/vault.go`, `internal/store/store.go` (the AAD functions) |
 | The record | `internal/auditchain/auditchain.go`, `internal/store/actions.go` |
 | One tool, start to finish | `internal/api/tool_ssh.go`, then `internal/sshexec/sshexec.go` |
-| The gateway | `internal/api/upstream.go` |
+| The gateway | `internal/api/upstream.go`, `internal/api/oauth_login.go` |
 | Every route and its capability | `internal/api/server.go` (`routes`) |
 | The persistence contract | `internal/store/store.go`, `internal/store/pgstore/migrations/` |
 
@@ -1219,6 +1255,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 48 (v0.1.49): §9.7 upstreams that need a login (start, callback, the per-call mint with rotation, the end; the pending login as a credential; `user_login`); §2 `oauthlogin`; §9 the credential kinds; §14.2 the table of what replaces what; §16 three rows; §19 two limits; §20 `api/oauth_login.go`. |
 | 2026-11-28 | Phase 47 (v0.1.48): §5.4 the human behind a session (the token of a `delegation: user` issuer, the agent bound by client, the subject, where the user is written); §5.1 the subject with a user; §7 `caller.user`; §11 four eyes over the session's user; §14.3 a delegation carries it. |
 | 2026-11-28 | Phase 46 (v0.1.47): §13 a stop for one target (the state, absence as an ungranted target, `broker.Stopped` and what the record says), retitled for the three stops; §4.1 a disabled upstream's tools leave the listing; §6 the stop is held where the grant is; §16 two rows; §20 `api/target_stop.go`. |
 | 2026-11-28 | Phase 45 (v0.1.46): §4.1 the two tools every caller is listed and where a call for one leaves the path; §9 they are native and not registered; §11 collecting and withdrawing by tool, why neither is a brokered call, what a standard client still cannot do; §19 nothing is pushed to an agent; §20 `api/tool_parked.go`. |

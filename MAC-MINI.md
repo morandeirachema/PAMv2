@@ -5,11 +5,12 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-28).** Phases 0–47 shipped on `main` (v0.1.48); Phase 44 is the review of
+**State (2026-11-28).** Phases 0–48 shipped on `main` (v0.1.49); Phase 44 is the review of
 Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `pgstore` job (the list in §2),
 Phase 45 changes no store, Phase 46 adds migration `0030_target_disabled` and
-`TestTargetStopAcrossReplicasPostgres` to the same job, and Phase 47 adds migration
-`0031_session_user` (the contract suite's `sessionUser` case covers it).
+`TestTargetStopAcrossReplicasPostgres` to the same job, Phase 47 adds migration
+`0031_session_user` (the contract suite's `sessionUser` case covers it), and Phase 48 migration
+`0032_oauth_login` (the `oauthLogin` case).
 GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**; since 2026-11-18
 every CI job is green, the PostgreSQL and SQL Server live suites included. **One item is open
 here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server, which

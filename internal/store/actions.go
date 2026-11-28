@@ -65,6 +65,17 @@ const (
 	ActionAgentSuspended     = "agent.suspended"
 	ActionKillSwitchEngaged  = "killswitch.engaged"
 	ActionKillSwitchReleased = "killswitch.released"
+	// Phase 48: an OAuth login toward an upstream. An administrator starts
+	// one; the authorization server's callback completes it or fails it; a
+	// callback with a state PAMvMCP did not mint, or one spent or expired, is
+	// refused; a login nobody completed in time expires; and a refresh token
+	// the server rotated is swapped in the vault.
+	ActionOAuthLoginStarted   = "oauth.login_started"
+	ActionOAuthLoginCompleted = "oauth.login_completed"
+	ActionOAuthLoginFailed    = "oauth.login_failed"
+	ActionOAuthLoginRefused   = "oauth.login_refused"
+	ActionOAuthLoginExpired   = "oauth.login_expired"
+	ActionOAuthTokenRotated   = "oauth.token_rotated"
 	// Phase 46: a human disabled one target, or enabled it again.
 	ActionTargetDisabled         = "target.disabled"
 	ActionTargetEnabled          = "target.enabled"

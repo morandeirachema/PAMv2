@@ -27,6 +27,10 @@ func (m *Memstore) RotateCredentialSecret(_ context.Context, id int64, oldEnc, n
 
 // cloneCred copies the time pointer so a caller cannot mutate a stored row.
 func cloneCred(c store.Credential) store.Credential {
+	if c.ConnectedAt != nil {
+		t := *c.ConnectedAt
+		c.ConnectedAt = &t
+	}
 	if c.RotatedAt != nil {
 		t := *c.RotatedAt
 		c.RotatedAt = &t

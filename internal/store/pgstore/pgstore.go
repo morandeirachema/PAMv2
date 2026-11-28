@@ -86,11 +86,11 @@ func affected(tag pgconn.CommandTag, err error) error {
 
 // --- targets ---
 
-const targetCols = "id, name, kind, host, port, url, database, allow, ca, created_at, disabled_at, disabled_by, disabled_reason"
+const targetCols = "id, name, kind, host, port, url, database, allow, ca, created_at, disabled_at, disabled_by, disabled_reason, user_login"
 
 func scanTarget(row pgx.Row) (*store.Target, error) {
 	var t store.Target
-	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason); err != nil {
+	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason, &t.UserLogin); err != nil {
 		return nil, mapErr(err)
 	}
 	t.Allow = allowOrNil(t.Allow)
@@ -112,8 +112,8 @@ func (s *Store) CreateTarget(ctx context.Context, t *store.Target) error {
 	if allow == nil {
 		allow = []string{} // the column is NOT NULL; an empty list is the absence of one
 	}
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url, database, allow, ca) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at`,
-		t.Name, t.Kind, t.Host, t.Port, t.URL, t.Database, allow, t.CA).Scan(&t.ID, &t.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO targets (name, kind, host, port, url, database, allow, ca, user_login) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at`,
+		t.Name, t.Kind, t.Host, t.Port, t.URL, t.Database, allow, t.CA, t.UserLogin).Scan(&t.ID, &t.CreatedAt))
 }
 
 func (s *Store) GetTarget(ctx context.Context, id int64) (*store.Target, error) {
@@ -131,7 +131,7 @@ func (s *Store) ListTargets(ctx context.Context) ([]store.Target, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Target, error) {
 		var t store.Target
-		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason)
+		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason, &t.UserLogin)
 		t.Allow = allowOrNil(t.Allow)
 		return t, err
 	})
@@ -174,7 +174,15 @@ func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
 
 // --- credentials ---
 
-const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, created_at, rotated_at"
+const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, created_at, rotated_at, revoke_url, oauth_resource, for_user, connected_at"
+
+// scanCred reads one credential row in credCols order.
+func scanCred(r pgx.Row) (store.Credential, error) {
+	var c store.Credential
+	err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt, &c.RotatedAt,
+		&c.RevokeURL, &c.Resource, &c.ForUser, &c.ConnectedAt)
+	return c, err
+}
 
 func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
 	var id int64
@@ -184,11 +192,11 @@ func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
 
 func (s *Store) CreateCredential(ctx context.Context, c *store.Credential) error {
 	if c.ID > 0 {
-		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING created_at`,
-			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc).Scan(&c.CreatedAt))
+		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, revoke_url, oauth_resource, for_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING created_at`,
+			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc, c.RevokeURL, c.Resource, c.ForUser).Scan(&c.CreatedAt))
 	}
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at`,
-		c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc).Scan(&c.ID, &c.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, revoke_url, oauth_resource, for_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, created_at`,
+		c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc, c.RevokeURL, c.Resource, c.ForUser).Scan(&c.ID, &c.CreatedAt))
 }
 
 func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc string) error {
@@ -196,9 +204,7 @@ func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc str
 }
 
 func (s *Store) GetCredential(ctx context.Context, id int64) (*store.Credential, error) {
-	var c store.Credential
-	err := s.pool.QueryRow(ctx, `SELECT `+credCols+` FROM credentials WHERE id = $1`, id).
-		Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt, &c.RotatedAt)
+	c, err := scanCred(s.pool.QueryRow(ctx, `SELECT `+credCols+` FROM credentials WHERE id = $1`, id))
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -210,11 +216,7 @@ func (s *Store) ListCredentials(ctx context.Context, targetID int64) ([]store.Cr
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Credential, error) {
-		var c store.Credential
-		err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt, &c.RotatedAt)
-		return c, err
-	})
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Credential, error) { return scanCred(r) })
 }
 
 func (s *Store) DeleteCredential(ctx context.Context, id int64) error {

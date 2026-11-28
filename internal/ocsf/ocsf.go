@@ -49,6 +49,12 @@ var findingExact = map[string]bool{
 	store.ActionApprovalLinkRefused: true,
 	// Phase 39: the export to the SIEM stopped; detection was blind meanwhile.
 	store.ActionSIEMExportFailed: true,
+	// Phase 48: an OAuth login toward an upstream that did not complete (a
+	// refused consent, a code the server would not exchange, a server that
+	// could not be found), and a callback whose state was forged, spent or
+	// expired.
+	store.ActionOAuthLoginFailed:  true,
+	store.ActionOAuthLoginRefused: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below
@@ -62,6 +68,11 @@ var activityExact = map[string]int{
 	store.ActionApprovalLinksIssued: 1, // Create
 	// Phase 43: an evidence pack reads the record.
 	store.ActionAuditExport: 2, // Read
+	// Phase 48: a login opens a connection to an upstream and its expiry
+	// removes one that was never completed.
+	store.ActionOAuthLoginStarted:   1, // Create
+	store.ActionOAuthLoginCompleted: 1, // Create
+	store.ActionOAuthLoginExpired:   4, // Delete
 }
 
 // IsFinding reports whether an action maps to a Detection Finding.

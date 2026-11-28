@@ -70,4 +70,14 @@ func TestMap(t *testing.T) {
 	if !IsFinding(store.ActionK8sBlocked) {
 		t.Fatal("k8s.blocked is a security finding")
 	}
+	// Phase 48: a login that did not complete, and a callback that was refused,
+	// are findings; a login started, completed or expired is an activity.
+	for action, activity := range map[string]int{store.ActionOAuthLoginStarted: 1, store.ActionOAuthLoginCompleted: 1, store.ActionOAuthLoginExpired: 4, store.ActionOAuthTokenRotated: 3} {
+		if r := Map([]store.AuditEvent{{ID: 12, TS: time.Now(), Actor: "admin", Action: action, Detail: "target:notes"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != activity || IsFinding(action) {
+			t.Fatalf("%s: %v", action, r)
+		}
+	}
+	if !IsFinding(store.ActionOAuthLoginFailed) || !IsFinding(store.ActionOAuthLoginRefused) {
+		t.Fatal("a failed or refused login is not a finding")
+	}
 }

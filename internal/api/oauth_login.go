@@ -1,0 +1,631 @@
+package api
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
+	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
+	"github.com/morandeirachema/pamvmcp/internal/store"
+)
+
+// Phase 48 — upstreams that need a login. The gateway could inject a bearer,
+// a header, or a token minted from client credentials (Phase 27). An MCP
+// server or an API that accepts only a user's OAuth login, as most hosted
+// ones do, could not be fronted. A credential of kind oauth_login makes
+// PAMvMCP that server's OAuth client.
+//
+// An administrator starts a login (POST /api/targets/{id}/oauth/start):
+// PAMvMCP finds the target's authorization server from its 401, registers
+// itself there unless given a client id, and answers the URL a human consents
+// at. The authorization server sends that human's browser back to
+// <PAM_PUBLIC_URL>/api/oauth/callback, on the administration listener, with a
+// code and the state: a signed, single-use bearer for that one completion,
+// kept only as a hash. The callback exchanges the code (PKCE S256, the
+// verifier derived from the state under a key only the servers hold) and the
+// refresh token rests in the vault under the credential's AAD.
+//
+// From then on a call gets an access token minted from the refresh token by
+// the minter of Phase 27, naming the target as its RFC 8707 resource. A
+// server that rotates refresh tokens has the next one swapped into the vault
+// on the envelope that was read, one refresh at a time on every replica. The
+// agent sees neither token: both are marked opened and scrubbed from what
+// comes back. Deleting the credential revokes it at the server too.
+//
+// A pending login is a credential row that is not yet connected. It holds the
+// client secret (when there is one) sealed like any other, so nothing about a
+// login rests outside the vault, the re-wrap and the start-up check; and it
+// can open nothing until the consent that connects it.
+//
+// A target created with user_login takes each session user's own consent
+// (Phase 47 names the user): its logins are per user, a call is served with
+// the connection of the human it is made for, and a call made for nobody, or
+// for someone who has not consented, is refused and told where one is made.
+
+const (
+	oauthStatePrefix = "pol1"
+	// oauthStateLabel and oauthPKCELabel separate the two things derived from
+	// a state's nonce under Options.OAuthStateKey: the MAC that proves PAMvMCP
+	// minted it, and the PKCE verifier of the request it belongs to.
+	oauthStateLabel   = "pamvmcp-oauth-state"
+	oauthPKCELabel    = "pamvmcp-oauth-pkce"
+	oauthCallbackPath = "/api/oauth/callback"
+	// oauthLoginTTL is how long a human has to consent after a start.
+	oauthLoginTTL = 10 * time.Minute
+	// refreshLeasePrefix names the setting that serialises refreshes of one
+	// credential across replicas; refreshLeaseTTL outlives one token request.
+	refreshLeasePrefix = "oauth_refresh."
+	refreshLeaseTTL    = 45 * time.Second
+	// refreshWait is how long a call waits for another replica's refresh of
+	// the same credential before it gives up.
+	refreshWait     = 15 * time.Second
+	oauthInvalidMsg = "this login link is not valid: it was used, it expired, or it was never issued; start the login again"
+)
+
+// loginSecret is what an oauth_login credential keeps sealed: the refresh
+// token once connected, and the client's secret and how it is presented.
+type loginSecret struct {
+	Refresh      string `json:"refresh_token"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	Auth         string `json:"auth"`
+}
+
+func (s *Server) oauthLoginRoutes() {
+	s.mux.Handle("POST /api/targets/{id}/oauth/start", s.authz(auth.CapManageTargets, s.startLogin))
+	// No authz: the state in the query is the credential, as a decision link's
+	// token is. The human in the browser holds no PAMvMCP key.
+	s.mux.HandleFunc("GET "+oauthCallbackPath, s.loginCallback)
+}
+
+func (s *Server) stateMAC(label, nonce string) []byte {
+	m := hmac.New(sha256.New, s.opts.OAuthStateKey)
+	m.Write([]byte(label + "\x00" + nonce))
+	return m.Sum(nil)
+}
+
+// newLoginState mints a state: 32 random bytes and their MAC.
+func (s *Server) newLoginState() (state, nonce string) {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	nonce = base64.RawURLEncoding.EncodeToString(b)
+	return oauthStatePrefix + "." + nonce + "." + base64.RawURLEncoding.EncodeToString(s.stateMAC(oauthStateLabel, nonce)), nonce
+}
+
+// loginNonce checks a presented state's MAC in constant time and returns its
+// nonce: a state PAMvMCP never minted fails here, before the store is asked.
+func (s *Server) loginNonce(state string) (string, bool) {
+	parts := strings.Split(state, ".")
+	if len(parts) != 3 || parts[0] != oauthStatePrefix || len(parts[1]) != 43 || len(parts[2]) != 43 {
+		return "", false
+	}
+	mac, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || !hmac.Equal(mac, s.stateMAC(oauthStateLabel, parts[1])) {
+		return "", false
+	}
+	return parts[1], true
+}
+
+// loginVerifier is the PKCE code verifier of the request a state belongs to:
+// derived, so it is stored nowhere, and only a holder of the key can compute
+// it from a state that travelled through a browser.
+func (s *Server) loginVerifier(nonce string) string {
+	return base64.RawURLEncoding.EncodeToString(s.stateMAC(oauthPKCELabel, nonce))
+}
+
+func (s *Server) loginRedirectURI() string {
+	return strings.TrimRight(s.opts.PublicURL, "/") + oauthCallbackPath
+}
+
+func (s *Server) sealLogin(ctx context.Context, targetID, credID int64, sec loginSecret) (string, error) {
+	raw, _ := json.Marshal(sec)
+	return s.vault.Encrypt(ctx, string(raw), store.CredentialAAD(targetID, credID))
+}
+
+func (s *Server) openLogin(ctx context.Context, c *store.Credential) (loginSecret, error) {
+	var sec loginSecret
+	raw, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(c.TargetID, c.ID))
+	if err != nil {
+		return sec, errors.New("credential cannot be opened")
+	}
+	if err := json.Unmarshal([]byte(raw), &sec); err != nil {
+		return sec, errors.New("credential cannot be read")
+	}
+	return sec, nil
+}
+
+func loginClient(c *store.Credential, sec loginSecret) oauthcc.Client {
+	return oauthcc.Client{ID: c.ClientID, Secret: sec.ClientSecret, Method: sec.Auth}
+}
+
+// loginFor renders whom a login is for in a trail row.
+func loginFor(user string) string {
+	if user == "" {
+		return " for:shared"
+	}
+	return " for_user:" + broker.Field(user, broker.MaxUserRunes)
+}
+
+// startLogin begins a login on an mcp or http target.
+func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var in struct {
+		// ClientID and ClientSecret: a client registered at the authorization
+		// server by hand; left out, PAMvMCP registers itself (RFC 7591).
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+		Scope        string `json:"scope"`
+		// User: on a user_login target, the session user this consent is for.
+		User string `json:"user"`
+		// AuthorizationServer chooses among several the resource lists.
+		AuthorizationServer string `json:"authorization_server"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &in); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	ctx := r.Context()
+	t, err := s.store.GetTarget(ctx, id)
+	if err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	in.ClientID, in.User = strings.TrimSpace(in.ClientID), strings.TrimSpace(in.User)
+	in.Scope = strings.Join(strings.Fields(in.Scope), " ")
+	switch {
+	case t.Kind != store.TargetKindMCP && t.Kind != store.TargetKindHTTP:
+		writeError(w, http.StatusBadRequest, "an OAuth login is for an mcp or http target")
+		return
+	case s.opts.PublicURL == "" || len(s.opts.OAuthStateKey) < 16:
+		writeError(w, http.StatusConflict, "PAM_PUBLIC_URL is not set: the authorization server needs the administration listener's address to send the browser back to")
+		return
+	case t.UserLogin && in.User == "":
+		writeError(w, http.StatusBadRequest, "this target takes each user's own login: name the user it is for")
+		return
+	case !t.UserLogin && in.User != "":
+		writeError(w, http.StatusBadRequest, "user applies to a target created with user_login; this target has one login for every agent")
+		return
+	case len(in.User) > jwtid.MaxUserLen || len(in.ClientID) > 256 || len(in.ClientSecret) > 4096 || len(in.Scope) > 512 || len(in.AuthorizationServer) > 2048:
+		writeError(w, http.StatusBadRequest, "user (255), client_id (256), client_secret (4096), scope (512) or authorization_server (2048) is too long")
+		return
+	case in.ClientSecret != "" && in.ClientID == "":
+		writeError(w, http.StatusBadRequest, "a client_secret needs its client_id")
+		return
+	}
+	// One injected credential per upstream, and one login per user: a pending
+	// login of the same user is replaced, so a start that went nowhere need
+	// not be waited out.
+	existing, err := s.store.ListCredentials(ctx, t.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	p := principalFrom(ctx)
+	for i := range existing {
+		c := &existing[i]
+		switch {
+		case c.Kind != store.CredOAuthLogin:
+			writeError(w, http.StatusConflict, "the target holds a "+c.Kind+" credential; delete it first")
+			return
+		case c.ForUser != in.User:
+		case c.Connected():
+			writeError(w, http.StatusConflict, fmt.Sprintf("a login is already connected (credential %d); delete it to connect again", c.ID))
+			return
+		default:
+			// The start it belonged to is on record; so is its end.
+			if s.store.DeleteCredential(ctx, c.ID) == nil {
+				s.audit(ctx, p.Name, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUser)))
+			}
+		}
+	}
+	srv, err := s.finder.Discover(ctx, t.URL, t.Kind == store.TargetKindMCP, strings.TrimSpace(in.AuthorizationServer))
+	if err != nil {
+		s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:discovery reason:%s", t.Name, loginFor(in.User), broker.Field(err.Error(), 200)))
+		writeError(w, http.StatusBadGateway, "the target's authorization server could not be found: "+err.Error())
+		return
+	}
+	client := oauthcc.Client{ID: in.ClientID, Secret: in.ClientSecret, Method: oauthlogin.PreferredMethod(srv.AuthMethods, in.ClientSecret != "")}
+	registered := false
+	if client.ID == "" {
+		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMvMCP"); err != nil {
+			s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(in.User), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
+			writeError(w, http.StatusBadGateway, "registration at the authorization server failed: "+err.Error())
+			return
+		}
+		registered = true
+	}
+	scope := in.Scope
+	if scope == "" {
+		scope = strings.Join(srv.Scopes, " ")
+		if len(scope) > 512 {
+			scope = ""
+		}
+	}
+	state, nonce := s.newLoginState()
+	authURL, err := oauthlogin.AuthorizationURL(srv, client.ID, s.loginRedirectURI(), state, oauthlogin.Challenge(s.loginVerifier(nonce)), scope)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	credID, err := s.store.ReserveCredentialID(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	enc, err := s.sealLogin(ctx, t.ID, credID, loginSecret{ClientSecret: client.Secret, Auth: client.Method})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "vault error")
+		return
+	}
+	c := store.Credential{ID: credID, TargetID: t.ID, Kind: store.CredOAuthLogin, TokenURL: srv.TokenURL, ClientID: client.ID, Scope: scope,
+		RevokeURL: srv.RevokeURL, Resource: srv.Resource, ForUser: in.User, SecretEnc: enc}
+	if err := s.store.CreateCredential(ctx, &c); err != nil {
+		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot start the login"))
+		return
+	}
+	expires := time.Now().UTC().Add(oauthLoginTTL)
+	if err := s.store.CreateOAuthLogin(ctx, &store.OAuthLogin{StateHash: auth.TokenHash(state), CredentialID: c.ID, StartedBy: p.Name, ExpiresAt: expires}); err != nil {
+		_ = s.store.DeleteCredential(ctx, c.ID)
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	// A login nobody can account for must not exist: audit or undo. The row
+	// names the server PAMvMCP is about to trust with a consent, which the
+	// upstream chose.
+	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%t scope:%s expires_at:%s", t.Name, c.ID, loginFor(in.User),
+		broker.Field(srv.Issuer, 160), broker.Field(srv.TokenURL, 160), broker.Field(client.ID, 64), registered, broker.Field(scope, 160), expires.Format(time.RFC3339))
+	if err := s.mustAudit(ctx, p.Name, store.ActionOAuthLoginStarted, detail); err != nil {
+		_ = s.store.DeleteCredential(ctx, c.ID)
+		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the login was not started")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"authorization_url": authURL, "expires_at": expires, "credential_id": c.ID, "client_id": client.ID, "registered": registered,
+		"authorization_server": srv.Issuer, "token_endpoint": srv.TokenURL, "redirect_uri": s.loginRedirectURI(), "for_user": in.User,
+	})
+}
+
+// loginRefusalMemo throttles oauth.login_refused rows per client address.
+type loginRefusalMemo = linkRefusalMemo
+
+// loginCallback completes a login: the authorization server sent the
+// consenting human's browser here with a code and the state.
+func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
+	ip, now := s.clientIP(r), time.Now().UTC()
+	if s.opts.AuthFailures.Exceeded(ip) {
+		s.loginPage(w, http.StatusTooManyRequests, loginPageData{Error: "too many failed attempts; slow down"})
+		return
+	}
+	q := r.URL.Query()
+	refuse := func(reason string) {
+		s.opts.AuthFailures.Allow(ip) // counts the failure, as authz does
+		if s.loginMemo.due(ip, time.Now()) {
+			s.audit(r.Context(), "anonymous", store.ActionOAuthLoginRefused, fmt.Sprintf("ip:%s reason:%s", broker.Field(ip, 64), reason))
+		}
+		s.loginPage(w, http.StatusNotFound, loginPageData{Error: oauthInvalidMsg})
+	}
+	nonce, ok := s.loginNonce(q.Get("state"))
+	if !ok || len(s.opts.OAuthStateKey) < 16 {
+		refuse("bad-signature")
+		return
+	}
+	l, err := s.store.ConsumeOAuthLogin(r.Context(), auth.TokenHash(q.Get("state")), now)
+	if err != nil {
+		refuse("unknown-expired-or-spent")
+		return
+	}
+	// The state is spent: what follows is settled whatever the browser does.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	c, err := s.store.GetCredential(ctx, l.CredentialID)
+	if err != nil || c.Kind != store.CredOAuthLogin || c.Connected() {
+		refuse("login-gone")
+		return
+	}
+	t, err := s.store.GetTarget(ctx, c.TargetID)
+	if err != nil {
+		refuse("login-gone")
+		return
+	}
+	fail := func(stage, reason, shown string) {
+		_ = s.store.DeleteCredential(ctx, c.ID)
+		s.minter.Forget(mintKey(c.ID))
+		s.audit(ctx, l.StartedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s cred:%d%s stage:%s reason:%s via:callback", t.Name, c.ID, loginFor(c.ForUser), stage, broker.Field(reason, 200)))
+		s.loginPage(w, http.StatusBadGateway, loginPageData{Target: t.Name, Error: shown})
+	}
+	if e := q.Get("error"); e != "" {
+		fail("consent", "the authorization server answered "+e, "The authorization server did not grant the login ("+clipText(e, 64)+"). Nothing was connected; start the login again.")
+		return
+	}
+	code := q.Get("code")
+	if code == "" || len(code) > 4096 {
+		fail("consent", "no usable code in the callback", "The callback carried no code. Nothing was connected; start the login again.")
+		return
+	}
+	sec, err := s.openLogin(ctx, c)
+	if err != nil {
+		fail("exchange", err.Error(), "The login could not be completed. Nothing was connected.")
+		return
+	}
+	tokens, err := s.minter.Exchange(ctx, mintKey(c.ID), c.TokenURL, loginClient(c, sec), code, s.loginVerifier(nonce), s.loginRedirectURI(), c.Resource)
+	if err != nil {
+		fail("exchange", err.Error(), "The authorization server refused the code. Nothing was connected; start the login again.")
+		return
+	}
+	if tokens.Refresh == "" {
+		// Without a refresh token the connection would end with its first
+		// access token, and every call after that would fail for no visible reason.
+		fail("exchange", "the authorization server issued no refresh token", "The authorization server issued no refresh token, so the connection could not outlive this hour. Ask for a scope that grants offline access and start the login again.")
+		return
+	}
+	sec.Refresh = tokens.Refresh
+	enc, err := s.sealLogin(ctx, c.TargetID, c.ID, sec)
+	if err != nil {
+		fail("store", "vault error", "The login could not be stored. Nothing was connected.")
+		return
+	}
+	scope := c.Scope
+	if tokens.Scope != "" && len(tokens.Scope) <= 512 {
+		scope = tokens.Scope // what was granted, when the server says
+	}
+	if err := s.store.ConnectCredential(ctx, c.ID, c.SecretEnc, enc, scope, now); err != nil {
+		s.revokeAtServer(ctx, c, sec)
+		fail("store", "the credential changed while the login completed", "The login could not be stored. Nothing was connected.")
+		return
+	}
+	// A connection nobody can account for must not exist: audit, or undo it
+	// here and at the server.
+	detail := fmt.Sprintf("target:%s cred:%d%s client_id:%s scope:%s via:callback", t.Name, c.ID, loginFor(c.ForUser), broker.Field(c.ClientID, 64), broker.Field(scope, 160))
+	if err := s.mustAudit(ctx, l.StartedBy, store.ActionOAuthLoginCompleted, detail); err != nil {
+		s.revokeAtServer(ctx, c, sec)
+		_ = s.store.DeleteCredential(ctx, c.ID)
+		s.minter.Forget(mintKey(c.ID))
+		s.loginPage(w, http.StatusServiceUnavailable, loginPageData{Target: t.Name, Error: "The audit trail is unavailable, so the login was not kept. Start it again."})
+		return
+	}
+	s.loginPage(w, http.StatusOK, loginPageData{Target: t.Name, For: c.ForUser, Done: true})
+}
+
+// revokeAtServer tells the authorization server a login is over (RFC 7009)
+// and reports what came of it: "true", "none" when the server has no
+// revocation endpoint or nothing was connected, or "false" with the reason
+// in the log. The local deletion never waits on it.
+func (s *Server) revokeAtServer(ctx context.Context, c *store.Credential, sec loginSecret) string {
+	if sec.Refresh == "" || c.RevokeURL == "" {
+		return "none"
+	}
+	if err := s.minter.Revoke(ctx, c.RevokeURL, loginClient(c, sec), sec.Refresh); err != nil {
+		s.log.Warn("oauth login: revocation at the authorization server failed; the token is deleted here", "cred", c.ID, "err", err)
+		return "false"
+	}
+	return "true"
+}
+
+// revokeLogin ends an oauth_login credential at its authorization server
+// before it is deleted here.
+func (s *Server) revokeLogin(ctx context.Context, c *store.Credential) string {
+	if c.Kind != store.CredOAuthLogin {
+		return ""
+	}
+	sec, err := s.openLogin(ctx, c)
+	if err != nil {
+		return "false"
+	}
+	return s.revokeAtServer(ctx, c, sec)
+}
+
+// --- minting, per call ---
+
+var (
+	// errLoginPending and the two below are refusals before any token is
+	// asked for: there is no connection to mint from.
+	errLoginPending = errors.New("the login on this target has not been completed: an administrator must finish or restart it")
+	errLoginNoUser  = errors.New("this target takes each user's own login, and this call is made for no user")
+)
+
+// errNoLogin tells a call made for a user who has not consented where a
+// connection is made.
+func errNoLogin(t *store.Target) error {
+	return fmt.Errorf("no login on %s for this user: an administrator starts one with POST /api/targets/%d/oauth/start {\"user\": …} and the user consents at the address it answers", t.Name, t.ID)
+}
+
+// loginLocks holds one mutex per credential, so calls on this replica make
+// one refresh between them.
+type loginLocks struct {
+	mu sync.Mutex
+	m  map[int64]*sync.Mutex
+}
+
+func (l *loginLocks) lock(id int64) (unlock func()) {
+	l.mu.Lock()
+	if l.m == nil {
+		l.m = map[int64]*sync.Mutex{}
+	}
+	mu := l.m[id]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		l.m[id] = mu
+	}
+	l.mu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
+// loginToken returns a live access token for a connected login: the cached
+// one, or one minted from the vaulted refresh token. One refresh runs at a
+// time for a credential, on this replica (the lock) and on every other (the
+// lease), and it reads the row afresh under both: a server that rotates
+// refresh tokens ends the one presented, so two replicas presenting the same
+// one would lose the connection. The next refresh token is swapped into the
+// vault on the envelope that was read. Every value opened is marked for the
+// broker's redactor and added to red.
+func (s *Server) loginToken(ctx context.Context, t *store.Target, c *store.Credential, red *redactor) (string, error) {
+	key := mintKey(c.ID)
+	if tok, ok := s.minter.Cached(key); ok {
+		return tok, nil
+	}
+	defer s.loginLock.lock(c.ID)()
+	if tok, ok := s.minter.Cached(key); ok {
+		return tok, nil
+	}
+	release, err := s.waitLease(ctx, refreshLeasePrefix+strconv.FormatInt(c.ID, 10), refreshLeaseTTL, refreshWait)
+	if err != nil {
+		return "", errors.New("another replica is refreshing this login; try again")
+	}
+	defer release()
+	cur, err := s.store.GetCredential(ctx, c.ID)
+	if err != nil || !cur.Connected() {
+		return "", errors.New("the login is no longer connected")
+	}
+	sec, err := s.openLogin(ctx, cur)
+	if err != nil {
+		return "", err
+	}
+	for _, v := range []string{sec.Refresh, sec.ClientSecret} {
+		red.add(v)
+		broker.MarkOpened(ctx, v)
+	}
+	tokens, err := s.minter.Refresh(ctx, key, cur.TokenURL, loginClient(cur, sec), sec.Refresh, "", cur.Resource)
+	if err != nil {
+		if errors.Is(err, oauthcc.ErrInvalidGrant) {
+			return "", fmt.Errorf("the login on %s is no longer valid at its authorization server; an administrator must connect it again: %w", t.Name, err)
+		}
+		return "", err
+	}
+	if tokens.Refresh != "" && tokens.Refresh != sec.Refresh {
+		red.add(tokens.Refresh)
+		broker.MarkOpened(ctx, tokens.Refresh)
+		sec.Refresh = tokens.Refresh
+		// Settled: the server has already ended the token the row holds, so
+		// the swap must not be cut short by a caller that hangs up.
+		sctx, done := broker.Settled(ctx)
+		defer done()
+		enc, err := s.sealLogin(sctx, cur.TargetID, cur.ID, sec)
+		if err == nil {
+			err = s.store.RotateCredentialSecret(sctx, cur.ID, cur.SecretEnc, enc, time.Now().UTC())
+		}
+		if err != nil {
+			// This call still has its access token; the connection will be lost
+			// at its next refresh, and the record says why.
+			s.log.Error("oauth login: the rotated refresh token could not be stored", "cred", cur.ID, "target", t.Name, "err", err)
+			s.audit(sctx, "system", store.ActionUpstreamTokenFailed, fmt.Sprintf("target:%s cred:%d reason:%s", t.Name, cur.ID, broker.Field("the rotated refresh token could not be stored: the login will need connecting again", 160)))
+		} else {
+			s.audit(sctx, "system", store.ActionOAuthTokenRotated, fmt.Sprintf("target:%s cred:%d%s", t.Name, cur.ID, loginFor(cur.ForUser)))
+		}
+	}
+	return tokens.Access, nil
+}
+
+// waitLease takes a setting lease, waiting up to wait for its holder to let
+// go: a refresh on another replica is short, and what it leaves in the vault
+// is what this one must read.
+func (s *Server) waitLease(ctx context.Context, key string, ttl, wait time.Duration) (release func(), err error) {
+	deadline := time.Now().Add(wait)
+	for {
+		release, err = s.acquireSettingLease(ctx, key, ttl)
+		if !errors.Is(err, store.ErrConflict) || !time.Now().Before(deadline) {
+			return release, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// SweepOAuthLogins deletes logins nobody completed in time and the pending
+// credentials they would have connected, each recorded under actor `system`;
+// main's minute ticker calls it beside the other sweeps. A credential that
+// was connected is kept: only its spent login row goes.
+func SweepOAuthLogins(ctx context.Context, st store.Store, now time.Time) (int, error) {
+	gone, err := st.SweepOAuthLogins(ctx, now)
+	n := 0
+	for _, l := range gone {
+		c, gerr := st.GetCredential(ctx, l.CredentialID)
+		if gerr != nil || c.Kind != store.CredOAuthLogin || c.Connected() {
+			continue
+		}
+		if st.DeleteCredential(ctx, c.ID) != nil {
+			continue
+		}
+		n++
+		name := "#" + strconv.FormatInt(c.TargetID, 10)
+		if t, terr := st.GetTarget(ctx, c.TargetID); terr == nil {
+			name = t.Name
+		}
+		_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "system", Action: store.ActionOAuthLoginExpired,
+			Detail: fmt.Sprintf("target:%s cred:%d%s started_by:%s", name, c.ID, loginFor(c.ForUser), broker.Field(l.StartedBy, 64))})
+	}
+	return n, err
+}
+
+// --- the page the consenting human lands on ---
+
+type loginPageData struct {
+	Nonce  string
+	Target string
+	For    string
+	Done   bool
+	Error  string
+}
+
+func clipText(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// loginPage writes one standalone page: no script, no external resource, a
+// style allowed by nonce, nothing a server said except through the template's
+// escaping.
+func (s *Server) loginPage(w http.ResponseWriter, status int, d loginPageData) {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	d.Nonce = base64.RawStdEncoding.EncodeToString(b)
+	noStore(w)
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+d.Nonce+"'; base-uri 'none'; frame-ancestors 'none'")
+	h.Set("X-Frame-Options", "DENY")
+	w.WriteHeader(status)
+	if err := loginPageTmpl.Execute(w, d); err != nil {
+		s.log.Error("oauth login page", "err", err)
+	}
+}
+
+var loginPageTmpl = template.Must(template.New("login").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>PAMvMCP - OAuth login</title>
+<style nonce="{{.Nonce}}">
+body{background:#000;color:#3f3;font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px}
+main{max-width:780px}h1{font-size:15px;color:#fff;margin:0 0 4px}.sub{color:#7fdbff;margin:0 0 14px}
+.err{color:#f55}.done{color:#fff}
+</style></head><body><main>
+<h1>PAMVMCP  OAUTH LOGIN</h1>
+{{if .Error}}<p class="err">{{.Error}}</p>
+{{else if .Done}}<p class="done">Connected: {{.Target}}{{if .For}} for {{.For}}{{end}}.</p>
+<p class="sub">The refresh token rests in the vault. Agents granted this target reach it through PAMvMCP and are shown neither token. You can close this page.</p>{{end}}
+</main></body></html>
+`))

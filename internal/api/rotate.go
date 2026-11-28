@@ -174,7 +174,13 @@ const (
 )
 
 func (s *Server) acquireRotationLease(ctx context.Context, credID int64, ttl time.Duration) (release func(), err error) {
-	key := rotationLeasePrefix + strconv.FormatInt(credID, 10)
+	return s.acquireSettingLease(ctx, rotationLeasePrefix+strconv.FormatInt(credID, 10), ttl)
+}
+
+// acquireSettingLease takes the lease a setting holds, or ErrConflict while
+// another holder's has not lapsed. The rotation of a password (Phase 36) and
+// the refresh of an OAuth login (Phase 48) each keep one under their own key.
+func (s *Server) acquireSettingLease(ctx context.Context, key string, ttl time.Duration) (release func(), err error) {
 	nonce := make([]byte, 8)
 	_, _ = rand.Read(nonce)
 	now := time.Now()
@@ -195,7 +201,7 @@ func (s *Server) acquireRotationLease(ctx context.Context, credID int64, ttl tim
 	}
 	return func() {
 		if err := s.store.SwapSetting(context.WithoutCancel(ctx), key, val, rotationLeaseFree); err != nil {
-			s.log.Warn("rotation lease not released; it lapses at its expiry", "cred", credID, "err", err)
+			s.log.Warn("lease not released; it lapses at its expiry", "key", key, "err", err)
 		}
 	}, nil
 }
