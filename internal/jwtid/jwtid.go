@@ -37,6 +37,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -55,6 +57,12 @@ type Issuer struct {
 	// ScopesIgnore, for attested workload tokens (Kubernetes service accounts,
 	// SPIFFE JWT-SVIDs) that carry no scope at all.
 	Scopes string `yaml:"scopes"`
+	// Delegation says whose tokens the issuer mints (Phase 47). Left out, a
+	// token is the agent's own: `sub` is the agent. DelegationUser says the
+	// tokens are a human's, obtained for an agent (the OAuth authorization-code
+	// flow of an MCP client acting for a user, or an RFC 8693 token exchange):
+	// `sub` is the human, and the agent is the client the token was issued to.
+	Delegation string `yaml:"delegation"`
 }
 
 // Scope policies an issuer may declare.
@@ -63,8 +71,20 @@ const (
 	ScopesIgnore  = "ignore"
 )
 
+// DelegationUser is the one value of Issuer.Delegation besides leaving it out.
+const DelegationUser = "user"
+
+// MaxUserLen bounds the `sub` of a human, in bytes: the limit OpenID Connect
+// sets on a subject identifier. The value is recorded on every row of that
+// human's calls, so it has to be bounded where it is admitted.
+const MaxUserLen = 255
+
 // EnforcesScopes reports whether tokens from this issuer are gated by scope.
 func (is Issuer) EnforcesScopes() bool { return is.Scopes != ScopesIgnore }
+
+// UserDelegation reports whether the issuer's tokens are a human's, obtained
+// for an agent (Phase 47).
+func (is Issuer) UserDelegation() bool { return is.Delegation == DelegationUser }
 
 // Claims is what a verified token asserts, reduced to what the broker needs.
 type Claims struct {
@@ -78,6 +98,15 @@ type Claims struct {
 	// ScopesEnforced is the issuer's policy (Phase 28): false means the front
 	// door must not gate this token by scope.
 	ScopesEnforced bool
+	// UserDelegation is true for a token from an issuer declared `delegation:
+	// user` (Phase 47). Then Client is the agent, the client the token was
+	// issued to (`act.sub` after a token exchange, else `client_id`, else
+	// `azp`), and it is what an agent is bound by instead of Subject; and User
+	// is the human in `sub`, or "" when `sub` is the client itself, which is a
+	// token the agent obtained with its own credentials: nobody is behind it.
+	UserDelegation bool
+	Client         string
+	User           string
 }
 
 // ErrInvalid is the sentinel every verification failure wraps; callers that
@@ -199,6 +228,11 @@ func validate(is Issuer) error {
 	default:
 		return fmt.Errorf("jwtid: issuer %q: scopes must be %s or %s, got %q", is.Issuer, ScopesEnforce, ScopesIgnore, is.Scopes)
 	}
+	// A typo here must not load as "the token is the agent's own": that would
+	// look for an agent bound to a human's subject.
+	if is.Delegation != "" && is.Delegation != DelegationUser {
+		return fmt.Errorf("jwtid: issuer %q: delegation must be %s or left out, got %q", is.Issuer, DelegationUser, is.Delegation)
+	}
 	if is.JWKSURL != "" {
 		u, err := url.Parse(is.JWKSURL)
 		if err != nil || u.Host == "" {
@@ -211,6 +245,17 @@ func validate(is Issuer) error {
 		}
 	}
 	return nil
+}
+
+// UserDelegation reports whether the issuer is configured and declared
+// `delegation: user` (Phase 47), for the registry: an agent of such an issuer
+// is bound by the client its tokens are issued to, never by a subject.
+func (v *Verifier) UserDelegation(issuer string) bool {
+	if v == nil {
+		return false
+	}
+	st, ok := v.issuers[issuer]
+	return ok && st.cfg.UserDelegation()
 }
 
 // Known reports whether the issuer is configured, for the registry's binding
@@ -360,7 +405,76 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
 		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
 	}
-	return Claims{Issuer: p.Iss, Subject: p.Sub, Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}, nil
+	c := Claims{Issuer: p.Iss, Subject: p.Sub, Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
+	if st.cfg.UserDelegation() {
+		// The token is a human's (Phase 47): which agent it was issued to is in
+		// the signed claims, and a token that does not say is not accepted.
+		client, err := clientOf(rawPayload)
+		if err != nil {
+			return Claims{}, err
+		}
+		c.UserDelegation, c.Client = true, client
+		if p.Sub != client {
+			if err := validUser(p.Sub); err != nil {
+				return Claims{}, err
+			}
+			c.User = p.Sub
+		}
+	}
+	return c, nil
+}
+
+// clientOf reads which client a token from a `delegation: user` issuer was
+// issued to. After a token exchange (RFC 8693) the actor is `act.sub`, the
+// party acting for the subject, and it wins; otherwise `client_id` (RFC 9068)
+// or `azp` (OpenID Connect), which must agree when a token carries both. The
+// claims are read here and not with the rest of the payload, so a token from
+// any other issuer is judged exactly as before whatever it holds under these
+// names.
+func clientOf(rawPayload []byte) (string, error) {
+	var d struct {
+		ClientID string          `json:"client_id"`
+		Azp      string          `json:"azp"`
+		Act      json.RawMessage `json:"act"`
+	}
+	if err := json.Unmarshal(rawPayload, &d); err != nil {
+		return "", fmt.Errorf("%w: client claims", ErrInvalid)
+	}
+	if len(d.Act) > 0 && string(d.Act) != "null" {
+		var act struct {
+			Sub string `json:"sub"`
+		}
+		if err := json.Unmarshal(d.Act, &act); err != nil || act.Sub == "" {
+			return "", fmt.Errorf("%w: act names no actor", ErrInvalid)
+		}
+		return act.Sub, nil
+	}
+	switch {
+	case d.ClientID != "" && d.Azp != "" && d.ClientID != d.Azp:
+		return "", fmt.Errorf("%w: client_id and azp disagree", ErrInvalid)
+	case d.ClientID != "":
+		return d.ClientID, nil
+	case d.Azp != "":
+		return d.Azp, nil
+	}
+	return "", fmt.Errorf("%w: the token names no client (client_id, azp or act.sub)", ErrInvalid)
+}
+
+// validUser holds a human's subject to what the record can carry: bounded,
+// valid UTF-8, no control characters.
+func validUser(sub string) error {
+	if len(sub) > MaxUserLen {
+		return fmt.Errorf("%w: subject longer than %d bytes", ErrInvalid, MaxUserLen)
+	}
+	if !utf8.ValidString(sub) {
+		return fmt.Errorf("%w: subject is not UTF-8", ErrInvalid)
+	}
+	for _, r := range sub {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("%w: subject holds a control character", ErrInvalid)
+		}
+	}
+	return nil
 }
 
 // keyFor returns the issuer's key for kid, fetching the JWKS on first use and

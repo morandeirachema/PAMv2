@@ -171,7 +171,16 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such run")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session_id": sess, "agent": evs[0].Actor, "owner": evs[0].OnBehalfOf, "events": evs})
+	run := map[string]any{"session_id": sess, "agent": evs[0].Actor, "owner": evs[0].OnBehalfOf, "events": evs}
+	// A session is one agent's for one human (Phase 47): its rows say which,
+	// and the run shows it beside the agent and the owner.
+	for _, ev := range evs {
+		if u := broker.ParseFields(ev.Detail)["user"]; u != "" {
+			run["user"] = u
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, run)
 }
 
 // verifyChain recomputes every HMAC. ?min_last_id=N (from an archived signed

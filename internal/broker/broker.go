@@ -186,8 +186,10 @@ type Outcome struct {
 	Next string `json:"next,omitempty"`
 	// Agent is set only on the outcome a human decision returns (gap G36), so
 	// the approver's trail can name whose call was decided; an agent's own
-	// outcomes never carry it.
+	// outcomes never carry it. User, set the same way, is the human behind the
+	// session that parked the call (Phase 47), "" when there was none.
 	Agent string `json:"agent,omitempty"`
+	User  string `json:"user,omitempty"`
 	// killed marks an outcome the kill switch produced (Phase 22): a call it
 	// stopped (chained as ActionToolCallStopped, gap G41), or a collection or
 	// withdrawal it refused (nothing spent or changed, nothing recorded).
@@ -537,7 +539,10 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// or the approver is still there. The execution runs under its own ceiling
 	// (the tools' own timeouts bound it, this is the belt); the rows that
 	// follow it run under Settled.
-	base := context.WithoutCancel(ctx)
+	// base carries the caller, so what is written after the tool returns (a
+	// redaction row, a recording) knows whose call it was and for which human
+	// (Phase 47), on the approver's request as on the agent's.
+	base := withCaller(withRule(context.WithoutCancel(ctx), out.RuleID), id, out.CallID)
 	ectx, cancel := context.WithTimeout(base, b.execCeiling())
 	defer cancel()
 	// Whatever the tool opens (MarkOpened) is scrubbed from what comes back,
@@ -545,7 +550,7 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// emptied as soon as the tool returns, so the plaintext outlives the
 	// execution by nothing; an error message gets the exact scrub too.
 	o := &opened{}
-	res, err := tool.Execute(withCaller(withRule(withOpened(ectx, o), out.RuleID), id, out.CallID), id.Principal(), c.Args)
+	res, err := tool.Execute(withOpened(ectx, o), id.Principal(), c.Args)
 	exact := o.take()
 	rctx, done := Settled(base)
 	defer done()
@@ -635,7 +640,7 @@ func callerOf(id *agentid.Identity) policy.Caller {
 		return policy.Caller{}
 	}
 	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment,
-		Delegator: id.Delegator, Chain: id.ActorChain}
+		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User}
 }
 
 // ReasonNotDelegated is the denial a delegated identity gets for a tool
@@ -683,6 +688,7 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 		// the chain is written bare and HMAC-covered with the rest (Phase 31).
 		detail += " actor_chain:" + chain
 	}
+	detail += userField(id)
 	if c.SessionID != "" {
 		detail += " session:" + Field(c.SessionID, 64)
 	}
@@ -692,6 +698,26 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: out.Scope, SessionID: c.SessionID, Client: c.Client})
 	return err
 }
+
+// MaxUserRunes bounds the `user:` of a row. A verified user is at most 255
+// bytes (jwtid.MaxUserLen), so nothing a token carried is ever cut here: the
+// row holds the whole name, which is what policy matched and what a replay
+// reads back.
+const MaxUserRunes = 255
+
+// userField is the ` user:"…"` every row of a call made for a human carries
+// (Phase 47), or "" for an agent acting on its own. The value came from a
+// verified token, and is still quoted and bounded like any other string that
+// reaches the record.
+func userField(id *agentid.Identity) string {
+	if id == nil || id.User == "" {
+		return ""
+	}
+	return " user:" + Field(id.User, MaxUserRunes)
+}
+
+// UserField is userField for the api layer's trail rows.
+func UserField(id *agentid.Identity) string { return userField(id) }
 
 // resultBytes renders a result as the bytes the executed chain row digests and
 // a retained recording stores (Phase 32). json.Marshal sorts map keys at every

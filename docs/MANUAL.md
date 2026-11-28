@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–46 (v0.1.47). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–47 (v0.1.48). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -192,7 +192,7 @@ what your role permits:
 | 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin, 9=Disable/Enable with a reason (§10.3); the State column reads `DISABLED` while a target is stopped | everyone reads; admins change; approvers and admins disable and enable |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
-| 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
+| 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display; the *For user* column names the person a call was made for (§6.3.4) | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
 | 6 | Display Agent Runs → 5=Display one conversation, event by event → 5 on an `executed` row = the result the agent received, when session recording kept it (§8.1) | auditors, approvers, admins |
 | 7 | Evaluate Policy: agent, tool, arguments → the live verdict, rule, scope and reason; nothing runs (§7.1) | auditors, approvers, admins |
@@ -554,6 +554,78 @@ row ends with `via:discovery namespace:agents service_account:reporter
 workloads:"StatefulSet/reporter"`. Grants and policy come next, as for any agent. A failure to
 read the cluster is a 502 carrying the API server's answer (for example a 403 when the RBAC is
 missing), never the token. Console: menu 11, *Discover Agents (Kubernetes)*, option 1 registers.
+
+### 6.3.4 The human behind a session: `delegation: user`
+
+An agent's owner is the human accountable for it, fixed when it is registered. That is enough
+while an agent is one person's. When one agent serves several people (a team's coding
+assistant, a chat front end to operations), the owner says nothing about who asked for a given
+call, and until Phase 47 neither policy nor the record could tell those people apart.
+
+They can when the agent arrives with **the person's token**: an MCP client that signed its user
+in with your identity provider (the OAuth authorization-code flow the MCP authorization
+specification describes, §6.3.2), or a service that exchanged the user's token for one naming
+itself as the actor (RFC 8693). Declare that issuer `delegation: user`:
+
+```yaml
+issuers:
+  - issuer: https://login.example.com
+    jwks_url: https://login.example.com/.well-known/jwks.json
+    audience: pamvmcp
+    delegation: user        # these tokens are a person's, obtained for an agent
+```
+
+In such a token **`sub` is the human**, and the agent is **the client the token was issued
+to**: `act.sub` when the token carries an actor (a token exchange), otherwise `client_id`, or
+`azp`; a token carrying `client_id` and `azp` that disagree, or naming no client at all, is
+refused. So the agent is bound by issuer and client, not by issuer and subject:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
+  -d '{"name":"sre-copilot","owner":"olivia","kind":"claude-code","environment":"prod",
+       "identity":{"issuer":"https://login.example.com","client":"sre-copilot-client"}}'
+```
+
+Under a `delegation: user` issuer `identity.subject` is refused (a subject there is a person,
+and a person is never what authenticates an agent); under any other issuer `identity.client` is
+refused. The two bindings never cross: a user issuer's token is matched by its client and
+never by its `sub`, whatever that `sub` spells, and any other issuer's token by its `sub` and
+never by a client claim. A listing shows the client in the agent's `subject` field, the one
+column a binding is compared with; the `agent.create` row says `client:` or `subject:`.
+**Changing `delegation` on an issuer that already has bound agents changes what their binding
+is compared with**: re-register them.
+
+What the session then carries:
+
+- **Policy reads `caller.user`** (§7): the verified `sub`. It is absent for an agent acting on
+  its own, so a rule that names users is never satisfied by having none.
+- **Every row of the call says `user:"…"`**: each chain row, each trail row written under the
+  agent while the call is served (the broker's and a tool's own, such as `grant.jit_issued`),
+  and the approver's `broker.approval.*` row. A run shows the user beside the agent and the
+  owner (`GET /api/runs/{session}`, `user`).
+- **A parked call keeps its user.** The queue and the approval card show for whom the call was
+  made, and **that person may not approve it**, as the owner may not (§10).
+- **A delegation carries it.** A child handed authority in a session for alice is, for policy
+  and for the record, acting for alice (§6.11); the child's own key carries nobody.
+- **One person's session is not another's.** The session id and the resume tokens are bound to
+  the agent *and* the user: under another person's token (or the agent's own) the session is
+  `404` and the token collects nothing. The cap of 32 parked calls counts each person apart.
+
+Nothing the agent says becomes a user. There is no header, no argument and no client name that
+sets it: only the signature of an issuer you declared. A token in which `sub` *is* the client
+(the client's own credentials, no person signed in) authenticates the agent with **no** user:
+it acts on its own, and `caller.user` is absent. A `sub` longer than 255 bytes, or holding a
+control character, is refused.
+
+What this does not do, so that you plan for it:
+
+- **Four-eyes compares names.** A human is excluded from approving when their PAMvMCP username
+  equals the token's `sub` (case-insensitively). If your identity provider's `sub` is an opaque
+  id rather than the name people have in PAMvMCP, four-eyes still covers the owner and does not
+  recognise the user: have the provider issue the username as `sub` for this audience, or keep
+  approver groups and the people who work through the agent apart.
+- **Rate, budget and risk stay the agent's.** They count the agent's calls, whoever asked.
+- **`agents:` and `not_agents:` name agents**, not users: use `caller.user`.
 
 ### 6.4 Grants
 
@@ -935,7 +1007,10 @@ What the sub-agent gets, and does not:
 - It is **itself**, with the chain attached: the trail's actor is `sre-worker-1`, every chain and
   trail row of its calls carries `actor_chain:sre-copilot>sre-worker-1`, `on_behalf_of` is the
   owner of the root agent (`sre-copilot`'s owner), and policy sees `caller.identity_kind:
-  delegated`, `caller.delegator` and `caller.actor_chain`.
+  delegated`, `caller.delegator` and `caller.actor_chain`. A delegation minted in a session
+  for a person carries that person (§6.3.4): the child's `caller.user` and the `user:` of its
+  rows are the root session's, a link minted under one user does not continue a chain minted
+  under another, and `GET /api/delegations` shows `session_user`.
 - Only the delegated tools: `tools/list` shows the subset (narrowed again by policy); any other
   tool is `denied` with `tool not delegated to this agent` before policy.
 - Only targets **every agent in the chain** is granted: a target granted to the worker but not to
@@ -1406,7 +1481,10 @@ must not be supplied". Conditions may also read the verified caller: `caller.age
 `caller.on_behalf_of`, `caller.identity_kind` (`key` for a static key, `jwt` for an agent bound to a
 workload identity, §6.3.1, `delegated` for a delegated bearer, §6.11), the registry context
 `caller.agent_kind` and `caller.environment` (§6.3), and for a delegated caller
-`caller.delegator` and `caller.actor_chain` (`orch>worker`; both absent otherwise). `not_agents`
+`caller.delegator` and `caller.actor_chain` (`orch>worker`; both absent otherwise), and
+`caller.user`, the human behind the session (§6.3.4; absent for an agent acting on its own, so
+`{ in: [alice, dana] }` admits those two and nobody-at-all never, and `{ present: false }` is
+how a rule says "no person is behind this"). `not_agents`
 excludes an agent wherever it sits in a chain, so it cannot be escaped by delegating. The two context attributes are **absent** for an agent whose
 administrator set none, so a value operator on them never admits an agent without context:
 
@@ -1460,7 +1538,10 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/policy/evaluate" \
 
 `effect` is `allow`, `deny` or `require_approval`; `refused` means the arguments would never
 reach policy (a schema or size refusal, which a real call records as `failed`). An unknown agent
-is 404. The console offers the same under menu 7, *Evaluate Policy*.
+is 404. Add `"user":"alice"` to judge the call as made in a session for that person
+(`caller.user`, §6.3.4): it is a what-if you supply, recorded as `as_user:` on the
+`policy.evaluated` row. A replay needs no such hint: each recorded row says for whom its call
+was made, and the replay judges that user. The console offers the same under menu 7, *Evaluate Policy*.
 
 **A candidate file against the record.** Send the YAML as a string. The candidate is loaded with
 the server's loader (a bad file is a 400 carrying the message the server would have logged, and
@@ -1924,6 +2005,9 @@ the queue above for the humans who may decide it (the rule's `approvers`, and ad
   groups), or an `admin`, who may decide any rule;
 - **never the agent's owner**, whatever their role. The accountable human and the approving
   human are two people, always.
+- **never the person the call was made for**, when the session has one (§6.3.4): the queue
+  shows them as `user`, the approval card as *For user*, no decision link is minted for them,
+  and their approve or deny is `403`, recorded `reason:four-eyes` like an owner's.
 
 At decision time the agent is checked again: a key disabled, expired or deleted since the call
 parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs the call itself,
@@ -2272,7 +2356,11 @@ validated never reaches an upstream.
 | Startup error naming `PAM_REDACT_FILE` | The file is missing, has an invalid pattern, or adds no pattern at all |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
-| `403 the agent's owner may not approve its own call` | Four-eyes: ask another approver |
+| `403 the agent's owner may not approve its own call, nor may the user it was made for` | Four-eyes: you own the agent, or the call was made in a session for you (§6.3.4); ask another approver |
+| A token from a `delegation: user` issuer is `401` | It names no client (`client_id`, `azp` or `act.sub`), its `client_id` and `azp` disagree, no agent is bound to that client, its `sub` is over 255 bytes or holds a control character, or the usual: audience, expiry, signature (§6.3.4). The server log says which |
+| `400 … bind the agent with identity.client` / `identity needs a subject` | The issuer's `delegation` decides what an agent is bound by: a client under `delegation: user`, a subject otherwise (§6.3.4) |
+| A rule on `caller.user` never matches | The agent authenticated with a key, a workload token or its client's own token, so nobody is behind the session; or the token's `sub` is not the string the rule names: the row's `user:` shows what it was |
+| `404 unknown session` after signing in as someone else | A session belongs to the agent and the person together (§6.3.4): initialize again |
 | `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
 | `denied: kill switch engaged: …` on every call | An approver or administrator engaged the emergency stop (§10.1); release it from menu 8 or `POST /api/killswitch {"engaged": false, "reason": …}` |
 | `409 kill switch engaged` on approve | Decisions are refused while the stop holds; the call stays parked and can be decided after the release |
@@ -2295,6 +2383,7 @@ validated never reaches an upstream.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 47 (v0.1.48): §6.3.4 the human behind a session (`delegation: user` on an issuer, the agent bound by client, what the session carries, what it does not do); §7 `caller.user`; §7.1 `user` on an evaluation and the replay's own; §6.11 a delegation carries the user; §10 the person a call was made for may not approve it; §4.1 the *For user* column; §13 five rows. |
 | 2026-11-28 | Phase 46 (v0.1.47): §10.3 stopping one target (disable and enable, what an agent sees, a call parked for it, what the record says, what does not change); §10.1 names the three stops; §6.1 disabling instead of deleting; §4.1 the State column and option 9 of menu 1; §8.3 `targets_disabled` and the verifier it needs; §13 four rows. |
 | 2026-11-28 | Phase 45 (v0.1.46): §9.2 what a standard client can and cannot do (the `collect_result` and `withdraw_call` tools, why they are not brokered calls, what such a client still cannot do); §9 the `next` of a pending outcome; §10 collecting and cancelling by tool; §10.1 the kill switch holds both; §7 the two reserved names; §6.3.2 their scope; §13 four rows. |
 | 2026-11-28 | Phase 44 (v0.1.45): §8 a refused call keeps its full arguments (three exceptions named) and the sensitive-result note names `delegate`; troubleshooting gains the approval that answers 503 because its outcome could not be stored. A call, a decision or an administrative change now runs to its end when your client hangs up. |

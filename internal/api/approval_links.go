@@ -116,8 +116,10 @@ func eligibleApprovers(users []store.User, p *store.ParkedCall) []string {
 		if !pr.Can(auth.CapApprove) {
 			continue
 		}
+		// Nor to the human the call was made for (Phase 47): Decide refuses
+		// them as it refuses an owner, so a link would be one that cannot decide.
 		owner := func(o string) bool { return strings.EqualFold(o, u.Username) }
-		if owner(p.Owner) || slices.ContainsFunc(p.Owners, owner) {
+		if owner(p.Owner) || slices.ContainsFunc(p.Owners, owner) || (p.SessionUser != "" && owner(p.SessionUser)) {
 			continue
 		}
 		if !slices.ContainsFunc(pr.ApproverGroups(), func(g string) bool { return slices.Contains(p.Approvers, g) }) {
@@ -167,7 +169,7 @@ func (s *Server) pendingEvent(ctx context.Context, id *agentid.Identity, out bro
 		return ev
 	}
 	ev.Approval = &alert.Approval{
-		CallID: p.CallID, Agent: p.Agent, Owner: p.Owner, ActorChain: p.ActorChain, Tool: p.Tool,
+		CallID: p.CallID, Agent: p.Agent, Owner: p.Owner, ForUser: p.SessionUser, ActorChain: p.ActorChain, Tool: p.Tool,
 		Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt,
 	}
 	if s.opts.ApprovalLinks {

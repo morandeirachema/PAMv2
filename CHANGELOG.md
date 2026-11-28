@@ -2,6 +2,38 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.48 — 2026-11-28
+
+- Phase 47: the human behind a session. An agent's owner is fixed at registration; when one
+  agent serves several people neither policy nor the record could tell them apart. An issuer in
+  `PAM_AGENT_ISSUERS_FILE` can now be declared `delegation: user`: its tokens are a person's,
+  obtained for an agent (an MCP client that signed its user in, or an RFC 8693 token exchange).
+- In such a token `sub` is the human and the agent is the client the token was issued to
+  (`act.sub`, else `client_id`, else `azp`). The agent is registered with `identity.client`
+  instead of `identity.subject`, and each is refused under the other kind of issuer. A user
+  issuer's token is never matched by its `sub`, any other issuer's never by a client claim. A
+  token whose `sub` is the client itself authenticates the agent with nobody behind it.
+- Policy reads `caller.user`. It is absent for an agent acting on its own, so a rule naming
+  users is never satisfied by having none; `{ present: false }` says "no person behind it".
+- Every chain row of such a call carries `user:"…"`, and so does every trail row written under
+  the agent while it is served (the broker's and a tool's own) and the approver's
+  `broker.approval.*` row. `GET /api/runs/{session}` answers `user`; a pending approval and its
+  card show it; `GET /api/delegations` shows `session_user`.
+- The person a call was made for cannot approve it, as the owner cannot, and gets no decision
+  link. A delegation carries the root session's user to the child. The session id and the
+  resume tokens are bound to the agent and the user together: under another person's token the
+  session is 404 and the token collects nothing. The cap of 32 parked calls counts per person.
+- `POST /api/policy/evaluate` takes `user`; `/api/policy/simulate` replays each row for the
+  user it records.
+- Limits, on record: four-eyes compares the approver's PAMvMCP username with the token's `sub`,
+  so it recognises the user only where the identity provider issues that name as `sub`; rate,
+  budget and risk stay per agent; `agents:` and `not_agents:` name agents, not users.
+- Nothing changes for a deployment that declares no such issuer: no row gains a field, no
+  subject changes, no token is judged differently.
+- Migration `0031_session_user`: `for_user` on `parked_calls` and `delegations`, applied at
+  start (the column is not `session_user`, a reserved word in PostgreSQL). Console: *For user*
+  on the approvals screen and on a run, Client on the create-agent screen.
+
 ## v0.1.47 — 2026-11-28
 
 - Phase 46: a stop for one target. `POST /api/targets/{id}/disable {reason}` and

@@ -338,10 +338,11 @@ ${rows}
    Environment  . . . . <input id="f-env" size="20" autocomplete="off">   <span class="dim">prod, staging … (policy: caller.environment)</span>
    Issuer . . . . . . . <input id="f-issuer" size="50" autocomplete="off">   <span class="dim">optional: bind to a workload identity instead of a key (a configured issuer)</span>
    Subject  . . . . . . <input id="f-subject" size="50" autocomplete="off">   <span class="dim">the token's sub, e.g. system:serviceaccount:agents:deployer</span>
+   Client . . . . . . . <input id="f-client" size="50" autocomplete="off">   <span class="dim">instead of Subject, for an issuer declared delegation: user (the tokens are a human's; this is the client they are issued to)</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
-      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env'), identity: v('f-issuer') ? { issuer: v('f-issuer'), subject: v('f-subject') } : undefined }); back(); if (r.key) { S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; } else { say(`Agent ${r.agent.name} bound to ${r.agent.issuer} — it authenticates with that issuer's tokens; there is no key`); } render(); } catch (e) { say(e.message, true); }
+      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env'), identity: v('f-issuer') ? { issuer: v('f-issuer'), subject: v('f-subject'), client: v('f-client') } : undefined }); back(); if (r.key) { S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; } else { say(`Agent ${r.agent.name} bound to ${r.agent.issuer} — it authenticates with that issuer's tokens; there is no key`); } render(); } catch (e) { say(e.message, true); }
     }
   },
 
@@ -407,11 +408,11 @@ ${rows}
   approvals: {
     async load() { try { S.data.rows = await api('GET', '/api/approvals'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.tool)}</td><td class="detail">${esc(JSON.stringify(p.args))}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.user || '—')}</td><td>${esc(p.tool)}</td><td class="detail">${esc(JSON.stringify(p.args))}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
       return header('Approve Agent Tool Calls') + `
  Type options, press Enter.          <span class="dim">You may not approve a call from an agent you own.</span>
    1=Approve   2=Deny   5=Display
-<table><tr><th>Opt</th><th>Call</th><th>Agent</th><th>Owner</th><th>Tool</th><th>Arguments</th><th>Approvers</th><th>Expires</th></tr>${rows || '<tr><td colspan="8" class="dim">Nothing is waiting for a human.</td></tr>'}</table>
+<table><tr><th>Opt</th><th>Call</th><th>Agent</th><th>Owner</th><th>For user</th><th>Tool</th><th>Arguments</th><th>Approvers</th><th>Expires</th></tr>${rows || '<tr><td colspan="9" class="dim">Nothing is waiting for a human.</td></tr>'}</table>
 
    Reason . . . . . . . <input id="f-reason" size="60" autocomplete="off">   <span class="dim">the agent reads this on a deny</span>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
@@ -483,6 +484,7 @@ ${rows}
       return header('Display Agent Run') + `
    Run . . . . . . . ${esc(S.data.run.session_id)}
    Agent . . . . . . ${esc(S.data.run.agent)}   owner ${esc(S.data.run.owner)}   client ${esc(S.data.run.client || '—')}
+   For user  . . . . ${esc((S.data.detail || {}).user || '— (the agent acted on its own)')}
  Type options, press Enter.
    5=Display result (an executed call, when session recording kept it)
 <table><tr><th>Opt</th><th>Time</th><th>Event</th><th>Detail</th><th>Scope</th></tr>${rows}</table>

@@ -46,7 +46,7 @@ const (
 var (
 	ErrNoSuchApproval = errors.New("broker: no such pending approval")
 	ErrNotApprover    = errors.New("broker: not a member of the rule's approver groups")
-	ErrFourEyes       = errors.New("broker: the agent's owner may not approve its own call")
+	ErrFourEyes       = errors.New("broker: neither an owner of the agent nor the user the call was made for may approve it")
 	ErrAgentInvalid   = errors.New("broker: the requesting agent is no longer valid; call dropped")
 	// ErrAuditUnavailable is returned when a human decision cannot be written to
 	// the chain; the call is not executed (gap G7).
@@ -103,6 +103,9 @@ type PendingApproval struct {
 	// ActorChain is set for a call a delegated identity made (Phase 31), so the
 	// approver sees which agents the authority passed through.
 	ActorChain string `json:"actor_chain,omitempty"`
+	// User is the human behind the session that parked the call (Phase 47):
+	// the approver sees for whom, and may not be that person.
+	User string `json:"user,omitempty"`
 }
 
 // WithApproval wires the approval flow: the store that holds tokens, parked
@@ -180,7 +183,7 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 		CallID: out.CallID, Agent: id.AgentName, Owner: id.OnBehalfOf, KeyID: id.KeyID, Subject: id.Subject(),
 		SessionID: c.SessionID, Client: c.Client, Tool: c.Tool, Args: args,
 		RuleID: d.RuleID, Reason: d.Reason, Scope: d.Scope, Approvers: d.Approvers, JTI: jti, RequestedAt: now, ExpiresAt: expires,
-		ActorChain: id.Chain(), Owners: id.Owners,
+		ActorChain: id.Chain(), Owners: id.Owners, SessionUser: id.User,
 	}
 	if err := b.approvals.CreateParkedCall(ctx, p); err != nil {
 		b.log.Error("parking failed", "call", out.CallID, "err", err)
@@ -224,7 +227,9 @@ func (b *Broker) unpark(ctx context.Context, callID string) {
 // after the decision carry the chain, and an approved execution intersects
 // the same grants the request would have (Phase 31).
 func identityOf(p *store.ParkedCall) *agentid.Identity {
-	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID}
+	// The session's user rides with the call (Phase 47): the rows a decision
+	// writes carry it, and an approved execution runs for that human.
+	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID, User: p.SessionUser}
 	if d := agentid.DelegationOf(p.Subject); d > 0 {
 		id.Delegation, id.Kind, id.Owners = d, agentid.KindDelegated, p.Owners
 		id.ActorChain = agentid.SplitChain(p.ActorChain)
@@ -272,7 +277,7 @@ func (b *Broker) PendingApprovals(ctx context.Context) ([]PendingApproval, error
 		out = append(out, PendingApproval{
 			CallID: p.CallID, Tool: p.Tool, Args: callOf(p).Args, Agent: p.Agent, Owner: p.Owner,
 			RuleID: p.RuleID, Reason: p.Reason, Scope: p.Scope, Approvers: p.Approvers, RequestedAt: p.RequestedAt, ExpiresAt: p.ExpiresAt,
-			ActorChain: p.ActorChain,
+			ActorChain: p.ActorChain, User: p.SessionUser,
 		})
 	}
 	return out, nil
@@ -331,8 +336,11 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 		return Outcome{}, ErrNotApprover
 	}
 	// Four-eyes covers the root owner the call is on behalf of and, for a
-	// delegated call, every owner of an agent in the chain (Phase 31).
-	if strings.EqualFold(a.Name, p.Owner) || slices.ContainsFunc(p.Owners, func(o string) bool { return strings.EqualFold(a.Name, o) }) {
+	// delegated call, every owner of an agent in the chain (Phase 31); and the
+	// human behind the session (Phase 47), who asked for the call through the
+	// agent and so cannot be the second pair of eyes on it.
+	if strings.EqualFold(a.Name, p.Owner) || slices.ContainsFunc(p.Owners, func(o string) bool { return strings.EqualFold(a.Name, o) }) ||
+		(p.SessionUser != "" && strings.EqualFold(a.Name, p.SessionUser)) {
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes")
 		return Outcome{}, ErrFourEyes
 	}
@@ -391,7 +399,7 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 // G36). It runs after storeOutcome, so the sealed copy the agent collects
 // carries no such field.
 func decidedBy(out Outcome, p *store.ParkedCall) Outcome {
-	out.Agent = p.Agent
+	out.Agent, out.User = p.Agent, p.SessionUser
 	return out
 }
 
@@ -664,6 +672,7 @@ func (b *Broker) chainApproval(ctx context.Context, id *agentid.Identity, p *sto
 	if chain := id.Chain(); chain != "" {
 		detail += " actor_chain:" + chain
 	}
+	detail += userField(id)
 	_, err := b.chain.Append(ctx, store.ChainEvent{Actor: id.AgentName, OnBehalfOf: id.OnBehalfOf, Action: action, Detail: detail, Scope: p.Scope, SessionID: p.SessionID, Client: p.Client})
 	if err != nil {
 		b.log.Error("audit chain append failed", "call", p.CallID, "action", action, "err", err)

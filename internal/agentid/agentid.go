@@ -55,6 +55,14 @@ type Identity struct {
 	ActorChain []string
 	Tools      []string
 	Owners     []string
+	// User is the human behind the session (Phase 47): the `sub` of a token an
+	// issuer declared `delegation: user` minted for this agent, or, for a
+	// delegated identity, the user of the root session the authority came
+	// from. "" for an agent acting on its own. It comes from the verified
+	// token (or the delegation row written from one), never from anything the
+	// agent sends. Policy reads it as caller.user, every row of the call
+	// records it, and that human may not approve the call.
+	User string
 }
 
 // Delegated reports whether the identity came from a delegated bearer.
@@ -87,12 +95,23 @@ func (id *Identity) Principal() *auth.Principal {
 // key row, because agent names are human-chosen; for a delegated identity the
 // delegation row (Phase 31), so a child's session, parked calls and resume
 // tokens belong to that one delegation and die with it.
+//
+// With a human behind the session (Phase 47) the subject is the agent's and
+// that human's together: when one agent serves several people, one person's
+// session id and resume tokens are useless under another's token, and the
+// per-subject cap on parked calls counts each of them apart. The key id is
+// digits, so the separator cannot be forged from inside a user's name. A
+// delegation needs no such suffix: its row carries the one user it was
+// minted under.
 func (id *Identity) Subject() string {
 	if id == nil {
 		return ""
 	}
 	if id.Delegation > 0 {
 		return DelegationSubjectPrefix + itoa(id.Delegation)
+	}
+	if id.User != "" {
+		return "agent-key:" + itoa(id.KeyID) + ";user=" + id.User
 	}
 	return "agent-key:" + itoa(id.KeyID)
 }

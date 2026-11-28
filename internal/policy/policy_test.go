@@ -183,3 +183,52 @@ func TestReservedTools(t *testing.T) {
 		t.Errorf("a rule that names no tool: %v", err)
 	}
 }
+
+// TestCallerUser (Phase 47): caller.user is the human behind the session. It
+// is absent for an agent acting on its own, so no value operator matches one
+// (a list of users, an exclusion, an equality): only `present: false` does.
+func TestCallerUser(t *testing.T) {
+	e, err := Load(strings.NewReader(`
+rules:
+  - id: named
+    tool: t
+    when: { caller.user: { in: [alice, dana] } }
+    effect: allow
+  - id: not-mallory
+    tool: t
+    when: { caller.user: { not: mallory } }
+    effect: require_approval
+    approvers: [sre]
+  - id: nobody-behind-it
+    tool: t
+    when: { caller.user: { present: false } }
+    effect: deny
+    reason: "an agent on its own"
+  - id: exactly
+    tool: u
+    when: { caller.user: alice }
+    effect: allow
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for user, want := range map[string]string{"alice": "named", "dana": "named", "erin": "not-mallory", "Alice": "not-mallory", "": "nobody-behind-it"} {
+		if d := e.Evaluate(Caller{Agent: "copilot", User: user}, "t", nil); d.RuleID != want {
+			t.Errorf("user %q matched %q, want %q", user, d.RuleID, want)
+		}
+	}
+	if d := e.Evaluate(Caller{Agent: "copilot", User: "mallory"}, "t", nil); d.Effect != EffectDeny || d.RuleID != "" {
+		t.Errorf("mallory: %+v", d)
+	}
+	if d := e.Evaluate(Caller{Agent: "copilot"}, "u", nil); d.Effect != EffectDeny || d.RuleID != "" {
+		t.Errorf("an agent on its own matched an equality on the user: %+v", d)
+	}
+	// The listing is not narrowed by it, as by no other condition: a rule that
+	// could admit some caller keeps the tool listed, and the call is judged.
+	if !e.MayEverAllow(Caller{Agent: "copilot", User: "alice"}, "u") || !e.MayEverAllow(Caller{Agent: "copilot"}, "u") {
+		t.Error("MayEverAllow narrowed a listing by a condition")
+	}
+	if _, err := Load(strings.NewReader("rules:\n  - id: a\n    effect: allow\n    when: { caller.users: x }\n")); err == nil || !strings.Contains(err.Error(), "caller.user") {
+		t.Errorf("a misspelt attribute: %v", err)
+	}
+}

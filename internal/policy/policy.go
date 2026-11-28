@@ -154,11 +154,17 @@ type Caller struct {
 	// never matches an undelegated call.
 	Delegator string
 	Chain     []string
+	// User is the human behind the session (Phase 47): the subject of a token
+	// an issuer declared `delegation: user` minted for the agent, verified,
+	// never declared by the agent. Empty for an agent acting on its own, so
+	// caller.user is absent then and a value operator on it never matches one:
+	// a rule that admits named users cannot be satisfied by having no user.
+	User string
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -179,6 +185,8 @@ func (c Caller) attr(field string) (string, bool) {
 		return c.Delegator, c.Delegator != ""
 	case "actor_chain":
 		return strings.Join(c.Chain, ">"), len(c.Chain) > 0
+	case "user":
+		return c.User, c.User != ""
 	}
 	return "", false
 }

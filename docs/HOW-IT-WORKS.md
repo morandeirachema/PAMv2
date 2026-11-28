@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–46 shipped (v0.1.47). Every statement was read
+> Last updated: 2026-11-28 · Reflects: Phases 0–47 shipped (v0.1.48). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -305,7 +305,9 @@ delegated identity the delegator, the chain of agents the authority passed throu
 subset and every owner along the chain.
 
 `Identity.Subject()` is `agent-key:<id>` or `delegation:<id>`. Sessions, parked calls and resume
-tokens are bound to it, so they die with the key or the delegation.
+tokens are bound to it, so they die with the key or the delegation. When a human is behind the
+session (§5.4) the subject is `agent-key:<id>;user=<user>`: the agent's and that person's
+together.
 
 ### 5.2 Workload tokens (`jwtid/jwtid.go`)
 
@@ -339,6 +341,31 @@ The bootstrap key `PAM_API_KEY` is compared in constant time and resolves to an 
 named `admin`. By default (`PAM_API_KEY_MODE=bootstrap`) it works only while no user with the
 admin role exists: it mints the first administrator and then stops, and presenting it afterwards
 is an opaque refusal recorded at most once a minute.
+
+### 5.4 The human behind a session (`jwtid`, `agentid/jwt.go`)
+
+The owner is the human accountable for an agent, fixed when it is registered. When one agent
+serves several people the owner does not say who asked. An issuer declared `delegation: user`
+in `PAM_AGENT_ISSUERS_FILE` mints **a person's token for an agent**: an MCP client that signed
+its user in, or a service that exchanged the user's token for one naming itself as the actor.
+
+- In such a token `sub` is the human. The agent is the client the token was issued to:
+  `act.sub` if the token has an actor, else `client_id`, else `azp` (`jwtid.clientOf`). A token
+  naming no client, or two that disagree, is refused.
+- The agent is therefore bound by `(issuer, client)`, where every other agent is bound by
+  `(issuer, subject)`. The two never cross: a user issuer's token is never looked up by its
+  `sub`, and any other issuer's never by a client claim.
+- `Identity.User` is that `sub`, bounded at 255 bytes. When `sub` is the client itself (the
+  client's own credentials, nobody signed in) there is no user and the agent acts on its own.
+
+Everything else follows from the identity carrying it. Policy reads `caller.user` (§7). The
+subject above binds the session id and the resume tokens to the person. Every chain row gets
+`user:"…"` in the broker (`userField`), and every trail row written under the agent while its
+request is served gets it in one place (`api.sessionUserField`, inside `audit`), so no tool can
+forget it. A parked call stores it (`parked_calls.for_user`) and the person it names cannot
+approve the call (§11). A delegation stores it too, so the child acts for the same person
+(§14.3). Nothing an agent sends can set it: the only source is a token signed by an issuer the
+operator declared.
 
 ## 6. Authorization: three layers, all required
 
@@ -396,7 +423,8 @@ conditions all match decides. No match is `deny` with the reason `no matching po
 - `when`: every condition must hold (AND). There is no OR, no nesting and no regular expression.
   A key is `args.<name>` or one of `caller.agent`, `caller.on_behalf_of`,
   `caller.identity_kind`, `caller.agent_kind`, `caller.environment`, `caller.delegator`,
-  `caller.actor_chain`.
+  `caller.actor_chain`, `caller.user` (the human behind the session, §5.4; absent for an agent
+  acting on its own, so no value operator matches one).
 - Operators: a bare value (equals), `not`, `in`, `not_in`, `present`, `gte`, `gt`, `lte`, `lt`.
 
 **The presence rule.** Every value operator requires the argument to be *present*, including the
@@ -714,7 +742,8 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
 3. the decider is an administrator, or belongs to one of the rule's `approvers` (matched against
    the human's name, role and groups);
 4. **four eyes**: the decider is not the agent's owner, nor the owner of any agent in a
-   delegation chain. There is no administrator exception;
+   delegation chain, nor the human the call was made for (the session's user, §5.4). There is
+   no administrator exception;
 5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's
    delete succeeds, so two humans cannot both execute;
 6. the agent still authenticates (its key is still active, or its delegation still resolves);
@@ -978,6 +1007,9 @@ agent, narrowed to tools it may call itself. The rules:
 - **Accountable.** The child is the actor; the root agent's owner is the accountable human;
   every chain row carries `actor_chain:`; four eyes excludes every owner along the chain; every
   target needs a grant for every agent in the chain.
+- **For the same person.** A delegation minted in a session for a human stores that human
+  (`delegations.for_user`). The child's `caller.user` and the `user:` of its rows come from the
+  row, and a link minted under one user does not continue a chain minted under another (§5.4).
 
 ### 14.4 Access reviews (`internal/review`)
 
@@ -1187,6 +1219,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 47 (v0.1.48): §5.4 the human behind a session (the token of a `delegation: user` issuer, the agent bound by client, the subject, where the user is written); §5.1 the subject with a user; §7 `caller.user`; §11 four eyes over the session's user; §14.3 a delegation carries it. |
 | 2026-11-28 | Phase 46 (v0.1.47): §13 a stop for one target (the state, absence as an ungranted target, `broker.Stopped` and what the record says), retitled for the three stops; §4.1 a disabled upstream's tools leave the listing; §6 the stop is held where the grant is; §16 two rows; §20 `api/target_stop.go`. |
 | 2026-11-28 | Phase 45 (v0.1.46): §4.1 the two tools every caller is listed and where a call for one leaves the path; §9 they are native and not registered; §11 collecting and withdrawing by tool, why neither is a brokered call, what a standard client still cannot do; §19 nothing is pushed to an agent; §20 `api/tool_parked.go`. |
 | 2026-11-28 | After v0.1.45 (released with v0.1.46): §2 names `repodocs`, the test-only package behind the root README's TL;DR. |

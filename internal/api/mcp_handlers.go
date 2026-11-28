@@ -52,7 +52,7 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		next(w, r, id)
+		next(w, r.WithContext(withAgent(r.Context(), id)), id)
 	}
 }
 

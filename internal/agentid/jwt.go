@@ -37,6 +37,12 @@ type bindingStore interface {
 // binding, the lifecycle (Active) and the dormancy stamp are the same rules a
 // static key obeys. Every failure is ErrUnauthenticated: a token for an
 // unbound subject, a bad audience and a forged signature look alike.
+//
+// A token from an issuer declared `delegation: user` (Phase 47) is a human's,
+// obtained for an agent: the agent is the one bound to (issuer, client), the
+// client the token was issued to, and the human in `sub` becomes the
+// identity's User. The two bindings never cross: such an issuer's token is
+// never matched by its subject, and any other issuer's never by a client.
 type JWTVerifier struct {
 	get func() *jwtid.Verifier // the current issuer set (hot-reloaded)
 	st  bindingStore
@@ -63,7 +69,11 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	if err != nil {
 		return nil, ErrUnauthenticated
 	}
-	k, err := v.st.GetAgentKeyByBinding(ctx, claims.Issuer, claims.Subject)
+	bound := claims.Subject
+	if claims.UserDelegation {
+		bound = claims.Client
+	}
+	k, err := v.st.GetAgentKeyByBinding(ctx, claims.Issuer, bound)
 	if err != nil {
 		return nil, ErrUnauthenticated
 	}
@@ -71,7 +81,7 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT, User: claims.User}
 	// The identity lasts as long as the earlier of the key and the token, so
 	// nothing derived from it (a delegation, Phase 31) can outlive the token.
 	id.ExpiresAt = claims.Expiry

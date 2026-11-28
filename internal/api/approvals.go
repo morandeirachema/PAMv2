@@ -71,7 +71,7 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 		return http.StatusForbidden, "you are not in this rule's approver groups", nil
 	case errors.Is(err, broker.ErrFourEyes):
 		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:four-eyes"+via)
-		return http.StatusForbidden, "the agent's owner may not approve its own call", nil
+		return http.StatusForbidden, "the agent's owner may not approve its own call, nor may the user it was made for", nil
 	case errors.Is(err, broker.ErrAgentInvalid):
 		s.forgetLinks(ctx, callID)
 		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:agent-invalid"+via)
@@ -91,7 +91,11 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 		if approve {
 			action = broker.ActionApprovalGranted
 		}
-		row := detail + fmt.Sprintf(" tool:%s agent:%s status:%s outcome:unstored", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status) + via
+		row := detail + fmt.Sprintf(" tool:%s agent:%s status:%s outcome:unstored", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status)
+		if out.User != "" {
+			row += " user:" + broker.Field(out.User, broker.MaxUserRunes)
+		}
+		row += via
 		s.audit(ctx, name, action, row)
 		s.alert(ctx, action, name, fmt.Sprintf("call %s of agent %s was decided (%s) but its outcome could not be stored: the agent cannot collect it", callID, out.Agent, out.Status))
 		return http.StatusServiceUnavailable, fmt.Sprintf("the decision was recorded and the call ended %s, but its outcome could not be stored: the agent cannot collect it. The audit chain has the record", out.Status), nil
@@ -104,6 +108,10 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 		action = broker.ActionApprovalGranted
 	}
 	row := detail + fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status)
+	// The decision's row names the human the call was made for (Phase 47).
+	if out.User != "" {
+		row += " user:" + broker.Field(out.User, broker.MaxUserRunes)
+	}
 	// An approved call a disabled target stopped (Phase 46): the human who
 	// approved it reads why, in the answer and on the row. The agent's sealed
 	// copy says what an agent without the target is told.
