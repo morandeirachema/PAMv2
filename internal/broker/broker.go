@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -191,6 +192,12 @@ type Outcome struct {
 	// stopped (chained as ActionToolCallStopped, gap G41), or a collection or
 	// withdrawal it refused (nothing spent or changed, nothing recorded).
 	killed bool
+	// stopped marks a call an operator's stop on what it needed refused at
+	// execution (a disabled target, Phase 46), and stopReason is what the
+	// record says of it. Reason stays what the agent is told, which is what
+	// it would be told without the stop.
+	stopped    bool
+	stopReason string
 }
 
 const maxRemembered = 4096
@@ -289,11 +296,44 @@ func (b *Broker) engaged(ctx context.Context) (bool, string) {
 // agent's request earned: an operator stop is never the agent's risk (gap G41).
 func IsKillSwitchRefusal(out Outcome) bool { return out.killed }
 
+// stopError is what Stopped returns.
+type stopError struct {
+	err error
+	why string
+}
+
+func (e *stopError) Error() string { return e.err.Error() }
+func (e *stopError) Unwrap() error { return e.err }
+
+// Stopped wraps the error a tool answers when an operator's stop on what the
+// call needs, and not the call, is why it did not run (a disabled target,
+// Phase 46). The agent is told err, word for word what it would be told
+// without the stop. The record is told the truth: the call is chained as
+// `broker.tool_call.stopped` with why as its reason, so a reviewer reads what
+// happened and the refusal is not counted among the agent's failures.
+func Stopped(err error, why string) error { return &stopError{err: err, why: why} }
+
+// IsOperatorStop reports whether an operator's stop, the kill switch or a
+// disabled target, produced the outcome rather than the agent's request: such
+// an outcome is never the agent's risk signal (gap G41, Phase 46).
+func IsOperatorStop(out Outcome) bool { return out.killed || out.stopped }
+
+// RecordReason is the reason the record gives for an outcome: what the agent
+// was told, except for a call a disabled target stopped, where the record
+// says so and the agent is told what an agent without the target is told.
+func RecordReason(out Outcome) string {
+	if out.stopped && out.stopReason != "" {
+		return out.stopReason
+	}
+	return out.Reason
+}
+
 // ActionOf names the record of an outcome: a call the kill switch stopped is
-// `broker.tool_call.stopped` though the agent is told `denied` (gap G41);
-// everything else is ActionFor its status.
+// `broker.tool_call.stopped` though the agent is told `denied` (gap G41), and
+// so is a call a disabled target stopped though the agent is told `failed`
+// (Phase 46); everything else is ActionFor its status.
 func ActionOf(out Outcome) string {
-	if out.killed && out.Status == StatusDenied {
+	if (out.killed && out.Status == StatusDenied) || (out.stopped && out.Status == StatusFailed) {
 		return ActionToolCallStopped
 	}
 	return ActionFor(out.Status)
@@ -511,6 +551,12 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	defer done()
 	if err != nil {
 		msg, _ := redact.Exact(err.Error(), exact)
+		// A stop an operator put on what the call needed (Phase 46): the agent
+		// is told msg, the record says why.
+		var stop *stopError
+		if errors.As(err, &stop) {
+			out.stopped, out.stopReason = true, stop.why
+		}
 		return b.finish(rctx, id, c, out, StatusFailed, msg, false)
 	}
 	if res.Data != nil {
@@ -540,7 +586,7 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 	// output would rest.
 	stored := out
 	stored.Result = nil
-	if err := b.chainEvent(ctx, id, c, ActionOf(out), out, out.Reason); err != nil {
+	if err := b.chainEvent(ctx, id, c, ActionOf(out), out, RecordReason(out)); err != nil {
 		b.log.Error("audit chain append failed", "call", out.CallID, "err", err)
 		// An executed call already has its fail-closed `requested` row and a
 		// result that is true; nothing changes. A verdict that was never written

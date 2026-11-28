@@ -5,8 +5,10 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-28).** Phases 0–44 shipped on `main` (v0.1.45); Phase 44 is the review of
-Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `pgstore` job (the list in §2).
+**State (2026-11-28).** Phases 0–46 shipped on `main` (v0.1.47); Phase 44 is the review of
+Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `pgstore` job (the list in §2),
+Phase 45 changes no store, and Phase 46 adds migration `0030_target_disabled` and
+`TestTargetStopAcrossReplicasPostgres` to the same job.
 GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**; since 2026-11-18
 every CI job is green, the PostgreSQL and SQL Server live suites included. **One item is open
 here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server, which
@@ -97,7 +99,7 @@ docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pa
 
 PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
   go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
-  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres'
+  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
 docker rm -f pamvmcp-pg
 ```

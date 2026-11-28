@@ -95,7 +95,44 @@ func cloneTarget(t store.Target) store.Target {
 	} else {
 		t.Allow = append([]string(nil), t.Allow...)
 	}
+	if t.DisabledAt != nil {
+		at := *t.DisabledAt
+		t.DisabledAt = &at
+	}
 	return t
+}
+
+// DisableTarget and EnableTarget are conditional on the state they leave
+// (Phase 46), as the pgstore UPDATEs are.
+func (m *Memstore) DisableTarget(_ context.Context, id int64, at time.Time, by, reason string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.targets[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if t.DisabledAt != nil {
+		return store.ErrConflict
+	}
+	at = at.UTC()
+	t.DisabledAt, t.DisabledBy, t.DisabledReason = &at, by, reason
+	m.targets[id] = t
+	return nil
+}
+
+func (m *Memstore) EnableTarget(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.targets[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if t.DisabledAt == nil {
+		return store.ErrConflict
+	}
+	t.DisabledAt, t.DisabledBy, t.DisabledReason = nil, "", ""
+	m.targets[id] = t
+	return nil
 }
 
 func (m *Memstore) GetTarget(_ context.Context, id int64) (*store.Target, error) {

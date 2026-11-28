@@ -180,8 +180,13 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 		},
 		"notifications/initialized": func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil },
 		"ping":                      func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil },
-		"tools/list": func(context.Context, json.RawMessage) (any, *mcp.Error) {
-			return map[string]any{"tools": s.listedTools(id)}, nil
+		"tools/list": func(ctx context.Context, _ json.RawMessage) (any, *mcp.Error) {
+			tools, err := s.listedTools(ctx, id)
+			if err != nil {
+				s.log.Error("tool listing failed", "agent", id.AgentName, "err", err)
+				return nil, mcp.Errorf(mcp.CodeInternal, "tool inventory unavailable")
+			}
+			return map[string]any{"tools": tools}, nil
 		},
 		"tools/call": func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
 			var p struct {
@@ -209,7 +214,9 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			out := s.opts.Broker.ProcessCall(ctx, id, call)
 			s.audit(ctx, id.AgentName, broker.ActionOf(out), callDetail(id, call, out)+" via:mcp")
 			s.alertOutcome(ctx, id, out)
-			if !broker.IsKillSwitchRefusal(out) { // an operator stop is not the agent's risk (gap G41)
+			// An operator's stop, the kill switch or a disabled target, is not the
+			// agent's risk (gap G41, Phase 46).
+			if !broker.IsOperatorStop(out) {
 				s.riskAfter(ctx, id.AgentName, out.Status) // Phase 24: denied or failed is a signal
 			}
 			return toolResult(out), nil
@@ -256,8 +263,10 @@ func callDetail(id *agentid.Identity, c broker.Call, out broker.Outcome) string 
 	if out.RuleID != "" {
 		d += " rule:" + broker.Field(out.RuleID, 64)
 	}
-	if out.Reason != "" {
-		d += " reason:" + broker.Field(out.Reason, 160)
+	// The record's reason: what the agent was told, except for a call a
+	// disabled target stopped, where the row names the stop (Phase 46).
+	if reason := broker.RecordReason(out); reason != "" {
+		d += " reason:" + broker.Field(reason, 160)
 	}
 	if c.SessionID != "" {
 		d += " session:" + broker.Field(c.SessionID, 64)

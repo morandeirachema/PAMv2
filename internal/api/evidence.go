@@ -342,6 +342,9 @@ func (s *Server) posture(ctx context.Context, now time.Time) (evidence.Posture, 
 	}
 	for _, t := range targets {
 		out.Targets[t.Kind]++
+		if t.Disabled() {
+			out.TargetsDisabled++
+		}
 	}
 	return out, nil
 }

@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–45 shipped (v0.1.46). Every statement was read
+> Last updated: 2026-11-28 · Reflects: Phases 0–46 shipped (v0.1.47). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -27,7 +27,7 @@
 10. [The guardrails around an execution](#10-the-guardrails-around-an-execution)
 11. [A human in the loop: park, decide, collect](#11-a-human-in-the-loop-park-decide-collect)
 12. [The record: two trails](#12-the-record-two-trails)
-13. [Containment: limits, the kill switch, risk](#13-containment-limits-the-kill-switch-risk)
+13. [Containment: limits, the three stops, risk](#13-containment-limits-the-three-stops-risk)
 14. [Lifecycle and governance](#14-lifecycle-and-governance)
 15. [Several replicas, one system](#15-several-replicas-one-system)
 16. [Fail closed: what is refused, and when](#16-fail-closed-what-is-refused-and-when)
@@ -200,7 +200,8 @@ flowchart TD
 caller (`broker.ToolsFor`, `policy.MayEverAllow`): an agent is not handed a map of tools it can
 never use. That narrows the listing only; a call is always evaluated in full. Two tools are
 added for every caller, `collect_result` and `withdraw_call` (`api.listedTools`): they end an
-approval and no rule governs them (§11).
+approval and no rule governs them (§11). The tools of an upstream a human has disabled are
+left out (§13).
 
 A `tools/call` for one of those two leaves this path here. The dispatcher answers it
 (`api/tool_parked.go`, `answerParked`) and neither §4.2 nor §4.3 applies: their one argument is
@@ -358,6 +359,10 @@ For a delegated call, the grant check requires a live grant for **every agent in
 The grant is checked at execution time, not at request time. A call approved by a human twenty
 minutes later is held to the grants, the deny list, the allow list and the namespaces in force
 when it runs.
+
+The same resolution holds a fourth thing that is not an agent's standing at all: whether a human
+has **disabled the target** (§13). `grantedTarget` checks the grants first and the stop second,
+and answers both with the one refusal.
 
 ## 7. The policy engine
 
@@ -869,7 +874,7 @@ Separately, `internal/alert` posts security events to a webhook (JSON, Slack or 
 with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
 an event that cannot be queued is counted and dropped rather than allowed to block an action.
 
-## 13. Containment: limits, the kill switch, risk
+## 13. Containment: limits, the three stops, risk
 
 **Bounds on everything an agent sends or receives.** Request body 1 MiB; a batch 32 items;
 arguments 16 KiB; a result 64 KiB; the declared client name 128 characters; each connector its
@@ -888,6 +893,28 @@ hiccups is not a stop button. A stopped call is chained as `broker.tool_call.sto
 
 `POST /api/agents/{id}/kill` stops one agent: its key is suspended, its parked calls withdrawn,
 every delegation through it revoked.
+
+**A stop for one target** (`api/target_stop.go`). `POST /api/targets/{id}/disable {"reason": "…"}`
+and `/enable`, behind `approve` like the other two stops. The state is three columns on the
+target's row (`disabled_at`, `disabled_by`, `disabled_reason`), set by one conditional `UPDATE`,
+so of several humans on several replicas exactly one disables; nothing caches it, because every
+call that resolves a target already reads its row. Nothing is deleted: credentials, grants and
+pinned tools stay, and enabling restores the target as it was.
+
+While it holds, the target is **absent exactly as an ungranted target is**. `list_targets` omits
+it and a disabled upstream's tools leave `tools/list` (`listedTools`). Every tool that names it
+gets the refusal of `grantedTarget`, `agent not authorized for target`; `request_access` cannot
+open it, `release_access` cannot change it, `delegate` cannot hand on its tools. A call parked
+before the stop is refused when a human approves it, because it executes then. The agent is not
+told there is a stop, and one that never held a grant learns nothing.
+
+The record is told. A tool that refuses because of the stop wraps its refusal in
+`broker.Stopped(err, why)`. The broker gives the agent `err` and chains the call as
+`broker.tool_call.stopped` with `why` (`target web is disabled: incident 46`) as its reason, the
+action the kill switch's refusals carry. Since the risk score counts `denied` and `failed`, a
+stop is nobody's risk signal; and since the grants are checked first, a call by an agent that
+held none is still `failed`, its own. The human who approves a parked call the stop refuses
+reads the record's reason, not the agent's.
 
 **Risk** (`internal/risk`). Not a model: a weighted count of what the record already attributes
 to the agent over a rolling window (24 hours), so every point traces to rows.
@@ -1033,6 +1060,8 @@ The rule is in `CLAUDE.md`: *never execute what cannot be audited.* Where it is 
 | Record a verdict (a denial) | the agent is told the record is unavailable, not "denied" |
 | Count the agent's rate or budget | the call is refused |
 | Read the kill switch | calls are refused |
+| Write `target.disabled` or `target.enabled` | the target is put back as it was; the human gets 503 |
+| Read which targets are disabled, for `tools/list` | the listing fails |
 | Re-validate the agent at decision time | the call is dropped |
 | Write `ssh.cert_issued` | the certificate is not presented |
 | Write `credential.create`, `agent.create` | the row is deleted again |
@@ -1139,6 +1168,7 @@ In this order, about a dozen files carry the whole mechanism:
 | The front door | `internal/api/mcp_handlers.go`, `internal/mcp/session.go` |
 | The decision loop | `internal/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
 | Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`), `internal/api/tool_parked.go` |
+| The stops | `internal/api/killswitch.go`, `internal/api/target_stop.go` |
 | Policy | `internal/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
 | Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go` |
 | The vault | `internal/vault/vault.go`, `internal/store/store.go` (the AAD functions) |
@@ -1157,6 +1187,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 46 (v0.1.47): §13 a stop for one target (the state, absence as an ungranted target, `broker.Stopped` and what the record says), retitled for the three stops; §4.1 a disabled upstream's tools leave the listing; §6 the stop is held where the grant is; §16 two rows; §20 `api/target_stop.go`. |
 | 2026-11-28 | Phase 45 (v0.1.46): §4.1 the two tools every caller is listed and where a call for one leaves the path; §9 they are native and not registered; §11 collecting and withdrawing by tool, why neither is a brokered call, what a standard client still cannot do; §19 nothing is pushed to an agent; §20 `api/tool_parked.go`. |
 | 2026-11-28 | After v0.1.45 (released with v0.1.46): §2 names `repodocs`, the test-only package behind the root README's TL;DR. |
 | 2026-11-28 | Phase 44 (v0.1.45): §4.3 the gates in their new order (arguments stored before the delegated subset and the schema) and what happens after an execution when the requester hangs up; §11 an outcome that cannot be stored; §12.1 the bounded summary and the three rows with nothing behind their digest; §16 the rule about the requester. |

@@ -62,17 +62,37 @@ func parkedToolSchema() map[string]any {
 // and the two over a parked call, which every agent has (a delegated one too:
 // it collects what it parked, whatever subset it was handed). Sorted by name,
 // as the registry's listing is.
-func (s *Server) listedTools(id *agentid.Identity) []map[string]any {
+//
+// The tools of a disabled upstream leave the listing (Phase 46). The registry
+// keeps them, so a call still reaches Execute and is refused there as the
+// stop it is; the state is read from the store here, so the listing is right
+// on every replica at its next request. The read is skipped when the caller
+// could be listed no upstream tool, and a store that cannot answer fails the
+// listing rather than offer what may be stopped.
+func (s *Server) listedTools(ctx context.Context, id *agentid.Identity) ([]map[string]any, error) {
 	tools := s.opts.Broker.ToolsFor(id)
+	var disabled map[int64]bool
+	for _, t := range tools {
+		if _, ok := t.(*upstreamTool); ok {
+			var err error
+			if disabled, err = s.disabledTargets(ctx); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	out := make([]map[string]any, 0, len(tools)+len(parkedTools))
 	for _, t := range tools {
+		if up, ok := t.(*upstreamTool); ok && disabled[up.target.ID] {
+			continue
+		}
 		out = append(out, map[string]any{"name": t.Name(), "description": t.Description(), "inputSchema": broker.JSONSchema(t)})
 	}
 	for _, t := range parkedTools {
 		out = append(out, map[string]any{"name": t.name, "description": t.description, "inputSchema": parkedToolSchema()})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i]["name"].(string) < out[j]["name"].(string) })
-	return out
+	return out, nil
 }
 
 // answerParked answers a tools/call for one of the two reserved names. A

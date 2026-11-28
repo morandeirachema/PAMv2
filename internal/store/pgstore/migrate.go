@@ -23,7 +23,7 @@ const migrationLock = 7_431_002
 //
 // The numbers are not contiguous and need not be. From Phase 37 on a phase
 // keeps a number whether or not it changes the schema, so 0021 and 0023
-// (Phases 37 and 39) and 0025 to 0028 (Phases 41 to 44) name no file and never
+// (Phases 37 and 39) and 0025 to 0029 (Phases 41 to 45) name no file and never
 // did. A migration is recorded by its file name, so a gap applies nothing and
 // a shipped file is never renumbered (TestMigrationFiles).
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {

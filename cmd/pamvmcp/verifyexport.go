@@ -73,8 +73,8 @@ func runVerifyExport(path string, a verifyExportArgs, out io.Writer) (bool, erro
 		fmt.Fprintf(out, "  warn  %s\n", w)
 	}
 	p := b.Posture
-	fmt.Fprintf(out, "  posture at %s: agents %d active, %d suspended, %d retired; grants %d standing, %d time-bound; review coverage %.0f%% (%d open)\n",
-		p.At.Format(time.RFC3339), p.Agents.Active, p.Agents.Suspended, p.Agents.Retired, p.Grants.Standing, p.Grants.TimeBound, 100*p.Reviews.Coverage, p.Reviews.Open)
+	fmt.Fprintf(out, "  posture at %s: agents %d active, %d suspended, %d retired; grants %d standing, %d time-bound; review coverage %.0f%% (%d open); targets %d disabled\n",
+		p.At.Format(time.RFC3339), p.Agents.Active, p.Agents.Suspended, p.Agents.Retired, p.Grants.Standing, p.Grants.TimeBound, 100*p.Reviews.Coverage, p.Reviews.Open, p.TargetsDisabled)
 	if !r.OK {
 		failed := 0
 		for _, c := range r.Checks {

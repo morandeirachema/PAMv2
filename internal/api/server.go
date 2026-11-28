@@ -204,6 +204,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.registryRoutes()
 	s.discoveryRoutes()
 	s.killRoutes()
+	s.targetStopRoutes()
 	s.siemRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
 		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")

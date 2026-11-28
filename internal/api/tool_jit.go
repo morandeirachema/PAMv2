@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -87,9 +88,16 @@ func (t *requestAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 	// No grant check here — that is the point of the tool — but no oracle
 	// either: an unknown target and a target the policy would never open read
 	// the same to the agent.
+	errUnavailable := errors.New("target not available")
 	target, err := t.s.store.GetTargetByName(ctx, name)
 	if err != nil {
-		return broker.Result{}, errors.New("target not available")
+		return broker.Result{}, errUnavailable
+	}
+	// A disabled target cannot be opened (Phase 46), by a rule or by a human's
+	// approval: it reads as a target that is not there, and the refusal is the
+	// stop's, not the agent's.
+	if target.Disabled() {
+		return broker.Result{}, targetStopped(errUnavailable, target)
 	}
 	// A grant on a k8s target names the namespace it opens (Phase 40); policy
 	// saw the argument, and the grant carries exactly it.
@@ -182,6 +190,15 @@ func (t *releaseAccessTool) Execute(ctx context.Context, p *auth.Principal, args
 	errNoGrant := errors.New("no grant to release on that target")
 	target, err := t.s.store.GetTargetByName(ctx, name)
 	if err != nil {
+		return broker.Result{}, errNoGrant
+	}
+	// A disabled target is absent for this tool as for every other (Phase 46):
+	// nothing of it changes until it is enabled. The refusal is the stop's
+	// only when the agent holds a grant it could otherwise have handed back.
+	if target.Disabled() {
+		if grants, err := t.s.store.ListGrants(ctx, target.ID); err == nil && slices.ContainsFunc(grants, func(g store.TargetGrant) bool { return g.Agent == p.Name }) {
+			return broker.Result{}, targetStopped(errNoGrant, target)
+		}
 		return broker.Result{}, errNoGrant
 	}
 	if err := t.s.store.DeleteGrantFor(ctx, target.ID, p.Name); err != nil {

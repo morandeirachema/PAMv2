@@ -34,7 +34,7 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.46** · Phases 0–45 shipped · Phases 46–48 planned · 14 native tools ·
+- **Status**: **v0.1.47** · Phases 0–46 shipped · Phases 47–48 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -201,11 +201,11 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–45 have shipped; Phase 44 is
+Built phase by phase, every phase functional end to end. Phases 0–46 have shipped; Phase 44 is
 the code review of Phases 31–43, recorded and closed in [Security Gaps](docs/SECURITY-GAPS.md),
-and Phase 45 lets a standard MCP client finish an approval: `collect_result` and `withdraw_call`
-are tools. Phases 46–48 are planned: a stop for one target, the human behind a session, and
-upstreams that need a login.
+Phase 45 lets a standard MCP client finish an approval (`collect_result` and `withdraw_call`
+are tools), and Phase 46 stops one target without deleting it. Phases 47–48 are planned: the
+human behind a session, and upstreams that need a login.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -258,6 +258,7 @@ one tag each.
 | 43 | Evidence packs and posture: a period of the record (chain rows with their links, the arguments behind them, the trail, the signed head, the signer lineage, a posture snapshot) as one file signed by the head signer, recorded with its digest; `pamvmcp -verify-export` checks it offline against a key you archived; `GET /api/posture` counts agents by status, standing against time-bound grants and review coverage | ✅ v0.1.43 |
 | 44 | Third review, one commit each (G50–G55): what is recorded after an execution or a claim no longer rides the requester's connection, a bounded argument summary, refused calls keep their arguments, an outcome that cannot be stored is told to the approver | ✅ v0.1.45 |
 | 45 | Approvals from a standard MCP client: `collect_result` and `withdraw_call` are tools, listed for every agent and answered without a rule or a trace of the token, so Claude Code, Claude Desktop or an IDE agent can finish a `require_approval` call | ✅ v0.1.46 |
+| 46 | A stop for one target: an approver or an administrator disables it with a reason and it is absent for every agent, on every replica, exactly as an ungranted target is, while its credentials, grants and pinned tools stay; a refused call is recorded as stopped and is no agent's risk signal; enabling restores it as it was | ✅ v0.1.47 |
 
 ## Quick start
 

@@ -103,7 +103,15 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 	if approve {
 		action = broker.ActionApprovalGranted
 	}
-	s.audit(ctx, name, action, detail+fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status)+via)
+	row := detail + fmt.Sprintf(" tool:%s agent:%s status:%s", broker.Field(out.Tool, 64), broker.Field(out.Agent, 64), out.Status)
+	// An approved call a disabled target stopped (Phase 46): the human who
+	// approved it reads why, in the answer and on the row. The agent's sealed
+	// copy says what an agent without the target is told.
+	if broker.IsOperatorStop(out) {
+		out.Reason = broker.RecordReason(out)
+		row += " reason:" + broker.Field(out.Reason, 160)
+	}
+	s.audit(ctx, name, action, row+via)
 	out.Result = nil
 	return http.StatusOK, "", &out
 }

@@ -86,11 +86,11 @@ func affected(tag pgconn.CommandTag, err error) error {
 
 // --- targets ---
 
-const targetCols = "id, name, kind, host, port, url, database, allow, ca, created_at"
+const targetCols = "id, name, kind, host, port, url, database, allow, ca, created_at, disabled_at, disabled_by, disabled_reason"
 
 func scanTarget(row pgx.Row) (*store.Target, error) {
 	var t store.Target
-	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason); err != nil {
 		return nil, mapErr(err)
 	}
 	t.Allow = allowOrNil(t.Allow)
@@ -131,10 +131,40 @@ func (s *Store) ListTargets(ctx context.Context) ([]store.Target, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Target, error) {
 		var t store.Target
-		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt)
+		err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Host, &t.Port, &t.URL, &t.Database, &t.Allow, &t.CA, &t.CreatedAt, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason)
 		t.Allow = allowOrNil(t.Allow)
 		return t, err
 	})
+}
+
+// DisableTarget is one conditional UPDATE (Phase 46): the mark lands only on
+// a target that is not disabled, so two replicas disabling it at once cannot
+// both succeed.
+func (s *Store) DisableTarget(ctx context.Context, id int64, at time.Time, by, reason string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE targets SET disabled_at = $2, disabled_by = $3, disabled_reason = $4 WHERE id = $1 AND disabled_at IS NULL`, id, at.UTC(), by, reason)
+	return s.targetSwitched(ctx, id, tag, err)
+}
+
+// EnableTarget is its inverse, conditional on the target being disabled.
+func (s *Store) EnableTarget(ctx context.Context, id int64) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE targets SET disabled_at = NULL, disabled_by = '', disabled_reason = '' WHERE id = $1 AND disabled_at IS NOT NULL`, id)
+	return s.targetSwitched(ctx, id, tag, err)
+}
+
+// targetSwitched reads a conditional UPDATE that changed no row: the target
+// is gone (ErrNotFound) or was already in the state asked for (ErrConflict).
+func (s *Store) targetSwitched(ctx context.Context, id int64, tag pgconn.CommandTag, err error) error {
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	var one int
+	if err := s.pool.QueryRow(ctx, `SELECT 1 FROM targets WHERE id = $1`, id).Scan(&one); err != nil {
+		return mapErr(err)
+	}
+	return store.ErrConflict
 }
 
 func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
