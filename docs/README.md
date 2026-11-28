@@ -23,7 +23,6 @@
 
 - **[MANUAL.md](MANUAL.md)** — the administrator and operator manual: install, configure every `PAM_*` variable, onboard targets, mint agents, grant, write policy, connect an MCP client, approve, audit. Copy-paste `curl` recipes.
 - **[HOW-IT-WORKS.md](HOW-IT-WORKS.md)** — the walk-through, written from the code: the start-up order, the life of one tool call gate by gate, identity, the three authorization layers, the vault, each tool, approval, the two trails, the replica model, what fails closed, and a reading order for the source.
-
 - **[ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md)** — conceptual view: actors, trust zones, components, the two brokering modes, data flows, deployment shapes.
 - **[ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md)** — the engineer's map: packages and contracts, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants, testing.
 - **[SECURITY-GAPS.md](SECURITY-GAPS.md)** — the self-audit: every known gap, ranked, with its status; the backlog the next phases work from.
@@ -31,3 +30,12 @@
 - **[../ROADMAP.md](../ROADMAP.md)** — phases, status, what is left.
 - **[../CHANGELOG.md](../CHANGELOG.md)** — releases.
 - **[../MAC-MINI.md](../MAC-MINI.md)** — the hand-off to the machine that runs Docker: how to run the live suites (SQL Server, PostgreSQL) and the container jobs CI also runs, and the one run CI does not make (SQL Server over `verify` or `strict` TLS).
+
+## Research notes
+
+Dated snapshots of what other products do, each set against PAMvMCP. They are **not** living
+documents: a note says when it was read and is not revised afterwards; a later reading gets a
+file of its own.
+
+- **[RESEARCH-IDIRA-2026-11.md](RESEARCH-IDIRA-2026-11.md)** — Idira (Palo Alto Networks, the CyberArk estate): what shipped for AI agents from May to November 2026, what is announced, and the gaps that became Phases 45–48.
+- **[RESEARCH-PAM-AI-2026-11.md](RESEARCH-PAM-AI-2026-11.md)** — the AI features of the five leading PAM products (Idira, BeyondTrust, Delinea, Saviynt, One Identity), shipped and announced, side by side with PAMvMCP.
