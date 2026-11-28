@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–48 (v0.1.49); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-28 · Reflects: Phases 0–48 (v0.1.49); G56–G59, found by the review of Phases 45–48, are open; every earlier finding is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -864,10 +864,122 @@ level, and the build, `staticcheck` and the race suite are unchanged by the bump
 increasing, exactly those gaps), so a new file that reuses or skips a number without saying so
 fails the build.
 
+## Review of Phases 45–48 (2026-11-28)
+
+Phases 45–48 (the `collect_result` and `withdraw_call` tools, a stop for one target, the human
+behind a session, upstreams that need a login) shipped after the review of Phases 31–43 and no
+audit had covered them: this file stopped at v0.1.45. The four phases added a second way into
+the approval flow, a stop that changes what a refusal means in the record, a human in the
+identity, and an OAuth client with an unauthenticated callback on the administration listener.
+
+**What was read.** Every non-test source `v0.1.45..v0.1.49` added or changed (54 files, about
+3,700 lines), and the path a call takes to reach them: the dispatcher, the broker's loop and its
+parked-call code, the token verifier and the agent binding, the gateway's credential injection,
+the new store methods in both stores and migrations `0030` to `0032`, and the console's two new
+render sinks. **What was run.** `go build`, `go vet`, `staticcheck`, `gosec` (at high
+confidence as CI runs it, and at every confidence over the new code), `govulncheck`,
+`go test -race ./...`: clean, but for one medium-confidence scanner note recorded at the end.
+**What was compared by script.** Every `PAM_*` variable the code reads (72), every route it
+registers (74) and every audit action it writes (87) against the manual and the low-level
+document; the migrations against both; every test the roadmap names for the four phases
+against the code; every section reference in the manual: no difference introduced by these
+phases. **Not covered:** the in-process test servers (`oauthtest`, and the additions to
+`mcptest`), read only as far as the tests lean on them; the PostgreSQL and SQL Server live
+suites, which run in CI.
+
+Every finding was checked against the code before it was recorded. G56 and G57 were also
+reproduced by throwaway probe tests, described under each.
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 0 | — |
+| High | 0 | — |
+| Medium | 1 | a refresh lease a token request can outlast: two replicas present one refresh token and the consent is lost |
+| Low | 3 | the expiry sweep deletes a login that is being completed; the decision link's page does not say for whom a call was made; a start refused for the wrong stated reason |
+| Hardening | 0 | — |
+
+Verified sound (not findings): `collect_result` and `withdraw_call` never reach `ProcessCall`,
+and no chain row, trail row or stored argument holds a resume token; a policy that names either
+does not load, and nothing else can be registered under them. A disabled target is refused
+through the one resolution every target tool shares, after the grants and never before, so an
+ungranted probe is still the agent's own failure; the switch is one conditional update and is
+undone when the trail cannot record it. A user issuer's token is matched to an agent by the
+signed client claim and never by `sub`, any other issuer's by `sub` and never by a client claim;
+the three claims are decoded apart from the payload, so no other issuer's token is judged
+differently; a `sub` with a control character is refused, and a user's name survives a row and
+the replay's reading of it exactly, quotes and non-ASCII included (probed). The session id and
+the resume tokens are bound to agent and user together. An OAuth login's `state` is checked by
+MAC before the store is asked, spent by one conditional update, and the PKCE verifier is derived
+from it under a key only the servers hold; the page it lands on renders nothing but escaped
+template fields under `default-src 'none'`, and PAMvMCP never redirects. Discovery fetches
+https only unless plaintext upstreams were allowed, follows no redirect, bounds every body, and
+holds the resource document to the target and the server's metadata to its issuer. No refresh
+token, client secret, access token, code or state is in the chain, the trail, a listing or a
+log line; a pending login's client secret is sealed in the credentials table like any other, so
+the vault re-wrap and the start-up check cover it.
+
+### G56. A token request can outlast the lease that serialises refreshes — open
+
+Medium. `loginToken` (Phase 48) lets one refresh of an OAuth login run at a time across replicas
+by taking a lease in the settings table, because a server that rotates refresh tokens ends the
+one presented and may end the whole consent when a spent one is shown again. The lease lasts
+`refreshLeaseTTL`, a fixed 45 seconds. The token request it covers is bounded by
+`PAM_UPSTREAM_TIMEOUT_SEC`, 30 seconds by default and with no upper bound, and the swap of the
+rotated token into the vault that follows runs under `broker.Settled`, up to 30 seconds more. A
+request slower than what is left of the lease lets a second replica take it, read the row the
+first has not yet rewritten, and present the same refresh token. The second request is refused,
+the server revokes the consent, and the connection is gone until a human logs in again. With
+the default timeout it takes a token endpoint slower than 30 seconds followed by a slow store;
+with the timeout raised to 45 seconds or more it takes only a slow token endpoint. One replica
+is not affected (a lock in the process serialises it).
+
+Reproduced: with the lease shortened below a delayed token endpoint's answer (300 ms against
+800 ms, standing in for 45 s against a slower request), two replicas refreshing at once sent two
+token requests with the same refresh token; the server refused one, revoked the consent, and the
+next call on either replica failed with `the login … is no longer valid`; zero live refresh
+tokens remained.
+
+### G57. The expiry sweep deletes a login that is being completed — open
+
+Low. `SweepOAuthLogins` (Phase 48) deletes every login row past its expiry and, for each, the
+credential it would have connected if that credential is still pending. A callback spends the
+state first and exchanges the code afterwards, which takes up to the token request's timeout.
+A consent given in the last seconds of its ten minutes is therefore still pending when the
+minute sweep runs: the sweep deletes the credential, the callback's `ConnectCredential` finds
+nothing, the freshly issued refresh token is revoked, and the human who consented in time is
+told the login failed.
+
+Reproduced: a login whose state was spent two seconds before its window closed had its pending
+credential deleted by a sweep run one second after it (`swept=1`, then `store: not found`).
+
+### G58. The decision link's page does not say for whom the call was made — open
+
+Low. Phase 47 shows the human behind a session wherever an approver decides: the queue
+(`user`), the alert card (*For user*), the console. The page a decision link opens (Phase 38),
+and its JSON form, are built from `linkView`, which was not given the field. An approver who
+decides from the link, which is what the card is for, sees the agent and its owner and not the
+person the call was made for.
+
+### G59. With the front door off, a login is refused for a reason that is not the reason — open
+
+Low. `main` derives `Options.OAuthStateKey` and sets `Options.PublicURL` inside the branch that
+builds the MCP front door. With `PAM_MCP_ADDR=off` the administration API still serves
+`POST /api/targets/{id}/oauth/start`, which answers `409 PAM_PUBLIC_URL is not set` whether or
+not it is. Nothing unsafe follows (no login can be started), but the operator is sent to fix a
+variable that is already right.
+
+### Scanner note found by the same review — open
+
+`gosec` at medium confidence reports G117 on `api.loginSecret`: a marshalled struct with a field
+named `refresh_token`. The struct is marshalled for one purpose, to be sealed by the vault under
+the credential's AAD, and is never written anywhere else; the note is right about what the field
+holds and wrong about where it goes. To be annotated with its reason, as every deliberate hit is.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Review of Phases 45–48 recorded: G56–G59 and one scanner note, all open. |
 | 2026-11-28 | Phase 48 (v0.1.49): no new finding recorded. Phases 45–48 have not been reviewed: the next audit starts at `v0.1.45`. |
 | 2026-11-28 | Phase 47 (v0.1.48): no new finding. Four-eyes (Phase 4, extended to a chain's owners in Phase 31) also excludes the person a call was made for; the subject a session and a resume token are bound to gains that person. |
 | 2026-11-28 | Phase 46 (v0.1.47): no new finding. G41's rule (an operator's stop is never the agent's risk) now covers a disabled target as well as the kill switch: both are recorded as `broker.tool_call.stopped`. |
