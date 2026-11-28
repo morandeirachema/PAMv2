@@ -67,6 +67,13 @@ const (
 	oauthCallbackPath = "/api/oauth/callback"
 	// oauthLoginTTL is how long a human has to consent after a start.
 	oauthLoginTTL = 10 * time.Minute
+	// loginCompletionBudget bounds what a callback does after it spent the
+	// state: the exchange, the seal, the row, the record. loginSweepGrace is
+	// how long past a login's expiry the sweep leaves it and its pending
+	// credential alone, so a consent given in the window's last moment is
+	// not deleted from under the callback that is completing it (gap G57).
+	loginCompletionBudget = time.Minute
+	loginSweepGrace       = 2 * loginCompletionBudget
 	// refreshLeasePrefix names the setting that serialises refreshes of one
 	// credential across replicas (how long it lasts: refreshLeaseFor).
 	refreshLeasePrefix = "oauth_refresh."
@@ -331,7 +338,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The state is spent: what follows is settled whatever the browser does.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), loginCompletionBudget)
 	defer cancel()
 	c, err := s.store.GetCredential(ctx, l.CredentialID)
 	if err != nil || c.Kind != store.CredOAuthLogin || c.Connected() {
@@ -585,9 +592,12 @@ func (s *Server) waitLease(ctx context.Context, key string, ttl, wait time.Durat
 // SweepOAuthLogins deletes logins nobody completed in time and the pending
 // credentials they would have connected, each recorded under actor `system`;
 // main's minute ticker calls it beside the other sweeps. A credential that
-// was connected is kept: only its spent login row goes.
+// was connected is kept: only its spent login row goes. A login is left for
+// loginSweepGrace after its expiry: its state can no longer be spent then
+// (the store refuses it at the expiry), but one spent a moment earlier is
+// still being completed (gap G57).
 func SweepOAuthLogins(ctx context.Context, st store.Store, now time.Time) (int, error) {
-	gone, err := st.SweepOAuthLogins(ctx, now)
+	gone, err := st.SweepOAuthLogins(ctx, now.Add(-loginSweepGrace))
 	n := 0
 	for _, l := range gone {
 		c, gerr := st.GetCredential(ctx, l.CredentialID)

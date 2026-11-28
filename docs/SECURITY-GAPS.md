@@ -950,7 +950,7 @@ lease exceeds request plus swap; against the fixed 45 seconds it fails for every
 calls over two replicas with every token expired: all execute, the server refuses no token
 request, one refresh token is live).
 
-### G57. The expiry sweep deletes a login that is being completed — open
+### G57. The expiry sweep deletes a login that is being completed — closed (Phase 49)
 
 Low. `SweepOAuthLogins` (Phase 48) deletes every login row past its expiry and, for each, the
 credential it would have connected if that credential is still pending. A callback spends the
@@ -962,6 +962,15 @@ told the login failed.
 
 Reproduced: a login whose state was spent two seconds before its window closed had its pending
 credential deleted by a sweep run one second after it (`swept=1`, then `store: not found`).
+
+*Closed:* the sweep leaves a login for `loginSweepGrace` after its expiry, twice what a
+callback may take after it spent the state (`loginCompletionBudget`, one minute, now the
+callback's named bound). A state can no longer be spent once its window has closed, so the
+grace admits nothing new: it only lets what was started in time finish. Proof:
+`api.TestSweepLeavesALoginBeingCompleted` (a state spent a second before the expiry: the sweep
+one second, thirty seconds and just under two minutes later takes nothing; the completion then
+connects the credential and it stays; a login nobody completed is left inside the grace and
+removed past it). The test fails on the sweep with no grace.
 
 ### G58. The decision link's page does not say for whom the call was made — open
 

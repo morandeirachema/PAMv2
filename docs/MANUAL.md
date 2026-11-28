@@ -2303,7 +2303,7 @@ What rests where:
 
 Until the consent completes the credential is listed without `connected_at` and opens nothing
 (a call or a pin answers that the login has not been completed). Starting again replaces a
-pending login (and, without a `client_id` of yours, registers a new client at the server); a pending login nobody completes is removed after its ten minutes
+pending login (and, without a `client_id` of yours, registers a new client at the server); a pending login nobody completes is removed a couple of minutes after its ten
 (`oauth.login_expired`). The link in step 2 works **once**: the `state` it carries is signed,
 kept only as a hash, and spent by the first callback; a second, a forged or an expired one is
 the same `404` and counts like a failed sign-in. A code obtained for one login cannot complete
