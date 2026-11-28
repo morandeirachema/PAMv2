@@ -117,6 +117,9 @@ type Posture struct {
 	Grants  GrantPosture   `json:"grants"`
 	Reviews ReviewPosture  `json:"reviews"`
 	Targets map[string]int `json:"targets_by_kind"`
+	// TargetsDisabled counts the targets a human has stopped (Phase 46): they
+	// are counted in Targets and reach nothing while the stop holds.
+	TargetsDisabled int `json:"targets_disabled"`
 }
 
 // AgentPosture counts agents by status (store.AgentKey.Status).

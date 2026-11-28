@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -245,6 +246,53 @@ func TestRegistryRefusesReservedNames(t *testing.T) {
 		if policy.ReservedTool(tl.Name()) {
 			t.Errorf("ToolsFor lists %s", tl.Name())
 		}
+	}
+}
+
+// stoppedTool refuses as a tool does when an operator's stop is in its way.
+type stoppedTool struct{ *echoTool }
+
+func (stoppedTool) Name() string { return "echo" }
+func (stoppedTool) Execute(context.Context, *auth.Principal, Args) (Result, error) {
+	return Result{}, fmt.Errorf("resolving: %w", Stopped(errors.New("agent not authorized for target"), "target web is disabled: incident 46"))
+}
+
+// TestStoppedIsNotTheAgentsFailure (Phase 46): a tool error that wraps
+// Stopped, at any depth, is told to the agent word for word and recorded as
+// `stopped` with the stop's reason; the outcome says it is an operator's
+// stop; and a plain error stays the failure it is.
+func TestStoppedIsNotTheAgentsFailure(t *testing.T) {
+	st := memstore.New()
+	b, _ := newBroker(t, basePolicy, st)
+	ok := b.ProcessCall(context.Background(), bot, Call{Tool: "echo", Args: Args{"target": "web"}})
+	if ok.Status != StatusExecuted || IsOperatorStop(ok) || ActionOf(ok) != ActionToolCallExecuted {
+		t.Fatalf("an executed call: %+v", ok)
+	}
+	b.Registry().Register(stoppedTool{&echoTool{}})
+	out := b.ProcessCall(context.Background(), bot, Call{Tool: "echo", Args: Args{"target": "web"}})
+	if out.Status != StatusFailed || out.Reason != "resolving: agent not authorized for target" {
+		t.Fatalf("the agent is told: %+v", out)
+	}
+	if !IsOperatorStop(out) || IsKillSwitchRefusal(out) || ActionOf(out) != ActionToolCallStopped || RecordReason(out) != "target web is disabled: incident 46" {
+		t.Fatalf("the outcome: stop=%v action=%s record=%q", IsOperatorStop(out), ActionOf(out), RecordReason(out))
+	}
+	evs, _ := st.ListChain(context.Background(), 0)
+	last := evs[len(evs)-1]
+	if last.Action != ActionToolCallStopped || !strings.Contains(last.Detail, `reason:"target web is disabled: incident 46"`) || strings.Contains(last.Detail, "not authorized") {
+		t.Fatalf("the row: %+v", last)
+	}
+	if evs[len(evs)-2].Action != ActionToolCallRequested {
+		t.Fatalf("the row before it: %+v", evs[len(evs)-2])
+	}
+	// What the agent reads carries nothing of the stop.
+	raw, _ := json.Marshal(out)
+	if strings.Contains(string(raw), "disabled") || strings.Contains(string(raw), "incident") {
+		t.Fatalf("the outcome as sent: %s", raw)
+	}
+	// A plain failure is the agent's own.
+	plain := Outcome{Status: StatusFailed, Reason: "x"}
+	if IsOperatorStop(plain) || ActionOf(plain) != ActionToolCallFailed || RecordReason(plain) != "x" {
+		t.Fatalf("a plain failure: %+v", plain)
 	}
 }
 

@@ -71,7 +71,8 @@ func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target
 	}
 	out := make([]store.Target, 0, len(held))
 	for _, t := range all {
-		if len(held[t.ID]) == len(holders) {
+		// A disabled target is not listed, whatever grants name it (Phase 46).
+		if len(held[t.ID]) == len(holders) && !t.Disabled() {
 			out = append(out, t)
 		}
 	}
@@ -82,6 +83,12 @@ func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target
 // holder's, for a delegated call). A grant past its expiry is absent (Phase
 // 23), whether or not the sweep has deleted the row yet; a live one is stamped
 // as used at most once a minute.
+//
+// A target a human disabled (Phase 46) is absent too, and answers with the
+// same refusal. The grants are checked first, so an agent that holds none
+// learns nothing and its probe stays its own; an agent that would have got
+// through is refused by the stop, which the record says and no risk score
+// counts (targetStopped). The grant is not stamped: it was not used.
 func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.Target, error) {
 	t, err := s.store.GetTargetByName(ctx, name)
 	if err != nil {
@@ -99,6 +106,9 @@ func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.
 			return nil, errNotAuthorized
 		}
 		used = append(used, grants[i])
+	}
+	if t.Disabled() {
+		return nil, targetStopped(errNotAuthorized, t)
 	}
 	for _, g := range used {
 		if g.LastUsedAt == nil || now.Sub(*g.LastUsedAt) >= time.Minute {

@@ -157,8 +157,19 @@ func (t *delegateTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		if !known || !parent.MayUse(name) || !t.s.opts.Broker.Engine().MayEverAllow(caller, name) {
 			return broker.Result{}, fmt.Errorf("tool %s cannot be delegated: the delegating agent may not call it", name)
 		}
-		if up, ok := tool.(*upstreamTool); ok && !t.s.heldByAll(ctx, chain, up.target.ID, now) {
-			return broker.Result{}, fmt.Errorf("tool %s cannot be delegated: the delegating agent may not call it", name)
+		if up, ok := tool.(*upstreamTool); ok {
+			refusal := fmt.Errorf("tool %s cannot be delegated: the delegating agent may not call it", name)
+			if !t.s.heldByAll(ctx, chain, up.target.ID, now) {
+				return broker.Result{}, refusal
+			}
+			// A disabled target's tools are nobody's to hand on (Phase 46): the
+			// same refusal, and the stop's rather than the delegator's.
+			switch tgt, err := t.s.store.GetTarget(ctx, up.target.ID); {
+			case err != nil:
+				return broker.Result{}, refusal
+			case tgt.Disabled():
+				return broker.Result{}, targetStopped(refusal, tgt)
+			}
 		}
 	}
 

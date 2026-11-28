@@ -522,7 +522,7 @@ standing against time-bound grants, agents by status and review coverage.
 > inspection of agent-to-agent traffic); left for later, an activity map over the chain and
 > ephemeral logins on SQL Server.
 >
-> Phase 45 shipped on 2026-11-28 (v0.1.46); 46–48 remain.
+> Phases 45 and 46 shipped on 2026-11-28 (v0.1.46, v0.1.47); 47 and 48 remain.
 
 | What prompted it | Where it comes from | Phase |
 |---|---|---|
@@ -573,21 +573,50 @@ through the same `Broker.Resume` and `Broker.WithdrawByToken`.
   first on the trail.
 - No migration (`0029` unused), no env var, no new action, no route.
 
-### Phase 46 — A stop for one target ⬜ (v0.1.47)
+### Phase 46 — A stop for one target ✅ (2026-11-28, v0.1.47)
 
-PAMvMCP can stop everything (the kill switch) or one agent (kill). Stopping one target means
+PAMvMCP could stop everything (the kill switch) or one agent (kill). Stopping one target meant
 deleting it, which loses its credentials, its grants and its pinned tools. Idira disables one MCP
 server and enables it again. `POST /api/targets/{id}/disable {reason}` and `/enable`, behind the
 `approve` capability like the other incident stops.
 
 - A disabled target is absent for every tool, listing and delegation exactly as an ungranted one
-  is (`grantedTarget`); its upstream tools leave `tools/list` on every replica at the next
-  request; a call parked for it is refused when it would execute; `request_access` cannot open it.
-  Nothing is deleted, and enabling restores it as it was.
-- `target.disabled` and `target.enabled` in the trail under the human, written fail-closed as the
-  kill switch's rows are, and alerted; a call refused because its target is disabled is no
-  agent's risk signal. The console shows the state; the posture report counts disabled targets.
-- Migration `0030` (`targets.disabled_at`, `disabled_by`, `disabled_reason`).
+  is: `grantedTarget`, the one resolution every target tool shares, checks the grants first and
+  the stop second and gives both the same refusal; `list_targets` omits it; its upstream tools
+  leave `tools/list` on every replica at the next request (the state is read from the store, the
+  registry keeps the tools so a call is still refused as the stop it is); a call parked for it
+  is refused when it would execute, and the approver reads why; `request_access` cannot open it,
+  `release_access` cannot change it, `delegate` cannot hand on its tools. Nothing is deleted,
+  and enabling restores it as it was.
+- The state is three columns on the target's row, switched by one conditional update, so of
+  several humans on several replicas exactly one disables and exactly one enables.
+  `target.disabled` and `target.enabled` are in the trail under the human, written fail-closed
+  as the kill switch's rows are (a switch the trail cannot record is undone, 503), and alerted.
+- A call refused because its target is disabled is no agent's risk signal: a tool wraps that
+  refusal in `broker.Stopped`, the agent is told what an ungranted agent is told, and the chain
+  and the trail record `broker.tool_call.stopped` with the target and the reason, the action
+  the risk score does not count. A call by an agent that held no grant stays `failed`, its own.
+- The console shows the state on menu 1 and disables and enables with option 9; the posture
+  report counts disabled targets (`targets_disabled`, also in every evidence pack, which
+  therefore needs a verifier of this release or later).
+- **Proof** (`api.TestDisableTarget`, `TestDisabledUpstreamTarget`,
+  `TestEveryTargetToolHonoursTheStop`, `TestTargetStopFailsClosed`, `TestTargetStopRace` and, on
+  PostgreSQL in CI, `TestTargetStopAcrossReplicasPostgres`; `broker.TestStoppedIsNotTheAgentsFailure`;
+  storetest `targetDisabled`): over two replicas, after a stop on one the other lists the
+  target nowhere and answers every tool as it answers an agent with no grant, the host runs
+  nothing, another target works; the record tells the stopped call (`requested`, `stopped`,
+  the reason) from the ungranted probe (`requested`, `failed`) and only the probe moves a risk
+  score; a call parked before the stop is approved and does not run; credentials, grants and
+  pins are intact and after the release the same grant reaches the host with the same
+  credential; one target of every kind, with nothing behind it, is refused by every native tool
+  the same way; a disabled upstream's tools leave the listing, are not delegated, never reach
+  the upstream, and come back with no re-pin; with the trail down neither a stop nor a release
+  takes, and a stop survives a failed release whole; eight disables at once take once.
+  Probes, each failing those tests: the resolution ignoring the stop; the stop returned as a
+  plain refusal; the stop checked before the grants; the listing keeping the tools; no undo;
+  `request_access` opening the target (it issues a grant); the approver told the agent's reason.
+- Migration `0030` (`targets.disabled_at`, `disabled_by`, `disabled_reason`); two routes, two
+  actions, no env var.
 
 ### Phase 47 — The human behind a session ⬜ (v0.1.48)
 

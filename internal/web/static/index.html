@@ -145,11 +145,11 @@ ${rows}
   targets: {
     async load() { try { S.data.rows = await api('GET', '/api/targets'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.kind === 'http' ? t.url + '  [' + (t.allow || []).join(', ') + ']' : t.kind === 'k8s' || t.kind === 'winrm' ? t.url + (t.ca ? '  [CA pinned]' : '  [system roots]') : t.host + ':' + t.port + (t.database ? '/' + t.database : '') + (t.kind === 'mssql' ? (t.ca ? '  [CA pinned]' : '  [system roots]') : ''))}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td>${t.disabled_at ? '<span class="red">DISABLED</span>' : 'active'}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.kind === 'http' ? t.url + '  [' + (t.allow || []).join(', ') + ']' : t.kind === 'k8s' || t.kind === 'winrm' ? t.url + (t.ca ? '  [CA pinned]' : '  [system roots]') : t.host + ':' + t.port + (t.database ? '/' + t.database : '') + (t.kind === 'mssql' ? (t.ca ? '  [CA pinned]' : '  [system roots]') : ''))}</td></tr>`).join('');
       return header('Work with Targets') + `
  Type options, press Enter.
-   2=Credentials   3=Grants   4=Delete   5=Display   7=Upstream tools   8=Pin upstream
-<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Kind</th><th>Address</th></tr>${rows}</table>
+   2=Credentials   3=Grants   4=Delete   5=Display   7=Upstream tools   8=Pin upstream   9=Disable/Enable
+<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Kind</th><th>State</th><th>Address</th></tr>${rows}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
     },
     async enter() {
@@ -161,6 +161,16 @@ ${rows}
         case '4': if (!can('manage_targets')) return say('Not authorized', true); if (!confirm(`Delete target ${t.name} and its credentials and grants?`)) return; try { await api('DELETE', `/api/targets/${t.id}`); say(`Target ${t.name} deleted`); this.load(); } catch (e) { say(e.message, true); } return;
         case '5': return go('display', { title: 'Display Target', obj: t });
         case '7': return go('upstreamtools', { target: t });
+        // A stop for one target (Phase 46): absent for every agent until enabled; nothing is deleted.
+        case '9': {
+          if (!can('approve')) return say('Not authorized', true);
+          const stop = !t.disabled_at;
+          const reason = prompt(stop ? `Reason for disabling ${t.name} (it becomes absent for every agent; nothing is deleted):` : `Reason for enabling ${t.name} (disabled by ${t.disabled_by || '?'}: ${t.disabled_reason || ''}):`);
+          if (reason === null) return;
+          if (stop && !reason.trim()) return say('A reason is required to disable a target', true);
+          try { await api('POST', `/api/targets/${t.id}/${stop ? 'disable' : 'enable'}`, { reason }); say(`Target ${t.name} ${stop ? 'DISABLED' : 'enabled'}`); this.load(); } catch (e) { say(e.message, true); }
+          return;
+        }
         case '8': if (t.kind !== 'mcp') return say('Only an mcp target can be pinned', true); try { const r = await api('POST', `/api/targets/${t.id}/pin`); say(`Pinned ${r.pinned.length} tool(s), skipped ${r.skipped}`); } catch (e) { say(e.message, true); } return;
         default: say('Invalid option', true);
       }
@@ -680,6 +690,7 @@ ${line('  lapsed, not yet swept', g.lapsed || 0)}
 ${line('Review coverage', `${pct(r.coverage)}: ${r.certified || 0} certified, ${r.open || 0} open`)}
 ${line('  open/certified by kind', kinds || '-')}
 ${line('Targets', targets || '-')}
+${line('  disabled', p.targets_disabled || 0)}
 
  Export an evidence pack: the period's chain, arguments and trail, signed;
  check it anywhere with  pamvmcp -verify-export FILE -trust <key you archived>

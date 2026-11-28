@@ -2,6 +2,38 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.47 — 2026-11-28
+
+- Phase 46: a stop for one target. `POST /api/targets/{id}/disable {reason}` and
+  `/enable {reason}`, for approvers and administrators. Until now the only way to take one target
+  away from every agent was to delete it, with its credentials, its grants and its pinned tools.
+  A disabled target keeps all three and is absent; enabling restores it as it was.
+- Absent means what it means for a target an agent holds no grant on. `list_targets` omits it,
+  a disabled upstream's tools leave `tools/list`, and every tool that names it answers
+  `failed: agent not authorized for target`. `request_access` cannot open it, `release_access`
+  cannot change it, `delegate` cannot hand on its tools, and a call parked for it is refused
+  when a human approves it (the approver reads why). It holds on every replica at its next
+  call: the state is on the target's row, switched by one conditional update.
+- The record says what the agent is not told. A call the stop refused is
+  `broker.tool_call.stopped`, with `target <name> is disabled: <reason>`, in the chain and the
+  trail. `stopped` rows are not counted by the risk score, so a stop is no agent's risk signal;
+  a call by an agent that held no grant is still `failed`. New actions `target.disabled` and
+  `target.enabled`, under the human, each alerted; a stop or a release the trail cannot record
+  is undone and answered 503.
+- `broker.tool_call.stopped` therefore has a second meaning beside the kill switch's, and such
+  a row follows the call's `requested` row. Anything that reads the chain by action sees an
+  agent's call end in `stopped` where it would have ended in `failed`.
+- Migration `0030_target_disabled`: `disabled_at`, `disabled_by`, `disabled_reason` on
+  `targets`, applied at start. A target's JSON carries the three fields while it is disabled.
+- `GET /api/posture` gains `targets_disabled`, and so does the posture inside every evidence
+  pack. **A pack cut by this release needs this release's `pamvmcp -verify-export`**: an older
+  verifier refuses a field it does not know. Packs cut earlier verify as before.
+- Console: menu 1 shows each target's state and `9=Disable/Enable` asks for the reason; menu 13
+  shows the disabled count.
+- Not changed by a stop: a time-bound grant still expires; an administrator can still rotate
+  the target's password and re-pin an upstream; a call already executing finishes.
+- The `pgstore` CI job runs `TestTargetStopAcrossReplicasPostgres`.
+
 ## v0.1.46 — 2026-11-28
 
 - Phase 45: approvals from a standard MCP client. Collecting a parked call was `broker/resume`

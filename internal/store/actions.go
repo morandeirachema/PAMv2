@@ -12,9 +12,12 @@ const (
 	ActionToolCallFailed    = "broker.tool_call.failed"
 	ActionToolCallWithdrawn = "broker.tool_call.withdrawn"
 	ActionToolCallResumed   = "broker.tool_call.resumed"
-	// ActionToolCallStopped is a call the engaged kill switch refused (Phase 22,
-	// gap G41): the agent is told `denied`, but the row is not a policy verdict
-	// and not the agent's doing, so nothing that counts denials counts it.
+	// ActionToolCallStopped is a call an operator's stop refused: the engaged
+	// kill switch (Phase 22, gap G41; the agent is told `denied`) or a disabled
+	// target (Phase 46; the agent is told `failed`, as for a target it holds
+	// no grant on, and the row's reason names the target). The row is not a
+	// policy verdict and not the agent's doing, so nothing that counts denials
+	// or failures counts it.
 	ActionToolCallStopped = "broker.tool_call.stopped"
 	ActionApprovalGranted = "broker.approval.granted"
 	ActionApprovalDenied  = "broker.approval.denied"
@@ -55,13 +58,16 @@ var RunDecidedActions = []string{ActionApprovalGranted, ActionApprovalDenied, Ac
 // in their one home, so a counter or the OCSF classifier can name them without
 // importing api or re-typing the literal.
 const (
-	ActionAgentUpdated           = "agent.updated"
-	ActionAgentOwnerChanged      = "agent.owner_changed"
-	ActionAgentRetired           = "agent.retired"
-	ActionAgentKilled            = "agent.killed"
-	ActionAgentSuspended         = "agent.suspended"
-	ActionKillSwitchEngaged      = "killswitch.engaged"
-	ActionKillSwitchReleased     = "killswitch.released"
+	ActionAgentUpdated       = "agent.updated"
+	ActionAgentOwnerChanged  = "agent.owner_changed"
+	ActionAgentRetired       = "agent.retired"
+	ActionAgentKilled        = "agent.killed"
+	ActionAgentSuspended     = "agent.suspended"
+	ActionKillSwitchEngaged  = "killswitch.engaged"
+	ActionKillSwitchReleased = "killswitch.released"
+	// Phase 46: a human disabled one target, or enabled it again.
+	ActionTargetDisabled         = "target.disabled"
+	ActionTargetEnabled          = "target.enabled"
 	ActionGrantJITIssued         = "grant.jit_issued"
 	ActionGrantReleased          = "grant.released"
 	ActionGrantExpired           = "grant.expired"

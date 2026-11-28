@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–45 (v0.1.46). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–46 (v0.1.47). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -189,7 +189,7 @@ what your role permits:
 
 | Option | Screen | Who |
 |---|---|---|
-| 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin | everyone reads; admins change |
+| 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin, 9=Disable/Enable with a reason (§10.3); the State column reads `DISABLED` while a target is stopped | everyone reads; admins change; approvers and admins disable and enable |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
 | 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display | approvers, admins |
@@ -251,6 +251,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets
 curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/targets/1   # cascades credentials + grants
 ```
+
+Deleting is for a target that is gone. To take one away from every agent for a while and keep
+its credentials, grants and pinned tools, **disable** it (§10.3); a listing shows a disabled
+target with `disabled_at`, `disabled_by` and `disabled_reason`.
 
 A `postgres` target names the database too:
 
@@ -1726,13 +1730,16 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/posture
 # {"at":"…","agents":{"total":14,"active":11,"suspended":2,"retired":1,"workload_bound":6,"keys_without_expiry":3},
 #  "grants":{"live":40,"standing":12,"time_bound":28,"lapsed":1,"standing_share":0.3,"standing_by_environment":{"prod":4,"staging":8}},
 #  "reviews":{"open":5,"certified":9,"coverage":0.64,"by_kind":{"grant_standing":{"open":3,"certified":9},…}},
-#  "targets_by_kind":{"ssh":9,"postgres":3,"mssql":1,"k8s":1}}
+#  "targets_by_kind":{"ssh":9,"postgres":3,"mssql":1,"k8s":1},"targets_disabled":1}
 ```
 
 `standing` grants have no expiry, `time_bound` ones do (Phase 23); `lapsed` are past their expiry
 and reach nothing until the sweep removes them. Review coverage is the certified share of the
-access-review findings (§6.10); 1 when there is nothing to review. Every pack carries the
-posture at its export. Console menu 13 shows it and exports a pack for a period; administration
+access-review findings (§6.10); 1 when there is nothing to review. `targets_disabled` counts the
+targets a human has stopped (§10.3); they are counted by kind as well. Every pack carries the
+posture at its export, so a pack cut by v0.1.47 or later holds `targets_disabled` and is verified
+with a `pamvmcp` of v0.1.47 or later: an older verifier refuses a pack with a field it does not
+know, rather than skip it. Console menu 13 shows it and exports a pack for a period; administration
 MCP clients read it with `pam___posture` (§9.1).
 
 ## 9. Connecting an MCP client
@@ -1955,8 +1962,9 @@ curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/killswitch -d '{"engaged":false,"
 curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/agents/<id>/kill -d '{"reason":"exfil attempt"}'
 ```
 
-When an incident is under way there are two stops, both for approvers and administrators (never
-auditors), both demanding a reason that goes on the record:
+When an incident is under way there are three stops, all for approvers and administrators (never
+auditors), all demanding a reason that goes on the record: everything (the kill switch), one
+agent (a kill), both below, and one target (§10.3).
 
 - **The kill switch** is one cluster-wide stop. While it is engaged, every agent `tools/call` on
   every replica is answered `denied: kill switch engaged: <reason>` before its arguments are
@@ -2046,6 +2054,58 @@ as bob, once, until the call's window (`PAM_APPROVAL_TTL_MIN`, narrowed by the r
   in the query string, so keep it out of proxy access logs.
 - Keep `PAM_APPROVAL_TTL_MIN` short: a forwarded link dies with the call.
 - Links never carry anyone's API key, never reach the agent, and are stored only as a SHA-256.
+
+### 10.3 Stopping one target
+
+```bash
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/targets/<id>/disable -d '{"reason":"upstream compromised"}'
+curl -s -H "X-API-Key: $ALICE" $PAM/api/targets          # disabled_at, disabled_by, disabled_reason
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/targets/<id>/enable -d '{"reason":"rotated and re-checked"}'
+```
+
+The kill switch stops every agent and a kill stops one. When the trouble is one system (an
+upstream MCP server that changed hands, a database mid-incident, a host being rebuilt) you want
+that one target gone for every agent and everything else running. Deleting it would do that and
+lose its credentials, its grants and its pinned tools. **Disabling keeps all of them and makes
+the target absent.** Approvers and administrators may; a reason is required to disable (at most
+256 characters) and recorded on enable too; disabling a disabled target, or enabling one that is
+not, is `409`.
+
+While a target is disabled:
+
+- **It is in no agent's listing.** `list_targets` omits it, and the tools of a disabled `mcp`
+  target leave `tools/list`.
+- **Every tool that names it answers what an agent with no grant on it is answered**:
+  `failed: agent not authorized for target`, for `ssh_exec`, `db_query`, `http_call`, the
+  `k8s_*` tools, `winrm_exec`, `list_credentials` and the upstream's own tools alike.
+  `request_access` cannot open it (`target not available`, as for a name that does not exist),
+  `release_access` cannot hand a grant on it back, and `delegate` cannot hand on its upstream
+  tools. An agent is not told the target was stopped, and an agent that never held a grant
+  learns nothing it did not know.
+- **A call parked for it is refused when it would run.** Approving it is still a decision
+  (`200`): the call is claimed, does not execute, and you read why in the answer
+  (`failed: target <name> is disabled: <reason>`); the agent collects the same refusal every
+  other call gets. Enable the target first if the call should run.
+- **It holds on every replica at its next call.** The state is on the target's row and every
+  call reads it; there is nothing to wait for and nothing cached.
+- **Nothing else changes.** Credentials, grants and pins stay; a time-bound grant still expires
+  on its own; an administrator can still rotate its password (§6.14) and re-pin an upstream
+  (§11), which is often what the stop is for. A call already executing when the stop lands
+  finishes: the stop is for the next one.
+
+The record tells the truth the agent is not told. A call the stop refused is
+`broker.tool_call.stopped` in the chain and the trail, under the agent, with
+`reason:"target <name> is disabled: <reason>"`; a call by an agent that held no grant stays the
+`failed` it always was. So a stop is **nobody's risk signal**: `stopped` rows are not counted by
+the risk score (§6.9), as the kill switch's are not. The two acts are `target.disabled` and
+`target.enabled` under the human (the second names who had disabled it and when), each raises
+an alert, and as with the kill switch a stop or a release the trail cannot record is undone and
+answered `503`.
+
+Enabling puts the target back exactly as it was: the same grants reach it with the same
+credentials, and an upstream's tools are listed again with no re-pin. Console: menu 1 shows the
+state of every target and `9=Disable/Enable` asks for the reason; the posture report counts
+disabled targets (§8.3).
 
 ## 11. Fronting an upstream MCP server
 
@@ -2225,12 +2285,17 @@ validated never reaches an upstream.
 | Startup or reload error `tool "collect_result" is reserved` | A rule names `collect_result` or `withdraw_call`; no rule decides them (§7): delete it |
 | `502 upstream discovery failed` on pin | The upstream refused or is unreachable: check the URL, the credential, TLS (`PAM_UPSTREAM_CA`) |
 | `<target>__<tool>` → `failed: … changed since it was pinned` | The upstream altered the tool; review and re-pin |
+| An agent that had a grant gets `failed: agent not authorized for target`, or an upstream's tools are gone from its `tools/list` | The grant expired or was revoked, **or the target is disabled** (§10.3): `GET /api/targets` shows `disabled_at`, and the call's row is `broker.tool_call.stopped` with the reason |
+| An approved call answers `failed: target … is disabled: …` | The target was disabled while the call was parked (§10.3); the call is spent. Enable the target and have the agent ask again |
+| `409 target is already disabled` / `target is not disabled` | Someone got there first, or the target is already in the state you asked for |
+| `pamvmcp -verify-export` refuses a pack with `unknown field "targets_disabled"` | The pack was cut by v0.1.47 or later; verify it with a `pamvmcp` at least as new (§8.3) |
 | `400 plaintext http:// upstream refused` | Use `https://`, or `PAM_UPSTREAM_ALLOW_HTTP=true` in a lab |
 
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 46 (v0.1.47): §10.3 stopping one target (disable and enable, what an agent sees, a call parked for it, what the record says, what does not change); §10.1 names the three stops; §6.1 disabling instead of deleting; §4.1 the State column and option 9 of menu 1; §8.3 `targets_disabled` and the verifier it needs; §13 four rows. |
 | 2026-11-28 | Phase 45 (v0.1.46): §9.2 what a standard client can and cannot do (the `collect_result` and `withdraw_call` tools, why they are not brokered calls, what such a client still cannot do); §9 the `next` of a pending outcome; §10 collecting and cancelling by tool; §10.1 the kill switch holds both; §7 the two reserved names; §6.3.2 their scope; §13 four rows. |
 | 2026-11-28 | Phase 44 (v0.1.45): §8 a refused call keeps its full arguments (three exceptions named) and the sensitive-result note names `delegate`; troubleshooting gains the approval that answers 503 because its outcome could not be stored. A call, a decision or an administrative change now runs to its end when your client hangs up. |
 | 2026-11-22 | Follow-ups (v0.1.44): §6.17 a `SELECT` that reads no table (`SELECT WITHOUT QUERY`) runs in both modes; troubleshooting gains the `db plan: … permission was denied` row (a write refused at plan time by the user's own permissions, before anything runs). |

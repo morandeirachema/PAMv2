@@ -70,7 +70,17 @@ type Target struct {
 	// to (Phases 40, 41, 42); empty trusts the system roots. Public by nature.
 	CA        string    `json:"ca,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// DisabledAt, DisabledBy and DisabledReason are set while a human has the
+	// target disabled (Phase 46): it is absent for every agent, whatever
+	// grants name it, until it is enabled again. Nothing else about the target
+	// changes, and nothing of it is deleted.
+	DisabledAt     *time.Time `json:"disabled_at,omitempty"`
+	DisabledBy     string     `json:"disabled_by,omitempty"`
+	DisabledReason string     `json:"disabled_reason,omitempty"`
 }
+
+// Disabled reports whether a human has stopped the target (Phase 46).
+func (t *Target) Disabled() bool { return t != nil && t.DisabledAt != nil }
 
 // Credential kinds.
 const (
@@ -313,6 +323,14 @@ type TargetStore interface {
 	ListTargets(ctx context.Context) ([]Target, error)
 	// DeleteTarget removes the target and cascades its credentials and grants.
 	DeleteTarget(ctx context.Context, id int64) error
+	// DisableTarget marks the target disabled (Phase 46) and keeps when, by
+	// whom and why. It is conditional on the target not being disabled, so of
+	// two humans, or two replicas, disabling it at once exactly one does:
+	// ErrConflict for the other, ErrNotFound for an unknown id.
+	DisableTarget(ctx context.Context, id int64, at time.Time, by, reason string) error
+	// EnableTarget clears the mark and its three fields; ErrConflict when the
+	// target is not disabled, ErrNotFound for an unknown id.
+	EnableTarget(ctx context.Context, id int64) error
 }
 
 // CredentialStore manages vaulted credentials.
