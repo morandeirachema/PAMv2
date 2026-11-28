@@ -36,6 +36,9 @@ type Delegation struct {
 	// a chain carries the same one; the child's identity reads it from here,
 	// since the child presents this bearer and never the human's token.
 	SessionUser string `json:"session_user,omitempty"`
+	// SessionUserIssuer is the issuer whose token named SessionUser (Phase
+	// 50); it travels with the user down the chain.
+	SessionUserIssuer string `json:"session_user_issuer,omitempty"`
 }
 
 // Delegation states, as Status reports them.

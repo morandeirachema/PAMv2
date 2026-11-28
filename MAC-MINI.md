@@ -5,7 +5,7 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-28).** Phases 0–49 shipped on `main` (v0.1.50; Phase 49 is the review of Phases 45–48 and changes no store); Phase 44 is the review of
+**State (2026-11-28).** Phases 0–50 shipped on `main` (v0.1.51; Phase 49 is the review of Phases 45–48 and changes no store; Phase 50 adds migration `0034_user_subjects`, covered by the contract suite's `userSubject` case, and `0033` names no file); Phase 44 is the review of
 Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `pgstore` job (the list in §2),
 Phase 45 changes no store, Phase 46 adds migration `0030_target_disabled` and
 `TestTargetStopAcrossReplicasPostgres` to the same job, Phase 47 adds migration

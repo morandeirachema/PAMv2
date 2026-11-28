@@ -90,9 +90,10 @@ func ResolveDelegation(ctx context.Context, st DelegationStore, d *store.Delegat
 			break
 		}
 		// Every link was minted under the one session user the root had (Phase
-		// 47): a link that says otherwise is not a link of this chain.
+		// 47), named by the one issuer (Phase 50): a link that says otherwise
+		// is not a link of this chain.
 		up, err := st.GetDelegation(ctx, cur.ParentDelegation)
-		if err != nil || up.Child != cur.Parent || up.SessionUser != d.SessionUser {
+		if err != nil || up.Child != cur.Parent || up.SessionUser != d.SessionUser || up.SessionUserIssuer != d.SessionUserIssuer {
 			return nil, ErrUnauthenticated
 		}
 		cur = up
@@ -118,7 +119,7 @@ func DelegatedIdentity(ctx context.Context, st DelegationStore, d *store.Delegat
 	if len(chain) < 2 || len(chain) > MaxDelegationDepth+1 || chain[len(chain)-1] != d.Child || chain[len(chain)-2] != d.Parent {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{Kind: KindDelegated, Delegation: d.ID, Delegator: d.Parent, ActorChain: chain, Tools: append([]string{}, d.Tools...), ExpiresAt: d.ExpiresAt, User: d.SessionUser}
+	id := &Identity{Kind: KindDelegated, Delegation: d.ID, Delegator: d.Parent, ActorChain: chain, Tools: append([]string{}, d.Tools...), ExpiresAt: d.ExpiresAt, User: d.SessionUser, UserIssuer: d.SessionUserIssuer}
 	for i, name := range chain {
 		k, err := st.GetAgentKeyByName(ctx, name)
 		if err != nil {

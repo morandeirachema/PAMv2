@@ -338,6 +338,7 @@ type Store interface {
 	ApprovalLinkStore
 	AuditStreamStore
 	OAuthLoginStore
+	UserSubjectStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -617,6 +618,11 @@ type ParkedCall struct {
 	// decided: the decision's rows carry it, and that human may not approve it.
 	// The column is `for_user`: SESSION_USER is a reserved word in PostgreSQL.
 	SessionUser string `json:"session_user,omitempty"`
+	// SessionUserIssuer is the issuer whose token named SessionUser (Phase
+	// 50), "" when there is no user or the row predates it. With it the
+	// decision resolves the PAMvMCP human bound to (issuer, subject), who may
+	// not approve the call either.
+	SessionUserIssuer string `json:"session_user_issuer,omitempty"`
 }
 
 // ParkedCallStore persists parked calls. DeleteParkedCall is the claim: the one

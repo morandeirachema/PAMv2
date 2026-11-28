@@ -10,11 +10,11 @@ import (
 
 // --- delegations (Phase 31) ---
 
-const delegationCols = "id, token_hash, parent, parent_delegation, child, tools, actor_chain, root_owner, call_id, expires_at, revoked_at, revoked_by, created_at, for_user"
+const delegationCols = "id, token_hash, parent, parent_delegation, child, tools, actor_chain, root_owner, call_id, expires_at, revoked_at, revoked_by, created_at, for_user, for_user_issuer"
 
 func scanDelegation(r pgx.Row) (store.Delegation, error) {
 	var d store.Delegation
-	err := r.Scan(&d.ID, &d.TokenHash, &d.Parent, &d.ParentDelegation, &d.Child, &d.Tools, &d.ActorChain, &d.RootOwner, &d.CallID, &d.ExpiresAt, &d.RevokedAt, &d.RevokedBy, &d.CreatedAt, &d.SessionUser)
+	err := r.Scan(&d.ID, &d.TokenHash, &d.Parent, &d.ParentDelegation, &d.Child, &d.Tools, &d.ActorChain, &d.RootOwner, &d.CallID, &d.ExpiresAt, &d.RevokedAt, &d.RevokedBy, &d.CreatedAt, &d.SessionUser, &d.SessionUserIssuer)
 	if d.Tools == nil {
 		d.Tools = []string{}
 	}
@@ -26,9 +26,9 @@ func (s *Store) CreateDelegation(ctx context.Context, d *store.Delegation) error
 	if tools == nil {
 		tools = []string{}
 	}
-	err := s.pool.QueryRow(ctx, `INSERT INTO delegations (token_hash, parent, parent_delegation, child, tools, actor_chain, root_owner, call_id, expires_at, for_user)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at`,
-		d.TokenHash, d.Parent, d.ParentDelegation, d.Child, tools, d.ActorChain, d.RootOwner, d.CallID, d.ExpiresAt.UTC(), d.SessionUser).Scan(&d.ID, &d.CreatedAt)
+	err := s.pool.QueryRow(ctx, `INSERT INTO delegations (token_hash, parent, parent_delegation, child, tools, actor_chain, root_owner, call_id, expires_at, for_user, for_user_issuer)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, created_at`,
+		d.TokenHash, d.Parent, d.ParentDelegation, d.Child, tools, d.ActorChain, d.RootOwner, d.CallID, d.ExpiresAt.UTC(), d.SessionUser, d.SessionUserIssuer).Scan(&d.ID, &d.CreatedAt)
 	return mapErr(err)
 }
 

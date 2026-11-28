@@ -76,6 +76,10 @@ const (
 	ActionOAuthLoginRefused   = "oauth.login_refused"
 	ActionOAuthLoginExpired   = "oauth.login_expired"
 	ActionOAuthTokenRotated   = "oauth.token_rotated"
+	// Phase 50: an administrator bound a human to a subject they sign in
+	// with at a `delegation: user` issuer, or removed such a binding.
+	ActionUserSubjectBound   = "user.subject_bound"
+	ActionUserSubjectUnbound = "user.subject_unbound"
 	// Phase 46: a human disabled one target, or enabled it again.
 	ActionTargetDisabled         = "target.disabled"
 	ActionTargetEnabled          = "target.enabled"

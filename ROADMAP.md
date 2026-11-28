@@ -740,31 +740,71 @@ fronted. Idira makes the broker the server's OAuth client. A credential kind `oa
   `TestLoginStartSaysWhyWithoutAFrontDoor`; each code fix's test fails on the code before it.
 - No migration (`0033` unused), no new action, no env var, no route.
 
-### Phase 50 — The person behind a session, by who they are ⬜ (v0.1.51)
+### Phase 50 — The person behind a session, by who they are ✅ (2026-11-28, v0.1.51)
 
-Phase 47 recognises the human behind a session by the token's `sub`, and four-eyes compares
+Phase 47 recognises the human behind a session by the token's `sub`, and four-eyes compared
 that string with a PAMvMCP username. An identity provider whose `sub` is an opaque id (most of
-them) therefore names the user in the record and in policy, and does not stop that person from
-approving their own call. A PAMvMCP human can be bound to the subjects they sign in with.
+them) therefore named the user in the record and in policy, and did not stop that person from
+approving their own call. A PAMvMCP human is now bound to the subjects they sign in with.
 
-- `POST /api/users/{id}/subjects {issuer, subject}` and `DELETE`, for administrators; the
-  issuer must be one declared `delegation: user`; one human per (issuer, subject). A user
-  listing shows them.
-- The identity carries the issuer of the session's user beside the `sub`. Four-eyes, and the
-  decision links of an approval card, exclude the PAMvMCP human bound to that (issuer,
-  subject), as well as a username that equals the `sub`; the approval queue and the card name
-  that human when there is one.
+- `POST /api/users/{id}/subjects {issuer, subject}` and `DELETE /api/users/{id}/subjects/{sid}`,
+  for administrators. The issuer must be one declared `delegation: user`; the subject is held
+  to what a token's `sub` is held to and matched byte for byte; one (issuer, subject) names one
+  human and a human may hold several. `GET /api/users` shows each human's `subjects`. A
+  binding and its removal are recorded (`user.subject_bound`, `user.subject_unbound`) or
+  undone; a deleted user's bindings go with them and the deletion's row says how many.
+- The identity carries the issuer of the session's user beside the `sub`
+  (`Identity.UserIssuer`); a parked call and a delegation keep it (`for_user_issuer`), and a
+  delegation chain holds one issuer as it holds one user.
+- Four-eyes resolves the binding when the decision is taken (`broker.SessionAccount`,
+  `broker.Excluded`): the PAMvMCP human bound to that (issuer, subject) is refused, as is a
+  username that equals the `sub`, and no decision link is minted for them. A binding made
+  while a call waits counts, on a link already issued too. The queue (`user_account`), the
+  card and the link's page name that human. If the binding cannot be read the decision is
+  refused (`503`, `reason:four-eyes-unchecked`), no link is minted and the queue is not
+  listed: the call stays parked and nobody is waved through.
 - Policy and the record are unchanged: `caller.user` and `user:` stay the verified `sub`, so a
   rule and a row written before a binding existed mean what they meant.
-- Migration `0034` (`user_subjects`).
+- Known boundary: a binding is an administrator's statement. PAMvMCP does not see the person
+  sign in at the identity provider, so nothing checks that the subject is theirs; and removing
+  a binding lets that person approve calls made for that subject again, which is why both are
+  recorded. A call parked before the upgrade carries no issuer and is judged by the name
+  alone until it is decided or expires.
+- **Proof** (storetest `userSubject` on both stores; `agentid.TestDelegationChainKeepsOneIssuer`;
+  `broker.TestExcluded`, `TestFourEyesByWhoTheUserIs`, `TestParkedIdentityKeepsTheIssuer`;
+  `alert.TestCardNamesWhoTheUserIs`; `api.TestThePersonBehindASessionByWhoTheyAre`,
+  `TestWhatABindingMayBe`, `TestBindingIsRecordedOrItIsNot`,
+  `TestNobodyIsWavedThroughUnresolved`): an identity provider names dana `00u7f3a9-dana`;
+  unbound, she is offered a decision link to her own call and her approval stands; bound, the
+  same token and the same request get a card with links for the two other approvers only, a
+  queue row and a link page that say who the id is, and a `403` for her, while every chain row
+  of the call still says `user:"00u7f3a9-dana"` and the rule that names `dana` still does not
+  match. A binding made while a call waits refuses a link already in the person's hands;
+  removing it lets them decide again. A delegated child's call is refused to her as well.
+  Fifteen bindings that must not stand (malformed, under an issuer that is not a user issuer,
+  for a user that does not exist, by an approver, of a subject already bound) and nine
+  unbindings are refused and change nothing.
+  With the trail down a binding does not stand and an unbinding is put back. With the store
+  unable to say who a user is, both approvers get `503`, the queue answers `500`, no link is
+  minted and the call is still parked; afterwards four-eyes holds. Sixteen mutation probes
+  (the account ignored; the issuer dropped where a token, a parked call, a delegation or an
+  approved call's identity carries it; a failed lookup read as nobody; an unrecorded binding
+  kept; …) each fail at least one of these tests.
+  The same flow was driven by hand against the built binary over the in-memory store.
+- Migration `0034` (`user_subjects`; `for_user_issuer` on `parked_calls` and `delegations`);
+  `0033` stays unused (Phase 49). Two routes, two actions, no env var.
 
-## What is left (after Phase 48)
+## What is left (after Phase 50)
 
-The four phases of the run before are shipped; the two above are what is planned. What the
-record says is open, and where it goes:
+The closing run is shipped and no phase is planned. What the record says is open:
 
 - ~~No code review has covered Phases 45–48~~: done, Phase 49 (G56–G59, closed).
-- **Four-eyes by name** (Phase 47): Phase 50.
+- ~~Four-eyes by name~~ (Phase 47): done, Phase 50.
+- **No code review has covered Phase 50** (`v0.1.50..v0.1.51`). It was built with mutation
+  probes and a run against the binary, which is not a review; the next one starts there.
+- **A binding is a statement, not a proof** (Phase 50): an administrator says which subject a
+  human signs in with. Proving it would take that human signing in to PAMvMCP through the same
+  identity provider, which nothing here does. Not planned.
 - **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
   upstream account. Binding the consenting browser to a PAMvMCP human would need that human to
   authenticate to PAMvMCP in the same browser, which nothing here does. Not planned.

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–49 (v0.1.50). Every section is live.
+> Last updated: 2026-11-28 · Reflects: Phases 0–50 (v0.1.51). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -191,7 +191,7 @@ what your role permits:
 |---|---|---|
 | 1 | Work with Targets (ssh, postgres, mssql, mcp, http, k8s, winrm; an http target's allow list typed one entry per line on F6, a k8s, winrm or mssql target's CA pasted as PEM) → 2=Credentials (→ 4=Delete, 5=Display, 7=Rotate a password on the target, §6.14), 3=Grants (a k8s target's grants show and take their namespaces), 4=Delete, 5=Display, 7=Upstream tools, 8=Pin, 9=Disable/Enable with a reason (§10.3); the State column reads `DISABLED` while a target is stopped | everyone reads; admins change; approvers and admins disable and enable |
 | 2 | Work with Agents → 2=Change owner, 3=Kill (with a reason), 4=Delete, 5=Display, 6=Rotate key, 7=Retire, 8=Disable, 9=Enable; F6=Create (the key is shown once; purpose, kind and environment typed here) | admins |
-| 3 | Work with Users → 4=Delete, 6=Rotate token; F6=Create (the token is shown once) | admins |
+| 3 | Work with Users → 4=Delete, 5=Display, 6=Rotate token, 7=Bind subject, 8=Unbind subject (§5.1; the list shows what each human *signs in as*); F6=Create (the token is shown once) | admins |
 | 4 | Approve Agent Tool Calls → 1=Approve, 2=Deny (with a reason), 5=Display; the *For user* column names the person a call was made for (§6.3.4) | approvers, admins |
 | 5 | Display Audit Trail (filter box) | auditors, approvers, admins |
 | 6 | Display Agent Runs → 5=Display one conversation, event by event → 5 on an `executed` row = the result the agent received, when session recording kept it (§8.1) | auditors, approvers, admins |
@@ -236,6 +236,57 @@ the old one stops at once), `DELETE /api/users/{id}`. Deleting a user **suspends
 agent they own** (the accountable human is gone, so the agents stop; the rows stay for the
 record) and the response says how many. `admin`, `approver`, `auditor`, `agent`, `system` and
 `bootstrap` are reserved and cannot be usernames.
+
+### 5.1 The subjects a human signs in with
+
+When people work through a shared agent (§6.3.4), the session carries who they are as the
+`sub` of their token, and **that person may not approve the call they asked for**. PAMvMCP
+recognises them in two ways:
+
+- their PAMvMCP username equals the `sub` (case-insensitively), which only happens when your
+  identity provider issues usernames as subjects;
+- an administrator has **bound** them to that subject. Most identity providers issue an opaque
+  id (`00u7f3a9…`, `auth0|6a1f…`), so this is the one you will need.
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users/4/subjects \
+  -d '{"issuer":"https://login.example.com","subject":"00u7f3a9-dana"}'
+# 201 {"id":15,"user_id":4,"issuer":"https://login.example.com","subject":"00u7f3a9-dana","created_by":"admin","created_at":"…"}
+
+curl -s -H "X-API-Key: $KEY" $PAM/api/users          # each human with their "subjects"
+curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/api/users/4/subjects/15
+# 200 {"unbound":{…},"user":"dana"}
+```
+
+| Field | Rule |
+|---|---|
+| `issuer` | exactly the `issuer` of an entry declared `delegation: user` in `PAM_AGENT_ISSUERS_FILE`; any other is `409`, because no session carries a user from it |
+| `subject` | the token's `sub`, **byte for byte**: no case folding, no trimming (leading or trailing white space is `400`, so a pasted space cannot make a binding that never matches); at most 255 bytes, no control character |
+
+One (issuer, subject) names **one** human: a second binding of it is `409` and says who holds
+it. A human may be bound to several subjects (two identity providers, or two accounts at one).
+The same subject under another issuer is another identity and is bound separately.
+
+What a binding changes, and what it does not:
+
+- **It changes who may approve.** From then on the bound human is refused the calls made in a
+  session for that subject, gets no decision link for them, and is named beside the id
+  wherever an approver decides: `user_account` in the queue, *For user: 00u7f3a9-dana (PAMvMCP
+  user dana)* on the card and on a decision link's page (§10). It is read **when the decision
+  is taken**: a call already waiting is covered, and so is a decision link already delivered.
+- **It does not change policy or the record.** `caller.user` and every `user:` are still the
+  verified `sub`. A rule that names users names subjects, and a row written before a binding
+  existed reads as it did.
+- **It is your statement.** PAMvMCP does not watch the person sign in at the identity
+  provider, so nothing proves the subject is theirs: read it off the provider, not off a chat
+  message. Each binding and each removal is in the trail under your name
+  (`user.subject_bound`, `user.subject_unbound`); neither stands if it cannot be recorded
+  (`503`).
+- **Removing one widens who may approve**: that human is again a stranger to the sessions the
+  subject opens. Deleting a user removes their bindings, and the `user.delete` row says how
+  many (`subjects_unbound:`); a username created again later inherits none.
+- If the issuer is later removed from the issuers file, its bindings stay listed and can be
+  removed; they match nothing, since no token from that issuer is accepted.
 
 ## 6. Inventory: targets, credentials, agents, grants
 
@@ -622,11 +673,11 @@ control character, is refused.
 
 What this does not do, so that you plan for it:
 
-- **Four-eyes compares names.** A human is excluded from approving when their PAMvMCP username
-  equals the token's `sub` (case-insensitively). If your identity provider's `sub` is an opaque
-  id rather than the name people have in PAMvMCP, four-eyes still covers the owner and does not
-  recognise the user: have the provider issue the username as `sub` for this audience, or keep
-  approver groups and the people who work through the agent apart.
+- **Four-eyes has to be told who an id is.** A human is excluded from approving when their
+  PAMvMCP username equals the token's `sub` (case-insensitively), or when an administrator has
+  bound them to that subject (§5.1). If your identity provider's `sub` is an opaque id, which
+  is usual, **bind each person who both works through the agent and may approve**: until you
+  do, four-eyes covers the owner and does not recognise the user.
 - **Rate, budget and risk stay the agent's.** They count the agent's calls, whoever asked.
 - **`agents:` and `not_agents:` name agents**, not users: use `caller.user`.
 
@@ -2011,7 +2062,10 @@ the queue above for the humans who may decide it (the rule's `approvers`, and ad
 - **never the person the call was made for**, when the session has one (§6.3.4): the queue
   shows them as `user`, the approval card and the page a decision link opens as *For user*, no
   decision link is minted for them,
-  and their approve or deny is `403`, recorded `reason:four-eyes` like an owner's.
+  and their approve or deny is `403`, recorded `reason:four-eyes` like an owner's. That person
+  is whoever has the `sub` as their username or is bound to it (§5.1); when someone is bound,
+  the queue adds `user_account` and the card and the page read *For user: <sub> (PAMvMCP user
+  <name>)*, so an approver looking at an opaque id sees whose call it is.
 
 At decision time the agent is checked again: a key disabled, expired or deleted since the call
 parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs the call itself,
@@ -2034,7 +2088,11 @@ instead: the same two operations. Either way:
   `PAM_APPROVAL_GRACE_MIN` to collect. One agent may hold at most 32 parked calls.
 
 Every decision lands in the audit trail under the human's name, with `reason:` on refusals
-(`not-an-approver`, `four-eyes`, `agent-invalid`).
+(`not-an-approver`, `four-eyes`, `agent-invalid`, `four-eyes-unchecked`). The last one is a
+decision PAMvMCP would not take because it could not read who the call was made for (the
+database did not answer): it is `503`, **nothing is decided and the call is still waiting**;
+try again. While that lasts the queue answers `500` and a card goes out without decision
+links, for the same reason: nobody is offered a call that may be their own.
 
 Parked calls and decided outcomes live in the database, not in one server's memory: with several
 replicas the agent may park on one, a human may decide from another, and the agent may collect
@@ -2445,7 +2503,11 @@ and for whom.
 | Startup error naming `PAM_REDACT_FILE` | The file is missing, has an invalid pattern, or adds no pattern at all |
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
-| `403 the agent's owner may not approve its own call, nor may the user it was made for` | Four-eyes: you own the agent, or the call was made in a session for you (§6.3.4); ask another approver |
+| `403 the agent's owner may not approve its own call, nor may the user it was made for` | Four-eyes: you own the agent, or the call was made in a session for you (§6.3.4): your username is the token's `sub`, or you are bound to it (§5.1); ask another approver |
+| An approver can approve the call they asked for through a shared agent | Their token's `sub` is an id, not their username, and nobody bound them to it: `POST /api/users/{id}/subjects` (§5.1) |
+| `409 issuer is not one declared delegation: user` on `/api/users/{id}/subjects` | The `issuer` must equal, character for character, an entry of `PAM_AGENT_ISSUERS_FILE` that says `delegation: user` (a trailing `/` is a different issuer); with `PAM_MCP_ADDR=off` there is none |
+| `409 that subject of that issuer is already bound to user …` | One subject names one human: unbind it there first, or check which person the id really is |
+| `503 the user this call was made for could not be resolved` on approve or deny | The database did not answer the lookup of who the session's user is. Nothing was decided; the call is still in the queue. Try again |
 | A token from a `delegation: user` issuer is `401` | It names no client (`client_id`, `azp` or `act.sub`), its `client_id` and `azp` disagree, no agent is bound to that client, its `sub` is over 255 bytes or holds a control character, or the usual: audience, expiry, signature (§6.3.4). The server log says which |
 | `400 … bind the agent with identity.client` / `identity needs a subject` | The issuer's `delegation` decides what an agent is bound by: a client under `delegation: user`, a subject otherwise (§6.3.4) |
 | A rule on `caller.user` never matches | The agent authenticated with a key, a workload token or its client's own token, so nobody is behind the session; or the token's `sub` is not the string the rule names: the row's `user:` shows what it was |
@@ -2480,6 +2542,7 @@ and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 50 (v0.1.51): new §5.1 (binding a human to the subjects they sign in with); §4.1 the console's user options; §6.3.4 the limit on four-eyes now points at the binding; §10 `user_account`, the card's wording and `four-eyes-unchecked`; §13 five rows. |
 | 2026-11-28 | Phase 49 (v0.1.50): §11.1 a pending login is removed a couple of minutes after its ten; §10 the page a decision link opens shows *For user*; §13 the refusal of a login start when the front door is off. |
 | 2026-11-28 | Phase 48 (v0.1.49): §11.1 an upstream that needs a login (`oauth_login`: starting one, what PAMvMCP discovers and checks, what rests where, rotation, ending it, each user's own login); §3 `PAM_PUBLIC_URL` without links; §6.2 the pointer; §13 seven rows. |
 | 2026-11-28 | Phase 47 (v0.1.48): §6.3.4 the human behind a session (`delegation: user` on an issuer, the agent bound by client, what the session carries, what it does not do); §7 `caller.user`; §7.1 `user` on an evaluation and the replay's own; §6.11 a delegation carries the user; §10 the person a call was made for may not approve it; §4.1 the *For user* column; §13 five rows. |

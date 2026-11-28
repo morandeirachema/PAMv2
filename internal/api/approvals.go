@@ -72,6 +72,11 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 	case errors.Is(err, broker.ErrFourEyes):
 		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:four-eyes"+via)
 		return http.StatusForbidden, "the agent's owner may not approve its own call, nor may the user it was made for", nil
+	case errors.Is(err, broker.ErrFourEyesUnchecked):
+		// Who the call was made for could not be resolved (Phase 50): nothing
+		// was decided and the call is still waiting.
+		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:four-eyes-unchecked"+via)
+		return http.StatusServiceUnavailable, "the user this call was made for could not be resolved; nothing was decided and the call is still waiting, try again", nil
 	case errors.Is(err, broker.ErrAgentInvalid):
 		s.forgetLinks(ctx, callID)
 		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:agent-invalid"+via)

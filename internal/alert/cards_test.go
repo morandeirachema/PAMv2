@@ -177,3 +177,62 @@ func TestWebhookSlackSigned(t *testing.T) {
 		t.Fatal("not delivered")
 	}
 }
+
+// cardText is every string a rendered card carries, one per line, with the
+// markdown escapes a channel removes on display taken out: what a human reads.
+func cardText(v any) string {
+	var out []string
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			out = append(out, strings.ReplaceAll(x, `\`, ""))
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			keys := make([]string, 0, len(x))
+			for k := range x {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				walk(x[k])
+			}
+		}
+	}
+	walk(v)
+	return strings.Join(out, "\n")
+}
+
+// TestCardNamesWhoTheUserIs (Phase 50): a card names the session's user by
+// the id the token carried and, when a PAMvMCP human is bound to it, says who
+// that is, in both renderings; a card for a call with no user says nothing.
+func TestCardNamesWhoTheUserIs(t *testing.T) {
+	for _, f := range []Format{FormatSlack, FormatTeams} {
+		for name, c := range map[string]struct {
+			set  func(*Approval)
+			want string
+		}{
+			"bound":   {func(a *Approval) { a.ForUser, a.ForUserAccount = "00u7f3a", "dana" }, "00u7f3a (PAMvMCP user dana)"},
+			"unbound": {func(a *Approval) { a.ForUser = "00u7f3a" }, "00u7f3a"},
+			"no user": {func(*Approval) {}, ""},
+			// An account with no user is not a state a card is built in, and
+			// says nothing if it ever is: the user is what is being named.
+			"an account alone": {func(a *Approval) { a.ForUserAccount = "dana" }, ""},
+		} {
+			ap := sampleApproval()
+			c.set(ap)
+			text := cardText(decode(t, mustRender(t, f, Event{Type: "broker.approval.pending", Actor: "bot", Detail: "d", Approval: ap})))
+			switch {
+			case c.want == "" && (strings.Contains(text, "For user") || strings.Contains(text, "PAMvMCP user")):
+				t.Errorf("%v, %s: a call with no user names one:\n%s", f, name, text)
+			case c.want != "" && !strings.Contains(text, "For user: "+c.want+"\n") && !strings.Contains(text, "For user\n"+c.want+"\n"):
+				t.Errorf("%v, %s: no %q in\n%s", f, name, c.want, text)
+			case name == "unbound" && strings.Contains(text, "PAMvMCP user"):
+				t.Errorf("%v, %s: an account nobody bound:\n%s", f, name, text)
+			}
+		}
+	}
+}

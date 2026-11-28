@@ -971,7 +971,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 // --- users ---
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
-	us, err := s.store.ListUsers(r.Context())
+	us, err := s.usersWithSubjects(r) // each with the subjects they are bound to (Phase 50)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
@@ -1087,12 +1087,27 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "user not found")
 		return
 	}
+	// The subjects this human was bound to go with them (Phase 50); the row
+	// of the deletion says how many, so the end of a binding is on record
+	// whichever way it ended.
+	bound := 0
+	if subjects, err := s.store.ListUserSubjects(r.Context()); err == nil {
+		for _, b := range subjects {
+			if b.UserID == id {
+				bound++
+			}
+		}
+	}
 	if err := s.store.DeleteUser(r.Context(), id); err != nil {
 		writeError(w, storeStatus(err), "user not found")
 		return
 	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "user.delete", fmt.Sprintf("user:%s role:%s id:%d", u.Username, u.Role, id))
+	detail := fmt.Sprintf("user:%s role:%s id:%d", u.Username, u.Role, id)
+	if bound > 0 {
+		detail += fmt.Sprintf(" subjects_unbound:%d", bound)
+	}
+	s.audit(r.Context(), p.Name, "user.delete", detail)
 	keys, err := s.store.ListAgentKeys(r.Context())
 	if err != nil {
 		s.log.Error("owner offboarding: listing agents failed; agents owned by the deleted user may still be active", "user", u.Username, "err", err)

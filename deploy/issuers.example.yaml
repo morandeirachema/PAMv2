@@ -12,7 +12,10 @@
 # issuer's tokens are a person's, obtained for an agent: `sub` is the human,
 # the agent is the client the token was issued to (act.sub, else client_id,
 # else azp) and is bound with identity.client; leave it out for an issuer
-# whose tokens are the agents' own. The file is reloaded
+# whose tokens are the agents' own. A person who works through such an agent
+# and may also approve is bound to their `sub` here with
+# POST /api/users/{id}/subjects (Phase 50), so four-eyes knows them whatever
+# id the provider issues. The file is reloaded
 # within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in force.
 issuers:
   # Kubernetes projected service-account tokens: ask for the audience in the

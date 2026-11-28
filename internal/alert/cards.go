@@ -35,21 +35,33 @@ func ParseFormat(s string) (Format, error) {
 	return "", fmt.Errorf("alert: format must be json, slack or teams, got %q", s)
 }
 
+// forWhom is the session's user as a card names them: the `sub`, and the
+// PAMvMCP human bound to it when there is one.
+func (a *Approval) forWhom() string {
+	if a.ForUserAccount == "" {
+		return a.ForUser
+	}
+	return a.ForUser + " (PAMvMCP user " + a.ForUserAccount + ")"
+}
+
 // Approval is a parked call as a card shows it: what a human needs to decide,
 // never a credential. Args is a bounded, redacted summary of the arguments.
 type Approval struct {
 	CallID string `json:"call_id"`
 	Agent  string `json:"agent"`
 	Owner  string `json:"owner"`
-	// ForUser is the human behind the session that parked the call (Phase 47).
-	ForUser    string         `json:"for_user,omitempty"`
-	ActorChain string         `json:"actor_chain,omitempty"`
-	Tool       string         `json:"tool"`
-	Args       string         `json:"args"`
-	Rule       string         `json:"rule,omitempty"`
-	Reason     string         `json:"reason,omitempty"`
-	ExpiresAt  time.Time      `json:"expires_at"`
-	Approvers  []ApproverLink `json:"approvers,omitempty"`
+	// ForUser is the human behind the session that parked the call (Phase 47);
+	// ForUserAccount the PAMvMCP human bound to them, when there is one (Phase
+	// 50): who an opaque `sub` is.
+	ForUser        string         `json:"for_user,omitempty"`
+	ForUserAccount string         `json:"for_user_account,omitempty"`
+	ActorChain     string         `json:"actor_chain,omitempty"`
+	Tool           string         `json:"tool"`
+	Args           string         `json:"args"`
+	Rule           string         `json:"rule,omitempty"`
+	Reason         string         `json:"reason,omitempty"`
+	ExpiresAt      time.Time      `json:"expires_at"`
+	Approvers      []ApproverLink `json:"approvers,omitempty"`
 	// More counts eligible humans beyond the links minted (MaxLinks).
 	More int `json:"more_approvers,omitempty"`
 }
@@ -123,7 +135,7 @@ func slackMessage(ev Event) map[string]any {
 		plain("Tool: "+a.Tool, 1900), plain("Expires: "+a.ExpiresAt.UTC().Format(time.RFC3339), 1900),
 	}
 	if a.ForUser != "" {
-		fields = append(fields, plain("For user: "+a.ForUser, 1900))
+		fields = append(fields, plain("For user: "+a.forWhom(), 1900))
 	}
 	if a.Rule != "" {
 		fields = append(fields, plain("Rule: "+a.Rule, 1900))
@@ -204,7 +216,7 @@ func teamsMessage(ev Event) map[string]any {
 	} else {
 		facts := []any{fact("Agent", a.Agent), fact("Owner", a.Owner), fact("Tool", a.Tool), fact("Expires", a.ExpiresAt.UTC().Format(time.RFC3339)), fact("Call", a.CallID)}
 		if a.ForUser != "" {
-			facts = append(facts, fact("For user", a.ForUser))
+			facts = append(facts, fact("For user", a.forWhom()))
 		}
 		if a.ActorChain != "" {
 			facts = append(facts, fact("Actor chain", a.ActorChain))

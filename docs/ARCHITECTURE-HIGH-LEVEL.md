@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–49 shipped (v0.1.50) (status column below).
+> Last updated: 2026-11-28 · Reflects: Phases 0–50 shipped (v0.1.51) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -171,6 +171,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 | **A stop for one target** | An approver or an administrator disables one target with a reason: it is absent for every agent on every replica exactly as an ungranted target is (no listing, every tool refused, no `request_access`, its upstream tools gone from `tools/list`), and its credentials, grants and pinned tools stay. A refused call is recorded as stopped, not failed, so it is nobody's risk signal; enabling restores the target as it was | ✅ Phase 46 |
 | **The human behind a session** | An issuer declared `delegation: user` mints a person's token for an agent, which is bound by the client the token was issued to. The session carries that person: policy reads `caller.user`, every row of the call says for whom, a parked call and a delegation keep the user, that person cannot approve the call, and the session and its resume tokens are bound to agent and person together. The owner stays the accountable human | ✅ Phase 47 |
+| **Who that person is** | An administrator binds a PAMvMCP human to the (issuer, subject) pairs they sign in with. Four-eyes resolves the binding when a decision is taken: that human is refused the calls made for them and gets no decision link, whatever id the token carries, and the queue and the card name them. If the binding cannot be read, nothing is decided. Policy and the record keep the `sub` | ✅ Phase 50 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 | **Kubernetes discovery** | Off by default. With PAMvMCP's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ Phase 37 |
@@ -368,7 +369,7 @@ sequenceDiagram
     BR->>AC: tool_call.pending_approval
     BR-->>Ag: {status: pending_approval, call_id, resume_token, expires_at}
     Ap->>BR: GET /api/approvals · POST /api/approvals/{id}/approve
-    BR->>BR: approver ∈ rule's groups · approver ≠ agent owner · agent still valid
+    BR->>BR: approver ∈ rule's groups · approver ≠ agent owner, ≠ the person the call is for · agent still valid
     BR->>AC: approval.granted
     BR->>BR: execute (JIT) and remember the outcome
     Ag->>BR: tools/call collect_result {resume_token} (single use, bound to this agent)
@@ -451,6 +452,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 50 (v0.1.51).** Who the person behind a session is: one component row; §6.2 the decision excludes the person the call is for, by the binding of who they are and not only by the name in the token. No change to zones or flows. |
 | 2026-11-28 | **Phase 49 (v0.1.50).** The review of Phases 45–48 (G56–G59). No change to zones, components or flows: a lease and a sweep were sized to what they cover, and a page and a message say what they should. |
 | 2026-11-28 | **Phase 48 (v0.1.49).** Upstreams that need a login: one component row. Zone 3 gains a party PAMvMCP talks to on its own behalf, the upstream's authorization server, named by the upstream; the administration listener gains one route a browser reaches without a key (the callback), whose only credential is a signed single-use state. Zone 1 still never holds a token of zone 3. |
 | 2026-11-28 | **Phase 47 (v0.1.48).** The human behind a session: one component row; §6.2 four-eyes covers the person a call was made for. No change to zones. The actor is still the agent and the accountable human still its owner; what is new is a third party the record names, taken from a token the operator's identity provider signed and from nothing the agent says. |

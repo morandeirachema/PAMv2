@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–49 shipped (v0.1.50). Every statement was read
+> Last updated: 2026-11-28 · Reflects: Phases 0–50 shipped (v0.1.51). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -367,6 +367,17 @@ forget it. A parked call stores it (`parked_calls.for_user`) and the person it n
 approve the call (§11). A delegation stores it too, so the child acts for the same person
 (§14.3). Nothing an agent sends can set it: the only source is a token signed by an issuer the
 operator declared.
+
+**Who that person is.** A `sub` is whatever the identity provider issues, usually an id that
+is nobody's PAMvMCP username, so comparing it with the approver's name would recognise almost
+no one. Two things close that. The identity also carries **which issuer named the user**
+(`Identity.UserIssuer`), and it travels wherever the user does: to the parked call
+(`parked_calls.for_user_issuer`), to a delegation and down its chain, and back onto the
+identity an approved call runs under. And an administrator **binds** a PAMvMCP human to the
+(issuer, subject) pairs they sign in with (`user_subjects`, `POST /api/users/{id}/subjects`):
+the issuer must be one declared `delegation: user`, the subject is matched byte for byte, and
+one pair names one human. The decision resolves that binding (§11). Policy and the record do
+not: `caller.user` and `user:` stay the `sub`, so nothing already written changes meaning.
 
 ## 6. Authorization: three layers, all required
 
@@ -768,8 +779,13 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
 3. the decider is an administrator, or belongs to one of the rule's `approvers` (matched against
    the human's name, role and groups);
 4. **four eyes**: the decider is not the agent's owner, nor the owner of any agent in a
-   delegation chain, nor the human the call was made for (the session's user, §5.4). There is
-   no administrator exception;
+   delegation chain, nor the human the call was made for (the session's user, §5.4): someone
+   whose username is the `sub`, or the human bound to that (issuer, subject). The binding is
+   read now, by `Broker.SessionAccount`, so one made while the call waited counts; the same
+   function and the same `Excluded` decide who gets a decision link and what the queue and the
+   card show. If the binding cannot be read the gate does not open for anyone: the decision
+   is refused (`four-eyes-unchecked`, `503`) and the call stays parked. There is no
+   administrator exception;
 5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's
    delete succeeds, so two humans cannot both execute;
 6. the agent still authenticates (its key is still active, or its delegation still resolves);
@@ -1157,7 +1173,7 @@ Eighteen tables, created by numbered SQL files embedded in the binary and applie
 | Area | Tables |
 |---|---|
 | Inventory | `targets`, `credentials`, `target_grants`, `upstream_pins` |
-| Identities | `agent_keys`, `users`, `delegations` |
+| Identities | `agent_keys`, `users`, `user_subjects`, `delegations` |
 | The record | `audit_events`, `chain_events`, `call_args`, `call_results` |
 | Approvals | `parked_calls`, `resume_tokens`, `call_outcomes`, `approval_links` |
 | Keys and state | `key_material`, `settings`, `reviews` |
@@ -1255,6 +1271,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | Phase 50 (v0.1.51): §5.4 who the person behind a session is (the issuer beside the `sub`, the binding of a human to the subjects they sign in with); §11 gate 4 resolves it and fails closed; the table list gains `user_subjects`. |
 | 2026-11-28 | Phase 49 (v0.1.50): the review of Phases 45–48; no statement here changed (the lease of §9.7 is now sized from the token request's bound). |
 | 2026-11-28 | Phase 48 (v0.1.49): §9.7 upstreams that need a login (start, callback, the per-call mint with rotation, the end; the pending login as a credential; `user_login`); §2 `oauthlogin`; §9 the credential kinds; §14.2 the table of what replaces what; §16 three rows; §19 two limits; §20 `api/oauth_login.go`. |
 | 2026-11-28 | Phase 47 (v0.1.48): §5.4 the human behind a session (the token of a `delegation: user` issuer, the agent bound by client, the subject, where the user is written); §5.1 the subject with a user; §7 `caller.user`; §11 four eyes over the session's user; §14.3 a delegation carries it. |
