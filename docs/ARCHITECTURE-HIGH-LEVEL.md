@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–46 shipped (v0.1.47) (status column below).
+> Last updated: 2026-11-28 · Reflects: Phases 0–47 shipped (v0.1.48) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -169,6 +169,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Policy rehearsal** | Judge one would-be call under the live policy; replay the recorded calls through a candidate policy and list the verdicts that would change; `-checkpolicy` for CI. Nothing runs, nothing is chained | ✅ Phase 20 |
 | **Kill switch** | One cluster-wide stop and a per-agent kill, thrown by approvers or administrators with a reason: calls denied before policy, collections and decisions refused, sessions and listings still answering; one store row every replica reads within a second; nothing parked is lost | ✅ Phase 22 |
 | **A stop for one target** | An approver or an administrator disables one target with a reason: it is absent for every agent on every replica exactly as an ungranted target is (no listing, every tool refused, no `request_access`, its upstream tools gone from `tools/list`), and its credentials, grants and pinned tools stay. A refused call is recorded as stopped, not failed, so it is nobody's risk signal; enabling restores the target as it was | ✅ Phase 46 |
+| **The human behind a session** | An issuer declared `delegation: user` mints a person's token for an agent, which is bound by the client the token was issued to. The session carries that person: policy reads `caller.user`, every row of the call says for whom, a parked call and a delegation keep the user, that person cannot approve the call, and the session and its resume tokens are bound to agent and person together. The owner stays the accountable human | ✅ Phase 47 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 | **Kubernetes discovery** | Off by default. With PAMvMCP's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ Phase 37 |
@@ -379,6 +380,10 @@ While the **kill switch** (Phase 22) is engaged, step 1 is answered `denied` bef
 token. A stop loses nothing in this flow; releasing it lets the flow continue where it was. Killing
 one agent instead withdraws its parked calls outright and suspends its key on every replica.
 
+When the session is **for a person** (Phase 47), every row above carries `user:`, the queue and
+the card at step 4 show for whom the call was made, and step 5 refuses that person as it refuses
+the owner: the one who asked through the agent is not the second pair of eyes.
+
 If the call's **target is disabled** (Phase 46) when step 4 comes, the decision is taken and
 recorded, step 7 refuses instead of executing, the approver reads why, and the agent collects the
 refusal an agent without the target gets.
@@ -445,6 +450,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Phase 47 (v0.1.48).** The human behind a session: one component row; §6.2 four-eyes covers the person a call was made for. No change to zones. The actor is still the agent and the accountable human still its owner; what is new is a third party the record names, taken from a token the operator's identity provider signed and from nothing the agent says. |
 | 2026-11-28 | **Phase 46 (v0.1.47).** A stop for one target, the third incident stop beside the kill switch and the per-agent kill: one component row; §6.2 says what happens to a call parked for a target that is then disabled. No change to zones. The authorization a call needs is unchanged; what a target's row can now also say is that nobody reaches it. |
 | 2026-11-28 | **Phase 45 (v0.1.46).** Approvals from a standard MCP client: collecting and withdrawing a parked call are tools (`collect_result`, `withdraw_call`) as well as methods. No change to zones; one component row; §6.2 step 8 is a tool call, answered outside the broker's loop. |
 | 2026-11-28 | **Phase 44 (v0.1.45).** The review of Phases 31–43 (G50–G55). No change to zones or components. One property is added to every flow in §6: what is recorded after an execution or a decision no longer depends on the agent or the approver staying connected. |

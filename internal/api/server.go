@@ -431,7 +431,7 @@ func (w *statusWriter) WriteHeader(code int) {
 
 // audit appends a best-effort audit event; a failure is logged, never hidden.
 func (s *Server) audit(ctx context.Context, actor, action, detail string) {
-	if err := s.store.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail}); err != nil {
+	if err := s.store.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail + sessionUserField(ctx, actor)}); err != nil {
 		s.log.Error("audit append failed", "action", action, "err", err)
 	}
 }
@@ -439,7 +439,33 @@ func (s *Server) audit(ctx context.Context, actor, action, detail string) {
 // mustAudit appends an audit event and returns the error, for paths where an
 // unrecorded action must not stand (credential and agent lifecycle).
 func (s *Server) mustAudit(ctx context.Context, actor, action, detail string) error {
-	return s.store.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail})
+	return s.store.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail + sessionUserField(ctx, actor)})
+}
+
+type agentKey struct{}
+
+// withAgent marks a front-door request's context with the identity it was
+// authenticated as, so every trail row written under that agent while the
+// request is served can say which human the session is for (Phase 47).
+func withAgent(ctx context.Context, id *agentid.Identity) context.Context {
+	return context.WithValue(ctx, agentKey{}, id)
+}
+
+// sessionUserField is the ` user:"…"` of a trail row written under an agent
+// for a human (Phase 47): the row's actor is the agent the request was
+// authenticated as, or the agent whose call is executing (a parked call runs
+// on its approver's request). Rows under anyone else, and every row of an
+// agent acting on its own, get nothing. It is appended here, once, so no
+// row a tool writes during a call can forget it.
+func sessionUserField(ctx context.Context, actor string) string {
+	id, _ := ctx.Value(agentKey{}).(*agentid.Identity)
+	if id == nil {
+		id = broker.IdentityOf(ctx)
+	}
+	if id == nil || id.AgentName != actor {
+		return ""
+	}
+	return broker.UserField(id)
 }
 
 // --- JSON helpers ---

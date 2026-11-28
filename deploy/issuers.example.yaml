@@ -8,7 +8,11 @@
 # `ca_file` pins the TLS roots used to fetch the keys. `scopes` (Phase 28,
 # with PAM_OAUTH_RESOURCE set) is `enforce` (default: the token's `scope`
 # must cover what it asks) or `ignore` (attested workload tokens that carry
-# no scope, such as the two below). The file is reloaded
+# no scope, such as the two below). `delegation: user` (Phase 47) says the
+# issuer's tokens are a person's, obtained for an agent: `sub` is the human,
+# the agent is the client the token was issued to (act.sub, else client_id,
+# else azp) and is bound with identity.client; leave it out for an issuer
+# whose tokens are the agents' own. The file is reloaded
 # within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in force.
 issuers:
   # Kubernetes projected service-account tokens: ask for the audience in the
@@ -25,3 +29,12 @@ issuers:
     jwks_url: https://oidc.spire.example.internal/keys
     audience: pamvmcp
     scopes: ignore
+  # An identity provider your people sign in with, through an MCP client that
+  # acts for them (OAuth authorization code), or a service that exchanges
+  # their token (RFC 8693). The session then carries the person: policy reads
+  # caller.user, every row says user:, and that person cannot approve the call.
+  # Bind the agent with identity.client, never identity.subject.
+  # - issuer: https://login.example.com
+  #   jwks_url: https://login.example.com/.well-known/jwks.json
+  #   audience: pamvmcp
+  #   delegation: user

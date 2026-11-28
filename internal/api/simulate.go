@@ -10,6 +10,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
@@ -89,6 +90,10 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		// make it (Phase 31): delegator, chain, root owner and subset come
 		// from the stored row, never from the request.
 		Delegation int64 `json:"delegation"`
+		// User judges the call as made in a session for that human (Phase
+		// 47): what caller.user would be. A what-if the asker supplies; with a
+		// delegation the row's own user is the one that counts.
+		User string `json:"user"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -122,6 +127,10 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "agent not found")
 		return
 	}
+	if len(in.User) > jwtid.MaxUserLen {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("user is at most %d bytes", jwtid.MaxUserLen))
+		return
+	}
 	if in.Args == nil {
 		in.Args = map[string]any{}
 	}
@@ -133,10 +142,14 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	// The identity is rebuilt from the stored key row, never from the request:
 	// the owner and every attribute policy may read come from the registry.
-	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k)}
+	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: in.User}
 	if del != nil {
 		if id, err = agentid.DelegatedIdentity(r.Context(), s.store, del); err != nil {
 			writeError(w, http.StatusConflict, "the delegation's chain no longer resolves")
+			return
+		}
+		if in.User != "" && in.User != id.User {
+			writeError(w, http.StatusBadRequest, "user must be the delegation's own (or omitted): a delegation carries the user of the session it was minted in")
 			return
 		}
 	}
@@ -154,6 +167,9 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	p := principalFrom(r.Context())
 	detail := fmt.Sprintf("agent:%s tool:%s effect:%s rule:%s", broker.Field(k.Name, 64), broker.Field(in.Tool, 64), v.Effect, broker.Field(v.RuleID, 64))
+	if id.User != "" {
+		detail += " as_user:" + broker.Field(id.User, broker.MaxUserRunes)
+	}
 	if del != nil {
 		detail += fmt.Sprintf(" delegation:%d actor_chain:%s", del.ID, del.ActorChain)
 	}
@@ -274,6 +290,9 @@ walk:
 			if chain := agentid.SplitChain(f["actor_chain"]); len(chain) >= 2 {
 				id.Kind, id.ActorChain, id.Delegator = agentid.KindDelegated, chain, chain[len(chain)-2]
 			}
+			// A call made for a human (Phase 47) replays for that human: the
+			// row holds the whole name, so caller.user is what it was.
+			id.User = f["user"]
 			caller := broker.CallerOf(id)
 			from := verdictOf(live.Evaluate(caller, f["tool"], args))
 			to := verdictOf(cand.Evaluate(caller, f["tool"], args))

@@ -712,13 +712,16 @@ type agentRequest struct {
 	ExpiresInDays int    `json:"expires_in_days"`
 	agentContext
 	// Identity binds the agent to a workload identity instead of a key
-	// (Phase 26): a token from Issuer whose subject is Subject.
+	// (Phase 26): a token from Issuer whose subject is Subject. For an issuer
+	// declared `delegation: user` (Phase 47) the tokens are a human's, and the
+	// agent is the Client they are issued to instead.
 	Identity *agentBinding `json:"identity"`
 }
 
 type agentBinding struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
+	Client  string `json:"client"`
 }
 
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
@@ -778,12 +781,24 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 		// for this subject authenticates it. The issuer must be one PAMvMCP is
 		// configured to trust, or the binding could never authenticate and
 		// would only reserve a name.
-		iss, sub := strings.TrimSpace(in.Identity.Issuer), strings.TrimSpace(in.Identity.Subject)
-		if iss == "" || sub == "" || len(iss) > maxBindingLen || len(sub) > maxBindingLen {
-			return nil, "", http.StatusBadRequest, fmt.Sprintf("identity needs issuer and subject, each at most %d characters", maxBindingLen)
+		iss, sub, client := strings.TrimSpace(in.Identity.Issuer), strings.TrimSpace(in.Identity.Subject), strings.TrimSpace(in.Identity.Client)
+		if iss == "" || len(iss) > maxBindingLen || len(sub) > maxBindingLen || len(client) > maxBindingLen {
+			return nil, "", http.StatusBadRequest, fmt.Sprintf("identity needs an issuer; issuer, subject and client are each at most %d characters", maxBindingLen)
 		}
 		if s.opts.Issuers == nil || !s.opts.Issuers().Known(iss) {
 			return nil, "", http.StatusBadRequest, "identity.issuer is not a configured issuer (PAM_AGENT_ISSUERS_FILE)"
+		}
+		// What the agent is bound by depends on whose tokens the issuer mints
+		// (Phase 47), and naming the wrong one is refused rather than stored:
+		// a subject under a `delegation: user` issuer would be a human's, and a
+		// client under any other issuer is a claim nothing compares.
+		switch userTokens := s.opts.Issuers().UserDelegation(iss); {
+		case userTokens && (client == "" || sub != ""):
+			return nil, "", http.StatusBadRequest, "this issuer is declared `delegation: user`: its tokens name a human in `sub`, so bind the agent with identity.client (the client its tokens are issued to), not identity.subject"
+		case !userTokens && (sub == "" || client != ""):
+			return nil, "", http.StatusBadRequest, "identity needs a subject (identity.client applies only to an issuer declared `delegation: user`)"
+		case userTokens:
+			sub = client // one column holds what the binding is compared with
 		}
 		k.Issuer, k.Subject = iss, sub
 	} else {
@@ -802,7 +817,12 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	}
 	identity := "identity:key"
 	if k.Bound() {
-		identity = "identity:jwt issuer:" + broker.Field(k.Issuer, 128) + " subject:" + broker.Field(k.Subject, 128)
+		// The row says which claim the binding is compared with.
+		claim := " subject:"
+		if s.opts.Issuers != nil && s.opts.Issuers().UserDelegation(k.Issuer) {
+			claim = " client:"
+		}
+		identity = "identity:jwt issuer:" + broker.Field(k.Issuer, 128) + claim + broker.Field(k.Subject, 128)
 	}
 	if err := s.mustAudit(ctx, p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity, extra)); err != nil {
 		_ = s.store.DeleteAgentKey(ctx, k.ID)

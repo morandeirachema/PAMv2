@@ -582,6 +582,12 @@ type ParkedCall struct {
 	// root agent's owner, the human the call is on behalf of.
 	ActorChain string   `json:"actor_chain,omitempty"`
 	Owners     []string `json:"owners,omitempty"`
+	// SessionUser is the human behind the session that parked the call (Phase
+	// 47): the `sub` of the token a `delegation: user` issuer minted for the
+	// agent; "" for an agent acting on its own. The call keeps it until it is
+	// decided: the decision's rows carry it, and that human may not approve it.
+	// The column is `for_user`: SESSION_USER is a reserved word in PostgreSQL.
+	SessionUser string `json:"session_user,omitempty"`
 }
 
 // ParkedCallStore persists parked calls. DeleteParkedCall is the claim: the one

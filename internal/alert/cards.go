@@ -38,9 +38,11 @@ func ParseFormat(s string) (Format, error) {
 // Approval is a parked call as a card shows it: what a human needs to decide,
 // never a credential. Args is a bounded, redacted summary of the arguments.
 type Approval struct {
-	CallID     string         `json:"call_id"`
-	Agent      string         `json:"agent"`
-	Owner      string         `json:"owner"`
+	CallID string `json:"call_id"`
+	Agent  string `json:"agent"`
+	Owner  string `json:"owner"`
+	// ForUser is the human behind the session that parked the call (Phase 47).
+	ForUser    string         `json:"for_user,omitempty"`
 	ActorChain string         `json:"actor_chain,omitempty"`
 	Tool       string         `json:"tool"`
 	Args       string         `json:"args"`
@@ -120,6 +122,9 @@ func slackMessage(ev Event) map[string]any {
 		plain("Agent: "+who, 1900), plain("Owner: "+a.Owner, 1900),
 		plain("Tool: "+a.Tool, 1900), plain("Expires: "+a.ExpiresAt.UTC().Format(time.RFC3339), 1900),
 	}
+	if a.ForUser != "" {
+		fields = append(fields, plain("For user: "+a.ForUser, 1900))
+	}
 	if a.Rule != "" {
 		fields = append(fields, plain("Rule: "+a.Rule, 1900))
 	}
@@ -198,6 +203,9 @@ func teamsMessage(ev Event) map[string]any {
 		}
 	} else {
 		facts := []any{fact("Agent", a.Agent), fact("Owner", a.Owner), fact("Tool", a.Tool), fact("Expires", a.ExpiresAt.UTC().Format(time.RFC3339)), fact("Call", a.CallID)}
+		if a.ForUser != "" {
+			facts = append(facts, fact("For user", a.ForUser))
+		}
 		if a.ActorChain != "" {
 			facts = append(facts, fact("Actor chain", a.ActorChain))
 		}

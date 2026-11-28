@@ -34,6 +34,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"auditStream", testAuditStream},
 		{"k8sTarget", testK8sTarget},
 		{"targetDisabled", testTargetDisabled},
+		{"sessionUser", testSessionUser},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })

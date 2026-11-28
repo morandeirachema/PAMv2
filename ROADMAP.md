@@ -522,7 +522,7 @@ standing against time-bound grants, agents by status and review coverage.
 > inspection of agent-to-agent traffic); left for later, an activity map over the chain and
 > ephemeral logins on SQL Server.
 >
-> Phases 45 and 46 shipped on 2026-11-28 (v0.1.46, v0.1.47); 47 and 48 remain.
+> Phases 45, 46 and 47 shipped on 2026-11-28 (v0.1.46 to v0.1.48); 48 remains.
 
 | What prompted it | Where it comes from | Phase |
 |---|---|---|
@@ -618,24 +618,49 @@ server and enables it again. `POST /api/targets/{id}/disable {reason}` and `/ena
 - Migration `0030` (`targets.disabled_at`, `disabled_by`, `disabled_reason`); two routes, two
   actions, no env var.
 
-### Phase 47 — The human behind a session ⬜ (v0.1.48)
+### Phase 47 — The human behind a session ✅ (2026-11-28, v0.1.48)
 
 `on_behalf_of` is the agent's owner, fixed when the agent is registered. When one agent serves
-several people, neither policy nor the record can tell them apart. Idira's policies name the
+several people, neither policy nor the record could tell them apart. Idira's policies name the
 users who may start a session and its audits carry the user beside the agent. An issuer in
 `PAM_AGENT_ISSUERS_FILE` may be declared `delegation: user`: its tokens are a human's, obtained
 for an agent (the OAuth 2.1 authorization-code flow the MCP authorization specification gives a
 client acting for a user, or an RFC 8693 token exchange).
 
-- In such a token `sub` is the human and the agent is the client it was issued to (`client_id`
-  or `azp`, or `act.sub` after a token exchange); the agent is bound by issuer and client instead
-  of issuer and subject. Nothing the agent declares is trusted: the user comes from the verified
-  token alone.
+- In such a token `sub` is the human and the agent is the client it was issued to (`act.sub`
+  after a token exchange, else `client_id`, else `azp`; none, or two that disagree, is a
+  refusal); the agent is bound by issuer and client (`identity.client`) instead of issuer and
+  subject, and the two bindings never cross. A token whose `sub` is the client itself has
+  nobody behind it. Nothing the agent declares is trusted: the user comes from the verified
+  token alone, bounded at 255 bytes.
 - The identity carries the session's user. Policy reads `caller.user`, absent for an agent acting
-  on its own, so a value operator on it never matches one. Every chain and trail row of the call
-  carries `user:`; a parked call keeps it; four-eyes excludes that user as it excludes the owner;
-  a delegation carries the root session's user; a run shows it.
-- Migration `0031` (`parked_calls.session_user`).
+  on its own, so a value operator on it never matches one. Every chain row of the call carries
+  `user:`, and so does every trail row written under the agent while it is served, appended in
+  one place so a tool cannot forget it; a parked call keeps it and the queue and the card show
+  it; four-eyes excludes that user as it excludes the owner, and no decision link is minted
+  for them; a delegation carries the root session's user and a chain keeps one; a run shows
+  it; an evaluation takes one and a replay reads each row's.
+- Beyond the entry as planned: the session id and the resume tokens are bound to the agent and
+  the user together (`Identity.Subject`), so one person's are useless under another's token.
+- Known boundary: four-eyes compares the approver's PAMvMCP username with the token's `sub`,
+  so it recognises the user only where the identity provider issues that name as `sub`. Rate,
+  budget and risk stay the agent's.
+- **Proof** (`jwtid.TestUserDelegation`, `TestDelegationInTheIssuersFile`;
+  `agentid.TestSubjectCarriesTheUser`, `TestDelegationChainKeepsOneUser`; `policy.TestCallerUser`;
+  storetest `sessionUser`; `api.TestAgentBoundByClient`, `TestTheHumanBehindASession`,
+  `TestAnAgentCannotDeclareAUser`): eighteen token shapes accepted or refused for the stated
+  reason, and the same claims inert under an ordinary issuer; an agent registered by client
+  only under a user issuer and by subject only under any other, and twelve bearers each
+  reaching the agent, or a 401, through the claim its issuer's kind names; three people behind
+  one agent: one allowed by name, one parked, the agent alone denied; every row of each session
+  naming its user and the agent's own none; a session and a resume token refused under another
+  person's token; the owner and the user refused as approvers and a third human deciding, with
+  the user on every row of the call; a delegated child acting, and recorded, for the root's
+  user; a replay under a policy that stops naming a user changing exactly her calls; and a
+  client name spelling `user:"alice"` staying a quoted client name. Ten probes, each failing
+  those tests.
+- Migration `0031` (`parked_calls.for_user`, `delegations.for_user`; not `session_user`, a
+  reserved word in PostgreSQL); no route, no action, no env var.
 
 ### Phase 48 — Upstreams that need a login ⬜ (v0.1.49)
 

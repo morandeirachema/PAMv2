@@ -31,6 +31,11 @@ type Delegation struct {
 	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
 	RevokedBy        string     `json:"revoked_by,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
+	// SessionUser is the human behind the root session the authority came
+	// from (Phase 47), "" when the root agent acted on its own. Every link of
+	// a chain carries the same one; the child's identity reads it from here,
+	// since the child presents this bearer and never the human's token.
+	SessionUser string `json:"session_user,omitempty"`
 }
 
 // Delegation states, as Status reports them.
