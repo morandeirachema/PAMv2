@@ -507,6 +507,105 @@ standing against time-bound grants, agents by status and review coverage.
 - **Proof**: `broker.TestExecutedRowSurvivesTheRequester`, `TestDecisionSurvivesTheApprover`, `TestClaimIsSettledWhenTheRequesterLeaves`, `TestArgsSummaryBounded`, `TestRefusedCallsKeepTheirArguments`, `TestOutcomeThatCannotBeStored`; `api.TestRequesterHangsUp` (the whole stack over HTTP, a client that hangs up on a running call and on a running approval) and `TestRequesterHangsUpPostgres` (the same on `pgx`, in CI), `TestApproverIsToldWhenTheOutcomeIsLost`, `TestScopeRefusalNamesTheRefusedRequest`; `pgstore.TestMigrationFiles`.
 - No migration (`0028` unused), no new action, no env var, no route. `docs/HOW-IT-WORKS.md` joins the living documents: the mechanism end to end, written from the code.
 
+## The next run: Phases 45–48
+
+> Written 2026-11-28. Two things prompted it. Connecting a standard MCP client to the front door
+> showed that the approval flow cannot be finished from one: collecting a parked call is a JSON-RPC
+> method of PAMvMCP's own, and a client hands its model the tools a server lists, not its methods.
+> And Idira kept shipping after the plan above was written (its sources were read on 2026-10-22):
+> [docs/RESEARCH-IDIRA-2026-11.md](docs/RESEARCH-IDIRA-2026-11.md) records what it released between
+> May and November 2026, with the sources and how far each could be verified, and sets every item
+> against what PAMvMCP does. Four gaps came out of the two. Order is a hard constraint: 47 gives 48
+> the human a per-user connection belongs to. Phase N ships as `v0.1.(N+1)` and keeps migration
+> `00(N−16)` whether or not it uses it. Left out, as before, is what needs an estate PAMvMCP does
+> not have (cloud discovery scanners and origin IDs, protection of developer tokens on endpoints,
+> inspection of agent-to-agent traffic); left for later, an activity map over the chain and
+> ephemeral logins on SQL Server.
+
+| What prompted it | Where it comes from | Phase |
+|---|---|---|
+| A standard client calls tools, not `broker/resume`: from Claude Code, Claude Desktop or an IDE agent an approved call runs and its result cannot be collected | connecting one, 2026-11-28 | 45 |
+| Disabling one MCP server cuts every agent off from it at once, and enabling restores it; reserved to administrators | Idira Secure AI agents (docs release notes, 2026-05-07) | 46 |
+| A policy that "ties together the users who can start a session, the agents they operate through, and the specific tools on a particular MCP server"; audits that carry agent and user identity | Idira *Access Policies for MCP Tool Execution* (2026-08-02) | 47 |
+| The broker as the OAuth client of an MCP server: it keeps the server's OAuth app, and *Automatic OAuth App Registration* registers it by DCR | Idira (2026-07-13, 2026-10-22) | 48 |
+
+### Phase 45 — Approvals from a standard MCP client ⬜ (v0.1.46)
+
+A parked call is collected with `broker/resume` and cancelled with `broker/withdraw`, two JSON-RPC
+methods of PAMvMCP's own (Phase 4, gap G23). A standard MCP client gives its model the tools the
+server lists and has no way to send another method, so from one a `require_approval` call is
+approved, runs, and its result can never be fetched: only `allow` rules are usable. Two native
+tools, `collect_result {resume_token}` and `withdraw_call {resume_token}`, do what the methods do,
+through the same `Broker.Resume` and `Broker.WithdrawByToken`.
+
+- They are answered by the dispatcher, not by `ProcessCall`: the token is a bearer, so it must
+  reach neither the chain's `args:` summary nor the argument store, and collecting what you parked
+  needs no rule, as now. The `resumed` and `withdrawn` rows are the ones the methods write.
+- Listed for every agent; the two names are reserved (no policy rule and no pinned upstream tool
+  may take them); under `PAM_OAUTH_RESOURCE` they need `pam:tools`; the kill switch holds them as
+  it holds the methods, without spending the token. The methods stay.
+- A `pending_approval` outcome and the server's `instructions` name the tool to call. The manual
+  §9 says what a standard client can and cannot do.
+- No migration (`0029` unused), no env var, no new action.
+
+### Phase 46 — A stop for one target ⬜ (v0.1.47)
+
+PAMvMCP can stop everything (the kill switch) or one agent (kill). Stopping one target means
+deleting it, which loses its credentials, its grants and its pinned tools. Idira disables one MCP
+server and enables it again. `POST /api/targets/{id}/disable {reason}` and `/enable`, behind the
+`approve` capability like the other incident stops.
+
+- A disabled target is absent for every tool, listing and delegation exactly as an ungranted one
+  is (`grantedTarget`); its upstream tools leave `tools/list` on every replica at the next
+  request; a call parked for it is refused when it would execute; `request_access` cannot open it.
+  Nothing is deleted, and enabling restores it as it was.
+- `target.disabled` and `target.enabled` in the trail under the human, written fail-closed as the
+  kill switch's rows are, and alerted; a call refused because its target is disabled is no
+  agent's risk signal. The console shows the state; the posture report counts disabled targets.
+- Migration `0030` (`targets.disabled_at`, `disabled_by`, `disabled_reason`).
+
+### Phase 47 — The human behind a session ⬜ (v0.1.48)
+
+`on_behalf_of` is the agent's owner, fixed when the agent is registered. When one agent serves
+several people, neither policy nor the record can tell them apart. Idira's policies name the
+users who may start a session and its audits carry the user beside the agent. An issuer in
+`PAM_AGENT_ISSUERS_FILE` may be declared `delegation: user`: its tokens are a human's, obtained
+for an agent (the OAuth 2.1 authorization-code flow the MCP authorization specification gives a
+client acting for a user, or an RFC 8693 token exchange).
+
+- In such a token `sub` is the human and the agent is the client it was issued to (`client_id`
+  or `azp`, or `act.sub` after a token exchange); the agent is bound by issuer and client instead
+  of issuer and subject. Nothing the agent declares is trusted: the user comes from the verified
+  token alone.
+- The identity carries the session's user. Policy reads `caller.user`, absent for an agent acting
+  on its own, so a value operator on it never matches one. Every chain and trail row of the call
+  carries `user:`; a parked call keeps it; four-eyes excludes that user as it excludes the owner;
+  a delegation carries the root session's user; a run shows it.
+- Migration `0031` (`parked_calls.session_user`).
+
+### Phase 48 — Upstreams that need a login ⬜ (v0.1.49)
+
+The gateway injects a bearer, a header, or a token minted from client credentials (Phase 27). An
+MCP server or an API that accepts only a user's OAuth login, as most hosted ones do, cannot be
+fronted. Idira makes the broker the server's OAuth client. A credential kind `oauth_login` on an
+`mcp` or `http` target does the same.
+
+- PAMvMCP finds the server's authorization server (RFC 9728 protected-resource metadata from its
+  401, RFC 8414 server metadata), registers itself by dynamic client registration (RFC 7591) or
+  takes a client id the administrator supplies, and an administrator completes one
+  authorization-code + PKCE consent in a browser: `POST /api/targets/{id}/oauth/start` answers the
+  URL, and the callback lands on the administration listener, bound to that start by a signed,
+  single-use state.
+- The refresh token rests in the vault under the credential's AAD. Each call gets an access token
+  minted from it (the minter of Phase 27; the request names the target as its RFC 8707
+  `resource`), refreshed and rotated as the server rotates it, never handed to the agent and
+  scrubbed from results like any opened secret. Revoking deletes it here and at the server's
+  revocation endpoint where it has one.
+- With Phase 47 a target may require each session user's own consent: that user's connection is
+  used for that user's calls only, and a call by a user with none is refused with where to make
+  one.
+- Migration `0032`.
+
 ## Sources for the plan (read 2026-10-22)
 
 Idira / CyberArk:

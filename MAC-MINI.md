@@ -124,7 +124,8 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 
 ## 4. What comes after
 
-Every phase of the roadmap has shipped; whatever comes next is not planned yet. With GitHub
+Phases 0–44 have shipped; Phases 45–48 are planned in `ROADMAP.md` (2026-11-28) and none needs a
+machine of its own yet. With GitHub
 Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
 to whatever still needs a machine of its own. Still open for later: the CI annotations say

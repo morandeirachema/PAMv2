@@ -180,6 +180,8 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 Built phase by phase, every phase functional end to end. Phases 0–44 have shipped; Phase 44 is
 the code review of Phases 31–43, recorded and closed in [Security Gaps](docs/SECURITY-GAPS.md).
+Phases 45–48 are planned: approvals from a standard MCP client, a stop for one target, the human
+behind a session, and upstreams that need a login.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.

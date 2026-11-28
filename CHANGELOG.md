@@ -4,7 +4,12 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
-_Nothing yet._
+- Roadmap: Phases 45–48 are planned (approvals from a standard MCP client, a stop for one
+  target, the human behind a session, upstreams that need a login). Nothing is built.
+- Research notes, dated snapshots and not living documents: `docs/RESEARCH-IDIRA-2026-11.md`
+  (Idira's releases for AI agents, May to November 2026) and `docs/RESEARCH-PAM-AI-2026-11.md`
+  (the AI features of the five leading PAM products, shipped and announced), each set against
+  PAMvMCP.
 
 ## v0.1.45 — 2026-11-28
 
