@@ -2,6 +2,12 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- Roadmap: Phases 49–50 are planned (the code review of Phases 45–48; a PAMvMCP human bound to
+  the subjects they sign in with, so four-eyes recognises the person behind a session). Nothing
+  is built.
+
 ## v0.1.49 — 2026-11-28
 
 - Phase 48: upstreams that need a login. An MCP server or an API that accepts only a user's

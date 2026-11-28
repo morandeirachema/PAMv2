@@ -34,7 +34,7 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.49** · Phases 0–48 shipped · no phase planned · 14 native tools ·
+- **Status**: **v0.1.49** · Phases 0–48 shipped · Phases 49–50 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -206,8 +206,9 @@ the code review of Phases 31–43, recorded and closed in [Security Gaps](docs/S
 Phase 45 lets a standard MCP client finish an approval (`collect_result` and `withdraw_call`
 are tools), Phase 46 stops one target without deleting it, Phase 47 puts the person behind a
 session in policy and in the record, and Phase 48 fronts upstreams that take only an OAuth
-login. Nothing further is planned in the [roadmap](ROADMAP.md); Phases 45–48 have had no code
-review yet.
+login. Phases 49–50 are planned in the [roadmap](ROADMAP.md): the code review of Phases 45–48,
+which have had none yet, and four-eyes that recognises the person behind a session by who they
+are, not by the name their token carries.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
