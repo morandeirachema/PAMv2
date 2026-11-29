@@ -4,6 +4,11 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
 
 ## Unreleased
 
+- Roadmap: Phases 51–53 are planned. They are the code review of Phase 50; a binding the human
+  proves by signing in at the identity provider in the same browser as their console, with an
+  issuer able to require that proof of whoever decides its users' calls; and OAuth logins that
+  complete only in the browser that started them, with each per-user login started by the
+  human it is for. Nothing is built.
 - CI: `actions/checkout@v7` and `actions/setup-go@v7`, which run on Node 24, replace `@v4` and
   `@v5`, which targeted the deprecated Node 20 and were being forced onto Node 24 by the runner.
   Every job is pinned to `ubuntu-24.04` instead of `ubuntu-latest`, so moving to Ubuntu 26 is a
