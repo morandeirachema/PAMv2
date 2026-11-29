@@ -10,10 +10,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -49,7 +49,7 @@ jobs:
   pgstore:
     # The store conformance suite against a live PostgreSQL: the only thing
     # holding memstore and pgstore to identical semantics.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -62,8 +62,8 @@ jobs:
           --health-cmd "pg_isready -U pamtest -d pamvmcp_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -79,7 +79,7 @@ jobs:
     # db_query's SQL Server leg (Phase 42) against a real server: the server's
     # own parse, the read-only user, ApplicationIntent and the commit. The
     # container's certificate is its self-signed fallback, hence require.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mssql:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -91,8 +91,8 @@ jobs:
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pam-Test-Pa55-2022 -Q 'SELECT 1' -b -o /dev/null"
           --health-interval 10s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
           check-latest: true
@@ -105,9 +105,9 @@ jobs:
 
 
   image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: docker build
         run: docker build -f deploy/docker/Dockerfile --build-arg VERSION=${GITHUB_REF_NAME} --build-arg COMMIT=${GITHUB_SHA::7} -t pamvmcp:ci .
       - name: image smoke
@@ -126,9 +126,9 @@ jobs:
           docker rm -f "$CID"
 
   manifests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: kubeconform
         # Pinned releases verified by SHA-256: this job used to fetch `latest`
         # and run an install script from `master`, which is both a supply-chain

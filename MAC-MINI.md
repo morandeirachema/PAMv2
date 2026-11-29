@@ -132,6 +132,7 @@ Phases 0–44 have shipped; Phases 45–48 are planned in `ROADMAP.md` (2026-11-
 machine of its own yet. With GitHub
 Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
-to whatever still needs a machine of its own. Still open for later: the CI annotations say
-`actions/checkout@v4` and `actions/setup-go@v5` target the deprecated Node 20, and
-`ubuntu-latest` moves to Ubuntu 26.
+to whatever still needs a machine of its own. CI moved to `actions/checkout@v7` and
+`actions/setup-go@v7` (Node 24) on 2026-11-30, and every job runs on `ubuntu-24.04` rather than
+`ubuntu-latest`, so the move to Ubuntu 26 is a change made on purpose and not one the runner
+makes for us.

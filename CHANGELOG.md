@@ -2,6 +2,13 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- CI: `actions/checkout@v7` and `actions/setup-go@v7`, which run on Node 24, replace `@v4` and
+  `@v5`, which targeted the deprecated Node 20 and were being forced onto Node 24 by the runner.
+  Every job is pinned to `ubuntu-24.04` instead of `ubuntu-latest`, so moving to Ubuntu 26 is a
+  deliberate change.
+
 ## v0.1.51 — 2026-11-28
 
 - Phase 50: the person behind a session, by who they are. Phase 47 names the human behind a
