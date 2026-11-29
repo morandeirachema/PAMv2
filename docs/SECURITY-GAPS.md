@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–50 (v0.1.51); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-30 · Reflects: Phases 0–50 (v0.1.51); G60–G63 are open, every other finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -21,6 +21,11 @@
 > covered, and of the request path they sit on; the toolchain run for real; the living documents
 > checked against the code by script. Each finding was confirmed against the code and, where it
 > describes behaviour, by a throwaway probe test (G50–G55, closed in Phase 44).
+>
+> **Review of 2026-11-30:** a code review of Phase 50 (`v0.1.50..v0.1.51`), which no audit had
+> covered, and of the paths a call and a decision take to reach it; the toolchain run for real;
+> the living documents checked against the code by script; each behavioural finding reproduced by
+> a throwaway probe test before it was recorded (G60–G63).
 
 ## How to read this
 
@@ -1005,10 +1010,145 @@ holds and wrong about where it goes. The one call that marshals it, in `sealLogi
 `#nosec G117` with that reason, as every deliberate hit is; `gosec` at every confidence is clean
 over the code the four phases added.
 
+## Review of Phase 50 (2026-11-30)
+
+Phase 50 (the person behind a session, by who they are) shipped after the review of Phases 45–48
+and no audit had covered it. It put the issuer beside the `sub` on identities, parked calls and
+delegations, and let an administrator bind a PAMvMCP human to the (issuer, subject) pairs they
+sign in with. Four-eyes then resolves that binding when a decision is taken.
+
+**What was read.** Every non-test source `v0.1.50..v0.1.51` added or changed (26 files, about 730
+added lines). Beyond those, the paths that reach them:
+- the token verifier's user claims and the agent binding;
+- the delegation chain;
+- the broker's parking, `Decide` and the queue;
+- the decision links' mint, page and POST;
+- the alert cards;
+- both stores' bindings, and migration `0034`;
+- the console's Work with Users and approval screens.
+
+The phase also made "one (issuer, subject) names one human" true. Every place that still keys a
+person on the `sub` alone was read with that in mind: the gateway's per-user connections, the
+inventory tool, a login's start and pin, and policy's `caller.*`.
+
+**What was run.** All were clean, except for the four findings below:
+- `go build`, `go vet` and `staticcheck`;
+- `gosec`, at high confidence as CI runs it, and at every confidence over the whole tree. The
+  latter gave 17 low-confidence G101 hits, all on string constants Phase 50 did not write, and
+  none on a line it did;
+- `govulncheck`;
+- `go test -race ./...`.
+
+**What was compared by script.** Every `PAM_*` variable the code reads (73), every route it
+registers (76) and every audit action it writes (89), against the manual and the low-level
+document. Also the 26 migration files against the low-level document, and every test the roadmap
+names for Phase 50 against the code. Phase 50 introduced no difference.
+
+**Not covered:** the PostgreSQL live suites, which run in CI; and the in-process test servers,
+read only as far as the tests lean on them.
+
+Every finding was checked against the code before it was recorded. G60 and G61 were also
+reproduced by throwaway probe tests, described under each.
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 0 | — |
+| High | 0 | — |
+| Medium | 1 | a per-user upstream connection is matched by the `sub` alone, so the same `sub` from another user issuer rides another person's connection |
+| Low | 2 | a decision link is spent by a refusal that leaves the call waiting and says to try again; an answer says nothing changed when the change could not be undone |
+| Hardening | 1 | policy cannot tell which issuer vouched for `caller.user` |
+
+Verified sound (not findings):
+- An agent key is bound to one issuer, so the subject that a session and a resume token are bound
+  to (`agent-key:<id>;user=<sub>`) cannot be shared by the same `sub` from two issuers.
+- `Decide`, the queue, the card and the decision links resolve the binding through the one
+  `Broker.SessionAccount` and decide through the one `Excluded`, at decision time. A binding made
+  while a call waits refuses a link already issued.
+- A lookup that fails refuses the decision, mints no link and fails the queue, rather than being
+  read as "nobody".
+- A binding is held to what a token's `sub` is held to, and is matched byte for byte under an
+  issuer that is compared exactly.
+- A binding and an unbinding are each recorded or undone. A deleted user's bindings go with them,
+  in both stores (the cascade, and memstore's loop).
+- The link page and the console escape everything the phase added. Policy and the record still
+  read the verified `sub`.
+
+### G61. A per-user upstream connection is matched by the `sub` alone — open
+
+Medium. A target created with `user_login` (Phase 48) serves each call with the OAuth connection
+of the human the call is made for, and refuses a call for anyone who has not connected. Here is
+how it finds that connection. `injectedHeaderFor` compares each `oauth_login` credential's
+`for_user` with the session's `sub`; `list_credentials` filters on the same comparison; and the
+start, the pin and the one-login-per-user rule (`credentials_oauth_login`, and memstore's check)
+key on `for_user` alone.
+
+Since Phase 50 a person is an (issuer, subject): the identity carries the issuer, and the manual
+says that "the same subject under another issuer is another identity". Two `delegation: user`
+issuers can issue the same `sub` to two different people. Sequential ids do this, and so do
+providers that use the username as the subject, where an account at one provider can be
+registered under another provider's subject.
+
+The failure needs a `user_login` target granted to agents of both issuers. A session from the
+second issuer then rides the first person's connection, and the upstream sees the first person
+act. The second person also cannot connect an account of their own, because the unique index
+already holds one for that `sub`.
+
+Reproduced: with two user issuers, an agent bound to each, and a `user_login` target granted to
+both, the person with subject `1001` at the first issuer connected their own upstream account.
+A token for subject `1001` from the second issuer then called `notes__query`: the call executed,
+and the upstream saw the first person's account (`corp-1001-upstream`).
+
+### G60. A decision link is spent by a refusal that leaves the call waiting — open
+
+Low. `linkDecide` (Phase 38) consumes a decision link before it calls `Decide`, because a link
+works once. The refusals that can follow the spend were permanent: not an approver, four-eyes,
+an agent that is no longer valid. The one transient refusal, the kill switch, is checked before
+the spend, so that "the human can click again once it is released".
+
+Phase 50 added a second transient refusal after the spend. When the session user's binding
+cannot be read, `Decide` answers `ErrFourEyesUnchecked`, and the approver is told "nothing was
+decided and the call is still waiting, try again". But the link is already spent. A second
+click on it answers 404, "this decision link is not valid", and the approver has to find the
+call in the console. Nothing unsafe follows: nobody is waved through, and the call stays parked.
+But the answer names a retry that the link cannot give.
+
+Reproduced: a call made for a bound user parked and minted bob a link. With the binding store
+unreachable, bob's POST answered `503 … try again`. With the store back, the same POST answered
+`404 this decision link is not valid`, while the call was still parked and nothing had run.
+
+### G62. An answer says nothing changed when the change could not be undone — open
+
+Low. Four handlers make a change, write the trail row with `mustAudit`, and undo the change when
+the row cannot be written:
+- the kill switch (Phase 22);
+- a target's stop (Phase 46);
+- a binding and an unbinding (Phase 50).
+
+When the undo fails too, they log it and still answer that nothing changed: "the binding was
+kept", "nothing was bound", "the target was not changed", "the kill switch was not changed". On
+PostgreSQL the trail and the state are in the same database. A connection lost between the change
+and its row is therefore the likely way for the trail to fail, and then the undo fails with it.
+
+The administrator is told a binding still stands when it was removed with no record. Removal is
+the direction that lets a person approve calls made for them again. In the same way, they are
+told a target was not enabled when it was.
+
+### G63. Policy cannot tell which issuer vouched for `caller.user` — open
+
+Hardening. `caller.user` (Phase 47) is the verified `sub`, and Phase 50 deliberately left it so,
+in order that a rule written before a binding existed keeps its meaning. But no `caller.*`
+attribute names the issuer. A rule that admits or requires approval for named users, and that
+names no agent, therefore matches the same `sub` from every `delegation: user` issuer.
+
+Adding a second user issuer silently widens such a rule to that issuer's users. An author who
+wants to say "this provider's 1001" has nothing to say it with. The narrowing that exists is
+indirect: an agent is bound to one issuer, so a rule that names its agents is not affected.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |
 | 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |
 | 2026-11-28 | Review of Phases 45–48 recorded: G56–G59 and one scanner note, all open. |
