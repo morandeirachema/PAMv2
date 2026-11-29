@@ -796,23 +796,163 @@ approving their own call. A PAMvMCP human is now bound to the subjects they sign
 
 ## What is left (after Phase 50)
 
-The closing run is shipped and no phase is planned. What the record says is open:
+The closing run is shipped. What the record said was open, and where it went:
 
 - ~~No code review has covered Phases 45–48~~: done, Phase 49 (G56–G59, closed).
 - ~~Four-eyes by name~~ (Phase 47): done, Phase 50.
 - **No code review has covered Phase 50** (`v0.1.50..v0.1.51`). It was built with mutation
-  probes and a run against the binary, which is not a review; the next one starts there.
+  probes and a run against the binary, which is not a review: planned, Phase 51.
 - **A binding is a statement, not a proof** (Phase 50): an administrator says which subject a
-  human signs in with. Proving it would take that human signing in to PAMvMCP through the same
-  identity provider, which nothing here does. Not planned.
+  human signs in with. Proving it takes that human signing in to PAMvMCP through the same
+  identity provider: planned, Phase 52.
 - **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
-  upstream account. Binding the consenting browser to a PAMvMCP human would need that human to
-  authenticate to PAMvMCP in the same browser, which nothing here does. Not planned.
+  upstream account. Binding the consenting browser to a PAMvMCP human takes that human
+  authenticating to PAMvMCP in the same browser: planned, Phase 53, on what Phase 52 builds.
 - Left out, as before: what needs an estate PAMvMCP does not have (cloud discovery scanners and
   origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
 - Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
   ([MAC-MINI.md](MAC-MINI.md)).
+
+## The sign-in run: Phases 51–53
+
+> Written 2026-11-30, when the maintainer chose the next run. After Phase 50 the record held a
+> review that was owed and two boundaries marked "not planned", and both boundaries came down to
+> one missing piece: a human who signs in to PAMvMCP, in a browser, through the identity
+> provider their sessions come from. The review comes first, as at the end of every run, so
+> anything it finds is closed before new code lands on top. Then that piece, and then its second
+> use. Order is a hard constraint: Phase 53 completes a consent only in a browser that Phase 52's
+> mechanism has bound to a human, and only for a subject that human has proven. Phase N ships as
+> `v0.1.(N+1)` and keeps migration `00(N−16)` whether or not it uses it.
+>
+> What does not change: humans still sign on to the console and the API with their own key, as
+> they do today. Signing in at the identity provider proves who a human is there. It does not
+> replace that key and it opens no session of its own. There is still no human session proxy.
+
+| What prompted it | Where it is on record | Phase |
+|---|---|---|
+| No code review has covered Phase 50 | What is left (after Phase 50) | 51 |
+| A binding is an administrator's statement: nothing checks that the subject is that human's, and a human nobody bound can approve the calls made for them | Phase 50, known boundary | 52 |
+| A login link is a bearer for one consent: whoever opens it connects their own upstream account, as the user it was started for | Phase 48; What is left (after Phase 50) | 53 |
+
+### Phase 51 — Fifth review, one commit each ⬜
+
+- A code review of Phase 50 (`v0.1.50..v0.1.51`), which no audit has covered: the 26 non-test
+  Go files it added or changed (about 780 lines), migration `0034`, the console's Work with
+  Users screens, and the path a call or a decision takes to reach them. The findings go in
+  [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) from G60 on, found by Phase 49's method. The
+  toolchain is run for real, with `gosec` at every confidence over the new code as well as CI's
+  settings. The living documents are compared with the code by script: variables, routes,
+  actions, migrations and the tests this roadmap names. Each behavioural finding is reproduced
+  by a throwaway probe before it is recorded.
+- Closed one commit each, in order of severity, every code fix with a test that fails on the
+  code before it. A review that finds nothing says so, with what it ran.
+- Migration `0035` is reserved for it.
+
+### Phase 52 — A binding proven by signing in ⬜
+
+Phase 50 binds a human to the subjects they sign in with on an administrator's word. With this
+phase a human proves a binding themselves. Signed on to the console with their own key, they
+sign in at the identity provider in the same browser, and the subject the provider's ID token
+names is bound to them as proven. An issuer can then require that whoever decides a call made
+for one of its users has proven who they are there. That is what makes the proof a check:
+four-eyes excludes a human who has proven their subject from the calls made for that subject,
+whatever an administrator stated or left out.
+
+- An issuer declared `delegation: user` may declare `signin:`. Its `client_id`, plus
+  `client_secret_file` for a confidential client, name a client registered by hand at that
+  provider with the redirect URI `<PAM_PUBLIC_URL>/api/signin/callback`. Its endpoints come from
+  the issuer's OpenID Connect discovery document, fetched under the issuer's `ca_file`. Startup
+  is refused on an issuer whose document does not name an authorization endpoint and a token
+  endpoint, or names another issuer, and on a `signin:` without `PAM_PUBLIC_URL`.
+- `POST /api/me/subjects/prove {issuer}` is open to any human with a user row, never an agent
+  and never the bootstrap key. It answers the provider's authorization URL (code flow, PKCE
+  S256, a nonce, scope `openid`). It also sets a cookie on the browser that asked: `HttpOnly`,
+  `Secure` when `PAM_PUBLIC_URL` is https, `SameSite=Lax`, scoped to the callback's path, for
+  ten minutes. The state is signed and single-use like a login's (Phase 48), and it is kept
+  only as a hash, beside the cookie's hash and the human it is for.
+- `GET /api/signin/callback` has no authz: the state and the cookie together are the
+  credential. It exchanges the code and verifies the ID token: signed by the issuer's keys
+  (the JWKS the front door already holds for it), `iss`, `aud` naming the sign-in client,
+  `azp` when present, `exp` and `iat`, and the nonce of that state. The `sub` is held to what
+  Phase 47 holds a session user's to. Then the binding:
+  - no binding yet: created, proven;
+  - the same human's stated binding: upgraded to proven;
+  - another human's stated binding: replaced, and the row names who lost it;
+  - another human's proven binding: refused.
+  Each outcome is recorded (`user.subject_proven`) or undone.
+- These bind nothing and say why on a plain page (`signin.refused`, throttled per address as
+  the link refusals are):
+  - the link opened in another browser, or a cookie without its state;
+  - a state that was spent, expired or never issued;
+  - a code minted for another client;
+  - an ID token for another audience, with another nonce, from another issuer, or signed by
+    another key.
+- `signin: {approvers: proven}` makes four-eyes require the proof for that issuer. A call made
+  for one of its session users is then decided only by a human with a proven binding at that
+  issuer. Anyone else is refused (`403`, `reason:approver-unproven`) and gets no decision link.
+  If a binding cannot be read, nobody decides, as in Phase 50.
+- `GET /api/users` shows how each binding was made (`stated` or `proven`) and when it was
+  proven. In the console, Work with Users shows the same, and the signed-on human's own menu
+  gains *Prove sign-in*.
+- Known boundary: PAMvMCP sees subjects, not people. A person with two accounts at the provider
+  can prove one and act through the other. A proof is only as good as the browser that holds
+  the PAMvMCP key.
+- **Proof** (planned): `oauthlogin/oauthtest` grows an OpenID provider (discovery, ID tokens,
+  the nonce). Over the whole stack:
+  - dana proves `00u7f3a9-dana` in her own browser, and four-eyes refuses her approval of her own
+    call though no administrator bound her;
+  - the same URL opened in erin's browser binds nothing;
+  - none of the refused cases above binds anything;
+  - with `approvers: proven`, an unproven approver is refused and gets no link;
+  - with the trail down, no binding stands.
+
+  Mutation probes, each of which fails at least one of these tests.
+- Migration `0036`: how a binding was made, and when, on `user_subjects`; a table of pending
+  sign-ins. Two routes, two actions. No env var: the sign-in client is declared in the
+  issuers file.
+
+### Phase 53 — A login only its human can complete ⬜
+
+In Phase 48 an administrator starts a login and hands over a consent URL, and whoever opens that
+URL connects their own upstream account to it. On a per-user target, that is the account of the
+user it was started for. In this phase every consent completes only in the browser that started
+it, and a per-user login is the act of the human it is for.
+
+- Every login start sets Phase 52's cookie on the browser that asked. The callback completes a
+  login only in that browser, so a consent URL passed to anyone else connects nothing.
+  - Shared logins: still started by an administrator, who now consents in their own browser.
+  - Per-user logins: on a `user_login` target, a human starts their own, from the console, with
+    `POST /api/me/logins {target}`, and only for a subject they have proven (Phase 52) at an
+    issuer that declares `signin:`. The connection is for that (issuer, subject), never one the
+    human typed.
+- Retired: an administrator's start of a per-user login for someone else (`user` in
+  `POST /api/targets/{id}/oauth/start`). It is refused, with a pointer to the human's own
+  start. A human disconnects their own login with `DELETE /api/me/logins/{id}`, which revokes
+  it at the server as an administrator's delete does.
+- A per-user connection carries the issuer beside the user (`for_user_issuer`). A call is
+  served only by the connection whose (issuer, subject) is the session's, so the same `sub`
+  under another user issuer never rides it. A connection made before the upgrade carries no
+  issuer and serves the `sub` as before until it is deleted, as a parked call does in Phase 50.
+- An agent refused for want of a connection is told where one is made: on the human's own
+  console, after *Prove sign-in*.
+- Known boundary: the consent is given at the upstream's authorization server, which PAMvMCP
+  does not control. What this phase binds is the browser that completes the consent to a
+  PAMvMCP human, not the upstream account to that human.
+- **Proof** (planned):
+  - a consent URL completed in another browser connects nothing, for a shared login and for a
+    per-user one;
+  - dana connects her own login and her agent's calls ride it, while a session with her `sub`
+    from another user issuer is refused;
+  - an administrator's start for dana is refused;
+  - erin cannot start a login for dana's subject;
+  - a connection from before the upgrade keeps serving until it is deleted;
+  - deleting her own login revokes it at the server.
+
+  Mutation probes, each of which fails at least one of these tests.
+- Migration `0037`: `for_user_issuer` on `credentials`; the browser's hash and the starting
+  human on `oauth_logins`. Two routes. The `user` field of the administrator's start is
+  retired.
 
 ## Sources for the plan (read 2026-10-22)
 

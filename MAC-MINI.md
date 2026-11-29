@@ -128,9 +128,9 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 
 ## 4. What comes after
 
-Phases 0–44 have shipped; Phases 45–48 are planned in `ROADMAP.md` (2026-11-28) and none needs a
-machine of its own yet. With GitHub
-Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
+Phases 0–50 have shipped; Phases 51–53 are planned in `ROADMAP.md` (2026-11-30), and none of them
+needs a machine of its own. Phase 52 adds migration `0036` and Phase 53 adds `0037`, both
+covered by the contract suite in CI's `pgstore` job. With GitHub Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
 to whatever still needs a machine of its own. CI moved to `actions/checkout@v7` and
 `actions/setup-go@v7` (Node 24) on 2026-11-30, and every job runs on `ubuntu-24.04` rather than

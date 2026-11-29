@@ -34,7 +34,7 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.51** · Phases 0–50 shipped · no phase planned · 14 native tools ·
+- **Status**: **v0.1.51** · Phases 0–50 shipped · Phases 51–53 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -209,8 +209,11 @@ are tools), Phase 46 stops one target without deleting it, Phase 47 puts the per
 session in policy and in the record, and Phase 48 fronts upstreams that take only an OAuth
 login, and Phase 50 lets four-eyes recognise the person behind a session by who they are: an
 administrator binds a human to the subjects they sign in with, and that human cannot approve
-the calls made for them whatever id their token carries. No phase is planned after it; what is
-left open is in the [roadmap](ROADMAP.md).
+the calls made for them whatever id their token carries. Phases 51–53 are planned in the
+[roadmap](ROADMAP.md): the code review of Phase 50, which has had none yet; a human who proves
+a binding by signing in at the identity provider in the same browser as their console, so that
+four-eyes need not take an administrator's word for it; and OAuth logins that complete only in
+the browser that started them, with a per-user login the act of the human it is for.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
