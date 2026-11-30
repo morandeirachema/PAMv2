@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–57 shipped (v0.1.58). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -793,6 +793,20 @@ it was owed. The run's parked calls are withdrawn, and the delegations its `dele
 minted are revoked with everything below them. It is an operator's stop: no risk score counts
 it.
 
+**A plan approved once** (`broker/plan.go`, `api/tool_plan.go`, Phase 58). `request_plan` names
+exact calls and why. The broker judges every step as it would judge the call, so one refused
+step refuses the plan, and parks the steps that need a human as one approval, for a group all
+their rules accept. The approver sees every step. Once approved, a call that policy would park
+spends a step instead, when it is the same agent's, in the same run, with the same tool,
+canonical arguments, rule and approvers, inside the window. It then runs once under the
+approver's name, and its rows say which step. The plan keeps its resume token's digest, so the
+agent can end it with `withdraw_call`; a stop of its run ends it too.
+
+**Asked again at the approval** (`Broker.refusedNow`, Phase 58). After a human approves and
+before the call runs, policy is evaluated again. The revalidator has refreshed the agent from
+the registry, because the parked row keeps no kind, environment or purpose. A deny, or a rule
+that now wants approvers the decider is not one of, wins: the call is `denied`, and nothing runs.
+
 ### 9.8 `request_access` and `release_access` (`api/tool_jit.go`)
 
 A grant is the only path to a target. `request_access` lets an agent *ask* for one bounded in
@@ -1386,6 +1400,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 58 (v0.1.59): §9.7 a plan approved once, and policy asked again at the approval. |
 | 2026-11-30 | Phase 57 (v0.1.58): §9.7 signals from the identity provider and a stop for one run. |
 | 2026-11-30 | Phase 56 (v0.1.57): §9.7 how PAMvMCP becomes a server's client (its metadata document, a signed assertion), which server answered (RFC 9207), scope challenges and the step-up. |
 | 2026-11-30 | Phase 55 (v0.1.56): §4.1 both eras, step 0 the `Origin` check, §4.1.1 a request of MCP 2026-07-28 (the checks, the methods, the mirrored arguments, the run); §9.7 an upstream of either era. |

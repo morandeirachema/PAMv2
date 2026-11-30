@@ -165,11 +165,15 @@ type Caller struct {
 	// rule that names users may say whose. Absent when there is no user, and
 	// for a call parked before the issuer was kept.
 	UserIssuer string
+	// Purpose is the agent's registered purpose (Phase 19), read by policy
+	// since Phase 58: what an administrator wrote the agent is for, never
+	// what the agent declares. Absent when none was recorded.
+	Purpose string
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer", "purpose"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -194,6 +198,8 @@ func (c Caller) attr(field string) (string, bool) {
 		return c.User, c.User != ""
 	case "user_issuer":
 		return c.UserIssuer, c.User != "" && c.UserIssuer != ""
+	case "purpose":
+		return c.Purpose, c.Purpose != ""
 	}
 	return "", false
 }

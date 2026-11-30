@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–57 shipped (v0.1.58) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -145,6 +145,8 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
 | **Both eras of MCP** | A client of MCP 2026-07-28, which sends no `initialize` and holds no session, is served request by request at the same address as one of an earlier revision, held to its `_meta` and to the headers that mirror its body; its run is keyed by the credential it was made with. `server/discover`. An `Origin` that is not listed is refused at both MCP doors. The gateway speaks each upstream's era, found out once per upstream | ✅ Phase 55 |
 | **A stop for one run** | An approver or administrator stops one run, a session or a modern run: its calls are refused (an operator's stop, no risk), its parked calls withdrawn, what it was owed not collected, the delegations it minted revoked | ✅ Phase 57 |
+| **Plans** | An agent states its exact calls and why (`request_plan`); each step is judged as its call would be, at once; the steps that need a human are approved together, once, by a group all their rules accept; each then runs once, by that agent, in that run, inside the plan's window, and every row names its step. Ended by its window, a stop of its run, or its agent's resume token | ✅ Phase 58 |
+| **Policy asked again at the approval** | Before an approved call (or a plan) runs, policy is evaluated again, of the agent as the registry now describes it: a rule changed to deny it, or to want other approvers, wins over the approval. The agent's registered purpose is a policy input (`caller.purpose`) and is shown to the approver beside every call | ✅ Phase 58 |
 | **Shared Signals receiver** | An identity provider that declares `signals:` pushes Security Event Tokens (RFC 8417/8935) to `/api/signals`: a revoked session or changed credential refuses the subject's earlier tokens, a disabled or purged account refuses the subject and suspends an agent; each SET verified by that issuer's keys, for PAMvMCP's audience, recent, acted on once | ✅ Phase 57 |
 | **Approvals from a standard client** | `collect_result` and `withdraw_call`: the end of an approval as tools, for clients that can call tools and nothing else. Listed for every agent, answered by the front door outside the broker's loop (no rule, and the resume token recorded nowhere), writing the rows `broker/resume` and `broker/withdraw` write | ✅ Phase 45 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
@@ -456,6 +458,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call. No new zone or flow: a plan is a tool call through the same front door and broker, parked through the same approval; its approved steps run as calls do, each named on the record. Policy is asked again at every approval, so a policy reload takes effect on calls already waiting. |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside. One new inbound flow: an identity provider pushes Security Event Tokens to the administration listener's public address (`/api/signals`), unauthenticated but each verified by the issuer's keys. A stop for one run is a new incident act beside the kill switch and the target stop. |
 | 2026-11-30 | **Phase 56 (v0.1.57).** PAMvMCP as an OAuth client by the rules of MCP 2026-07-28. One new flow: an authorization server fetches PAMvMCP's client metadata document and key set from the administration listener's public address (`/oauth/client.json`, `/oauth/jwks.json`), so that address must be reachable from it for that kind of login. |
 | 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 beside the earlier revisions, at the same address, and so do `/admin/mcp` and the gateway's client. No new zone or flow: a modern request crosses the same boundary, authenticated on its own; the `Origin` check now guards both MCP doors; a run is a session or a credential's modern run. |

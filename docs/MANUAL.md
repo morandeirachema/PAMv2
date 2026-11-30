@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–54 (v0.1.55). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–58 (v0.1.59). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -1684,7 +1684,10 @@ workload identity, §6.3.1, `delegated` for a delegated bearer, §6.11), the reg
 `caller.user`, the human behind the session (§6.3.4; absent for an agent acting on its own, so
 `{ in: [alice, dana] }` admits those two and nobody-at-all never, and `{ present: false }` is
 how a rule says "no person is behind this"), and `caller.user_issuer`, the issuer that vouched
-for that user (absent with no user, and for a call parked before v0.1.52 kept it). `not_agents`
+for that user (absent with no user, and for a call parked before v0.1.52 kept it), and
+`caller.purpose`, the purpose an administrator registered for the agent (§6.3; absent when none
+was, and never what the agent says, so `{ present: false }` is how a rule singles out agents
+registered without one). `not_agents`
 excludes an agent wherever it sits in a chain, so it cannot be escaped by delegating. The two context attributes are **absent** for an agent whose
 administrator set none, so a value operator on them never admits an agent without context:
 
@@ -2180,7 +2183,7 @@ everything an agent does on PAMvMCP is a tool, the end of an approval included:
 | Tool | Argument | What it does |
 |---|---|---|
 | `collect_result` | `resume_token` | The outcome of a call of yours that answered `pending_approval`. Until a human has decided it answers `pending_approval` again and the token stays alive; once decided it answers the call's own outcome (`executed` with its result, `denied`, `failed`) **once**, and the token is spent |
-| `withdraw_call` | `resume_token` | Cancels a call of yours that is still parked: nothing runs, nobody can approve it any more, and `collect_result` then answers `failed`, withdrawn |
+| `withdraw_call` | `resume_token` | Cancels a call of yours that is still parked: nothing runs, nobody can approve it any more, and `collect_result` then answers `failed`, withdrawn. The resume token of an approved `request_plan` ends that plan instead, before or after its outcome is collected (§10.5) |
 
 ```bash
 # the parked call answered {"status":"pending_approval","resume_token":"…","next":"…call collect_result…"}
@@ -2253,7 +2256,11 @@ the queue above for the humans who may decide it (the rule's `approvers`, and ad
   <name>)*, so an approver looking at an opaque id sees whose call it is.
 
 At decision time the agent is checked again: a key disabled, expired or deleted since the call
-parked is refused with `409` and the call is dropped. On approve, PAMvMCP runs the call itself,
+parked is refused with `409` and the call is dropped. Then **policy is asked again**, of the
+agent as the registry now describes it (its kind, environment and purpose, how it authenticates):
+a rule changed while the call waited to deny it, or to want approvers you are not one of, wins
+over your approval. The call is then `denied` (recorded after your `approval.granted`), nothing
+runs, and the agent collects the reason. On approve, PAMvMCP runs the call itself,
 right then, with the just-in-time credential; the approver's response carries the status and
 the agent's name, never the result. On deny, the `reason` you give is what the agent reads.
 
@@ -2475,6 +2482,67 @@ long as the token lives, and a static key's until it goes 30 minutes without a c
 key under another client name is another run. The stop is `run.stopped` under the human, and is
 alerted. `GET /api/runs` lists each stopped run with its `stopped` (who, why, when). A stop the
 trail cannot record is taken back (`503`).
+
+### 10.5 Approving a plan, not each call
+
+A task of ten changes is ten approvals, and a human approving the tenth is not reading it. The
+agent can instead state its plan, the exact calls and why, and a human approves it once:
+
+```json
+{"name": "request_plan", "arguments": {
+  "purpose": "rolling restart of the web tier after the nginx patch",
+  "minutes": 30,
+  "steps": [
+    {"tool": "ssh_exec", "args": {"target": "prd-web-01", "command": "systemctl restart nginx"}},
+    {"tool": "ssh_exec", "args": {"target": "prd-web-02", "command": "systemctl restart nginx"}},
+    {"tool": "list_targets", "args": {}}]}}
+```
+
+A rule must name `request_plan` (implicit deny, as for any tool); `effect: allow` lets every
+agent ask and leaves the steps to decide:
+
+```yaml
+  - id: plans
+    tool: request_plan
+    effect: allow
+```
+
+**Judged at once.** Each step is judged as its call would be: a reserved tool, another plan, an
+unknown tool, a tool outside a delegated subset, arguments its tool refuses, or a step policy
+denies refuses the whole plan (`denied`, naming the step). A step policy allows needs nobody; a
+plan of only such steps keeps nothing and answers that each call may be made as it is. At most
+20 steps and 120 minutes.
+
+**One approval.** The steps that need a human are parked as one call, decided by a group every
+one of their rules accepts. With no group in common the plan is refused; ask for two plans. The
+queue (`plan`: `purpose`, `minutes`, every step with `needs_approval`), the card and the page a
+decision link opens show every step and which of them your approval covers. Four-eyes holds as
+for a call: not the agent's owner, not the person the plan is made for. Beside every parked call,
+plan or not, the queue shows `agent_purpose`, the purpose an administrator registered for the
+agent. The plan's `purpose` is the agent's own words, and the card quotes it as such: judge the
+steps, not the story.
+
+**Running it.** Once approved, the plan is open for its `minutes`. A call policy would park runs
+at once, under your name, if all of these hold:
+- the same agent makes it, in the same run (session, or modern run);
+- its tool and canonical arguments equal a step your approval covered;
+- the rule that matches it is the one that did, naming the same approvers;
+- the step is unspent.
+
+Each step runs once. Its rows say `plan:"<plan call>#<step>"` beside `approver:`. Anything else
+(a changed argument, a second time, another run, another agent) waits for a human as always: a
+plan never widens what policy allows. Policy is asked again for each step, so a rule changed
+since to deny it or to name other approvers stops it.
+
+**Ending it.** A plan ends:
+- with its window;
+- with its run (§10.4);
+- when the agent hands `withdraw_call` the plan's resume token: while the plan waits, that
+  withdraws it like any call; once approved, before or after `collect_result`, it closes the
+  window. That is `broker.plan.ended` on the chain and the trail, with the count of steps not
+  run.
+
+Plans never approved, or past their window, are swept a day after they were asked for.
 
 ## 11. Fronting an upstream MCP server
 
@@ -2882,7 +2950,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `failed: no login on <target> for this user …` / `… made for no user` | The target was created with `user_login`: that person has no login (they connect their own: menu 15, `POST /api/me/logins`), their login is under another issuer with the same `sub`, a login from before v0.1.52 no longer serves because several user issuers are declared, or the session has no person behind it (§6.3.4) |
 | `400 several issuers are declared delegation: user` on `/pin` | Name the issuer the user signs in at: `{"user": …, "issuer": …}` |
 | `collect_result` → `failed: invalid, expired or already-used resume_token` (`broker/resume` → invalid token) | Spent already (an outcome is delivered once), expired, or you are not the agent that parked it |
-| `withdraw_call` → `failed: no parked call of yours matches that resume_token` | The call was decided, withdrawn or swept before you cancelled, or it is another agent's; `collect_result` fetches a decided call's outcome |
+| `withdraw_call` → `failed: no parked call or open plan of yours matches that resume_token` | The call was decided, withdrawn or swept before you cancelled, the plan already ended or expired, or it is another agent's; `collect_result` fetches a decided call's outcome |
 | The model never fetches an approved call's result | A standard client is not told when a human decides (§9.2): the model must call `collect_result` again with the `resume_token` it was given; if it lost the token, the call ran and the record has it, and the result is gone |
 | Startup or reload error `tool "collect_result" is reserved` | A rule names `collect_result` or `withdraw_call`; no rule decides them (§7): delete it |
 | `502 upstream discovery failed` on pin | The upstream refused or is unreachable: check the URL, the credential, TLS (`PAM_UPSTREAM_CA`) |
@@ -2897,6 +2965,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Phase 58 (v0.1.59): §10.5 approving a plan (`request_plan`: judged at once, one approval, each step once in its run, ended by its token, window or run); §10 policy asked again when an approved call runs; §7 `caller.purpose`; §9.2 `withdraw_call` ends an approved plan; the queue's `plan` and `agent_purpose`; troubleshooting. |
 | 2026-11-30 | Phase 57 (v0.1.58): §10.4 stopping one run; §6.3.5 signals from the identity provider (OpenID Shared Signals: the `signals:` block, what each event does, the refusals); §8 runs list their stop; §13 three rows. |
 | 2026-11-30 | Phase 56 (v0.1.57): §11.1 how PAMvMCP becomes a server's client (named, kept for that server only, its Client ID Metadata Document with a signed assertion, registration as the fallback; `registration`), the signing key and its rotation, which server answered (RFC 9207), scope challenges and the step-up; §5.2 the sign-in's issuer check; §13 three rows. |
 | 2026-11-30 | Phase 55 (v0.1.56): §9 clients of MCP 2026-07-28 (no `initialize`, `_meta`, the mirrored headers, the errors, a curl recipe); §8 runs of both eras; §3 `PAM_MCP_ALLOWED_ORIGINS`; §9.1 both eras; §11 upstreams of either era; §13 four rows. |

@@ -166,11 +166,14 @@ type Call struct {
 
 // Outcome is the terminal (or pending) result of a call.
 type Outcome struct {
-	CallID    string         `json:"call_id"`
-	Tool      string         `json:"tool,omitempty"`
-	SessionID string         `json:"session_id,omitempty"`
-	Status    Status         `json:"status"`
-	Result    map[string]any `json:"result,omitempty"`
+	CallID    string `json:"call_id"`
+	Tool      string `json:"tool,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	// Plan names the step of an approved plan the call ran as (Phase 58),
+	// `<plan call>#<step>`; "" for every other call.
+	Plan   string         `json:"plan,omitempty"`
+	Status Status         `json:"status"`
+	Result map[string]any `json:"result,omitempty"`
 	// Redactions counts the values removed from Result before it was handed
 	// out (Phase 21): the agent is told something was taken, never what.
 	Redactions  int        `json:"redactions,omitempty"`
@@ -239,6 +242,8 @@ type Broker struct {
 	killSwitch func(ctx context.Context) (bool, string)
 	// runStop reports whether a human stopped one run (Phase 57), and why.
 	runStop func(ctx context.Context, run string) (bool, string)
+	// plans keeps the plans of Phase 58; nil turns them off.
+	plans PlanStore
 
 	mu    sync.Mutex
 	calls map[string]Outcome
@@ -541,12 +546,22 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 		}
 	}
 
+	// A plan is judged step by step and parked as one approval (Phase 58).
+	if c.Tool == PlanTool && b.plans != nil {
+		return b.processPlan(ctx, id, c, out)
+	}
 	d := b.Engine().Evaluate(callerOf(id), c.Tool, c.Args)
 	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
 	switch d.Effect {
 	case policy.EffectDeny:
 		return b.finish(ctx, id, c, out, StatusDenied, d.Reason, false)
 	case policy.EffectRequireApproval:
+		// A step of an approved plan runs as that plan's approver decided it,
+		// once; anything else waits for a human as always.
+		if approver, step := b.spendPlanStep(ctx, id, c, d, argsHash, out.CallID); approver != "" {
+			out.Plan = step
+			return b.execute(WithApproved(ctx, approver), id, c, out)
+		}
 		return b.park(ctx, id, c, d, out)
 	case policy.EffectAllow:
 		return b.execute(ctx, id, c, out)
@@ -681,7 +696,7 @@ func callerOf(id *agentid.Identity) policy.Caller {
 		return policy.Caller{}
 	}
 	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment,
-		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User, UserIssuer: id.UserIssuer}
+		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User, UserIssuer: id.UserIssuer, Purpose: id.Purpose}
 }
 
 // ReasonNotDelegated is the denial a delegated identity gets for a tool
@@ -711,6 +726,9 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 	}
 	if approver := ApprovedBy(ctx); approver != "" && action == ActionToolCallRequested {
 		detail += " approver:" + Field(approver, 64)
+	}
+	if out.Plan != "" {
+		detail += " plan:" + Field(out.Plan, 64) // Phase 58: the step of an approved plan
 	}
 	if reason != "" {
 		detail += " reason:" + Field(reason, 200)

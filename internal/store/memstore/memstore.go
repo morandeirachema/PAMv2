@@ -44,6 +44,7 @@ type Memstore struct {
 	stoppedRuns map[string]store.StoppedRun    // Phase 57
 	signals     map[signalKey]store.SubjectSignal
 	spentSETs   map[signalKey]time.Time
+	plans       map[string]store.Plan // Phase 58, by the request_plan call
 }
 
 // New returns an empty store.
@@ -72,6 +73,7 @@ func New() *Memstore {
 		stoppedRuns: map[string]store.StoppedRun{},
 		signals:     map[signalKey]store.SubjectSignal{},
 		spentSETs:   map[signalKey]time.Time{},
+		plans:       map[string]store.Plan{},
 	}
 }
 

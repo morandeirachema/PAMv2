@@ -472,7 +472,7 @@ var adminTools = []adminTool{
 			if q == nil {
 				q = []broker.PendingApproval{}
 			}
-			return q, nil
+			return s.withPurposes(ctx, q), nil
 		},
 	},
 	{

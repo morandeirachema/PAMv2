@@ -341,6 +341,9 @@ func callDetail(id *agentid.Identity, c broker.Call, out broker.Outcome) string 
 	if out.RuleID != "" {
 		d += " rule:" + broker.Field(out.RuleID, 64)
 	}
+	if out.Plan != "" {
+		d += " plan:" + broker.Field(out.Plan, 64) // Phase 58: the step of an approved plan
+	}
 	// The record's reason: what the agent was told, except for a call a
 	// disabled target stopped, where the row names the stop (Phase 46).
 	if reason := broker.RecordReason(out); reason != "" {

@@ -2,8 +2,29 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## v0.1.59 — 2026-12-01
 
+- Phase 58: approve the plan, not each call.
+- `request_plan {purpose, minutes, steps: [{tool, args}]}`, the fifteenth native tool: at most
+  20 steps and 120 minutes.
+  - Every step is judged as its call would be, at once. A step its tool, its delegation or policy
+    refuses refuses the plan; a step policy allows needs nothing.
+  - The steps that need a human are parked as one approval, for a group every one of them accepts
+    (none: the plan is refused), with four-eyes, decision links and the card as for a call. The
+    queue (`plan`), the card and the link's page show every step and which of them it covers.
+  - Approved, the plan opens for its minutes. A call by the same agent in the same run, whose
+    tool, canonical arguments, rule and that rule's approver groups equal an unspent step, runs
+    once under the approver's name without parking. Its rows name the step
+    (`plan:"<plan>#<n>"`).
+  - It ends with its window, with a stop of its run, or when its agent hands `withdraw_call` the
+    plan's resume token, also after collecting (`broker.plan.ended`).
+- Policy is asked again whenever an approved call runs, of the agent as the registry now
+  describes it. A rule now denying the call, or wanting approvers the decider is not one of, wins
+  over the approval (`denied`, after `approval.granted`); a plan is judged again whole.
+- `caller.purpose` in policy: the purpose an administrator registered for the agent. The queue
+  (`agent_purpose`), the card and the link's page show it beside each call; a plan's own purpose
+  is shown quoted, as the agent's words.
+- Migration `0042_plans`.
 - Roadmap: a deep reading of the PAM Leaders, the identity providers and the agent standards
   (`docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md`) amends the planned Phases 58, 59 and 61. It
   adds re-evaluation of policy when an approved call runs and the agent's purpose in policy

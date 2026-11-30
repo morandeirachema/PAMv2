@@ -229,6 +229,49 @@ rules:
 	}
 }
 
+// TestCallerPurpose (Phase 58): caller.purpose is the purpose an
+// administrator registered for the agent, never what the agent declares. It
+// is absent for an agent registered without one, so no value operator
+// matches that agent: only `present: false` does.
+func TestCallerPurpose(t *testing.T) {
+	e, err := Load(strings.NewReader(`
+rules:
+  - id: patching
+    tool: t
+    when: { caller.purpose: "keeps the web tier patched" }
+    effect: allow
+  - id: not-patching
+    tool: u
+    when: { caller.purpose: { not: "keeps the web tier patched" } }
+    effect: allow
+  - id: unregistered
+    tool: v
+    when: { caller.purpose: { present: false } }
+    effect: require_approval
+    approvers: [sre]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ purpose, tool, want string }{
+		{"keeps the web tier patched", "t", "patching"},
+		{"reads dashboards", "t", ""},
+		{"", "t", ""},
+		{"reads dashboards", "u", "not-patching"},
+		{"", "u", ""},
+		{"", "v", "unregistered"},
+		{"reads dashboards", "v", ""},
+	} {
+		d := e.Evaluate(Caller{Agent: "bot", Purpose: c.purpose}, c.tool, nil)
+		if d.RuleID != c.want || (c.want == "" && d.Effect != EffectDeny) {
+			t.Errorf("purpose %q on %s matched %q (%s), want %q", c.purpose, c.tool, d.RuleID, d.Effect, c.want)
+		}
+	}
+	if _, err := Load(strings.NewReader("rules:\n  - id: x\n    tool: t\n    when: { caller.purposes: x }\n    effect: allow\n")); err == nil {
+		t.Fatal("a rule on caller.purposes, which does not exist, loaded")
+	}
+}
+
 // TestCallerUser (Phase 47): caller.user is the human behind the session. It
 // is absent for an agent acting on its own, so no value operator matches one
 // (a list of users, an exclusion, an equality): only `present: false` does.

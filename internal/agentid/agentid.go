@@ -35,6 +35,9 @@ type Identity struct {
 	// the store, never from anything the agent declares.
 	AgentKind   string
 	Environment string
+	// Purpose is the purpose an administrator recorded for the key (Phase
+	// 19), read by policy as caller.purpose since Phase 58.
+	Purpose string
 	// Kind is how the identity was established: KindKey (a static agent key)
 	// or KindJWT (a workload token bound to the agent, Phase 26); policy reads
 	// it as caller.identity_kind.
@@ -166,7 +169,7 @@ func (v *StaticVerifier) Verify(ctx context.Context, bearer string) (*Identity, 
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindKey}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: KindKey}
 	if k.ExpiresAt != nil {
 		id.ExpiresAt = *k.ExpiresAt
 	}

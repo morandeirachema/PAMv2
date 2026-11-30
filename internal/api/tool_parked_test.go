@@ -238,7 +238,7 @@ func TestWithdrawFromAStandardClient(t *testing.T) {
 		t.Fatalf("withdraw: %v", res)
 	}
 	r.want(r.do("POST", "/api/approvals/"+callID+"/approve", r.bob, nil, nil), 404)
-	if res := r.tool(r.botKey, r.sid, "withdraw_call", withdraw); res["isError"] != true || !strings.Contains(res["reason"].(string), "no parked call of yours") {
+	if res := r.tool(r.botKey, r.sid, "withdraw_call", withdraw); res["isError"] != true || !strings.Contains(res["reason"].(string), "no parked call or open plan of yours") {
 		t.Fatalf("a second withdrawal: %v", res)
 	}
 	// The cancellation is collectable, once, and it is the call's failure.
