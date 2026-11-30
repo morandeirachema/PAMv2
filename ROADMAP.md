@@ -1054,8 +1054,8 @@ The sign-in run is shipped. What the record says is open:
 
 ## What is left (after Phase 54)
 
-The sign-in run and its review are shipped, and no phase is planned. What the record says is
-open:
+The sign-in run and its review are shipped. The next run, below, comes from a new reading of the
+leaders and of the standards. What the record says is open:
 
 - **Subjects, not people** (Phase 52): someone with two accounts at the provider can prove one
   and act through the other. Not planned: PAMvMCP sees what the provider says.
@@ -1067,6 +1067,240 @@ open:
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
 - Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
   ([MAC-MINI.md](MAC-MINI.md)).
+
+## The next run: Phases 55–61
+
+> Written 2026-11-30, when the maintainer asked for the roadmap to be planned from the latest
+> features of Idira and the other Gartner leaders. The reading is
+> [docs/RESEARCH-LEADERS-MCP-2026-11.md](docs/RESEARCH-LEADERS-MCP-2026-11.md), which picks up
+> where the notes behind Phases 45–53 stopped.
+>
+> No vendor released anything for AI agents in the two days since those notes. The largest
+> change is in the protocol PAMvMCP speaks. MCP 2026-07-28 makes MCP stateless (no sessions, no
+> `initialize`), and a client of that revision fails against a server of an earlier one. It also
+> deprecates the client registration Phase 48 relies on. So that comes first.
+>
+> Then four things the leaders claim and PAMvMCP lacks:
+> - ending a session from outside, as Idira revokes one, by the Shared Signals standard;
+> - access scoped to a task, which Idira and Delinea state and Saviynt's intent-aware
+>   authorization reaches for;
+> - an activity map and least privilege from the record (Idira, BeyondTrust, Saviynt);
+> - credentials that exist only for the call on Kubernetes and SQL Server (Idira, Delinea).
+>
+> The run ends with its review, as every run has. Order is a hard constraint: 57 ends a run, a
+> notion 55 redefines, and 59 maps what 58's plans add. Phase N ships as `v0.1.(N+1)` and keeps
+> migration `00(N−16)` whether or not it uses it.
+>
+> Left out, as before: what needs an estate PAMvMCP does not have (agents on endpoints, which
+> both BeyondTrust and Palo Alto's Koi address; discovery across cloud and SaaS agent platforms;
+> inspection of LLM and agent-to-agent traffic). Also left out: Enterprise-Managed Authorization
+> for upstream logins, which needs the user's identity assertion that PAMvMCP does not hold.
+
+| What prompted it | Where it comes from | Phase |
+|---|---|---|
+| A client of MCP 2026-07-28 sends no `initialize` and no session, and fails against PAMvMCP | MCP 2026-07-28 (changelog, Streamable HTTP, versioning) | 55 |
+| Dynamic Client Registration is deprecated; a client must check `iss` (RFC 9207) and keep credentials to the server that issued them | MCP 2026-07-28 (authorization, client registration) | 56 |
+| A session revoked from outside, at once, when something is wrong | Idira (2026-11-19); OpenID SSF, CAEP and RISC (Final, 2025) | 57 |
+| Access scoped to the task and gone when it ends; actions judged against what was meant | Idira, Delinea; Saviynt IARA (2026-06-15) | 58 |
+| What each agent actually uses, and the least privilege that would do | Idira's activity map; BeyondTrust NHI Governance; Saviynt posture | 59 |
+| No standing credential for Kubernetes or SQL Server | Idira (zero standing privilege for databases, SQL Server included); Delinea (ephemeral credentials for databases and Kubernetes) | 60 |
+| Every run ends with a review | Phases 12, 18, 44, 49, 51, 54 | 61 |
+
+### Phase 55 — The front door speaks MCP 2026-07-28 ⬜
+
+PAMvMCP's front door is a server of the 2025 revisions: `initialize` opens a session, every later
+request presents its `Mcp-Session-Id`, and a run is a session. A client of 2026-07-28 sends
+neither, and fails. The front door becomes **dual-era**, as the revision allows:
+- A request whose `_meta` names 2026-07-28 is served statelessly, by the rules of that revision.
+- An `initialize` keeps today's session semantics, unchanged, for the clients that send one.
+- The gateway's client to upstream MCP servers becomes dual-era too.
+
+- **Modern requests.** `MCP-Protocol-Version` is required and must equal the body's
+  `_meta.io.modelcontextprotocol/protocolVersion` (400 `HeaderMismatch` otherwise). An unsupported
+  version is 400 `UnsupportedProtocolVersionError`, listing the supported ones.
+- **Discovery.** `server/discover` answers the versions, the capabilities and the server's
+  identity, and each result carries `serverInfo` in its `_meta`.
+- **Origin.** An `Origin` header is checked against an allowed list. An agent sends none, and a
+  browser's page from elsewhere is refused (403).
+- **Every request authenticates on its own,** as today. The checks that rode the session (the
+  subject a session was bound to, the client recorded at `initialize`) move to each request: the
+  client comes from `_meta.clientInfo`, recorded and bounded like today's.
+- **A run without a session.** Today a run is an MCP session, and the record, the risk score,
+  session recording and the coming stop for one run are keyed by it. A modern request has no
+  session. Its run is keyed by the verified credential instead: for a token, its `jti`, or else a
+  digest of the token, so a run lasts as long as the token; for a static key, the key and the
+  `clientInfo`, cut at a set idle time. Rows keep their `session_id` column, filled with that key.
+  `GET /api/runs` lists both eras.
+- **The gateway.** It speaks to an upstream in the modern revision first. On a 400 whose body is
+  not a modern error, it falls back to `initialize`, and remembers the answer per origin. Pinning
+  and drift work unchanged in both eras.
+- **Proof** (planned):
+  - a client that never sends `initialize` lists its tools, makes an allowed call, has one parked,
+    collects it with `collect_result`, and withdraws another, each with a version header;
+  - the same agent's legacy session works as before;
+  - header and body that disagree, an unsupported version, and an `Origin` from elsewhere are
+    refused;
+  - the run of a modern client is one run per token, in the record and in `GET /api/runs`;
+  - an upstream that speaks only 2026-07-28, and one that speaks only 2025-11-25, are both fronted.
+
+  Mutation probes, each of which fails at least one of these tests.
+- Migration `0039`, if the run key needs one. No new action.
+
+### Phase 56 — An OAuth client by the rules of 2026-07-28 ⬜
+
+Phase 48 registers PAMvMCP at an upstream's authorization server by Dynamic Client Registration,
+which 2026-07-28 deprecates. Phase 52 and Phase 48 also redeem a code without checking which
+server answered, which the revision makes a MUST (RFC 9207).
+
+- **Client ID Metadata Documents.** PAMvMCP publishes its client metadata at
+  `<PAM_PUBLIC_URL>/oauth/client.json`: `client_id` equal to that URL, `client_name`, the
+  `redirect_uris` of its login callback, the grant types, and `token_endpoint_auth_method`
+  `private_key_jwt` with a `jwks_uri`. The key is kept under custody, like the chain's, and can
+  be rotated.
+- **Registration order.** Where the authorization server advertises
+  `client_id_metadata_document_supported`, that URL is the `client_id` and PAMvMCP authenticates
+  with a signed assertion, so a login holds no client secret at all. Dynamic Client Registration
+  stays as the fallback, with `application_type: web`, and is recorded as such
+  (`registered:dcr`); a client named by hand stays first.
+- **`iss` (RFC 9207).** A login's and a sign-in's state record the issuer from the server's
+  validated metadata. The callback applies the revision's table before redeeming a code:
+  - a present `iss` is compared exactly;
+  - a missing one is refused where the server advertises it;
+  - on a mismatch, nothing is done with the `error` the response carries.
+- **Credentials bound to their server.** A client registered or kept for one authorization server
+  is never presented to another. Gap G68's reuse of a client is held to the issuer, not only the
+  token endpoint.
+- **Scope challenges.** Where an upstream answers `insufficient_scope`, the scopes it names are
+  recorded on the login, and the agent is told a human must connect again with them.
+- **Proof** (planned): `oauthtest` grows CIMD (it fetches PAMvMCP's document, holds it to its URL
+  and its redirect URIs, and verifies the assertion) and the `iss` parameter. Tests:
+  - a login with CIMD holds no client secret, and its token requests carry a signed assertion;
+  - a server without CIMD falls back to registration, on record;
+  - a mix-up (the right code returned with another server's `iss`) connects nothing and redeems
+    nothing, and the same for a sign-in;
+  - a missing `iss` where advertised is refused;
+  - a client is never presented to a second server.
+
+  Mutation probes, each of which fails at least one of these tests.
+- Migration `0040` (the issuer on a pending login and sign-in; the key under custody). A
+  public document at `/oauth/client.json` and its JWKS.
+
+### Phase 57 — Ending a session from outside ⬜
+
+Idira revokes a session when its sensors see something wrong, and the OpenID Shared Signals
+Framework is the standard way an identity provider tells others that a session or an account has
+ended. PAMvMCP can stop everything (the kill switch), an agent or a target, but not one run, and it
+hears nothing from the identity provider.
+
+- **A stop for one run.** `POST /api/runs/{run}/stop {reason}` is for approvers and
+  administrators, like the other stops. From then on, that run's calls are refused, its parked
+  calls withdrawn, the delegations minted in it revoked, and its resume tokens collect nothing.
+  For a modern run (Phase 55) the credential the run is keyed by is refused until it expires. It
+  is recorded and alerted, and it is no agent's risk signal (gap G41's rule).
+- **A Shared Signals receiver.** An issuer may declare `signals:` in the issuers file, as it
+  declares `signin:`. PAMvMCP then accepts Security Event Tokens (RFC 8417) pushed to
+  `<PAM_PUBLIC_URL>/api/signals` (RFC 8935). Each is verified by that issuer's keys, held to
+  PAMvMCP's audience, and spent once by its `jti`.
+  - CAEP `session-revoked` and `credential-change` for a user stop every run of that user under
+    that issuer, and refuse their tokens issued before the event.
+  - RISC `account-disabled` refuses that user until `account-enabled`, and `account-purged`
+    refuses them for good.
+  - The same three, for an agent's workload subject, stop that agent's runs, and a disabled
+    account suspends it.
+
+  Every signal and what it did is recorded.
+- **Proof** (planned): `jwtidtest` grows a transmitter. Tests:
+  - a revoked session stops dana's two runs on two agents, and no one else's;
+  - her token from before the event is refused, and one minted after it is accepted;
+  - a disabled account is refused until it is enabled;
+  - a SET signed by another key, for another audience, replayed, or about an issuer that declares
+    no signals changes nothing;
+  - a run stopped by hand refuses its calls, its parked call and its delegate's.
+
+  Mutation probes, each of which fails at least one of these tests.
+- Migration `0041` (stopped runs; refused subjects and their time; spent `jti`). Two routes.
+
+### Phase 58 — Approve the plan, not each call ⬜
+
+Every parked call is decided alone, so a task of ten changes is ten approvals, and approval
+fatigue is how a human ends up approving what they did not read. Idira and Delinea scope access
+to a task and end it with the task. Saviynt judges actions against what was meant, without saying
+how that is known. PAMvMCP makes it explicit: the agent states the plan, a human approves it once,
+and the plan's calls run.
+
+- **The plan.** `request_plan {purpose, steps: [{tool, args}], minutes}` is a native tool. The
+  plan is evaluated as its calls would be: a step policy denies is refused at once, and a step it
+  allows needs no approval. The steps that need one are parked as **one** approval, with
+  four-eyes, decision links and the card as for a call. The approval shows every step in full.
+- **Running it.** Once the plan is approved, a call whose tool and arguments equal a step
+  (canonical JSON) runs without parking again, inside the window, once per step. Anything else is
+  judged by policy as always: a plan never widens what policy allows. Each row of a step's call
+  names the plan (`plan:`).
+- **Ending it.** It is withdrawn by the agent (`withdraw_call` takes a plan's token), expires with
+  its window, and is stopped with its run (Phase 57).
+- **Proof** (planned):
+  - a plan of three restarts is approved once and its three calls run;
+  - a fourth, unplanned call is parked as before;
+  - a step with one argument changed is not the step;
+  - a step runs once;
+  - a step policy denies is refused at request time;
+  - the owner, and the person the plan is made for, cannot approve it;
+  - an expired plan runs nothing.
+
+  Mutation probes, each of which fails at least one of these tests.
+- Migration `0042` (plans and their steps). One native tool; `request_plan` joins the reserved
+  names if it is answered outside the broker.
+
+### Phase 59 — What each agent uses, and the least that would do ⬜
+
+Idira maps agent activity over ninety days; BeyondTrust and Saviynt govern towards least privilege
+and surface over-privileged access. PAMvMCP records every call and reviews unused grants, but
+nobody can see at a glance what an agent actually touches, nor what it holds and never uses.
+
+- **The activity map.** `GET /api/activity?since=` (`read_audit`) answers, per agent and per
+  person behind its sessions, the targets, tools, rules and outcomes of the period, with counts
+  and the last use. It is built from the chain and the record of plans (Phase 58). There is a
+  console screen, and an admin MCP tool.
+- **Least privilege, proposed.** New access-review findings:
+  - `rule_unmatched`: a policy rule no call matched in the period;
+  - `tool_unused`: a tool an agent may call and never called.
+
+  And `GET /api/activity/policy`: the narrowest policy that would have allowed what was done.
+  It is handed to the policy rehearsal (Phase 20), so its effect on the record is shown before
+  anyone adopts it. It is never applied by PAMvMCP.
+- **Proof** (planned): over a recorded period the map counts exactly what the chain holds. The
+  findings name the rule and the tool that were idle. The proposed policy, rehearsed on the same
+  record, changes no recorded allow into a deny, and denies what was never asked.
+- Migration `0043`, if the map needs an index.
+
+### Phase 60 — No standing credential for Kubernetes or SQL Server ⬜
+
+Phase 35 mints a database role per call on PostgreSQL, and Phase 34 an SSH certificate per call.
+Kubernetes still uses a vaulted, long-lived service-account token, and SQL Server a vaulted
+read-only user. Idira states zero standing privilege for databases, SQL Server included, and
+Delinea ephemeral credentials for databases and Kubernetes.
+
+- **Kubernetes.** A credential kind `k8s_token_request`. The vault holds the token of a minting
+  service account whose only right is to create tokens for named service accounts. Per call,
+  PAMvMCP asks the API server's TokenRequest for a token of the target service account, valid for
+  the API's minimum, bound to the call and never stored. It is recorded (`k8s.token_issued`)
+  before it is used.
+- **SQL Server.** `ephemeral_role` on an `mssql` target, as Phase 35 on PostgreSQL. Per call: a
+  login and a user with a random password, made a member of the credential's template role, used
+  for that call, then dropped. A drop that fails is recorded and swept.
+- **Proof** (planned):
+  - Kubernetes against the in-process API server: the vaulted token never reaches a call, and the
+    per-call token is refused after its life;
+  - SQL Server in `mssqltest`, and in CI's `mssql` job: the login exists only for its call, a
+    failed drop is retried, and the template's rights are all it has.
+- Migration `0044`. A live cluster check is added to [MAC-MINI.md](MAC-MINI.md); CI has no
+  cluster.
+
+### Phase 61 — Seventh review, one commit each ⬜
+
+- A code review of Phases 55–60 by the method of Phases 49, 51 and 54. The findings go in
+  [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) and are closed one commit each.
+- Migration `0045` is reserved for it.
 
 ## Sources for the plan (read 2026-10-22)
 

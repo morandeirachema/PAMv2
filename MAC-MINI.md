@@ -128,7 +128,9 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 
 ## 4. What comes after
 
-Phases 0–54 have shipped and no phase is planned in `ROADMAP.md`. Every migration is covered by
+Phases 0–54 have shipped; Phases 55–61 are planned in `ROADMAP.md` (2026-11-30). Phase 60 will add a
+live Kubernetes check here (per-call service-account tokens through TokenRequest), which CI cannot
+run; its SQL Server half runs in CI's `mssql` job. Every migration is covered by
 the contract suite in CI's `pgstore` job. With GitHub Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
 to whatever still needs a machine of its own. CI moved to `actions/checkout@v7` and

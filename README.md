@@ -34,7 +34,7 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.55** · Phases 0–54 shipped · no phase planned · 14 native tools ·
+- **Status**: **v0.1.55** · Phases 0–54 shipped · Phases 55–61 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -214,8 +214,15 @@ upstream connection one person's by `sub` and issuer, and gave policy `caller.us
 Phase 52 lets a human prove that binding by signing in at the identity provider in the same
 browser as their console, and an issuer require that only proven humans decide its users' calls.
 Phase 53 makes an OAuth consent complete only in the browser that started the login, and a
-per-user login the act of the human it is for. No phase is planned after Phase 54; what is left
-open is in the [roadmap](ROADMAP.md).
+per-user login the act of the human it is for. Phases 55–61 are planned in the
+[roadmap](ROADMAP.md), from a new reading of the leaders and of the standards:
+- the front door and the gateway speaking the stateless MCP 2026-07-28;
+- an OAuth client by that revision's rules;
+- ending a session from outside (a stop for one run, Shared Signals);
+- approving a plan once rather than each call;
+- an activity map, and least privilege from the record;
+- per-call credentials for Kubernetes and SQL Server;
+- the run's review.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
