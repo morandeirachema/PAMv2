@@ -315,12 +315,37 @@ func (e *Exporter) release(ctx context.Context) {
 	held := e.lease
 	e.lease = ""
 	e.mu.Unlock()
-	if held == "" {
+	if held != "" {
+		err := e.st.SwapSetting(ctx, LeaseKey, held, leaseFree)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, store.ErrConflict) {
+			e.cfg.Log.Warn("siem lease not released; it lapses at its expiry", "err", err)
+			return
+		}
+	}
+	// A lease write the shutdown interrupted may have been committed all the
+	// same: the database can finish a query its client stopped waiting for,
+	// and the exporter then holds a lease it never recorded. The lease is
+	// recognised as this exporter's by its nonce, which no other replica
+	// writes, and freed; anyone else's is left alone.
+	cur, err := e.st.GetSetting(ctx, LeaseKey)
+	if err != nil || !e.ours(cur) {
+		if held != "" {
+			e.cfg.Log.Warn("siem lease not released; another replica holds it", "replica", e.cfg.Replica)
+		}
 		return
 	}
-	if err := e.st.SwapSetting(ctx, LeaseKey, held, leaseFree); err != nil {
+	if err := e.st.SwapSetting(ctx, LeaseKey, cur, leaseFree); err != nil {
 		e.cfg.Log.Warn("siem lease not released; it lapses at its expiry", "err", err)
 	}
+}
+
+// ours reports whether a stored lease is this exporter's own.
+func (e *Exporter) ours(v string) bool {
+	f := strings.Fields(v)
+	return len(f) == 3 && f[1] == e.cfg.Replica && f[2] == e.nonce
 }
 
 // leaseLapsed reports whether a stored lease no longer holds anyone.
