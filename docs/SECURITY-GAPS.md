@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–53 (v0.1.54); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-30 · Reflects: Phases 0–53 (v0.1.54); G64–G68 are open, every other finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -26,6 +26,9 @@
 > covered, and of the paths a call and a decision take to reach it; the toolchain run for real;
 > the living documents checked against the code by script; each behavioural finding reproduced by
 > a throwaway probe test before it was recorded (G60–G63).
+>
+> **Review of 2026-11-30, second:** a code review of Phases 52–53 (`v0.1.52..v0.1.54`) by the same
+> method (G64–G68).
 
 ## How to read this
 
@@ -1217,10 +1220,125 @@ Six mutation probes each fail one of them: the attribute never present; present 
 not passed by the broker; not derived by the rehearsal, or by the replay; and the replay reading
 the presenter instead of the root.
 
+## Review of Phases 52–53 (2026-11-30)
+
+Phases 52 and 53 (a binding proven by signing in; a login only its human can complete) shipped
+after the review of Phase 50 and no audit had covered them. They made PAMvMCP an OpenID Connect
+relying party, added two unauthenticated callbacks that a browser cookie binds, gave humans
+routes of their own (`/api/me/subjects/prove`, `/api/me/logins`), and added a requirement on who
+may decide.
+
+**What was read.** Every non-test source `v0.1.52..v0.1.54` added or changed (27 files, about
+2,060 added lines): `jwtid` and its test provider, `internal/signin`, the sign-in and login
+handlers, both stores' proofs and sign-in states, migrations `0036` and `0037`, the broker's
+`Unproven`, the decision links, `main`'s checks and sweep, and the console's Prove Sign-in and
+Work with My Logins. With them, the paths a sign-in, a login and a decision take to reach them,
+and the configuration they read (`PAM_PUBLIC_URL`, the issuers file).
+
+**What was run.** All were clean, except for the five findings below:
+- `go build`, `go vet` and `staticcheck`;
+- `gosec`, at high confidence as CI runs it, and at every confidence over the whole tree. The
+  latter gave 18 low-confidence G101 hits, all on lines the two phases did not write;
+- `govulncheck`;
+- `go test -race ./...`.
+
+**What was compared by script.** Every `PAM_*` variable (73), route (80) and audit action (91)
+against the manual and the low-level document; the migrations; and every test the roadmap names
+for the two phases. The phases introduced no difference.
+
+**Not covered:** the PostgreSQL live suites, which run in CI; and the test providers (`jwtidtest`'s
+OpenID provider, `oauthtest`), read only as far as the tests lean on them.
+
+Each finding was reproduced by a throwaway probe before it was recorded, as described under each.
+
+| Severity | Count | Theme |
+|---|---|---|
+| Critical | 0 | — |
+| High | 0 | — |
+| Medium | 0 | — |
+| Low | 4 | a second start in one browser breaks the first; a public address with a path breaks every sign-in and login; a key file's unused `ca_file` stops an upgrade; a refusal names the wrong cause |
+| Hardening | 1 | any human with a proven account can make PAMvMCP register a new OAuth client at an upstream on every start |
+
+Verified sound (not findings):
+- A sign-in's and a login's states are separated by prefix and by MAC label, and so are their
+  PKCE verifiers and the OpenID nonce: none can be presented as another.
+- The code is exchanged at the token endpoint of the issuer the state was minted for, and the ID
+  token must name that issuer, so a mix-up between two providers proves nothing.
+- The starts need a key in a header, so no cross-site request can begin one in someone's
+  browser; and the callbacks need both the state and the cookie.
+- A proof never takes another human's proof. Every proof is recorded or undone exactly, under
+  the binding's own id.
+- An unproven approver is refused by `Decide` and sent no link through the one `Unproven`. A
+  lookup that fails decides nothing and spends no link.
+- A per-user login is chosen among the starter's proven accounts, and is re-checked against
+  them when the consent returns.
+- Nothing the two phases added puts a code, a token, a state, a cookie or a client secret in
+  the chain, the trail, a page or a log line.
+
+### G64. A second start in one browser breaks the first — open
+
+Low. Every login start sets the same cookie, `pamvmcp_login` on `/api/oauth/callback` (Phase 53),
+and every sign-in start sets `pamvmcp_signin` on its callback (Phase 52). A browser keeps one
+cookie per name and path, so a second start replaces the first one's cookie. When the first
+consent comes back it is refused as "started in another browser", which it was not, and the
+login is spent. An administrator who opens two upstreams' consents in two tabs connects only the
+second, and a human with two per-user targets does the same. The test rig did not show it,
+because it kept cookies by state rather than as a browser does.
+
+Reproduced: two shared logins started in one cookie jar for the public address. The first
+consent answered `403 This login was started in another browser`; the second completed.
+
+### G65. A public address with a path breaks every sign-in and login — open
+
+Low. `PAM_PUBLIC_URL` may carry a path, for a reverse proxy that serves PAMvMCP under a prefix,
+and decision links and OAuth redirect URIs honour it. The two cookies of Phases 52 and 53 are
+scoped to `/api/signin/callback` and `/api/oauth/callback`, from the root. A browser therefore
+never presents them at `<prefix>/api/…/callback`, and no sign-in or login can complete there.
+Before Phase 53 a shared login worked behind such a proxy. The console, which is where these
+flows start, also calls the API by absolute paths (`/api/…`), so under a prefix it reaches
+nothing at all.
+
+Reproduced: with `PAM_PUBLIC_URL=https://pam.example.test/pam`, a start's cookie had the path
+`/api/oauth/callback`, and a cookie jar sent nothing to the redirect URI
+`https://pam.example.test/pam/api/oauth/callback`.
+
+### G66. A key file's unused `ca_file` stops an upgrade — open
+
+Low. Phase 52 builds every issuer's web client, and reads its `ca_file`, in `jwtid.New`, also for
+an issuer whose keys are a file (`jwks_file`) and that fetches nothing. Before it, `ca_file` was
+read only for a `jwks_url`. An issuers file that names a `ca_file` beside a `jwks_file`, and that
+file is absent or unreadable, loaded at v0.1.52 and is refused at v0.1.54. The server then does
+not start, or a reload is refused.
+
+Reproduced: the same declaration (`jwks_file` and `ca_file: /nonexistent/ca.pem`) built a
+verifier at `v0.1.52` and failed with `ca_file: open /nonexistent/ca.pem` at `v0.1.54`.
+
+### G67. A refusal names the wrong cause — open
+
+Low. When `Broker.Unproven` cannot read whether the approver has proven an account (Phase 52),
+`Decide` answers `ErrFourEyesUnchecked`, which is right. But the REST answer and the decision
+link's refusal before the spend both say "the user this call was made for could not be
+resolved". An approver or an operator is sent to look at the wrong lookup.
+
+Reproduced, by `api.TestALinkOutlivesAnUnreadableProof`: with proofs unreadable, the link's page
+and the REST answer both name the session's user.
+
+### G68. Any proven human can register OAuth clients at an upstream without bound — Hardening
+
+Hardening. A start that names no client of its own registers PAMvMCP at the upstream's
+authorization server (RFC 7591) and replaces the starter's pending login. Phase 48 allowed this
+to administrators. Since Phase 53 any human with a proven account starts their own login. Each
+start registers a new client at a third party's server, which can fill its registrations or
+trip its rate limits, even though only one login ever waits.
+
+Reproduced: five starts by one human on one target registered five clients at the test
+authorization server, with one login pending.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
 | 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |
 | 2026-11-30 | Phase 51 (v0.1.52) closes G61, G60, G62 and G63, one commit each. |
