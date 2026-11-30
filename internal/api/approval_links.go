@@ -440,15 +440,19 @@ func (s *Server) linkDecide(w http.ResponseWriter, r *http.Request) {
 	// So does a store that cannot say who the call was made for (Phase 50):
 	// Decide would refuse and leave the call waiting, so the link is not
 	// spent on a refusal the human can retry (gap G60).
+	unread := "the user this call was made for could not be resolved"
 	_, err = s.opts.Broker.SessionAccount(ctx, o.parked)
 	if err == nil {
-		// And whether the human may decide it unproven (Phase 52).
-		_, err = s.opts.Broker.Unproven(ctx, o.parked, approver)
+		// And whether the human may decide it unproven (Phase 52), said as
+		// such when that is what could not be read (gap G67).
+		if _, err = s.opts.Broker.Unproven(ctx, o.parked, approver); err != nil {
+			unread = "whether you have proven an account at the issuer of the user this call was made for could not be read"
+		}
 	}
 	if err != nil {
 		s.log.Error("approval links: the session user's binding, or the approver's proof, could not be read; the link was not spent", "call", callID, "err", err)
 		s.audit(ctx, approver, broker.ActionApprovalRefused, detail+" reason:four-eyes-unchecked"+via)
-		s.linkError(w, r, http.StatusServiceUnavailable, "the user this call was made for could not be resolved; nothing was decided and the call is still waiting. This link still works: try it again in a moment")
+		s.linkError(w, r, http.StatusServiceUnavailable, unread+"; nothing was decided and the call is still waiting. This link still works: try it again in a moment")
 		return
 	}
 	if _, err := s.store.ConsumeApprovalLink(ctx, o.link.JTI, time.Now().UTC()); err != nil {
@@ -468,7 +472,11 @@ func (s *Server) linkDecide(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, broker.ErrFourEyesUnchecked) {
 			// The store failed between the check above and Decide's: the link
 			// is spent and cannot be given back (gap G60).
-			msg = "the user this call was made for could not be resolved; nothing was decided and the call is still waiting. This link is spent: decide in the console"
+			unread := "the user this call was made for could not be resolved"
+			if errors.Is(err, broker.ErrProofUnchecked) {
+				unread = "whether you have proven an account at the issuer of the user this call was made for could not be read"
+			}
+			msg = unread + "; nothing was decided and the call is still waiting. This link is spent: decide in the console"
 		}
 		s.linkError(w, r, status, msg)
 		return

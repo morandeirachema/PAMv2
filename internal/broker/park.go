@@ -50,6 +50,11 @@ var (
 	// ErrFourEyesUnchecked: who the call was made for could not be resolved
 	// (Phase 50), so nobody is let decide it for now; the call stays parked.
 	ErrFourEyesUnchecked = errors.New("broker: the user the call was made for could not be resolved; the decision was not taken")
+	// ErrProofUnchecked: whether the approver has proven an account at the
+	// call's issuer could not be read (Phase 52). It is an
+	// ErrFourEyesUnchecked, so nothing is decided, and it says which lookup
+	// failed (gap G67).
+	ErrProofUnchecked = fmt.Errorf("%w: whether the approver has proven an account at the issuer could not be read", ErrFourEyesUnchecked)
 	// ErrApproverUnproven: the call was made for a user of an issuer that
 	// requires its approvers to have proven who they are there (Phase 52),
 	// and this human has not.
@@ -451,7 +456,7 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	case err != nil:
 		b.log.Error("four-eyes: whether the approver has proven a subject could not be read; decision refused", "call", callID, "err", err)
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes-unchecked")
-		return Outcome{}, ErrFourEyesUnchecked
+		return Outcome{}, ErrProofUnchecked
 	case unproven:
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:approver-unproven")
 		return Outcome{}, ErrApproverUnproven

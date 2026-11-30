@@ -1337,7 +1337,7 @@ verifier at `v0.1.52` and failed with `ca_file: open /nonexistent/ca.pem` at `v0
 load whatever `ca_file` is named; fetched keys and a sign-in with an unreadable one are refused,
 as they should be. It fails on the code before.
 
-### G67. A refusal names the wrong cause — open
+### G67. A refusal names the wrong cause — closed (Phase 54)
 
 Low. When `Broker.Unproven` cannot read whether the approver has proven an account (Phase 52),
 `Decide` answers `ErrFourEyesUnchecked`, which is right. But the REST answer and the decision
@@ -1346,6 +1346,13 @@ resolved". An approver or an operator is sent to look at the wrong lookup.
 
 Reproduced, by `api.TestALinkOutlivesAnUnreadableProof`: with proofs unreadable, the link's page
 and the REST answer both name the session's user.
+
+*Closed:* a proof that cannot be read is `broker.ErrProofUnchecked`, which wraps
+`ErrFourEyesUnchecked`, so everything that refuses on the one refuses on the other and the
+recorded reason is still `four-eyes-unchecked`. The REST answer, the link's refusal before the
+spend, and the one after it now say that it was whether the approver has proven an account
+that could not be read. Proof: `api.TestALinkOutlivesAnUnreadableProof` reads both answers; it
+fails on the code before.
 
 ### G68. Any proven human can register OAuth clients at an upstream without bound — Hardening
 
@@ -1362,7 +1369,7 @@ authorization server, with one login pending.
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 54 closes G64, G65 and G66. |
+| 2026-11-30 | Phase 54 closes G64, G65, G66 and G67. |
 | 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
 | 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |
