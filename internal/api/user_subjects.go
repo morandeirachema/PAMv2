@@ -143,7 +143,10 @@ func (s *Server) bindUserSubject(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.mustAudit(r.Context(), p.Name, store.ActionUserSubjectBound, subjectDetail(u, b)); err != nil {
 		if rerr := s.store.UnbindUserSubject(r.Context(), u.ID, b.ID); rerr != nil {
+			// Not "nothing was bound" when something was (gap G62).
 			s.log.Error("user subjects: trail down and the binding could not be taken back", "user", u.Username, "binding", b.ID, "err", rerr)
+			writeError(w, http.StatusServiceUnavailable, fmt.Sprintf("audit unavailable, and the binding could not be taken back: binding %d of user %s may stand with no record of it; check GET /api/users", b.ID, u.Username))
+			return
 		}
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; nothing was bound")
 		return
@@ -193,7 +196,11 @@ func (s *Server) unbindUserSubject(w http.ResponseWriter, r *http.Request) {
 	if err := s.mustAudit(r.Context(), p.Name, store.ActionUserSubjectUnbound, subjectDetail(u, b)+" bound_by:"+broker.Field(b.CreatedBy, 64)); err != nil {
 		back := &store.UserSubject{UserID: u.ID, Issuer: b.Issuer, Subject: b.Subject, CreatedBy: b.CreatedBy}
 		if rerr := s.store.BindUserSubject(r.Context(), back); rerr != nil {
+			// The removal widens who may approve; the administrator is told
+			// it may stand rather than that it was kept (gap G62).
 			s.log.Error("user subjects: trail down and the binding could not be put back", "user", u.Username, "binding", b.ID, "err", rerr)
+			writeError(w, http.StatusServiceUnavailable, fmt.Sprintf("audit unavailable, and the binding could not be put back: user %s may no longer be bound to that subject, with no record of it, and so may approve the calls made for it; check GET /api/users", u.Username))
+			return
 		}
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the binding was kept")
 		return

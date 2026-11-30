@@ -251,7 +251,7 @@ audit. Routes (final set grows per phase):
 | `GET/POST /api/agents`, `POST /api/agents/{id}/disable\|enable\|rotate`, `DELETE /api/agents/{id}` | manage_agents | 1, 17 |
 | `GET /api/targets/{id}` | read_inventory | 1 |
 | `GET/POST /api/users`, `POST /api/users/{id}/rotate`, `DELETE /api/users/{id}` | manage_users | 1, 17 |
-| `POST /api/users/{id}/subjects` (`{issuer, subject}` → 201 the binding; 400 a malformed pair, 404 no such user, 409 an issuer not declared `delegation: user` or a subject already bound, 503 the trail is down and nothing was bound), `DELETE /api/users/{id}/subjects/{sid}` (200; 404 no such binding of that user; 503 the trail is down and the binding was kept). `GET /api/users` lists each human's `subjects` | manage_users | 50 |
+| `POST /api/users/{id}/subjects` (`{issuer, subject}` → 201 the binding; 400 a malformed pair, 404 no such user, 409 an issuer not declared `delegation: user` or a subject already bound, 503 the trail is down and nothing was bound), `DELETE /api/users/{id}/subjects/{sid}` (200; 404 no such binding of that user; 503 the trail is down and the binding was kept). When the undo fails as well, the 503 says that the binding may stand (or may be gone) with no record of it (gap G62). `GET /api/users` lists each human's `subjects` | manage_users | 50 |
 | `GET /api/audit` | read_audit | 1 |
 | `GET /api/me` | any | 1 |
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
@@ -263,7 +263,7 @@ audit. Routes (final set grows per phase):
 | `GET /api/siem/status` (the export's cursor, head, rows behind and leader from the store, this replica's last success and last error; `{"enabled":false}` when off; 503 when the store cannot be read) | read_audit | 39 |
 | `GET /api/runs/args/{hash}` (full arguments behind a chain row's `args_sha256`, digest re-verified) | read_audit | 13 |
 | `GET /api/runs/{session}/results/{call}` (a retained result, re-verified against the executed chain row; 404 not in that run / unknown / past retention, 409 does not open, 503 when the read cannot be audited) | read_audit | 32 |
-| `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
+| `POST /api/killswitch` (`{engaged, reason}`; 400 without a reason to engage, 409 when already in that state, 503 with the state put back when the trail is down, or saying that it may stand unrecorded when it could not be put back, gap G62), `GET /api/killswitch` (the stored state, for the banner), `POST /api/agents/{id}/kill` (`{reason}`; suspends the key, withdraws the parked calls, 409 when retired) | approve / read_inventory / approve | 22 |
 | `POST /api/policy/evaluate` (`{agent, tool, args}` → the live verdict; `refused` = stopped before policy; 404 unknown agent), `POST /api/policy/simulate` (`{policy, since, limit}` → a candidate replayed over the recorded verdict rows; 400 on a bad candidate, the live engine untouched) | read_audit | 20 |
 | `GET /api/risk` (every agent's score, highest first), `GET /api/agents/{id}/risk` (one agent's signals; 404 unknown) | read_audit | 24 |
 | `GET /api/discovery/k8s` (the labelled workloads by service account, classed against the registry; 404 when off, 502 when the API server refuses), `POST /api/discovery/k8s/register` (`{namespace, service_account, name?, owner, …}`; binds a service account a labelled pod runs under now; 409 when none does, 400 outside `PAM_K8S_NAMESPACES` or an unusable label without a name) | manage_agents | 37 |
@@ -1086,7 +1086,8 @@ from every agent meant deleting it, and its credentials, grants and pins with it
 the target is already in the state asked for, then makes the store's conditional update (the
 claim: of N humans on M replicas exactly one disables), then writes `target.disabled` or
 `target.enabled` through `mustAudit`; if the trail is down `undoTargetSwitch` puts the row back
-(for a release, with the stop's own `at`, `by` and `reason`) and the answer is 503. Then the
+(for a release, with the stop's own `at`, `by` and `reason`) and the answer is 503; if that fails
+too, the 503 says the target may now stand as asked with no record of it (gap G62). Then the
 alert. A reason is required to disable and bounded at `maxStopReasonRunes` (256). No cache:
 every call that resolves the target reads its row, so a stop holds on every replica at its next
 call.

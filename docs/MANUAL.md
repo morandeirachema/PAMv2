@@ -2134,7 +2134,13 @@ agent (a kill), both below, and one target (§10.3).
 
 Both raise an alert (`killswitch.engaged`, `killswitch.released`, `agent.killed`). If the audit
 trail is down, the kill switch is not changed (`503`), because a stop nobody can later account for
-is as bad as one that silently failed.
+is as bad as one that silently failed. If the store is lost too, so that the old state cannot be
+put back either, the `503` says that the switch may now stand as asked with no record of it: read
+`GET /api/killswitch`.
+
+The same holds wherever a change is undone because the trail cannot record it (a target's stop,
+a binding, an unbinding): an undo that fails is said, with where to look, and never answered as
+"not changed".
 
 ### 10.2 Deciding from chat: cards and decision links
 
@@ -2247,7 +2253,8 @@ The record tells the truth the agent is not told. A call the stop refused is
 the risk score (§6.9), as the kill switch's are not. The two acts are `target.disabled` and
 `target.enabled` under the human (the second names who had disabled it and when), each raises
 an alert, and as with the kill switch a stop or a release the trail cannot record is undone and
-answered `503`.
+answered `503` (or, if the undo fails too, answered that the target may stand as asked, with no
+record of it).
 
 Enabling puts the target back exactly as it was: the same grants reach it with the same
 credentials, and an upstream's tools are listed again with no re-pin. Console: menu 1 shows the

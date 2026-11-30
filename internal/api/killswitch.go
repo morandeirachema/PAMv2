@@ -158,7 +158,12 @@ func (s *Server) setKillSwitch(w http.ResponseWriter, r *http.Request) {
 	if err := s.mustAudit(r.Context(), p.Name, action, "reason:"+broker.Field(reason, 160)); err != nil {
 		prevRaw, _ := json.Marshal(prev)
 		if rerr := s.store.PutSetting(r.Context(), settingKillSwitch, string(prevRaw)); rerr != nil {
+			// The answer says what is true (gap G62): the switch may stand as
+			// asked, with no row to account for it.
 			s.log.Error("kill switch: trail down and state could not be put back", "err", rerr)
+			s.forgetKillCache()
+			writeError(w, http.StatusServiceUnavailable, "audit unavailable, and the previous state could not be put back: the kill switch may now be "+verb+" with no record of it; check GET /api/killswitch")
+			return
 		}
 		s.forgetKillCache()
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the kill switch was not changed")
