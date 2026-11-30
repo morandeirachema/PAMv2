@@ -34,8 +34,8 @@ func TestMigrationFiles(t *testing.T) {
 	if !sort.IntsAreSorted(nums) || len(nums) == 0 || nums[0] != 1 {
 		t.Fatalf("migrations must start at 0001 and sort by number: %v", nums)
 	}
-	// Numbers kept by a phase that changed no schema: 37, 39, 41 to 45, and 49.
-	unused := []int{21, 23, 25, 26, 27, 28, 29, 33}
+	// Numbers kept by a phase that changed no schema: 37, 39, 41 to 45, 49 and 54.
+	unused := []int{21, 23, 25, 26, 27, 28, 29, 33, 38}
 	for n := 1; n <= nums[len(nums)-1]; n++ {
 		has, gap := slices.Contains(nums, n), slices.Contains(unused, n)
 		switch {

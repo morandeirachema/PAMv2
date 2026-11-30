@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–53 (v0.1.54). Every section is live.
+> Last updated: 2026-11-30 · Reflects: Phases 0–54 (v0.1.55). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2699,6 +2699,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 54 (v0.1.55): §3 `PAM_PUBLIC_URL` may carry a path; §5.2 and §11.1 one cookie per start; §11.1 a restart keeps its client. |
 | 2026-11-30 | Phase 53 (v0.1.54): §11.1 a consent completes only in the browser that started it; each user's own login is their own act (`POST /api/me/logins`, `DELETE /api/me/logins/{id}`), for the account they proved; the administrator's per-user start retired; §4.1 menu 15 and option 6; §13 four rows. |
 | 2026-11-30 | Phase 52 (v0.1.53): new §5.2 (proving a binding by signing in: the issuer's `signin:`, the start, the browser, the outcomes, `approvers: proven`, what a proof is not); §5.1 the statement points at it; §4.1 menu 14; §6.3.4 `signin:` in the issuers file; §13 six rows. |
 | 2026-11-30 | Phase 51 (v0.1.52): §6.3.4 `caller.user_issuer`; §7 the attribute; §7.1 the rehearsal's issuer; each user's own login names the issuer, and a login from before; §10.1 an undo that fails; §10.2 a link refused without being spent; §13 two rows. |

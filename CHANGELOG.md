@@ -2,9 +2,24 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## v0.1.55 — 2026-11-30
 
-- Roadmap: Phase 54 is planned, the code review of Phases 52–53. Nothing is built.
+- Phase 54: the review of Phases 52–53. A code review of `v0.1.52..v0.1.54`, which no audit had
+  covered, is recorded in `docs/SECURITY-GAPS.md` as G64–G68 (four Low, one Hardening), each
+  closed in its own commit with a test that fails on the code before it. No High, no Medium.
+- G64: each sign-in and login start has a cookie of its own, named after its state
+  (`pamvmcp_login_…`, `pamvmcp_signin_…`). A second start in one browser replaced the first's,
+  which was then refused as another browser's.
+- G65: `PAM_PUBLIC_URL` with a path works behind a proxy that serves PAMvMCP under it. The
+  cookies are scoped under the path, the console calls the API relative to the page (it used
+  absolute `/api/…` paths), and the sign-in page leads back relatively.
+- G66: an issuer whose keys are a `jwks_file` no longer reads its `ca_file`. An unreadable one,
+  unused, loaded at v0.1.52 and stopped v0.1.54 from starting.
+- G67: a decision refused because the approver's proof could not be read says that (503), not
+  that the call's user could not be resolved.
+- G68: a login started again by the same person keeps the client its pending login registered.
+  Each restart used to register a new client at the upstream's server.
+- Roadmap: the sign-in run and its review are shipped; no phase is planned.
 
 ## v0.1.54 — 2026-11-30
 

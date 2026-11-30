@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–53 shipped (v0.1.54); controls below name the phase that
+> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -156,6 +156,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53. No new threat. A human can no longer make PAMvMCP register OAuth clients at an upstream without bound (G68). |
 | 2026-11-30 | **Phase 53 (v0.1.54).** The forged-callback row's residual closes: a login link is no longer a bearer, since a consent completes only in the browser that started the login, and a per-user login is its human's own act for an account they proved. |
 | 2026-11-30 | **Phase 52 (v0.1.53).** One new MCP-specific row: a proof made with someone else's sign-in. The shared-agent row's residual narrows: a person can prove who they are at the provider, and an issuer can require that only proven humans decide its users' calls. |
 | 2026-11-30 | **Phase 51 (v0.1.52).** The review of Phase 50. No new threat. Two controls now hold with more than one user issuer: a per-user upstream connection serves only the person whose `sub` and issuer it was made for, and policy can tell the same `sub` from two issuers apart (`caller.user_issuer`). |
