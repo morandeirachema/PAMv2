@@ -1436,7 +1436,8 @@ standalone, `default-src 'none'`, no script, and links back to the console.
 `approversMustBeProven`; `Broker.Unproven(ctx, p, name)`; `ApprovalStore.ProvenAt`). For a parked
 call with a user and an issuer that requires it, a human with no proven binding at that issuer is
 refused in `Decide` after four-eyes (`ErrApproverUnproven`, chain row `reason:approver-unproven`,
-`decisionAnswer` → 403), with no administrator exception; `mintLinks` mints links only for the
+`decisionAnswer` → 403), with no administrator exception; a proof that cannot be read is
+`ErrProofUnchecked`, an `ErrFourEyesUnchecked` whose answer says it was the proof (gap G67); `mintLinks` mints links only for the
 others; `linkDecide` asks before the spend, so a lookup that fails leaves the link usable (gap
 G60). A lookup that fails is `ErrFourEyesUnchecked`. The requirement is read at each decision, so
 a reload applies at once. A call parked with no issuer is not asked about.

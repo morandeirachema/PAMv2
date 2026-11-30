@@ -621,11 +621,17 @@ func TestALinkOutlivesAnUnreadableProof(t *testing.T) {
 	}
 	approve := url.Values{"decision": {"approve"}}
 	down.Store(true)
-	if code, page := hit(t, r.srv.URL, "POST", bobLink, approve, nil, ""); code != 503 || !strings.Contains(page, "This link still works") {
+	// The refusal names the lookup that failed (gap G67): the proof, not who
+	// the call was made for.
+	if code, page := hit(t, r.srv.URL, "POST", bobLink, approve, nil, ""); code != 503 || !strings.Contains(page, "This link still works") ||
+		!strings.Contains(page, "whether you have proven an account") || strings.Contains(page, "could not be resolved") {
 		t.Fatalf("while proofs cannot be read: %d %s", code, page)
 	}
 	var e map[string]any
 	r.want(r.do("POST", "/api/approvals/"+callID+"/approve", r.keys["bob"], nil, &e), 503)
+	if msg := fmt.Sprint(e["error"]); !strings.Contains(msg, "whether you have proven an account") || !strings.Contains(msg, "nothing was decided") {
+		t.Fatalf("the REST answer while proofs cannot be read: %s", msg)
+	}
 	down.Store(false)
 	if code, page := hit(t, r.srv.URL, "POST", bobLink, approve, nil, ""); code != 200 || !strings.Contains(page, "APPROVED by bob") {
 		t.Fatalf("the same link once proofs can be read: %d %s", code, page)
