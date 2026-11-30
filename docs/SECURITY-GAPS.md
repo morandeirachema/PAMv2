@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–50 (v0.1.51); G60–G63 are open, every other finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-30 · Reflects: Phases 0–51 (v0.1.52); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1185,7 +1185,7 @@ undo can be made to fail. A binding, an unbinding, a stop, its end and the kill 
 answered with what is true, and the store is shown to be in that state; a release undone as
 usual still says "not changed". It fails on each of the three old handlers.
 
-### G63. Policy cannot tell which issuer vouched for `caller.user` — open
+### G63. Policy cannot tell which issuer vouched for `caller.user` — closed (Phase 51)
 
 Hardening. `caller.user` (Phase 47) is the verified `sub`, and Phase 50 deliberately left it so,
 in order that a rule written before a binding existed keeps its meaning. But no `caller.*`
@@ -1196,11 +1196,32 @@ Adding a second user issuer silently widens such a rule to that issuer's users. 
 wants to say "this provider's 1001" has nothing to say it with. The narrowing that exists is
 indirect: an agent is bound to one issuer, so a rule that names its agents is not affected.
 
+*Closed:* `caller.user_issuer` is the issuer that vouched for `caller.user` (`Caller.UserIssuer`,
+from `Identity.UserIssuer`). It is absent when there is no user, and for a call parked before the
+issuer was kept. As with every attribute, no value operator matches it then. `caller.user` keeps
+its meaning, and the record is unchanged. The rehearsal and the replay derive the issuer from the
+binding of the agent whose session carried the user: the root of a delegated call's chain, as it
+is bound now. The manual says that a rule naming only users matches that `sub` from every user
+issuer.
+
+Proof: `policy.TestCallerUserIssuer`, and `api.TestPolicyKnowsWhoseUser`, with two providers that
+each issue a `1001`:
+- the rule written for the corporate one runs the corporate `1001`'s command, and that `1001`'s
+  delegate's;
+- it denies the partner's `1001`;
+- the rehearsal judges each agent's `1001` the same way;
+- the replay of the record under the rule written for the partner turns each recorded call
+  around, the delegate's included.
+
+Six mutation probes each fail one of them: the attribute never present; present without a user;
+not passed by the broker; not derived by the rehearsal, or by the replay; and the replay reading
+the presenter instead of the root.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 51 closes G61, G60 and G62. |
+| 2026-11-30 | Phase 51 closes G61, G60, G62 and G63, one commit each. |
 | 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |
 | 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |

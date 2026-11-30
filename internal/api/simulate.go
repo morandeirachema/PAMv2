@@ -143,6 +143,12 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	// The identity is rebuilt from the stored key row, never from the request:
 	// the owner and every attribute policy may read come from the registry.
 	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: in.User}
+	if in.User != "" {
+		// The issuer that would vouch for that user is the one the agent is
+		// bound to: a person's token reaches PAMvMCP only through an agent
+		// bound to its issuer (gap G63).
+		id.UserIssuer = s.userIssuerOf(k)
+	}
 	if del != nil {
 		if id, err = agentid.DelegatedIdentity(r.Context(), s.store, del); err != nil {
 			writeError(w, http.StatusConflict, "the delegation's chain no longer resolves")
@@ -237,6 +243,7 @@ func (s *Server) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 	sim := simulation{Changes: []simulationChange{}, UnmatchedRules: []string{}}
 	matched := map[string]bool{}
 	registry := map[string][3]string{} // agent name -> {agent kind, environment, identity kind}, one lookup each
+	issuers := map[string]string{}     // root agent name -> the user issuer it is bound to (gap G63)
 	var after int64
 walk:
 	for {
@@ -291,8 +298,25 @@ walk:
 				id.Kind, id.ActorChain, id.Delegator = agentid.KindDelegated, chain, chain[len(chain)-2]
 			}
 			// A call made for a human (Phase 47) replays for that human: the
-			// row holds the whole name, so caller.user is what it was.
+			// row holds the whole name, so caller.user is what it was. The row
+			// does not hold the issuer; it is the binding of the agent whose
+			// session carried the user, the root of a delegated call's chain
+			// (gap G63), as it is now, like the registry attributes above.
 			id.User = f["user"]
+			if id.User != "" {
+				root := ev.Actor
+				if len(id.ActorChain) > 0 {
+					root = id.ActorChain[0]
+				}
+				issuer, seen := issuers[root]
+				if !seen {
+					if k, err := s.store.GetAgentKeyByName(r.Context(), root); err == nil {
+						issuer = s.userIssuerOf(k)
+					}
+					issuers[root] = issuer
+				}
+				id.UserIssuer = issuer
+			}
 			caller := broker.CallerOf(id)
 			from := verdictOf(live.Evaluate(caller, f["tool"], args))
 			to := verdictOf(cand.Evaluate(caller, f["tool"], args))
@@ -315,4 +339,14 @@ walk:
 	p := principalFrom(r.Context())
 	s.audit(r.Context(), p.Name, ActionPolicySimulated, fmt.Sprintf("rows:%d skipped:%d changed:%d candidate_rules:%d unmatched:%d", sim.Rows, sim.Skipped, sim.Changed, len(cand.Rules()), len(sim.UnmatchedRules)))
 	writeJSON(w, http.StatusOK, sim)
+}
+
+// userIssuerOf is the issuer that vouches for the users of k's sessions: the
+// one k is bound to, when that issuer is declared `delegation: user`; "" for
+// any other agent, whose sessions carry no user.
+func (s *Server) userIssuerOf(k *store.AgentKey) string {
+	if k == nil || !k.Bound() || s.opts.Issuers == nil || !s.opts.Issuers().UserDelegation(k.Issuer) {
+		return ""
+	}
+	return k.Issuer
 }

@@ -644,7 +644,7 @@ func callerOf(id *agentid.Identity) policy.Caller {
 		return policy.Caller{}
 	}
 	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment,
-		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User}
+		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User, UserIssuer: id.UserIssuer}
 }
 
 // ReasonNotDelegated is the denial a delegated identity gets for a tool
