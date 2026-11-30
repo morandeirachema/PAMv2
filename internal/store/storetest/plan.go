@@ -26,7 +26,14 @@ func testPlans(t *testing.T, st store.Store) {
 	wantErr(t, st.CreatePlan(ctx, &store.Plan{CallID: "plan-1", Agent: "x", Subject: "y", Purpose: "z", Minutes: 1}), store.ErrConflict)
 	got, err := st.GetPlan(ctx, "plan-1")
 	must(t, err)
-	if got.Purpose != "rolling restart" || len(got.Steps) != 4 || got.Steps[1].ArgsHash != "h-web2" || string(got.Steps[0].Args) != `{"command":"h-web1"}` ||
+	// The arguments are kept as JSON, as call_args keeps them: the same
+	// document, not necessarily the same bytes (JSONB re-spaces them). The
+	// step is matched by ArgsHash, the digest of the canonical bytes.
+	var args map[string]any
+	if err := json.Unmarshal(got.Steps[0].Args, &args); err != nil || args["command"] != "h-web1" || len(args) != 1 {
+		t.Fatalf("a step's arguments read back as %s", got.Steps[0].Args)
+	}
+	if got.Purpose != "rolling restart" || len(got.Steps) != 4 || got.Steps[1].ArgsHash != "h-web2" ||
 		got.Steps[0].Approvers[0] != "sre" || got.ApprovedAt != nil {
 		t.Fatalf("read back %+v", got)
 	}
