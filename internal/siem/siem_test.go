@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -214,8 +215,9 @@ func TestTwoExportersOneLeader(t *testing.T) {
 	ctxA, stopA := context.WithCancel(context.Background())
 	ctxB, stopB := context.WithCancel(context.Background())
 	defer stopB()
-	a, _ := New(st, Config{Sink: c.sink(t, "", ""), Batch: 7, Interval: 5 * time.Millisecond, Log: quiet(), Replica: "a"})
-	b, _ := New(st, Config{Sink: c.sink(t, "", ""), Batch: 7, Interval: 5 * time.Millisecond, Log: quiet(), Replica: "b"})
+	var in, most atomic.Int32
+	a, _ := New(st, Config{Sink: sending{c.sink(t, "", ""), &in, &most}, Batch: 7, Interval: 5 * time.Millisecond, Log: quiet(), Replica: "a"})
+	b, _ := New(st, Config{Sink: sending{c.sink(t, "", ""), &in, &most}, Batch: 7, Interval: 5 * time.Millisecond, Log: quiet(), Replica: "b"})
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); a.Run(ctxA) }()
@@ -238,8 +240,11 @@ func TestTwoExportersOneLeader(t *testing.T) {
 	if a := actions(t, st); len(a[store.ActionSIEMExportFailed]) != 0 {
 		t.Fatalf("a clean stop was trailed as a failure: %+v", a[store.ActionSIEMExportFailed])
 	}
-	if m := c.maxIn.Load(); m != 1 {
-		t.Fatalf("%d batches were in flight at once", m)
+	// One exporter sends at a time. (The collector may still be serving a
+	// batch the stopped leader cancelled when the next leader's arrives: that
+	// is the server's view of a cancelled request, not two senders.)
+	if m := most.Load(); m != 1 {
+		t.Fatalf("%d batches were being sent at once", m)
 	}
 	ws := st.written()
 	for i := 1; i < len(ws); i++ {
