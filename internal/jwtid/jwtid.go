@@ -216,9 +216,15 @@ func New(issuers []Issuer) (*Verifier, error) {
 			return nil, fmt.Errorf("jwtid: issuer %q listed twice", is.Issuer)
 		}
 		st := &issuerState{cfg: is}
-		web, err := webClient(is)
-		if err != nil {
-			return nil, err
+		// The web client, and its ca_file, only for an issuer PAMvMCP
+		// fetches from: its JWKS, or its sign-in. An issuer whose keys are a
+		// file fetches nothing, and a ca_file it names is not read (gap G66).
+		var web *http.Client
+		if is.JWKSURL != "" || is.SignIn != nil {
+			var err error
+			if web, err = webClient(is); err != nil {
+				return nil, err
+			}
 		}
 		if is.SignIn != nil {
 			sc := &SignInClient{Issuer: is.Issuer, ClientID: is.SignIn.ClientID, ApproversProven: is.SignIn.Approvers == ApproversProven, HTTP: web}
