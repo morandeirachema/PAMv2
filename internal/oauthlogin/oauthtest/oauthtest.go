@@ -385,7 +385,7 @@ var fetcher = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.R
 // with private_key_jwt against the key set it names; no secret is in it.
 func (s *Server) fetchDocument(clientID string) (*client, error) {
 	s.documents++
-	resp, err := fetcher.Get(s.reachable(clientID))
+	resp, err := fetcher.Get(s.reachable(clientID)) // #nosec G704 -- a test authorization server fetching a client's metadata document by its client_id is what the specification has a server do
 	if err != nil {
 		return nil, err
 	}
@@ -449,7 +449,7 @@ func (s *Server) checkAssertion(c *client, clientID, assertion string) (bool, st
 	if err1 != nil || err2 != nil || err3 != nil || json.Unmarshal(hb, &header) != nil || json.Unmarshal(cb, &claims) != nil || header.Alg != "ES256" || len(sig) != 64 || header.Typ != "client-authentication+jwt" {
 		return false, ""
 	}
-	resp, err := fetcher.Get(s.reachable(c.jwksURI))
+	resp, err := fetcher.Get(s.reachable(c.jwksURI)) // #nosec G704 -- the key set the fetched document names, as a server checking an assertion must read it
 	if err != nil {
 		return false, header.Kid
 	}
