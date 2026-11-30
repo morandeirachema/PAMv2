@@ -9,7 +9,7 @@ and never hands them a credential.</p>
 <a href="https://github.com/morandeirachema/PAMvMCP/tags"><img alt="Release" src="https://img.shields.io/github/v/tag/morandeirachema/PAMvMCP?label=release&color=2c6d5c"></a>
 <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 <a href="https://go.dev/"><img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white"></a>
-<a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-2025--06--18-7c3aed.svg"></a>
+<a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-2026--07--28%20%2B%20earlier-7c3aed.svg"></a>
 </p>
 
 > ⚠️ **Alpha · for learning purposes.** PAMvMCP is an educational project. It has not been
@@ -34,7 +34,10 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.55** · Phases 0–54 shipped · Phases 55–61 planned · 14 native tools ·
+- **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
+  (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
+  gateway speaks each upstream's era.
+- **Status**: **v0.1.56** · Phases 0–55 shipped · Phases 56–61 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -214,9 +217,10 @@ upstream connection one person's by `sub` and issuer, and gave policy `caller.us
 Phase 52 lets a human prove that binding by signing in at the identity provider in the same
 browser as their console, and an issuer require that only proven humans decide its users' calls.
 Phase 53 makes an OAuth consent complete only in the browser that started the login, and a
-per-user login the act of the human it is for. Phases 55–61 are planned in the
-[roadmap](ROADMAP.md), from a new reading of the leaders and of the standards:
-- the front door and the gateway speaking the stateless MCP 2026-07-28;
+per-user login the act of the human it is for. Phase 55 makes the front door and the gateway
+speak the stateless MCP 2026-07-28 beside the earlier revisions: a request of that revision is
+served on its own, its run keyed by the credential it was made with. Phases 56–61 are planned
+in the [roadmap](ROADMAP.md), from a new reading of the leaders and of the standards:
 - an OAuth client by that revision's rules;
 - ending a session from outside (a stop for one run, Shared Signals);
 - approving a plan once rather than each call;
@@ -284,6 +288,7 @@ one tag each.
 | 52 | A binding proven by signing in: a human signed on to the console signs in at the identity provider in the same browser and the ID token's subject is bound to them as proven (OpenID Connect, PKCE, a nonce, a cookie that ties the callback to that browser); an issuer can require that only proven humans decide its users' calls | ✅ v0.1.53 |
 | 53 | A login only its human can complete: a consent completes only in the browser that started the login (a cookie whose hash the login keeps), so a consent URL handed to anyone else connects nothing; a per-user login is started and ended by its human, for an account they proved, and an administrator's start for someone else is retired | ✅ v0.1.54 |
 | 54 | Sixth review, one commit each (G64–G68): each sign-in and login start has a cookie of its own, a public address with a path works (the console included), a key file's unused `ca_file` no longer stops an upgrade, an unreadable proof is said as such, and a human's restarts register one OAuth client | ✅ v0.1.55 |
+| 55 | The front door speaks MCP 2026-07-28: a request of that revision (no `initialize`, no session) is served on its own, held to its headers and its `_meta`, its run keyed by the credential it was made with; `server/discover`; the `Origin` check; the gateway speaks each upstream's era and mirrors arguments into headers; `initialize` works as before | ✅ v0.1.56 |
 
 ## Quick start
 

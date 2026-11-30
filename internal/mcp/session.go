@@ -68,7 +68,7 @@ const (
 )
 
 // versionCodes map negotiated revisions to one byte so the id carries it.
-var versionCodes = map[string]byte{"2024-11-05": 1, "2025-03-26": 2, "2025-06-18": 3}
+var versionCodes = map[string]byte{"2024-11-05": 1, "2025-03-26": 2, "2025-06-18": 3, "2025-11-25": 4}
 
 func versionOf(code byte) string {
 	for v, c := range versionCodes {
@@ -148,4 +148,45 @@ func (r *Sessions) Close(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.clients, id)
+}
+
+// A modern request (Phase 55) has no session. Its run is named from the
+// credential it was made with, under the same key every replica shares, so
+// any replica names it alike and nobody outside can.
+
+// RunPrefix starts the name of every run a modern request belongs to. A
+// session id is unpadded base64url and never holds a '.', so the two eras'
+// runs cannot be taken for each other.
+const RunPrefix = "run."
+
+// RunName is the run that material, a credential that keys one, stands for:
+// the same material always names the same run.
+func (r *Sessions) RunName(material string) string {
+	m := hmac.New(sha256.New, r.key)
+	m.Write([]byte("modern-run\x00"))
+	m.Write([]byte(material))
+	return RunPrefix + base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
+}
+
+// RunKey is the key a run is kept under while it is cut at an idle time: a
+// digest of the material, never the material.
+func (r *Sessions) RunKey(material string) string {
+	m := hmac.New(sha256.New, r.key)
+	m.Write([]byte("modern-run-key\x00"))
+	m.Write([]byte(material))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// NewRunName is a fresh run, for material whose runs are cut at an idle time.
+func NewRunName() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return RunPrefix + base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// IsModernRun reports whether a run name is one a modern request runs under.
+func IsModernRun(name string) bool {
+	return len(name) > len(RunPrefix) && name[:len(RunPrefix)] == RunPrefix
 }

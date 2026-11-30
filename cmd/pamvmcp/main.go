@@ -339,6 +339,13 @@ func run() error {
 					} else if n > 0 {
 						log.Info("unfinished sign-ins expired", "count", n)
 					}
+					// Static keys' modern runs idle past their cut (Phase 55):
+					// the next call starts a new run.
+					if n, err := api.SweepModernRuns(ctx, st, now); err != nil {
+						log.Error("modern run sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("idle modern runs ended", "count", n)
+					}
 				}
 			}
 		}()
@@ -392,6 +399,7 @@ func run() error {
 		opts.BudgetPerDay = cfg.AgentBudgetPerDay
 		// A human's own assistant may read through /admin/mcp (Phase 30).
 		opts.AdminMCP = cfg.AdminMCP
+		opts.AllowedOrigins = cfg.MCPAllowedOrigins // Phase 55: the Origin check
 		if cfg.AdminMCP {
 			log.Info("administration MCP on: /admin/mcp serves read-only tools to human tokens on the administration listener")
 		}

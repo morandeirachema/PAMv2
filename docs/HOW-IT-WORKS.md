@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -174,9 +174,15 @@ flowchart TD
 
 ### 4.1 The front door (`api/mcp_handlers.go`)
 
-`POST /mcp` carries JSON-RPC 2.0 (the MCP Streamable HTTP transport; revisions `2025-06-18`,
-`2025-03-26` and `2024-11-05` are negotiated, `mcp/version.go`).
+`POST /mcp` carries JSON-RPC 2.0 over the MCP Streamable HTTP transport, in either of the
+protocol's two eras (`mcp/version.go`). In the earlier one, revisions `2025-11-25`,
+`2025-06-18`, `2025-03-26` and `2024-11-05` are negotiated by `initialize` and a session holds
+the run; the steps below are that era's. A request of **2026-07-28**, the stateless revision,
+takes the path of §4.1.1 instead at step 3.
 
+0. **Origin** (`api/mcp_modern.go`, `originGuard`). A request that carries an `Origin` header
+   (a browser's page) is answered 403 unless `PAM_MCP_ALLOWED_ORIGINS` lists that origin. This
+   comes before anything else, in both eras and at both MCP doors. An agent sends none.
 1. **Throttle.** If this client address has used up its failed-authentication allowance
    (default 30 a minute), the request is answered 429 before anything is verified.
 2. **Authenticate** (`agentAuth`). The bearer is verified into an `agentid.Identity` (§5). Any
@@ -197,6 +203,35 @@ flowchart TD
 7. **Dispatch.** One request or a batch of at most 32 (`mcp/jsonrpc.go`). The methods are
    `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, and two
    PAMvMCP extensions, `broker/resume` and `broker/withdraw` (§11).
+
+#### 4.1.1 A request of MCP 2026-07-28 (`api/mcp_modern.go`, `mcp/modern.go`)
+
+A client of the stateless revision sends no `initialize` and holds no session. Every request
+says what it is in `params._meta` (the protocol version, the client's capabilities, the
+client), and repeats its version, its method and, for `tools/call`, the tool's name in headers.
+`modernRequest` sends a request here when it is one message, is not `initialize`, and its
+`_meta` names a version other than the earlier ones, or its version header names 2026-07-28.
+
+1. **Hold it to the revision** (`mcp.CheckModern`). `_meta` without the version or the
+   capabilities is 400 `-32602`. Another version is 400 `-32022`, listing the versions spoken.
+   A header that is missing or says something else than the body is 400 `-32020`. A
+   notification is accepted (202) and changes nothing.
+2. **Scopes and the tool registry**, as steps 4 and 6 above.
+3. **Dispatch.** The methods are `server/discover` (the versions, the capabilities, the
+   instructions), `tools/list`, `tools/call` and the two extensions; `ping` and the
+   initialized notice are gone from the revision, and any method not served is 404 `-32601`.
+   Every result says `resultType: "complete"` and carries the server's name and version in
+   `_meta`.
+4. **Mirrored arguments.** A `tools/call` for a tool whose schema marks arguments with
+   `x-mcp-header` must carry them as `Mcp-Param-…` headers, equal to the arguments
+   (`mcp.CheckParamHeaders`). Only a tool this caller is listed is looked at, so the check says
+   nothing about any other tool.
+5. **The run** (`modernRunOf`). There is no session, so the call is recorded under a run named
+   from the credential: a MAC, under the key sessions are signed with, of the token (its issuer
+   and `jti`, or its digest), the delegation, or the static key with the client it declares.
+   The last kind is kept in `modern_runs` and ends after 30 minutes without a call. A call
+   whose run cannot be named is refused. From here on a call is exactly what it is in the
+   earlier era: §4.2 and the broker.
 
 `tools/list` does not return the registry. It returns the tools policy could ever allow this
 caller (`broker.ToolsFor`, `policy.MayEverAllow`): an agent is not handed a map of tools it can
@@ -672,6 +707,19 @@ request), audits `upstream.tools_drifted`, alerts, and refuses the call until a 
 Otherwise the
 arguments are forwarded with the credential injected as a header, and everything the upstream
 says back passes through a redactor that removes the injected value.
+
+**Either era** (`mcp/client.go`, Phase 55). The first time PAMvMCP reaches an upstream, it asks
+`server/discover` in MCP 2026-07-28.
+- **Falling back.** A plain 400, 404 or 405, or a JSON-RPC error outside the range the revision
+  reserves, is how an earlier server answers. The client then falls back to `initialize`, as
+  that revision prescribes. A modern error means the upstream is modern and refused what was
+  sent: no fallback.
+- **Remembering.** The era is remembered per upstream address (`mcp.Eras`), so later calls skip
+  the probe. An upstream that changes era is followed: its first answer in the other era sends
+  the client to the other handshake, and the refused request is sent again, since it was not
+  run.
+- **What a modern upstream gets.** `_meta` and the mirrored headers on every request,
+  `Mcp-Param-…` included, built from the schema just listed. It is never sent a session.
 
 **Secretless upstreams** (`oauth_client`, `oauthcc`). The vaulted secret is an OAuth client
 secret. It travels only to the token endpoint; the upstream sees a short-lived access token,
@@ -1305,6 +1353,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-11-30 | Phase 55 (v0.1.56): §4.1 both eras, step 0 the `Origin` check, §4.1.1 a request of MCP 2026-07-28 (the checks, the methods, the mirrored arguments, the run); §9.7 an upstream of either era. |
 | 2026-11-30 | Phase 54 (v0.1.55): no change to the mechanism described; the cookies of §5.4 and §9.7 are one per start (G64). |
 | 2026-11-30 | Phase 53 (v0.1.54): §9.7 a login completes only in the browser that started it; a per-user login is started, and ended, by its human, for an account they proved. |
 | 2026-11-30 | Phase 52 (v0.1.53): §5.4 a binding proven by signing in (the start, the cookie, the callback, the ID token, the outcomes); §11 gate 4 the proof an issuer can require; §2 `signin`; the table list gains `signin_states`; §20 the files. |

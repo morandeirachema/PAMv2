@@ -33,8 +33,14 @@ type parkedRig struct {
 
 func newParkedRig(t *testing.T, tweak func(*api.Options)) *parkedRig {
 	t.Helper()
+	return newParkedRigWith(t, approvalPolicy, tweak)
+}
+
+// newParkedRigWith is the rig under another policy.
+func newParkedRigWith(t *testing.T, policyYAML string, tweak func(*api.Options)) *parkedRig {
+	t.Helper()
 	srv := sshtest.Start(t, "root", "vaulted-pw")
-	h := newMCPHarnessWith(t, approvalPolicy, func(o *api.Options) {
+	h := newMCPHarnessWith(t, policyYAML, func(o *api.Options) {
 		o.SSH = sshexec.Config{Timeout: 5 * time.Second}
 		if tweak != nil {
 			tweak(o)

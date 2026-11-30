@@ -1106,45 +1106,81 @@ leaders and of the standards. What the record says is open:
 | No standing credential for Kubernetes or SQL Server | Idira (zero standing privilege for databases, SQL Server included); Delinea (ephemeral credentials for databases and Kubernetes) | 60 |
 | Every run ends with a review | Phases 12, 18, 44, 49, 51, 54 | 61 |
 
-### Phase 55 — The front door speaks MCP 2026-07-28 ⬜
+### Phase 55 — The front door speaks MCP 2026-07-28 ✅ (2026-11-30, v0.1.56)
 
-PAMvMCP's front door is a server of the 2025 revisions: `initialize` opens a session, every later
-request presents its `Mcp-Session-Id`, and a run is a session. A client of 2026-07-28 sends
-neither, and fails. The front door becomes **dual-era**, as the revision allows:
-- A request whose `_meta` names 2026-07-28 is served statelessly, by the rules of that revision.
-- An `initialize` keeps today's session semantics, unchanged, for the clients that send one.
-- The gateway's client to upstream MCP servers becomes dual-era too.
+PAMvMCP's front door was a server of the 2025 revisions: `initialize` opened a session, every
+later request presented its `Mcp-Session-Id`, and a run was a session. A client of 2026-07-28
+sends neither, and failed. The front door is now **dual-era**, as the revision allows, and so
+are `/admin/mcp` and the gateway's client:
+- A request whose `params._meta` names 2026-07-28 (or a version PAMvMCP does not know), or whose
+  `MCP-Protocol-Version` header names it, is served on its own, by the rules of that revision
+  (`api/mcp_modern.go` over `mcp/modern.go`).
+- An `initialize`, a batch, and a request whose `_meta` names an earlier revision keep the
+  session rules, unchanged. 2025-11-25 joins the revisions `initialize` negotiates.
 
-- **Modern requests.** `MCP-Protocol-Version` is required and must equal the body's
-  `_meta.io.modelcontextprotocol/protocolVersion` (400 `HeaderMismatch` otherwise). An unsupported
-  version is 400 `UnsupportedProtocolVersionError`, listing the supported ones.
-- **Discovery.** `server/discover` answers the versions, the capabilities and the server's
-  identity, and each result carries `serverInfo` in its `_meta`.
-- **Origin.** An `Origin` header is checked against an allowed list. An agent sends none, and a
-  browser's page from elsewhere is refused (403).
-- **Every request authenticates on its own,** as today. The checks that rode the session (the
-  subject a session was bound to, the client recorded at `initialize`) move to each request: the
-  client comes from `_meta.clientInfo`, recorded and bounded like today's.
-- **A run without a session.** Today a run is an MCP session, and the record, the risk score,
-  session recording and the coming stop for one run are keyed by it. A modern request has no
-  session. Its run is keyed by the verified credential instead: for a token, its `jti`, or else a
-  digest of the token, so a run lasts as long as the token; for a static key, the key and the
-  `clientInfo`, cut at a set idle time. Rows keep their `session_id` column, filled with that key.
-  `GET /api/runs` lists both eras.
-- **The gateway.** It speaks to an upstream in the modern revision first. On a 400 whose body is
-  not a modern error, it falls back to `initialize`, and remembers the answer per origin. Pinning
-  and drift work unchanged in both eras.
-- **Proof** (planned):
-  - a client that never sends `initialize` lists its tools, makes an allowed call, has one parked,
-    collects it with `collect_result`, and withdraws another, each with a version header;
-  - the same agent's legacy session works as before;
-  - header and body that disagree, an unsupported version, and an `Origin` from elsewhere are
-    refused;
-  - the run of a modern client is one run per token, in the record and in `GET /api/runs`;
-  - an upstream that speaks only 2026-07-28, and one that speaks only 2025-11-25, are both fronted.
+What was built:
+- **Modern requests.** `_meta` must carry the version and the client's capabilities (400,
+  `-32602`). The version must be this revision (400 `UnsupportedProtocolVersionError`, `-32022`,
+  listing every version spoken). The headers that mirror the body must equal it once decoded:
+  `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for `tools/call` (400 `HeaderMismatch`,
+  `-32020`). So must every `Mcp-Param-{Name}` header the called tool's schema asks for through
+  `x-mcp-header`, checked only for a tool the caller is shown.
+  - A method the revision does not have (`ping`, `notifications/initialized`, anything unknown)
+    is a 404 with `-32601`. A notification in the revision's form is accepted (202).
+  - `Mcp-Session-Id` is ignored. A request is refused before anything is dispatched, chained or
+    counted, and scoped tokens are held to their scopes as before (`server/discover` needs none).
+- **Discovery.** `server/discover` answers the versions, the capabilities, the instructions and
+  the caching hints. Every result carries `resultType: "complete"` and the server's identity in
+  `_meta.io.modelcontextprotocol/serverInfo`. `tools/list` is `cacheScope: private`,
+  `ttlMs: 0`: it depends on the caller's grants.
+- **Origin.** Every request to `/mcp` and `/admin/mcp`, in either era, passes the `Origin` check
+  before authentication. None (an agent) or one listed in the new `PAM_MCP_ALLOWED_ORIGINS`
+  passes; any other is a 403.
+- **A run without a session.** A modern request's run is keyed by the credential it was made
+  with, and named by a MAC under the session key (`run.` + 22 characters), so every replica
+  names it alike:
+  - a token: its issuer and `jti`, or else a digest of the token (`Identity.Token`), so the run
+    lasts as long as the token;
+  - a delegated bearer: its delegation;
+  - a static key: the key and the declared `clientInfo`, kept in `modern_runs` (migration `0039`)
+    and cut after 30 minutes without a call; the minute ticker forgets idle ones.
 
-  Mutation probes, each of which fails at least one of these tests.
-- Migration `0039`, if the run key needs one. No new action.
+  A call whose run cannot be named is not made. Rows keep their `session_id` column, filled with
+  the run. `GET /api/runs` (and the assistant's `list_runs`) says each run's `era`.
+- **The gateway.** An upstream not yet known is asked `server/discover` in the modern revision.
+  By the revision's rule, the client falls back to `initialize` when the answer is a 400 whose
+  body is no modern error, or a JSON-RPC error outside the modern range. A modern error is the
+  upstream refusing what was sent: no fallback.
+  - The answer is remembered per upstream endpoint (its URL without the query), not per origin:
+    two servers at two paths behind one host may be of two eras. An upstream that changes era is
+    followed: a remembered modern one is spoken to at once, and its first answer confirms it or
+    sends the client back to `initialize` (a refused request was not run, so it is sent again).
+  - Modern requests carry the gateway's `_meta` and the mirrored headers, `Mcp-Param-*`
+    included, from the schemas of the listing just read. A tool whose annotations break the
+    revision's rules is left out of a modern upstream's list. A result asking for input is an
+    error, and so is one of an unknown kind.
+  - Lists are read page by page (64 at most), in both eras. Pinning and drift work unchanged.
+- **Proof**:
+  - `api.TestModernFrontDoor`: a client that never sends `initialize` discovers, lists its
+    tools, makes an allowed call, has one parked, collects it with `collect_result`, and
+    withdraws another. It is one run in the record and in `GET /api/runs` (`era: modern`).
+    Another client on the same key is another run, and an idle run ends. The same agent's
+    legacy session works as before, as a run of its own.
+  - `TestModernRefusals`: header and body that disagree, missing headers, an unsupported
+    version, missing capabilities, removed methods and an `Origin` from elsewhere (both eras,
+    both doors) are refused, and nothing is chained.
+  - `TestModernRunPerToken` (one run per token, whatever the client, alike on another replica)
+    and `TestModernRunPerDelegation`.
+  - `TestModernGateway`: an upstream that speaks only 2026-07-28 and one that speaks only
+    2025-11-25 are both fronted, to clients of both eras. The `Region` header is required at the
+    door and mirrored on to the upstream, and drift is refused.
+  - `TestModernScopes`, `TestModernAdminSurface`, `TestModernEdges`.
+  - `mcp.TestClientEras`, `TestClientEraChanges`, `TestClientErasPerEndpoint`,
+    `TestClientModernRefusals`, `TestClientPages`, `TestClientDropsBadAnnotations`,
+    `TestModernWire`; storetest `modernRun`.
+
+  Thirty-eight mutation probes each fail at least one of these.
+- Migration `0039_modern_runs`. One env var (`PAM_MCP_ALLOWED_ORIGINS`). No new action, no route.
 
 ### Phase 56 — An OAuth client by the rules of 2026-07-28 ⬜
 

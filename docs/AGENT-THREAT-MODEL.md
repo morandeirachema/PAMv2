@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55); controls below name the phase that
+> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -59,6 +59,9 @@ shaped the way it is.
 | **Assistant-held human token** | A human hands their own token to an assistant; a prompt injection in the assistant's context turns it into "approve call X" or "kill agent Y" | The administration MCP surface is read-only by construction: no tool approves, creates, changes or stops anything, so the token in an assistant's hands can only read what the human may read; every call is recorded under the human with the client the assistant declared, the agents' rate applies per human, and the token is revoked by rotating it (30) |
 | **Sub-agent escalation and lost attribution** | An orchestrator spawns sub-agents and hands them its own key, or a sub-agent is given more than its parent may do; afterwards nobody can tell which agent did what, or on whose authority | The parent never shares its credential: `delegate` mints a separate, short-lived bearer for a registered child, narrowed to tools the parent may call and to targets every agent in the chain holds, never longer-lived than the parent; every row names the child as actor, the chain and the root owner; policy can require or forbid a delegator; no owner in the chain may approve; the chain is re-checked per request, so stopping the parent stops the child, and kill or retire revokes for good (31) |
 | **Session hijack** | A leaked `Mcp-Session-Id` lets another agent drive a session | Session ids are random, HMAC-signed under a key every replica shares, bound to the authenticating identity, expire, and are refused for anyone else; a session carries no authorization — the bearer is checked on every request (2, 14) |
+| **DNS rebinding** | A page the operator's browser loaded from elsewhere resolves a name to the MCP door inside the network and drives it with whatever the browser sends | Every request to `/mcp` and `/admin/mcp`, in either protocol era, that carries an `Origin` header not listed in `PAM_MCP_ALLOWED_ORIGINS` is refused (403) before authentication; agents send none (55) |
+| **Header and body that disagree** | A request whose `Mcp-Method`, `Mcp-Name` or `Mcp-Param-*` header says one thing and its body another, so that a gateway or firewall in front of PAMvMCP routes or allows it on the header while PAMvMCP acts on the body | A request of MCP 2026-07-28 is refused (400, `-32020`) unless every header that mirrors its body equals it once decoded, before anything is dispatched; the arguments a tool's schema mirrors are checked only for a tool the caller is shown, so the check reveals no tool (55) |
+| **A run that cannot be told apart** | A client of the stateless revision has no session, so its calls could be recorded under nothing, or under a run of its choosing | A modern request's run is a MAC of the credential it was made with (a token, a delegation, or a static key and its declared client, cut when idle); a call whose run cannot be named is not made; a client can split its own runs but not join another's (55) |
 | **Stolen or forged agent credential** | A long-lived static key is copied from a workload's environment; a forged token claims an identity | An agent may be bound to a workload identity instead of holding a key (26): the issuer's short-lived token is verified against the issuer's published keys, the configured audience and its validity window, then resolved by (issuer, subject) alone; `alg: none` and unknown algorithms are refused; an unbound subject, a wrong audience and a forgery are the same opaque 401; policy tells a bound agent from a key (`caller.identity_kind`) so production can insist on attestation |
 | **Token replay across resources** | A token minted for another MCP server, or with broader intent, is presented here | With `PAM_OAUTH_RESOURCE` set every token must name this resource in `aud` (RFC 8707), and its scopes bound which methods it reaches before anything is dispatched or chained (28) |
 | **Argument smuggling** | An undeclared, mistyped or empty argument slips past a rule written against the declared one | Schema validation before policy: undeclared, missing, mistyped and empty-string arguments are refused (2) |
@@ -95,9 +98,12 @@ hardening items are still stated there.
 
 ## Known boundaries (stated, not hidden)
 
-- **The model is self-declared.** `clientInfo` from `initialize` is recorded as provenance (and
-  shown per run) and never consulted for a decision. PAMvMCP cannot verify which model produced
-  a call. The run id is the MCP session PAMvMCP minted, so it cannot be chosen by the agent.
+- **The model is self-declared.** `clientInfo` from `initialize`, or from each modern request's
+  `_meta`, is recorded as provenance (and shown per run) and never consulted for a decision.
+  PAMvMCP cannot verify which model produced a call. The run id is the MCP session PAMvMCP
+  minted, or a modern request's run named from its credential, so it cannot be chosen by the
+  agent. A static key's modern runs are split by the client name it declares, which the holder
+  of the key chooses.
 - **A static key proves possession, not workload.** Until SPIFFE SVIDs ship (roadmap), an
   agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
   offboarding are the containment levers. The registry's kind and environment are what an
@@ -156,6 +162,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28. Three rows: DNS rebinding (the `Origin` check, both eras, both doors), header and body that disagree, and a run that cannot be told apart. The self-declared client boundary names the modern `_meta` and the runs a static key's client name splits. |
 | 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53. No new threat. A human can no longer make PAMvMCP register OAuth clients at an upstream without bound (G68). |
 | 2026-11-30 | **Phase 53 (v0.1.54).** The forged-callback row's residual closes: a login link is no longer a bearer, since a consent completes only in the browser that started the login, and a per-user login is its human's own act for an account they proved. |
 | 2026-11-30 | **Phase 52 (v0.1.53).** One new MCP-specific row: a proof made with someone else's sign-in. The shared-agent row's residual narrows: a person can prove who they are at the provider, and an issuer can require that only proven humans decide its users' calls. |

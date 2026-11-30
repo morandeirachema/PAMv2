@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/morandeirachema/pamvmcp/internal/mcp"
 )
 
 // Config is the flat, fully-parsed runtime configuration. The table of every
@@ -206,6 +208,12 @@ type Config struct {
 	// AdminMCP serves a read-only MCP surface for humans' own assistants at
 	// /admin/mcp on the administration listener (Phase 30). Off by default.
 	AdminMCP bool
+	// MCPAllowedOrigins are the browser origins whose pages may speak to the
+	// MCP front door and /admin/mcp (Phase 55), each scheme://host[:port]. A
+	// request that carries an Origin header not listed is refused with 403,
+	// as every revision of the protocol requires against DNS rebinding; an
+	// agent sends none. Empty lists none.
+	MCPAllowedOrigins []string
 	// K8sDiscovery turns the Kubernetes discovery connector on (Phase 37):
 	// "off" (default), "in-cluster" (the pod's own service account), or the
 	// https URL of an API server read with K8sCAFile and K8sTokenFile (an
@@ -290,6 +298,7 @@ func Load() (*Config, error) {
 		cfg.SIEMTimeout = time.Duration(secs) * time.Second
 	}
 	cfg.K8sNamespaces = listEnv("PAM_K8S_NAMESPACES")
+	cfg.MCPAllowedOrigins = listEnv("PAM_MCP_ALLOWED_ORIGINS")
 	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
@@ -482,6 +491,14 @@ func validate(cfg *Config) []error {
 	}
 	errs = append(errs, validateK8s(cfg)...)
 	errs = append(errs, validateApprovalLinks(cfg)...)
+	for i, o := range cfg.MCPAllowedOrigins {
+		norm, err := mcp.NormalizeOrigin(o)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("PAM_MCP_ALLOWED_ORIGINS: %w", err))
+			continue
+		}
+		cfg.MCPAllowedOrigins[i] = norm
+	}
 	errs = append(errs, validateSIEM(cfg)...)
 	return errs
 }

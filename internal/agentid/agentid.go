@@ -69,6 +69,12 @@ type Identity struct {
 	// approve the call either. Policy and the record do not read it: the same
 	// `sub` means in a rule and in a row what it meant before a binding existed.
 	UserIssuer string
+	// Token names the token a KindJWT identity was verified from (Phase 55):
+	// its issuer and `jti`, or the SHA-256 of the token when it carries no
+	// `jti`. "" for a static key and a delegated bearer. A modern MCP request
+	// has no session, and its run is keyed by the credential instead: for a
+	// token, this. It is never the token itself and never a decision.
+	Token string
 }
 
 // Delegated reports whether the identity came from a delegated bearer.

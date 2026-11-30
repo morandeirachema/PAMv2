@@ -16,13 +16,14 @@ import (
 
 // mcpRoutes is the agent front door: the Streamable HTTP transport at /mcp.
 func (s *Server) mcpRoutes(m *http.ServeMux) {
-	m.HandleFunc("POST /mcp", s.agentAuth(s.serveMCP))
-	m.HandleFunc("DELETE /mcp", s.agentAuth(s.closeMCP))
-	// No server-initiated stream is offered; the revision allows a 405 here.
-	m.HandleFunc("GET /mcp", s.agentAuth(func(w http.ResponseWriter, _ *http.Request, _ *agentid.Identity) {
+	// Every request passes the Origin check first (Phase 55).
+	m.HandleFunc("POST /mcp", s.originGuard(s.agentAuth(s.serveMCP)))
+	m.HandleFunc("DELETE /mcp", s.originGuard(s.agentAuth(s.closeMCP)))
+	// No server-initiated stream is offered; every revision allows a 405 here.
+	m.HandleFunc("GET /mcp", s.originGuard(s.agentAuth(func(w http.ResponseWriter, _ *http.Request, _ *agentid.Identity) {
 		w.Header().Set("Allow", "POST, DELETE")
 		writeError(w, http.StatusMethodNotAllowed, "this server does not open server-initiated streams")
-	}))
+	})))
 }
 
 type agentHandler func(w http.ResponseWriter, r *http.Request, id *agentid.Identity)
@@ -56,10 +57,12 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 	}
 }
 
-// serveMCP handles POST /mcp. The flow per request: bound the body; check the
-// protocol-version header; `initialize` opens a session, every other request
-// must present the Mcp-Session-Id of a session THIS identity opened (a leaked
-// id is useless to anyone else); dispatch; answer as application/json.
+// serveMCP handles POST /mcp. The flow per request: bound the body; a request
+// of the modern revision is served on its own (Phase 55, serveModern);
+// otherwise check the protocol-version header; `initialize` opens a session,
+// every other request must present the Mcp-Session-Id of a session THIS
+// identity opened (a leaked id is useless to anyone else); dispatch; answer as
+// application/json.
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Identity) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	body, err := io.ReadAll(r.Body)
@@ -67,8 +70,32 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 		writeError(w, http.StatusRequestEntityTooLarge, "request body too large or unreadable")
 		return
 	}
+	if req, meta, modern := modernRequest(r, body); modern {
+		// Every request authenticates on its own and holds no session: what
+		// rode the session (the subject it was bound to, the client recorded
+		// at initialize) is this request's. The scope check and the tool
+		// inventory come before anything is dispatched, as below.
+		before := func() bool {
+			if s.scopeRefusal(w, r, id, body) {
+				return true
+			}
+			if err := s.syncUpstreamTools(r.Context()); err != nil {
+				s.log.Error("upstream tool sync failed; refusing request", "err", err)
+				writeError(w, http.StatusServiceUnavailable, "tool inventory unavailable")
+				return true
+			}
+			return false
+		}
+		s.serveModern(w, r, body, req, meta, before, s.modernDispatcher(id, s.modernAgentRun(id, meta, r.Header)), s.agentServerInfo())
+		return
+	}
 	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcp.IsSupported(v) {
-		writeError(w, http.StatusBadRequest, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(mcp.Supported, ", "))
+		if mcp.IsModern(v) {
+			// Only an initialize or a batch reaches here under this header.
+			writeError(w, http.StatusBadRequest, "MCP-Protocol-Version "+v+" is served without initialize and without batches: send each request on its own, with its version in params._meta")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(mcp.AllVersions(), ", "))
 		return
 	}
 	// A scoped token (Phase 28) is held to its scopes before a session is
@@ -148,38 +175,74 @@ func (s *Server) closeMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 	writeError(w, http.StatusNotFound, "unknown session")
 }
 
+func (s *Server) agentServerInfo() map[string]any {
+	return map[string]any{"name": "pamvmcp", "version": s.opts.Version}
+}
+
+// agentInstructions is what a standard client gives its model beside the tool
+// list. It names the two tools (Phase 45).
+const agentInstructions = "Every tool call is authorized against policy and audited. A result with status " +
+	"pending_approval is waiting for a human approver: call " + policy.ToolCollectResult + " with its resume_token " +
+	"to fetch the outcome once it is decided (until then it answers pending_approval again), or " +
+	policy.ToolWithdrawCall + " to cancel the call. denied and failed are final."
+
+// modernDispatcher is the method table of a modern request (Phase 55): the
+// agent's methods, under the request's run, and server/discover in place of
+// initialize. The modern revision has no ping and no initialized notice.
+func (s *Server) modernDispatcher(id *agentid.Identity, run mcpRun) mcp.Dispatcher {
+	d := s.agentMethods(id, run)
+	list := d["tools/list"]
+	d["tools/list"] = func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
+		res, e := list(ctx, params)
+		if e != nil {
+			return nil, e
+		}
+		return cacheHints(res.(map[string]any), 0), nil // a grant may change at any time
+	}
+	d["server/discover"] = func(context.Context, json.RawMessage) (any, *mcp.Error) {
+		return cacheHints(map[string]any{
+			"supportedVersions": mcp.AllVersions(),
+			"capabilities":      map[string]any{"tools": map[string]any{"listChanged": false}},
+			"instructions":      agentInstructions,
+		}, discoverTTL), nil
+	}
+	return d
+}
+
 // mcpDispatcher is the JSON-RPC method table bound to one authenticated agent
-// and its session.
+// and its session: the agent's methods, and the earlier era's lifecycle.
 func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Dispatcher {
+	d := s.agentMethods(id, s.legacyRun(id, sess))
+	d["initialize"] = func(_ context.Context, params json.RawMessage) (any, *mcp.Error) {
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
+		}
+		_ = json.Unmarshal(params, &p) // a malformed initialize negotiates as an empty one
+		// The client's self-description is provenance for the trail: recorded
+		// as declared, never checked, never consulted for a decision.
+		if p.ClientInfo.Name != "" {
+			s.sessions.SetClient(sess.ID, strings.TrimSuffix(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"))
+		}
+		return map[string]any{
+			"protocolVersion": sess.Version,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      s.agentServerInfo(),
+			"instructions":    agentInstructions,
+		}, nil
+	}
+	d["notifications/initialized"] = func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil }
+	d["ping"] = func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil }
+	return d
+}
+
+// agentMethods are the methods of both eras, bound to one authenticated agent
+// and the run its calls are recorded under.
+func (s *Server) agentMethods(id *agentid.Identity, run mcpRun) mcp.Dispatcher {
 	return mcp.Dispatcher{
-		"initialize": func(_ context.Context, params json.RawMessage) (any, *mcp.Error) {
-			var p struct {
-				ProtocolVersion string `json:"protocolVersion"`
-				ClientInfo      struct {
-					Name    string `json:"name"`
-					Version string `json:"version"`
-				} `json:"clientInfo"`
-			}
-			_ = json.Unmarshal(params, &p) // a malformed initialize negotiates as an empty one
-			// The client's self-description is provenance for the trail: recorded
-			// as declared, never checked, never consulted for a decision.
-			if p.ClientInfo.Name != "" {
-				s.sessions.SetClient(sess.ID, strings.TrimSuffix(p.ClientInfo.Name+"/"+p.ClientInfo.Version, "/"))
-			}
-			return map[string]any{
-				"protocolVersion": sess.Version,
-				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-				"serverInfo":      map[string]any{"name": "pamvmcp", "version": s.opts.Version},
-				// The instructions name the two tools (Phase 45): a standard client
-				// gives its model this text and the tool list, and nothing else.
-				"instructions": "Every tool call is authorized against policy and audited. A result with status " +
-					"pending_approval is waiting for a human approver: call " + policy.ToolCollectResult + " with its resume_token " +
-					"to fetch the outcome once it is decided (until then it answers pending_approval again), or " +
-					policy.ToolWithdrawCall + " to cancel the call. denied and failed are final.",
-			}, nil
-		},
-		"notifications/initialized": func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil },
-		"ping":                      func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil },
 		"tools/list": func(ctx context.Context, _ json.RawMessage) (any, *mcp.Error) {
 			tools, err := s.listedTools(ctx, id)
 			if err != nil {
@@ -205,12 +268,27 @@ func (s *Server) mcpDispatcher(id *agentid.Identity, sess *mcp.Session) mcp.Disp
 			if policy.ReservedTool(p.Name) {
 				return s.answerParked(ctx, id, p.Name, p.Arguments), nil
 			}
-			call := broker.Call{SessionID: sess.ID, Client: s.sessions.Get(sess.ID, id.Subject()).Client(), Tool: p.Name, Args: p.Arguments}
+			// A modern request's Mcp-Param headers must say what its arguments
+			// say (Phase 55), before anything is counted or decided.
+			if run.header != nil {
+				if e := s.paramHeaderRefusal(ctx, id, p.Name, p.Arguments, run.header); e != nil {
+					return nil, e
+				}
+			}
 			// Volume controls first: a limited agent costs the broker nothing.
 			if refusal := s.volumeRefusal(ctx, id, p.Name); refusal != nil {
 				s.riskAfter(ctx, id.AgentName, refusal.Status) // Phase 24: a refusal is a signal
 				return toolResult(*refusal), nil
 			}
+			// The run the call is recorded under: the session, or the modern
+			// request's run, keyed by its credential (Phase 55). A call whose run
+			// cannot be named is not made: its record could not say which run.
+			runID, err := run.id(ctx)
+			if err != nil {
+				s.log.Error("run unavailable; refusing call", "agent", id.AgentName, "err", err)
+				return nil, mcp.Errorf(mcp.CodeInternal, "run unavailable; call refused")
+			}
+			call := broker.Call{SessionID: runID, Client: run.client(), Tool: p.Name, Args: p.Arguments}
 			out := s.opts.Broker.ProcessCall(ctx, id, call)
 			s.audit(ctx, id.AgentName, broker.ActionOf(out), callDetail(id, call, out)+" via:mcp")
 			s.alertOutcome(ctx, id, out)

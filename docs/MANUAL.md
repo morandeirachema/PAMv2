@@ -128,6 +128,7 @@ message naming the variable.
 | `PAM_ROTATE_AFTER_DAYS` | `0` | Rotation period for passwords PAMvMCP can rotate on their targets (ssh, postgres): an older one is the finding `credential_unrotated`, and revoking it rotates (0 = off, up to 3650) (§6.14) |
 | `PAM_ROTATE_SSH_COMMAND` | `chpasswd` | The command that changes an ssh account's password; it reads `user:password` on standard input (e.g. `sudo -n chpasswd`) (§6.14) |
 | `PAM_ADMIN_MCP` | `false` | Serve `/admin/mcp`, the read-only MCP surface for humans' own assistants, on the administration listener (§9.1). Needs the MCP front door |
+| `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Comma-separated browser origins (`scheme://host[:port]`) whose pages may speak to `/mcp` and `/admin/mcp`; a request whose `Origin` header is present and not listed is `403`, before authentication, in either protocol era (§9). Agents send no `Origin`. A value that is not an origin refuses to start |
 | `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§8.1): keep every executed call's result, as the agent received it, vault-sealed for auditors this many days (0 = off, up to 3650). Needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
@@ -1749,8 +1750,12 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/chain?limit=100"   # the chain rows
 curl -s -H "X-API-Key: $KEY" "$PAM/api/audit/ocsf?limit=500"    # OCSF for your SIEM
 ```
 
-**Reading one agent run.** An MCP session is a run. `GET /api/runs` lists recent runs with the
-agent, its owner, the client it declared, and counts of executed, denied and pending calls;
+**Reading one agent run.** A run is an MCP session, for a client of the earlier revisions, or,
+for a client of MCP 2026-07-28, which holds no session, the calls made with one credential: one
+token for as long as it lives, one delegation, or one static key under one declared client
+until it goes 30 minutes without a call (§9). `GET /api/runs` lists recent runs with the
+agent, its owner, the client it declared, its `era` (`legacy` or `modern`), and counts of
+executed, denied and pending calls;
 `GET /api/runs/<session>` returns that conversation's chain events oldest-first: each request,
 each decision, each execution with the result's digest, each human approval or denial, each
 collection. Console menu 6 shows the same. Each row's `args:` is a bounded prefix for
@@ -1758,9 +1763,10 @@ reading; its `args_sha256:` is the full digest, and `GET /api/runs/args/<hash>` 
 complete arguments with the digest re-checked, so a long command cannot hide its tail from a
 reviewer. That holds for refused calls too (a denial, an undeclared argument, a tool outside a
 delegated subset); only three rows carry a digest with nothing stored behind it: a malformed tool
-name, a call stopped by the kill switch, and arguments over `PAM_MAX_ARG_BYTES`. The run id is the `Mcp-Session-Id` PAMvMCP minted, so
-an agent cannot pick it; the client name is what the agent declared and is never trusted for a
-decision.
+name, a call stopped by the kill switch, and arguments over `PAM_MAX_ARG_BYTES`. The run id is
+the `Mcp-Session-Id` PAMvMCP minted, or for a modern run `run.` and a MAC of the credential under
+PAMvMCP's session key, so an agent cannot pick it; the client name is what the agent declared
+and is never trusted for a decision.
 
 Archive the signed head somewhere PAMvMCP cannot reach (a ticket, a WORM bucket) on a
 schedule; a later `verify?min_last_id=` against it catches a trail that was cut short, which a
@@ -2013,10 +2019,41 @@ curl -s -XPOST $PAM/mcp -H "Authorization: Bearer $AGENT" -H "Mcp-Session-Id: $S
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_credentials","arguments":{"target":"web-01"}}}'
 ```
 
+That is the earlier era, which every revision up to 2025-11-25 speaks. A client of **MCP
+2026-07-28** sends no `initialize` and holds no session: every request stands on its own, with
+its version and its capabilities in `params._meta` and headers that say what the body says.
+PAMvMCP serves both at the same address, and tells them apart by the request (Phase 55):
+
+```bash
+META='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1"}}'
+H=(-H "Authorization: Bearer $AGENT" -H "MCP-Protocol-Version: 2026-07-28")
+# what this server speaks and who it is (no initialize, no session)
+curl -s -XPOST $PAM/mcp "${H[@]}" -H "Mcp-Method: server/discover" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{'"$META"'}}'
+# call one: Mcp-Name mirrors the tool's name
+curl -s -XPOST $PAM/mcp "${H[@]}" -H "Mcp-Method: tools/call" -H "Mcp-Name: list_credentials" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_credentials","arguments":{"target":"web-01"},'"$META"'}}'
+```
+
+- **Refusals.** A header that disagrees with the body, or is missing, is `400` with `-32020`.
+  That covers `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, and an `Mcp-Param-…` that an
+  upstream tool's schema asks for with `x-mcp-header`. A version PAMvMCP does not speak is
+  `400` with `-32022`, which lists the versions it does. `_meta` without the version or the
+  capabilities is `400` with `-32602`.
+- **Methods.** `ping` and the initialized notice are gone from this revision, and like any
+  method PAMvMCP does not serve they are `404` with `-32601`. Every result carries
+  `resultType: "complete"` and the server's name and version in
+  `_meta.io.modelcontextprotocol/serverInfo`.
+- **Runs.** The calls are recorded under a run named from your credential (§8): a token's run
+  lasts as long as the token, and a static key's as long as it is used under one client name.
+  Policy, the limits, approvals and `collect_result` are the same in both eras.
+
 `tools/list` shows the agent only the tools policy could ever allow it, and the inventory tools
-answer only for granted targets. A request without a session is `400`; one with a session
-another agent opened, forged or expired is `404` (re-initialize); an unknown protocol revision
-is `400`; a disabled or expired key is `401` on the next request. Session ids are signed, not
+answer only for granted targets. In the earlier era a request without a session is `400`; one
+with a session another agent opened, forged or expired is `404` (re-initialize); an unknown
+protocol revision is `400`. In either, a disabled or expired key is `401` on the next request,
+and an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list is `403`: agents send none,
+and a browser-based client must have its page's origin listed. Session ids are signed, not
 stored: any replica accepts a session another replica minted, so no load-balancer affinity is
 needed, and a client `DELETE` simply lets the id expire. A `tools/call` returns `{status: executed|denied|
 pending_approval|failed, result, reason, rule_id, call_id, resume_token?, next?}`; `denied` and
@@ -2031,7 +2068,7 @@ rotated token is the one presented.
 
 Humans have assistants too. With `PAM_ADMIN_MCP=true` the **administration** listener also
 serves `POST /admin/mcp`: a Streamable HTTP MCP endpoint for *your* Claude Desktop, Claude Code
-or any MCP client, authenticated with *your* token (the same `X-API-Key` or
+or any MCP client, of either era (§9), authenticated with *your* token (the same `X-API-Key` or
 `Authorization: Bearer` a REST call uses, behind the same failed-sign-in throttle). It is a
 window, not a door: every tool reads what you may read through REST and nothing writes.
 There is no approve, no create, no kill, no decision of any kind on this surface; those stay
@@ -2419,6 +2456,21 @@ Pins live in the database and every replica follows them: a pin, a re-pin or a d
 replica is what all of them serve at their next request, and a deleted target's tools disappear
 everywhere with it.
 
+**Either era of the protocol (Phase 55).** An upstream may speak MCP 2026-07-28, with no
+`initialize` and no session, or an earlier revision. You register it the same way.
+- **Finding out.** The first time PAMvMCP reaches an upstream it asks `server/discover` in the
+  modern revision. An earlier server answers with a plain 400 or a method it does not know, and
+  PAMvMCP falls back to `initialize`. The answer is remembered per upstream address (path
+  included), and an upstream that changes era is followed on its next call.
+- **What a modern upstream gets.** The mirrored headers it requires, `Mcp-Param-…` included for
+  the arguments its schema marks with `x-mcp-header`. Your agents must send those headers too
+  when they speak the modern revision to PAMvMCP.
+- **What is left out.** A modern upstream's tool whose `x-mcp-header` annotations break the
+  revision's rules is left out of its list, so it cannot be pinned (or, already pinned, it
+  drifts).
+- **What fails.** A result that asks the agent for input fails the call: PAMvMCP gives none.
+- Long tool lists are read page by page, up to 64 pages.
+
 Upstream tools whose names do not fit `^[A-Za-z0-9_-]{1,64}$` (or whose composite name would
 exceed 64 characters), and tools whose input schema uses constructs PAMvMCP cannot check
 (`$ref`, `oneOf`, `anyOf`, `allOf`, `not`, `if`, `patternProperties`, `items` written as an array), are skipped at pin time,
@@ -2668,6 +2720,10 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `400 … bind the agent with identity.client` / `identity needs a subject` | The issuer's `delegation` decides what an agent is bound by: a client under `delegation: user`, a subject otherwise (§6.3.4) |
 | A rule on `caller.user` never matches | The agent authenticated with a key, a workload token or its client's own token, so nobody is behind the session; or the token's `sub` is not the string the rule names: the row's `user:` shows what it was |
 | `404 unknown session` after signing in as someone else | A session belongs to the agent and the person together (§6.3.4): initialize again |
+| `403 Origin not allowed` on `/mcp` or `/admin/mcp` | The request carried an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list: a browser-based MCP client. List its page's origin (`https://host[:port]`), or use a client that is not a browser (§9) |
+| `400` with `-32020` (`Header mismatch`) | A client of MCP 2026-07-28 sent a `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` or `Mcp-Param-…` header that is missing or says something else than the body (§9) |
+| `404` with `-32601` for `ping` | A client of MCP 2026-07-28 sent a method that revision removed; it is served only inside an `initialize` session |
+| An upstream call fails with `upstream asked for input` | A modern upstream answered `input_required`; the gateway gives no input, so the call fails (§11) |
 | `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
 | `denied: kill switch engaged: …` on every call | An approver or administrator engaged the emergency stop (§10.1); release it from menu 8 or `POST /api/killswitch {"engaged": false, "reason": …}` |
 | `409 kill switch engaged` on approve | Decisions are refused while the stop holds; the call stays parked and can be decided after the release |
@@ -2699,6 +2755,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 55 (v0.1.56): §9 clients of MCP 2026-07-28 (no `initialize`, `_meta`, the mirrored headers, the errors, a curl recipe); §8 runs of both eras; §3 `PAM_MCP_ALLOWED_ORIGINS`; §9.1 both eras; §11 upstreams of either era; §13 four rows. |
 | 2026-11-30 | Phase 54 (v0.1.55): §3 `PAM_PUBLIC_URL` may carry a path; §5.2 and §11.1 one cookie per start; §11.1 a restart keeps its client. |
 | 2026-11-30 | Phase 53 (v0.1.54): §11.1 a consent completes only in the browser that started it; each user's own login is their own act (`POST /api/me/logins`, `DELETE /api/me/logins/{id}`), for the account they proved; the administrator's per-user start retired; §4.1 menu 15 and option 6; §13 four rows. |
 | 2026-11-30 | Phase 52 (v0.1.53): new §5.2 (proving a binding by signing in: the issuer's `signin:`, the start, the browser, the outcomes, `approvers: proven`, what a proof is not); §5.1 the statement points at it; §4.1 menu 14; §6.3.4 `signin:` in the issuers file; §13 six rows. |
