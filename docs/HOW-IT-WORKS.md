@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–56 shipped (v0.1.57). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -733,14 +733,27 @@ becomes its OAuth client:
 1. *Start* (`POST /api/targets/{id}/oauth/start`). The target is asked without a credential;
    its 401 names its metadata (RFC 9728), which names its authorization server, whose own
    metadata (RFC 8414) names the endpoints. Each document is held to what was asked: the
-   resource, the issuer, PKCE `S256`. PAMvMCP registers itself there (RFC 7591) or uses a client
-   the administrator supplies, and answers the URL a human consents at. It also sets a cookie
+   resource, the issuer, PKCE `S256`. PAMvMCP becomes the server's client in the order MCP
+   2026-07-28 prescribes (Phase 56):
+   - a client the administrator supplies;
+   - the client of the login a start replaces, kept only for that same server (issuer and token
+     endpoint);
+   - its own Client ID Metadata Document, where the server takes one. The `client_id` is the URL
+     of `<PAM_PUBLIC_URL>/oauth/client.json`, and every token request carries a JWT PAMvMCP signs
+     for that server with a key under custody (`private_key_jwt`, RFC 10070), so the login holds
+     no client secret;
+   - dynamic registration (RFC 7591) as a web application, the deprecated fallback.
+
+   It then answers the URL a human consents at. It also sets a cookie
    on the browser that asked, whose hash the login row keeps (Phase 53). A shared login is
    started by an administrator. A per-user one is started only by the human it is for, signed
    on with their own key (`POST /api/me/logins`), for an account they proved (§5.4).
 2. *Callback* (`GET /api/oauth/callback`, administration listener). The authorization server
    sends the browser back with a code and the `state`: a signed bearer for this one completion,
-   stored as a hash and spent by one conditional `UPDATE`. The login completes only if the
+   stored as a hash and spent by one conditional `UPDATE`. Before anything else in the answer is
+   read, its `error` included, the `iss` it names must be the server the login was started with,
+   exactly, and must be there if that server promised it (RFC 9207, Phase 56): one server's code
+   never reaches another's token endpoint. The login completes only if the
    browser also brings the cookie of the start, so a consent URL handed to someone else connects
    nothing; and a per-user login only if its human still holds that account proven. The PKCE verifier is not stored at
    all: it is an HMAC of the state's nonce under a key only the servers hold. The code is
@@ -751,6 +764,10 @@ becomes its OAuth client:
    row again first; the next refresh token is swapped into the vault on the envelope read.
 4. *End*. Deleting the credential revokes it at the server (RFC 7009), then here; a human ends
    their own the same way (`DELETE /api/me/logins/{id}`).
+5. *A scope it lacks* (Phase 56, `api/scope_challenge.go`). An upstream may answer that the token
+   lacks a scope: 403, `insufficient_scope`, naming the scopes it needs. The scopes are recorded
+   on the login, and the agent is told who must connect again. The next start of that login is a
+   step-up: it asks for what the login had and what it lacked, and replaces it.
 
 The pending login is itself a credential row, not yet connected: its client secret is sealed
 like any other, so nothing about a login rests outside the vault. A target created with
@@ -1353,6 +1370,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-11-30 | Phase 56 (v0.1.57): §9.7 how PAMvMCP becomes a server's client (its metadata document, a signed assertion), which server answered (RFC 9207), scope challenges and the step-up. |
 | 2026-11-30 | Phase 55 (v0.1.56): §4.1 both eras, step 0 the `Origin` check, §4.1.1 a request of MCP 2026-07-28 (the checks, the methods, the mirrored arguments, the run); §9.7 an upstream of either era. |
 | 2026-11-30 | Phase 54 (v0.1.55): no change to the mechanism described; the cookies of §5.4 and §9.7 are one per start (G64). |
 | 2026-11-30 | Phase 53 (v0.1.54): §9.7 a login completes only in the browser that started it; a per-user login is started, and ended, by its human, for an account they proved. |

@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.56** · Phases 0–55 shipped · Phases 56–61 planned · 14 native tools ·
+- **Status**: **v0.1.57** · Phases 0–56 shipped · Phases 57–61 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -219,9 +219,11 @@ browser as their console, and an issuer require that only proven humans decide i
 Phase 53 makes an OAuth consent complete only in the browser that started the login, and a
 per-user login the act of the human it is for. Phase 55 makes the front door and the gateway
 speak the stateless MCP 2026-07-28 beside the earlier revisions: a request of that revision is
-served on its own, its run keyed by the credential it was made with. Phases 56–61 are planned
-in the [roadmap](ROADMAP.md), from a new reading of the leaders and of the standards:
-- an OAuth client by that revision's rules;
+served on its own, its run keyed by the credential it was made with. Phase 56 makes PAMvMCP an
+OAuth client by that revision's rules: its own Client ID Metadata Document and a signed
+assertion instead of a client secret, the issuer of every authorization response checked, and a
+step-up when an upstream says a login lacks a scope. Phases 57–61 are planned in the
+[roadmap](ROADMAP.md), from a new reading of the leaders and of the standards:
 - ending a session from outside (a stop for one run, Shared Signals);
 - approving a plan once rather than each call;
 - an activity map, and least privilege from the record;
@@ -289,6 +291,7 @@ one tag each.
 | 53 | A login only its human can complete: a consent completes only in the browser that started the login (a cookie whose hash the login keeps), so a consent URL handed to anyone else connects nothing; a per-user login is started and ended by its human, for an account they proved, and an administrator's start for someone else is retired | ✅ v0.1.54 |
 | 54 | Sixth review, one commit each (G64–G68): each sign-in and login start has a cookie of its own, a public address with a path works (the console included), a key file's unused `ca_file` no longer stops an upgrade, an unreadable proof is said as such, and a human's restarts register one OAuth client | ✅ v0.1.55 |
 | 55 | The front door speaks MCP 2026-07-28: a request of that revision (no `initialize`, no session) is served on its own, held to its headers and its `_meta`, its run keyed by the credential it was made with; `server/discover`; the `Origin` check; the gateway speaks each upstream's era and mirrors arguments into headers; `initialize` works as before | ✅ v0.1.56 |
+| 56 | An OAuth client by the rules of MCP 2026-07-28: its Client ID Metadata Document with an ES256 assertion signed per server (no client secret) before dynamic registration; RFC 9207 on every login and sign-in callback; a client never presented to another server; a step-up when an upstream answers `insufficient_scope`; the signing key under custody and rotatable | ✅ v0.1.57 |
 
 ## Quick start
 

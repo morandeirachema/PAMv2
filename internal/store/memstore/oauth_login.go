@@ -60,6 +60,18 @@ func (m *Memstore) ConnectCredential(_ context.Context, id int64, oldEnc, newEnc
 	return nil
 }
 
+func (m *Memstore) SetScopeChallenge(_ context.Context, id int64, scope string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.creds[id]
+	if !ok || c.Kind != store.CredOAuthLogin {
+		return store.ErrNotFound
+	}
+	c.ScopeChallenge = scope
+	m.creds[id] = c
+	return nil
+}
+
 func (m *Memstore) SweepOAuthLogins(_ context.Context, now time.Time) ([]store.OAuthLogin, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

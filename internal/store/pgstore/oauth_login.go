@@ -11,19 +11,19 @@ import (
 
 // --- pending OAuth logins (Phase 48) ---
 
-const loginCols = "state_hash, credential_id, started_by, expires_at, used_at, created_at, browser_hash"
+const loginCols = "state_hash, credential_id, started_by, expires_at, used_at, created_at, browser_hash, iss_required"
 
 func scanLogin(r pgx.Row) (store.OAuthLogin, error) {
 	var l store.OAuthLogin
-	err := r.Scan(&l.StateHash, &l.CredentialID, &l.StartedBy, &l.ExpiresAt, &l.UsedAt, &l.CreatedAt, &l.BrowserHash)
+	err := r.Scan(&l.StateHash, &l.CredentialID, &l.StartedBy, &l.ExpiresAt, &l.UsedAt, &l.CreatedAt, &l.BrowserHash, &l.IssRequired)
 	return l, err
 }
 
 // CreateOAuthLogin: a credential that does not exist is the foreign key's
 // refusal, read as ErrNotFound like every other missing parent.
 func (s *Store) CreateOAuthLogin(ctx context.Context, l *store.OAuthLogin) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO oauth_logins (state_hash, credential_id, started_by, expires_at, browser_hash) VALUES ($1,$2,$3,$4,$5) RETURNING created_at`,
-		l.StateHash, l.CredentialID, l.StartedBy, l.ExpiresAt.UTC(), l.BrowserHash).Scan(&l.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO oauth_logins (state_hash, credential_id, started_by, expires_at, browser_hash, iss_required) VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`,
+		l.StateHash, l.CredentialID, l.StartedBy, l.ExpiresAt.UTC(), l.BrowserHash, l.IssRequired).Scan(&l.CreatedAt))
 }
 
 // ConsumeOAuthLogin is one conditional UPDATE: exactly one caller, on any
@@ -54,6 +54,11 @@ func (s *Store) ConnectCredential(ctx context.Context, id int64, oldEnc, newEnc,
 		return mapErr(err) // gone: ErrNotFound
 	}
 	return store.ErrConflict
+}
+
+// SetScopeChallenge is one UPDATE, held to the oauth_login rows.
+func (s *Store) SetScopeChallenge(ctx context.Context, id int64, scope string) error {
+	return affected(s.pool.Exec(ctx, `UPDATE credentials SET scope_challenge = $2 WHERE id = $1 AND kind = 'oauth_login'`, id, scope))
 }
 
 // SweepOAuthLogins is one DELETE: a row is claimed by exactly one sweeper.

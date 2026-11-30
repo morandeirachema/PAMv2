@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56). Items marked
+> Last updated: 2026-11-30 · Reflects: Phases 0–56 shipped (v0.1.57). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -1532,6 +1532,95 @@ subjects. A proof is as good as the browser that holds the PAMvMCP key. A call p
 issuer, before Phase 50, is not subject to the requirement. Migration `0036`, two routes, two
 actions, no env var.
 
+### 2.35 An OAuth client by the rules of MCP 2026-07-28 (`internal/clientkey`, `api/client_key.go`, `api/scope_challenge.go`) ✅
+
+Phase 56 holds the logins of §2.32 and the sign-ins of §2.34 to the client rules of
+MCP 2026-07-28.
+
+**The client, in order** (`beginLogin`). `loginInput.Registration` is `""`, `metadata` or `dcr`
+(`clean`: anything else, or a registration beside a named client, is 400). The kinds are
+`regManual`, `regKept`, `regMetadata` and `regDCR`:
+1. a named `client_id` (`manual`);
+2. `keptClient` from the pending or stepped-up login being replaced, only when its `issuer` and
+   `tokenURL` equal the server's (`kept`, the credential keeping its original `Registration`);
+3. `srv.TakesClientKey()` (`client_id_metadata_document_supported`, `private_key_jwt` listed,
+   ES256 among the signing algorithms if any are listed) with `clientDocumentURL() != ""`
+   (`PAM_PUBLIC_URL` set and https, or http while plaintext upstreams are allowed). The client
+   is `{ID: <PAM_PUBLIC_URL>/oauth/client.json, Method: private_key_jwt}`, kind `metadata`.
+   `registration: metadata` where that is impossible is 409;
+4. `finder.Register`, `dcr`, now with `application_type: web`.
+
+The credential records `AuthIssuer` (the server's own `issuer` from its validated metadata; `Discover`
+now keeps `md.Issuer`) and `Registration`. The login row records `IssRequired`
+(`authorization_response_iss_parameter_supported`). The start's answer carries `registration`
+beside `registered` (true only for `dcr`), and `oauth.login_started` writes `registered:<how>`,
+`iss_required:` and, for a step-up, `step_up_of:<id>`.
+
+**The key** (`clientkey`). ES256 on P-256:
+- `Generate`: PKCS#8, base64. `Parse`: P-256 only. `ID`: the RFC 7638 thumbprint.
+- `JWK`: the public half only. `KeySet`; `Document`; `ClientID`.
+- `Assertion(clientID, audience, now)`: `iss` = `sub` = the client, `aud` = the server's issuer
+  as a lone string, `iat`, `exp` one minute on, a random `jti`, header `typ`
+  `client-authentication+jwt` (RFC 10070).
+
+The api keeps it under custody:
+- the first key is the key material `oauth_client_key`, made on first use (`custodyKey`,
+  insert-if-absent, a race reads the winner's);
+- the setting `oauth_client_keys` lists the keys in force, oldest first; the last signs.
+  `clientKeys` caches the list for five seconds.
+
+`POST /api/oauth/client-key/rotate` (`manage_users`, `rotateClientKey`):
+- seals a new key as `oauth_client_key.<kid[:16]>`;
+- `SwapSetting`s the list to [the key in force, the new one], dropping older ones; a conflict
+  is 409;
+- audits `oauth.client_key_rotated from:<kid> to:<kid>` through `mustAudit`, swapping the list
+  back when the trail is down.
+
+`GET /oauth/client.json` and `GET /oauth/jwks.json` are public on the administration mux (404
+without a document URL). The document is cacheable five minutes, the key set one.
+`oauthcc.Client` gains `Assert` and `Issuer`. `post` sends `client_id`, `client_assertion_type`
+and a fresh `client_assertion` for `private_key_jwt`, at the token and the revocation endpoints
+alike. `api.loginClient` (now a method) wires them for such a credential.
+
+**Which server answered** (`issAccepted`, RFC 9207 §2.4 as MCP 2026-07-28 tabulates it):
+- a present `iss` must equal, byte for byte, the credential's `AuthIssuer` or the sign-in's
+  `Issuer`; a repeated one is refused;
+- an absent one is refused when `IssRequired`, and accepted otherwise;
+- a login with no `AuthIssuer` (pending across the upgrade) completes nothing.
+
+`loginCallback` applies it right after loading the credential, and `signinCallback` right after
+spending the state. Both come before the browser check and before `error` or `code` is read. A
+refusal is `oauth.login_failed stage:issuer`, or `signin.refused reason:"issuer: …"`. `signin.Discover`
+reads `IssParameter`, and `startProof` records it on `SignInState.IssRequired`.
+
+**Scope challenges.**
+- `mcp.InsufficientScope` parses Bearer challenges (RFC 9110 auth-params, quoted values, scope
+  tokens per RFC 6749 §3.3, at most 512 characters).
+- `mcp.Client.post` turns a 403 with one into `*mcp.ScopeError`. `httpexec.Result.Challenges`
+  keeps a 401's or 403's `WWW-Authenticate` values out of the agent's view.
+- `redactor.loginID` names the oauth_login a header came from.
+- `upstreamTool.forward` passes every failure through `challenged`. `http_call` checks a 403
+  itself and adds `scope_challenge` and `note` to the result.
+- `scopeChallenged` unions the scopes into `Credential.ScopeChallenge` (`SetScopeChallenge`,
+  only on oauth_login rows), audits and alerts `oauth.scope_challenged`, and tells the agent who
+  connects again.
+- In `beginLogin` a connected login with a challenge is no longer a 409 but `stepUp`:
+  - its client is kept for its server;
+  - the scope is `unionScopes(had, challenged, asked)`, at most 512, else 400;
+  - after discovery and the client, the old login is `removeCredential(… " via:step-up")`, so
+    the unique index on (target, user) holds.
+
+Migration `0040_oauth_client`: `credentials.auth_issuer`, `registration`, `scope_challenge`;
+`oauth_logins.iss_required`; `signin_states.iss_required`. Storetest `oauthClient`. Three routes,
+two actions (`oauth.client_key_rotated`, `oauth.scope_challenged`, a finding), no env var. Test
+doubles:
+- `oauthtest`: `MetadataDocuments`, `DocumentsWithoutKeys`, `IssParameter`, `Tenant`, `Reach`,
+  `DocumentFetches`, `LastRegistration`, `ScopeOf`, and `TokenRequest.Kid`. It fetches the
+  document, holds it to its URL, its redirect URIs and no secret, and verifies assertions
+  (signature, `typ`, `iss`/`sub`, `aud` = issuer, `exp`, single-use `jti`);
+- `jwtidtest.NameIssuerInResponses`;
+- `mcptest.ChallengeScope`.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -1643,7 +1732,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) and, when the human was bound to subjects, `subjects_unbound:` (Phase 50) |
 | `user.subject_bound` / `user.subject_unbound` | 50 | actor is the administrator; `user:` (the PAMvMCP username), `id:`, `binding:`, `issuer:` and `subject:` (both quoted, bounded), and on `unbound` `bound_by:`. Written through `mustAudit` after the store's change, which is undone when the trail is down (503). OCSF API Activity, Create and Delete |
 | `user.subject_proven` | 52 | actor is the human who proved; `user:`, `id:`, `binding:`, `issuer:`, `subject:` (quoted, bounded), `outcome:created|upgraded|again|replaced`, `via:signin`, and for a replacement `replaced_user:` and `replaced_binding_by:`. Written through `mustAudit` after the store's change, which `RestoreUserSubject` undoes when the trail is down. OCSF API Activity, Update |
-| `signin.refused` | 52 | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, quoted, bounded, never the code or a token). An OCSF finding |
+| `signin.refused` | 52 | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, and since Phase 56 `issuer: …`, quoted, bounded, never the code or a token). An OCSF finding |
 | `auth.denied` | 1 | a request refused for a missing capability |
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or since Phase 55 a modern request's `run.…`), `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
@@ -1664,11 +1753,13 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` / `issuers.reloaded` / `issuers.reload_failed` | 17, 21, 26 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 | `auth.insufficient_scope` | 28 | actor is the agent; `method:`, `scope:`, `owner:`, `tool:`, all three of the first *refused* request (in a batch, not necessarily the first sent, gap G54); a valid token not scoped for the request, at most once a minute per agent |
 | `killswitch.engaged` / `killswitch.released` | 22 | actor is the human; `reason:` (quoted, bounded); written through `mustAudit` and the state put back when the trail is down, so a stop nobody can account for is not thrown. A call refused by it is a `broker.tool_call.denied` row whose reason starts `kill switch engaged`; a refused decision is `broker.approval.refused … reason:kill-switch` (trail and chain) |
-| `oauth.login_started` | 48 | actor is the administrator, or since Phase 53 the human who starts their own login; `target:`, `cred:`, `for:shared` or `for_user:` and `for_user_issuer:` (gap G61; every `oauth.*` and `credential.delete` row of a login names whom it is for the same way, and one connected before the issuer was kept has no `for_user_issuer:`), `issuer:`, `token_url:`, `client_id:`, `registered:`, `scope:`, `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
+| `oauth.login_started` | 48 | actor is the administrator, or since Phase 53 the human who starts their own login; `target:`, `cred:`, `for:shared` or `for_user:` and `for_user_issuer:` (gap G61; every `oauth.*` and `credential.delete` row of a login names whom it is for the same way, and one connected before the issuer was kept has no `for_user_issuer:`), `issuer:`, `token_url:`, `client_id:`, `registered:` (since Phase 56 how the client was obtained: `manual`, `kept`, `metadata` or `dcr`), `scope:`, `iss_required:` (Phase 56), `step_up_of:` for a step-up (Phase 56), `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
 | `oauth.login_completed` | 48 | actor is whoever started: the administrator for a shared login, the human for their own since Phase 53; `target:`, `cred:`, whom it is for, `client_id:`, `scope:`, `via:callback`; through `mustAudit`, and a connection the trail cannot record is revoked at the server and deleted |
-| `oauth.login_failed` | 48 | actor is whoever started; `stage:` `discovery`, `registration`, `consent`, `exchange`, `store`, and since Phase 53 `browser` (the consent came back to another browser) and `proof` (the account is no longer proven by the human who started), `reason:` (quoted, bounded, scrubbed); nothing is connected. An OCSF finding |
+| `oauth.login_failed` | 48 | actor is whoever started; `stage:` `discovery`, `registration`, `consent`, `exchange`, `store`, and since Phase 53 `browser` (the consent came back to another browser) and `proof` (the account is no longer proven by the human who started), and since Phase 56 `issuer` (the response named another authorization server, or none where one was promised: RFC 9207), `reason:` (quoted, bounded, scrubbed); nothing is connected. An OCSF finding |
 | `oauth.login_refused` | 48 | actor `anonymous`; `ip:`, `reason:` `bad-signature`, `unknown-expired-or-spent` or `login-gone`; at most once a minute per address and replica; the address is counted as for a failed sign-in. An OCSF finding |
 | `oauth.login_expired` | 48 | actor `system`; a login nobody completed in ten minutes and the pending credential it would have connected; `started_by:` |
+| `oauth.client_key_rotated` | 56 | actor is the administrator; `from:` and `to:` name the keys (their RFC 7638 thumbprints) PAMvMCP signs its client assertions with; through `mustAudit`, the key list put back when the trail is down |
+| `oauth.scope_challenged` | 56 | actor is the agent; an upstream reached through an oauth_login answered `insufficient_scope`: `target:`, `cred:`, whom the login is for, `scope:` (what the challenge named, quoted, bounded). Alerted. An OCSF finding |
 | `oauth.token_rotated` | 48 | actor `system`; the authorization server rotated the refresh token and the vault was updated to match (`target:`, `cred:`, whom it is for). A swap that failed is `upstream.token_failed`, which is also what a refresh the server refuses writes, under the agent |
 | `target.disabled` / `target.enabled` | 46 | actor is the human; `target:`, `kind:`, `id:`, `reason:` (quoted, bounded), and on `enabled` the stop it ends: `disabled_by:`, `disabled_at:`. Written through `mustAudit` after the store's conditional update and the row put back when the trail is down (503); each alerted. A call the stop refused is `broker.tool_call.stopped`; an approved call it refused carries `reason:` on the `broker.approval.granted` trail row (§2.30) |
 | `agent.killed` | 22 | actor is the human; `agent:`, `id:`, `reason:` (quoted, bounded), `parked:` withdrawn; the key is suspended and the parked calls withdrawn (`broker.tool_call.withdrawn`, reason `killed`) before the row |
@@ -1911,6 +2002,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 44. A page a browser loaded from elsewhere cannot drive either MCP door (Phase 55). An `Origin`
     header that is not listed is refused before authentication, in both eras, on `/mcp` and
     `/admin/mcp`.
+45. An authorization code goes only to the server that issued it (Phase 56, RFC 9207). A login's
+    or a sign-in's callback compares the response's issuer, exactly, with the server it was
+    started with before anything else in the response is read, and refuses a missing one where
+    that server promised one. A refused response's `error` is neither shown nor acted on.
+46. A client is presented only to its own server (Phase 56). A client kept from an earlier start
+    is used only at the issuer and token endpoint it was registered with. A client of PAMvMCP's
+    metadata document carries no secret: its assertion is signed for one server, for one minute,
+    once. The key that signs is under custody, and only an administrator rotates it.
 
 ## 7. Testing
 
@@ -1948,6 +2047,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 56: `api.TestLoginByMetadataDocument` (the public document and key set, no private part; the client is the document's URL, no registration, no secret in the vault; the exchange, a refresh and the revocation each signed for the server), `TestClientKeyRotation` (an approver cannot; the new key signs the next refresh, the old stays published, a second rotation drops it), `TestLoginFallsBackToRegistration` (`dcr` as a web application; `registration` both ways; a server that takes documents only from public clients), `TestLoginMixUpRefused` (another issuer, a trailing slash, none where promised: nothing connected, no code redeemed; a mixed-up refusal not shown; the right one connects; an unpromised wrong one refused), `TestIssAccepted` (the four rows and no normalization), `TestSignInMixUpRefused`, `TestAClientIsNeverPresentedToAnotherServer` (two issuers sharing a token endpoint), `TestScopeStepUp`, `TestScopeChallengeOnAnHTTPTarget`; `clientkey.TestKeyAndAssertion`; `mcp.TestInsufficientScope`; storetest `oauthClient`. Twenty-five mutation probes.
 - Phase 55: `api.TestModernFrontDoor` (a client that never initializes discovers, lists, calls, has a call parked, decided, collected, and another withdrawn, all one run under its key and client; another client is another run; the legacy session beside it, and a legacy request with an earlier revision in `_meta`, are the session's; `GET /api/runs` says each era; an idle run ends), `TestModernRefusals` (eleven refusals with their status and code, the version refusal's `supported`, a modern header on a body without `_meta`, nothing chained, 401 first; `Origin` allowed, default port, `null`, other scheme, and a legacy `initialize` from elsewhere at both doors; a notification is 202), `TestModernRunPerToken` (three calls on one token, two clients, one run; another token another; no `jti` keyed by digest; another replica names it alike), `TestModernRunPerDelegation`, `TestModernGateway` (an upstream of only 2026-07-28 and one of only 2025-11-25 fronted to clients of both eras; `Mcp-Param-Region` required and checked at the door, mirrored on; each upstream in its own era; drift refused), `TestModernScopes`, `TestModernAdminSurface`, `TestModernEdges` (`initialize` with a modern `_meta` is legacy; the modern header on `initialize`; a numeric `jti`); `mcp.TestClientEras` (four upstream kinds, one probe per endpoint, headers and `_meta` in form), `TestClientEraChanges`, `TestClientErasPerEndpoint`, `TestClientModernRefusals` (modern errors are not an era; a `-32022` naming an earlier revision, an empty 400 and a 405 are; `input_required` and an unknown kind fail), `TestClientPages`, `TestClientDropsBadAnnotations` (six broken annotations), `TestModernWire`; storetest `modernRun` (idle from the last touch, late touches, races, the sweep). Thirty-eight mutation probes.
 - Phase 53: `api.TestALoginOnlyItsHumanCompletes` (a shared consent completed in another browser, or one holding another login's cookie, connects nothing and is spent; the cookie's attributes; an administrator's start on a per-user target 409 and `user` retired; a statement is not a proof; erin cannot start for dana's account, nor the bootstrap key, nor dana on a shared target; dana's consent in erin's browser connects nothing, in her own it does and her agent rides it; `/api/me` lists it; erin, the bootstrap key and erin stated to be dana's account cannot end it; dana ends it, revoked at the server, `via:me`; a proof that lapses before the consent returns connects nothing), `TestPerUserLogin` and `TestALoginIsOnePersons` rewritten over human starts; storetest `oauthLogin` round-trips `browser_hash`. Eight mutation probes (the browser unchecked, the proof unchecked, an administrator's per-user start, a statement enough to start, the issuer and subject named ignored, a login ended by another, no cookie set, a statement making a login one's own) each fail at least one.
 - Phase 52: storetest `subjectProof` (created, upgraded, again and replaced, each undone exactly; another's proof refused and unchanged; a statement over a proof refused; another issuer's subject another's; a missing user; a deleted user's proofs gone; `ProvenAt` per human and issuer, never for a statement) and `signInState` (spent once, never at its expiry, the sweep, the cascade); `signin.TestSignInRoundTrip` (a confidential and a public client), `TestIDTokenRefusals` (twelve claims and keys, and a trusted provider's token for another trusted provider), `TestDiscoveryRefusals` (six documents), `TestExchangeRefusals` (a wrong verifier, a spent code, a wrong secret, another redirect; no error carries a secret), `TestSignInDeclaration`; `broker.TestApproversMustBeProven`; `api.TestAProofIsTheHumansOwn` (dana proves in her own browser and is refused her own call, her link included; the link in erin's browser or a bare one binds nothing; a replacement on record; a proof not taken by a later one; a proof renewed), `TestWhatAProofIsNot` (four forged states, seven spent sign-ins that bind nothing, the bootstrap key, an issuer without sign-in, another provider's document, no public address), `TestOnlyTheProvenDecide` (no link and 403 for the unproven, the bootstrap key and a statement included; bob proven decides; dana proven refused her own), `TestAProofTheTrailCannotRecord` (created, upgraded and replaced, each undone), `TestALinkOutlivesAnUnreadableProof`; `main.TestSignInNeedsAPublicAddress`. Fifteen mutation probes (six on the ID token's claims; the browser check, the undo, the bootstrap refusal, the cookie's attributes, links and decisions for the unproven, the link spent before the proof is read, a proof over another's, the requirement for every issuer) each fail at least one.
@@ -1969,6 +2069,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 56 (v0.1.57).** An OAuth client by the rules of MCP 2026-07-28 (§2.35, §6 invariants 45–46). New package `clientkey`; `oauthcc.AuthPrivateKeyJWT`, `Client.Assert`/`Issuer`; `oauthlogin.Server.MetadataDocuments`/`IssParameter`/`SigningAlgs`/`TakesClientKey`, `Issuer` from the metadata, `application_type: web`; `signin.Provider.IssParameter`; `mcp.ScopeError`, `InsufficientScope`; `httpexec.Result.Challenges`; `api/client_key.go` (custody, cache, rotation, the two documents, `loginClient`), `issAccepted`, the client order and `keptClient` in `beginLogin`, the step-up, `api/scope_challenge.go`; `store.Credential.AuthIssuer`/`Registration`/`ScopeChallenge`, `OAuthLogin.IssRequired`, `SignInState.IssRequired`, `SetScopeChallenge`, migration `0040_oauth_client`; two actions; three routes; no env var. |
 | 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 (§2.9, §2.18, §3, §6 invariants 42–44). `mcp`: `Modern`, `IsModern`, `AllVersions`, 2025-11-25 in `Supported` and `Latest`; `modern.go` (`ParseModern`, `RequestMeta`, `IsBatch`, `CheckModern`, `UnsupportedVersion`, `IsModernCode`, the three codes, header encoding, `headerParams`, `ValidHeaderAnnotations`, `ParamHeaders`, `CheckParamHeaders`, `ModernResult`, `RequestMetaFor`); `origin.go` (`NormalizeOrigin`); `Sessions.RunName`/`RunKey`, `NewRunName`, `RunPrefix`, `IsModernRun`; `Request.IsNotification`; the client's eras (`Eras`, `ClientConfig.Eras`, `discover`, `fromEarlierEra`, `assumed`, `RPCError`, `HTTPError`, pages); `mcptest.OnlyModern`, `OnlyLegacy`, `Seen`. `jwtid.Claims.ID`, `agentid.Identity.Token`. `api/mcp_modern.go` (`originGuard`, `modernRequest`, `serveModern`, `cacheHints`, `mcpRun`, `modernRunOf`, `paramHeaderRefusal`, `SweepModernRuns`, `runViews`); `agentMethods`/`modernDispatcher`, `adminMethods`/`adminModernDispatcher`; `Options.AllowedOrigins`; `requiredScope` knows `server/discover`. `store.ModernRunStore`, migration `0039_modern_runs`. `config.MCPAllowedOrigins` (`PAM_MCP_ALLOWED_ORIGINS`). No action, no route. |
 | 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53 (G64–G68). `cookieFor` (a cookie per start); `publicPath` (cookies under the public address's path); the console's `api()` and export fetch relative to the page; `jwtid.New` builds a web client only for an issuer it fetches from; `broker.ErrProofUnchecked`; `beginLogin` keeps a replaced login's client. No migration (`0038` unused), action, env var or route. |
 | 2026-11-30 | **Phase 53 (v0.1.54).** A login only its human can complete (§2.32, §6 invariant 39). Migration `0037_login_browser` (`OAuthLogin.BrowserHash`). `api/oauth_login.go`: `loginInput`, `startLogin` (shared only; `user`/`issuer` retired), `startMyLogin`, `beginLogin`, the callback's browser and `stillProven` checks, `myLogins`, `deleteMyLogin`; `browserCookie` shared with Phase 52; `removeCredential` shared with `deleteCredential`; `errNoLogin` points at the human's own start; `/api/me` lists `logins`. Two routes. Console: option 6 sends the browser to the consent; menu 15 *Work with My Logins*. No action, no env var. |

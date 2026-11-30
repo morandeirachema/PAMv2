@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56) (status column below).
+> Last updated: 2026-11-30 · Reflects: Phases 0–56 shipped (v0.1.57) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -158,7 +158,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Approval channels** | Off by default. A parked call's alert as a Slack or Teams card (agent-supplied text never markup), and with links on, one signed single-use decision link per human the rule names (never an owner): opening it decides nothing, the POST decides through the same gates as the console, under that human, recorded `via:link` | ✅ Phase 38 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
-| **Upstreams that need a login** | An `oauth_login` credential: PAMvMCP is the OAuth client of an MCP server or an API that accepts only a user's consent. It finds the authorization server from the upstream's 401, registers itself, and one authorization-code + PKCE consent in a browser leaves a refresh token in the vault; each call gets an access token minted from it, rotated as the server rotates and never shown to the agent; deleting it revokes it at the server. A target may take each session user's own login. Since Phase 53 a consent completes only in the browser that started the login, and a per-user login is started and ended by its human, for an account they proved | ✅ Phase 48, 53 |
+| **Upstreams that need a login** | An `oauth_login` credential: PAMvMCP is the OAuth client of an MCP server or an API that accepts only a user's consent. It finds the authorization server from the upstream's 401, registers itself, and one authorization-code + PKCE consent in a browser leaves a refresh token in the vault; each call gets an access token minted from it, rotated as the server rotates and never shown to the agent; deleting it revokes it at the server. A target may take each session user's own login. Since Phase 53 a consent completes only in the browser that started the login, and a per-user login is started and ended by its human, for an account they proved Since Phase 56 by the rules of MCP 2026-07-28: PAMvMCP's own Client ID Metadata Document and a signed assertion where the server takes them (no client secret), registration as the fallback, a client never presented to another server, the issuer of every authorization response checked (RFC 9207), and a step-up when an upstream says a login lacks a scope. | ✅ Phase 48, 53 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
@@ -454,6 +454,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 56 (v0.1.57).** PAMvMCP as an OAuth client by the rules of MCP 2026-07-28. One new flow: an authorization server fetches PAMvMCP's client metadata document and key set from the administration listener's public address (`/oauth/client.json`, `/oauth/jwks.json`), so that address must be reachable from it for that kind of login. |
 | 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 beside the earlier revisions, at the same address, and so do `/admin/mcp` and the gateway's client. No new zone or flow: a modern request crosses the same boundary, authenticated on its own; the `Origin` check now guards both MCP doors; a run is a session or a credential's modern run. |
 | 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53 (G64–G68). No change to zones or flows: each start's cookie is its own and is scoped under the public address's path, the console reaches the API relative to the page, and a human's restarts reuse the OAuth client they registered. |
 | 2026-11-30 | **Phase 53 (v0.1.54).** A login only its human can complete: the login component row. No change to zones or flows; the login callback now needs the cookie of the browser that started it. |

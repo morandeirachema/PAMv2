@@ -1182,44 +1182,73 @@ What was built:
   Thirty-eight mutation probes each fail at least one of these.
 - Migration `0039_modern_runs`. One env var (`PAM_MCP_ALLOWED_ORIGINS`). No new action, no route.
 
-### Phase 56 — An OAuth client by the rules of 2026-07-28 ⬜
+### Phase 56 — An OAuth client by the rules of 2026-07-28 ✅ (2026-11-30, v0.1.57)
 
-Phase 48 registers PAMvMCP at an upstream's authorization server by Dynamic Client Registration,
-which 2026-07-28 deprecates. Phase 52 and Phase 48 also redeem a code without checking which
-server answered, which the revision makes a MUST (RFC 9207).
+Phase 48 registered PAMvMCP at an upstream's authorization server by Dynamic Client
+Registration, which 2026-07-28 deprecates. Phase 52 and Phase 48 also redeemed a code without
+checking which server answered, which the revision makes a MUST (RFC 9207). Both now follow the
+revision's client rules.
 
-- **Client ID Metadata Documents.** PAMvMCP publishes its client metadata at
-  `<PAM_PUBLIC_URL>/oauth/client.json`: `client_id` equal to that URL, `client_name`, the
-  `redirect_uris` of its login callback, the grant types, and `token_endpoint_auth_method`
-  `private_key_jwt` with a `jwks_uri`. The key is kept under custody, like the chain's, and can
-  be rotated.
-- **Registration order.** Where the authorization server advertises
-  `client_id_metadata_document_supported`, that URL is the `client_id` and PAMvMCP authenticates
-  with a signed assertion, so a login holds no client secret at all. Dynamic Client Registration
-  stays as the fallback, with `application_type: web`, and is recorded as such
-  (`registered:dcr`); a client named by hand stays first.
-- **`iss` (RFC 9207).** A login's and a sign-in's state record the issuer from the server's
-  validated metadata. The callback applies the revision's table before redeeming a code:
-  - a present `iss` is compared exactly;
-  - a missing one is refused where the server advertises it;
-  - on a mismatch, nothing is done with the `error` the response carries.
-- **Credentials bound to their server.** A client registered or kept for one authorization server
-  is never presented to another. Gap G68's reuse of a client is held to the issuer, not only the
-  token endpoint.
-- **Scope challenges.** Where an upstream answers `insufficient_scope`, the scopes it names are
-  recorded on the login, and the agent is told a human must connect again with them.
-- **Proof** (planned): `oauthtest` grows CIMD (it fetches PAMvMCP's document, holds it to its URL
-  and its redirect URIs, and verifies the assertion) and the `iss` parameter. Tests:
-  - a login with CIMD holds no client secret, and its token requests carry a signed assertion;
-  - a server without CIMD falls back to registration, on record;
-  - a mix-up (the right code returned with another server's `iss`) connects nothing and redeems
-    nothing, and the same for a sign-in;
-  - a missing `iss` where advertised is refused;
-  - a client is never presented to a second server.
+- **The client, in the revision's order** (`beginLogin`):
+  1. a client named by hand;
+  2. the client a start made again keeps, at the same server only;
+  3. PAMvMCP's Client ID Metadata Document, where the server says
+     `client_id_metadata_document_supported` and takes `private_key_jwt` with ES256;
+  4. dynamic registration, with `application_type: web`.
 
-  Mutation probes, each of which fails at least one of these tests.
-- Migration `0040` (the issuer on a pending login and sign-in; the key under custody). A
-  public document at `/oauth/client.json` and its JWKS.
+  The start's answer and `oauth.login_started` say which: `registration`, `registered:manual`,
+  `kept`, `metadata` or `dcr`. `{"registration": "dcr"}` asks for registration (a server that
+  cannot reach PAMvMCP's public address), and `{"registration": "metadata"}` insists on the
+  document (409 where it is impossible).
+- **Client ID Metadata Documents** (`internal/clientkey`, `api/client_key.go`).
+  - PAMvMCP publishes `<PAM_PUBLIC_URL>/oauth/client.json`: `client_id` equal to that URL,
+    `client_name`, the login callback as its one redirect URI, the grant types,
+    `token_endpoint_auth_method: private_key_jwt` and a `jwks_uri` at `/oauth/jwks.json`.
+  - Every token and revocation request carries an assertion PAMvMCP signs for that server alone
+    (RFC 10070, published in November 2026): `aud` the issuer as a lone string, typed
+    `client-authentication+jwt`, one minute, a fresh `jti`. A login made this way holds no
+    client secret at all.
+  - The ES256 key is key material under custody, made on first use. The setting
+    `oauth_client_keys` names the keys in force. `POST /api/oauth/client-key/rotate` (an
+    administrator's) makes a new one sign and keeps the one before it published beside it
+    (`oauth.client_key_rotated`).
+- **`iss` (RFC 9207)** (`issAccepted`). A login records its server's issuer from the validated
+  metadata (`credentials.auth_issuer`), and a login or sign-in records whether the server
+  promised to name it (`iss_required`). Each callback applies the revision's table right after
+  spending the state, before the browser check, the `error` or the code:
+  - a present `iss` is compared byte for byte, with no normalization;
+  - a missing one is refused where it was promised;
+  - on a refusal nothing else in the response is read (`oauth.login_failed stage:issuer`,
+    `signin.refused reason:"issuer: …"`).
+
+  A login pending across the upgrade has no issuer and completes nothing.
+- **Credentials bound to their server.** Gap G68's kept client is held to the issuer as well as
+  the token endpoint: a resource that moves to another authorization server, even one sharing a
+  host and endpoints, gets a new client.
+- **Scope challenges and the step-up** (`api/scope_challenge.go`).
+  - An upstream's 403 `insufficient_scope` (`mcp.ScopeError` at the gateway; a 403's challenge
+    read by `http_call` and never shown) is recorded on the login (`scope_challenge`) and in
+    `oauth.scope_challenged`, which is alerted and an OCSF finding.
+  - The agent is told who must connect again.
+  - The next start of that login is a step-up. It asks for the union of what the login had and
+    what it lacked, and replaces the old login, revoked at its server
+    (`credential.delete … via:step-up`; `step_up_of:` on the start).
+- **Proof**:
+  - `api.TestLoginByMetadataDocument`, `TestClientKeyRotation` (the key that signs is the new
+    one) and `TestLoginFallsBackToRegistration` (including a server that takes documents only
+    from public clients).
+  - `TestLoginMixUpRefused`: another issuer, a trailing slash or none where promised connects
+    nothing and redeems no code; a mixed-up refusal is not shown.
+  - `TestIssAccepted`, `TestSignInMixUpRefused`, and `TestAClientIsNeverPresentedToAnotherServer`
+    (two issuers sharing a token endpoint).
+  - `TestScopeStepUp` and `TestScopeChallengeOnAnHTTPTarget`.
+  - `clientkey.TestKeyAndAssertion`, `mcp.TestInsufficientScope`, and storetest `oauthClient`.
+  - `oauthtest` now fetches and checks the document and verifies the assertion;
+    `jwtidtest.NameIssuerInResponses`; `mcptest.ChallengeScope`.
+
+  Twenty-five mutation probes each fail at least one of them.
+- Migration `0040_oauth_client`. Three routes (the two public documents and the rotation), two
+  actions, no env var.
 
 ### Phase 57 — Ending a session from outside ⬜
 

@@ -51,6 +51,19 @@ type Server struct {
 	mode          int
 	legacyVersion string
 	seen          []Seen
+	// challenge names the scopes a call lacks, by its Authorization and the
+	// tool (ChallengeScope).
+	challenge func(authorization, tool string) string
+}
+
+// ChallengeScope makes the server refuse a tools/call whose token lacks a
+// scope as a protected resource does (Phase 56): 403 with a Bearer challenge
+// whose error is insufficient_scope and whose scope is what f returns; ""
+// lets the call through.
+func (s *Server) ChallengeScope(f func(authorization, tool string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.challenge = f
 }
 
 const (
@@ -213,6 +226,16 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 				Args map[string]any `json:"arguments"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
+			s.mu.Lock()
+			challenge := s.challenge
+			s.mu.Unlock()
+			if challenge != nil {
+				if scope := challenge(r.Header.Get("Authorization"), p.Name); scope != "" {
+					w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`", error_description="the token lacks a scope"`)
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+			}
 			if mode == modeModern {
 				// The arguments the tool's schema mirrors must be in their
 				// headers, as the revision has a server check.

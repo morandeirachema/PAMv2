@@ -20,7 +20,11 @@ type OAuthLogin struct {
 	// BrowserHash is the hash of the cookie set on the browser that started
 	// the login (Phase 53): the callback completes it only in that browser.
 	// "" for a login started before it was kept, which cannot complete.
-	BrowserHash string     `json:"-"`
+	BrowserHash string `json:"-"`
+	// IssRequired records that the authorization server said every response
+	// names its issuer (Phase 56, RFC 9207): a callback without `iss` is then
+	// refused. The issuer itself is the credential's AuthIssuer.
+	IssRequired bool       `json:"iss_required"`
 	ExpiresAt   time.Time  `json:"expires_at"`
 	UsedAt      *time.Time `json:"used_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -42,6 +46,9 @@ type OAuthLoginStore interface {
 	// envelope the caller read. ErrConflict when the row holds another
 	// envelope or is already connected, ErrNotFound when it is gone.
 	ConnectCredential(ctx context.Context, id int64, oldEnc, newEnc, scope string, at time.Time) error
+	// SetScopeChallenge records on an oauth_login credential the scopes its
+	// upstream said it lacks (Phase 56); ErrNotFound for any other row.
+	SetScopeChallenge(ctx context.Context, id int64, scope string) error
 	// SweepOAuthLogins deletes every login whose expiry is at or before now and
 	// returns the rows, so the caller can drop the credentials that were never
 	// connected.

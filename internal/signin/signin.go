@@ -43,6 +43,10 @@ type Provider struct {
 	Authorize   string
 	Token       string
 	AuthMethods []string
+	// IssParameter is authorization_response_iss_parameter_supported: every
+	// authorization response names the issuer (RFC 9207), and one that does
+	// not is refused (Phase 56).
+	IssParameter bool
 }
 
 // Discover reads the provider's discovery document from
@@ -78,6 +82,7 @@ func Discover(ctx context.Context, c jwtid.SignInClient) (*Provider, error) {
 		Responses   []string `json:"response_types_supported"`
 		PKCE        []string `json:"code_challenge_methods_supported"`
 		AuthMethods []string `json:"token_endpoint_auth_methods_supported"`
+		IssParam    bool     `json:"authorization_response_iss_parameter_supported"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return nil, fmt.Errorf("signin: the discovery document at %s is not a JSON document", where)
@@ -93,7 +98,7 @@ func Discover(ctx context.Context, c jwtid.SignInClient) (*Provider, error) {
 	case len(doc.PKCE) > 0 && !slices.Contains(doc.PKCE, "S256"), c.ClientSecret == "" && !slices.Contains(doc.PKCE, "S256"):
 		return nil, fmt.Errorf("signin: the provider at %s does not offer PKCE S256", c.Issuer)
 	}
-	return &Provider{Issuer: c.Issuer, Authorize: doc.Authorize, Token: doc.Token, AuthMethods: doc.AuthMethods}, nil
+	return &Provider{Issuer: c.Issuer, Authorize: doc.Authorize, Token: doc.Token, AuthMethods: doc.AuthMethods, IssParameter: doc.IssParam}, nil
 }
 
 func endpoint(raw string) bool { return raw != "" && len(raw) <= maxURL && jwtid.WebURL(raw) }

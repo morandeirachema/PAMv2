@@ -10,12 +10,17 @@
 package oauthtest
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,7 +34,9 @@ import (
 type TokenRequest struct {
 	Grant    string // authorization_code | refresh_token
 	ClientID string
-	Auth     string // basic | post | none: how the client authenticated
+	Auth     string // basic | post | none | private_key_jwt: how the client authenticated
+	// Kid is the key a private_key_jwt client's assertion named.
+	Kid      string
 	Resource string
 	OK       bool
 }
@@ -38,6 +45,8 @@ type client struct {
 	secret    string
 	method    string
 	redirects []string
+	// jwksURI is where a client of a metadata document publishes its keys.
+	jwksURI string
 }
 
 // grant is one consent: an account that let a client act on a resource.
@@ -76,6 +85,17 @@ type Server struct {
 	NoPKCE, NoRefresh, NoRegistration, NoRevocation, PublicOnly, PostOnly bool
 	// WrongIssuer makes the metadata claim another issuer.
 	WrongIssuer bool
+	// MetadataDocuments makes the server take a client_id that is the URL of
+	// the client's metadata document (MCP 2026-07-28): it fetches it, holds
+	// it to its URL and its redirect URIs, and checks the client's signed
+	// assertions (private_key_jwt, ES256) against the key set it names.
+	MetadataDocuments bool
+	// IssParameter makes the server say every authorization response names
+	// its issuer (RFC 9207), and name it.
+	IssParameter bool
+	// DocumentsWithoutKeys makes a server that takes metadata documents take
+	// them only from public clients: no private_key_jwt.
+	DocumentsWithoutKeys bool
 	// TokenDelay makes the token endpoint take that long to answer (SetTokenDelay).
 	tokenDelay time.Duration
 
@@ -88,15 +108,42 @@ type Server struct {
 	registrations int
 	revocations   int
 	seq           int
+	// documents counts the metadata documents fetched; assertions the jti of
+	// every assertion accepted, each once; lastRegistration the body of the
+	// last registration request.
+	documents        int
+	assertions       map[string]bool
+	lastRegistration map[string]any
+	// reach maps a public address the client's documents are named under to
+	// where the test serves them (Reach).
+	reach [2]string
+}
+
+// Reach makes the server fetch what is named under public (a client's
+// metadata document and key set) from actual instead: the address a test
+// gives PAMvMCP is not one anything listens on.
+func (s *Server) Reach(public, actual string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reach = [2]string{strings.TrimRight(public, "/"), strings.TrimRight(actual, "/")}
+}
+
+func (s *Server) reachable(u string) string {
+	if s.reach[0] != "" && strings.HasPrefix(u, s.reach[0]+"/") {
+		return s.reach[1] + strings.TrimPrefix(u, s.reach[0])
+	}
+	return u
 }
 
 // Start serves the authorization server on a loopback httptest server.
 func Start(t *testing.T) *Server {
 	t.Helper()
 	s := &Server{AccessTTL: time.Hour, Rotate: true, clients: map[string]*client{}, codes: map[string]*code{},
-		access: map[string]*accessToken{}, refresh: map[string]*grant{}, spent: map[string]*grant{}}
+		access: map[string]*accessToken{}, refresh: map[string]*grant{}, spent: map[string]*grant{}, assertions: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.metadata)
+	// A tenant: another issuer at a path of this host, sharing its endpoints.
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server/{tenant}", s.metadata)
 	mux.HandleFunc("POST /register", s.register)
 	mux.HandleFunc("GET /authorize", s.authorize)
 	mux.HandleFunc("POST /token", s.token)
@@ -123,11 +170,15 @@ func oauthError(w http.ResponseWriter, status int, code, description string) {
 	writeJSON(w, status, map[string]string{"error": code, "error_description": description})
 }
 
-func (s *Server) metadata(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	issuer := s.URL
+	if tenant := r.PathValue("tenant"); tenant != "" {
+		issuer = s.URL + "/" + tenant
+	}
 	md := map[string]any{
-		"issuer": s.URL, "authorization_endpoint": s.URL + "/authorize", "token_endpoint": s.URL + "/token",
+		"issuer": issuer, "authorization_endpoint": s.URL + "/authorize", "token_endpoint": s.URL + "/token",
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
 	}
@@ -146,8 +197,23 @@ func (s *Server) metadata(w http.ResponseWriter, _ *http.Request) {
 	if s.PostOnly {
 		md["token_endpoint_auth_methods_supported"] = []string{"client_secret_post", "none"}
 	}
+	if s.MetadataDocuments {
+		md["client_id_metadata_document_supported"] = true
+		if !s.DocumentsWithoutKeys {
+			md["token_endpoint_auth_methods_supported"] = append(md["token_endpoint_auth_methods_supported"].([]string), "private_key_jwt")
+			md["token_endpoint_auth_signing_alg_values_supported"] = []string{"ES256"}
+		}
+	}
+	if s.IssParameter {
+		md["authorization_response_iss_parameter_supported"] = true
+	}
 	writeJSON(w, http.StatusOK, md)
 }
+
+// Tenant is the issuer of a tenant of this server: its own metadata, the
+// same endpoints. A client registered for one issuer is another issuer's
+// stranger, even at the same token endpoint.
+func (s *Server) Tenant(name string) string { return s.URL + "/" + name }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -155,12 +221,15 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		Method    string   `json:"token_endpoint_auth_method"`
 		Grants    []string `json:"grant_types"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || len(in.Redirects) == 0 {
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err := json.Unmarshal(raw, &in); err != nil || len(in.Redirects) == 0 {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "redirect_uris is required")
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.lastRegistration = map[string]any{}
+	_ = json.Unmarshal(raw, &s.lastRegistration)
 	if s.NoRegistration {
 		http.NotFound(w, r)
 		return
@@ -215,6 +284,13 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, known := s.clients[q.Get("client_id")]; !known && s.MetadataDocuments && isURL(q.Get("client_id")) {
+		// A client_id that is a URL is the client's metadata document: fetch
+		// it, and know the client by what it says about itself.
+		if doc, err := s.fetchDocument(q.Get("client_id")); err == nil {
+			s.clients[q.Get("client_id")] = doc
+		}
+	}
 	c, ok := s.clients[q.Get("client_id")]
 	redirect := q.Get("redirect_uri")
 	registered := false
@@ -231,6 +307,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	back, _ := url.Parse(redirect)
 	out := back.Query()
 	out.Set("state", q.Get("state"))
+	if s.IssParameter {
+		out.Set("iss", s.URL) // RFC 9207: on every response, an error's too
+	}
 	// Both redirects below go to redirect, which was just checked against the
 	// URIs this client registered: sending the browser there is what an
 	// authorization endpoint is for, and it goes nowhere else.
@@ -293,9 +372,152 @@ func (s *Server) visit(t *testing.T, authorizationURL string, headers map[string
 	return resp.Header.Get("Location")
 }
 
+func isURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+var fetcher = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// fetchDocument reads a client metadata document and holds it to the rules a
+// server applies: the document's own client_id is its URL, character for
+// character; it names redirect URIs; a confidential client authenticates
+// with private_key_jwt against the key set it names; no secret is in it.
+func (s *Server) fetchDocument(clientID string) (*client, error) {
+	s.documents++
+	resp, err := fetcher.Get(s.reachable(clientID))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var doc struct {
+		ClientID  string   `json:"client_id"`
+		Redirects []string `json:"redirect_uris"`
+		Method    string   `json:"token_endpoint_auth_method"`
+		JWKS      string   `json:"jwks_uri"`
+		Secret    string   `json:"client_secret"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 5<<10)).Decode(&doc) != nil {
+		return nil, errInvalid
+	}
+	switch {
+	case doc.ClientID != clientID, len(doc.Redirects) == 0, doc.Secret != "":
+		return nil, errInvalid
+	case doc.Method == "private_key_jwt" && isURL(doc.JWKS):
+		return &client{method: "private_key_jwt", redirects: doc.Redirects, jwksURI: doc.JWKS}, nil
+	case doc.Method == "none":
+		return &client{method: "none", redirects: doc.Redirects}, nil
+	}
+	return nil, errInvalid
+}
+
+type invalid struct{}
+
+func (invalid) Error() string { return "invalid" }
+
+var errInvalid error = invalid{}
+
+// verifyAssertion checks a client assertion (RFC 7523): ES256 under a key of
+// the client's own key set, issued by and about the client, for this server
+// alone (its issuer as the audience), live, and never seen before.
+func (s *Server) verifyAssertion(c *client, clientID, assertion string) (string, bool) {
+	ok, kid := s.checkAssertion(c, clientID, assertion)
+	return kid, ok
+}
+
+func (s *Server) checkAssertion(c *client, clientID, assertion string) (bool, string) {
+	parts := strings.Split(assertion, ".")
+	if len(parts) != 3 {
+		return false, ""
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+		Typ string `json:"typ"`
+	}
+	var claims struct {
+		Iss string  `json:"iss"`
+		Sub string  `json:"sub"`
+		Aud any     `json:"aud"`
+		Exp float64 `json:"exp"`
+		Iat float64 `json:"iat"`
+		Jti string  `json:"jti"`
+	}
+	hb, err1 := base64.RawURLEncoding.DecodeString(parts[0])
+	cb, err2 := base64.RawURLEncoding.DecodeString(parts[1])
+	sig, err3 := base64.RawURLEncoding.DecodeString(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil || json.Unmarshal(hb, &header) != nil || json.Unmarshal(cb, &claims) != nil || header.Alg != "ES256" || len(sig) != 64 || header.Typ != "client-authentication+jwt" {
+		return false, ""
+	}
+	resp, err := fetcher.Get(s.reachable(c.jwksURI))
+	if err != nil {
+		return false, header.Kid
+	}
+	defer resp.Body.Close()
+	var set struct {
+		Keys []struct {
+			Kid string `json:"kid"`
+			X   string `json:"x"`
+			Y   string `json:"y"`
+		} `json:"keys"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&set) != nil {
+		return false, header.Kid
+	}
+	var pub *ecdsa.PublicKey
+	for _, k := range set.Keys {
+		if k.Kid != header.Kid {
+			continue
+		}
+		x, errx := base64.RawURLEncoding.DecodeString(k.X)
+		y, erry := base64.RawURLEncoding.DecodeString(k.Y)
+		if errx == nil && erry == nil {
+			pub, _ = ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		}
+	}
+	if pub == nil {
+		return false, header.Kid
+	}
+	der, err := asn1.Marshal(struct{ R, S *big.Int }{new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])})
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err != nil || !ecdsa.VerifyASN1(pub, sum[:], der) {
+		return false, header.Kid
+	}
+	now := float64(time.Now().Unix())
+	switch {
+	case claims.Iss != clientID || claims.Sub != clientID:
+		return false, header.Kid
+	case claims.Aud != s.URL: // the issuer alone, a string (RFC 10070)
+		return false, header.Kid
+	case claims.Exp < now || claims.Iat > now+60 || claims.Jti == "" || s.assertions[claims.Jti]:
+		return false, header.Kid
+	}
+	s.assertions[claims.Jti] = true
+	return true, header.Kid
+}
+
 // authenticate checks the client at the token or revocation endpoint and
 // says how it authenticated.
 func (s *Server) authenticate(r *http.Request) (id, how string, ok bool) {
+	id, how, ok, _ = s.authenticateKid(r)
+	return id, how, ok
+}
+
+func (s *Server) authenticateKid(r *http.Request) (id, how string, ok bool, kid string) {
+	if r.PostFormValue("client_assertion_type") == "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" {
+		id = r.PostFormValue("client_id")
+		c, known := s.clients[id]
+		if !known || c.method != "private_key_jwt" {
+			return id, "private_key_jwt", false, ""
+		}
+		kid, ok = s.verifyAssertion(c, id, r.PostFormValue("client_assertion"))
+		return id, "private_key_jwt", ok, kid
+	}
+	id, how, ok = s.authenticateSecret(r)
+	return id, how, ok, ""
+}
+
+func (s *Server) authenticateSecret(r *http.Request) (id, how string, ok bool) {
 	if user, pass, basic := r.BasicAuth(); basic {
 		id, _ = url.QueryUnescape(user)
 		secret, _ := url.QueryUnescape(pass)
@@ -326,8 +548,8 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(delay)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, how, ok := s.authenticate(r)
-	rec := TokenRequest{Grant: r.PostFormValue("grant_type"), ClientID: id, Auth: how, Resource: r.PostFormValue("resource")}
+	id, how, ok, kid := s.authenticateKid(r)
+	rec := TokenRequest{Grant: r.PostFormValue("grant_type"), ClientID: id, Auth: how, Kid: kid, Resource: r.PostFormValue("resource")}
 	defer func() { s.requests = append(s.requests, rec) }()
 	if !ok {
 		oauthError(w, http.StatusUnauthorized, "invalid_client", "client authentication failed")
@@ -535,6 +757,31 @@ func (s *Server) Holds(value string) bool {
 		}
 	}
 	return false
+}
+
+// DocumentFetches counts the client metadata documents the server fetched.
+func (s *Server) DocumentFetches() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.documents
+}
+
+// LastRegistration is the body of the last registration request.
+func (s *Server) LastRegistration() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastRegistration
+}
+
+// ScopeOf is the scope consented to for an access token presented as
+// `Bearer <token>`, "" for one the server does not know.
+func (s *Server) ScopeOf(authorization string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if at, ok := s.access[strings.TrimPrefix(authorization, "Bearer ")]; ok {
+		return at.g.scope
+	}
+	return ""
 }
 
 // Secrets lists every secret the server has issued that is still on record.

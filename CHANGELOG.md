@@ -2,6 +2,38 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.57 — 2026-11-30
+
+- Phase 56: an OAuth client by the rules of MCP 2026-07-28.
+- PAMvMCP becomes an authorization server's client in the revision's order: a client named by
+  hand; the one a start made again keeps, at that server only; its own Client ID Metadata
+  Document where the server takes one; and dynamic registration (now `application_type: web`)
+  as the fallback.
+  - The start answers `registration` and `oauth.login_started` records
+    `registered:manual|kept|metadata|dcr`.
+  - `{"registration": "dcr"}` or `"metadata"` on a start chooses.
+- Client ID Metadata Documents. PAMvMCP publishes `<PAM_PUBLIC_URL>/oauth/client.json` and its
+  key set at `/oauth/jwks.json`, both public.
+  - Token and revocation requests carry an assertion PAMvMCP signs for that server alone
+    (`private_key_jwt`, RFC 10070: the issuer as audience, typed `client-authentication+jwt`,
+    one minute, single use).
+  - Such a login holds no client secret.
+  - The ES256 key is kept under custody like the chain's. An administrator rotates it with
+    `POST /api/oauth/client-key/rotate` (`oauth.client_key_rotated`); the key before stays
+    published beside the new one.
+- RFC 9207 on every login and sign-in callback. The response's `iss` must be the server the
+  login or sign-in was started with, byte for byte, and is required where that server promised
+  it. It is checked before the browser, the code or an `error` is read. A refusal is
+  `oauth.login_failed stage:issuer` or `signin.refused reason:"issuer: …"`.
+  - A login pending across the upgrade cannot complete: start it again.
+- A client is presented only to its own server: gap G68's reuse is held to the issuer too.
+- Scope challenges. An upstream's 403 `insufficient_scope`, at the gateway or through
+  `http_call`, is recorded on the login (`scope_challenge`), audited and alerted
+  (`oauth.scope_challenged`). The agent is told who must connect again.
+  - The next start of that login is a step-up, asking for what it had and what it lacked. The
+    old login is revoked and replaced (`credential.delete … via:step-up`).
+- Migration `0040_oauth_client`. Two actions, three routes, no env var.
+
 ## v0.1.56 — 2026-11-30
 
 - Phase 55: the front door speaks MCP 2026-07-28. A client of that revision sends no

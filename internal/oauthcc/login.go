@@ -19,6 +19,10 @@ const (
 	AuthBasic = "client_secret_basic"
 	AuthPost  = "client_secret_post"
 	AuthNone  = "none"
+	// AuthPrivateKeyJWT is a JWT the client signs with its own key (RFC 7523
+	// §2.2), which the server checks against the key set the client
+	// publishes: no secret is shared (Phase 56).
+	AuthPrivateKeyJWT = "private_key_jwt"
 )
 
 // Client is how PAMvMCP presents itself to a token endpoint as the OAuth
@@ -28,6 +32,11 @@ type Client struct {
 	ID     string
 	Secret string
 	Method string
+	// Assert signs a client assertion for an audience, and Issuer is that
+	// audience, the authorization server's issuer identifier: what a
+	// private_key_jwt client presents instead of a secret (Phase 56).
+	Assert func(audience string) (string, error)
+	Issuer string
 }
 
 // ErrInvalidGrant is a token endpoint saying the code or the refresh token
@@ -154,6 +163,18 @@ func (m *Minter) Revoke(ctx context.Context, revokeURL string, c Client, refresh
 // authenticated the way it was registered.
 func (m *Minter) post(ctx context.Context, endpoint string, c Client, form url.Values) ([]byte, int, error) {
 	switch c.Method {
+	case AuthPrivateKeyJWT:
+		// A fresh assertion per request, for this server alone (its issuer).
+		if c.Assert == nil || c.Issuer == "" {
+			return nil, 0, errors.New("a private_key_jwt client needs its key and the server's issuer")
+		}
+		assertion, err := c.Assert(c.Issuer)
+		if err != nil {
+			return nil, 0, fmt.Errorf("the client assertion could not be signed: %w", err)
+		}
+		form.Set("client_id", c.ID)
+		form.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
+		form.Set("client_assertion", assertion)
 	case AuthPost:
 		form.Set("client_id", c.ID)
 		form.Set("client_secret", c.Secret)

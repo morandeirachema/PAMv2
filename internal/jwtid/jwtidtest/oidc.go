@@ -33,6 +33,9 @@ type openID struct {
 	signer    *Issuer
 	docTweak  func(doc map[string]any)
 	exchanges atomic.Int64
+	// iss: the provider says every authorization response names its issuer
+	// (RFC 9207) and does name it (Phase 56).
+	iss bool
 }
 
 type grant struct {
@@ -73,6 +76,24 @@ func (is *Issuer) TamperDiscovery(f func(doc map[string]any)) {
 	is.op.docTweak = f
 }
 
+// NameIssuerInResponses makes the provider promise, in its discovery
+// document, that every authorization response names its issuer (RFC 9207,
+// authorization_response_iss_parameter_supported), and keep the promise.
+func (is *Issuer) NameIssuerInResponses(on bool) {
+	is.op.mu.Lock()
+	defer is.op.mu.Unlock()
+	is.op.iss = on
+}
+
+func (is *Issuer) response(v url.Values) url.Values {
+	is.op.mu.Lock()
+	defer is.op.mu.Unlock()
+	if is.op.iss {
+		v.Set("iss", is.URL)
+	}
+	return v
+}
+
 // Exchanges counts the token requests the provider answered with tokens.
 func (is *Issuer) Exchanges() int64 { return is.op.exchanges.Load() }
 
@@ -86,7 +107,7 @@ func (is *Issuer) SignIn(t *testing.T, authorizationURL, sub string) string {
 	is.op.mu.Lock()
 	is.op.codes[code] = &grant{sub: sub, nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
 	is.op.mu.Unlock()
-	return redirect + "?" + url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
+	return redirect + "?" + is.response(url.Values{"code": {code}, "state": {q.Get("state")}}).Encode()
 }
 
 // Refuse is the human declining at the provider: the browser is sent back
@@ -94,7 +115,7 @@ func (is *Issuer) SignIn(t *testing.T, authorizationURL, sub string) string {
 func (is *Issuer) Refuse(t *testing.T, authorizationURL string) string {
 	t.Helper()
 	q, redirect := is.authorize(t, authorizationURL)
-	return redirect + "?" + url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}.Encode()
+	return redirect + "?" + is.response(url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}).Encode()
 }
 
 func (is *Issuer) authorize(t *testing.T, raw string) (url.Values, string) {
@@ -128,7 +149,7 @@ func (is *Issuer) authorize(t *testing.T, raw string) (url.Values, string) {
 func (is *Issuer) serveOpenID(mux *http.ServeMux) {
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		is.op.mu.Lock()
-		on, secret, tweak := is.op.on, is.op.secret, is.op.docTweak
+		on, secret, tweak, iss := is.op.on, is.op.secret, is.op.docTweak, is.op.iss
 		is.op.mu.Unlock()
 		if !on {
 			http.NotFound(w, nil)
@@ -143,6 +164,9 @@ func (is *Issuer) serveOpenID(mux *http.ServeMux) {
 			"response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"},
 			"id_token_signing_alg_values_supported": []string{"ES256", "RS256", "EdDSA"},
 			"code_challenge_methods_supported":      []string{"S256"}, "token_endpoint_auth_methods_supported": methods,
+		}
+		if iss {
+			doc["authorization_response_iss_parameter_supported"] = true
 		}
 		if tweak != nil {
 			tweak(doc)

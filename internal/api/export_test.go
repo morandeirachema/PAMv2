@@ -27,3 +27,7 @@ var (
 	RefreshLeaseFor = refreshLeaseFor
 	RefreshWaitFor  = refreshWaitFor
 )
+
+// IssAccepted exposes the RFC 9207 check of an authorization response
+// (Phase 56) for its table test.
+var IssAccepted = issAccepted

@@ -406,6 +406,10 @@ type Result struct {
 	Bytes       int
 	Truncated   bool
 	BodyOmitted string
+	// Challenges are the WWW-Authenticate values of a 401 or 403 answer,
+	// which PAMvMCP reads (a scope the login lacks, Phase 56) and the agent is
+	// never shown.
+	Challenges []string `json:"-"`
 }
 
 // keptHeaders are the response headers an agent sees. Set-Cookie, auth
@@ -476,6 +480,13 @@ func (c Config) Do(ctx context.Context, p *Prepared, header http.Header) (Result
 	for _, h := range keptHeaders {
 		if v := resp.Header.Get(h); v != "" {
 			out.Headers[strings.ToLower(h)] = v
+		}
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		for _, v := range resp.Header.Values("WWW-Authenticate") {
+			if len(out.Challenges) < 4 && len(v) <= 2048 {
+				out.Challenges = append(out.Challenges, v)
+			}
 		}
 	}
 	out.Body, out.BodyOmitted = decodeBody(resp.Header.Get("Content-Type"), raw, out.Truncated)
