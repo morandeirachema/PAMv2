@@ -62,3 +62,18 @@ func TestConsoleScriptParses(t *testing.T) {
 		t.Fatalf("console script does not parse: %v\n%s", err, out)
 	}
 }
+
+// TestConsoleCallsTheAPIRelatively (gap G65): the console reaches the API
+// relative to the page, so it works behind a proxy that serves PAMvMCP under
+// a path; no fetch names an absolute path.
+func TestConsoleCallsTheAPIRelatively(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	body := rec.Body.String()
+	if regexp.MustCompile(`fetch\(\s*['"\x60]/`).MatchString(body) {
+		t.Error("a fetch names an absolute path")
+	}
+	if !strings.Contains(body, `fetch(path.replace(/^\//, ''),`) {
+		t.Error("the api helper does not make its path relative")
+	}
+}

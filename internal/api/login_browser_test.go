@@ -292,3 +292,56 @@ func TestTwoStartsInOneBrowser(t *testing.T) {
 		}
 	}
 }
+
+// TestBehindAPathPrefix (gap G65): with PAMvMCP served under a path
+// (PAM_PUBLIC_URL=https://pam.example.test/pam, a proxy that strips /pam),
+// a login and a sign-in complete: their cookies are scoped to the callback
+// as the browser reaches it, and the sign-in page leads back to the console
+// relatively.
+func TestBehindAPathPrefix(t *testing.T) {
+	const public = "https://pam.example.test/pam"
+	jar, _ := cookiejar.New(nil)
+	took := func(path string, resp *http.Response) {
+		u, _ := url.Parse(public + path)
+		jar.SetCookies(u, resp.Cookies())
+	}
+	// follow goes through the proxy: the prefix is stripped on the way in.
+	follow := func(srv, redirect string) (int, string) {
+		t.Helper()
+		if !strings.HasPrefix(redirect, public+"/api/") {
+			t.Fatalf("the browser was sent to %s", redirect)
+		}
+		u, _ := url.Parse(redirect)
+		req, _ := http.NewRequest("GET", srv+strings.TrimPrefix(redirect, public), nil)
+		for _, c := range jar.Cookies(u) {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		page, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(page)
+	}
+
+	r := newLoginRig(t, false, func(o *api.Options) { o.PublicURL = public })
+	var out map[string]any
+	resp := r.do("POST", fmt.Sprintf("/api/targets/%d/oauth/start", r.tid), adminKey, nil, &out)
+	took(fmt.Sprintf("/api/targets/%d/oauth/start", r.tid), resp)
+	if c := resp.Cookies(); len(c) != 1 || c[0].Path != "/pam/api/oauth/callback" || out["redirect_uri"] != public+"/api/oauth/callback" {
+		t.Fatalf("the login's cookie %+v and redirect %v", c, out["redirect_uri"])
+	}
+	if status, page := follow(r.srv.URL, r.as.Consent(t, out["authorization_url"].(string), "acct")); status != 200 || !strings.Contains(page, "Connected: notes") {
+		t.Fatalf("a login behind the prefix: %d %s", status, page)
+	}
+
+	s := newSigninRig(t, "", func(o *api.Options) { o.PublicURL = public })
+	s.idp.OpenID(signinClient, signinSecret, public+"/api/signin/callback")
+	resp = s.do("POST", "/api/me/subjects/prove", s.keys["dana"], nil, &out)
+	took("/api/me/subjects/prove", resp)
+	status, page := follow(s.srv.URL, s.idp.SignIn(t, out["authorization_url"].(string), "00u-dana"))
+	if status != 200 || !strings.Contains(page, "Proven: dana is 00u-dana") || !strings.Contains(page, `href="../../"`) {
+		t.Fatalf("a sign-in behind the prefix: %d %s", status, page)
+	}
+}
