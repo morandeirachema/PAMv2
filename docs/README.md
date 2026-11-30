@@ -39,3 +39,4 @@ file of its own.
 
 - **[RESEARCH-IDIRA-2026-11.md](RESEARCH-IDIRA-2026-11.md)** — Idira (Palo Alto Networks, the CyberArk estate): what shipped for AI agents from May to November 2026, what is announced, and the gaps that became Phases 45–48.
 - **[RESEARCH-PAM-AI-2026-11.md](RESEARCH-PAM-AI-2026-11.md)** — the AI features of the five leading PAM products (Idira, BeyondTrust, Delinea, Saviynt, One Identity), shipped and announced, side by side with PAMvMCP.
+- **[RESEARCH-LEADERS-MCP-2026-11.md](RESEARCH-LEADERS-MCP-2026-11.md)** — read 2026-11-30: what the PAM leaders released or had that the two notes above missed (Saviynt's intent-aware authorization, Palo Alto's Koi), and the standards: MCP 2026-07-28 (stateless, Client ID Metadata Documents, RFC 9207) and the OpenID Shared Signals Framework. A dated snapshot; it led to Phases 55–61.

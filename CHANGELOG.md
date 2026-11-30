@@ -2,6 +2,20 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- Roadmap: Phases 55–61 are planned, from a new reading of the PAM leaders and of the standards
+  (`docs/RESEARCH-LEADERS-MCP-2026-11.md`):
+  - the front door and the gateway speak MCP 2026-07-28, which removes sessions and `initialize`;
+  - an OAuth client by that revision's rules (Client ID Metadata Documents, RFC 9207 `iss`);
+  - ending a session from outside (a stop for one run, an OpenID Shared Signals receiver);
+  - approving a plan once rather than each call;
+  - an activity map, and least privilege from the record;
+  - per-call credentials for Kubernetes and SQL Server;
+  - the run's review.
+
+  Nothing is built.
+
 ## v0.1.55 — 2026-11-30
 
 - Phase 54: the review of Phases 52–53. A code review of `v0.1.52..v0.1.54`, which no audit had
