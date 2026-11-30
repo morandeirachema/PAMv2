@@ -347,6 +347,7 @@ func testChain(t *testing.T, st store.Store) {
 	// Runs: events grouped by session, newest activity first (session id breaks
 	// ties); Pending settles when the parked call is decided; the client survives
 	// onto every row.
+	var last store.ChainEvent
 	for _, ev := range []struct{ sess, action string }{
 		{"run-a", store.ActionToolCallRequested}, {"run-a", store.ActionToolCallExecuted},
 		{"run-b", store.ActionToolCallDenied},
@@ -356,10 +357,19 @@ func testChain(t *testing.T, st store.Store) {
 		{"run-e", store.ActionApprovalGranted}, {"run-e", store.ActionApprovalExpired}, {"run-e", store.ActionToolCallPending},
 	} {
 		ev := ev
-		_, err := st.AppendChainLinked(ctx, func(h *store.ChainEvent) store.ChainEvent {
+		// run-e must be the newest run: its first row waits for the clock to
+		// pass run-d's, which a fast machine stamps in the same microsecond
+		// (a tie is broken by session id, and run-d sorts first).
+		if ev.sess == "run-e" && last.SessionID == "run-d" {
+			for !time.Now().UTC().Truncate(time.Microsecond).After(last.TS) {
+				time.Sleep(10 * time.Microsecond)
+			}
+		}
+		row, err := st.AppendChainLinked(ctx, func(h *store.ChainEvent) store.ChainEvent {
 			return store.ChainEvent{Actor: "bot", OnBehalfOf: "alice", Action: ev.action, Detail: "d", SessionID: ev.sess, Client: "cc/1", PrevHash: h.HMAC, HMAC: []byte{9}}
 		})
 		must(t, err)
+		last = row
 	}
 	runA, err := st.ListChainBySession(ctx, "run-a")
 	must(t, err)
