@@ -147,6 +147,27 @@ func (c *collector) sink(t *testing.T, tokenFile, secret string) *HTTPSink {
 	return s
 }
 
+// sending wraps a sink and counts the batches inside Send at once, across
+// every sink it wraps: what one exporter at a time means, measured where the
+// exporters are. The collector's own count is the server's view, which still
+// holds a request the exporter has already cancelled.
+type sending struct {
+	Sink
+	in, max *atomic.Int32
+}
+
+func (s sending) Send(ctx context.Context, recs []Record) error {
+	n := s.in.Add(1)
+	defer s.in.Add(-1)
+	for {
+		m := s.max.Load()
+		if n <= m || s.max.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	return s.Sink.Send(ctx, recs)
+}
+
 // clock is a settable time source shared by exporters under test.
 type clock struct {
 	mu  sync.Mutex
