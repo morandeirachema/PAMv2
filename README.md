@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.58** · Phases 0–57 shipped · Phases 58–61 planned · 14 native tools ·
+- **Status**: **v0.1.58** · Phases 0–57 shipped · Phases 58–69 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -225,11 +225,18 @@ assertion instead of a client secret, the issuer of every authorization response
 step-up when an upstream says a login lacks a scope. Phase 57 ends a session from outside: an
 approver stops one run, and an identity provider's Shared Signals (a revoked session, a disabled
 account) take effect here at once. Phases 58–61 are planned in the [roadmap](ROADMAP.md), from a
-new reading of the leaders and of the standards:
+new reading of the leaders and of the standards, and Phases 62–69 from a deeper one
+([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
 - approving a plan once rather than each call;
 - an activity map, and least privilege from the record;
 - per-call credentials for Kubernetes and SQL Server;
-- the run's review.
+- the run's review;
+- tokens read exactly, and server-side fetches that cannot be turned inward;
+- policy across calls (separation of duties, monitor rules, taint);
+- credentials bound to the agent's key (DPoP);
+- parked calls as MCP Tasks, approvals on the approver's phone (CIBA), an external
+  decision point (AuthZEN);
+- that run's review.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.

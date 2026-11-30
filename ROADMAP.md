@@ -1336,6 +1336,17 @@ and the plan's calls run.
   - an expired plan runs nothing.
 
   Mutation probes, each of which fails at least one of these tests.
+- **Added by the second reading of 2026-11-30**
+  ([RESEARCH-GATEWAYS-STANDARDS-2026-11.md](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
+  - **Policy is asked again when an approved call runs.** Today a human's approval executes the
+    parked call without the YAML policy being evaluated again; a rule changed in the meantime
+    (to `deny`, say) does not stop it. The AuthZEN approval profile makes re-evaluation after
+    approval the norm. An approved call, and a plan's step, run only if policy, evaluated at
+    that moment, still does not deny them.
+  - **The agent's purpose reaches policy and the approver.** The agent's registered `purpose`
+    (Phase 19) becomes `caller.purpose`. It is shown, with the plan's own `purpose`, on the
+    approval card and in the queue, each quoted and labelled as the agent's words (the Agentic
+    Top 10's ASI09, human-trust exploitation).
 - Migration `0042` (plans and their steps). One native tool; `request_plan` joins the reserved
   names if it is answered outside the broker.
 
@@ -1356,6 +1367,14 @@ nobody can see at a glance what an agent actually touches, nor what it holds and
   And `GET /api/activity/policy`: the narrowest policy that would have allowed what was done.
   It is handed to the policy rehearsal (Phase 20), so its effect on the record is shown before
   anyone adopts it. It is never applied by PAMvMCP.
+- **Added by the second reading of 2026-11-30:**
+  - a privilege class per agent, from the tools it may reach (BeyondTrust's High, Highest and
+    Undetermined);
+  - a first-seen signal for an (agent, tool, target) never used before, which raises the risk
+    score (Saviynt's drift; ATLAS M0038);
+  - idle thresholds as Entra's lifecycle has them, notify at 60 days and disable at 90;
+  - the credential that served each upstream call, named on `upstream.call`;
+  - a set of detection rules for the OCSF stream, kept beside it, as Delinea ships for Sentinel.
 - **Proof** (planned): over a recorded period the map counts exactly what the chain holds. The
   findings name the rule and the tool that were idle. The proposed policy, rehearsed on the same
   record, changes no recorded allow into a deny, and denies what was never asked.
@@ -1388,7 +1407,168 @@ Delinea ephemeral credentials for databases and Kubernetes.
 
 - A code review of Phases 55–60 by the method of Phases 49, 51 and 54. The findings go in
   [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) and are closed one commit each.
+- **Added by the second reading of 2026-11-30:**
+  - the threat model remapped to the OWASP LLM Top 10 2026, with tables for the Top 10 for
+    Agentic Applications, the MCP Top 10 and MITRE ATLAS's agent techniques (v2026.11);
+  - the 2026 incidents replayed as end-to-end probes:
+    - a rug pull after N good calls;
+    - a result that tells the agent to read an SSH key;
+    - an approved call that must run with exactly the argument digest it parked with, and not
+      after a re-pin;
+    - a delegated child steering its parent to a tool outside the child's subset;
+    - a parent's kill that must stop every live bearer below it, on every replica.
 - Migration `0045` is reserved for it.
+
+## The research run: Phases 62–69
+
+> Written 2026-11-30, after the deep reading the maintainer asked for ("check the new features of
+> idira and gartner leaders on pam and deep research of all new features for mcp and ai agents
+> and implement in this project"). The reading is
+> [docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md); its
+> ranked plan is followed here, after the run already planned (58–61), which it confirmed and
+> amended.
+>
+> Every Leader and identity provider now ships a per-call MCP gateway. What none documents is
+> what PAMvMCP is built on: pinned upstream tools refused on drift, an offline-verifiable record,
+> and native privileged tools with per-call credentials. The run keeps those ahead, and closes
+> what the reading found:
+> - tokens read too loosely: `typ` never checked, `act` read in part;
+> - fetches an upstream can point inward;
+> - no policy across calls;
+> - credentials that are bearers;
+> - hosts that cannot wait on an approval natively;
+> - approvals that do not reach a phone;
+> - no external policy decision point.
+>
+> Phase N ships as `v0.1.(N+1)` and keeps migration `00(N−16)` whether or not it uses it. Order
+> is a hard constraint: 64 builds on 63's typed tokens, and 66's tasks carry what 58 parks.
+>
+> Declined, with the reasons in the note:
+> - an A2A front door: free-text tasks would put a parser inside authorization;
+> - registries, server cards and tool annotations as trust inputs: they describe, pinning
+>   constrains.
+>
+> Waiting on others: Enterprise-Managed Authorization in the client role, which needs an IdP
+> refresh token at sign-in; and Microsoft's claim names for Entra agent user accounts.
+
+| What prompted it | Where it comes from | Phase |
+|---|---|---|
+| `typ` decoded and never checked; `act` read as `act.sub` alone; SPIFFE bundles refused | RFC 8725, the OAuth actor profile, SPIFFE's `use` rule, Okta and Ping agent tokens | 62 |
+| An upstream's metadata can point PAMvMCP's server-side fetches at internal addresses | MCP 2026-07-28 security best practices (SSRF) | 63 |
+| Separation of duties, monitor-only rules and taint across calls | Saviynt Zuma for Apps, ATLAS M0030, Prisma AIRS budgets | 64 |
+| Agent keys and tokens are bearers, replayed from harvested configs | CoSAI MCP v2.0 Level 3, WIMSE AIMS, 2026 incidents | 65 |
+| A host cannot wait on an approval natively | MCP Tasks (SEP-2663), URL elicitation | 66 |
+| Approvers are not reached on their phones | CIBA in Okta/Auth0 and Ping | 67 |
+| Some deployments decide authorization in one engine for everything | OpenID AuthZEN 1.0 (Final), its MCP binding | 68 |
+| Every run ends with a review | Phases 12, 18, 44, 49, 51, 54, 61 | 69 |
+
+### Phase 62 — Tokens read exactly ⬜
+
+- **Typed tokens.** A bearer at the front door may be untyped, `JWT`, `JOSE` or `at+jwt`. Every
+  other type is refused, whatever its signature: a SET (Phase 57 refuses those already), a
+  workload identity token or proof (`wit+jwt`, `wpt+jwt`), a transaction token (`txntoken+jwt`),
+  an ID-JAG (`oauth-id-jag+jwt`), a client assertion (`client-authentication+jwt`), a logout
+  token.
+- **Actors read whole.** A token's agent is bound by `act.iss` and `act.sub` together where the
+  token names an actor's issuer (the OAuth actor profile). Nested actors are recorded on every
+  row (`actors:`) for audit, never for a decision; `sub_profile` is a label, and `may_act` is
+  ignored.
+- **SPIFFE bundles.** Keys whose `use` is `jwt-svid` are accepted from a SPIFFE bundle, so
+  JWT-SVIDs verify without SPIRE's OIDC discovery provider.
+- **Entra agent users** (when Microsoft documents the claims): an agent's own user account never
+  becomes `caller.user` or four-eyes' human.
+- **Proof** (planned): every refused type, signed by a trusted key, is a 401; tokens shaped as
+  Okta's and Ping's agent tokens bind by actor; nested actors land on the rows; a SPIFFE bundle
+  verifies a JWT-SVID. Mutation probes.
+- Migration `0046`, if the actor chain needs a column.
+
+### Phase 63 — Fetches that cannot be turned inward ⬜
+
+- **SSRF.** Every URL PAMvMCP fetches because an upstream or its authorization server named it is
+  resolved first: the resource metadata, the server metadata, registration, token, revocation
+  and JWKS endpoints. Then:
+  - a private, loopback, link-local or unique-local address is refused, unless the operator
+    lists the host (`PAM_OAUTH_PRIVATE_HOSTS`) or the target's own URL is on that same private
+    network;
+  - the connection is pinned to the address checked.
+- **The rest of the 2026 checklist:**
+  - consent URLs are https only;
+  - a scope that grows on a step-up is recorded as such;
+  - `oauth_client` upstreams may authenticate with `private_key_jwt`, by the key of Phase 56,
+    instead of a secret.
+- **Proof** (planned): metadata naming 127.0.0.1, a link-local address, or a name that resolves to
+  one, is refused before anything is sent; a listed host passes; an `oauth_client` credential
+  mints with an assertion and holds no secret. Mutation probes.
+- Migration `0047`, if a host list needs one.
+
+### Phase 64 — Policy across calls ⬜
+
+- **Separation of duties.** A rule may name an earlier call that must not have happened in the
+  same run, or for the same person, within a window. For example, `approve_po` is refused, or
+  parked, after `create_po`. The chain is read to decide.
+- **Monitor.** A rule's `monitor: true` lets the call through and records and alerts the match:
+  a rule tried before it is enforced.
+- **Budgets per rule and tool**, beside the per-agent ones.
+- **Taint.** A tool may be marked as returning untrusted content (`untrusted_output: true`, the
+  upstream tools by default). After a run has executed one, that run's calls to tools marked
+  `privileged` need a human (ATLAS M0030), and `caller.run_tainted` is in policy.
+- **Proof** (planned): the pair refused in one run and allowed across two people; a monitor rule
+  records and lets through; a budget per tool refuses the n+1st; a tainted run parks its next
+  privileged call. Mutation probes.
+- Migration `0048` (budgets and taint per run).
+
+### Phase 65 — Credentials that are not bearers ⬜
+
+- **DPoP** (RFC 9449) for agents. An agent bound with `dpop: required` presents a DPoP proof with
+  every request:
+  - for a token, one bound to its `cnf.jkt`;
+  - for a static key, one bound to the public key registered beside it.
+
+  A copied key or token without the private key is refused. Proofs are single-use within their
+  window, by a replay cache every replica shares.
+- **Proof** (planned): a replayed proof, a proof for another method or URL, a token presented
+  without its proof, or with another key's, is refused; a bound agent works. Mutation probes.
+- Migration `0049` (bound keys; the replay cache).
+
+### Phase 66 — Parked calls as MCP Tasks ⬜
+
+- **Tasks** (`io.modelcontextprotocol/tasks`). A client of 2026-07-28 that declares the extension
+  gets a parked call (and a plan, Phase 58) as a task: `resultType: task`, then `tasks/get` and
+  `tasks/cancel` (the withdrawal). A denial ends as `completed` with `isError`.
+  - The approval itself never travels through the task or through `input_required`: it would
+    reach the requester's own client, whom four-eyes excludes.
+  - `collect_result` stays for every other client.
+- **URL elicitation** for a per-user upstream with no login: the client is sent to PAMvMCP's own
+  connect page, which the sign-in of Phase 52 protects.
+- **Proof** (planned): a modern client with Tasks parks, polls, is decided and completes; one
+  without gets `pending_approval` as before; a task id is useless to another subject. Mutation
+  probes.
+- Migration `0050`, if tasks need their own row.
+
+### Phase 67 — Approvals on the approver's phone ⬜
+
+- **CIBA.** An approver bound to an issuer that offers Client-Initiated Backchannel Authentication
+  can be asked through it. PAMvMCP starts a backchannel request naming the approver, never the
+  session's own user, and the approver's authenticator shows the call. A completed
+  authentication is the approver's decision, recorded as it is from the console.
+- **Proof** (planned): an in-process CIBA provider; the owner and the session's user are never
+  asked; an approval completed out of time decides nothing. Mutation probes.
+- Migration `0051` (backchannel requests).
+
+### Phase 68 — An external decision point ⬜
+
+- **AuthZEN 1.0.** `PAM_AUTHZEN_URL` names a policy decision point. Each call is evaluated there
+  as well, after PAMvMCP's own policy allows it (`subject`, `action`, `resource` and `context` by
+  the AuthZEN MCP binding). Both must permit. A PDP that cannot be reached denies.
+- **Proof** (planned): an in-process PDP; its deny refuses a call policy allows; it can never
+  allow what policy denies; an unreachable PDP denies. Mutation probes.
+- Migration `0052` is reserved.
+
+### Phase 69 — Eighth review, one commit each ⬜
+
+- A code review of Phases 62–68 by the method of Phases 49, 51, 54 and 61, closed one commit
+  each.
+- Migration `0053` is reserved for it.
 
 ## Sources for the plan (read 2026-10-22)
 
