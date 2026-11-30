@@ -261,6 +261,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithKillSwitch(s.killSwitchEngaged)
 		opts.Broker.WithProvenApprovers(s.approversMustBeProven) // Phase 52
 		opts.Broker.WithRunStop(s.runStopped)                    // Phase 57
+		opts.Broker.WithPlans(st)                                // Phase 58
 		if opts.ResultRetention > 0 {
 			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
 		}

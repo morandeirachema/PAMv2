@@ -131,6 +131,13 @@ type PendingApproval struct {
 	// when there is one (Phase 50): who the `sub` is, for an approver reading
 	// an opaque id.
 	UserAccount string `json:"user_account,omitempty"`
+	// Plan is a request_plan call's plan (Phase 58): every step in full, and
+	// which asked for a human. Its purpose is the agent's own words.
+	Plan *PlanView `json:"plan,omitempty"`
+	// AgentPurpose is the purpose an administrator registered for the agent
+	// (Phase 19), beside what the agent says it is doing (filled by the api,
+	// which holds the registry).
+	AgentPurpose string `json:"agent_purpose,omitempty"`
 }
 
 // WithApproval wires the approval flow: the store that holds tokens, parked
@@ -184,7 +191,10 @@ func (b *Broker) grace() time.Duration {
 }
 
 // WithRevalidator sets the hook run at decision time to confirm the parked
-// agent still authenticates.
+// agent still authenticates. The hook also fills in what policy reads of the
+// agent and the parked row does not keep (its registry context, how it
+// authenticates, a delegated bearer's tools), so that policy asked again
+// before an approved call runs (Phase 58) judges the agent as it now is.
 func (b *Broker) WithRevalidator(fn func(ctx context.Context, id *agentid.Identity) bool) *Broker {
 	b.revalidate = fn
 	return b
@@ -206,6 +216,12 @@ func (b *Broker) effectiveTTL(rule time.Duration) time.Duration {
 
 // park stores a require_approval call and mints its resume token.
 func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d policy.Decision, out Outcome) Outcome {
+	return b.parkWith(ctx, id, c, d, out, newOpaqueToken())
+}
+
+// parkWith is park with the resume token already minted: a plan (Phase 58)
+// keeps the token's digest before it is parked.
+func (b *Broker) parkWith(ctx context.Context, id *agentid.Identity, c Call, d policy.Decision, out Outcome, token string) Outcome {
 	if b.approvals == nil || b.sealer == nil {
 		return b.finish(ctx, id, c, out, StatusFailed, "approvals are not configured on this deployment", false)
 	}
@@ -226,7 +242,6 @@ func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d polic
 	if mine >= maxParkedPerAgent {
 		return b.finish(ctx, id, c, out, StatusFailed, fmt.Sprintf("this agent already has %d calls awaiting approval; wait for a decision", maxParkedPerAgent), false)
 	}
-	token := newOpaqueToken()
 	jti := auth.TokenHash(token)
 	args, _ := json.Marshal(c.Args)
 	if len(args) == 0 || string(args) == "null" {
@@ -334,11 +349,19 @@ func (b *Broker) PendingApprovals(ctx context.Context) ([]PendingApproval, error
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, PendingApproval{
+		pa := PendingApproval{
 			CallID: p.CallID, Tool: p.Tool, Args: callOf(p).Args, Agent: p.Agent, Owner: p.Owner,
 			RuleID: p.RuleID, Reason: p.Reason, Scope: p.Scope, Approvers: p.Approvers, RequestedAt: p.RequestedAt, ExpiresAt: p.ExpiresAt,
 			ActorChain: p.ActorChain, User: p.SessionUser, UserAccount: account,
-		})
+		}
+		// A plan is shown whole, with which steps asked for a human (Phase
+		// 58); one that cannot be read fails the listing as the binding does.
+		if p.Tool == PlanTool && b.plans != nil {
+			if pa.Plan, err = b.PlanOf(ctx, p.CallID); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, pa)
 	}
 	return out, nil
 }
@@ -496,6 +519,16 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
+		if err := b.storeOutcome(sctx, out, p.Client, p.ExpiresAt); err != nil {
+			return decidedBy(out, p), ErrOutcomeUnstored
+		}
+		return decidedBy(out, p), nil
+	}
+	// Policy is asked again before an approved call runs (Phase 58): a rule
+	// changed while it waited, to deny it, wins over the approval. The
+	// decision stays on record; the call does not run.
+	if why := b.refusedNow(id, call, a); why != "" {
+		out := b.finish(sctx, id, call, pending, StatusDenied, why, false)
 		if err := b.storeOutcome(sctx, out, p.Client, p.ExpiresAt); err != nil {
 			return decidedBy(out, p), ErrOutcomeUnstored
 		}

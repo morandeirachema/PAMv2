@@ -28,6 +28,7 @@ func (s *Server) registerTools(reg *broker.Registry) {
 	reg.Register(&requestAccessTool{s: s})
 	reg.Register(&releaseAccessTool{s: s})
 	reg.Register(&delegateTool{s: s})
+	reg.Register(&planTool{s: s}) // Phase 58: approve the plan, not each call
 }
 
 // errNotAuthorized is the one refusal every tool gives for a target the agent

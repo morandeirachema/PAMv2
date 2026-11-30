@@ -142,7 +142,7 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	// The identity is rebuilt from the stored key row, never from the request:
 	// the owner and every attribute policy may read come from the registry.
-	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: in.User}
+	id := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: agentid.KindOf(k), User: in.User}
 	if in.User != "" {
 		// The issuer that would vouch for that user is the one the agent is
 		// bound to: a person's token reaches PAMvMCP only through an agent
@@ -242,7 +242,7 @@ func (s *Server) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	sim := simulation{Changes: []simulationChange{}, UnmatchedRules: []string{}}
 	matched := map[string]bool{}
-	registry := map[string][3]string{} // agent name -> {agent kind, environment, identity kind}, one lookup each
+	registry := map[string][4]string{} // agent name -> {agent kind, environment, identity kind, purpose}, one lookup each
 	issuers := map[string]string{}     // root agent name -> the user issuer it is bound to (gap G63)
 	var after int64
 walk:
@@ -285,13 +285,13 @@ walk:
 			id := &agentid.Identity{AgentName: ev.Actor, OnBehalfOf: ev.OnBehalfOf}
 			c, ok := registry[ev.Actor]
 			if !ok {
-				c = [3]string{"", "", agentid.KindKey}
+				c = [4]string{"", "", agentid.KindKey, ""}
 				if k, err := s.store.GetAgentKeyByName(r.Context(), ev.Actor); err == nil {
-					c = [3]string{k.Kind, k.Environment, agentid.KindOf(k)}
+					c = [4]string{k.Kind, k.Environment, agentid.KindOf(k), k.Purpose}
 				}
 				registry[ev.Actor] = c
 			}
-			id.AgentKind, id.Environment, id.Kind = c[0], c[1], c[2]
+			id.AgentKind, id.Environment, id.Kind, id.Purpose = c[0], c[1], c[2], c[3]
 			// A delegated call (Phase 31) replays as delegated, with the
 			// delegator and the chain its row recorded.
 			if chain := agentid.SplitChain(f["actor_chain"]); len(chain) >= 2 {

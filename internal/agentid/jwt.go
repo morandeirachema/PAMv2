@@ -104,7 +104,7 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 			return nil, ErrUnauthenticated
 		}
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT, User: claims.User, Token: tokenName(claims, bearer)}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: KindJWT, User: claims.User, Token: tokenName(claims, bearer)}
 	if id.User != "" {
 		id.UserIssuer = claims.Issuer // who vouches for that `sub` (Phase 50)
 	}

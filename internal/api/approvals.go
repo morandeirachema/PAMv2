@@ -10,6 +10,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/agentid"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
 // approvalRoutes are the human side of require_approval.
@@ -26,7 +27,38 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	writeJSON(w, http.StatusOK, q)
+	writeJSON(w, http.StatusOK, s.withPurposes(r.Context(), q))
+}
+
+// withPurposes puts beside each parked call the purpose an administrator
+// registered for its agent (Phase 58), so an approver reads what the agent is
+// for next to what it says it is doing. Looked up once per agent; a purpose
+// that cannot be read is shown as none and logged, as nothing is decided on
+// it.
+func (s *Server) withPurposes(ctx context.Context, q []broker.PendingApproval) []broker.PendingApproval {
+	seen := map[string]string{}
+	for i := range q {
+		purpose, ok := seen[q[i].Agent]
+		if !ok {
+			purpose = s.agentPurpose(ctx, q[i].Agent)
+			seen[q[i].Agent] = purpose
+		}
+		q[i].AgentPurpose = purpose
+	}
+	return q
+}
+
+// agentPurpose is the registered purpose of one agent, "" when it has none
+// or it cannot be read (logged).
+func (s *Server) agentPurpose(ctx context.Context, agent string) string {
+	k, err := s.store.GetAgentKeyByName(ctx, agent)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			s.log.Error("approvals: an agent's registered purpose could not be read; shown without it", "agent", agent, "err", err)
+		}
+		return ""
+	}
+	return k.Purpose
 }
 
 // decideApproval maps the broker's gates to HTTP: 404 unknown/expired, 403
@@ -145,11 +177,25 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 // every ancestor live, every agent in the chain active. A store error fails
 // closed — a stop button that stops working when the database hiccups is not
 // a stop button.
+//
+// It also refreshes, from the registry as it stands now, what policy reads of
+// the agent (Phase 58), because policy is asked again before an approved call
+// runs and must judge the agent as it is: its kind, environment and purpose,
+// how it authenticates (`KindOf`, as the rehearsal reads it, gap G44), and a
+// delegated bearer's tools. The parked row keeps none of them.
 func (s *Server) revalidateAgent(ctx context.Context, id *agentid.Identity) bool {
 	if id.Delegated() {
-		_, err := agentid.CheckDelegation(ctx, s.store, id.Delegation, time.Now())
-		return err == nil
+		cur, err := agentid.CheckDelegation(ctx, s.store, id.Delegation, time.Now())
+		if err != nil {
+			return false
+		}
+		id.AgentKind, id.Environment, id.Purpose, id.Tools = cur.AgentKind, cur.Environment, cur.Purpose, cur.Tools
+		return true
 	}
 	k, err := s.store.GetAgentKey(ctx, id.KeyID)
-	return err == nil && k.Active(time.Now())
+	if err != nil || !k.Active(time.Now()) {
+		return false
+	}
+	id.AgentKind, id.Environment, id.Purpose, id.Kind = k.Kind, k.Environment, k.Purpose, agentid.KindOf(k)
+	return true
 }

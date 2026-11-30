@@ -1308,7 +1308,7 @@ it heard nothing from the identity provider. It now does both.
 - Planned and not done here: whether Okta or Entra actually transmit these events when an agent
   is deactivated is for a deployment to check; the receiver follows the standard.
 
-### Phase 58 — Approve the plan, not each call ⬜
+### Phase 58 — Approve the plan, not each call ✅ (2026-12-01, v0.1.59)
 
 Every parked call is decided alone, so a task of ten changes is ten approvals, and approval
 fatigue is how a human ends up approving what they did not read. Idira and Delinea scope access
@@ -1316,39 +1316,79 @@ to a task and end it with the task. Saviynt judges actions against what was mean
 how that is known. PAMvMCP makes it explicit: the agent states the plan, a human approves it once,
 and the plan's calls run.
 
-- **The plan.** `request_plan {purpose, steps: [{tool, args}], minutes}` is a native tool. The
-  plan is evaluated as its calls would be: a step policy denies is refused at once, and a step it
-  allows needs no approval. The steps that need one are parked as **one** approval, with
-  four-eyes, decision links and the card as for a call. The approval shows every step in full.
-- **Running it.** Once the plan is approved, a call whose tool and arguments equal a step
-  (canonical JSON) runs without parking again, inside the window, once per step. Anything else is
-  judged by policy as always: a plan never widens what policy allows. Each row of a step's call
-  names the plan (`plan:`).
-- **Ending it.** It is withdrawn by the agent (`withdraw_call` takes a plan's token), expires with
-  its window, and is stopped with its run (Phase 57).
-- **Proof** (planned):
-  - a plan of three restarts is approved once and its three calls run;
-  - a fourth, unplanned call is parked as before;
-  - a step with one argument changed is not the step;
-  - a step runs once;
-  - a step policy denies is refused at request time;
-  - the owner, and the person the plan is made for, cannot approve it;
-  - an expired plan runs nothing.
+- **The plan** (`broker/plan.go`, `api/tool_plan.go`). `request_plan {purpose, minutes, steps:
+  [{tool, args}]}` is a native tool, the fifteenth: at most 20 steps, a window of at most 120
+  minutes. It goes through `ProcessCall` like any call, so a rule names it (none: denied), and
+  then each step is judged as its call would be, at once:
+  - a reserved tool, a plan, an unknown tool, a tool outside a delegated subset, or arguments the
+    tool's schema or its own checks refuse, refuse the whole plan;
+  - so does a step policy denies;
+  - a step policy allows needs nothing (a plan of only those keeps nothing, and answers that each
+    call may be made as it is).
 
-  Mutation probes, each of which fails at least one of these tests.
-- **Added by the second reading of 2026-11-30**
-  ([RESEARCH-GATEWAYS-STANDARDS-2026-11.md](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
-  - **Policy is asked again when an approved call runs.** Today a human's approval executes the
-    parked call without the YAML policy being evaluated again; a rule changed in the meantime
-    (to `deny`, say) does not stop it. The AuthZEN approval profile makes re-evaluation after
-    approval the norm. An approved call, and a plan's step, run only if policy, evaluated at
-    that moment, still does not deny them.
-  - **The agent's purpose reaches policy and the approver.** The agent's registered `purpose`
-    (Phase 19) becomes `caller.purpose`. It is shown, with the plan's own `purpose`, on the
-    approval card and in the queue, each quoted and labelled as the agent's words (the Agentic
-    Top 10's ASI09, human-trust exploitation).
-- Migration `0042` (plans and their steps). One native tool; `request_plan` joins the reserved
-  names if it is answered outside the broker.
+  The steps that need a human are parked as **one** approval. Its approver groups are those every
+  such step's rule accepts, and those of the plan's own rule if it asks for a human too; with none
+  in common the plan is refused ("two plans"). The wait is the shortest any of those rules allows.
+  Four-eyes, decision links, the card and the queue are a call's. The queue's `plan`, the card and
+  the link's page show every step in full, and say which of them this approval covers.
+- **Running it.** Approved, the plan opens for its minutes (`ActivatePlan`). A call that policy
+  sends to a human spends a step instead of parking, once (`SpendPlanStep`, one statement with
+  `SKIP LOCKED`), when:
+  - it is made by the same agent, in the same run;
+  - its tool, the digest of its canonical arguments, its rule, and that rule's approver groups
+    equal an unspent step that needed a human;
+  - it falls inside the window.
+
+  It then runs under the approver's name. Every row names the step (`plan:"<plan>#<n>"`, chain and
+  trail) beside `approver:`. Anything else is judged by policy as always: a plan never widens what
+  policy allows, and a rule changed since to name other approvers is a new question for a human.
+- **Ending it.** A plan ends:
+  - with its window;
+  - when its run is stopped (Phase 57), because every call of the run is refused first;
+  - when its agent hands `withdraw_call` the plan's resume token. While the plan waits, that
+    withdraws it as any call. Once approved, before or after `collect_result`, it closes the
+    window (`broker.plan.ended`, on the chain and the trail). The plan keeps the token's digest
+    for this; another agent's call with the token ends nothing.
+- **Policy is asked again when an approved call runs** (the AuthZEN approval profile's rule;
+  `Broker.refusedNow`). After the human's decision is chained and before the call runs, policy
+  is evaluated again. A rule now denying the call, or now wanting approvers the decider is not
+  one of, wins over the approval: the call is `denied`, recorded after `approval.granted`, and
+  collected as such. A plan is judged again whole.
+
+  The agent is judged as the registry now describes it. The decision-time revalidator refreshes
+  what the parked row does not keep: kind, environment, purpose, how the agent authenticates
+  (`KindOf`, as the rehearsal reads it), and a delegated bearer's tools. An agent moved to
+  quarantine while its call waited is judged as quarantined.
+- **The agent's purpose reaches policy and the approver.** The purpose an administrator
+  registered for the agent (Phase 19) is `caller.purpose`, in rules and in the rehearsal. The
+  queue (`agent_purpose`), the card and the link's page show it beside every call. A plan's own
+  purpose is shown quoted and labelled as the agent's words (the Agentic Top 10's ASI09,
+  human-trust exploitation).
+- **Proof**:
+  - `api.TestPlanApprovedOnce`:
+    - a plan of four restarts and an inventory is shown whole and approved once;
+    - its four restarts then run, each once, with every row naming its step;
+    - a spent step, an argument changed, another run and another agent each wait for a human;
+    - the host ran exactly the four.
+  - `TestPlanRefusedAtRequest` (ten refusals, none parked or kept; a plan nobody need approve;
+    a policy without a plan rule).
+  - `TestPlanFourEyes` (the owner may not approve); `TestPlanForAUser` (nor the person it is made
+    for; the card shows the plan; and the identity kind, asked again at the approval, is still a
+    token's).
+  - `TestApprovalAsksPolicyAgain`:
+    - a freeze and a rule naming other approvers each win over an approval;
+    - an agent moved to quarantine is judged as such;
+    - a plan with a step now denied never opens;
+    - a step whose rule names other approvers since waits for a human.
+  - `TestPlanEnds` (withdrawn while it waits; ended by its token, by its agent only, before and
+    after collection; its window; its run stopped).
+  - `policy.TestCallerPurpose`; storetest `plans` (each step once, by its subject in its run,
+    under its rule and approvers, inside its window; racing calls; ending; the sweep).
+
+  Twenty-one mutation probes each fail at least one of them.
+- Migration `0042_plans` (plans with their token's digest, and their steps). One native tool, one
+  action (`broker.plan.ended`), one row field (`plan:`), no env var. `request_plan` is not a
+  reserved name: it is answered by the broker, under a rule.
 
 ### Phase 59 — What each agent uses, and the least that would do ⬜
 

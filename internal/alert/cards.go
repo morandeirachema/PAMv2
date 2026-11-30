@@ -53,18 +53,58 @@ type Approval struct {
 	// ForUser is the human behind the session that parked the call (Phase 47);
 	// ForUserAccount the PAMvMCP human bound to them, when there is one (Phase
 	// 50): who an opaque `sub` is.
-	ForUser        string         `json:"for_user,omitempty"`
-	ForUserAccount string         `json:"for_user_account,omitempty"`
-	ActorChain     string         `json:"actor_chain,omitempty"`
-	Tool           string         `json:"tool"`
-	Args           string         `json:"args"`
-	Rule           string         `json:"rule,omitempty"`
-	Reason         string         `json:"reason,omitempty"`
-	ExpiresAt      time.Time      `json:"expires_at"`
-	Approvers      []ApproverLink `json:"approvers,omitempty"`
+	ForUser        string    `json:"for_user,omitempty"`
+	ForUserAccount string    `json:"for_user_account,omitempty"`
+	ActorChain     string    `json:"actor_chain,omitempty"`
+	Tool           string    `json:"tool"`
+	Args           string    `json:"args"`
+	Rule           string    `json:"rule,omitempty"`
+	Reason         string    `json:"reason,omitempty"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	// AgentPurpose is the purpose an administrator registered for the agent
+	// (Phase 58 shows it beside the call).
+	AgentPurpose string `json:"agent_purpose,omitempty"`
+	// Plan is a request_plan call's plan (Phase 58): its purpose in the
+	// agent's own words, its window, and every step, each bounded and
+	// redacted. A card shows it in place of the arguments.
+	Plan      *Plan          `json:"plan,omitempty"`
+	Approvers []ApproverLink `json:"approvers,omitempty"`
 	// More counts eligible humans beyond the links minted (MaxLinks).
 	More int `json:"more_approvers,omitempty"`
 }
+
+// Plan is a parked plan as a card shows it. Purpose is the agent's words,
+// shown quoted and labelled as such; each step's Args is bounded and redacted.
+type Plan struct {
+	Purpose string     `json:"purpose"`
+	Minutes int        `json:"minutes"`
+	Steps   []PlanStep `json:"steps"`
+}
+
+// PlanStep is one step of a Plan, and whether this approval covers it or
+// policy allows it as it is.
+type PlanStep struct {
+	Tool          string `json:"tool"`
+	Args          string `json:"args"`
+	NeedsApproval bool   `json:"needs_approval"`
+}
+
+// heading is the plan's first line on a card.
+func (p *Plan) heading() string {
+	return fmt.Sprintf("Plan, in the agent's own words: %q. For %d minute(s) once approved; %d step(s):", p.Purpose, p.Minutes, len(p.Steps))
+}
+
+// line is one step on a card.
+func (st PlanStep) line(i int) string {
+	covers := "policy allows it as it is"
+	if st.NeedsApproval {
+		covers = "this approval covers it, once"
+	}
+	return fmt.Sprintf("%d. %s %s (%s)", i+1, st.Tool, st.Args, covers)
+}
+
+// registered is the agent's registered purpose as a card labels it.
+func (a *Approval) registered() string { return fmt.Sprintf("Registered purpose: %q", a.AgentPurpose) }
 
 // ApproverLink is one human's decision link: whoever holds URL decides as
 // User, once, until the call's window closes.
@@ -143,10 +183,20 @@ func slackMessage(ev Event) map[string]any {
 	if a.Reason != "" {
 		fields = append(fields, plain("Reason: "+a.Reason, 1900))
 	}
+	if a.AgentPurpose != "" {
+		fields = append(fields, plain(a.registered(), 1900))
+	}
 	blocks := []any{
 		map[string]any{"type": "header", "text": plain("Approval needed: "+a.Tool, 150)},
 		map[string]any{"type": "section", "fields": fields},
-		map[string]any{"type": "section", "text": plain("Arguments: "+a.Args, 2900)},
+	}
+	if a.Plan != nil {
+		blocks = append(blocks, map[string]any{"type": "section", "text": plain(a.Plan.heading(), 2900)})
+		for i, st := range a.Plan.Steps {
+			blocks = append(blocks, map[string]any{"type": "section", "text": plain(st.line(i), 2900)})
+		}
+	} else {
+		blocks = append(blocks, map[string]any{"type": "section", "text": plain("Arguments: "+a.Args, 2900)})
 	}
 	note := "Call " + a.CallID + ". Each button decides as the human it names, once."
 	if len(a.Approvers) == 0 {
@@ -227,18 +277,28 @@ func teamsMessage(ev Event) map[string]any {
 		if a.Reason != "" {
 			facts = append(facts, fact("Reason", a.Reason))
 		}
+		if a.AgentPurpose != "" {
+			facts = append(facts, fact("Registered purpose", fmt.Sprintf("%q", a.AgentPurpose)))
+		}
 		note := "Each button decides as the human it names, once."
 		if len(a.Approvers) == 0 {
 			note = "Decide in the PAMvMCP console."
 		} else if a.More > 0 {
 			note += fmt.Sprintf(" %d more approver(s) decide in the console.", a.More)
 		}
-		card["body"] = []any{
+		body := []any{
 			tb("Approval needed: "+a.Tool, 150, map[string]any{"weight": "Bolder", "size": "Medium"}),
 			map[string]any{"type": "FactSet", "facts": facts},
-			tb("Arguments: "+a.Args, 2900, map[string]any{"fontType": "Monospace"}),
-			tb(note, 500, map[string]any{"isSubtle": true}),
 		}
+		if a.Plan != nil {
+			body = append(body, tb(a.Plan.heading(), 2900, nil))
+			for i, st := range a.Plan.Steps {
+				body = append(body, tb(st.line(i), 2900, map[string]any{"fontType": "Monospace"}))
+			}
+		} else {
+			body = append(body, tb("Arguments: "+a.Args, 2900, map[string]any{"fontType": "Monospace"}))
+		}
+		card["body"] = append(body, tb(note, 500, map[string]any{"isSubtle": true}))
 		var actions []any
 		for i, l := range a.Approvers {
 			if i == MaxLinks {

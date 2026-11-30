@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–57 shipped (v0.1.58). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -1701,6 +1701,89 @@ Migration `0041_run_stop_signals`: `stopped_runs`, `subject_signals` and `spent_
 then) and the three new tables. `jwtidtest`: `SET`, `SETClaims` (`Iss`, `Typ`, `Extra`) and
 `SignalAbout`. Two routes, three actions, no env var.
 
+### 2.37 Plans, and policy asked again at the approval (`broker/plan.go`, `api/tool_plan.go`) ✅
+
+Phase 58.
+
+**Asking.** `request_plan {purpose, minutes, steps: [{tool, args}]}` is registered like any
+native tool (`planTool`, a `RawSchemaTool`) and reaches `ProcessCall`. After the schema and
+`CheckArgs` gates, `ProcessCall` hands it to `processPlan` when `WithPlans` is set:
+- the plan's own rule is evaluated: deny refuses it;
+- `parsePlan`: a trimmed `purpose` of 1–500 runes, a whole `minutes` of 1–`MaxPlanMinutes`
+  (120), 1–`MaxPlanSteps` (20) steps, each an object naming a `tool` (`failed` otherwise);
+- `judgePlan`, step by step, as `ProcessCall` would judge the call:
+  - neither `request_plan` nor a reserved name;
+  - `MayUse` (a delegated subset);
+  - a registered tool;
+  - `ValidateArgs` and `CheckArgs`;
+  - `Evaluate`, where deny refuses the plan, naming the step (`denied`);
+- `planGroups`: the approver groups every `require_approval` step's rule names, intersected,
+  narrowed by the plan's own rule when it asks for a human too, sorted (`sortedSet`), with the
+  shortest TTL. Nothing needing a human executes the tool, which keeps nothing and answers
+  `needs_approval: false`. Groups that do not meet refuse the plan.
+
+Otherwise a resume token is minted first, so that `CreatePlan` keeps its digest
+(`Plan.TokenHash`), with every step's canonical arguments, digest, rule and sorted approvers.
+Then `parkWith` parks the call under a synthesized `require_approval` decision: the intersected
+groups, the TTL, and the reason `a plan of N step(s), M for a human: "<purpose>"`.
+
+**Approving.** `Decide` is a call's. When the decision executes `request_plan`, `planTool.Execute`
+reads `ApprovedBy` and `CallIDOf` from the context and `ActivatePlan`s the plan once: approver,
+`approved_at`, and `expires_at` = now + minutes. It answers the plan, its approver, its end and
+its steps.
+
+**Spending.** In `ProcessCall`'s `require_approval` branch, `spendPlanStep` first tries
+`SpendPlanStep` with a `StepMatch`: `Subject()`, the run (`SessionID`), the tool, the arguments'
+digest, the rule, and the rule's approvers, sorted. The store's match:
+- the plan is approved, of that subject and run, and `expires_at > now`;
+- the step is unused, `needs_approval`, with that tool, digest and rule;
+- its approvers are the same set (pgstore: `@>` and `<@`);
+- one CTE, `FOR UPDATE OF st SKIP LOCKED` then `UPDATE … WHERE used_at IS NULL`, so racing calls
+  take a step once.
+
+A hit sets `Outcome.Plan` (`<plan>#<idx>`) and `execute`s under `WithApproved(plan.ApprovedBy)`.
+`chainEvent` and the trail's `callDetail` add `plan:`. A miss, or a store error (logged), parks
+as before.
+
+**Ending.** `withdrawParked` tries `WithdrawByToken` (a waiting plan is withdrawn as any call),
+then `EndPlanByToken`: `EndPlan(TokenHash(token), subject, now)` closes the window of an approved
+plan still open. The token is not spent. That chains `broker.plan.ended` (`plan:`, `purpose:`,
+`unspent:`, the actor chain, user and session), standing even if the row cannot be written. The
+api adds the trail row. A stopped run refuses before any spend. `SweepPlans` (main's minute
+ticker, `api.SweepPlans`) drops plans asked for over a day ago and not open.
+
+**Asked again.** `Decide`, after the revalidator and the chained decision and before `execute`,
+calls `refusedNow(id, call, approver)`:
+- `Evaluate` again: deny refuses;
+- a plan: `parsePlan`, `judgePlan`, and `planGroups` again, refused when a step is now denied or
+  the approver is not `approverPermitted` by the new groups;
+- a call: `require_approval` whose approvers the decider is not one of refuses.
+
+A refusal `finish`es `denied` with the reason and stores the outcome; nothing runs.
+`revalidateAgent` (api) now also refreshes the identity it is handed from the registry:
+- `AgentKind`, `Environment` and `Purpose`;
+- `Kind` = `agentid.KindOf(k)` for a key;
+- for a delegation, the resolved bearer's context and `Tools`.
+
+`identityOf` keeps none of them from the parked row.
+
+**Purpose and display.** `policy.Caller.Purpose` (`caller.purpose`) is filled from
+`AgentKey.Purpose` by both verifiers, delegation resolution, `simulate` and the replay.
+`PendingApproval` gains:
+- `Plan` (`PlanView`: purpose, minutes, steps with `needs_approval`), filled by
+  `PendingApprovals` through `PlanOf`; a plan that cannot be read fails the listing;
+- `AgentPurpose`, filled by the api's `withPurposes` (`GET /api/approvals`,
+  `pamvmcp_list_approvals`).
+
+`alert.Approval` gains `AgentPurpose` and `Plan` (`alert.Plan`, each step's arguments scrubbed
+and bounded to 200 runes, `planCard`). Slack and Teams render the plan in place of the
+arguments, one block per step. The link's page lists the steps and words its warning for a plan.
+
+Migration `0042_plans`: `plans` (`token_hash`, indexed when set) and `plan_steps` (`approvers
+TEXT[]`, a partial index on open steps). `PlanStore` (`CreatePlan`, `GetPlan`, `ActivatePlan`,
+`SpendPlanStep`, `EndPlan`, `DeletePlan`, `SweepPlans`); storetest `plans`; pgstore `Reset`
+truncates both. One native tool, one action, one row field, no env var.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -1817,6 +1900,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or since Phase 55 a modern request's `run.…`), `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | 21 | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
+| `broker.plan.ended` | 58 | chain and trail, actor is the agent: an approved plan its agent ended with its resume token (`withdraw_call`); `plan:`, `purpose:` (quoted, bounded), `unspent:` (steps that needed a human and did not run), the actor chain, `user:`, `session:`. Every row of a call that spent a step carries `plan:"<plan>#<step>"` beside `approver:` |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
 | `broker.tool_call.stopped` | 22, 46 | chain and trail, actor is the agent; a call an operator's stop refused. The engaged kill switch (Phase 22): the agent is told `denied`, the row is no policy verdict, and the risk score, the per-minute rate, run denial counts and policy replay do not count it, and no denial alert fires (gap G41). A disabled target (Phase 46): the row follows the call's `requested`, the agent is told `failed: agent not authorized for target` (or the tool's own absent-target refusal) and the row's `reason:` is `target <name> is disabled: <reason>`; the risk score does not count it (§2.30) |
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid\|kill-switch\|four-eyes-unchecked\|approver-unproven`; `four-eyes-unchecked` since Phase 50: who the call was made for, or since Phase 52 whether the approver has proven a subject, could not be read, nothing was decided; `approver-unproven` since Phase 52: the issuer requires a proven approver and this one is not); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs. Since gap G53 a decision whose sealed outcome could not be stored (three attempts) carries `outcome:unstored`, is alerted and answers 503: the decision stands and an approved call ran, but the agent cannot collect it (`broker.ErrOutcomeUnstored`) |
@@ -2101,6 +2185,15 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     PAMvMCP's audience, recent, and not spent; and a SET is never taken for an access token. A
     revocation refuses the tokens from before it and never the ones after; a purged subject
     never comes back.
+49. A plan never widens what policy allows (Phase 58). A step runs without a human only when
+    policy, asked at that call, sends it to a human under the rule and approvers a human
+    approved it under. It must be the same agent's call, in the same run, with the same tool and
+    canonical arguments, inside the window, once. Every row of it names the step and the
+    approver. A plan is refused whole at request when any step is.
+50. An approval answers the question policy asks when the call runs, not only when it parked
+    (Phase 58). Policy is evaluated again, of the agent as the registry now describes it, before
+    an approved call or plan runs. A deny, or approvers the decider is not one of, wins over the
+    approval, and nothing runs.
 
 ## 7. Testing
 
@@ -2138,6 +2231,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 58: `api.TestPlanApprovedOnce` (shown whole, approved once, four steps run once each and are named on every row; a spent step, a changed argument, another run and another agent wait; the host ran exactly the four), `TestPlanRefusedAtRequest`, `TestPlanFourEyes`, `TestPlanForAUser` (the person it is for and the owner may not approve; the card; the identity kind asked again), `TestApprovalAsksPolicyAgain` (a freeze, other approvers, quarantine, a plan with a step now denied, a step whose rule names other approvers), `TestPlanEnds`; `policy.TestCallerPurpose`; storetest `plans`. Twenty-one mutation probes.
 - Phase 57: `api.TestRunStop` (who may stop and how; the stopped run's call denied and chained `stopped`; its withdrawn and its decided calls collect nothing, tokens unspent; the delegated bearer revoked; the other run goes on; listed, recorded, no risk), `TestModernRunStop`, `TestRunStopFailsClosed` (an unreadable state refuses; an unrecordable stop is taken back), `TestRunStopStillParked`, `TestSharedSignals` (seven kinds of refused SET change nothing; a SET as an access token; a revocation stops dana's runs on two copilots and her parked call, not erin's or the partner's dana, and a later token works; a replay recorded once; disabled, enabled, purged; a disabled workload suspends its agent); `jwtid.TestSET` (subject formats, shapes, the event's time, the issuer's audience); storetest `runStop`, `signals`. Twenty-three mutation probes.
 - Phase 56: `api.TestLoginByMetadataDocument` (the public document and key set, no private part; the client is the document's URL, no registration, no secret in the vault; the exchange, a refresh and the revocation each signed for the server), `TestClientKeyRotation` (an approver cannot; the new key signs the next refresh, the old stays published, a second rotation drops it), `TestLoginFallsBackToRegistration` (`dcr` as a web application; `registration` both ways; a server that takes documents only from public clients), `TestLoginMixUpRefused` (another issuer, a trailing slash, none where promised: nothing connected, no code redeemed; a mixed-up refusal not shown; the right one connects; an unpromised wrong one refused), `TestIssAccepted` (the four rows and no normalization), `TestSignInMixUpRefused`, `TestAClientIsNeverPresentedToAnotherServer` (two issuers sharing a token endpoint), `TestScopeStepUp`, `TestScopeChallengeOnAnHTTPTarget`; `clientkey.TestKeyAndAssertion`; `mcp.TestInsufficientScope`; storetest `oauthClient`. Twenty-five mutation probes.
 - Phase 55: `api.TestModernFrontDoor` (a client that never initializes discovers, lists, calls, has a call parked, decided, collected, and another withdrawn, all one run under its key and client; another client is another run; the legacy session beside it, and a legacy request with an earlier revision in `_meta`, are the session's; `GET /api/runs` says each era; an idle run ends), `TestModernRefusals` (eleven refusals with their status and code, the version refusal's `supported`, a modern header on a body without `_meta`, nothing chained, 401 first; `Origin` allowed, default port, `null`, other scheme, and a legacy `initialize` from elsewhere at both doors; a notification is 202), `TestModernRunPerToken` (three calls on one token, two clients, one run; another token another; no `jti` keyed by digest; another replica names it alike), `TestModernRunPerDelegation`, `TestModernGateway` (an upstream of only 2026-07-28 and one of only 2025-11-25 fronted to clients of both eras; `Mcp-Param-Region` required and checked at the door, mirrored on; each upstream in its own era; drift refused), `TestModernScopes`, `TestModernAdminSurface`, `TestModernEdges` (`initialize` with a modern `_meta` is legacy; the modern header on `initialize`; a numeric `jti`); `mcp.TestClientEras` (four upstream kinds, one probe per endpoint, headers and `_meta` in form), `TestClientEraChanges`, `TestClientErasPerEndpoint`, `TestClientModernRefusals` (modern errors are not an era; a `-32022` naming an earlier revision, an empty 400 and a 405 are; `input_required` and an unknown kind fail), `TestClientPages`, `TestClientDropsBadAnnotations` (six broken annotations), `TestModernWire`; storetest `modernRun` (idle from the last touch, late touches, races, the sweep). Thirty-eight mutation probes.
@@ -2161,6 +2255,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call (§2.37, §5 `broker.plan.ended` and `plan:`, §6 invariants 49–50). `broker/plan.go` (`processPlan`, `judgePlan`, `planGroups`, `spendPlanStep`, `refusedNow`, `EndPlanByToken`, `PlanOf`), `park.go` (`parkWith`, `PendingApproval.Plan`/`AgentPurpose`, `refusedNow` in `Decide`), `api/tool_plan.go`, `revalidateAgent` refreshes the registry context, `withPurposes`, `planCard`, the link page and the cards; `policy.Caller.Purpose`; `store/plan.go` (`StepMatch`), migration `0042_plans`. |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside (§2.36, §6 invariants 47–48). `api/run_stop.go` (`stopRun`, `runStopped`, `revokeDelegationsMintedIn`, `stoppedRuns`); `broker.WithRunStop`, `RunStopReason`, the run check in `ProcessCall` and `Resume`; `runViews` lists stops. `api/signals.go` (`receiveSignal`, `actOnSignal`, `revokeDelegationsOfUser`, `SweepSpentSETs`, the five event types). `jwtid`: `Issuer.Signals`, `Verifier.Signals`, `VerifySET`, `SET`, `SETType`, `SETMaxAge`, `Claims.IssuedAt`, `signedTyped`, and `signed` refusing a SET. `agentid.JWTVerifier` checks `GetSubjectSignal`. `store`: `RunStopStore`, `SignalStore`, `SubjectSignal.Refuses`, migration `0041`; three actions; two routes; no env var. Also a test-only fix: `siem.TestTwoExportersOneLeader` counts batches at the exporters' sinks. |
 | 2026-11-30 | **Phase 56 (v0.1.57).** An OAuth client by the rules of MCP 2026-07-28 (§2.35, §6 invariants 45–46). New package `clientkey`; `oauthcc.AuthPrivateKeyJWT`, `Client.Assert`/`Issuer`; `oauthlogin.Server.MetadataDocuments`/`IssParameter`/`SigningAlgs`/`TakesClientKey`, `Issuer` from the metadata, `application_type: web`; `signin.Provider.IssParameter`; `mcp.ScopeError`, `InsufficientScope`; `httpexec.Result.Challenges`; `api/client_key.go` (custody, cache, rotation, the two documents, `loginClient`), `issAccepted`, the client order and `keptClient` in `beginLogin`, the step-up, `api/scope_challenge.go`; `store.Credential.AuthIssuer`/`Registration`/`ScopeChallenge`, `OAuthLogin.IssRequired`, `SignInState.IssRequired`, `SetScopeChallenge`, migration `0040_oauth_client`; two actions; three routes; no env var. |
 | 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 (§2.9, §2.18, §3, §6 invariants 42–44). `mcp`: `Modern`, `IsModern`, `AllVersions`, 2025-11-25 in `Supported` and `Latest`; `modern.go` (`ParseModern`, `RequestMeta`, `IsBatch`, `CheckModern`, `UnsupportedVersion`, `IsModernCode`, the three codes, header encoding, `headerParams`, `ValidHeaderAnnotations`, `ParamHeaders`, `CheckParamHeaders`, `ModernResult`, `RequestMetaFor`); `origin.go` (`NormalizeOrigin`); `Sessions.RunName`/`RunKey`, `NewRunName`, `RunPrefix`, `IsModernRun`; `Request.IsNotification`; the client's eras (`Eras`, `ClientConfig.Eras`, `discover`, `fromEarlierEra`, `assumed`, `RPCError`, `HTTPError`, pages); `mcptest.OnlyModern`, `OnlyLegacy`, `Seen`. `jwtid.Claims.ID`, `agentid.Identity.Token`. `api/mcp_modern.go` (`originGuard`, `modernRequest`, `serveModern`, `cacheHints`, `mcpRun`, `modernRunOf`, `paramHeaderRefusal`, `SweepModernRuns`, `runViews`); `agentMethods`/`modernDispatcher`, `adminMethods`/`adminModernDispatcher`; `Options.AllowedOrigins`; `requiredScope` knows `server/discover`. `store.ModernRunStore`, migration `0039_modern_runs`. `config.MCPAllowedOrigins` (`PAM_MCP_ALLOWED_ORIGINS`). No action, no route. |

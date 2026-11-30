@@ -339,6 +339,13 @@ func run() error {
 					} else if n > 0 {
 						log.Info("unfinished sign-ins expired", "count", n)
 					}
+					// Plans out of any window a day after they were asked for
+					// (Phase 58).
+					if n, err := api.SweepPlans(ctx, st, now); err != nil {
+						log.Error("plan sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("plans swept", "count", n)
+					}
 					// The jtis of Security Event Tokens past the window one is
 					// accepted in (Phase 57).
 					if n, err := api.SweepSpentSETs(ctx, st, now); err != nil {

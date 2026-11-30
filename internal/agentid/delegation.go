@@ -132,7 +132,7 @@ func DelegatedIdentity(ctx context.Context, st DelegationStore, d *store.Delegat
 			id.Owners = append(id.Owners, k.Owner)
 		}
 		if i == len(chain)-1 {
-			id.AgentName, id.KeyID, id.AgentKind, id.Environment = k.Name, k.ID, k.Kind, k.Environment
+			id.AgentName, id.KeyID, id.AgentKind, id.Environment, id.Purpose = k.Name, k.ID, k.Kind, k.Environment, k.Purpose
 			if k.ExpiresAt != nil && k.ExpiresAt.Before(id.ExpiresAt) {
 				id.ExpiresAt = *k.ExpiresAt
 			}

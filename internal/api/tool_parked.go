@@ -46,7 +46,8 @@ var parkedTools = []struct{ name, description string }{
 		"Until a human has decided it answers pending_approval again and the token stays valid, so call it again later. " +
 		"Once decided it answers the call's own outcome (executed with its result, denied or failed) exactly once: the token is then spent."},
 	{policy.ToolWithdrawCall, "Cancel a call of yours that is still awaiting approval, with the resume_token it returned. " +
-		"Nothing runs and nobody can approve it any more; " + policy.ToolCollectResult + " then answers failed, withdrawn."},
+		"Nothing runs and nobody can approve it any more; " + policy.ToolCollectResult + " then answers failed, withdrawn. " +
+		"The resume_token of an approved " + broker.PlanTool + " ends that plan instead: no step of it not yet run will run."},
 }
 
 func parkedToolSchema() map[string]any {
@@ -106,7 +107,7 @@ func (s *Server) answerParked(ctx context.Context, id *agentid.Identity, name st
 	if name == policy.ToolWithdrawCall {
 		out, ok := s.withdrawParked(ctx, id, token)
 		if !ok {
-			return parkedRefusal(name, "no parked call of yours matches that resume_token: it was decided, withdrawn or expired, or it is not yours ("+
+			return parkedRefusal(name, "no parked call or open plan of yours matches that resume_token: it was decided, withdrawn, ended or expired, or it is not yours ("+
 				policy.ToolCollectResult+" fetches the outcome of a decided call)")
 		}
 		res := toolResult(out)
@@ -181,7 +182,12 @@ func (s *Server) collectParked(ctx context.Context, id *agentid.Identity, token 
 func (s *Server) withdrawParked(ctx context.Context, id *agentid.Identity, token string) (broker.Outcome, bool) {
 	out, ok := s.opts.Broker.WithdrawByToken(ctx, id, token)
 	if !ok {
-		return out, false
+		// An approved plan's token ends the plan (Phase 58): its window
+		// closes now, before or after its result was collected.
+		if out, ok = s.opts.Broker.EndPlanByToken(ctx, id, token); ok {
+			s.audit(ctx, id.AgentName, broker.ActionPlanEnded, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")
+		}
+		return out, ok
 	}
 	if !broker.IsKillSwitchRefusal(out) {
 		s.audit(ctx, id.AgentName, broker.ActionToolCallWithdrawn, callDetail(id, broker.Call{Tool: out.Tool, SessionID: out.SessionID}, out)+" via:mcp")

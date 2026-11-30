@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.58** · Phases 0–57 shipped · Phases 58–69 planned · 14 native tools ·
+- **Status**: **v0.1.59** · Phases 0–58 shipped · Phases 59–69 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -224,10 +224,13 @@ OAuth client by that revision's rules: its own Client ID Metadata Document and a
 assertion instead of a client secret, the issuer of every authorization response checked, and a
 step-up when an upstream says a login lacks a scope. Phase 57 ends a session from outside: an
 approver stops one run, and an identity provider's Shared Signals (a revoked session, a disabled
-account) take effect here at once. Phases 58–61 are planned in the [roadmap](ROADMAP.md), from a
-new reading of the leaders and of the standards, and Phases 62–69 from a deeper one
-([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
-- approving a plan once rather than each call;
+account) take effect here at once. Phase 58 approves a plan rather than each call: an agent
+states its exact calls and why (`request_plan`), a human approves the steps that need one
+together, once, and each then runs once, in that run, inside the plan's window; policy is asked
+again whenever an approved call runs, and the agent's registered purpose is a policy input and
+is shown beside every call an approver decides. Phases 59–61 are planned in the
+[roadmap](ROADMAP.md), from a new reading of the leaders and of the standards, and Phases 62–69
+from a deeper one ([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
 - an activity map, and least privilege from the record;
 - per-call credentials for Kubernetes and SQL Server;
 - the run's review;
@@ -301,6 +304,7 @@ one tag each.
 | 55 | The front door speaks MCP 2026-07-28: a request of that revision (no `initialize`, no session) is served on its own, held to its headers and its `_meta`, its run keyed by the credential it was made with; `server/discover`; the `Origin` check; the gateway speaks each upstream's era and mirrors arguments into headers; `initialize` works as before | ✅ v0.1.56 |
 | 56 | An OAuth client by the rules of MCP 2026-07-28: its Client ID Metadata Document with an ES256 assertion signed per server (no client secret) before dynamic registration; RFC 9207 on every login and sign-in callback; a client never presented to another server; a step-up when an upstream answers `insufficient_scope`; the signing key under custody and rotatable | ✅ v0.1.57 |
 | 57 | Ending a session from outside: a stop for one run (its calls refused, its parked calls withdrawn, what it was owed not collected, its delegations revoked) and an OpenID Shared Signals receiver (a revoked session or a disabled account at the identity provider takes effect here at once) | ✅ v0.1.58 |
+| 58 | Approve the plan, not each call: `request_plan` states exact calls and why, judged step by step at once; the steps that need a human are approved together and each then runs once in its run inside the window; ended by its agent's token, its window or a stop of its run; policy asked again whenever an approved call runs; the agent's registered purpose in policy (`caller.purpose`) and beside every call to decide | ✅ v0.1.59 |
 
 ## Quick start
 

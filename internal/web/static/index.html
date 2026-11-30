@@ -446,7 +446,7 @@ ${rows}
   approvals: {
     async load() { try { S.data.rows = await api('GET', '/api/approvals'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.user ? p.user + (p.user_account ? ` (${p.user_account})` : '') : '—')}</td><td>${esc(p.tool)}</td><td class="detail">${esc(JSON.stringify(p.args))}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.user ? p.user + (p.user_account ? ` (${p.user_account})` : '') : '—')}</td><td>${esc(p.tool)}</td><td class="detail">${esc(p.plan ? `PLAN, in the agent's words: "${p.plan.purpose}" · ${p.plan.steps.length} step(s), ${p.plan.steps.filter(x => x.needs_approval).length} covered by this approval, for ${p.plan.minutes} min · 5=Display shows every step` : JSON.stringify(p.args))}${p.agent_purpose ? `<br><span class="dim">registered purpose: "${esc(p.agent_purpose)}"</span>` : ''}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
       return header('Approve Agent Tool Calls') + `
  Type options, press Enter.          <span class="dim">You may not approve a call from an agent you own, nor one made for you.</span>
    1=Approve   2=Deny   5=Display

@@ -19,6 +19,10 @@ const (
 	// policy verdict and not the agent's doing, so nothing that counts denials
 	// or failures counts it.
 	ActionToolCallStopped = "broker.tool_call.stopped"
+	// ActionPlanEnded is an approved plan its agent ended before its window
+	// did (Phase 58, withdraw_call with the plan's token): no unspent step
+	// runs after it.
+	ActionPlanEnded       = "broker.plan.ended"
 	ActionApprovalGranted = "broker.approval.granted"
 	ActionApprovalDenied  = "broker.approval.denied"
 	ActionApprovalRefused = "broker.approval.refused"

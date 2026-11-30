@@ -226,6 +226,15 @@ rules:
     tool: release_access
     effect: allow
 
+  # Plans (Phase 58). request_plan states exact calls and why; each step is
+  # judged by the rules above as its call would be, the steps that need a
+  # human are approved together, once, and each then runs once in the same
+  # run inside the plan's window. Allowing the request is safe: a plan never
+  # widens what the other rules allow.
+  - id: plans
+    tool: request_plan
+    effect: allow
+
   # A secret must never leave as data. Default-deny already covers this; the
   # explicit rule makes the intent visible in a policy review.
   - id: never-reveal

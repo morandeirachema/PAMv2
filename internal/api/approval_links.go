@@ -54,6 +54,9 @@ const (
 	maxLinkReason = 500
 	// linkArgsSummary bounds the arguments a card and the page show.
 	linkArgsSummary = 300
+	// planStepSummary bounds each step of a plan a card and the page show
+	// (Phase 58); the queue shows every step whole.
+	planStepSummary = 200
 	linkInvalidMsg  = "this decision link is not valid: it was used, it expired, or the call is no longer waiting; decide in the console"
 )
 
@@ -135,6 +138,11 @@ func eligibleApprovers(users []store.User, p *store.ParkedCall, account string) 
 // argsSummary is a parked call's arguments as a card and the page show them:
 // compact JSON, scrubbed by the redaction set in force, bounded.
 func (s *Server) argsSummary(raw json.RawMessage) string {
+	return s.argsSummaryN(raw, linkArgsSummary)
+}
+
+// argsSummaryN is argsSummary bounded to n runes.
+func (s *Server) argsSummaryN(raw json.RawMessage, n int) string {
 	var v any
 	text := string(raw)
 	if json.Unmarshal(raw, &v) == nil {
@@ -145,7 +153,29 @@ func (s *Server) argsSummary(raw json.RawMessage) string {
 	if s.opts.Broker != nil {
 		text, _ = s.opts.Broker.RedactSet().ScrubString(text, nil)
 	}
-	return clipRunes(text, linkArgsSummary)
+	return clipRunes(text, n)
+}
+
+// planCard is a parked plan as a card and the link's page show it (Phase
+// 58): its purpose in the agent's words, its window, and every step, each
+// scrubbed and bounded. nil for any other call, and for a plan that cannot
+// be read (logged; the arguments, which hold every step, are shown instead).
+func (s *Server) planCard(ctx context.Context, p *store.ParkedCall) *alert.Plan {
+	if p.Tool != broker.PlanTool {
+		return nil
+	}
+	v, err := s.opts.Broker.PlanOf(ctx, p.CallID)
+	if err != nil {
+		s.log.Error("approvals: a parked plan could not be read; shown as its arguments", "call", p.CallID, "err", err)
+		return nil
+	}
+	purpose, _ := s.opts.Broker.RedactSet().ScrubString(v.Purpose, nil)
+	c := &alert.Plan{Purpose: clipRunes(purpose, 500), Minutes: v.Minutes, Steps: make([]alert.PlanStep, 0, len(v.Steps))}
+	for _, st := range v.Steps {
+		raw, _ := json.Marshal(st.Args)
+		c.Steps = append(c.Steps, alert.PlanStep{Tool: st.Tool, Args: s.argsSummaryN(raw, planStepSummary), NeedsApproval: st.NeedsApproval})
+	}
+	return c
 }
 
 func clipRunes(s string, n int) string {
@@ -172,6 +202,7 @@ func (s *Server) pendingEvent(ctx context.Context, id *agentid.Identity, out bro
 	ev.Approval = &alert.Approval{
 		CallID: p.CallID, Agent: p.Agent, Owner: p.Owner, ForUser: p.SessionUser, ForUserAccount: s.sessionAccount(ctx, p), ActorChain: p.ActorChain, Tool: p.Tool,
 		Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt,
+		AgentPurpose: s.agentPurpose(ctx, p.Agent), Plan: s.planCard(ctx, p),
 	}
 	if s.opts.ApprovalLinks {
 		ev.Approval.Approvers, ev.Approval.More = s.mintLinks(ctx, p)
@@ -346,6 +377,9 @@ type linkView struct {
 	Rule        string    `json:"rule,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
 	ExpiresAt   time.Time `json:"expires_at"`
+	// AgentPurpose and Plan are what the card shows of them (Phase 58).
+	AgentPurpose string      `json:"agent_purpose,omitempty"`
+	Plan         *alert.Plan `json:"plan,omitempty"`
 }
 
 // sessionAccount is broker.SessionAccount for something a human reads (a
@@ -363,7 +397,8 @@ func (s *Server) viewOf(ctx context.Context, o *openedLink) linkView {
 	p := o.parked
 	return linkView{CallID: p.CallID, Approver: o.link.Approver, Agent: p.Agent, Owner: p.Owner, User: p.SessionUser, ActorChain: p.ActorChain,
 		UserAccount: s.sessionAccount(ctx, p),
-		Tool:        p.Tool, Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt}
+		Tool:        p.Tool, Args: s.argsSummary(p.Args), Rule: p.RuleID, Reason: p.Reason, ExpiresAt: p.ExpiresAt,
+		AgentPurpose: s.agentPurpose(ctx, p.Agent), Plan: s.planCard(ctx, p)}
 }
 
 // linkPage is the GET: the call and a form, nothing decided.
@@ -570,6 +605,7 @@ body{background:#000;color:#3f3;font:15px/1.45 ui-monospace,Menlo,Consolas,monos
 main{max-width:780px}h1{font-size:15px;color:#fff;margin:0 0 4px}.sub{color:#7fdbff;margin:0 0 14px}
 dl{display:grid;grid-template-columns:10em 1fr;gap:2px 10px;margin:0 0 14px}dt{color:#7fdbff}dd{margin:0;word-break:break-all}
 pre{white-space:pre-wrap;word-break:break-all;border:1px solid #1a6b2f;padding:8px;margin:0 0 14px}
+ol{margin:0 0 14px;padding-left:2.2em;word-break:break-all}.dim{color:#1a9b3f}
 label{display:block;color:#7fdbff}textarea{width:100%;box-sizing:border-box;background:#000;color:#3f3;border:1px solid #3f3;font:inherit;min-height:4em}
 button{background:#000;color:#fff;border:1px solid #3f3;font:inherit;padding:4px 14px;margin:10px 10px 0 0;cursor:pointer}
 .warn{color:#fd0}.err{color:#f55}.done{color:#fff}
@@ -579,13 +615,14 @@ button{background:#000;color:#fff;border:1px solid #3f3;font:inherit;padding:4px
 {{else if .Done}}<p class="done">{{.Done}}</p><p class="sub">This link is spent. The agent collects the outcome with its resume token.</p>
 {{else}}{{with .View}}<p class="sub">You are deciding as <b>{{.Approver}}</b>. This link works once.</p>
 <dl><dt>Agent</dt><dd>{{.Agent}}</dd><dt>Owner</dt><dd>{{.Owner}}</dd>{{if .User}}<dt>For user</dt><dd>{{.User}}{{if .UserAccount}} (PAMvMCP user {{.UserAccount}}){{end}}</dd>{{end}}{{if .ActorChain}}<dt>Actor chain</dt><dd>{{.ActorChain}}</dd>{{end}}
-<dt>Tool</dt><dd>{{.Tool}}</dd>{{if .Rule}}<dt>Rule</dt><dd>{{.Rule}}</dd>{{end}}{{if .Reason}}<dt>Rule reason</dt><dd>{{.Reason}}</dd>{{end}}
+<dt>Tool</dt><dd>{{.Tool}}</dd>{{if .AgentPurpose}}<dt>Registered purpose</dt><dd>"{{.AgentPurpose}}"</dd>{{end}}{{if .Rule}}<dt>Rule</dt><dd>{{.Rule}}</dd>{{end}}{{if .Reason}}<dt>Rule reason</dt><dd>{{.Reason}}</dd>{{end}}
 <dt>Call</dt><dd>{{.CallID}}</dd><dt>Expires</dt><dd>{{.ExpiresAt.UTC.Format "2006-01-02 15:04:05 MST"}}</dd></dl>
-<pre>{{.Args}}</pre>{{end}}
+{{with .Plan}}<p>Plan, in the agent's own words: "{{.Purpose}}"</p><p class="sub">For {{.Minutes}} minute(s) once approved. Each step this approval covers runs once, when the agent calls it exactly as written here, under your name.</p>
+<ol>{{range .Steps}}<li>{{.Tool}} {{.Args}} <span class="dim">({{if .NeedsApproval}}this approval covers it, once{{else}}policy allows it as it is{{end}})</span></li>{{end}}</ol>{{else}}<pre>{{.Args}}</pre>{{end}}{{end}}
 <form method="post" action="{{.Action}}">
 <label for="reason">Reason (required to deny; the agent reads it)</label>
 <textarea id="reason" name="reason" maxlength="500"></textarea>
 <button type="submit" name="decision" value="approve">F6=Approve</button><button type="submit" name="decision" value="deny">F9=Deny</button>
-</form><p class="warn">Approving runs the call now, with the vaulted credential, under your name.</p>{{end}}
+</form><p class="warn">{{if and .View .View.Plan}}Approving opens the plan now: each step it covers runs once, with the vaulted credential, under your name, when the agent calls it.{{else}}Approving runs the call now, with the vaulted credential, under your name.{{end}}</p>{{end}}
 </main></body></html>
 `))
