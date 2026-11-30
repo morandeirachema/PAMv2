@@ -1275,7 +1275,7 @@ Verified sound (not findings):
 - Nothing the two phases added puts a code, a token, a state, a cookie or a client secret in
   the chain, the trail, a page or a log line.
 
-### G64. A second start in one browser breaks the first — open
+### G64. A second start in one browser breaks the first — closed (Phase 54)
 
 Low. Every login start sets the same cookie, `pamvmcp_login` on `/api/oauth/callback` (Phase 53),
 and every sign-in start sets `pamvmcp_signin` on its callback (Phase 52). A browser keeps one
@@ -1287,6 +1287,14 @@ because it kept cookies by state rather than as a browser does.
 
 Reproduced: two shared logins started in one cookie jar for the public address. The first
 consent answered `403 This login was started in another browser`; the second completed.
+
+*Closed:* each start has a cookie of its own, named after its state
+(`cookieFor(base, state)`: the base and 16 hex digits of the state's hash). The callback
+computes the name from the state it is presented, and clears only that cookie. Proof:
+`api.TestTwoStartsInOneBrowser`, over a real cookie jar for the public address: two shared
+logins started in one browser both connect, and two sign-ins started in one browser both prove.
+It fails on the code before, where the first consent is refused. The login rig's browser now
+holds a cookie per start, as a browser does.
 
 ### G65. A public address with a path breaks every sign-in and login — open
 
@@ -1338,6 +1346,7 @@ authorization server, with one login pending.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 54 closes G64. |
 | 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
 | 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |

@@ -329,7 +329,7 @@ curl -s -c jar -XPOST -H "X-API-Key: $MYKEY" $PAM/api/me/subjects/prove -d '{"is
 # 200 {"authorization_url":"https://login.example.com/authorize?…","issuer":"…","expires_at":"…","redirect_uri":"…/api/signin/callback",…}
 ```
 
-The answer also sets a cookie, `pamvmcp_signin`, on the browser that asked: `HttpOnly`,
+The answer also sets a cookie, `pamvmcp_signin_…` (one per sign-in, named after its state), on the browser that asked: `HttpOnly`,
 `SameSite=Lax`, scoped to the callback's path, `Secure` when `PAM_PUBLIC_URL` is https, for ten
 minutes. The provider sends the browser back to the callback with a code and the state, and the
 sign-in completes **only in the browser that holds that cookie**. A curl jar is not a browser:
@@ -2447,7 +2447,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start
 ```
 
 **The consent completes only in the browser that started the login** (Phase 53). The start's
-answer sets a cookie, `pamvmcp_login`, on the browser that asked: `HttpOnly`, `SameSite=Lax`,
+answer sets a cookie, `pamvmcp_login_…` (one per login, named after its state, so several logins started in one browser each complete), on the browser that asked: `HttpOnly`, `SameSite=Lax`,
 scoped to `/api/oauth/callback`, `Secure` when `PAM_PUBLIC_URL` is https, ten minutes. The
 callback needs it as well as the `state`. A consent URL passed to someone else connects nothing,
 whoever's account they consent with; the attempt spends the login and is recorded

@@ -451,7 +451,7 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the login was not started")
 		return
 	}
-	http.SetCookie(w, s.browserCookie(loginCookie, oauthCallbackPath, browser, int(oauthLoginTTL/time.Second)))
+	http.SetCookie(w, s.browserCookie(cookieFor(loginCookie, state), oauthCallbackPath, browser, int(oauthLoginTTL/time.Second)))
 	noStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"note":              "open the authorization URL in this same browser: the consent completes only where the login was started",
@@ -584,7 +584,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The state is spent: what follows is settled whatever the browser does,
 	// and the browser's half of the login is no longer needed.
-	http.SetCookie(w, s.browserCookie(loginCookie, oauthCallbackPath, "", -1))
+	http.SetCookie(w, s.browserCookie(cookieFor(loginCookie, q.Get("state")), oauthCallbackPath, "", -1))
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), loginCompletionBudget)
 	defer cancel()
 	c, err := s.store.GetCredential(ctx, l.CredentialID)
@@ -608,7 +608,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 	// URL carried to anyone else, or a callback forged into this browser,
 	// connects nothing. A login started before the browser was kept has none
 	// and cannot complete.
-	cookie, cerr := r.Cookie(loginCookie)
+	cookie, cerr := r.Cookie(cookieFor(loginCookie, q.Get("state")))
 	if l.BrowserHash == "" || cerr != nil || subtle.ConstantTimeCompare([]byte(auth.TokenHash(cookie.Value)), []byte(l.BrowserHash)) != 1 {
 		s.opts.AuthFailures.Allow(ip)
 		failWith(http.StatusForbidden, "browser", "the consent came back to a browser other than the one that started the login",

@@ -2,7 +2,9 @@ package api_test
 
 import (
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"testing"
@@ -203,4 +205,90 @@ func TestALoginOnlyItsHumanCompletes(t *testing.T) {
 		}
 	}
 	r.recordIsClean()
+}
+
+// jarBrowser is a browser as far as cookies go: a real cookie jar for the
+// public address, which keeps one cookie per name and path as a browser does.
+type jarBrowser struct {
+	t   *testing.T
+	jar *cookiejar.Jar
+}
+
+func newJarBrowser(t *testing.T) *jarBrowser {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &jarBrowser{t: t, jar: jar}
+}
+
+// took keeps the cookies a response to a request at publicPath set.
+func (b *jarBrowser) took(publicPath string, resp *http.Response) {
+	u, _ := url.Parse(loginPublicURL + publicPath)
+	b.jar.SetCookies(u, resp.Cookies())
+}
+
+// follow is the browser following the provider's redirect to public, on the
+// test server, with the cookies it holds for that address.
+func (b *jarBrowser) follow(srv, public string) (int, string) {
+	b.t.Helper()
+	u, _ := url.Parse(public)
+	req, _ := http.NewRequest("GET", srv+strings.TrimPrefix(public, loginPublicURL), nil)
+	for _, c := range b.jar.Cookies(u) {
+		req.AddCookie(c)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	page, _ := io.ReadAll(resp.Body)
+	b.jar.SetCookies(u, resp.Cookies())
+	return resp.StatusCode, string(page)
+}
+
+// TestTwoStartsInOneBrowser (gap G64): logins and sign-ins started one after
+// the other in the same browser each complete, whichever order their
+// consents come back in: a start's cookie is its own, not the browser's one.
+func TestTwoStartsInOneBrowser(t *testing.T) {
+	r := newLoginRig(t, false, nil)
+	a := r.mcpHarness
+	var second map[string]any
+	a.want(a.do("POST", "/api/targets", adminKey, map[string]any{"name": "wiki", "kind": "mcp", "url": r.up.URL}, &second), 201)
+	wiki := int(second["id"].(float64))
+	b := newJarBrowser(t)
+	start := func(tid int) string {
+		var out map[string]any
+		resp := a.do("POST", fmt.Sprintf("/api/targets/%d/oauth/start", tid), adminKey, nil, &out)
+		if resp.StatusCode != 200 {
+			t.Fatalf("start: %d %v", resp.StatusCode, out)
+		}
+		b.took(fmt.Sprintf("/api/targets/%d/oauth/start", tid), resp)
+		return out["authorization_url"].(string)
+	}
+	first, other := start(r.tid), start(wiki)
+	for name, authURL := range map[string]string{"the first": first, "the second": other} {
+		if status, page := b.follow(a.srv.URL, r.as.Consent(t, authURL, "acct-"+name)); status != 200 || !strings.Contains(page, "Connected: ") {
+			t.Fatalf("%s login's consent in the browser that started both: %d %s", name, status, page)
+		}
+	}
+	if len(r.credentials(r.tid)) != 1 || len(r.credentials(wiki)) != 1 {
+		t.Fatal("both logins did not connect")
+	}
+
+	// Two sign-ins in one browser, completed in the order they were started.
+	s := newSigninRig(t, "", nil)
+	sb := newJarBrowser(t)
+	prove := func() string {
+		var out map[string]any
+		resp := s.do("POST", "/api/me/subjects/prove", s.keys["dana"], nil, &out)
+		sb.took("/api/me/subjects/prove", resp)
+		return out["authorization_url"].(string)
+	}
+	one, two := prove(), prove()
+	for sub, authURL := range map[string]string{"00u-dana": one, "00u-dana-second-account": two} {
+		if status, page := sb.follow(s.srv.URL, s.idp.SignIn(t, authURL, sub)); status != 200 || !strings.Contains(page, "Proven: dana is "+sub) {
+			t.Fatalf("the sign-in as %s: %d %s", sub, status, page)
+		}
+	}
 }

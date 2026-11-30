@@ -131,7 +131,7 @@ func (r *signinRig) start(key string, body any) (int, map[string]any, *http.Cook
 	resp := r.do("POST", "/api/me/subjects/prove", key, body, &out)
 	var c *http.Cookie
 	for _, k := range resp.Cookies() {
-		if k.Name == "pamvmcp_signin" {
+		if strings.HasPrefix(k.Name, "pamvmcp_signin_") {
 			c = k
 		}
 	}
@@ -158,7 +158,7 @@ func (r *signinRig) back(redirect string, cookie *http.Cookie) (int, string, boo
 	page, _ := io.ReadAll(resp.Body)
 	cleared := false
 	for _, k := range resp.Cookies() {
-		if k.Name == "pamvmcp_signin" && k.MaxAge < 0 {
+		if strings.HasPrefix(k.Name, "pamvmcp_signin_") && k.MaxAge < 0 {
 			cleared = true
 		}
 	}
