@@ -1252,7 +1252,9 @@ human's **proven** bindings (Phase 52) at an issuer still declared `delegation: 
 by `issuer` and `subject`: none is 409, several 400, so the (issuer, subject) is chosen among
 their proofs and never typed (gap G61's `userRef`). `beginLogin` needs `Options.PublicURL` and
 `Options.OAuthStateKey` (409 otherwise). Any other credential on the target is 409; a connected
-login of the same person (`isLoginOf`) is 409; a pending one is replaced. After
+login of the same person (`isLoginOf`) is 409; a pending one is replaced, and when the start names
+no client and discovery finds the same token endpoint, its client is kept rather than a new one
+registered (gap G68). After
 discovery and registration: a state `pol1.<nonce>.<mac>` (`stateMAC(oauthStateLabel, nonce)`
 under `OAuthStateKey`), the PKCE verifier `loginVerifier(nonce)` = the MAC of the nonce under a
 second label, so it is stored nowhere and only a key holder can compute it from a state that

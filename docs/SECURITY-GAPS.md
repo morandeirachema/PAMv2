@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–53 (v0.1.54); G64–G68 are open, every other finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-30 · Reflects: Phases 0–54 (v0.1.55); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1354,7 +1354,7 @@ spend, and the one after it now say that it was whether the approver has proven 
 that could not be read. Proof: `api.TestALinkOutlivesAnUnreadableProof` reads both answers; it
 fails on the code before.
 
-### G68. Any proven human can register OAuth clients at an upstream without bound — Hardening
+### G68. Any proven human can register OAuth clients at an upstream without bound — closed (Phase 54)
 
 Hardening. A start that names no client of its own registers PAMvMCP at the upstream's
 authorization server (RFC 7591) and replaces the starter's pending login. Phase 48 allowed this
@@ -1365,11 +1365,20 @@ trip its rate limits, even though only one login ever waits.
 Reproduced: five starts by one human on one target registered five clients at the test
 authorization server, with one login pending.
 
+*Closed:* a start that replaces the same person's pending login, and names no client of its
+own, keeps that login's client when discovery finds the same token endpoint. One person's
+restarts register once, the first time. Phase 48's restart test, which expected a second
+registration, now expects the kept client. Proof: `api.TestARestartRegistersNothing`:
+- five starts by dana register one client, and the kept client connects;
+- a client erin names is the one used, and her restart keeps it.
+
+It fails on the code before, with five registrations.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 54 closes G64, G65, G66 and G67. |
+| 2026-11-30 | Phase 54 (v0.1.55) closes G64, G65, G66, G67 and G68, one commit each. |
 | 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
 | 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |
