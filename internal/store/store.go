@@ -158,10 +158,16 @@ type Credential struct {
 	// agent of the target shares; ConnectedAt when the consent was completed,
 	// nil while the login is pending and the row can open nothing. None is a
 	// secret. The column for Resource is oauth_resource.
-	RevokeURL   string     `json:"revoke_url,omitempty"`
-	Resource    string     `json:"resource,omitempty"`
-	ForUser     string     `json:"for_user,omitempty"`
-	ConnectedAt *time.Time `json:"connected_at,omitempty"`
+	RevokeURL string `json:"revoke_url,omitempty"`
+	Resource  string `json:"resource,omitempty"`
+	ForUser   string `json:"for_user,omitempty"`
+	// ForUserIssuer is the issuer whose user ForUser is (gap G61): a person
+	// is an (issuer, subject), and the same `sub` from another user issuer is
+	// someone else, who never rides this connection. "" for the shared
+	// connection, and for a login connected before the issuer was kept, which
+	// is read as the one user issuer while exactly one is declared.
+	ForUserIssuer string     `json:"for_user_issuer,omitempty"`
+	ConnectedAt   *time.Time `json:"connected_at,omitempty"`
 }
 
 // Connected reports whether an oauth_login credential's consent was completed.

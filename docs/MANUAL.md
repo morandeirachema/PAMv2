@@ -2386,16 +2386,23 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin -d '{"user":"alice
 ```
 
 `user` is the session user as the record shows it (`user:"…"`, the `sub` of that person's
-token). A call is served with the connection of the human it is made for, and with nobody
-else's: a delegated child acts through its root session's user's. A call made for someone who
+token). A person is that `sub` *at one issuer*: with more than one issuer declared `delegation:
+user`, say which with `"issuer"` (the start and the pin answer 400 until you do), because the
+same `sub` at another provider is someone else and never rides this connection. With one such
+issuer it may be left out. A call is served with the connection of the human it is made for,
+and with nobody else's: a delegated child acts through its root session's user's. A call made for someone who
 has not consented is `failed: no login on notes for this user …`, naming the route above; a
 call made for nobody (a key agent, or the agent's own token) is refused outright. Such a target
 holds nothing but logins, and a session's `list_credentials` shows its own and no one else's.
 **Give each person their own link**: whoever consents at it connects *their* upstream account
 as that user's.
 
-Console: menu 1, `6=OAuth login` asks for the user (on such a target) and an optional client,
-and shows the URL to open; the credentials screen shows each login as `PENDING` or `connected`
+A login connected before PAMvMCP kept the issuer (before v0.1.52) names none. It keeps serving
+while exactly one issuer is declared `delegation: user`; once a second is declared it serves
+nobody, since it cannot be told whose it was. Delete it and have that person connect again.
+
+Console: menu 1, `6=OAuth login` asks for the user and their issuer (on such a target; the issuer
+may be left blank while only one is declared) and an optional client, and shows the URL to open; the credentials screen shows each login as `PENDING` or `connected`
 and for whom.
 
 ## 12. Operations
@@ -2525,7 +2532,8 @@ and for whom.
 | The browser lands on "this login link is not valid" | The link was used already, its ten minutes passed, the login was started again, or the credential was deleted meanwhile: start the login again (§11.1) |
 | The browser lands on "issued no refresh token" | The server granted an access token only; ask for a scope that grants offline access (`scope` on the start) |
 | `failed: … the login on <target> is no longer valid at its authorization server` | The consent was revoked at the upstream, or the refresh token expired there: delete the credential and connect again |
-| `failed: no login on <target> for this user …` / `… made for no user` | The target was created with `user_login`: that person has not consented (start one with `{"user": …}`), or the session has no person behind it (§6.3.4) |
+| `failed: no login on <target> for this user …` / `… made for no user` | The target was created with `user_login`: that person has not consented (start one with `{"user": …, "issuer": …}`), their login is under another issuer with the same `sub`, a login from before v0.1.52 no longer serves because several user issuers are declared, or the session has no person behind it (§6.3.4) |
+| `400 several issuers are declared delegation: user` on `/oauth/start` or `/pin` | Name the issuer the user signs in at: `{"user": …, "issuer": …}` |
 | `collect_result` → `failed: invalid, expired or already-used resume_token` (`broker/resume` → invalid token) | Spent already (an outcome is delivered once), expired, or you are not the agent that parked it |
 | `withdraw_call` → `failed: no parked call of yours matches that resume_token` | The call was decided, withdrawn or swept before you cancelled, or it is another agent's; `collect_result` fetches a decided call's outcome |
 | The model never fetches an approved call's result | A standard client is not told when a human decides (§9.2): the model must call `collect_result` again with the `resume_token` it was given; if it lost the token, the call ran and the record has it, and the result is gone |

@@ -37,6 +37,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"sessionUser", testSessionUser},
 		{"oauthLogin", testOAuthLogin},
 		{"userSubject", testUserSubject},
+		{"loginIssuer", testLoginIssuer},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })

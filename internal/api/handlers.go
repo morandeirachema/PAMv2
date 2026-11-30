@@ -580,7 +580,7 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	detail := fmt.Sprintf("cred:%d target_id:%d user:%s", id, c.TargetID, c.Username)
 	if c.Kind == store.CredOAuthLogin {
-		detail += fmt.Sprintf(" kind:%s%s revoked_at_server:%s", c.Kind, loginFor(c.ForUser), revoked)
+		detail += fmt.Sprintf(" kind:%s%s revoked_at_server:%s", c.Kind, loginFor(c.ForUserIssuer, c.ForUser), revoked)
 	}
 	s.audit(r.Context(), p.Name, "credential.delete", detail)
 	w.WriteHeader(http.StatusNoContent)

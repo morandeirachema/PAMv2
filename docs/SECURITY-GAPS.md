@@ -1073,7 +1073,7 @@ Verified sound (not findings):
 - The link page and the console escape everything the phase added. Policy and the record still
   read the verified `sub`.
 
-### G61. A per-user upstream connection is matched by the `sub` alone — open
+### G61. A per-user upstream connection is matched by the `sub` alone — closed (Phase 51)
 
 Medium. A target created with `user_login` (Phase 48) serves each call with the OAuth connection
 of the human the call is made for, and refuses a call for anyone who has not connected. Here is
@@ -1097,6 +1097,31 @@ Reproduced: with two user issuers, an agent bound to each, and a `user_login` ta
 both, the person with subject `1001` at the first issuer connected their own upstream account.
 A token for subject `1001` from the second issuer then called `notes__query`: the call executed,
 and the upstream saw the first person's account (`corp-1001-upstream`).
+
+*Closed:* a per-user login names the issuer of its user beside the user
+(`Credential.ForUserIssuer`, migration `0035`). The one-login rule is per (target, issuer,
+subject). Every lookup goes through `isLoginOf` and `pickLogin`, which compare the pair: the
+gateway, `http_call`, `list_credentials`, the start's one-login rule and the pin.
+- A start or a pin on a `user_login` target names the issuer (`issuer`). It may leave it out
+  while exactly one issuer is declared `delegation: user`, and must name it while several are
+  (400). An issuer that vouches for no user is 409.
+- The trail rows of a login say `for_user_issuer:` beside `for_user:`.
+- A login connected before the issuer was kept is read as the one user issuer while exactly one
+  is declared, and serves nobody while several are, since it cannot be told whose it was. When
+  both a kept login and one that names the issuer would serve, the one that names it wins.
+
+Proof: `api.TestALoginIsOnePersons` and storetest `loginIssuer`. Two providers each issue a
+`1001`:
+- the partner's `1001` is refused and is not shown the corporate one's login;
+- it connects an account of its own, and each `1001`'s calls ride their own;
+- a start or a pin that does not say which `1001` is refused, and so is one under an issuer that
+  vouches for no user;
+- a login rebuilt without its issuer serves nobody while two are declared, gives way to one that
+  names the issuer, and serves again once only one is declared.
+
+Five mutation probes each fail it: the issuer ignored; a kept login read as anyone's; a kept login
+read as nobody's even with one issuer; one login per `sub` whatever the issuer; and no preference
+for the login that names the issuer.
 
 ### G60. A decision link is spent by a refusal that leaves the call waiting — open
 
@@ -1148,6 +1173,7 @@ indirect: an agent is bound to one issuer, so a rule that names its agents is no
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 51 closes G61. |
 | 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |
 | 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |

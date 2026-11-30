@@ -784,7 +784,7 @@ func TestPerUserLogin(t *testing.T) {
 	// Ending alice's ends alice's: at the server, and for her calls only.
 	before := r.as.Revocations()
 	a.want(a.do("DELETE", fmt.Sprintf("/api/credentials/%d", int(creds[0]["id"].(float64))), adminKey, nil, nil), 204)
-	if r.as.Revocations() != before+1 || r.trail("credential.delete", `for_user:"alice" revoked_at_server:true`) != 1 {
+	if r.as.Revocations() != before+1 || r.trail("credential.delete", `for_user:"alice" for_user_issuer:"`+idp.URL+`" revoked_at_server:true`) != 1 {
 		t.Fatal("alice's login was not revoked at the server")
 	}
 	if res := call(a, alice, "notes__query", query); res["status"] != "failed" || !strings.Contains(res["reason"].(string), "no login on notes for this user") {
