@@ -2168,6 +2168,7 @@ and presses Approve or Deny. Then PAMvMCP checks, at that moment, everything the
 | the link verifies against this call, was minted here, is unused and unexpired | `404` "this decision link is not valid" (the same answer whatever the reason) |
 | the call is still waiting | `404`, same page |
 | the kill switch is released | `409`; the link is **not** spent, use it again once the stop is lifted |
+| PAMvMCP can say who the call was made for (§5.1) | `503`; the link is **not** spent and the call stays parked, use it again in a moment. If the store fails only after the link was spent, the `503` says so: decide in the console |
 | the link's human still exists and their role may approve | `403`; the link is spent |
 | that human is still in one of the rule's groups and owns no agent in the call | `403`; the link is spent, the call stays parked for someone else |
 | the agent is still valid | `409`; the call is dropped, as in the console |

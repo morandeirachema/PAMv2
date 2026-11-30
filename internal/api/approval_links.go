@@ -422,6 +422,15 @@ func (s *Server) linkDecide(w http.ResponseWriter, r *http.Request) {
 		s.linkError(w, r, http.StatusConflict, "kill switch engaged; decisions are refused until it is released")
 		return
 	}
+	// So does a store that cannot say who the call was made for (Phase 50):
+	// Decide would refuse and leave the call waiting, so the link is not
+	// spent on a refusal the human can retry (gap G60).
+	if _, err := s.opts.Broker.SessionAccount(ctx, o.parked); err != nil {
+		s.log.Error("approval links: the session user's binding could not be read; the link was not spent", "call", callID, "err", err)
+		s.audit(ctx, approver, broker.ActionApprovalRefused, detail+" reason:four-eyes-unchecked"+via)
+		s.linkError(w, r, http.StatusServiceUnavailable, "the user this call was made for could not be resolved; nothing was decided and the call is still waiting. This link still works: try it again in a moment")
+		return
+	}
 	if _, err := s.store.ConsumeApprovalLink(ctx, o.link.JTI, time.Now().UTC()); err != nil {
 		s.linkRefused(ctx, s.clientIP(r), callID, "spent-concurrently")
 		s.linkError(w, r, http.StatusNotFound, linkInvalidMsg)
@@ -436,6 +445,11 @@ func (s *Server) linkDecide(w http.ResponseWriter, r *http.Request) {
 	out, err := s.opts.Broker.Decide(ctx, callID, approverOf(p), approve, in.Reason)
 	status, msg, decided := s.decisionAnswer(ctx, p.Name, callID, approve, out, err, via)
 	if decided == nil {
+		if errors.Is(err, broker.ErrFourEyesUnchecked) {
+			// The store failed between the check above and Decide's: the link
+			// is spent and cannot be given back (gap G60).
+			msg = "the user this call was made for could not be resolved; nothing was decided and the call is still waiting. This link is spent: decide in the console"
+		}
 		s.linkError(w, r, status, msg)
 		return
 	}

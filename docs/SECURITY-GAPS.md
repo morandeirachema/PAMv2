@@ -1123,7 +1123,7 @@ Five mutation probes each fail it: the issuer ignored; a kept login read as anyo
 read as nobody's even with one issuer; one login per `sub` whatever the issuer; and no preference
 for the login that names the issuer.
 
-### G60. A decision link is spent by a refusal that leaves the call waiting — open
+### G60. A decision link is spent by a refusal that leaves the call waiting — closed (Phase 51)
 
 Low. `linkDecide` (Phase 38) consumes a decision link before it calls `Decide`, because a link
 works once. The refusals that can follow the spend were permanent: not an approver, four-eyes,
@@ -1140,6 +1140,21 @@ But the answer names a retry that the link cannot give.
 Reproduced: a call made for a bound user parked and minted bob a link. With the binding store
 unreachable, bob's POST answered `503 … try again`. With the store back, the same POST answered
 `404 this decision link is not valid`, while the call was still parked and nothing had run.
+
+*Closed:* `linkDecide` asks `Broker.SessionAccount` before it spends the link, as it checks the
+kill switch. A store that cannot say who the call was made for is answered `503`, recorded as
+`reason:four-eyes-unchecked via:link`, and told that the link still works; nothing is spent.
+`Decide` still asks for itself. If the store fails only between the two reads, after the spend,
+the answer says the link is spent and to decide in the console, rather than to try again.
+
+Proof: `api.TestALinkOutlivesAnUncheckedRefusal`:
+- with the store down, bob's link is refused, and the refusal is recorded once; the link's page
+  still opens, and the host ran nothing;
+- with the store back, the same link approves and the command runs once;
+- with a store that fails only after the spend, the answer says the link is spent, the call stays
+  parked, and the console then decides it.
+
+It fails without the check before the spend, and with the old message after it.
 
 ### G62. An answer says nothing changed when the change could not be undone — open
 
@@ -1173,7 +1188,7 @@ indirect: an agent is bound to one issuer, so a rule that names its agents is no
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 51 closes G61. |
+| 2026-11-30 | Phase 51 closes G61 and G60. |
 | 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |
 | 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |

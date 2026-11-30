@@ -702,7 +702,9 @@ at most once a minute per address (`linkRefusalMemo`, pruned past 4096 entries),
 (HTML, or JSON on `Accept: application/json`). `linkDecide` reads `{decision, reason}` (JSON when
 the request is JSON, else the form, 16 KiB; `approve|deny`; a denial needs a reason; 500 runes),
 then: `killSwitchEngaged` → `409`, link untouched, trail `broker.approval.refused …
-reason:kill-switch via:link`; `ConsumeApprovalLink` (lost → `404`); `linkPrincipal` (the user by
+reason:kill-switch via:link`; `Broker.SessionAccount` (a store that cannot say who the call was
+made for → `503`, link untouched, trail `reason:four-eyes-unchecked via:link`, gap G60);
+`ConsumeApprovalLink` (lost → `404`); `linkPrincipal` (the user by
 name now, role parses and approves; else `403` and `reason:approver-invalid via:link`);
 `Broker.Decide(call, approverOf(p), approve, reason)`; `decisionAnswer` (shared with `POST
 /api/approvals/{id}/approve|deny`: the same statuses and trail rows, `via` appended, the call's
@@ -1319,6 +1321,7 @@ owner along a delegation chain, a username equal to the `sub`, and `account`; al
 | Caller | On an account | On an error |
 |---|---|---|
 | `Decide` | `Excluded` → `ErrFourEyes`, chain row `reason:four-eyes`, `403` | `ErrFourEyesUnchecked`: chain row `reason:four-eyes-unchecked`, nothing claimed, the call stays parked; `decisionAnswer` → `503` and the same reason on the trail row |
+| `linkDecide`, before the spend (gap G60) | nothing; `Decide` asks again | `503` and `reason:four-eyes-unchecked via:link` on the trail; the link is not spent. A failure only in `Decide`'s read, after the spend, says the link is spent |
 | `mintLinks` → `eligibleApprovers(users, p, account)` | no link for that human (the same `Excluded`) | no link at all; the card goes out without them |
 | `PendingApprovals` | `PendingApproval.UserAccount` (`user_account`) | the listing fails (`500`): a queue is not shown as if it were whole |
 | `pendingEvent`, `viewOf` (`Server.sessionAccount`) | `alert.Approval.ForUserAccount` (`forWhom`: *sub (PAMvMCP user name)*), `linkView.UserAccount` | shown without the account, logged; nothing is decided there |
