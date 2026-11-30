@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–53 shipped (v0.1.54). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -1305,6 +1305,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-11-30 | Phase 54 (v0.1.55): no change to the mechanism described; the cookies of §5.4 and §9.7 are one per start (G64). |
 | 2026-11-30 | Phase 53 (v0.1.54): §9.7 a login completes only in the browser that started it; a per-user login is started, and ended, by its human, for an account they proved. |
 | 2026-11-30 | Phase 52 (v0.1.53): §5.4 a binding proven by signing in (the start, the cookie, the callback, the ID token, the outcomes); §11 gate 4 the proof an issuer can require; §2 `signin`; the table list gains `signin_states`; §20 the files. |
 | 2026-11-28 | Phase 50 (v0.1.51): §5.4 who the person behind a session is (the issuer beside the `sub`, the binding of a human to the subjects they sign in with); §11 gate 4 resolves it and fails closed; the table list gains `user_subjects`. |

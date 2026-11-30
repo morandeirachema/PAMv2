@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–53 shipped (v0.1.54) (status column below).
+> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -453,6 +453,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53 (G64–G68). No change to zones or flows: each start's cookie is its own and is scoped under the public address's path, the console reaches the API relative to the page, and a human's restarts reuse the OAuth client they registered. |
 | 2026-11-30 | **Phase 53 (v0.1.54).** A login only its human can complete: the login component row. No change to zones or flows; the login callback now needs the cookie of the browser that started it. |
 | 2026-11-30 | **Phase 52 (v0.1.53).** A proof of who the person behind a session is: one component row. The administration listener gains an unauthenticated callback that the provider sends the human's browser to (`/api/signin/callback`); PAMvMCP becomes an OpenID Connect client of the issuers that declare sign-in, reached over the issuer's own TLS roots. No other change to zones or flows. |
 | 2026-11-30 | **Phase 51 (v0.1.52).** The review of Phase 50 (G60–G63). No change to zones or flows: a per-user upstream connection is chosen by the person's `sub` and issuer, and policy can read that issuer (`caller.user_issuer`). |
