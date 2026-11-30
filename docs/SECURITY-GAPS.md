@@ -1321,7 +1321,7 @@ sign-in proves, with a real cookie jar and the cookie scoped to `/pam/api/oauth/
 `web.TestConsoleCallsTheAPIRelatively` checks that no fetch of the console names an absolute
 path. Both fail on the code before.
 
-### G66. A key file's unused `ca_file` stops an upgrade — open
+### G66. A key file's unused `ca_file` stops an upgrade — closed (Phase 54)
 
 Low. Phase 52 builds every issuer's web client, and reads its `ca_file`, in `jwtid.New`, also for
 an issuer whose keys are a file (`jwks_file`) and that fetches nothing. Before it, `ca_file` was
@@ -1331,6 +1331,11 @@ not start, or a reload is refused.
 
 Reproduced: the same declaration (`jwks_file` and `ca_file: /nonexistent/ca.pem`) built a
 verifier at `v0.1.52` and failed with `ca_file: open /nonexistent/ca.pem` at `v0.1.54`.
+
+*Closed:* the web client, and its `ca_file`, are built only for an issuer PAMvMCP fetches from: a
+`jwks_url`, or `signin:`. Proof: `jwtid.TestACAOnlyWhereSomethingIsFetched`. Keys from a file
+load whatever `ca_file` is named; fetched keys and a sign-in with an unreadable one are refused,
+as they should be. It fails on the code before.
 
 ### G67. A refusal names the wrong cause — open
 
@@ -1357,7 +1362,7 @@ authorization server, with one login pending.
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 54 closes G64 and G65. |
+| 2026-11-30 | Phase 54 closes G64, G65 and G66. |
 | 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
 | 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |

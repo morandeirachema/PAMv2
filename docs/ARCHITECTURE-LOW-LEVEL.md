@@ -1391,9 +1391,10 @@ users' calls.
 **The declaration** (`jwtid.Issuer.SignIn`, `jwtid.SignIn{ClientID, ClientSecretFile,
 Approvers}`). Only under `delegation: user`, with a `client_id`, `approvers` empty or `proven`
 (`ApproversProven`), and an `issuer` that is a `WebURL` (https, or http on loopback). The secret
-file is read when the verifier is built (empty or unreadable refuses). `jwtid.New` gives every
-issuer one `webClient` (TLS 1.2, the `ca_file` roots, a bounded request, no redirect), used for
-the JWKS and for sign-in; `SignInClient{Issuer, ClientID, ClientSecret, ApproversProven, HTTP}`
+file is read when the verifier is built (empty or unreadable refuses). `jwtid.New` gives each
+issuer it fetches from (a `jwks_url`, or `signin:`) one `webClient` (TLS 1.2, the `ca_file` roots,
+a bounded request, no redirect), used for the JWKS and for sign-in; an issuer whose keys are a
+file fetches nothing and its `ca_file` is not read (gap G66); `SignInClient{Issuer, ClientID, ClientSecret, ApproversProven, HTTP}`
 is what `Verifier.SignIn(issuer)` hands out; `SignInIssuers()` lists them, `ApproversProven(issuer)`
 answers the broker. main refuses to start, and a reload is refused, when an issuer declares
 sign-in and `PAM_PUBLIC_URL` is unset (`signinNeedsPublicURL`).
