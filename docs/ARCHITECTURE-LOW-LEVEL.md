@@ -1156,7 +1156,13 @@ refuses `identity.subject` there, and the reverse under any other; the value res
 binding's `subject` column; the `agent.create` row says `client:` or `subject:`.
 
 **Policy.** `policy.Caller.User`, `caller.user` in `callerFields`: absent when empty, so every
-value operator fails for an agent acting on its own. `broker.callerOf` projects it.
+value operator fails for an agent acting on its own. `broker.callerOf` projects it. Since gap G63,
+`Caller.UserIssuer` and `caller.user_issuer` beside it (`Identity.UserIssuer`, Phase 50): absent
+when there is no user or no issuer was kept. The rehearsal (`evaluatePolicy` with `user`) and
+the replay derive it from the binding of the agent whose session carried the user, the root of a
+delegated call's chain (`userIssuerOf`: `AgentKey.Issuer` when that issuer is declared
+`delegation: user`), since a person's token reaches PAMvMCP only through such an agent; the
+record itself is unchanged.
 
 **The record.** `broker.userField(id)` appends ` user:"…"` (`Field`, `MaxUserRunes` = 255, so a
 verified user is never cut) to every chain row in `chainEvent` and `chainApproval`. In `api`,
@@ -1332,7 +1338,8 @@ decision link minted before it is refused when it is used (the link is spent fir
 refusal after the spend, §2.23). An unbinding counts the same way.
 
 **Unchanged on purpose.** `caller.user`, `userField` and `sessionUserField` still carry the
-`sub`: no rule and no row reads the binding. Rate, budget and risk stay per agent.
+`sub`: no rule and no row reads the binding. (Since gap G63 a rule can read the issuer,
+`caller.user_issuer`; still not the binding.) Rate, budget and risk stay per agent.
 
 **Limits, stated.** A binding is an administrator's statement; PAMvMCP never sees the person
 authenticate at the identity provider. A call parked before the upgrade is judged by the name

@@ -160,11 +160,16 @@ type Caller struct {
 	// caller.user is absent then and a value operator on it never matches one:
 	// a rule that admits named users cannot be satisfied by having no user.
 	User string
+	// UserIssuer is the issuer that vouched for User (Phase 50; gap G63):
+	// the same `sub` from two `delegation: user` issuers is two people, and a
+	// rule that names users may say whose. Absent when there is no user, and
+	// for a call parked before the issuer was kept.
+	UserIssuer string
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -187,6 +192,8 @@ func (c Caller) attr(field string) (string, bool) {
 		return strings.Join(c.Chain, ">"), len(c.Chain) > 0
 	case "user":
 		return c.User, c.User != ""
+	case "user_issuer":
+		return c.UserIssuer, c.User != "" && c.UserIssuer != ""
 	}
 	return "", false
 }

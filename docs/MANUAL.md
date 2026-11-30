@@ -276,7 +276,7 @@ What a binding changes, and what it does not:
   is taken**: a call already waiting is covered, and so is a decision link already delivered.
 - **It does not change policy or the record.** `caller.user` and every `user:` are still the
   verified `sub`. A rule that names users names subjects, and a row written before a binding
-  existed reads as it did.
+  existed reads as it did. (Which provider's subject is `caller.user_issuer`, §6.3.4.)
 - **It is your statement.** PAMvMCP does not watch the person sign in at the identity
   provider, so nothing proves the subject is theirs: read it off the provider, not off a chat
   message. Each binding and each removal is in the trail under your name
@@ -652,7 +652,11 @@ is compared with**: re-register them.
 What the session then carries:
 
 - **Policy reads `caller.user`** (§7): the verified `sub`. It is absent for an agent acting on
-  its own, so a rule that names users is never satisfied by having none.
+  its own, so a rule that names users is never satisfied by having none. Beside it,
+  `caller.user_issuer` is the issuer that vouched for that `sub`: with two user issuers, the
+  same `sub` at each is two people, and a rule that names users should say whose
+  (`caller.user_issuer: https://idp.example.com`), or name its agents, each of which is bound
+  to one issuer. A rule that names only `caller.user` matches that `sub` from every user issuer.
 - **Every row of the call says `user:"…"`**: each chain row, each trail row written under the
   agent while the call is served (the broker's and a tool's own, such as `grant.jit_issued`),
   and the approver's `broker.approval.*` row. A run shows the user beside the agent and the
@@ -1538,7 +1542,8 @@ workload identity, §6.3.1, `delegated` for a delegated bearer, §6.11), the reg
 `caller.delegator` and `caller.actor_chain` (`orch>worker`; both absent otherwise), and
 `caller.user`, the human behind the session (§6.3.4; absent for an agent acting on its own, so
 `{ in: [alice, dana] }` admits those two and nobody-at-all never, and `{ present: false }` is
-how a rule says "no person is behind this"). `not_agents`
+how a rule says "no person is behind this"), and `caller.user_issuer`, the issuer that vouched
+for that user (absent with no user, and for a call parked before v0.1.52 kept it). `not_agents`
 excludes an agent wherever it sits in a chain, so it cannot be escaped by delegating. The two context attributes are **absent** for an agent whose
 administrator set none, so a value operator on them never admits an agent without context:
 
@@ -1594,8 +1599,10 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/policy/evaluate" \
 reach policy (a schema or size refusal, which a real call records as `failed`). An unknown agent
 is 404. Add `"user":"alice"` to judge the call as made in a session for that person
 (`caller.user`, §6.3.4): it is a what-if you supply, recorded as `as_user:` on the
-`policy.evaluated` row. A replay needs no such hint: each recorded row says for whom its call
-was made, and the replay judges that user. The console offers the same under menu 7, *Evaluate Policy*.
+`policy.evaluated` row; `caller.user_issuer` is then the issuer the agent is bound to, the one
+that would vouch for its users. A replay needs no such hint: each recorded row says for whom its
+call was made, and the replay judges that user, of the issuer the agent at the root of the call
+is bound to now. The console offers the same under menu 7, *Evaluate Policy*.
 
 **A candidate file against the record.** Send the YAML as a string. The candidate is loaded with
 the server's loader (a bad file is a 400 carrying the message the server would have logged, and

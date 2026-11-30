@@ -378,6 +378,8 @@ identity an approved call runs under. And an administrator **binds** a PAMvMCP h
 the issuer must be one declared `delegation: user`, the subject is matched byte for byte, and
 one pair names one human. The decision resolves that binding (§11). Policy and the record do
 not: `caller.user` and `user:` stay the `sub`, so nothing already written changes meaning.
+Which issuer vouched for it is `caller.user_issuer`, for a rule that must tell two providers'
+users with the same `sub` apart (gap G63).
 
 ## 6. Authorization: three layers, all required
 
@@ -436,7 +438,8 @@ conditions all match decides. No match is `deny` with the reason `no matching po
   A key is `args.<name>` or one of `caller.agent`, `caller.on_behalf_of`,
   `caller.identity_kind`, `caller.agent_kind`, `caller.environment`, `caller.delegator`,
   `caller.actor_chain`, `caller.user` (the human behind the session, §5.4; absent for an agent
-  acting on its own, so no value operator matches one).
+  acting on its own, so no value operator matches one), `caller.user_issuer` (the issuer that
+  vouched for that user, gap G63; absent with no user).
 - Operators: a bare value (equals), `not`, `in`, `not_in`, `present`, `gte`, `gt`, `lte`, `lt`.
 
 **The presence rule.** Every value operator requires the argument to be *present*, including the

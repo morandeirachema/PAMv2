@@ -184,6 +184,51 @@ func TestReservedTools(t *testing.T) {
 	}
 }
 
+// TestCallerUserIssuer (gap G63): caller.user_issuer is the issuer that
+// vouched for caller.user, so a rule can name one provider's 1001 and not
+// another's. It is absent when there is no user, and when the issuer was not
+// kept (a call parked before it was): no value operator matches either.
+func TestCallerUserIssuer(t *testing.T) {
+	e, err := Load(strings.NewReader(`
+rules:
+  - id: corp-1001
+    tool: t
+    when:
+      caller.user: "1001"
+      caller.user_issuer: https://corp.example
+    effect: allow
+  - id: issuer-unknown
+    tool: t
+    when: { caller.user: { present: true }, caller.user_issuer: { present: false } }
+    effect: require_approval
+    approvers: [sre]
+  - id: not-corp
+    tool: u
+    when: { caller.user_issuer: { not: https://corp.example } }
+    effect: allow
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		user, issuer, tool, want string
+	}{
+		{"1001", "https://corp.example", "t", "corp-1001"},
+		{"1001", "https://partner.example", "t", ""},
+		{"1001", "", "t", "issuer-unknown"},
+		{"", "https://corp.example", "t", ""},
+		{"1001", "https://partner.example", "u", "not-corp"},
+		{"1001", "https://corp.example", "u", ""},
+		{"", "", "u", ""},
+		{"", "https://partner.example", "u", ""},
+	} {
+		d := e.Evaluate(Caller{Agent: "copilot", User: c.user, UserIssuer: c.issuer}, c.tool, nil)
+		if d.RuleID != c.want || (c.want == "" && d.Effect != EffectDeny) {
+			t.Errorf("user %q of %q on %s matched %q (%s), want %q", c.user, c.issuer, c.tool, d.RuleID, d.Effect, c.want)
+		}
+	}
+}
+
 // TestCallerUser (Phase 47): caller.user is the human behind the session. It
 // is absent for an agent acting on its own, so no value operator matches one
 // (a list of users, an exclusion, an equality): only `present: false` does.
