@@ -122,7 +122,10 @@ func (s *Server) switchTarget(disable bool) http.HandlerFunc {
 		}
 		if err := s.mustAudit(r.Context(), p.Name, action, detail); err != nil {
 			if rerr := s.undoTargetSwitch(r.Context(), prev); rerr != nil {
+				// Not "not changed" when it was (gap G62).
 				s.log.Error("target stop: trail down and state could not be put back", "target", prev.Name, "err", rerr)
+				writeError(w, http.StatusServiceUnavailable, fmt.Sprintf("audit unavailable, and the previous state could not be put back: target %s may now be %s with no record of it; check GET /api/targets/%d", prev.Name, verb, id))
+				return
 			}
 			writeError(w, http.StatusServiceUnavailable, "audit unavailable; the target was not changed")
 			return

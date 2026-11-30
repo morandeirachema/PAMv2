@@ -1156,7 +1156,7 @@ Proof: `api.TestALinkOutlivesAnUncheckedRefusal`:
 
 It fails without the check before the spend, and with the old message after it.
 
-### G62. An answer says nothing changed when the change could not be undone — open
+### G62. An answer says nothing changed when the change could not be undone — closed (Phase 51)
 
 Low. Four handlers make a change, write the trail row with `mustAudit`, and undo the change when
 the row cannot be written:
@@ -1173,6 +1173,18 @@ The administrator is told a binding still stands when it was removed with no rec
 the direction that lets a person approve calls made for them again. In the same way, they are
 told a target was not enabled when it was.
 
+*Closed:* when the undo fails, each of the four answers says what may now be true and where to
+read it. The switch "may now be engaged/released with no record of it; check GET
+/api/killswitch". Target *t* "may now be disabled/enabled …; check GET /api/targets/*id*". A
+binding "may stand with no record of it". After an unbinding, the user "may no longer be bound …
+and so may approve the calls made for it". Each still logs the failure. An undo that works is
+answered as before.
+
+Proof: `api.TestAnUndoThatFailsIsSaid`, over a store whose trail cannot record these rows and whose
+undo can be made to fail. A binding, an unbinding, a stop, its end and the kill switch are each
+answered with what is true, and the store is shown to be in that state; a release undone as
+usual still says "not changed". It fails on each of the three old handlers.
+
 ### G63. Policy cannot tell which issuer vouched for `caller.user` — open
 
 Hardening. `caller.user` (Phase 47) is the verified `sub`, and Phase 50 deliberately left it so,
@@ -1188,7 +1200,7 @@ indirect: an agent is bound to one issuer, so a rule that names its agents is no
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 51 closes G61 and G60. |
+| 2026-11-30 | Phase 51 closes G61, G60 and G62. |
 | 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |
 | 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |
