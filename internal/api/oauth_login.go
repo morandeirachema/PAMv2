@@ -367,6 +367,10 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
+	// The client of the pending login a start replaces, kept so that a start
+	// made again registers nothing new at the server (gap G68).
+	var kept *oauthcc.Client
+	keptToken := ""
 	for i := range existing {
 		c := &existing[i]
 		switch {
@@ -378,6 +382,10 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 			writeError(w, http.StatusConflict, fmt.Sprintf("a login is already connected (credential %d); delete it to connect again", c.ID))
 			return
 		default:
+			if sec, err := s.openLogin(ctx, c); err == nil && c.ClientID != "" {
+				cl := loginClient(c, sec)
+				kept, keptToken = &cl, c.TokenURL
+			}
 			// The start it belonged to is on record; so is its end.
 			if s.store.DeleteCredential(ctx, c.ID) == nil {
 				s.audit(ctx, startedBy, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser)))
@@ -392,6 +400,13 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 	}
 	client := oauthcc.Client{ID: in.ClientID, Secret: in.ClientSecret, Method: oauthlogin.PreferredMethod(srv.AuthMethods, in.ClientSecret != "")}
 	registered := false
+	if client.ID == "" && kept != nil && keptToken == srv.TokenURL {
+		// A start made again by the same person, against the same server,
+		// keeps the client the last one registered (gap G68): any human
+		// who has proven an account may start their own login, and a
+		// registration per start would let them fill the server's.
+		client = *kept
+	}
 	if client.ID == "" {
 		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMvMCP"); err != nil {
 			s.audit(ctx, startedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))

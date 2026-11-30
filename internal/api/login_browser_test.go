@@ -345,3 +345,54 @@ func TestBehindAPathPrefix(t *testing.T) {
 		t.Fatalf("a sign-in behind the prefix: %d %s", status, page)
 	}
 }
+
+// TestARestartRegistersNothing (gap G68): a human who starts their own login
+// again and again registers PAMvMCP at the upstream's server once, the
+// first time; each start after keeps that client. A client they name is
+// theirs to use, and another person's start registers their own once.
+func TestARestartRegistersNothing(t *testing.T) {
+	idp := signinProvider(t)
+	jv, err := jwtid.New([]jwtid.Issuer{signinIssuer(t, idp, "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() *jwtid.Verifier { return jv }
+	r := newLoginRig(t, true, func(o *api.Options) { o.Issuers = get })
+	a := r.mcpHarness
+	keys := map[string]string{}
+	for _, name := range []string{"dana", "erin"} {
+		var u struct {
+			Token string `json:"token"`
+		}
+		a.want(a.do("POST", "/api/users", adminKey, map[string]any{"username": name, "role": "auditor"}, &u), 201)
+		keys[name] = u.Token
+		proveAt(t, a, idp, u.Token, "00u-"+name)
+	}
+	before := r.as.Registrations()
+	var clients []string
+	for range 5 {
+		code, out := r.startMine(a, keys["dana"], map[string]any{"target": "notes"})
+		if code != 200 {
+			t.Fatalf("start: %d %v", code, out)
+		}
+		clients = append(clients, fmt.Sprint(out["client_id"]))
+	}
+	if n := r.as.Registrations() - before; n != 1 || clients[0] != clients[4] {
+		t.Fatalf("five starts by dana registered %d clients: %v", n, clients)
+	}
+	// The kept client still connects.
+	code, out := r.startMine(a, keys["dana"], map[string]any{"target": "notes"})
+	if code != 200 {
+		t.Fatalf("start: %d %v", code, out)
+	}
+	if status, page, _ := r.browse(a, r.as.Consent(t, out["authorization_url"].(string), "danas-account")); status != 200 || !strings.Contains(page, "Connected: ") {
+		t.Fatalf("the consent with the kept client: %d %s", status, page)
+	}
+	// A client she names is the one used; erin's first start registers once.
+	if code, out := r.startMine(a, keys["erin"], map[string]any{"target": "notes", "client_id": "erins-by-hand"}); code != 200 || out["client_id"] != "erins-by-hand" {
+		t.Fatalf("erin's named client: %d %v", code, out)
+	}
+	if code, out := r.startMine(a, keys["erin"], map[string]any{"target": "notes"}); code != 200 || out["client_id"] != "erins-by-hand" || r.as.Registrations()-before != 1 {
+		t.Fatalf("erin's restart: %d %v", code, out)
+	}
+}

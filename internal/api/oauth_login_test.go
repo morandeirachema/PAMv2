@@ -313,9 +313,11 @@ func TestOAuthLogin(t *testing.T) {
 		t.Fatalf("pinning before the consent: %v", pinFail)
 	}
 	// A second start replaces a pending login; the first one's state is dead.
+	// It keeps the client the first registered (gap G68).
+	registered := r.as.Registrations()
 	code, out = r.start(a, adminKey, r.tid, nil)
-	if code != 200 || out["client_id"] != "dyn-002" || len(r.credentials(r.tid)) != 1 {
-		t.Fatalf("restart: %d %v", code, out)
+	if code != 200 || out["client_id"] != "dyn-001" || out["registered"] != false || len(r.credentials(r.tid)) != 1 || r.as.Registrations() != registered {
+		t.Fatalf("restart: %d %v (%d registrations)", code, out, r.as.Registrations()-registered)
 	}
 	stale := r.as.Consent(t, authURL.String(), "acct-shared")
 	if status, page, _ := r.browse(a, stale); status != 404 || !strings.Contains(page, "not valid") {
@@ -425,7 +427,7 @@ func TestOAuthLogin(t *testing.T) {
 		t.Fatalf("token requests: %+v, %d rotations on record", reqs, r.trail(store.ActionOAuthTokenRotated, rotated))
 	}
 	for _, req := range reqs {
-		if !req.OK || req.Auth != "basic" || req.Resource != r.up.URL || req.ClientID != "dyn-002" {
+		if !req.OK || req.Auth != "basic" || req.Resource != r.up.URL || req.ClientID != "dyn-001" { // the client the restart kept (gap G68)
 			t.Fatalf("a token request: %+v", req)
 		}
 	}
@@ -500,7 +502,7 @@ func TestOAuthLogin(t *testing.T) {
 	// The refusals are on record once a minute per address and per replica,
 	// however many there were: here one or two rows for eleven refusals.
 	refused := r.trail(store.ActionOAuthLoginRefused, "")
-	if r.trail(store.ActionOAuthLoginStarted, "target:notes") != 2 || r.trail(store.ActionOAuthLoginCompleted, fmt.Sprintf("target:notes cred:%d for:shared client_id:\"dyn-002\"", credID)) != 1 ||
+	if r.trail(store.ActionOAuthLoginStarted, "target:notes") != 2 || r.trail(store.ActionOAuthLoginCompleted, fmt.Sprintf("target:notes cred:%d for:shared client_id:\"dyn-001\"", credID)) != 1 ||
 		refused < 1 || refused > 2 || r.trail(store.ActionOAuthLoginFailed, "stage:discovery") != 1 || r.trail(store.ActionOAuthLoginFailed, "stage:exchange") != 0 {
 		t.Fatalf("the login's rows: started %d completed %d refused %d failed %d", r.trail(store.ActionOAuthLoginStarted, ""), r.trail(store.ActionOAuthLoginCompleted, ""),
 			r.trail(store.ActionOAuthLoginRefused, ""), r.trail(store.ActionOAuthLoginFailed, ""))
