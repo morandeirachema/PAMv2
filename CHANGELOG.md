@@ -2,6 +2,36 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.53 — 2026-11-30
+
+- Phase 52: a binding proven by signing in. A human signed on to the console with their own key
+  signs in at the identity provider in the same browser, and the subject of the ID token is bound
+  to them as proven. PAMvMCP becomes an OpenID Connect relying party of an issuer that declares
+  `signin:` (a `delegation: user` issuer, with `client_id` and `client_secret_file` for the client
+  registered there).
+- `POST /api/me/subjects/prove {issuer?}` answers the provider's authorization URL (code flow,
+  PKCE S256, a nonce) and sets the `pamvmcp_signin` cookie on that browser (`HttpOnly`,
+  `SameSite=Lax`, `Secure` on https, ten minutes). `GET /api/signin/callback` needs the signed,
+  single-use state and that cookie. It exchanges the code, verifies the ID token with the keys
+  PAMvMCP already holds for the issuer (issuer, audience, `azp`, expiry, issue time, nonce), and
+  binds its subject: created, upgraded from an administrator's statement, renewed, or replacing
+  another human's statement, never another human's proof.
+- `signin: {approvers: proven}`: a call made for one of that issuer's users is decided only by a
+  human who has proven a subject there. Anyone else, an administrator included, is refused
+  (`403`, `reason:approver-unproven`) and sent no decision link. A proof that cannot be read
+  decides nothing and spends no link.
+- `GET /api/users` shows each binding's `made` (`stated` or `proven`) and `proven_at`;
+  `GET /api/me` shows a human the issuers they may prove at and their own bindings.
+- New actions `user.subject_proven` (recorded, or the proof is undone) and `signin.refused`. New
+  package `internal/signin`; `jwtidtest` is also an OpenID provider for the tests.
+- Console: main menu 14, *Prove Sign-in*; Work with Users shows *(proven)* or *(stated)*.
+- A server whose issuers declare sign-in does not start without `PAM_PUBLIC_URL`; a reload that
+  would leave it so keeps the previous issuers. The provider's discovery document is read when a
+  sign-in starts, not at startup.
+- Migration `0036_signin` (`user_subjects.proven_at`, table `signin_states`). No env var.
+- Limit, on record: PAMvMCP sees subjects, not people. Someone with two accounts at the provider
+  can prove one and act through the other.
+
 ## v0.1.52 — 2026-11-30
 
 - Phase 51: the review of Phase 50. A code review of `v0.1.50..v0.1.51`, which no audit had

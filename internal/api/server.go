@@ -203,6 +203,8 @@ type Server struct {
 	finder    *oauthlogin.Finder
 	loginLock loginLocks
 	loginMemo loginRefusalMemo
+	// signinMemo throttles signin.refused rows per address (Phase 52).
+	signinMemo linkRefusalMemo
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -221,6 +223,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.killRoutes()
 	s.targetStopRoutes()
 	s.userSubjectRoutes()
+	s.signinRoutes() // Phase 52: a binding proven by signing in
 	s.oauthLoginRoutes()
 	s.siemRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
@@ -243,6 +246,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithRevalidator(s.revalidateAgent)
 		opts.Broker.WithOnRedacted(s.onRedacted)
 		opts.Broker.WithKillSwitch(s.killSwitchEngaged)
+		opts.Broker.WithProvenApprovers(s.approversMustBeProven) // Phase 52
 		if opts.ResultRetention > 0 {
 			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
 		}
@@ -551,7 +555,29 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"name": p.Name, "role": p.Role, "groups": p.Groups, "capabilities": p.Role.Capabilities(),
-	})
+	}
+	// A human with a user row can prove who they are at an issuer that
+	// declares sign-in (Phase 52), and is shown the subjects they are bound
+	// to and how; the bootstrap key is nobody and is shown neither.
+	if !p.Bootstrap {
+		if s.opts.Issuers != nil {
+			if all := s.opts.Issuers().SignInIssuers(); len(all) > 0 {
+				out["signin_issuers"] = all
+			}
+		}
+		if u, err := s.store.GetUserByName(r.Context(), p.Name); err == nil {
+			if all, err := s.store.ListUserSubjects(r.Context()); err == nil {
+				mine := []subjectView{}
+				for _, b := range all {
+					if b.UserID == u.ID {
+						mine = append(mine, viewOfSubject(b))
+					}
+				}
+				out["subjects"] = mine
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

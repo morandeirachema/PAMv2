@@ -802,9 +802,8 @@ The closing run is shipped. What the record said was open, and where it went:
 - ~~Four-eyes by name~~ (Phase 47): done, Phase 50.
 - **No code review has covered Phase 50** (`v0.1.50..v0.1.51`). It was built with mutation
   probes and a run against the binary, which is not a review: done, Phase 51 (G60–G63, closed).
-- **A binding is a statement, not a proof** (Phase 50): an administrator says which subject a
-  human signs in with. Proving it takes that human signing in to PAMvMCP through the same
-  identity provider: planned, Phase 52.
+- ~~A binding is a statement, not a proof~~ (Phase 50): done, Phase 52, where the issuer declares
+  sign-in; an issuer can require the proof of whoever decides its users' calls.
 - **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
   upstream account. Binding the consenting browser to a PAMvMCP human takes that human
   authenticating to PAMvMCP in the same browser: planned, Phase 53, on what Phase 52 builds.
@@ -826,7 +825,8 @@ The closing run is shipped. What the record said was open, and where it went:
 > `v0.1.(N+1)` and keeps migration `00(N−16)` whether or not it uses it.
 >
 > Phase 51 shipped on 2026-11-30 (v0.1.52): four findings, all closed. One of them (G61) took over
-> the issuer that Phase 53 was to put on a per-user connection.
+> the issuer that Phase 53 was to put on a per-user connection. Phase 52 shipped the same day
+> (v0.1.53).
 >
 > What does not change: humans still sign on to the console and the API with their own key, as
 > they do today. Signing in at the identity provider proves who a human is there. It does not
@@ -868,68 +868,90 @@ The closing run is shipped. What the record said was open, and where it went:
 - Migration `0035_credential_user_issuer`; no new action, no env var, no route. A login's trail
   rows gain `for_user_issuer:`; the start and the pin take `issuer`.
 
-### Phase 52 — A binding proven by signing in ⬜
+### Phase 52 — A binding proven by signing in ✅ (2026-11-30, v0.1.53)
 
-Phase 50 binds a human to the subjects they sign in with on an administrator's word. With this
-phase a human proves a binding themselves. Signed on to the console with their own key, they
-sign in at the identity provider in the same browser, and the subject the provider's ID token
-names is bound to them as proven. An issuer can then require that whoever decides a call made
-for one of its users has proven who they are there. That is what makes the proof a check:
-four-eyes excludes a human who has proven their subject from the calls made for that subject,
-whatever an administrator stated or left out.
+Phase 50 binds a human to the subjects they sign in with on an administrator's word. Now a human
+proves a binding themselves. Signed on to the console with their own key, they sign in at the
+identity provider in the same browser, and the subject the provider's ID token names is bound to
+them as proven. An issuer can then require that whoever decides a call made for one of its users
+has proven who they are there. That is what makes the proof a check: four-eyes excludes a human
+who has proven their subject from the calls made for that subject, whatever an administrator
+stated or left out, and nobody unproven decides at all.
 
-- An issuer declared `delegation: user` may declare `signin:`. Its `client_id`, plus
-  `client_secret_file` for a confidential client, name a client registered by hand at that
-  provider with the redirect URI `<PAM_PUBLIC_URL>/api/signin/callback`. Its endpoints come from
-  the issuer's OpenID Connect discovery document, fetched under the issuer's `ca_file`. Startup
-  is refused on an issuer whose document does not name an authorization endpoint and a token
-  endpoint, or names another issuer, and on a `signin:` without `PAM_PUBLIC_URL`.
-- `POST /api/me/subjects/prove {issuer}` is open to any human with a user row, never an agent
-  and never the bootstrap key. It answers the provider's authorization URL (code flow, PKCE
-  S256, a nonce, scope `openid`). It also sets a cookie on the browser that asked: `HttpOnly`,
-  `Secure` when `PAM_PUBLIC_URL` is https, `SameSite=Lax`, scoped to the callback's path, for
-  ten minutes. The state is signed and single-use like a login's (Phase 48), and it is kept
-  only as a hash, beside the cookie's hash and the human it is for.
-- `GET /api/signin/callback` has no authz: the state and the cookie together are the
-  credential. It exchanges the code and verifies the ID token: signed by the issuer's keys
-  (the JWKS the front door already holds for it), `iss`, `aud` naming the sign-in client,
-  `azp` when present, `exp` and `iat`, and the nonce of that state. The `sub` is held to what
-  Phase 47 holds a session user's to. Then the binding:
+- An issuer declared `delegation: user` may declare `signin:` (`jwtid.SignIn`). Its `client_id`,
+  plus `client_secret_file` for a confidential client (read when the issuers load), name a client
+  registered by hand at that provider with the redirect URI `<PAM_PUBLIC_URL>/api/signin/callback`.
+  The issuer must be an https URL (http only on loopback). A server whose issuers declare
+  sign-in does not start without `PAM_PUBLIC_URL`, and a reload that would leave it so is refused.
+- The provider's endpoints come from `<issuer>/.well-known/openid-configuration`
+  (`internal/signin`). The document is read when a sign-in starts and again at its callback, not
+  at startup as planned, so that PAMvMCP's availability does not hang on the provider's. A
+  document for another issuer, without usable endpoints, or without the code flow or PKCE S256
+  where it lists them, is refused there (502); a public client needs S256 listed.
+- `POST /api/me/subjects/prove {issuer?}` is open to any human with a user row, never the
+  bootstrap key. It answers the authorization URL (code flow, PKCE S256, a nonce, scope
+  `openid`). It also sets the `pamvmcp_signin` cookie on the browser that asked: `HttpOnly`,
+  `SameSite=Lax`, the callback's path, `Secure` when the public address is https, ten minutes.
+  The state is signed under a label of its own and kept as a hash in `signin_states`, beside the
+  cookie's hash and the human; the PKCE verifier and the nonce are derived from it, stored
+  nowhere.
+- `GET /api/signin/callback` has no authz: the state and the cookie together are the credential.
+  It spends the state, then needs the cookie, then exchanges the code. It verifies the ID token
+  with the keys the front door holds for the issuer (`jwtid.Verifier.VerifyIDToken`): `iss`, `aud`
+  naming the client, `azp` (required with several audiences), `exp`, `iat` and the nonce, with the
+  `sub` held to a session user's rules. The binding is then made in one step
+  (`store.ProveUserSubject`):
   - no binding yet: created, proven;
   - the same human's stated binding: upgraded to proven;
+  - the same human's proof: renewed;
   - another human's stated binding: replaced, and the row names who lost it;
   - another human's proven binding: refused.
-  Each outcome is recorded (`user.subject_proven`) or undone.
-- These bind nothing and say why on a plain page (`signin.refused`, throttled per address as
-  the link refusals are):
-  - the link opened in another browser, or a cookie without its state;
-  - a state that was spent, expired or never issued;
-  - a code minted for another client;
-  - an ID token for another audience, with another nonce, from another issuer, or signed by
-    another key.
-- `signin: {approvers: proven}` makes four-eyes require the proof for that issuer. A call made
-  for one of its session users is then decided only by a human with a proven binding at that
-  issuer. Anyone else is refused (`403`, `reason:approver-unproven`) and gets no decision link.
-  If a binding cannot be read, nobody decides, as in Phase 50.
-- `GET /api/users` shows how each binding was made (`stated` or `proven`) and when it was
-  proven. In the console, Work with Users shows the same, and the signed-on human's own menu
-  gains *Prove sign-in*.
-- Known boundary: PAMvMCP sees subjects, not people. A person with two accounts at the provider
-  can prove one and act through the other. A proof is only as good as the browser that holds
-  the PAMvMCP key.
-- **Proof** (planned): `oauthlogin/oauthtest` grows an OpenID provider (discovery, ID tokens,
-  the nonce). Over the whole stack:
-  - dana proves `00u7f3a9-dana` in her own browser, and four-eyes refuses her approval of her own
-    call though no administrator bound her;
-  - the same URL opened in erin's browser binds nothing;
-  - none of the refused cases above binds anything;
-  - with `approvers: proven`, an unproven approver is refused and gets no link;
-  - with the trail down, no binding stands.
 
-  Mutation probes, each of which fails at least one of these tests.
-- Migration `0036`: how a binding was made, and when, on `user_subjects`; a table of pending
-  sign-ins. Two routes, two actions. No env var: the sign-in client is declared in the
-  issuers file.
+  Each outcome is recorded (`user.subject_proven`) or undone exactly (`RestoreUserSubject`).
+- These bind nothing, say why on a plain page, and are recorded as `signin.refused` (throttled
+  per address before the state is spent):
+  - the link opened in another browser, or a cookie of another sign-in;
+  - a state that was forged, spent or expired;
+  - a refused consent, or a code the provider never issued;
+  - an ID token for another client, with another nonce, from another issuer, or signed by
+    another key.
+- `signin: {approvers: proven}` makes four-eyes require the proof (`broker.Unproven`, shared by
+  `Decide`, the minting of decision links and the link's check before the spend). A call made for
+  one of the issuer's users is decided only by a human with a proven binding there. Anyone else,
+  an administrator included, is refused (`403`, `reason:approver-unproven`) and gets no decision
+  link. A proof that cannot be read decides nothing and spends no link.
+- `GET /api/users` shows how each binding was made (`made`: `stated` or `proven`, and
+  `proven_at`); `GET /api/me` shows a human the issuers they can prove at and their own bindings.
+  Console: main menu 14, *Prove Sign-in*; Work with Users shows *(proven)* or *(stated)*.
+- Known boundary: PAMvMCP sees subjects, not people. A person with two accounts at the provider
+  can prove one and act through the other. A proof is only as good as the browser that holds the
+  PAMvMCP key. A call parked with no issuer (before Phase 50) is not subject to the requirement.
+- **Proof**: `jwtidtest` grows an OpenID provider (discovery, a scripted sign-in, a token endpoint
+  that checks the client and PKCE and answers ID tokens), in place of `oauthtest` as planned,
+  because the issuer that mints the people's session tokens must be the provider they sign in
+  at. The tests:
+  - storetest `subjectProof` and `signInState`;
+  - `signin.TestSignInRoundTrip`, `TestIDTokenRefusals`, `TestDiscoveryRefusals`,
+    `TestExchangeRefusals` and `TestSignInDeclaration`;
+  - `broker.TestApproversMustBeProven`;
+  - `api.TestAProofIsTheHumansOwn`: dana proves `00u7f3a9-dana` in her own browser, and four-eyes
+    refuses her approval of her own call, by the queue and by the link she already held, though
+    no administrator bound her. Her link opened in erin's browser, or in a browser with no
+    sign-in, binds nothing. A replacement is on record, a proven binding is not taken by a later
+    proof, and a second proof renews;
+  - `api.TestWhatAProofIsNot`: every refused case above binds nothing and is on record, and no
+    secret is;
+  - `api.TestOnlyTheProvenDecide`: with `approvers: proven`, nobody unproven (the bootstrap key
+    and an administrator's statement included) is sent a link or may decide; bob, once proven,
+    decides; dana, proven, is refused her own;
+  - `api.TestAProofTheTrailCannotRecord`: with the trail down, a creation, an upgrade and a
+    replacement are each undone;
+  - `api.TestALinkOutlivesAnUnreadableProof` and `main.TestSignInNeedsAPublicAddress`.
+
+  Fifteen mutation probes each fail at least one of them.
+- Migration `0036_signin` (`proven_at` on `user_subjects`; table `signin_states`). Two routes, two
+  actions (`user.subject_proven`, `signin.refused`), one refusal reason (`approver-unproven`), no
+  env var.
 
 ### Phase 53 — A login only its human can complete ⬜
 

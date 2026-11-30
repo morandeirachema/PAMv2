@@ -2,6 +2,8 @@ package pgstore
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -9,7 +11,7 @@ import (
 
 // --- user subjects (Phase 50) ---
 
-const userSubjectCols = "id, user_id, issuer, subject, created_by, created_at"
+const userSubjectCols = "id, user_id, issuer, subject, created_by, created_at, proven_at"
 
 // BindUserSubject relies on the table: the foreign key answers for a user
 // that does not exist, the unique pair for a subject already bound.
@@ -32,13 +34,122 @@ func (s *Store) ListUserSubjects(ctx context.Context) ([]store.UserSubject, erro
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.UserSubject, error) {
-		var b store.UserSubject
-		err := r.Scan(&b.ID, &b.UserID, &b.Issuer, &b.Subject, &b.CreatedBy, &b.CreatedAt)
-		return b, err
-	})
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.UserSubject, error) { return scanSubject(r) })
 	if out == nil {
 		out = []store.UserSubject{}
 	}
 	return out, err
+}
+
+func scanSubject(r pgx.Row) (store.UserSubject, error) {
+	var b store.UserSubject
+	err := r.Scan(&b.ID, &b.UserID, &b.Issuer, &b.Subject, &b.CreatedBy, &b.CreatedAt, &b.ProvenAt)
+	return b, err
+}
+
+// --- proofs (Phase 52) ---
+
+// ProveUserSubject runs in one transaction that locks the pair's row, so two
+// proofs of one subject, or a proof and a binding, cannot both stand: the
+// unique pair answers whichever inserts second.
+func (s *Store) ProveUserSubject(ctx context.Context, userID int64, issuer, subject, by string, at time.Time) (store.Proof, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return store.Proof{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	at = at.UTC()
+	var p store.Proof
+	cur, err := scanSubject(tx.QueryRow(ctx, `SELECT `+userSubjectCols+` FROM user_subjects WHERE issuer = $1 AND subject = $2 FOR UPDATE`, issuer, subject))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		p.Outcome = store.ProofCreated
+	case err != nil:
+		return store.Proof{}, err
+	case cur.UserID == userID:
+		prev := cur
+		p.Prev, p.Outcome = &prev, store.ProofUpgraded
+		if cur.ProvenAt != nil {
+			p.Outcome = store.ProofAgain
+		}
+		p.Binding, err = scanSubject(tx.QueryRow(ctx, `UPDATE user_subjects SET proven_at = $2 WHERE id = $1 RETURNING `+userSubjectCols, cur.ID, at))
+		if err != nil {
+			return store.Proof{}, mapErr(err)
+		}
+		return p, mapErr(tx.Commit(ctx))
+	case cur.ProvenAt != nil:
+		return store.Proof{}, store.ErrConflict
+	default:
+		prev := cur
+		p.Prev, p.Outcome = &prev, store.ProofReplaced
+		if _, err := tx.Exec(ctx, `DELETE FROM user_subjects WHERE id = $1`, cur.ID); err != nil {
+			return store.Proof{}, err
+		}
+	}
+	p.Binding, err = scanSubject(tx.QueryRow(ctx, `INSERT INTO user_subjects (user_id, issuer, subject, created_by, created_at, proven_at) VALUES ($1,$2,$3,$4,$5,$5) RETURNING `+userSubjectCols,
+		userID, issuer, subject, by, at))
+	if err != nil {
+		return store.Proof{}, mapErr(err)
+	}
+	return p, mapErr(tx.Commit(ctx))
+}
+
+// RestoreUserSubject deletes the proof's binding and puts back the one that
+// stood before under its own id, in one transaction.
+func (s *Store) RestoreUserSubject(ctx context.Context, p store.Proof) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := affected(tx.Exec(ctx, `DELETE FROM user_subjects WHERE id = $1 AND user_id = $2`, p.Binding.ID, p.Binding.UserID)); err != nil {
+		return err
+	}
+	if b := p.Prev; b != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO user_subjects (id, user_id, issuer, subject, created_by, created_at, proven_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			b.ID, b.UserID, b.Issuer, b.Subject, b.CreatedBy, b.CreatedAt, b.ProvenAt); err != nil {
+			return mapErr(err)
+		}
+	}
+	return mapErr(tx.Commit(ctx))
+}
+
+func (s *Store) ProvenAt(ctx context.Context, username, issuer string) (time.Time, error) {
+	var at *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT max(b.proven_at) FROM user_subjects b JOIN users u ON u.id = b.user_id WHERE u.username = $1 AND b.issuer = $2 AND b.proven_at IS NOT NULL`,
+		username, issuer).Scan(&at)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if at == nil {
+		return time.Time{}, store.ErrNotFound
+	}
+	return at.UTC(), nil
+}
+
+// --- sign-in states (Phase 52) ---
+
+const signinCols = "state_hash, browser_hash, user_id, issuer, expires_at, used_at, created_at"
+
+func (s *Store) CreateSignInState(ctx context.Context, st *store.SignInState) error {
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO signin_states (state_hash, browser_hash, user_id, issuer, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING created_at`,
+		st.StateHash, st.BrowserHash, st.UserID, st.Issuer, st.ExpiresAt.UTC()).Scan(&st.CreatedAt))
+}
+
+func (s *Store) ConsumeSignInState(ctx context.Context, stateHash string, now time.Time) (*store.SignInState, error) {
+	var st store.SignInState
+	err := s.pool.QueryRow(ctx, `UPDATE signin_states SET used_at = $2 WHERE state_hash = $1 AND expires_at > $2 AND used_at IS NULL RETURNING `+signinCols,
+		stateHash, now.UTC()).Scan(&st.StateHash, &st.BrowserHash, &st.UserID, &st.Issuer, &st.ExpiresAt, &st.UsedAt, &st.CreatedAt)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &st, nil
+}
+
+func (s *Store) SweepSignInStates(ctx context.Context, now time.Time) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM signin_states WHERE expires_at <= $1`, now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }

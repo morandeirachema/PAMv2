@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–51 shipped (v0.1.52). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–52 shipped (v0.1.53). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -85,6 +85,7 @@ are written on the standard library.
 | `cmdguard`, `redact` | the deny list on the way in, the scrubber on the way out |
 | `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret, or from a vaulted refresh token |
 | `oauthlogin` | finds an upstream's authorization server and registers PAMvMCP with it as an OAuth client |
+| `signin` | PAMvMCP as an OpenID Connect relying party: a provider's discovery document, the authorization request, the code exchange (Phase 52) |
 | `risk`, `review`, `evidence`, `ocsf`, `siem`, `alert`, `ratelimit` | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
 | `web` | the console: one embedded page in the AS/400 green-screen idiom |
 | `repodocs` | no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code |
@@ -380,6 +381,23 @@ one pair names one human. The decision resolves that binding (§11). Policy and 
 not: `caller.user` and `user:` stay the `sub`, so nothing already written changes meaning.
 Which issuer vouched for it is `caller.user_issuer`, for a rule that must tell two providers'
 users with the same `sub` apart (gap G63).
+
+A binding an administrator states is their word. Where the issuer declares `signin:` (Phase 52),
+the human **proves** one instead: signed on to the console with their own key, they start a
+sign-in (`POST /api/me/subjects/prove`), which answers the provider's authorization URL and sets
+a cookie on that browser. They sign in at the provider, and it sends the same browser back to
+`/api/signin/callback` with a code and the state. The callback completes only with both: the state
+PAMvMCP signed, spent once inside ten minutes, and the cookie of the browser that started it. It
+exchanges the code (PKCE S256; the verifier and the OpenID nonce are derived from the state under
+a key only the servers hold, and stored nowhere), and checks the ID token: signed with the keys
+`jwtid` already holds for the issuer, for PAMvMCP's client, carrying that nonce. Its subject is
+then bound to the human as proven (`user_subjects.proven_at`). This is done in one step that also
+upgrades their own statement, or takes the subject from another human's statement, but never
+from another human's proof. It is recorded (`user.subject_proven`) or undone. With
+`signin: {approvers: proven}` the issuer's users' calls are decided only by humans who have
+proven a subject there (§11, gate 4). The provider's endpoints come from its discovery document,
+read when a sign-in starts and not at startup, so PAMvMCP starts whether or not the provider
+answers.
 
 ## 6. Authorization: three layers, all required
 
@@ -791,7 +809,10 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
    function and the same `Excluded` decide who gets a decision link and what the queue and the
    card show. If the binding cannot be read the gate does not open for anyone: the decision
    is refused (`four-eyes-unchecked`, `503`) and the call stays parked. There is no
-   administrator exception;
+   administrator exception. Where the user's issuer declares `signin: {approvers: proven}`
+   (Phase 52), the decider must also have proven a subject at that issuer (`Broker.Unproven`,
+   which the minting of links asks too): anyone else is refused (`approver-unproven`, `403`),
+   and a proof that cannot be read refuses everyone (`four-eyes-unchecked`);
 5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's
    delete succeeds, so two humans cannot both execute;
 6. the agent still authenticates (its key is still active, or its delegation still resolves);
@@ -1179,7 +1200,7 @@ Eighteen tables, created by numbered SQL files embedded in the binary and applie
 | Area | Tables |
 |---|---|
 | Inventory | `targets`, `credentials`, `target_grants`, `upstream_pins` |
-| Identities | `agent_keys`, `users`, `user_subjects`, `delegations` |
+| Identities | `agent_keys`, `users`, `user_subjects`, `signin_states`, `delegations` |
 | The record | `audit_events`, `chain_events`, `call_args`, `call_results` |
 | Approvals | `parked_calls`, `resume_tokens`, `call_outcomes`, `approval_links` |
 | Keys and state | `key_material`, `settings`, `reviews` |
@@ -1260,7 +1281,7 @@ In this order, about a dozen files carry the whole mechanism:
 | Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`), `internal/api/tool_parked.go` |
 | The stops | `internal/api/killswitch.go`, `internal/api/target_stop.go` |
 | Policy | `internal/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
-| Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go` |
+| Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go`; a proof by sign-in: `internal/api/signin.go`, `internal/signin/signin.go` |
 | The vault | `internal/vault/vault.go`, `internal/store/store.go` (the AAD functions) |
 | The record | `internal/auditchain/auditchain.go`, `internal/store/actions.go` |
 | One tool, start to finish | `internal/api/tool_ssh.go`, then `internal/sshexec/sshexec.go` |
@@ -1278,6 +1299,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-11-30 | Phase 52 (v0.1.53): §5.4 a binding proven by signing in (the start, the cookie, the callback, the ID token, the outcomes); §11 gate 4 the proof an issuer can require; §2 `signin`; the table list gains `signin_states`; §20 the files. |
 | 2026-11-28 | Phase 50 (v0.1.51): §5.4 who the person behind a session is (the issuer beside the `sub`, the binding of a human to the subjects they sign in with); §11 gate 4 resolves it and fails closed; the table list gains `user_subjects`. |
 | 2026-11-28 | Phase 49 (v0.1.50): the review of Phases 45–48; no statement here changed (the lease of §9.7 is now sized from the token request's bound). |
 | 2026-11-28 | Phase 48 (v0.1.49): §9.7 upstreams that need a login (start, callback, the per-call mint with rotation, the end; the pending login as a credential; `user_login`); §2 `oauthlogin`; §9 the credential kinds; §14.2 the table of what replaces what; §16 three rows; §19 two limits; §20 `api/oauth_login.go`. |

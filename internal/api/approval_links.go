@@ -198,6 +198,21 @@ func (s *Server) mintLinks(ctx context.Context, p *store.ParkedCall) ([]alert.Ap
 		return nil, 0
 	}
 	names := eligibleApprovers(users, p, account)
+	// An issuer that requires proven approvers gets links only to humans who
+	// have proven a subject at it (Phase 52), through the Unproven that
+	// Decide asks; a lookup that fails mints none.
+	kept := names[:0]
+	for _, n := range names {
+		unproven, err := s.opts.Broker.Unproven(ctx, p, n)
+		if err != nil {
+			s.log.Error("approval links: whether an approver has proven a subject could not be read; card sent without links", "call", p.CallID, "err", err)
+			return nil, 0
+		}
+		if !unproven {
+			kept = append(kept, n)
+		}
+	}
+	names = kept
 	more := 0
 	if len(names) > alert.MaxLinks {
 		more, names = len(names)-alert.MaxLinks, names[:alert.MaxLinks]
@@ -425,8 +440,13 @@ func (s *Server) linkDecide(w http.ResponseWriter, r *http.Request) {
 	// So does a store that cannot say who the call was made for (Phase 50):
 	// Decide would refuse and leave the call waiting, so the link is not
 	// spent on a refusal the human can retry (gap G60).
-	if _, err := s.opts.Broker.SessionAccount(ctx, o.parked); err != nil {
-		s.log.Error("approval links: the session user's binding could not be read; the link was not spent", "call", callID, "err", err)
+	_, err = s.opts.Broker.SessionAccount(ctx, o.parked)
+	if err == nil {
+		// And whether the human may decide it unproven (Phase 52).
+		_, err = s.opts.Broker.Unproven(ctx, o.parked, approver)
+	}
+	if err != nil {
+		s.log.Error("approval links: the session user's binding, or the approver's proof, could not be read; the link was not spent", "call", callID, "err", err)
 		s.audit(ctx, approver, broker.ActionApprovalRefused, detail+" reason:four-eyes-unchecked"+via)
 		s.linkError(w, r, http.StatusServiceUnavailable, "the user this call was made for could not be resolved; nothing was decided and the call is still waiting. This link still works: try it again in a moment")
 		return

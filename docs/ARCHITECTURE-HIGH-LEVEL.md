@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–51 shipped (v0.1.52) (status column below).
+> Last updated: 2026-11-30 · Reflects: Phases 0–52 shipped (v0.1.53) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -172,6 +172,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **A stop for one target** | An approver or an administrator disables one target with a reason: it is absent for every agent on every replica exactly as an ungranted target is (no listing, every tool refused, no `request_access`, its upstream tools gone from `tools/list`), and its credentials, grants and pinned tools stay. A refused call is recorded as stopped, not failed, so it is nobody's risk signal; enabling restores the target as it was | ✅ Phase 46 |
 | **The human behind a session** | An issuer declared `delegation: user` mints a person's token for an agent, which is bound by the client the token was issued to. The session carries that person: policy reads `caller.user`, every row of the call says for whom, a parked call and a delegation keep the user, that person cannot approve the call, and the session and its resume tokens are bound to agent and person together. The owner stays the accountable human | ✅ Phase 47 |
 | **Who that person is** | An administrator binds a PAMvMCP human to the (issuer, subject) pairs they sign in with. Four-eyes resolves the binding when a decision is taken: that human is refused the calls made for them and gets no decision link, whatever id the token carries, and the queue and the card name them. If the binding cannot be read, nothing is decided. Policy and the record keep the `sub` | ✅ Phase 50 |
+| **A proof of who that person is** | A human signed on to the console signs in at the identity provider in the same browser; PAMvMCP, as that provider's OpenID Connect client, binds the ID token's subject to them as proven. The callback needs the state it minted and the cookie of the browser that started; the code is exchanged with PKCE and the client; the ID token is the issuer's, for the client, with the request's nonce. An issuer can require that only proven humans decide its users' calls. Signing in there signs nobody on to PAMvMCP | ✅ Phase 52 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 | **Kubernetes discovery** | Off by default. With PAMvMCP's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ Phase 37 |
@@ -452,6 +453,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 52 (v0.1.53).** A proof of who the person behind a session is: one component row. The administration listener gains an unauthenticated callback that the provider sends the human's browser to (`/api/signin/callback`); PAMvMCP becomes an OpenID Connect client of the issuers that declare sign-in, reached over the issuer's own TLS roots. No other change to zones or flows. |
 | 2026-11-30 | **Phase 51 (v0.1.52).** The review of Phase 50 (G60–G63). No change to zones or flows: a per-user upstream connection is chosen by the person's `sub` and issuer, and policy can read that issuer (`caller.user_issuer`). |
 | 2026-11-28 | **Phase 50 (v0.1.51).** Who the person behind a session is: one component row; §6.2 the decision excludes the person the call is for, by the binding of who they are and not only by the name in the token. No change to zones or flows. |
 | 2026-11-28 | **Phase 49 (v0.1.50).** The review of Phases 45–48 (G56–G59). No change to zones, components or flows: a lease and a sweep were sized to what they cover, and a page and a message say what they should. |

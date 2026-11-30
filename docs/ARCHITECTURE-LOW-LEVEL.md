@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–51 shipped (v0.1.52). Items marked
+> Last updated: 2026-11-30 · Reflects: Phases 0–52 shipped (v0.1.53). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -197,6 +197,21 @@ written as `Credential.ForUserIssuer`, and `credentials_oauth_login` rebuilt on 
 for_user_issuer, for_user) WHERE kind = 'oauth_login'`: one login per target and person, the same
 `sub` under two issuers being two people (memstore's `CreateCredential` compares the pair). A
 login connected before it carries `''`; storetest `loginIssuer`;
+migration `0036_signin` (Phase 52): `proven_at TIMESTAMPTZ` on `user_subjects` (`userSubjectCols`,
+`scanSubject`; `UserSubject.ProvenAt`, `Made()` = `stated` | `proven`) and the table
+`signin_states(state_hash PK, browser_hash, user_id REFERENCES users ON DELETE CASCADE, issuer,
+expires_at, used_at, created_at)` with an index on `expires_at`. `UserSubjectStore` gains
+`ProveUserSubject(userID, issuer, subject, by, at)` (one transaction holding the pair's row `FOR
+UPDATE`: no row → insert, `created`; the same user's → `proven_at` set, `upgraded` or `again`;
+another user's statement → deleted and the new row inserted, `replaced`; another user's proof →
+`ErrConflict`; a missing user → `ErrNotFound`; the answer, `store.Proof`, carries the row that
+stood before), `RestoreUserSubject(proof)` (delete the proof's row and re-insert the one before
+under its own id, in one transaction) and `ProvenAt(username, issuer)` (the latest `proven_at`,
+`ErrNotFound` for none). `SignInStateStore`: `CreateSignInState` (`ErrNotFound` for a missing user,
+`ErrConflict` for a duplicate hash), `ConsumeSignInState(stateHash, now)` (one conditional `UPDATE
+… SET used_at WHERE … expires_at > now AND used_at IS NULL RETURNING`), `SweepSignInStates(now)`.
+memstore deletes a user's sign-ins in `DeleteUser`; `Reset` truncates the table; storetest
+`subjectProof` and `signInState` (§2.34);
 migration `0031_session_user` (Phase 47): `for_user TEXT NOT NULL DEFAULT ''` on `parked_calls`
 (`parkedCols`) and on `delegations` (`delegationCols`, so the sweep returns it), read and written
 as `SessionUser`; the column is not named `session_user` because `SESSION_USER` is a reserved
@@ -253,7 +268,8 @@ audit. Routes (final set grows per phase):
 | `GET/POST /api/users`, `POST /api/users/{id}/rotate`, `DELETE /api/users/{id}` | manage_users | 1, 17 |
 | `POST /api/users/{id}/subjects` (`{issuer, subject}` → 201 the binding; 400 a malformed pair, 404 no such user, 409 an issuer not declared `delegation: user` or a subject already bound, 503 the trail is down and nothing was bound), `DELETE /api/users/{id}/subjects/{sid}` (200; 404 no such binding of that user; 503 the trail is down and the binding was kept). When the undo fails as well, the 503 says that the binding may stand (or may be gone) with no record of it (gap G62). `GET /api/users` lists each human's `subjects` | manage_users | 50 |
 | `GET /api/audit` | read_audit | 1 |
-| `GET /api/me` | any | 1 |
+| `GET /api/me` (since Phase 52 also `signin_issuers`, the issuers a human may prove a subject at, and `subjects`, their own bindings with `made`; neither for the bootstrap key) | any | 1 |
+| `POST /api/me/subjects/prove` (`{issuer?}` → 200 `{authorization_url, issuer, expires_at, redirect_uri}` and the `pamvmcp_signin` cookie; 403 the bootstrap key or a human with no row, 409 no issuers, no `PAM_PUBLIC_URL`, or an issuer that declares no `signin:`, 400 several sign-in issuers and none named, 502 the provider's discovery document refused) and `GET /api/signin/callback` (no authz: the state and the cookie; 200 proven, 403 another browser, 404 a state forged, spent or expired, 409 a subject another human proved, 502 a refused consent, code or ID token, 503 the trail down and the proof undone) | read_inventory / none | 52 |
 | `POST /mcp`, `GET /mcp` (405), `DELETE /mcp` | agent bearer (`agentAuth`) | 2 |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve\|deny` (`{"reason"}` optional; 404 unknown or expired, 403 not an approver or four-eyes, 409 the agent is no longer valid or the kill switch holds, 503 the decision could not be chained (nothing ran) or its outcome could not be stored (it ran; G53)) | approve | 4 |
 | `GET /api/approvals/{id}/decide?t=` (the call and a form, HTML or JSON; decides nothing), `POST /api/approvals/{id}/decide?t=` (`{decision: approve\|deny, reason}`, form or JSON; a denial needs a reason); served only with `PAM_APPROVAL_LINKS`; a bad link is one `404` | the link itself (a signed, single-use token minted for one human) | 38 |
@@ -1344,7 +1360,77 @@ refusal after the spend, §2.23). An unbinding counts the same way.
 **Limits, stated.** A binding is an administrator's statement; PAMvMCP never sees the person
 authenticate at the identity provider. A call parked before the upgrade is judged by the name
 alone. Bindings of an issuer later removed from the issuers file stay listed and match
-nothing. Migration `0034`, two routes, two actions, no env var.
+nothing. Migration `0034`, two routes, two actions, no env var. (Phase 52 lets the human prove a
+binding, §2.34.)
+
+### 2.34 A binding proven by signing in (`api/signin.go`, `internal/signin`) ✅
+
+Phase 50's binding is an administrator's statement. A human proves one by signing in at the
+identity provider in the browser they are signed on to the console with; the subject of the ID
+token is bound to them as proven. An issuer can then require the proof of whoever decides its
+users' calls.
+
+**The declaration** (`jwtid.Issuer.SignIn`, `jwtid.SignIn{ClientID, ClientSecretFile,
+Approvers}`). Only under `delegation: user`, with a `client_id`, `approvers` empty or `proven`
+(`ApproversProven`), and an `issuer` that is a `WebURL` (https, or http on loopback). The secret
+file is read when the verifier is built (empty or unreadable refuses). `jwtid.New` gives every
+issuer one `webClient` (TLS 1.2, the `ca_file` roots, a bounded request, no redirect), used for
+the JWKS and for sign-in; `SignInClient{Issuer, ClientID, ClientSecret, ApproversProven, HTTP}`
+is what `Verifier.SignIn(issuer)` hands out; `SignInIssuers()` lists them, `ApproversProven(issuer)`
+answers the broker. main refuses to start, and a reload is refused, when an issuer declares
+sign-in and `PAM_PUBLIC_URL` is unset (`signinNeedsPublicURL`).
+
+**The provider** (`internal/signin`). `Discover` reads `<issuer>/.well-known/openid-configuration`
+when a sign-in starts and again at the callback, not at startup, so PAMvMCP's availability does
+not hang on the provider's: the document must name exactly that `issuer`, an authorization and a
+token endpoint that are `WebURL`s, the code flow and PKCE S256 when it lists them, and S256 for a
+public client. `AuthorizationURL` asks `response_type=code`, `scope=openid`, the state, the nonce
+and the S256 challenge. `Exchange` posts the code with the verifier and the client
+(`oauthlogin.PreferredMethod`: Basic or the form with a secret, the id alone without) and returns
+the `id_token`; no error carries the code, the verifier or the secret.
+
+**The start** (`POST /api/me/subjects/prove`, `startProof`). A human with a row, never the
+bootstrap principal. A state `psi1.<nonce>.<mac>` (`stateMAC(signinStateLabel, nonce)` under
+`Options.OAuthStateKey`, the key of Phase 48 under a label of its own); the PKCE verifier and the
+OpenID nonce are MACs of the nonce under two more labels, stored nowhere. 32 random bytes are the
+browser's half, set as the `pamvmcp_signin` cookie (`signinCookieFor`: `HttpOnly`,
+`SameSite=Lax`, `Path=/api/signin/callback`, `Secure` when the public address is https, ten
+minutes); the `signin_states` row holds both hashes, the human and the issuer. Nothing is
+recorded: nothing has changed.
+
+**The callback** (`GET /api/signin/callback`, `signinCallback`, administration mux, no authz).
+The MAC, then `ConsumeSignInState` (the spend); a failure of either is one 404 page, counted by
+`AuthFailures`, recorded as `signin.refused` under `anonymous` once a minute per address. After
+the spend the cookie is cleared, the context is detached from the browser for
+`signinCompletionBudget`, and every refusal is a `signin.refused` row under the human with its
+`reason:`: the cookie (`another-browser`, compared in constant time, also counted by
+`AuthFailures`), the provider's `error`, a missing code, the issuer no longer declaring sign-in,
+discovery, the exchange, `Verifier.VerifyIDToken` (the issuer's own keys through `signed`, the
+half of `Verify` that checks the signature; then `iss` the issuer asked, `aud` the client, `azp`
+when present and required with several audiences, `exp`, `iat`, `nbf`, the nonce in constant
+time, the `sub` held to `validUser`; the resource indicator does not apply). Then
+`ProveUserSubject` (`ErrConflict` → 409, naming who proved it) and `user.subject_proven` through
+`mustAudit`, or `RestoreUserSubject`; a restore that fails is said (gap G62). The page is
+standalone, `default-src 'none'`, no script, and links back to the console.
+
+**Requiring the proof** (`broker.WithProvenApprovers`, installed by `api.New` from
+`approversMustBeProven`; `Broker.Unproven(ctx, p, name)`; `ApprovalStore.ProvenAt`). For a parked
+call with a user and an issuer that requires it, a human with no proven binding at that issuer is
+refused in `Decide` after four-eyes (`ErrApproverUnproven`, chain row `reason:approver-unproven`,
+`decisionAnswer` → 403), with no administrator exception; `mintLinks` mints links only for the
+others; `linkDecide` asks before the spend, so a lookup that fails leaves the link usable (gap
+G60). A lookup that fails is `ErrFourEyesUnchecked`. The requirement is read at each decision, so
+a reload applies at once. A call parked with no issuer is not asked about.
+
+**Shown.** `GET /api/users` lists each binding with `made` and `proven_at` (`subjectView`);
+`GET /api/me` adds `signin_issuers` and the human's own `subjects`. Console: main menu 14, *Prove
+Sign-in* (`prove()`: the POST, then `location.assign` to the provider), and *(proven)* or
+*(stated)* beside each subject on Work with Users.
+
+**Limits, stated.** PAMvMCP sees subjects, not people: two accounts at one provider are two
+subjects. A proof is as good as the browser that holds the PAMvMCP key. A call parked with no
+issuer, before Phase 50, is not subject to the requirement. Migration `0036`, two routes, two
+actions, no env var.
 
 ## 3. Front-door wire flow (per tool call)
 
@@ -1452,13 +1538,15 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `grant.expired` | 23 | actor `system`, written by the minute sweep: `target:` `agent:` `id:` `granted_by:"…"` `expires_at:` |
 | `user.create` / `user.rotate` / `user.delete` | 1, 17 | humans; `user.delete` carries `user:` `role:` (Phase 14) and, when the human was bound to subjects, `subjects_unbound:` (Phase 50) |
 | `user.subject_bound` / `user.subject_unbound` | 50 | actor is the administrator; `user:` (the PAMvMCP username), `id:`, `binding:`, `issuer:` and `subject:` (both quoted, bounded), and on `unbound` `bound_by:`. Written through `mustAudit` after the store's change, which is undone when the trail is down (503). OCSF API Activity, Create and Delete |
+| `user.subject_proven` | 52 | actor is the human who proved; `user:`, `id:`, `binding:`, `issuer:`, `subject:` (quoted, bounded), `outcome:created|upgraded|again|replaced`, `via:signin`, and for a replacement `replaced_user:` and `replaced_binding_by:`. Written through `mustAudit` after the store's change, which `RestoreUserSubject` undoes when the trail is down. OCSF API Activity, Update |
+| `signin.refused` | 52 | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, quoted, bounded, never the code or a token). An OCSF finding |
 | `auth.denied` | 1 | a request refused for a missing capability |
 | `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:`, `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | 21 | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
 | `broker.tool_call.stopped` | 22, 46 | chain and trail, actor is the agent; a call an operator's stop refused. The engaged kill switch (Phase 22): the agent is told `denied`, the row is no policy verdict, and the risk score, the per-minute rate, run denial counts and policy replay do not count it, and no denial alert fires (gap G41). A disabled target (Phase 46): the row follows the call's `requested`, the agent is told `failed: agent not authorized for target` (or the tool's own absent-target refusal) and the row's `reason:` is `target <name> is disabled: <reason>`; the risk score does not count it (§2.30) |
-| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid\|kill-switch\|four-eyes-unchecked`, the last one since Phase 50: who the call was made for could not be resolved, nothing was decided); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs. Since gap G53 a decision whose sealed outcome could not be stored (three attempts) carries `outcome:unstored`, is alerted and answers 503: the decision stands and an approved call ran, but the agent cannot collect it (`broker.ErrOutcomeUnstored`) |
+| `broker.approval.granted` / `.refused` / `.denied` / `.expired` | 4 | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid\|kill-switch\|four-eyes-unchecked\|approver-unproven`; `four-eyes-unchecked` since Phase 50: who the call was made for, or since Phase 52 whether the approver has proven a subject, could not be read, nothing was decided; `approver-unproven` since Phase 52: the issuer requires a proven approver and this one is not); chain actor is the agent with `decider:` and `args_sha256:`. Since Phase 13 the granted/denied append is fail-closed: unwritable → 503, nothing runs. Since gap G53 a decision whose sealed outcome could not be stored (three attempts) carries `outcome:unstored`, is alerted and answers 503: the decision stands and an approved call ran, but the agent cannot collect it (`broker.ErrOutcomeUnstored`) |
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent. For `tool:winrm_exec` (Phase 41) `pattern:` is the deny-list pattern that matched the command or its lower-cased form, or `builtin:<construct>` for a Windows evasion PAMvMCP refuses itself |
 | `http.blocked` | 33 | `http_call` refused a request the target's allow list does not name, before any connection; `target:`, `tool:http_call`, `method:`, `path:` (quoted, bounded), `reason:`; actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A malformed path never gets here: it is `failed` before policy |
 | `k8s.blocked` | 40 | a `k8s_*` call into a namespace the agent's grant on the k8s target does not name (for a delegated call: one some agent in its chain lacks), refused before the token is opened; `target:`, `tool:`, `namespace:` (quoted, bounded), `granted:` (the namespaces it may reach); actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A bad kind or name never gets here: it is `failed` before policy |
@@ -1695,6 +1783,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     A binding names an issuer declared `delegation: user`, is matched byte for byte, names one
     human, and is made and removed on the record or not at all. Policy and the record keep the
     `sub`.
+41. A proof is the human's own, from their own browser, at that provider, for that request
+    (Phase 52). A sign-in completes only with the state PAMvMCP minted, once, inside its window,
+    and the cookie set on the browser that started it; the code is exchanged with its PKCE
+    verifier and the client, and the ID token is the issuer's, for the client, with the nonce of
+    the request. A proven binding is never taken by another proof, and a proof is recorded or
+    undone. Where an issuer requires proven approvers, nobody unproven decides its users' calls
+    or is sent a link for them, administrators included, and a lookup that fails decides nothing
+    and spends no link.
 
 ## 7. Testing
 
@@ -1732,6 +1828,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 52: storetest `subjectProof` (created, upgraded, again and replaced, each undone exactly; another's proof refused and unchanged; a statement over a proof refused; another issuer's subject another's; a missing user; a deleted user's proofs gone; `ProvenAt` per human and issuer, never for a statement) and `signInState` (spent once, never at its expiry, the sweep, the cascade); `signin.TestSignInRoundTrip` (a confidential and a public client), `TestIDTokenRefusals` (twelve claims and keys, and a trusted provider's token for another trusted provider), `TestDiscoveryRefusals` (six documents), `TestExchangeRefusals` (a wrong verifier, a spent code, a wrong secret, another redirect; no error carries a secret), `TestSignInDeclaration`; `broker.TestApproversMustBeProven`; `api.TestAProofIsTheHumansOwn` (dana proves in her own browser and is refused her own call, her link included; the link in erin's browser or a bare one binds nothing; a replacement on record; a proof not taken by a later one; a proof renewed), `TestWhatAProofIsNot` (four forged states, seven spent sign-ins that bind nothing, the bootstrap key, an issuer without sign-in, another provider's document, no public address), `TestOnlyTheProvenDecide` (no link and 403 for the unproven, the bootstrap key and a statement included; bob proven decides; dana proven refused her own), `TestAProofTheTrailCannotRecord` (created, upgraded and replaced, each undone), `TestALinkOutlivesAnUnreadableProof`; `main.TestSignInNeedsAPublicAddress`. Fifteen mutation probes (six on the ID token's claims; the browser check, the undo, the bootstrap refusal, the cookie's attributes, links and decisions for the unproven, the link spent before the proof is read, a proof over another's, the requirement for every issuer) each fail at least one.
 - Phase 50: storetest `userSubject` (five subject shapes bound and resolved; one human per pair whoever asks; the same subject at another issuer is another's; eight near-misses of the pair resolve nobody; removed only as its own user's; a deleted user's bindings gone and a recreated username inheriting none; the issuer round-trips on a parked call and a delegation, and a row without one has none). `agentid.TestDelegationChainKeepsOneIssuer` (a link under another issuer or under none does not continue a chain; a chain that predates the issuer resolves; `Subject()` unchanged). `broker.TestExcluded`, `TestFourEyesByWhoTheUserIs` (unbound decides; a binding made after the park refuses, in any case of the name; another issuer and a row with no issuer resolve nobody and the store is not asked; a store that cannot answer refuses three approvers, lists no queue and claims nothing; afterwards four-eyes holds; the chain's refusal rows by reason), `TestParkedIdentityKeepsTheIssuer`. `alert.TestCardNamesWhoTheUserIs` (both renderings, read as a human reads them). `api.TestThePersonBehindASessionByWhoTheyAre` (the whole flow over a real token issuer: before and after a binding, the card's links, the queue, the link's page, the refusal, the record keeping the `sub`, policy unchanged, a binding made meanwhile against a link already issued, an unbinding, a delegated child's call, a deleted human), `TestWhatABindingMayBe` (fifteen bindings and nine unbindings refused), `TestBindingIsRecordedOrItIsNot` (trail down), `TestNobodyIsWavedThroughUnresolved` (lookup down: 503, 500, no links, still parked). Sixteen mutation probes each fail at least one.
 - Phase 49: `api.TestRefreshLeaseOutlastsARefresh` (the lease exceeds request plus swap for six timeouts; fails against the fixed 45 s from the default up), `TestSlowTokenEndpoint` (a delayed token endpoint, six calls over two replicas, none failing and no token request refused), `TestSweepLeavesALoginBeingCompleted` (a state spent a second before the expiry survives three sweeps inside the grace, is connected and stays; an abandoned login goes past it), `TestTheHumanBehindASession` (the decision link's page and JSON name the user), `TestLoginStartSaysWhyWithoutAFrontDoor`.
 - Phase 48: `oauthlogin.TestDiscover` (three challenge spellings and an MCP or a GET probe; the path-inserted and root well-known forms; eight refusals: a document for another origin, a sibling or a longer path, no server, several without a choice, a server not listed, a non-http scheme, not JSON; another issuer's metadata; no PKCE; plaintext without leave and five malformed target URLs), `TestRegisterAndTokens` (basic, post and public registrations, none without an endpoint; the authorization request's parameters; an exchange refused for another verifier, a spent code, another resource and a wrong secret, with no secret in any error; refresh rotation, a spent token ending the consent, a server that does not rotate, revocation twice); `api.TestOAuthLogin` (seven refused starts; discovery from the upstream's 401, registration, the URL; a pending credential that pins nothing; a restart replacing it; eight callbacks at once over two replicas completing once and leaving the connection whole; a forged and a missing state; the upstream seeing the consenting account's token and an echo redacted; a refresh on the upstream's 401 with the rotated token stored; each replica minting from what the other left; twelve calls at once with every token expired, all executed, one live refresh token and no refused token request; the record holding no token, secret or code; the consent revoked at the server; deletion revoking it there; reconnecting; a target's deletion revoking), `TestOAuthLoginFailures` (no public address; a refused consent; no refresh token; another login's code; expiry and the sweep; three discovery refusals; a public client supplied by hand), `TestOAuthLoginFailsClosed`, `TestOAuthLoginOnAnHTTPTarget`, `TestPerUserLogin` (each call on the connection of the human it is made for, a delegate's too; no fallback for a user without one or for nobody; each session shown its own login; one user's deletion ending one user's); storetest `oauthLogin`; `ocsf`; `config.TestApprovalLinksConfig` (the public address with links off). Probes, each failing the named tests: a refresh with no lease and no fresh read (a concurrent call fails); any login serving any user; the access token not marked opened; deletion without revocation; an unrecorded connection kept; the rotated token not stored; a document not held to its resource; an agent shown every login; the state not spent (a duplicate callback reaches the exchange).
@@ -1750,6 +1847,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 52 (v0.1.53).** A binding proven by signing in (§2.34, §6 invariant 41). `jwtid`: `Issuer.SignIn`, `SignIn`, `ApproversProven`, `SignInClient`, `webClient`, `WebURL`, `signed` (the signature half of `Verify`), `Verifier.SignIn`, `SignInIssuers`, `ApproversProven`, `VerifyIDToken`. New package `internal/signin` (`Provider`, `Discover`, `AuthorizationURL`, `Exchange`); `jwtidtest` is an OpenID provider as well (`OpenID`, `SignIn`, `Refuse`, `TamperIDToken`, `SignIDTokensWith`, `TamperDiscovery`). `store`: `UserSubject.ProvenAt`, `Made`, `Proof`, `ProveUserSubject`, `RestoreUserSubject`, `ProvenAt`, `SignInState`, `SignInStateStore`, migration `0036_signin`, two action constants. `broker`: `ApprovalStore.ProvenAt`, `WithProvenApprovers`, `Unproven`, `ErrApproverUnproven`. `api/signin.go` (two routes, the page, `SweepSignIns`), `subjectView`, `/api/me`'s `signin_issuers` and `subjects`, `mintLinks` and `linkDecide` ask `Unproven`, `decisionAnswer`'s `approver-unproven`. main: `signinNeedsPublicURL` at start and on reload, the sweep. Console: main menu 14 and *(proven)*/*(stated)*. No env var. |
 | 2026-11-30 | **Phase 51 (v0.1.52).** The review of Phase 50 (G60–G63). Migration `0035_credential_user_issuer` (`Credential.ForUserIssuer`, the one-login index per issuer and subject, storetest `loginIssuer`); `jwtid.Verifier.UserIssuers`; `api`: `userRef`, `sessionUserOf` with the issuer, `soleUserIssuer`, `sameIssuer`, `isLoginOf`, `pickLogin`, `loginIssuer`, `loginFor(issuer, user)`, `issuer` on the start and the pin (§2.32); `linkDecide` resolves who the call was made for before the spend (§2.23, §2.33); the kill switch, a target's stop and a binding say when their undo fails; `policy.Caller.UserIssuer`, `caller.user_issuer`, `userIssuerOf` in the rehearsal and the replay (§2.31). Trail rows of a login gain `for_user_issuer:`. No action, no env var, no route. |
 | 2026-11-28 | **Phase 50 (v0.1.51).** The person behind a session, by who they are (§2.33, §6 invariant 40). Migration `0034_user_subjects` (`0033` unused); `store.UserSubject`, `UserSubjectStore` (memstore/pgstore `user_subjects.go`, storetest `userSubject`); `ParkedCall.SessionUserIssuer`, `Delegation.SessionUserIssuer`. `agentid.Identity.UserIssuer`; `ResolveDelegation` holds a chain to one issuer. `jwtid.ValidUser`. `broker`: `ApprovalStore.UserBySubject`, `SessionAccount`, `Excluded`, `ErrFourEyesUnchecked`, `PendingApproval.UserAccount`. `api/user_subjects.go` (two routes, `userView`), `eligibleApprovers(users, p, account)`, `Server.sessionAccount`, `linkView.UserAccount`, `alert.Approval.ForUserAccount`. Actions `user.subject_bound`, `user.subject_unbound`; `user.delete` gains `subjects_unbound:`; refusal reason `four-eyes-unchecked`. Console: users screen options 5, 7, 8. No env var. |
 | 2026-11-28 | **Phase 49 (v0.1.50).** The review of Phases 45–48 (G56–G59). `refreshLeaseFor`, `refreshWaitFor`, `tokenTimeout` and `broker.SettleTimeout`: the refresh lease and the wait derive from the token request's bound (§2.32). `loginCompletionBudget` and `loginSweepGrace`: the callback's named bound and the sweep's grace (§2.32). `linkView.User` (§2.31). `startLogin` answers for a front door that is off before it looks at the public address. `oauthtest.Server.SetTokenDelay`. No migration (`0033` stays unused), no action, no env var, no route. |

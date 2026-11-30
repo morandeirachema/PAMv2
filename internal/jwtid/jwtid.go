@@ -20,6 +20,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/asn1"
@@ -63,6 +64,38 @@ type Issuer struct {
 	// flow of an MCP client acting for a user, or an RFC 8693 token exchange):
 	// `sub` is the human, and the agent is the client the token was issued to.
 	Delegation string `yaml:"delegation"`
+	// SignIn lets a human prove which subject of this issuer is theirs by
+	// signing in at it (Phase 52): PAMvMCP is then an OpenID Connect relying
+	// party of the issuer, with a client registered there by hand. Only for
+	// an issuer declared `delegation: user`.
+	SignIn *SignIn `yaml:"signin"`
+}
+
+// SignIn is an issuer's sign-in client (Phase 52). ClientID is the client
+// registered at the provider with the redirect URI
+// <PAM_PUBLIC_URL>/api/signin/callback; ClientSecretFile holds its secret for
+// a confidential client, read when the issuers are loaded, and is left out
+// for a public one, which PKCE alone binds. Approvers set to ApproversProven
+// makes four-eyes require the proof: a call made for one of this issuer's
+// users is decided only by a human with a proven binding at it.
+type SignIn struct {
+	ClientID         string `yaml:"client_id"`
+	ClientSecretFile string `yaml:"client_secret_file"`
+	Approvers        string `yaml:"approvers"`
+}
+
+// ApproversProven is the one value of SignIn.Approvers besides leaving it out.
+const ApproversProven = "proven"
+
+// SignInClient is what a relying party needs of one issuer's sign-in: who
+// the issuer is, the client PAMvMCP is there, and an HTTP client for its
+// endpoints under the issuer's `ca_file`, following no redirect.
+type SignInClient struct {
+	Issuer          string
+	ClientID        string
+	ClientSecret    string
+	ApproversProven bool
+	HTTP            *http.Client
 }
 
 // Scope policies an issuer may declare.
@@ -155,8 +188,10 @@ func (v *Verifier) Resource() string {
 }
 
 type issuerState struct {
-	cfg         Issuer
-	client      *http.Client
+	cfg    Issuer
+	client *http.Client
+	// signin is the sign-in client (Phase 52), nil without `signin:`.
+	signin      *SignInClient
 	keys        map[string]crypto.PublicKey // by kid; "" when the JWKS names none
 	lastRefresh time.Time                   // the last fetch attempt, successful or not
 	// fetchMu lets one fetch per issuer run at a time, outside the verifier
@@ -181,6 +216,23 @@ func New(issuers []Issuer) (*Verifier, error) {
 			return nil, fmt.Errorf("jwtid: issuer %q listed twice", is.Issuer)
 		}
 		st := &issuerState{cfg: is}
+		web, err := webClient(is)
+		if err != nil {
+			return nil, err
+		}
+		if is.SignIn != nil {
+			sc := &SignInClient{Issuer: is.Issuer, ClientID: is.SignIn.ClientID, ApproversProven: is.SignIn.Approvers == ApproversProven, HTTP: web}
+			if is.SignIn.ClientSecretFile != "" {
+				raw, err := os.ReadFile(is.SignIn.ClientSecretFile) // #nosec G304 -- operator-configured path
+				if err != nil {
+					return nil, fmt.Errorf("jwtid: issuer %q: signin.client_secret_file: %w", is.Issuer, err)
+				}
+				if sc.ClientSecret = strings.TrimSpace(string(raw)); sc.ClientSecret == "" {
+					return nil, fmt.Errorf("jwtid: issuer %q: signin.client_secret_file is empty", is.Issuer)
+				}
+			}
+			st.signin = sc
+		}
 		if is.JWKSFile != "" {
 			raw, err := os.ReadFile(is.JWKSFile) // #nosec G304 -- operator-configured path
 			if err != nil {
@@ -192,25 +244,32 @@ func New(issuers []Issuer) (*Verifier, error) {
 			}
 			st.keys = keys
 		} else {
-			tr := http.DefaultTransport.(*http.Transport).Clone()
-			tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-			if is.CAFile != "" {
-				pem, err := os.ReadFile(is.CAFile) // #nosec G304 -- operator-configured path
-				if err != nil {
-					return nil, fmt.Errorf("jwtid: issuer %q: ca_file: %w", is.Issuer, err)
-				}
-				pool := x509.NewCertPool()
-				if !pool.AppendCertsFromPEM(pem) {
-					return nil, fmt.Errorf("jwtid: issuer %q: ca_file holds no certificate", is.Issuer)
-				}
-				tr.TLSClientConfig.RootCAs = pool
-			}
-			st.client = &http.Client{Timeout: fetchTimeout, Transport: tr,
-				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			st.client = web
 		}
 		v.issuers[is.Issuer] = st
 	}
 	return v, nil
+}
+
+// webClient is how PAMvMCP reaches an issuer over the network, for its JWKS
+// and its sign-in endpoints: TLS 1.2 at least, the roots of `ca_file` when
+// one is set, a bounded request, and no redirect followed.
+func webClient(is Issuer) (*http.Client, error) {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	if is.CAFile != "" {
+		pem, err := os.ReadFile(is.CAFile) // #nosec G304 -- operator-configured path
+		if err != nil {
+			return nil, fmt.Errorf("jwtid: issuer %q: ca_file: %w", is.Issuer, err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("jwtid: issuer %q: ca_file holds no certificate", is.Issuer)
+		}
+		tr.TLSClientConfig.RootCAs = pool
+	}
+	return &http.Client{Timeout: fetchTimeout, Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
 func validate(is Issuer) error {
@@ -233,18 +292,36 @@ func validate(is Issuer) error {
 	if is.Delegation != "" && is.Delegation != DelegationUser {
 		return fmt.Errorf("jwtid: issuer %q: delegation must be %s or left out, got %q", is.Issuer, DelegationUser, is.Delegation)
 	}
-	if is.JWKSURL != "" {
-		u, err := url.Parse(is.JWKSURL)
-		if err != nil || u.Host == "" {
-			return fmt.Errorf("jwtid: issuer %q: jwks_url is not a URL", is.Issuer)
-		}
-		host := u.Hostname()
-		loop := host == "localhost" || net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()
-		if u.Scheme != "https" && !(u.Scheme == "http" && loop) {
-			return fmt.Errorf("jwtid: issuer %q: jwks_url must be https (http only on loopback)", is.Issuer)
+	if is.JWKSURL != "" && !WebURL(is.JWKSURL) {
+		return fmt.Errorf("jwtid: issuer %q: jwks_url must be an https URL (http only on loopback)", is.Issuer)
+	}
+	if si := is.SignIn; si != nil {
+		switch {
+		case !is.UserDelegation():
+			return fmt.Errorf("jwtid: issuer %q: signin is for an issuer declared delegation: %s, whose subjects are people", is.Issuer, DelegationUser)
+		case strings.TrimSpace(si.ClientID) == "" || si.ClientID != strings.TrimSpace(si.ClientID):
+			return fmt.Errorf("jwtid: issuer %q: signin needs client_id, the client registered at the provider", is.Issuer)
+		case si.Approvers != "" && si.Approvers != ApproversProven:
+			return fmt.Errorf("jwtid: issuer %q: signin.approvers must be %s or left out, got %q", is.Issuer, ApproversProven, si.Approvers)
+		case !WebURL(is.Issuer):
+			// Discovery is at <issuer>/.well-known/openid-configuration.
+			return fmt.Errorf("jwtid: issuer %q: signin needs an issuer that is an https URL (http only on loopback): its discovery document is read from there", is.Issuer)
 		}
 	}
 	return nil
+}
+
+// WebURL reports whether raw is an absolute https URL with a host and no
+// user or fragment, or an http one on a loopback host: what PAMvMCP fetches
+// from an issuer.
+func WebURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	host := u.Hostname()
+	loop := host == "localhost" || net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()
+	return u.Scheme == "https" || u.Scheme == "http" && loop
 }
 
 // UserDelegation reports whether the issuer is configured and declared
@@ -349,52 +426,8 @@ func scopesOf(p payload) []string {
 // Verify checks the token's signature and claims and returns what it asserts.
 // Every failure wraps ErrInvalid; the message says why, for the server log.
 func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
-	if v == nil {
-		return Claims{}, fmt.Errorf("%w: no issuers configured", ErrInvalid)
-	}
-	token = strings.TrimSpace(token)
-	if len(token) > maxTokenBytes {
-		return Claims{}, fmt.Errorf("%w: token too long", ErrInvalid)
-	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return Claims{}, fmt.Errorf("%w: not a compact JWS", ErrInvalid)
-	}
-	rawHeader, err := base64.RawURLEncoding.DecodeString(parts[0])
+	st, p, rawPayload, err := v.signed(ctx, token)
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: header encoding", ErrInvalid)
-	}
-	var h header
-	if err := json.Unmarshal(rawHeader, &h); err != nil {
-		return Claims{}, fmt.Errorf("%w: header", ErrInvalid)
-	}
-	switch h.Alg {
-	case "RS256", "ES256", "EdDSA":
-	default:
-		return Claims{}, fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, h.Alg)
-	}
-	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return Claims{}, fmt.Errorf("%w: payload encoding", ErrInvalid)
-	}
-	var p payload
-	if err := json.Unmarshal(rawPayload, &p); err != nil {
-		return Claims{}, fmt.Errorf("%w: payload", ErrInvalid)
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil {
-		return Claims{}, fmt.Errorf("%w: signature encoding", ErrInvalid)
-	}
-	st, ok := v.issuers[p.Iss]
-	if !ok {
-		return Claims{}, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, p.Iss)
-	}
-	key, err := v.keyFor(ctx, st, h.Kid)
-	if err != nil {
-		return Claims{}, err
-	}
-	signingInput := []byte(parts[0] + "." + parts[1])
-	if err := verifySignature(h.Alg, key, signingInput, sig); err != nil {
 		return Claims{}, err
 	}
 	// Claims, only after the signature: an unsigned claim is not a claim.
@@ -440,6 +473,151 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 		}
 	}
 	return c, nil
+}
+
+// signed parses a compact JWS, finds the trusted issuer its `iss` names and
+// checks the signature with that issuer's keys; nothing in the payload is
+// believed before this returns. Verify and VerifyIDToken share it.
+func (v *Verifier) signed(ctx context.Context, token string) (*issuerState, payload, []byte, error) {
+	if v == nil {
+		return nil, payload{}, nil, fmt.Errorf("%w: no issuers configured", ErrInvalid)
+	}
+	token = strings.TrimSpace(token)
+	if len(token) > maxTokenBytes {
+		return nil, payload{}, nil, fmt.Errorf("%w: token too long", ErrInvalid)
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, payload{}, nil, fmt.Errorf("%w: not a compact JWS", ErrInvalid)
+	}
+	rawHeader, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, payload{}, nil, fmt.Errorf("%w: header encoding", ErrInvalid)
+	}
+	var h header
+	if err := json.Unmarshal(rawHeader, &h); err != nil {
+		return nil, payload{}, nil, fmt.Errorf("%w: header", ErrInvalid)
+	}
+	switch h.Alg {
+	case "RS256", "ES256", "EdDSA":
+	default:
+		return nil, payload{}, nil, fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, h.Alg)
+	}
+	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, payload{}, nil, fmt.Errorf("%w: payload encoding", ErrInvalid)
+	}
+	var p payload
+	if err := json.Unmarshal(rawPayload, &p); err != nil {
+		return nil, payload{}, nil, fmt.Errorf("%w: payload", ErrInvalid)
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil, payload{}, nil, fmt.Errorf("%w: signature encoding", ErrInvalid)
+	}
+	st, ok := v.issuers[p.Iss]
+	if !ok {
+		return nil, payload{}, nil, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, p.Iss)
+	}
+	key, err := v.keyFor(ctx, st, h.Kid)
+	if err != nil {
+		return nil, payload{}, nil, err
+	}
+	if err := verifySignature(h.Alg, key, []byte(parts[0]+"."+parts[1]), sig); err != nil {
+		return nil, payload{}, nil, err
+	}
+	return st, p, rawPayload, nil
+}
+
+// SignIn is the sign-in client of an issuer that declares `signin:` (Phase
+// 52), and whether it does.
+func (v *Verifier) SignIn(issuer string) (SignInClient, bool) {
+	if v == nil {
+		return SignInClient{}, false
+	}
+	st, ok := v.issuers[issuer]
+	if !ok || st.signin == nil {
+		return SignInClient{}, false
+	}
+	return *st.signin, true
+}
+
+// SignInIssuers lists the issuers a human can prove a subject at, sorted.
+func (v *Verifier) SignInIssuers() []string {
+	if v == nil {
+		return nil
+	}
+	var out []string
+	for name, st := range v.issuers {
+		if st.signin != nil {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ApproversProven reports whether the issuer requires that whoever decides a
+// call made for one of its users has proven a subject at it (Phase 52).
+func (v *Verifier) ApproversProven(issuer string) bool {
+	sc, ok := v.SignIn(issuer)
+	return ok && sc.ApproversProven
+}
+
+// VerifyIDToken checks an OpenID Connect ID token that the issuer's token
+// endpoint answered a sign-in with (Phase 52) and returns its subject. The
+// signature is the issuer's, by the keys the front door already holds for it;
+// then `iss` must be issuer, `aud` must name clientID and, when it names
+// several, `azp` must be clientID (OpenID Connect Core §3.1.3.7), as it must
+// whenever present; `exp` and `iat` are required and `nbf` honoured; `nonce`
+// must be the one of the request. The subject is held to what a session
+// user's is. The resource indicator of Phase 28 does not apply: an ID token
+// is for this client, not for the MCP resource.
+func (v *Verifier) VerifyIDToken(ctx context.Context, token, issuer, clientID, nonce string) (string, error) {
+	st, p, rawPayload, err := v.signed(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	if p.Iss != issuer || st.cfg.Issuer != issuer {
+		return "", fmt.Errorf("%w: issued by %q, not %q", ErrInvalid, p.Iss, issuer)
+	}
+	var d struct {
+		Azp   *string `json:"azp"`
+		Nonce *string `json:"nonce"`
+	}
+	if err := json.Unmarshal(rawPayload, &d); err != nil {
+		return "", fmt.Errorf("%w: payload", ErrInvalid)
+	}
+	if clientID == "" || !audienceContains(p.Aud, clientID) {
+		return "", fmt.Errorf("%w: the ID token is not for client %q", ErrInvalid, clientID)
+	}
+	var many []string
+	if json.Unmarshal(p.Aud, &many) == nil && len(many) > 1 && d.Azp == nil {
+		return "", fmt.Errorf("%w: the ID token names several audiences and no azp", ErrInvalid)
+	}
+	if d.Azp != nil && *d.Azp != clientID {
+		return "", fmt.Errorf("%w: the ID token was issued to %q (azp)", ErrInvalid, *d.Azp)
+	}
+	if nonce == "" || d.Nonce == nil || subtle.ConstantTimeCompare([]byte(*d.Nonce), []byte(nonce)) != 1 {
+		return "", fmt.Errorf("%w: the ID token's nonce is not this sign-in's", ErrInvalid)
+	}
+	now := v.now()
+	if p.Exp == nil || !now.Before(time.Unix(*p.Exp, 0).Add(skew)) {
+		return "", fmt.Errorf("%w: the ID token has expired or has no expiry", ErrInvalid)
+	}
+	if p.Iat == nil || now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
+		return "", fmt.Errorf("%w: the ID token has no issue time, or one in the future", ErrInvalid)
+	}
+	if p.Nbf != nil && now.Add(skew).Before(time.Unix(*p.Nbf, 0)) {
+		return "", fmt.Errorf("%w: the ID token is not yet valid", ErrInvalid)
+	}
+	if p.Sub == "" {
+		return "", fmt.Errorf("%w: the ID token names no subject", ErrInvalid)
+	}
+	if err := validUser(p.Sub); err != nil {
+		return "", err
+	}
+	return p.Sub, nil
 }
 
 // clientOf reads which client a token from a `delegation: user` issuer was

@@ -40,6 +40,7 @@ type Issuer struct {
 	fetches  atomic.Int64
 	disabled atomic.Bool
 	delay    atomic.Int64 // nanoseconds the JWKS endpoint waits before answering
+	op       openID       // the OpenID provider (oidc.go), off until OpenID is called
 }
 
 // New starts an issuer serving its JWKS at <URL>/jwks.
@@ -64,6 +65,7 @@ func New(t *testing.T, audience string) *Issuer {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(is.jwks())
 	})
+	is.serveOpenID(mux)
 	is.srv = httptest.NewServer(mux)
 	t.Cleanup(is.srv.Close)
 	is.URL = is.srv.URL
@@ -209,7 +211,15 @@ func (is *Issuer) TokenWithKid(t *testing.T, sub, kid string) string {
 	return is.sign(t, "RS256", kid, map[string]any{"iss": is.URL, "sub": sub, "aud": is.Audience, "exp": time.Now().Add(time.Minute).Unix()})
 }
 
-func (is *Issuer) sign(t *testing.T, alg, kid string, payload map[string]any) string {
+// fatal is what sign reports a failure to: a test, or the token endpoint's
+// panicT, which has none.
+type fatal interface {
+	Helper()
+	Fatal(args ...any)
+	Fatalf(format string, args ...any)
+}
+
+func (is *Issuer) sign(t fatal, alg, kid string, payload map[string]any) string {
 	t.Helper()
 	hdr, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": "JWT"})
 	body, _ := json.Marshal(payload)

@@ -34,7 +34,7 @@ and never hands them a credential.</p>
   MCP server, pinned and re-checked on every call. Nothing without a grant.
 - **Who does what**: agents call tools; humans administer, approve and audit, from a REST API
   and a green-screen console. There is no human session proxy.
-- **Status**: **v0.1.52** · Phases 0–51 shipped · Phases 52–53 planned · 14 native tools ·
+- **Status**: **v0.1.53** · Phases 0–52 shipped · Phase 53 planned · 14 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -201,7 +201,7 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-Built phase by phase, every phase functional end to end. Phases 0–51 have shipped; Phases 44,
+Built phase by phase, every phase functional end to end. Phases 0–52 have shipped; Phases 44,
 49 and 51 are the code reviews of Phases 31–43, 45–48 and 50, recorded and closed in
 [Security Gaps](docs/SECURITY-GAPS.md),
 Phase 45 lets a standard MCP client finish an approval (`collect_result` and `withdraw_call`
@@ -211,10 +211,10 @@ login, and Phase 50 lets four-eyes recognise the person behind a session by who 
 administrator binds a human to the subjects they sign in with, and that human cannot approve
 the calls made for them whatever id their token carries. Phase 51's review made a per-user
 upstream connection one person's by `sub` and issuer, and gave policy `caller.user_issuer`.
-Phases 52–53 are planned in the [roadmap](ROADMAP.md): a human who proves a binding by signing
-in at the identity provider in the same browser as their console, so that four-eyes need not
-take an administrator's word for it; and OAuth logins that complete only in the browser that
-started them, with a per-user login the act of the human it is for.
+Phase 52 lets a human prove that binding by signing in at the identity provider in the same
+browser as their console, and an issuer require that only proven humans decide its users' calls.
+Phase 53 is planned in the [roadmap](ROADMAP.md): OAuth logins that complete only in the browser
+that started them, with a per-user login the act of the human it is for.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -273,6 +273,7 @@ one tag each.
 | 49 | Fourth review, one commit each (G56–G59): the lease that serialises an OAuth login's refreshes lasts as long as a refresh can take, the expiry sweep leaves a login that is being completed, the decision link's page says for whom a call was made, a login start says why it is refused | ✅ v0.1.50 |
 | 50 | The person behind a session, by who they are: a human bound to the (issuer, subject) pairs they sign in with cannot approve the calls made for them, gets no decision link, and is named in the queue and on the card; policy and the record keep the `sub` | ✅ v0.1.51 |
 | 51 | Fifth review, one commit each (G60–G63): a per-user upstream connection is one person's by `sub` and issuer, a decision link is not spent on a refusal that leaves the call waiting, an undo that fails is said, and policy can name the issuer of `caller.user` | ✅ v0.1.52 |
+| 52 | A binding proven by signing in: a human signed on to the console signs in at the identity provider in the same browser and the ID token's subject is bound to them as proven (OpenID Connect, PKCE, a nonce, a cookie that ties the callback to that browser); an issuer can require that only proven humans decide its users' calls | ✅ v0.1.53 |
 
 ## Quick start
 

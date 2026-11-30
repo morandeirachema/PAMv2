@@ -20,6 +20,42 @@ type UserSubject struct {
 	Subject   string    `json:"subject"`
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
+	// ProvenAt is when the human last proved the binding by signing in at
+	// the issuer (Phase 52); nil for an administrator's statement.
+	ProvenAt *time.Time `json:"proven_at,omitempty"`
+}
+
+// How a binding was made (Phase 52).
+const (
+	SubjectStated = "stated"
+	SubjectProven = "proven"
+)
+
+// Made is SubjectProven for a binding the human proved, SubjectStated for one
+// an administrator stated.
+func (b UserSubject) Made() string {
+	if b.ProvenAt != nil {
+		return SubjectProven
+	}
+	return SubjectStated
+}
+
+// What a proof did to the bindings (Phase 52), as Proof.Outcome says.
+const (
+	ProofCreated  = "created"  // nobody was bound to the subject
+	ProofUpgraded = "upgraded" // the same human's stated binding is now proven
+	ProofAgain    = "again"    // the same human proved it again
+	ProofReplaced = "replaced" // another human's stated binding gave way
+)
+
+// Proof is what ProveUserSubject did: the binding as it now stands, and the
+// one that stood before (nil for ProofCreated; the same row before it was
+// proven, or proven again; another human's for ProofReplaced), so that
+// RestoreUserSubject can put things back exactly.
+type Proof struct {
+	Binding UserSubject
+	Prev    *UserSubject
+	Outcome string
 }
 
 // UserSubjectStore keeps the bindings between humans and the subjects they
@@ -37,4 +73,16 @@ type UserSubjectStore interface {
 	UserBySubject(ctx context.Context, issuer, subject string) (*User, error)
 	// ListUserSubjects returns every binding, ordered by id.
 	ListUserSubjects(ctx context.Context) ([]UserSubject, error)
+	// ProveUserSubject binds (issuer, subject) to user userID as proven at
+	// `at`, in one step (Phase 52): a new binding, the same human's binding
+	// proven, or another human's stated binding replaced. Another human's
+	// proven binding is ErrConflict, and nothing changes; a user that does
+	// not exist is ErrNotFound. by is the human, for CreatedBy.
+	ProveUserSubject(ctx context.Context, userID int64, issuer, subject, by string, at time.Time) (Proof, error)
+	// RestoreUserSubject undoes a proof: p.Binding goes and p.Prev, when
+	// there is one, stands again as it was, under its own id.
+	RestoreUserSubject(ctx context.Context, p Proof) error
+	// ProvenAt is when the human named username last proved a binding at
+	// issuer, or ErrNotFound when they hold no proven binding there.
+	ProvenAt(ctx context.Context, username, issuer string) (time.Time, error)
 }
