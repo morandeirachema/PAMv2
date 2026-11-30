@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–50 (v0.1.51). Every section is live.
+> Last updated: 2026-11-30 · Reflects: Phases 0–51 (v0.1.52). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2565,6 +2565,7 @@ and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 51 (v0.1.52): §6.3.4 `caller.user_issuer`; §7 the attribute; §7.1 the rehearsal's issuer; each user's own login names the issuer, and a login from before; §10.1 an undo that fails; §10.2 a link refused without being spent; §13 two rows. |
 | 2026-11-28 | Phase 50 (v0.1.51): new §5.1 (binding a human to the subjects they sign in with); §4.1 the console's user options; §6.3.4 the limit on four-eyes now points at the binding; §10 `user_account`, the card's wording and `four-eyes-unchecked`; §13 five rows. |
 | 2026-11-28 | Phase 49 (v0.1.50): §11.1 a pending login is removed a couple of minutes after its ten; §10 the page a decision link opens shows *For user*; §13 the refusal of a login start when the front door is off. |
 | 2026-11-28 | Phase 48 (v0.1.49): §11.1 an upstream that needs a login (`oauth_login`: starting one, what PAMvMCP discovers and checks, what rests where, rotation, ending it, each user's own login); §3 `PAM_PUBLIC_URL` without links; §6.2 the pointer; §13 seven rows. |

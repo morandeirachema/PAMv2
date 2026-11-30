@@ -5,7 +5,7 @@ Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. T
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-28).** Phases 0–50 shipped on `main` (v0.1.51; Phase 49 is the review of Phases 45–48 and changes no store; Phase 50 adds migration `0034_user_subjects`, covered by the contract suite's `userSubject` case, and `0033` names no file); Phase 44 is the review of
+**State (2026-11-30).** Phases 0–51 shipped on `main` (v0.1.52; Phase 49 is the review of Phases 45–48 and changes no store; Phase 50 adds migration `0034_user_subjects`, covered by the contract suite's `userSubject` case, and `0033` names no file; Phase 51, the review of Phase 50, adds `0035_credential_user_issuer`, covered by the `loginIssuer` case); Phase 44 is the review of
 Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `pgstore` job (the list in §2),
 Phase 45 changes no store, Phase 46 adds migration `0030_target_disabled` and
 `TestTargetStopAcrossReplicasPostgres` to the same job, Phase 47 adds migration
@@ -128,7 +128,7 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 
 ## 4. What comes after
 
-Phases 0–50 have shipped; Phases 51–53 are planned in `ROADMAP.md` (2026-11-30), and none of them
+Phases 0–51 have shipped; Phases 52–53 are planned in `ROADMAP.md` (2026-11-30), and neither
 needs a machine of its own. Phase 52 adds migration `0036` and Phase 53 adds `0037`, both
 covered by the contract suite in CI's `pgstore` job. With GitHub Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink

@@ -801,7 +801,7 @@ The closing run is shipped. What the record said was open, and where it went:
 - ~~No code review has covered Phases 45–48~~: done, Phase 49 (G56–G59, closed).
 - ~~Four-eyes by name~~ (Phase 47): done, Phase 50.
 - **No code review has covered Phase 50** (`v0.1.50..v0.1.51`). It was built with mutation
-  probes and a run against the binary, which is not a review: planned, Phase 51.
+  probes and a run against the binary, which is not a review: done, Phase 51 (G60–G63, closed).
 - **A binding is a statement, not a proof** (Phase 50): an administrator says which subject a
   human signs in with. Proving it takes that human signing in to PAMvMCP through the same
   identity provider: planned, Phase 52.
@@ -825,6 +825,9 @@ The closing run is shipped. What the record said was open, and where it went:
 > mechanism has bound to a human, and only for a subject that human has proven. Phase N ships as
 > `v0.1.(N+1)` and keeps migration `00(N−16)` whether or not it uses it.
 >
+> Phase 51 shipped on 2026-11-30 (v0.1.52): four findings, all closed. One of them (G61) took over
+> the issuer that Phase 53 was to put on a per-user connection.
+>
 > What does not change: humans still sign on to the console and the API with their own key, as
 > they do today. Signing in at the identity provider proves who a human is there. It does not
 > replace that key and it opens no session of its own. There is still no human session proxy.
@@ -835,19 +838,35 @@ The closing run is shipped. What the record said was open, and where it went:
 | A binding is an administrator's statement: nothing checks that the subject is that human's, and a human nobody bound can approve the calls made for them | Phase 50, known boundary | 52 |
 | A login link is a bearer for one consent: whoever opens it connects their own upstream account, as the user it was started for | Phase 48; What is left (after Phase 50) | 53 |
 
-### Phase 51 — Fifth review, one commit each ⬜
+### Phase 51 — Fifth review, one commit each (gaps G60–G63) ✅ (2026-11-30, v0.1.52)
 
-- A code review of Phase 50 (`v0.1.50..v0.1.51`), which no audit has covered: the 26 non-test
-  Go files it added or changed (about 780 lines), migration `0034`, the console's Work with
-  Users screens, and the path a call or a decision takes to reach them. The findings go in
-  [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) from G60 on, found by Phase 49's method. The
-  toolchain is run for real, with `gosec` at every confidence over the new code as well as CI's
-  settings. The living documents are compared with the code by script: variables, routes,
-  actions, migrations and the tests this roadmap names. Each behavioural finding is reproduced
-  by a throwaway probe before it is recorded.
-- Closed one commit each, in order of severity, every code fix with a test that fails on the
-  code before it. A review that finds nothing says so, with what it ran.
-- Migration `0035` is reserved for it.
+- A code review of Phase 50 (`v0.1.50..v0.1.51`), which no audit had covered, is recorded in
+  [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md). It read every non-test source the phase added
+  or changed (26 files, about 730 added lines) and the paths a call and a decision take to reach
+  them, and it read again every place that keys a person on the `sub` alone, since the phase made
+  a person an (issuer, subject). The toolchain was run for real (`gosec` at every confidence over
+  the whole tree as well as CI's). The living documents were compared with the code by script
+  (73 variables, 76 routes, 89 actions, the migrations, the tests this roadmap names). The
+  behavioural findings were reproduced by throwaway probes before they were recorded. One Medium
+  (G61), two Low (G60, G62), one Hardening (G63); no High.
+- Closed one commit each, most severe first:
+  - G61: a per-user upstream connection is one person's, by `sub` and issuer
+    (`for_user_issuer`, migration `0035`). The same `sub` from another user issuer rode it
+    before. A start or a pin names the issuer while several are declared, and a login kept from
+    before serves the one user issuer while exactly one is declared.
+  - G60: a decision link is not spent on a refusal that leaves the call waiting (a binding that
+    cannot be read), and says it still works.
+  - G62: an undo that fails is said, not answered as "not changed". This covers the kill switch,
+    a target's stop, a binding and an unbinding.
+  - G63: `caller.user_issuer`, the issuer that vouched for `caller.user`, read by the rehearsal
+    and the replay as well.
+- Also: CI's `actions/checkout` and `actions/setup-go` moved to their Node 24 releases (v7), and
+  every job is pinned to `ubuntu-24.04`. A test of the runs order no longer races the clock.
+- **Proof**: storetest `loginIssuer`; `policy.TestCallerUserIssuer`; `api.TestALoginIsOnePersons`,
+  `TestALinkOutlivesAnUncheckedRefusal`, `TestAnUndoThatFailsIsSaid`, `TestPolicyKnowsWhoseUser`.
+  Each code fix's test fails on the code before it, and 16 mutation probes each fail at least one.
+- Migration `0035_credential_user_issuer`; no new action, no env var, no route. A login's trail
+  rows gain `for_user_issuer:`; the start and the pin take `issuer`.
 
 ### Phase 52 — A binding proven by signing in ⬜
 
@@ -930,10 +949,9 @@ it, and a per-user login is the act of the human it is for.
   `POST /api/targets/{id}/oauth/start`). It is refused, with a pointer to the human's own
   start. A human disconnects their own login with `DELETE /api/me/logins/{id}`, which revokes
   it at the server as an administrator's delete does.
-- A per-user connection carries the issuer beside the user (`for_user_issuer`). A call is
-  served only by the connection whose (issuer, subject) is the session's, so the same `sub`
-  under another user issuer never rides it. A connection made before the upgrade carries no
-  issuer and serves the `sub` as before until it is deleted, as a parked call does in Phase 50.
+- A per-user connection is already one person's, by `sub` and issuer (Phase 51, gap G61). Here
+  the human's own start takes the issuer from the subject they proved, never from a field they
+  type.
 - An agent refused for want of a connection is told where one is made: on the human's own
   console, after *Prove sign-in*.
 - Known boundary: the consent is given at the upstream's authorization server, which PAMvMCP
@@ -942,17 +960,14 @@ it, and a per-user login is the act of the human it is for.
 - **Proof** (planned):
   - a consent URL completed in another browser connects nothing, for a shared login and for a
     per-user one;
-  - dana connects her own login and her agent's calls ride it, while a session with her `sub`
-    from another user issuer is refused;
+  - dana connects her own login, for the subject she proved, and her agent's calls ride it;
   - an administrator's start for dana is refused;
   - erin cannot start a login for dana's subject;
-  - a connection from before the upgrade keeps serving until it is deleted;
   - deleting her own login revokes it at the server.
 
   Mutation probes, each of which fails at least one of these tests.
-- Migration `0037`: `for_user_issuer` on `credentials`; the browser's hash and the starting
-  human on `oauth_logins`. Two routes. The `user` field of the administrator's start is
-  retired.
+- Migration `0037`: the browser's hash and the starting human on `oauth_logins`. Two routes.
+  The `user` and `issuer` fields of the administrator's start are retired.
 
 ## Sources for the plan (read 2026-10-22)
 
