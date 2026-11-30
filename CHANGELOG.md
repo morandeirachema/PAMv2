@@ -25,6 +25,10 @@ All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROAD
   (`agent_purpose`), the card and the link's page show it beside each call; a plan's own purpose
   is shown quoted, as the agent's words.
 - Migration `0042_plans`.
+- Fix: a SIEM exporter stopped while it renewed its lease now frees it. The database may commit
+  a lease write whose client was cancelled; the exporter recognises the lease as its own by its
+  nonce and releases it, instead of leaving it held until expiry and delaying the next replica's
+  takeover by that long.
 - Roadmap: a deep reading of the PAM Leaders, the identity providers and the agent standards
   (`docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md`) amends the planned Phases 58, 59 and 61. It
   adds re-evaluation of policy when an approved call runs and the agent's purpose in policy

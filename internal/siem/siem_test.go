@@ -425,3 +425,46 @@ func drainType(r *alert.Recorder, typ string) int {
 	}
 	return n
 }
+
+// cutShort is a store whose lease writes, once armed, take effect and still
+// answer a cancellation: what a query the shutdown interrupted can do, since
+// the database may commit it after the client stopped waiting.
+type cutShort struct {
+	*memstore.Memstore
+	armed atomic.Bool
+}
+
+func (c *cutShort) SwapSetting(ctx context.Context, key, old, val string) error {
+	if err := c.Memstore.SwapSetting(ctx, key, old, val); err != nil || key != LeaseKey || !c.armed.Load() {
+		return err
+	}
+	return context.Canceled
+}
+
+// TestLeaseReleasedAfterARenewalCutShort: a renewal the shutdown interrupted
+// may have been written all the same; stopping still frees the lease, which
+// the exporter knows for its own by its nonce, and never frees another's.
+func TestLeaseReleasedAfterARenewalCutShort(t *testing.T) {
+	ctx := context.Background()
+	st := &cutShort{Memstore: memstore.New()}
+	appendRows(t, st.Memstore, 2, "user.create")
+	clk := newClock()
+	a, _ := New(st, Config{Sink: newCollector(t).sink(t, "", ""), Batch: 10, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "a"})
+	a.step(ctx)
+	st.armed.Store(true)
+	clk.Add(time.Second)
+	a.step(ctx) // renews: written, answered "cancelled"
+	st.armed.Store(false)
+	a.release(ctx)
+	if lease, _ := st.GetSetting(ctx, LeaseKey); lease != leaseFree {
+		t.Fatalf("lease after a stop that followed a renewal cut short: %q", lease)
+	}
+	// Another replica's lease is never ours to free.
+	b, _ := New(st, Config{Sink: newCollector(t).sink(t, "", ""), Batch: 10, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "b"})
+	b.step(ctx)
+	held, _ := st.GetSetting(ctx, LeaseKey)
+	a.release(ctx)
+	if lease, _ := st.GetSetting(ctx, LeaseKey); lease != held || lease == leaseFree {
+		t.Fatalf("a freed b's lease: %q, was %q", lease, held)
+	}
+}
