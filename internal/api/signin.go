@@ -208,7 +208,8 @@ func (s *Server) startProof(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(b)
 	browser := base64.RawURLEncoding.EncodeToString(b)
 	expires := time.Now().UTC().Add(signinTTL)
-	if err := s.store.CreateSignInState(ctx, &store.SignInState{StateHash: auth.TokenHash(state), BrowserHash: auth.TokenHash(browser), UserID: u.ID, Issuer: c.Issuer, ExpiresAt: expires}); err != nil {
+	if err := s.store.CreateSignInState(ctx, &store.SignInState{StateHash: auth.TokenHash(state), BrowserHash: auth.TokenHash(browser), UserID: u.ID, Issuer: c.Issuer,
+		IssRequired: prov.IssParameter, ExpiresAt: expires}); err != nil {
 		writeError(w, http.StatusInternalServerError, "store error; nothing was started")
 		return
 	}
@@ -259,6 +260,14 @@ func (s *Server) signinCallback(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, reason, shown string) {
 		s.audit(ctx, u.Username, store.ActionSignInRefused, fmt.Sprintf("user:%s issuer:%s ip:%s reason:%s", u.Username, broker.Field(st.Issuer, 256), broker.Field(ip, 64), broker.Field(reason, 200)))
 		s.signinPage(w, status, signinPageData{Error: shown})
+	}
+	// The provider that answered must be the one the sign-in was started at
+	// (RFC 9207, Phase 56), checked before the response's `error` or code is
+	// read: a code from another provider reaches no token endpoint.
+	if ok, why := issAccepted(q, st.Issuer, st.IssRequired); !ok {
+		s.opts.AuthFailures.Allow(ip)
+		fail(http.StatusForbidden, "issuer: "+why, "This answer did not come from the identity provider the sign-in was started at. Nothing was bound; start again from the console.")
+		return
 	}
 	// The browser that started the sign-in, and no other: a link carried to
 	// another browser, or a callback forged into this one, proves nothing.

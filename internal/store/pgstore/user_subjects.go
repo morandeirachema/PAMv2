@@ -129,17 +129,17 @@ func (s *Store) ProvenAt(ctx context.Context, username, issuer string) (time.Tim
 
 // --- sign-in states (Phase 52) ---
 
-const signinCols = "state_hash, browser_hash, user_id, issuer, expires_at, used_at, created_at"
+const signinCols = "state_hash, browser_hash, user_id, issuer, expires_at, used_at, created_at, iss_required"
 
 func (s *Store) CreateSignInState(ctx context.Context, st *store.SignInState) error {
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO signin_states (state_hash, browser_hash, user_id, issuer, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING created_at`,
-		st.StateHash, st.BrowserHash, st.UserID, st.Issuer, st.ExpiresAt.UTC()).Scan(&st.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO signin_states (state_hash, browser_hash, user_id, issuer, expires_at, iss_required) VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`,
+		st.StateHash, st.BrowserHash, st.UserID, st.Issuer, st.ExpiresAt.UTC(), st.IssRequired).Scan(&st.CreatedAt))
 }
 
 func (s *Store) ConsumeSignInState(ctx context.Context, stateHash string, now time.Time) (*store.SignInState, error) {
 	var st store.SignInState
 	err := s.pool.QueryRow(ctx, `UPDATE signin_states SET used_at = $2 WHERE state_hash = $1 AND expires_at > $2 AND used_at IS NULL RETURNING `+signinCols,
-		stateHash, now.UTC()).Scan(&st.StateHash, &st.BrowserHash, &st.UserID, &st.Issuer, &st.ExpiresAt, &st.UsedAt, &st.CreatedAt)
+		stateHash, now.UTC()).Scan(&st.StateHash, &st.BrowserHash, &st.UserID, &st.Issuer, &st.ExpiresAt, &st.UsedAt, &st.CreatedAt, &st.IssRequired)
 	if err != nil {
 		return nil, mapErr(err)
 	}

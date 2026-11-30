@@ -209,6 +209,8 @@ type Server struct {
 	loginMemo loginRefusalMemo
 	// signinMemo throttles signin.refused rows per address (Phase 52).
 	signinMemo linkRefusalMemo
+	// clientKey caches the keys PAMvMCP signs client assertions with (Phase 56).
+	clientKey clientKeyCache
 }
 
 // New wires the REST API over a store, a vault and a human-key resolver. It
@@ -233,6 +235,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	s.userSubjectRoutes()
 	s.signinRoutes() // Phase 52: a binding proven by signing in
 	s.oauthLoginRoutes()
+	s.clientKeyRoutes() // Phase 56: the client metadata document, its keys
 	s.siemRoutes()
 	if opts.AdminMCP && !s.mcpEnabled() {
 		return nil, errors.New("api: Options.AdminMCP needs the MCP front door (Agents and Broker)")

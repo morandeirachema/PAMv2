@@ -55,6 +55,8 @@ var findingExact = map[string]bool{
 	// expired.
 	store.ActionOAuthLoginFailed:  true,
 	store.ActionOAuthLoginRefused: true,
+	// Phase 56: an upstream refused a call for a scope its login lacks.
+	store.ActionOAuthScopeChallenged: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below

@@ -168,6 +168,18 @@ type Credential struct {
 	// is read as the one user issuer while exactly one is declared.
 	ForUserIssuer string     `json:"for_user_issuer,omitempty"`
 	ConnectedAt   *time.Time `json:"connected_at,omitempty"`
+	// AuthIssuer, Registration and ScopeChallenge apply to Kind=oauth_login
+	// (Phase 56). AuthIssuer is the authorization server the login was made
+	// with, as its validated metadata names it: its client is never presented
+	// to another server, and the `iss` of the authorization response must be
+	// it (RFC 9207). Registration is how the client was obtained: manual (named
+	// at the start), metadata (PAMvMCP's Client ID Metadata Document, no
+	// secret) or dcr (dynamic registration, the fallback). ScopeChallenge is
+	// the scopes an upstream said the login lacks (insufficient_scope), which
+	// a step-up login asks for.
+	AuthIssuer     string `json:"auth_issuer,omitempty"`
+	Registration   string `json:"registration,omitempty"`
+	ScopeChallenge string `json:"scope_challenge,omitempty"`
 }
 
 // Connected reports whether an oauth_login credential's consent was completed.

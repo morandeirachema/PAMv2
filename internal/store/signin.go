@@ -12,10 +12,14 @@ import (
 // present too; UserID is the human the proof is for. UsedAt is set by the one
 // conditional update that spends it.
 type SignInState struct {
-	StateHash   string     `json:"-"`
-	BrowserHash string     `json:"-"`
-	UserID      int64      `json:"user_id"`
-	Issuer      string     `json:"issuer"`
+	StateHash   string `json:"-"`
+	BrowserHash string `json:"-"`
+	UserID      int64  `json:"user_id"`
+	Issuer      string `json:"issuer"`
+	// IssRequired records that the provider said every authorization
+	// response names its issuer (Phase 56, RFC 9207): a callback without
+	// `iss` is then refused.
+	IssRequired bool       `json:"iss_required"`
 	ExpiresAt   time.Time  `json:"expires_at"`
 	UsedAt      *time.Time `json:"used_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`

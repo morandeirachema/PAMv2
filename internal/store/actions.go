@@ -76,6 +76,12 @@ const (
 	ActionOAuthLoginRefused   = "oauth.login_refused"
 	ActionOAuthLoginExpired   = "oauth.login_expired"
 	ActionOAuthTokenRotated   = "oauth.token_rotated"
+	// Phase 56: an administrator rotated the key PAMvMCP signs its client
+	// assertions with, and an upstream answered a call that its login lacks
+	// a scope (insufficient_scope): the login records the scopes, and the
+	// human it is for connects again with them.
+	ActionOAuthClientKeyRotated = "oauth.client_key_rotated"
+	ActionOAuthScopeChallenged  = "oauth.scope_challenged"
 	// Phase 50: an administrator bound a human to a subject they sign in
 	// with at a `delegation: user` issuer, or removed such a binding.
 	ActionUserSubjectBound   = "user.subject_bound"

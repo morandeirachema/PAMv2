@@ -339,9 +339,13 @@ address. `issuer` may be left out while only one issuer declares sign-in.
 
 The callback checks, in order:
 1. the state: signed by PAMvMCP, never used, and inside its ten minutes;
-2. the cookie of the browser that started it;
-3. the code, exchanged at the provider's token endpoint with the PKCE verifier and the client;
-4. the ID token: the issuer's signature, by the keys PAMvMCP already holds for it; `iss`; `aud`
+2. which provider answered (RFC 9207, Phase 56): an `iss` in the response must be the issuer
+   exactly, and one is required where the provider's discovery document promises it
+   (`authorization_response_iss_parameter_supported`), before the response's code or `error`
+   is read;
+3. the cookie of the browser that started it;
+4. the code, exchanged at the provider's token endpoint with the PKCE verifier and the client;
+5. the ID token: the issuer's signature, by the keys PAMvMCP already holds for it; `iss`; `aud`
    naming the client; `azp` when present; `exp` and `iat`; and the nonce of this sign-in.
 
 Then the binding:
@@ -2492,7 +2496,8 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"notes","kind":
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start
 # {"authorization_url":"https://auth.example.com/authorize?…","expires_at":"…","credential_id":7,
 #  "authorization_server":"https://auth.example.com","token_endpoint":"https://auth.example.com/token",
-#  "client_id":"…","registered":true,"redirect_uri":"https://pam.example.com/api/oauth/callback"}
+#  "client_id":"https://pam.example.com/oauth/client.json","registration":"metadata","registered":false,
+#  "redirect_uri":"https://pam.example.com/api/oauth/callback"}
 # 3. in that same browser, sign in to the upstream and consent.
 #    The browser lands on PAMvMCP: "Connected: notes".
 # 4. pin and grant as in §11.
@@ -2511,13 +2516,73 @@ What PAMvMCP does at step 2, in order: it asks the target without a credential a
 its `401`, where the resource's metadata is (RFC 9728; or tries the well-known path); checks
 that the document is about *this* target; reads the authorization server's own metadata (RFC
 8414, or OpenID Connect discovery) and checks it is that server's; refuses a server that does
-not offer PKCE `S256`; registers itself there (RFC 7591), unless you supply
-`{"client_id": …, "client_secret": …}` for a client you registered by hand (no secret = a public
-client); and builds an authorization-code request with PKCE, naming the target as the
-`resource` (RFC 8707). **Read `authorization_server` in the answer before you consent**: the
+not offer PKCE `S256`; becomes its client in the order MCP 2026-07-28 prescribes (below); and
+builds an authorization-code request with PKCE, naming the target as the `resource` (RFC 8707). **Read `authorization_server` in the answer before you consent**: the
 upstream chose it, and it is who you are about to sign in to. If the resource lists several,
 the start is `502` naming them, and you choose with `{"authorization_server": …}`. `scope`
 defaults to what the resource says it wants.
+
+**How PAMvMCP becomes the server's client** (Phase 56), in this order; the start's answer and
+the `oauth.login_started` row say which (`registration`, `registered:<how>`):
+
+1. **A client you name** (`manual`): `{"client_id": …, "client_secret": …}` for one you
+   registered by hand (no secret = a public client).
+2. **The client a start made again keeps** (`kept`): the one the login it replaces had, but only
+   when the server is the same issuer at the same token endpoint. A client is never presented to
+   another server: a resource that moves to another authorization server, even one sharing a
+   host and endpoints, gets a new client.
+3. **PAMvMCP's Client ID Metadata Document** (`metadata`), where the server says
+   `client_id_metadata_document_supported` and takes `private_key_jwt` with ES256. Then:
+   - PAMvMCP's `client_id` is the URL of a document it publishes at
+     `<PAM_PUBLIC_URL>/oauth/client.json`: its name, its one redirect URI (the login callback),
+     and the key set at `<PAM_PUBLIC_URL>/oauth/jwks.json`.
+   - At the token endpoint PAMvMCP authenticates with a JWT it signs for that server alone
+     (RFC 10070: the server's issuer as the audience, typed `client-authentication+jwt`, good for
+     a minute, used once).
+   - **The login holds no client secret at all.** The server must be able to fetch the document,
+     so `PAM_PUBLIC_URL` must be https and reachable from it.
+4. **Dynamic registration** (`dcr`), which MCP 2026-07-28 deprecates and keeps as the fallback:
+   PAMvMCP registers as a web application (RFC 7591).
+
+A server that cannot reach your public address would refuse the document: ask for registration
+with `{"registration": "dcr"}`. `{"registration": "metadata"}` insists on the document and is
+`409` where the server or the address cannot have it.
+
+**The signing key** is PAMvMCP's own (ES256), made on first use and kept under custody: sealed
+by the vault into key material, like the audit chain's keys, the same on every replica. An
+administrator rotates it with `POST /api/oauth/client-key/rotate`, which answers the new key's
+`kid` and the one it replaces. The new key signs from then on; the one before stays published
+beside it, so a server that cached the key set a moment earlier is not left behind. The next
+rotation drops it. Recorded as `oauth.client_key_rotated from:<kid> to:<kid>`.
+
+**Which server answered** (RFC 9207, Phase 56). The callback compares the response's `iss` with
+the authorization server the login was started with, exactly, character for character, before
+it reads anything else the response says, its `error` included:
+- an `iss` that is another server's is refused;
+- a missing one is refused where the server said in its metadata that it always sends one
+  (`authorization_response_iss_parameter_supported`);
+- otherwise a missing one is accepted.
+
+A mix-up (one server's code sent to a login started with another) therefore connects nothing.
+Its code reaches no token endpoint, and an `error` it carries is neither shown nor acted on
+(`oauth.login_failed stage:issuer`). A login pending across the upgrade has no server recorded
+and cannot complete: start it again.
+
+**When the upstream says the login lacks a scope** (Phase 56). An upstream may refuse a call
+because the token has too few scopes: 403 with a `Bearer error="insufficient_scope"` challenge
+naming the scopes it needs. PAMvMCP cannot ask the human for more, because they are not in the
+call. So:
+- the scopes are recorded on the login (`scope_challenge`);
+- the call fails, telling the agent who must connect again (an administrator, or the user for
+  a per-user login);
+- `oauth.scope_challenged` is recorded and alerted (an `http_call` gets the 403 as the API sent
+  it, with `scope_challenge` and a `note`, never the challenge itself).
+
+The next start of that login is a **step-up**. It asks for the union of what the login had and
+what it lacked, and replaces the old login, which is revoked at its server
+(`credential.delete … via:step-up`); the `oauth.login_started` row says `step_up_of:<id>`. Until
+the new consent completes, calls made for that login have none. A login with no challenge is
+still not started over while it is connected (`409`).
 
 What rests where:
 
@@ -2723,6 +2788,9 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `403 Origin not allowed` on `/mcp` or `/admin/mcp` | The request carried an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list: a browser-based MCP client. List its page's origin (`https://host[:port]`), or use a client that is not a browser (§9) |
 | `400` with `-32020` (`Header mismatch`) | A client of MCP 2026-07-28 sent a `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` or `Mcp-Param-…` header that is missing or says something else than the body (§9) |
 | `404` with `-32601` for `ping` | A client of MCP 2026-07-28 sent a method that revision removed; it is served only inside an `initialize` session |
+| A login's consent page says "This answer did not come from the authorization server the login was started with" | The callback named another issuer than the server the login was started with, or none where that server promised one (RFC 9207): a mix-up, or a proxy that dropped `iss`. Nothing was connected; start again (§11.1) |
+| The authorization server refuses PAMvMCP's client at consent (`invalid_client`, an unknown client) with `registration: metadata` | It could not fetch `<PAM_PUBLIC_URL>/oauth/client.json`: the address is not https or not reachable from it. Start with `{"registration": "dcr"}` (§11.1) |
+| A call fails with `needs scope "…", which its login was not granted` | The upstream answered `insufficient_scope`. Start the login again: it is a step-up asking for the missing scopes (§11.1) |
 | An upstream call fails with `upstream asked for input` | A modern upstream answered `input_required`; the gateway gives no input, so the call fails (§11) |
 | `409` on approve | The agent was disabled or expired after it parked; the call was dropped |
 | `denied: kill switch engaged: …` on every call | An approver or administrator engaged the emergency stop (§10.1); release it from menu 8 or `POST /api/killswitch {"engaged": false, "reason": …}` |
@@ -2755,6 +2823,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 56 (v0.1.57): §11.1 how PAMvMCP becomes a server's client (named, kept for that server only, its Client ID Metadata Document with a signed assertion, registration as the fallback; `registration`), the signing key and its rotation, which server answered (RFC 9207), scope challenges and the step-up; §5.2 the sign-in's issuer check; §13 three rows. |
 | 2026-11-30 | Phase 55 (v0.1.56): §9 clients of MCP 2026-07-28 (no `initialize`, `_meta`, the mirrored headers, the errors, a curl recipe); §8 runs of both eras; §3 `PAM_MCP_ALLOWED_ORIGINS`; §9.1 both eras; §11 upstreams of either era; §13 four rows. |
 | 2026-11-30 | Phase 54 (v0.1.55): §3 `PAM_PUBLIC_URL` may carry a path; §5.2 and §11.1 one cookie per start; §11.1 a restart keeps its client. |
 | 2026-11-30 | Phase 53 (v0.1.54): §11.1 a consent completes only in the browser that started it; each user's own login is their own act (`POST /api/me/logins`, `DELETE /api/me/logins/{id}`), for the account they proved; the administrator's per-user start retired; §4.1 menu 15 and option 6; §13 four rows. |

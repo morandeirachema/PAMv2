@@ -543,6 +543,15 @@ func (c *Client) post(ctx context.Context, body []byte, method string, params ma
 	case resp.StatusCode == http.StatusUnauthorized:
 		resp.Body.Close()
 		return nil, ErrUnauthorized
+	case resp.StatusCode == http.StatusForbidden:
+		// A token that lacks a scope (Phase 56): the scopes are what a human
+		// must be asked for again.
+		scope, insufficient := InsufficientScope(resp.Header.Values("WWW-Authenticate"))
+		resp.Body.Close()
+		if insufficient {
+			return nil, &ScopeError{Scope: scope}
+		}
+		return nil, &HTTPError{Status: http.StatusForbidden}
 	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusNotFound, resp.StatusCode == http.StatusMethodNotAllowed:
 		return resp, nil
 	}

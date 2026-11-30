@@ -191,7 +191,7 @@ func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user us
 				return nil, red, fmt.Errorf("%w: %s", errTokenMint, red.text(err.Error()))
 			}
 			red.add(tok)
-			red.mintKey = mintKey(c.ID)
+			red.mintKey, red.loginID = mintKey(c.ID), c.ID
 			broker.MarkOpened(ctx, tok)
 			hdr.Set("Authorization", "Bearer "+tok)
 			continue
@@ -235,6 +235,9 @@ func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user us
 type redactor struct {
 	secrets []string
 	mintKey string
+	// loginID is the oauth_login credential the header came from, 0 for any
+	// other: where a scope an upstream says is lacking is recorded (Phase 56).
+	loginID int64
 }
 
 func (r *redactor) add(s string) {
@@ -553,12 +556,12 @@ func (t *upstreamTool) forward(ctx context.Context, p *auth.Principal, target *s
 		key = red.mintKey
 	}
 	if err != nil {
-		return broker.Result{}, key, fmt.Errorf("upstream %s: %w", t.target.Name, err)
+		return broker.Result{}, key, t.s.challenged(ctx, p, target, red, fmt.Errorf("upstream %s: %w", t.target.Name, err))
 	}
 	defer client.Close(ctx)
 	live, err := client.ListTools(ctx)
 	if err != nil {
-		return broker.Result{}, key, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
+		return broker.Result{}, key, t.s.challenged(ctx, p, target, red, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err)))
 	}
 	var found *mcp.ToolInfo
 	for i := range live {
@@ -581,7 +584,7 @@ func (t *upstreamTool) forward(ctx context.Context, p *auth.Principal, target *s
 	}
 	res, err := client.CallTool(ctx, t.pin.ToolName, args)
 	if err != nil {
-		return broker.Result{}, key, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err))
+		return broker.Result{}, key, t.s.challenged(ctx, p, target, red, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err)))
 	}
 	t.s.audit(ctx, p.Name, "upstream.call", fmt.Sprintf("target:%s tool:%s is_error:%t", t.target.Name, broker.Field(t.pin.ToolName, 64), res.IsError))
 	data := map[string]any{"upstream": t.target.Name, "tool": t.pin.ToolName, "is_error": res.IsError, "content": red.content(res.Content)}

@@ -9,6 +9,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
+	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -85,13 +86,13 @@ func (t *httpCallTool) Execute(ctx context.Context, p *auth.Principal, args brok
 		}
 		return broker.Result{}, err
 	}
-	res, key, err := t.send(ctx, target, prep)
+	res, key, login, err := t.send(ctx, target, prep)
 	if err == nil && key != "" && res.Status == http.StatusUnauthorized {
 		// The API no longer honours a token it issued: forget it and try once
 		// with a fresh one, as the gateway does (Phase 27).
 		t.s.minter.Forget(key)
 		t.s.audit(ctx, p.Name, store.ActionUpstreamTokenRefreshed, fmt.Sprintf("target:%s tool:http_call", target.Name))
-		res, _, err = t.send(ctx, target, prep)
+		res, _, login, err = t.send(ctx, target, prep)
 	}
 	if err != nil && errors.Is(err, errTokenMint) {
 		t.s.audit(ctx, p.Name, store.ActionUpstreamTokenFailed, fmt.Sprintf("target:%s tool:http_call reason:%s", target.Name, broker.Field(err.Error(), 160)))
@@ -109,17 +110,36 @@ func (t *httpCallTool) Execute(ctx context.Context, p *auth.Principal, args brok
 	if res.BodyOmitted != "" {
 		data["body_omitted"] = res.BodyOmitted
 	}
+	if login > 0 && res.Status == http.StatusForbidden {
+		// The API says the login lacks a scope (Phase 56): recorded on the
+		// login, and the agent is told who must connect it again.
+		if scope, ok := mcp.InsufficientScope(res.Challenges); ok {
+			data["scope_challenge"] = scope
+			data["note"] = t.s.scopeChallenged(ctx, p.Name, target, login, scope).Error()
+		}
+	}
 	return broker.Result{Data: data}, nil
 }
 
 // send is one attempt: open the credential into a header, send, and return the
-// mint key when the bearer was minted for it, so Execute can forget it on a 401.
+// mint key when the bearer was minted for it, so Execute can forget it on a 401,
+// and the login it came from, if any (Phase 56).
 // The plaintext lives only in the header map, inside this call.
-func (t *httpCallTool) send(ctx context.Context, target *store.Target, prep *httpexec.Prepared) (httpexec.Result, string, error) {
+func (t *httpCallTool) send(ctx context.Context, target *store.Target, prep *httpexec.Prepared) (httpexec.Result, string, int64, error) {
+	res, key, err := t.sendOnce(ctx, target, prep)
+	return res, key.mint, key.login, err
+}
+
+type sentWith struct {
+	mint  string
+	login int64
+}
+
+func (t *httpCallTool) sendOnce(ctx context.Context, target *store.Target, prep *httpexec.Prepared) (httpexec.Result, sentWith, error) {
 	hdr, red, err := t.s.injectedHeader(ctx, target)
-	key := ""
+	var key sentWith
 	if red != nil {
-		key = red.mintKey
+		key = sentWith{mint: red.mintKey, login: red.loginID}
 	}
 	if err != nil {
 		return httpexec.Result{}, key, fmt.Errorf("target %s: %w", target.Name, err)

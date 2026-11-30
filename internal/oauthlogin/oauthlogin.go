@@ -69,6 +69,23 @@ type Server struct {
 	// Scopes is what the resource says a client should ask for (nil = nothing
 	// in particular).
 	Scopes []string
+	// MetadataDocuments is client_id_metadata_document_supported: the server
+	// takes a client_id that is the URL of the client's metadata document
+	// (MCP 2026-07-28, Phase 56). IssParameter is
+	// authorization_response_iss_parameter_supported: every authorization
+	// response names the issuer (RFC 9207), and one that does not is to be
+	// refused. SigningAlgs is token_endpoint_auth_signing_alg_values_supported.
+	MetadataDocuments bool
+	IssParameter      bool
+	SigningAlgs       []string
+}
+
+// TakesClientKey reports whether PAMvMCP may be this server's client by its
+// metadata document: the server supports the documents and a client that
+// signs an ES256 assertion (private_key_jwt) at its token endpoint.
+func (srv *Server) TakesClientKey() bool {
+	return srv.MetadataDocuments && slices.Contains(srv.AuthMethods, oauthcc.AuthPrivateKeyJWT) &&
+		(len(srv.SigningAlgs) == 0 || slices.Contains(srv.SigningAlgs, "ES256"))
 }
 
 // Finder discovers and registers. Safe for concurrent use.
@@ -222,6 +239,9 @@ func (f *Finder) serverMetadata(ctx context.Context, issuer string) (*Server, er
 		Responses    []string `json:"response_types_supported"`
 		PKCE         []string `json:"code_challenge_methods_supported"`
 		AuthMethods  []string `json:"token_endpoint_auth_methods_supported"`
+		SigningAlgs  []string `json:"token_endpoint_auth_signing_alg_values_supported"`
+		Documents    bool     `json:"client_id_metadata_document_supported"`
+		IssParameter bool     `json:"authorization_response_iss_parameter_supported"`
 	}
 	var lastErr error
 	for _, c := range candidates {
@@ -244,7 +264,11 @@ func (f *Finder) serverMetadata(ctx context.Context, issuer string) (*Server, er
 	if len(md.Responses) > 0 && !slices.Contains(md.Responses, "code") {
 		return nil, fmt.Errorf("oauthlogin: authorization server %s does not offer the authorization code flow", iss.String())
 	}
-	srv := &Server{Issuer: issuer, AuthorizeURL: md.AuthorizeURL, TokenURL: md.TokenURL, RegisterURL: md.RegisterURL, RevokeURL: md.RevokeURL, AuthMethods: md.AuthMethods}
+	// The issuer kept is the server's own spelling of it: an authorization
+	// response's `iss` is compared with it exactly (RFC 9207), and a client
+	// is bound to it.
+	srv := &Server{Issuer: md.Issuer, AuthorizeURL: md.AuthorizeURL, TokenURL: md.TokenURL, RegisterURL: md.RegisterURL, RevokeURL: md.RevokeURL, AuthMethods: md.AuthMethods,
+		SigningAlgs: md.SigningAlgs, MetadataDocuments: md.Documents, IssParameter: md.IssParameter}
 	for what, raw := range map[string]string{"authorization_endpoint": srv.AuthorizeURL, "token_endpoint": srv.TokenURL} {
 		if _, err := f.checkURL(raw, what); err != nil {
 			return nil, err
@@ -264,7 +288,9 @@ func (f *Finder) serverMetadata(ctx context.Context, issuer string) (*Server, er
 // Register registers PAMvMCP with the server as a client that redirects to
 // redirectURI (RFC 7591), and returns the client the server made of it. The
 // method asked for is the strongest the server lists: PAMvMCP can keep a
-// secret, so it asks to be a confidential client where it may.
+// secret, so it asks to be a confidential client where it may. It is a web
+// application, as MCP 2026-07-28 has a client say. Registration is the
+// fallback that revision keeps for servers without metadata documents.
 func (f *Finder) Register(ctx context.Context, srv *Server, redirectURI, name string) (oauthcc.Client, error) {
 	if srv.RegisterURL == "" {
 		return oauthcc.Client{}, errors.New("oauthlogin: the authorization server has no registration endpoint; register PAMvMCP there and supply the client id")
@@ -273,6 +299,7 @@ func (f *Finder) Register(ctx context.Context, srv *Server, redirectURI, name st
 		"client_name": name, "redirect_uris": []string{redirectURI},
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
 		"token_endpoint_auth_method": PreferredMethod(srv.AuthMethods, true),
+		"application_type":           "web",
 	}
 	raw, _ := json.Marshal(ask)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.RegisterURL, bytes.NewReader(raw))

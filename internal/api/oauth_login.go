@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -159,10 +160,6 @@ func (s *Server) openLogin(ctx context.Context, c *store.Credential) (loginSecre
 	return sec, nil
 }
 
-func loginClient(c *store.Credential, sec loginSecret) oauthcc.Client {
-	return oauthcc.Client{ID: c.ClientID, Secret: sec.ClientSecret, Method: sec.Auth}
-}
-
 // loginFor renders whom a login is for in a trail row: the user and, since
 // gap G61, the issuer that vouches for them, which a login connected before
 // it was kept does not name.
@@ -211,6 +208,12 @@ type loginInput struct {
 	ClientSecret        string `json:"client_secret"`
 	Scope               string `json:"scope"`
 	AuthorizationServer string `json:"authorization_server"`
+	// Registration chooses how PAMvMCP becomes the server's client when no
+	// client is named (Phase 56): "" takes the revision's order (its metadata
+	// document where the server supports one, else dynamic registration),
+	// "metadata" requires the document, "dcr" requires registration (for a
+	// server that cannot reach PAM_PUBLIC_URL to fetch the document).
+	Registration string `json:"registration"`
 }
 
 func (in *loginInput) clean() error {
@@ -221,8 +224,47 @@ func (in *loginInput) clean() error {
 		return errors.New("client_id (256), client_secret (4096), scope (512) or authorization_server (2048) is too long")
 	case in.ClientSecret != "" && in.ClientID == "":
 		return errors.New("a client_secret needs its client_id")
+	case in.Registration != "" && in.Registration != regMetadata && in.Registration != regDCR:
+		return errors.New("registration is metadata or dcr, or left out")
+	case in.Registration != "" && in.ClientID != "":
+		return errors.New("a client named by hand is not registered: leave registration out")
 	}
 	return nil
+}
+
+// How a login's client was obtained (Phase 56), in the order MCP 2026-07-28
+// has a client try them: one named by hand, PAMvMCP's Client ID Metadata
+// Document, dynamic registration. A start made again keeps the client of the
+// login it replaces when it is the same server's (gap G68), recorded as kept.
+const (
+	regManual   = "manual"
+	regMetadata = "metadata"
+	regDCR      = "dcr"
+	regKept     = "kept"
+)
+
+// keptClient is the client of a login a start replaces, with the server it
+// belongs to: it is presented to that server alone.
+type keptClient struct {
+	client       oauthcc.Client
+	issuer       string
+	tokenURL     string
+	registration string
+}
+
+// unionScopes is every scope of the lists, each once, in the order first
+// seen: what a step-up asks for is what the login had and what the upstream
+// said it lacks (MCP 2026-07-28, step-up authorization).
+func unionScopes(lists ...string) string {
+	var out []string
+	for _, l := range lists {
+		for _, sc := range strings.Fields(l) {
+			if !slices.Contains(out, sc) {
+				out = append(out, sc)
+			}
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // startLogin begins the shared login of an mcp or http target: an
@@ -368,9 +410,18 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		return
 	}
 	// The client of the pending login a start replaces, kept so that a start
-	// made again registers nothing new at the server (gap G68).
-	var kept *oauthcc.Client
-	keptToken := ""
+	// made again registers nothing new at the server (gap G68), but only at
+	// the server it was registered with (Phase 56).
+	var kept *keptClient
+	keepClient := func(c *store.Credential) {
+		if sec, err := s.openLogin(ctx, c); err == nil && c.ClientID != "" && c.AuthIssuer != "" {
+			kept = &keptClient{client: s.loginClient(ctx, c, sec), issuer: c.AuthIssuer, tokenURL: c.TokenURL, registration: c.Registration}
+		}
+	}
+	// A connected login an upstream said lacks a scope is stepped up: the new
+	// login asks for what it had and what it lacks, and replaces it once the
+	// server is found (Phase 56).
+	var stepUp *store.Credential
 	for i := range existing {
 		c := &existing[i]
 		switch {
@@ -378,14 +429,14 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 			writeError(w, http.StatusConflict, "the target holds a "+c.Kind+" credential; delete it first")
 			return
 		case !s.isLoginOf(c, whose):
-		case c.Connected():
+		case c.Connected() && c.ScopeChallenge == "":
 			writeError(w, http.StatusConflict, fmt.Sprintf("a login is already connected (credential %d); delete it to connect again", c.ID))
 			return
+		case c.Connected():
+			stepUp = c
+			keepClient(c)
 		default:
-			if sec, err := s.openLogin(ctx, c); err == nil && c.ClientID != "" {
-				cl := loginClient(c, sec)
-				kept, keptToken = &cl, c.TokenURL
-			}
+			keepClient(c)
 			// The start it belonged to is on record; so is its end.
 			if s.store.DeleteCredential(ctx, c.ID) == nil {
 				s.audit(ctx, startedBy, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser)))
@@ -398,28 +449,53 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		writeError(w, http.StatusBadGateway, "the target's authorization server could not be found: "+err.Error())
 		return
 	}
+	// The client, in the order MCP 2026-07-28 prescribes (Phase 56): one
+	// named by hand; the one a start made again keeps, when it is this
+	// server's; PAMvMCP's metadata document, where the server takes one;
+	// dynamic registration, the deprecated fallback.
 	client := oauthcc.Client{ID: in.ClientID, Secret: in.ClientSecret, Method: oauthlogin.PreferredMethod(srv.AuthMethods, in.ClientSecret != "")}
-	registered := false
-	if client.ID == "" && kept != nil && keptToken == srv.TokenURL {
+	how, registration := regManual, regManual
+	documentURL := s.clientDocumentURL()
+	switch {
+	case client.ID != "":
+	case kept != nil && kept.issuer == srv.Issuer && kept.tokenURL == srv.TokenURL && in.Registration != regDCR && (in.Registration == "" || kept.registration == in.Registration):
 		// A start made again by the same person, against the same server,
 		// keeps the client the last one registered (gap G68): any human
 		// who has proven an account may start their own login, and a
-		// registration per start would let them fill the server's.
-		client = *kept
-	}
-	if client.ID == "" {
+		// registration per start would let them fill the server's. A
+		// client is never presented to a server other than its own.
+		client, how, registration = kept.client, regKept, kept.registration
+	case in.Registration != regDCR && srv.TakesClientKey() && documentURL != "":
+		client = oauthcc.Client{ID: documentURL, Method: oauthcc.AuthPrivateKeyJWT}
+		how, registration = regMetadata, regMetadata
+	case in.Registration == regMetadata:
+		why := "the authorization server does not take a client metadata document with a signed assertion (client_id_metadata_document_supported, private_key_jwt with ES256)"
+		if documentURL == "" {
+			why = "PAMvMCP publishes no client metadata document: PAM_PUBLIC_URL is not https"
+		}
+		writeError(w, http.StatusConflict, "registration metadata was asked for, but "+why)
+		return
+	default:
 		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMvMCP"); err != nil {
 			s.audit(ctx, startedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
 			writeError(w, http.StatusBadGateway, "registration at the authorization server failed: "+err.Error())
 			return
 		}
-		registered = true
+		how, registration = regDCR, regDCR
 	}
 	scope := in.Scope
 	if scope == "" {
 		scope = strings.Join(srv.Scopes, " ")
 		if len(scope) > 512 {
 			scope = ""
+		}
+	}
+	if stepUp != nil {
+		// What the login had, what the upstream said it lacks, and what this
+		// start asks for besides; never less than the login had.
+		if scope = unionScopes(stepUp.Scope, stepUp.ScopeChallenge, in.Scope); len(scope) > 512 {
+			writeError(w, http.StatusBadRequest, "the scopes a step-up must ask for exceed 512 characters")
+			return
 		}
 	}
 	state, nonce := s.newLoginState()
@@ -434,6 +510,15 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	if stepUp != nil {
+		// One login per user: the stepped-up one ends here, at its server as
+		// well, and calls made for its user have none until the consent
+		// completes. Its scopes are in the new one's.
+		if err := s.removeCredential(ctx, startedBy, stepUp, " via:step-up"); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "the login being stepped up could not be ended; nothing was started")
+			return
+		}
+	}
 	credID, err := s.store.ReserveCredentialID(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
@@ -445,13 +530,15 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		return
 	}
 	c := store.Credential{ID: credID, TargetID: t.ID, Kind: store.CredOAuthLogin, TokenURL: srv.TokenURL, ClientID: client.ID, Scope: scope,
-		RevokeURL: srv.RevokeURL, Resource: srv.Resource, ForUser: whose.Sub, ForUserIssuer: whose.Issuer, SecretEnc: enc}
+		RevokeURL: srv.RevokeURL, Resource: srv.Resource, ForUser: whose.Sub, ForUserIssuer: whose.Issuer, SecretEnc: enc,
+		AuthIssuer: srv.Issuer, Registration: registration}
 	if err := s.store.CreateCredential(ctx, &c); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot start the login"))
 		return
 	}
 	expires := time.Now().UTC().Add(oauthLoginTTL)
-	if err := s.store.CreateOAuthLogin(ctx, &store.OAuthLogin{StateHash: auth.TokenHash(state), CredentialID: c.ID, StartedBy: startedBy, BrowserHash: auth.TokenHash(browser), ExpiresAt: expires}); err != nil {
+	if err := s.store.CreateOAuthLogin(ctx, &store.OAuthLogin{StateHash: auth.TokenHash(state), CredentialID: c.ID, StartedBy: startedBy, BrowserHash: auth.TokenHash(browser),
+		IssRequired: srv.IssParameter, ExpiresAt: expires}); err != nil {
 		_ = s.store.DeleteCredential(ctx, c.ID)
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
@@ -459,8 +546,11 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 	// A login nobody can account for must not exist: audit or undo. The row
 	// names the server PAMvMCP is about to trust with a consent, which the
 	// upstream chose.
-	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%t scope:%s expires_at:%s", t.Name, c.ID, loginFor(whose.Issuer, whose.Sub),
-		broker.Field(srv.Issuer, 160), broker.Field(srv.TokenURL, 160), broker.Field(client.ID, 64), registered, broker.Field(scope, 160), expires.Format(time.RFC3339))
+	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%s scope:%s iss_required:%t expires_at:%s", t.Name, c.ID, loginFor(whose.Issuer, whose.Sub),
+		broker.Field(srv.Issuer, 160), broker.Field(srv.TokenURL, 160), broker.Field(client.ID, 160), how, broker.Field(scope, 160), srv.IssParameter, expires.Format(time.RFC3339))
+	if stepUp != nil {
+		detail += fmt.Sprintf(" step_up_of:%d", stepUp.ID)
+	}
 	if err := s.mustAudit(ctx, startedBy, store.ActionOAuthLoginStarted, detail); err != nil {
 		_ = s.store.DeleteCredential(ctx, c.ID)
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the login was not started")
@@ -470,7 +560,7 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 	noStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"note":              "open the authorization URL in this same browser: the consent completes only where the login was started",
-		"authorization_url": authURL, "expires_at": expires, "credential_id": c.ID, "client_id": client.ID, "registered": registered,
+		"authorization_url": authURL, "expires_at": expires, "credential_id": c.ID, "client_id": client.ID, "registered": how == regDCR, "registration": how,
 		"authorization_server": srv.Issuer, "token_endpoint": srv.TokenURL, "redirect_uri": s.loginRedirectURI(), "for_user": whose.Sub, "for_user_issuer": whose.Issuer,
 	})
 }
@@ -619,6 +709,16 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		s.loginPage(w, status, loginPageData{Target: t.Name, Error: shown})
 	}
 	fail := func(stage, reason, shown string) { failWith(http.StatusBadGateway, stage, reason, shown) }
+	// The server that answered must be the one the login was started with
+	// (RFC 9207, Phase 56), checked before anything else the response says is
+	// read, its `error` included: a mix-up sends the code of one server to
+	// another's callback, and the code must reach no token endpoint.
+	if ok, why := issAccepted(q, c.AuthIssuer, l.IssRequired); !ok {
+		s.opts.AuthFailures.Allow(ip)
+		failWith(http.StatusForbidden, "issuer", why,
+			"This answer did not come from the authorization server the login was started with, so nothing was connected. Start the login again.")
+		return
+	}
 	// The browser that started the login, and no other (Phase 53): a consent
 	// URL carried to anyone else, or a callback forged into this browser,
 	// connects nothing. A login started before the browser was kept has none
@@ -656,7 +756,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		fail("exchange", err.Error(), "The login could not be completed. Nothing was connected.")
 		return
 	}
-	tokens, err := s.minter.Exchange(ctx, mintKey(c.ID), c.TokenURL, loginClient(c, sec), code, s.loginVerifier(nonce), s.loginRedirectURI(), c.Resource)
+	tokens, err := s.minter.Exchange(ctx, mintKey(c.ID), c.TokenURL, s.loginClient(ctx, c, sec), code, s.loginVerifier(nonce), s.loginRedirectURI(), c.Resource)
 	if err != nil {
 		fail("exchange", err.Error(), "The authorization server refused the code. Nothing was connected; start the login again.")
 		return
@@ -695,6 +795,27 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 	s.loginPage(w, http.StatusOK, loginPageData{Target: t.Name, For: c.ForUser, Done: true})
 }
 
+// issAccepted applies RFC 9207 §2.4 as MCP 2026-07-28 tabulates it to an
+// authorization response: an `iss` that is present must equal the issuer the
+// request was made to, character for character; one that is absent is
+// refused where the server said it always sends one, and accepted otherwise.
+// A login started before its server was recorded cannot be checked, and
+// completes nothing.
+func issAccepted(q url.Values, want string, required bool) (bool, string) {
+	got, present := q["iss"]
+	switch {
+	case want == "":
+		return false, "the login was started before its authorization server was recorded: start it again"
+	case !present && required:
+		return false, "the authorization server says every response names its issuer, and this one names none"
+	case !present:
+		return true, ""
+	case len(got) != 1 || got[0] != want:
+		return false, "the response names another authorization server than the login was started with"
+	}
+	return true, ""
+}
+
 // revokeAtServer tells the authorization server a login is over (RFC 7009)
 // and reports what came of it: "true", "none" when the server has no
 // revocation endpoint or nothing was connected, or "false" with the reason
@@ -703,7 +824,7 @@ func (s *Server) revokeAtServer(ctx context.Context, c *store.Credential, sec lo
 	if sec.Refresh == "" || c.RevokeURL == "" {
 		return "none"
 	}
-	if err := s.minter.Revoke(ctx, c.RevokeURL, loginClient(c, sec), sec.Refresh); err != nil {
+	if err := s.minter.Revoke(ctx, c.RevokeURL, s.loginClient(ctx, c, sec), sec.Refresh); err != nil {
 		s.log.Warn("oauth login: revocation at the authorization server failed; the token is deleted here", "cred", c.ID, "err", err)
 		return "false"
 	}
@@ -826,7 +947,7 @@ func (s *Server) loginToken(ctx context.Context, t *store.Target, c *store.Crede
 		red.add(v)
 		broker.MarkOpened(ctx, v)
 	}
-	tokens, err := s.minter.Refresh(ctx, key, cur.TokenURL, loginClient(cur, sec), sec.Refresh, "", cur.Resource)
+	tokens, err := s.minter.Refresh(ctx, key, cur.TokenURL, s.loginClient(ctx, cur, sec), sec.Refresh, "", cur.Resource)
 	if err != nil {
 		if errors.Is(err, oauthcc.ErrInvalidGrant) {
 			return "", fmt.Errorf("the login on %s is no longer valid at its authorization server; an administrator must connect it again: %w", t.Name, err)
