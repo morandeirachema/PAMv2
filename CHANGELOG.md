@@ -2,6 +2,22 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- Roadmap: a deep reading of the PAM Leaders, the identity providers and the agent standards
+  (`docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md`) amends the planned Phases 58, 59 and 61. It
+  adds re-evaluation of policy when an approved call runs and the agent's purpose in policy
+  (58), governance signals (59), and the threat model's remap and incident probes (61). It
+  plans Phases 62–69:
+  - tokens read exactly;
+  - server-side fetches that cannot be turned inward;
+  - policy across calls;
+  - DPoP-bound agent credentials;
+  - parked calls as MCP Tasks;
+  - approvals over CIBA;
+  - an AuthZEN decision point;
+  - the run's review.
+
 ## v0.1.58 — 2026-11-30
 
 - Phase 57: ending a session from outside.
