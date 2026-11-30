@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
@@ -32,6 +33,9 @@ func KindOf(k *store.AgentKey) string {
 type bindingStore interface {
 	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*store.AgentKey, error)
 	TouchAgentKey(ctx context.Context, id int64, at time.Time) error
+	// GetSubjectSignal is what the issuer said of a subject through Shared
+	// Signals (Phase 57); ErrNotFound when nothing.
+	GetSubjectSignal(ctx context.Context, issuer, subject string) (*store.SubjectSignal, error)
 }
 
 // JWTVerifier resolves a workload token to the agent bound to its (issuer,
@@ -82,6 +86,23 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	now := v.now()
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
+	}
+	// What the issuer said since (Phase 57): a revoked session or credential
+	// refuses the tokens issued before it, a disabled or purged account every
+	// token; for the agent's own subject, and for the person behind the
+	// token. A signal that cannot be read refuses the token: one that might
+	// say "revoked" is not ignored.
+	for _, sub := range []string{bound, claims.User} {
+		if sub == "" {
+			continue
+		}
+		sig, err := v.st.GetSubjectSignal(ctx, claims.Issuer, sub)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil || sig.Refuses(claims.IssuedAt) {
+			return nil, ErrUnauthenticated
+		}
 	}
 	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT, User: claims.User, Token: tokenName(claims, bearer)}
 	if id.User != "" {

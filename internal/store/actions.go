@@ -82,6 +82,12 @@ const (
 	// human it is for connects again with them.
 	ActionOAuthClientKeyRotated = "oauth.client_key_rotated"
 	ActionOAuthScopeChallenged  = "oauth.scope_challenged"
+	// Phase 57: a human stopped one run; an identity provider's Security
+	// Event Token was acted on, or refused (a forged, misaddressed, stale or
+	// unparseable one).
+	ActionRunStopped     = "run.stopped"
+	ActionSignalReceived = "signal.received"
+	ActionSignalRefused  = "signal.refused"
 	// Phase 50: an administrator bound a human to a subject they sign in
 	// with at a `delegation: user` issuer, or removed such a binding.
 	ActionUserSubjectBound   = "user.subject_bound"

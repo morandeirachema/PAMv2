@@ -20,7 +20,12 @@
 # PAMvMCP is then that provider's OpenID Connect client, registered there with
 # the redirect URI <PAM_PUBLIC_URL>/api/signin/callback, and `approvers: proven`
 # has the issuer's users' calls decided only by humans who have proven who they
-# are there. The file is reloaded
+# are there. `signals:` (Phase 57) makes the issuer an OpenID Shared Signals
+# transmitter: it pushes Security Event Tokens to <PAM_PUBLIC_URL>/api/signals,
+# and a revoked session, a changed credential or a disabled account of one of
+# its subjects (a person, or an agent's workload) takes effect here at once.
+# `signals: {}` holds each SET to PAMvMCP's public address as its audience;
+# `signals: {audience: …}` names another. The file is reloaded
 # within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in force.
 issuers:
   # Kubernetes projected service-account tokens: ask for the audience in the
@@ -50,3 +55,4 @@ issuers:
   #     client_id: pamvmcp-console
   #     client_secret_file: /run/secrets/pamvmcp-signin   # leave out for a public client
   #     approvers: proven
+  #   signals: {}                               # optional (Phase 57): receive Shared Signals

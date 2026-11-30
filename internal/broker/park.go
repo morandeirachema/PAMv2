@@ -709,6 +709,9 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 		return Outcome{CallID: callID, Status: StatusFailed, Reason: why, killed: true}, true
 	}
 	if p, err := b.approvals.GetParkedCall(ctx, callID); err == nil {
+		if on, why := b.runStopped(ctx, p.SessionID); on {
+			return Outcome{CallID: callID, Status: StatusFailed, Reason: why, killed: true}, true
+		}
 		return outcomeOf(p), true // still waiting for a human
 	}
 	sealed, err := b.approvals.GetCallOutcome(ctx, callID)
@@ -718,13 +721,9 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 		// honest answer is "still pending", not "your token is dead".
 		return Outcome{CallID: callID, Status: StatusPendingApproval, Reason: "decided; executing — collect again shortly"}, true
 	}
-	if _, err := b.approvals.ConsumeResumeToken(ctx, jti, id.Subject(), now); err != nil {
-		return Outcome{}, false
-	}
-	// The token is spent: the delivery is recorded whatever the agent's
-	// connection does (gap G50), so a collection always counts.
-	ctx, done := Settled(ctx)
-	defer done()
+	// The outcome is opened before the token is spent: a call of a run a
+	// human stopped (Phase 57) collects nothing, and the token stays as it
+	// was, as under the kill switch.
 	raw, err := b.sealer.Decrypt(ctx, sealed, store.CallOutcomeAAD(callID))
 	if err != nil {
 		b.log.Error("opening stored outcome failed", "call", callID, "err", err)
@@ -734,6 +733,16 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 	if err := json.Unmarshal([]byte(raw), &so); err != nil {
 		return Outcome{}, false
 	}
+	if on, why := b.runStopped(ctx, so.Outcome.SessionID); on {
+		return Outcome{CallID: callID, Status: StatusFailed, Reason: why, killed: true}, true
+	}
+	if _, err := b.approvals.ConsumeResumeToken(ctx, jti, id.Subject(), now); err != nil {
+		return Outcome{}, false
+	}
+	// The token is spent: the delivery is recorded whatever the agent's
+	// connection does (gap G50), so a collection always counts.
+	ctx, done := Settled(ctx)
+	defer done()
 	out := so.Outcome
 	_ = b.approvals.DeleteCallOutcome(ctx, callID) // delivered once
 	if err := b.chainEvent(ctx, id, Call{Tool: out.Tool, SessionID: out.SessionID, Client: so.Client}, ActionToolCallResumed, out, "resume_jti:"+jti[:16]); err != nil {

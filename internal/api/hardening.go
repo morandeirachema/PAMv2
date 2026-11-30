@@ -155,7 +155,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	writeJSON(w, http.StatusOK, runViews(runs)) // both eras, each marked (Phase 55)
+	writeJSON(w, http.StatusOK, runViews(runs, s.stoppedRuns(r.Context()))) // both eras (Phase 55), and stops (Phase 57)
 }
 
 // getRun returns one run's chain events oldest-first: what the agent asked,

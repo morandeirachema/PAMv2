@@ -1250,40 +1250,63 @@ revision's client rules.
 - Migration `0040_oauth_client`. Three routes (the two public documents and the rotation), two
   actions, no env var.
 
-### Phase 57 — Ending a session from outside ⬜
+### Phase 57 — Ending a session from outside ✅ (2026-11-30, v0.1.58)
 
 Idira revokes a session when its sensors see something wrong, and the OpenID Shared Signals
 Framework is the standard way an identity provider tells others that a session or an account has
-ended. PAMvMCP can stop everything (the kill switch), an agent or a target, but not one run, and it
-hears nothing from the identity provider.
+ended. PAMvMCP could stop everything (the kill switch), an agent or a target, but not one run, and
+it heard nothing from the identity provider. It now does both.
 
-- **A stop for one run.** `POST /api/runs/{run}/stop {reason}` is for approvers and
-  administrators, like the other stops. From then on, that run's calls are refused, its parked
-  calls withdrawn, the delegations minted in it revoked, and its resume tokens collect nothing.
-  For a modern run (Phase 55) the credential the run is keyed by is refused until it expires. It
-  is recorded and alerted, and it is no agent's risk signal (gap G41's rule).
-- **A Shared Signals receiver.** An issuer may declare `signals:` in the issuers file, as it
-  declares `signin:`. PAMvMCP then accepts Security Event Tokens (RFC 8417) pushed to
-  `<PAM_PUBLIC_URL>/api/signals` (RFC 8935). Each is verified by that issuer's keys, held to
-  PAMvMCP's audience, and spent once by its `jti`.
-  - CAEP `session-revoked` and `credential-change` for a user stop every run of that user under
-    that issuer, and refuse their tokens issued before the event.
-  - RISC `account-disabled` refuses that user until `account-enabled`, and `account-purged`
-    refuses them for good.
-  - The same three, for an agent's workload subject, stop that agent's runs, and a disabled
-    account suspends it.
+- **A stop for one run** (`api/run_stop.go`). `POST /api/runs/{run}/stop {reason}`, for approvers
+  and administrators, as the other stops:
+  - the run's calls are refused first thing, after the kill switch (`denied: run stopped: …`,
+    chained `stopped`, no agent's risk);
+  - its parked calls are withdrawn;
+  - what it was owed collects nothing, and the resume tokens are left unspent;
+  - the delegations its `delegate` calls minted are revoked, with everything below them.
 
-  Every signal and what it did is recorded.
-- **Proof** (planned): `jwtidtest` grows a transmitter. Tests:
-  - a revoked session stops dana's two runs on two agents, and no one else's;
-  - her token from before the event is refused, and one minted after it is accepted;
-  - a disabled account is refused until it is enabled;
-  - a SET signed by another key, for another audience, replayed, or about an issuer that declares
-    no signals changes nothing;
-  - a run stopped by hand refuses its calls, its parked call and its delegate's.
+  A state that cannot be read refuses the call, and a stop the trail cannot record is taken back
+  (503). A modern run is its credential's: a token's run stays stopped as long as the token
+  lives, a static key's until it idles out; another client name is another run. `GET /api/runs`
+  lists each stop (`run.stopped`, alerted).
+- **A Shared Signals receiver** (`api/signals.go`, `jwtid/set.go`). An issuer declares
+  `signals:` (optionally its `audience`) and pushes SETs to `<PAM_PUBLIC_URL>/api/signals`. Each
+  is checked:
+  - verified by that issuer's keys;
+  - typed `secevent+jwt`;
+  - held to the audience;
+  - issued within 24 hours;
+  - spent once by its `jti`. A retry is 202 and changes nothing.
 
-  Mutation probes, each of which fails at least one of these tests.
-- Migration `0041` (stopped runs; refused subjects and their time; spent `jti`). Two routes.
+  Refusals are 400 with the RFC 8935 codes, and are recorded, throttled (`signal.refused`).
+  Subjects are `iss_sub` at that issuer, or `opaque`. What each event does:
+  - CAEP `session-revoked` and `credential-change` refuse the subject's tokens issued before the
+    event (the person behind sessions, or an agent's workload), withdraw their parked calls and
+    revoke their delegations;
+  - RISC `account-disabled` refuses the subject until `account-enabled`, and `account-purged`
+    for good; both suspend an agent.
+
+  `agentid` reads the state on every token it verifies, so every run an earlier token carried
+  stops at its next request. A SET is never accepted as an access token. Each SET acted on is
+  `signal.received`, alerted when it did something.
+- **Proof**:
+  - `api.TestRunStop`, `TestModernRunStop`, `TestRunStopFailsClosed` and `TestRunStopStillParked`.
+  - `TestSharedSignals`, which `jwtidtest` drives as a transmitter (`SET`, `SignalAbout`):
+    - forged, misaddressed, stale, mistyped or wrongly sent SETs, and one from a silent issuer
+      or a stranger, change nothing;
+    - a SET is refused as an access token;
+    - a revoked session stops dana's runs on two copilots and her parked call, and no one
+      else's, and a later token works;
+    - a replay is recorded once;
+    - disabled, enabled, purged;
+    - a disabled workload suspends its agent.
+  - `jwtid.TestSET`; storetest `runStop` and `signals`.
+
+  Twenty-three mutation probes each fail at least one of them.
+- Migration `0041_run_stop_signals` (stopped runs, subject signals, spent SET jtis). Two routes,
+  three actions, no env var.
+- Planned and not done here: whether Okta or Entra actually transmit these events when an agent
+  is deactivated is for a deployment to check; the receiver follows the standard.
 
 ### Phase 58 — Approve the plan, not each call ⬜
 

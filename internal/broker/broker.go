@@ -237,6 +237,8 @@ type Broker struct {
 	// killSwitch reports whether the cluster-wide stop is engaged (Phase 22);
 	// nil means never.
 	killSwitch func(ctx context.Context) (bool, string)
+	// runStop reports whether a human stopped one run (Phase 57), and why.
+	runStop func(ctx context.Context, run string) (bool, string)
 
 	mu    sync.Mutex
 	calls map[string]Outcome
@@ -276,6 +278,32 @@ func (b *Broker) WithExecTimeout(d time.Duration) *Broker { b.execTimeout = d; r
 func (b *Broker) WithKillSwitch(get func(ctx context.Context) (engaged bool, reason string)) *Broker {
 	b.killSwitch = get
 	return b
+}
+
+// WithRunStop installs the stop for one run (Phase 57): a call made in a
+// run stop reports stopped is refused before anything else is done, chained
+// as an operator's stop, and the run's decided outcomes collect nothing.
+func (b *Broker) WithRunStop(get func(ctx context.Context, run string) (stopped bool, reason string)) *Broker {
+	b.runStop = get
+	return b
+}
+
+// RunStopReason prefixes every refusal a stopped run causes.
+const RunStopReason = "run stopped"
+
+// runStopped consults the stop for one run.
+func (b *Broker) runStopped(ctx context.Context, run string) (bool, string) {
+	if b.runStop == nil || run == "" {
+		return false, ""
+	}
+	on, why := b.runStop(ctx, run)
+	if !on {
+		return false, ""
+	}
+	if why == "" {
+		return true, RunStopReason
+	}
+	return true, RunStopReason + ": " + why
 }
 
 // KillSwitchReason prefixes every refusal the kill switch causes.
@@ -457,6 +485,12 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	// policy consulted, and the refusal is chained (as `stopped`, gap G41) so
 	// the record shows every call that hit it.
 	if on, why := b.engaged(ctx); on {
+		out.killed = true
+		return b.finish(ctx, id, c, out, StatusDenied, why, false)
+	}
+	// A run a human stopped (Phase 57) refuses the same way, and as early:
+	// the agent may go on in another run, never in this one.
+	if on, why := b.runStopped(ctx, c.SessionID); on {
 		out.killed = true
 		return b.finish(ctx, id, c, out, StatusDenied, why, false)
 	}

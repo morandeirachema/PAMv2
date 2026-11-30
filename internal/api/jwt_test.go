@@ -24,6 +24,9 @@ func (l *lateStore) GetAgentKeyByBinding(ctx context.Context, iss, sub string) (
 func (l *lateStore) TouchAgentKey(ctx context.Context, id int64, at time.Time) error {
 	return l.st.TouchAgentKey(ctx, id, at)
 }
+func (l *lateStore) GetSubjectSignal(ctx context.Context, iss, sub string) (*store.SubjectSignal, error) {
+	return l.st.GetSubjectSignal(ctx, iss, sub)
+}
 
 // Phase 26: a workload authenticates with a token from a trusted issuer; the
 // (issuer, subject) pair resolves to a bound agent; policy can tell it from a

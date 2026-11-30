@@ -2,6 +2,33 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.58 — 2026-11-30
+
+- Phase 57: ending a session from outside.
+- A stop for one run. `POST /api/runs/{run}/stop {reason}` (approvers and administrators):
+  - the run's calls are refused first thing, as an operator's stop (`broker.tool_call.stopped`,
+    no risk);
+  - its parked calls are withdrawn, and what it was owed collects nothing;
+  - the delegations it minted are revoked with everything below them.
+
+  A modern run stays stopped as long as its credential keys it. `GET /api/runs` lists each stop,
+  and the stop is recorded and alerted (`run.stopped`). A stop the trail cannot record is taken
+  back (503).
+- An OpenID Shared Signals receiver at `POST /api/signals` (RFC 8935 push of RFC 8417 SETs), for
+  issuers that declare `signals:` in the issuers file.
+  - Each SET is verified by that issuer's keys, typed `secevent+jwt`, held to `PAM_PUBLIC_URL`
+    (or the declared audience), at most 24 hours old, and acted on once.
+  - CAEP `session-revoked` and `credential-change` refuse the subject's earlier tokens, withdraw
+    its parked calls and revoke its delegations.
+  - RISC `account-disabled` and `account-purged` refuse the subject (until `account-enabled`, or
+    for good) and suspend an agent.
+  - Refusals are 400 with RFC 8935 codes. `signal.received` and `signal.refused` are recorded.
+  - A SET is never accepted as an access token.
+- Migration `0041_run_stop_signals`. Three actions, two routes, no env var.
+- Fixes: pgstore's `Reset` (the contract suite's) also empties Phase 55's `modern_runs`; and
+  `siem.TestTwoExportersOneLeader` now counts batches where the exporters send them, so it no
+  longer fails under load (test only).
+
 ## v0.1.57 — 2026-11-30
 
 - Phase 56: an OAuth client by the rules of MCP 2026-07-28.

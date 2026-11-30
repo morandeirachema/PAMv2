@@ -69,6 +69,17 @@ type Issuer struct {
 	// party of the issuer, with a client registered there by hand. Only for
 	// an issuer declared `delegation: user`.
 	SignIn *SignIn `yaml:"signin"`
+	// Signals makes the issuer a transmitter PAMvMCP receives OpenID Shared
+	// Signals from (Phase 57): Security Event Tokens it signs and pushes to
+	// <PAM_PUBLIC_URL>/api/signals, about its subjects (people, or agents'
+	// workload subjects).
+	Signals *Signals `yaml:"signals"`
+}
+
+// Signals is an issuer's Shared Signals stream (Phase 57). Audience is what
+// each SET's `aud` must name; left out, PAMvMCP's public address.
+type Signals struct {
+	Audience string `yaml:"audience"`
 }
 
 // SignIn is an issuer's sign-in client (Phase 52). ClientID is the client
@@ -126,7 +137,11 @@ type Claims struct {
 	// ID is the token's `jti`, "" when it has none: what names one token
 	// among the issuer's, so a modern MCP client's run lasts as long as its
 	// token (Phase 55). Never a decision.
-	ID       string
+	ID string
+	// IssuedAt is the token's `iat`, zero when it has none: a subject the
+	// issuer has since signalled revoked (Phase 57) refuses tokens issued
+	// before the signal.
+	IssuedAt time.Time
 	Audience string
 	Expiry   time.Time
 	// Scopes is the token's `scope` claim split on spaces (or its `scp`
@@ -305,6 +320,9 @@ func validate(is Issuer) error {
 	if is.JWKSURL != "" && !WebURL(is.JWKSURL) {
 		return fmt.Errorf("jwtid: issuer %q: jwks_url must be an https URL (http only on loopback)", is.Issuer)
 	}
+	if sg := is.Signals; sg != nil && sg.Audience != "" && (len(sg.Audience) > 2048 || strings.ContainsAny(sg.Audience, " \t\n")) {
+		return fmt.Errorf("jwtid: issuer %q: signals.audience is not a usable audience", is.Issuer)
+	}
 	if si := is.SignIn; si != nil {
 		switch {
 		case !is.UserDelegation():
@@ -478,7 +496,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
 		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
 	}
-	c := Claims{Issuer: p.Iss, Subject: p.Sub, ID: jtiOf(p.Jti), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
+	c := Claims{Issuer: p.Iss, Subject: p.Sub, ID: jtiOf(p.Jti), IssuedAt: unixOrZero(p.Iat), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
 	if st.cfg.UserDelegation() {
 		// The token is a human's (Phase 47): which agent it was issued to is in
 		// the signed claims, and a token that does not say is not accepted.
@@ -501,54 +519,71 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 // checks the signature with that issuer's keys; nothing in the payload is
 // believed before this returns. Verify and VerifyIDToken share it.
 func (v *Verifier) signed(ctx context.Context, token string) (*issuerState, payload, []byte, error) {
+	st, h, p, raw, err := v.signedTyped(ctx, token)
+	// A Security Event Token is never an access token, an ID token, or
+	// anything else this verifier reads (Phase 57): its type says so.
+	if err == nil && isSETType(h.Typ) {
+		return nil, payload{}, nil, fmt.Errorf("%w: a security event token is not accepted here", ErrInvalid)
+	}
+	return st, p, raw, err
+}
+
+// signedTyped is signed with the header, whose type a caller holds a token
+// to.
+func (v *Verifier) signedTyped(ctx context.Context, token string) (*issuerState, header, payload, []byte, error) {
+	st, h, p, raw, err := v.signedRaw(ctx, token)
+	return st, h, p, raw, err
+}
+
+func (v *Verifier) signedRaw(ctx context.Context, token string) (*issuerState, header, payload, []byte, error) {
 	if v == nil {
-		return nil, payload{}, nil, fmt.Errorf("%w: no issuers configured", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: no issuers configured", ErrInvalid)
 	}
 	token = strings.TrimSpace(token)
 	if len(token) > maxTokenBytes {
-		return nil, payload{}, nil, fmt.Errorf("%w: token too long", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: token too long", ErrInvalid)
 	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return nil, payload{}, nil, fmt.Errorf("%w: not a compact JWS", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: not a compact JWS", ErrInvalid)
 	}
 	rawHeader, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return nil, payload{}, nil, fmt.Errorf("%w: header encoding", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: header encoding", ErrInvalid)
 	}
 	var h header
 	if err := json.Unmarshal(rawHeader, &h); err != nil {
-		return nil, payload{}, nil, fmt.Errorf("%w: header", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: header", ErrInvalid)
 	}
 	switch h.Alg {
 	case "RS256", "ES256", "EdDSA":
 	default:
-		return nil, payload{}, nil, fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, h.Alg)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, h.Alg)
 	}
 	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return nil, payload{}, nil, fmt.Errorf("%w: payload encoding", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: payload encoding", ErrInvalid)
 	}
 	var p payload
 	if err := json.Unmarshal(rawPayload, &p); err != nil {
-		return nil, payload{}, nil, fmt.Errorf("%w: payload", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: payload", ErrInvalid)
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return nil, payload{}, nil, fmt.Errorf("%w: signature encoding", ErrInvalid)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: signature encoding", ErrInvalid)
 	}
 	st, ok := v.issuers[p.Iss]
 	if !ok {
-		return nil, payload{}, nil, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, p.Iss)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, p.Iss)
 	}
 	key, err := v.keyFor(ctx, st, h.Kid)
 	if err != nil {
-		return nil, payload{}, nil, err
+		return nil, header{}, payload{}, nil, err
 	}
 	if err := verifySignature(h.Alg, key, []byte(parts[0]+"."+parts[1]), sig); err != nil {
-		return nil, payload{}, nil, err
+		return nil, header{}, payload{}, nil, err
 	}
-	return st, p, rawPayload, nil
+	return st, h, p, rawPayload, nil
 }
 
 // SignIn is the sign-in client of an issuer that declares `signin:` (Phase

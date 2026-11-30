@@ -210,19 +210,24 @@ func SweepModernRuns(ctx context.Context, st store.Store, now time.Time) (int, e
 }
 
 // runView is a run as the REST API and the administration surface list it:
-// its summary and the era of the protocol it was made in, "legacy" for an
-// MCP session, "modern" for a run keyed by a credential.
+// its summary, the era of the protocol it was made in ("legacy" for an MCP
+// session, "modern" for a run keyed by a credential), and its stop, if a
+// human stopped it (Phase 57).
 type runView struct {
 	store.RunSummary
-	Era string `json:"era"`
+	Era  string            `json:"era"`
+	Stop *store.StoppedRun `json:"stopped,omitempty"`
 }
 
-func runViews(runs []store.RunSummary) []runView {
+func runViews(runs []store.RunSummary, stopped map[string]store.StoppedRun) []runView {
 	out := make([]runView, 0, len(runs))
 	for _, r := range runs {
 		v := runView{RunSummary: r, Era: "legacy"}
 		if mcp.IsModernRun(r.SessionID) {
 			v.Era = "modern"
+		}
+		if st, ok := stopped[r.SessionID]; ok {
+			v.Stop = &st
 		}
 		out = append(out, v)
 	}

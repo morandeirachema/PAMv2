@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–56 shipped (v0.1.57). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–57 shipped (v0.1.58). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -777,6 +777,22 @@ the human it is made for, or refuses it; no one else's is a fallback. A session 
 and never rides the connection (gap G61). A login kept from before the issuer was recorded is
 read as the one user issuer while exactly one is declared, and serves nobody while several are.
 
+**Signals from the identity provider** (`api/signals.go`, `jwtid/set.go`, Phase 57). An issuer
+that declares `signals:` pushes Security Event Tokens to `/api/signals` when it ends a session,
+sees a credential change, or disables or purges an account. The SET is verified like the
+issuer's other tokens and must be typed `secevent+jwt`, for PAMvMCP's audience, at most a day
+old; its `jti` is spent once. What it says is kept per (issuer, subject): a revoked session
+refuses the tokens issued before it; a disabled account refuses every token until it is
+enabled; a purged one for good. `agentid` reads that state on every token it verifies, so a run
+carried by an earlier token stops at its next request. The person's or agent's parked calls are
+withdrawn and its delegations revoked, and a disabled workload's agent is suspended.
+
+**A stop for one run** (`api/run_stop.go`, Phase 57). An approver names a run and a reason. The
+broker refuses that run's calls first thing (after the kill switch), and refuses to deliver what
+it was owed. The run's parked calls are withdrawn, and the delegations its `delegate` calls
+minted are revoked with everything below them. It is an operator's stop: no risk score counts
+it.
+
 ### 9.8 `request_access` and `release_access` (`api/tool_jit.go`)
 
 A grant is the only path to a target. `request_access` lets an agent *ask* for one bounded in
@@ -1370,6 +1386,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-11-30 | Phase 57 (v0.1.58): §9.7 signals from the identity provider and a stop for one run. |
 | 2026-11-30 | Phase 56 (v0.1.57): §9.7 how PAMvMCP becomes a server's client (its metadata document, a signed assertion), which server answered (RFC 9207), scope challenges and the step-up. |
 | 2026-11-30 | Phase 55 (v0.1.56): §4.1 both eras, step 0 the `Origin` check, §4.1.1 a request of MCP 2026-07-28 (the checks, the methods, the mirrored arguments, the run); §9.7 an upstream of either era. |
 | 2026-11-30 | Phase 54 (v0.1.55): no change to the mechanism described; the cookies of §5.4 and §9.7 are one per start (G64). |

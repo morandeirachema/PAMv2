@@ -41,6 +41,9 @@ type Memstore struct {
 	subjects    map[int64]store.UserSubject    // Phase 50
 	signins     map[string]store.SignInState   // Phase 52, keyed by state hash
 	modernRuns  map[string]modernRun           // Phase 55, keyed by run key
+	stoppedRuns map[string]store.StoppedRun    // Phase 57
+	signals     map[signalKey]store.SubjectSignal
+	spentSETs   map[signalKey]time.Time
 }
 
 // New returns an empty store.
@@ -66,6 +69,9 @@ func New() *Memstore {
 		subjects:    map[int64]store.UserSubject{},
 		signins:     map[string]store.SignInState{},
 		modernRuns:  map[string]modernRun{},
+		stoppedRuns: map[string]store.StoppedRun{},
+		signals:     map[signalKey]store.SubjectSignal{},
+		spentSETs:   map[signalKey]time.Time{},
 	}
 }
 
