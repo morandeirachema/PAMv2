@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -155,12 +156,42 @@ func loginClient(c *store.Credential, sec loginSecret) oauthcc.Client {
 	return oauthcc.Client{ID: c.ClientID, Secret: sec.ClientSecret, Method: sec.Auth}
 }
 
-// loginFor renders whom a login is for in a trail row.
-func loginFor(user string) string {
+// loginFor renders whom a login is for in a trail row: the user and, since
+// gap G61, the issuer that vouches for them, which a login connected before
+// it was kept does not name.
+func loginFor(issuer, user string) string {
 	if user == "" {
 		return " for:shared"
 	}
-	return " for_user:" + broker.Field(user, broker.MaxUserRunes)
+	out := " for_user:" + broker.Field(user, broker.MaxUserRunes)
+	if issuer != "" {
+		out += " for_user_issuer:" + broker.Field(issuer, 256)
+	}
+	return out
+}
+
+// loginIssuer is the issuer a per-user login (or a pin through one) is for
+// (gap G61): the one named, which must be declared `delegation: user`, or
+// the only such issuer when none is named. With several, a login that did not
+// say whose it is could serve the same `sub` from the wrong one, so it must
+// be named; with none, no session carries a user a login could serve.
+func (s *Server) loginIssuer(named string) (string, int, error) {
+	var all []string
+	if s.opts.Issuers != nil {
+		all = s.opts.Issuers().UserIssuers()
+	}
+	switch {
+	case named != "":
+		if !slices.Contains(all, named) {
+			return "", http.StatusConflict, errors.New("issuer is not one declared `delegation: user`: no session carries a user from it")
+		}
+		return named, 0, nil
+	case len(all) == 1:
+		return all[0], 0, nil
+	case len(all) == 0:
+		return "", http.StatusConflict, errors.New("no issuer is declared `delegation: user`: no session carries a user, so no per-user login could serve one")
+	}
+	return "", http.StatusBadRequest, errors.New("several issuers are declared `delegation: user`: name the issuer the user signs in at")
 }
 
 // startLogin begins a login on an mcp or http target.
@@ -176,8 +207,11 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		ClientID     string `json:"client_id"`
 		ClientSecret string `json:"client_secret"`
 		Scope        string `json:"scope"`
-		// User: on a user_login target, the session user this consent is for.
-		User string `json:"user"`
+		// User: on a user_login target, the session user this consent is for;
+		// Issuer, the issuer that user signs in at (gap G61), which may be
+		// left out while only one is declared `delegation: user`.
+		User   string `json:"user"`
+		Issuer string `json:"issuer"`
 		// AuthorizationServer chooses among several the resource lists.
 		AuthorizationServer string `json:"authorization_server"`
 	}
@@ -193,7 +227,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "target not found")
 		return
 	}
-	in.ClientID, in.User = strings.TrimSpace(in.ClientID), strings.TrimSpace(in.User)
+	in.ClientID, in.User, in.Issuer = strings.TrimSpace(in.ClientID), strings.TrimSpace(in.User), strings.TrimSpace(in.Issuer)
 	in.Scope = strings.Join(strings.Fields(in.Scope), " ")
 	switch {
 	case t.Kind != store.TargetKindMCP && t.Kind != store.TargetKindHTTP:
@@ -211,8 +245,8 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	case t.UserLogin && in.User == "":
 		writeError(w, http.StatusBadRequest, "this target takes each user's own login: name the user it is for")
 		return
-	case !t.UserLogin && in.User != "":
-		writeError(w, http.StatusBadRequest, "user applies to a target created with user_login; this target has one login for every agent")
+	case !t.UserLogin && (in.User != "" || in.Issuer != ""):
+		writeError(w, http.StatusBadRequest, "user and issuer apply to a target created with user_login; this target has one login for every agent")
 		return
 	case len(in.User) > jwtid.MaxUserLen || len(in.ClientID) > 256 || len(in.ClientSecret) > 4096 || len(in.Scope) > 512 || len(in.AuthorizationServer) > 2048:
 		writeError(w, http.StatusBadRequest, "user (255), client_id (256), client_secret (4096), scope (512) or authorization_server (2048) is too long")
@@ -221,9 +255,18 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "a client_secret needs its client_id")
 		return
 	}
-	// One injected credential per upstream, and one login per user: a pending
-	// login of the same user is replaced, so a start that went nowhere need
-	// not be waited out.
+	whose := userRef{}
+	if t.UserLogin {
+		issuer, status, err := s.loginIssuer(in.Issuer)
+		if err != nil {
+			writeError(w, status, err.Error())
+			return
+		}
+		whose = userRef{Issuer: issuer, Sub: in.User}
+	}
+	// One injected credential per upstream, and one login per user, a user
+	// being an (issuer, subject): a pending login of the same user is
+	// replaced, so a start that went nowhere need not be waited out.
 	existing, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store error")
@@ -236,20 +279,20 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		case c.Kind != store.CredOAuthLogin:
 			writeError(w, http.StatusConflict, "the target holds a "+c.Kind+" credential; delete it first")
 			return
-		case c.ForUser != in.User:
+		case !s.isLoginOf(c, whose):
 		case c.Connected():
 			writeError(w, http.StatusConflict, fmt.Sprintf("a login is already connected (credential %d); delete it to connect again", c.ID))
 			return
 		default:
 			// The start it belonged to is on record; so is its end.
 			if s.store.DeleteCredential(ctx, c.ID) == nil {
-				s.audit(ctx, p.Name, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUser)))
+				s.audit(ctx, p.Name, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser)))
 			}
 		}
 	}
 	srv, err := s.finder.Discover(ctx, t.URL, t.Kind == store.TargetKindMCP, strings.TrimSpace(in.AuthorizationServer))
 	if err != nil {
-		s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:discovery reason:%s", t.Name, loginFor(in.User), broker.Field(err.Error(), 200)))
+		s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:discovery reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(err.Error(), 200)))
 		writeError(w, http.StatusBadGateway, "the target's authorization server could not be found: "+err.Error())
 		return
 	}
@@ -257,7 +300,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	registered := false
 	if client.ID == "" {
 		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMvMCP"); err != nil {
-			s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(in.User), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
+			s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
 			writeError(w, http.StatusBadGateway, "registration at the authorization server failed: "+err.Error())
 			return
 		}
@@ -287,7 +330,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := store.Credential{ID: credID, TargetID: t.ID, Kind: store.CredOAuthLogin, TokenURL: srv.TokenURL, ClientID: client.ID, Scope: scope,
-		RevokeURL: srv.RevokeURL, Resource: srv.Resource, ForUser: in.User, SecretEnc: enc}
+		RevokeURL: srv.RevokeURL, Resource: srv.Resource, ForUser: whose.Sub, ForUserIssuer: whose.Issuer, SecretEnc: enc}
 	if err := s.store.CreateCredential(ctx, &c); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot start the login"))
 		return
@@ -301,7 +344,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	// A login nobody can account for must not exist: audit or undo. The row
 	// names the server PAMvMCP is about to trust with a consent, which the
 	// upstream chose.
-	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%t scope:%s expires_at:%s", t.Name, c.ID, loginFor(in.User),
+	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%t scope:%s expires_at:%s", t.Name, c.ID, loginFor(whose.Issuer, whose.Sub),
 		broker.Field(srv.Issuer, 160), broker.Field(srv.TokenURL, 160), broker.Field(client.ID, 64), registered, broker.Field(scope, 160), expires.Format(time.RFC3339))
 	if err := s.mustAudit(ctx, p.Name, store.ActionOAuthLoginStarted, detail); err != nil {
 		_ = s.store.DeleteCredential(ctx, c.ID)
@@ -310,7 +353,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authorization_url": authURL, "expires_at": expires, "credential_id": c.ID, "client_id": client.ID, "registered": registered,
-		"authorization_server": srv.Issuer, "token_endpoint": srv.TokenURL, "redirect_uri": s.loginRedirectURI(), "for_user": in.User,
+		"authorization_server": srv.Issuer, "token_endpoint": srv.TokenURL, "redirect_uri": s.loginRedirectURI(), "for_user": whose.Sub, "for_user_issuer": whose.Issuer,
 	})
 }
 
@@ -359,7 +402,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 	fail := func(stage, reason, shown string) {
 		_ = s.store.DeleteCredential(ctx, c.ID)
 		s.minter.Forget(mintKey(c.ID))
-		s.audit(ctx, l.StartedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s cred:%d%s stage:%s reason:%s via:callback", t.Name, c.ID, loginFor(c.ForUser), stage, broker.Field(reason, 200)))
+		s.audit(ctx, l.StartedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s cred:%d%s stage:%s reason:%s via:callback", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser), stage, broker.Field(reason, 200)))
 		s.loginPage(w, http.StatusBadGateway, loginPageData{Target: t.Name, Error: shown})
 	}
 	if e := q.Get("error"); e != "" {
@@ -404,7 +447,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// A connection nobody can account for must not exist: audit, or undo it
 	// here and at the server.
-	detail := fmt.Sprintf("target:%s cred:%d%s client_id:%s scope:%s via:callback", t.Name, c.ID, loginFor(c.ForUser), broker.Field(c.ClientID, 64), broker.Field(scope, 160))
+	detail := fmt.Sprintf("target:%s cred:%d%s client_id:%s scope:%s via:callback", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser), broker.Field(c.ClientID, 64), broker.Field(scope, 160))
 	if err := s.mustAudit(ctx, l.StartedBy, store.ActionOAuthLoginCompleted, detail); err != nil {
 		s.revokeAtServer(ctx, c, sec)
 		_ = s.store.DeleteCredential(ctx, c.ID)
@@ -455,7 +498,7 @@ var (
 // errNoLogin tells a call made for a user who has not consented where a
 // connection is made.
 func errNoLogin(t *store.Target) error {
-	return fmt.Errorf("no login on %s for this user: an administrator starts one with POST /api/targets/%d/oauth/start {\"user\": …} and the user consents at the address it answers", t.Name, t.ID)
+	return fmt.Errorf("no login on %s for this user: an administrator starts one with POST /api/targets/%d/oauth/start {\"user\": …, \"issuer\": …} and the user consents at the address it answers", t.Name, t.ID)
 }
 
 // defaultTokenTimeout is the minter's own bound on a token request when the
@@ -571,7 +614,7 @@ func (s *Server) loginToken(ctx context.Context, t *store.Target, c *store.Crede
 			s.log.Error("oauth login: the rotated refresh token could not be stored", "cred", cur.ID, "target", t.Name, "err", err)
 			s.audit(sctx, "system", store.ActionUpstreamTokenFailed, fmt.Sprintf("target:%s cred:%d reason:%s", t.Name, cur.ID, broker.Field("the rotated refresh token could not be stored: the login will need connecting again", 160)))
 		} else {
-			s.audit(sctx, "system", store.ActionOAuthTokenRotated, fmt.Sprintf("target:%s cred:%d%s", t.Name, cur.ID, loginFor(cur.ForUser)))
+			s.audit(sctx, "system", store.ActionOAuthTokenRotated, fmt.Sprintf("target:%s cred:%d%s", t.Name, cur.ID, loginFor(cur.ForUserIssuer, cur.ForUser)))
 		}
 	}
 	return tokens.Access, nil
@@ -619,7 +662,7 @@ func SweepOAuthLogins(ctx context.Context, st store.Store, now time.Time) (int, 
 			name = t.Name
 		}
 		_ = st.AppendAudit(ctx, &store.AuditEvent{Actor: "system", Action: store.ActionOAuthLoginExpired,
-			Detail: fmt.Sprintf("target:%s cred:%d%s started_by:%s", name, c.ID, loginFor(c.ForUser), broker.Field(l.StartedBy, 64))})
+			Detail: fmt.Sprintf("target:%s cred:%d%s started_by:%s", name, c.ID, loginFor(c.ForUserIssuer, c.ForUser), broker.Field(l.StartedBy, 64))})
 	}
 	return n, err
 }

@@ -60,7 +60,7 @@ func (s *Server) upstreamClient(ctx context.Context, t *store.Target) (*mcp.Clie
 // upstreamClientFor is upstreamClient with the user whose login to use named:
 // the executing call's, or the one an administrator names when pinning a
 // target that takes each user's own login (Phase 48).
-func (s *Server) upstreamClientFor(ctx context.Context, t *store.Target, user string) (*mcp.Client, *redactor, error) {
+func (s *Server) upstreamClientFor(ctx context.Context, t *store.Target, user userRef) (*mcp.Client, *redactor, error) {
 	hdr, red, err := s.injectedHeaderFor(ctx, t, user)
 	if err != nil {
 		return nil, red, err
@@ -86,13 +86,72 @@ func (s *Server) injectedHeader(ctx context.Context, t *store.Target) (http.Head
 	return s.injectedHeaderFor(ctx, t, sessionUserOf(ctx))
 }
 
-// sessionUserOf is the human the executing call is made for (Phase 47), ""
-// outside an execution or for an agent acting on its own.
-func sessionUserOf(ctx context.Context) string {
-	if id := broker.IdentityOf(ctx); id != nil {
-		return id.User
+// userRef is a person as a per-user login knows them: the `sub` and the
+// issuer that vouched for it (gap G61). The same `sub` under another issuer
+// is someone else. The zero value is nobody, which is whom the connection
+// every agent shares is for.
+type userRef struct{ Issuer, Sub string }
+
+// sessionUserOf is the human the executing call is made for (Phase 47) and
+// their issuer (Phase 50); nobody outside an execution or for an agent acting
+// on its own.
+func sessionUserOf(ctx context.Context) userRef {
+	if id := broker.IdentityOf(ctx); id != nil && id.User != "" {
+		return userRef{Issuer: id.UserIssuer, Sub: id.User}
+	}
+	return userRef{}
+}
+
+// soleUserIssuer is the one issuer declared `delegation: user`, or "" when
+// there are none or several.
+func (s *Server) soleUserIssuer() string {
+	if s.opts.Issuers == nil {
+		return ""
+	}
+	if all := s.opts.Issuers().UserIssuers(); len(all) == 1 {
+		return all[0]
 	}
 	return ""
+}
+
+// sameIssuer reports whether two issuers of a user are the same. A side that
+// carries none was kept before PAMvMCP recorded it (a login connected, or a
+// call parked, before gap G61 or Phase 50): it is read as the one user issuer
+// while exactly one is declared, and as nobody's while several are, because
+// then it cannot be told whose it was.
+func (s *Server) sameIssuer(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if a != "" && b != "" {
+		return false
+	}
+	sole := s.soleUserIssuer()
+	return sole != "" && (a == sole || b == sole)
+}
+
+// isLoginOf reports whether an oauth_login credential is u's connection: the
+// same `sub` under the same issuer (gap G61). For nobody, it is the shared one.
+func (s *Server) isLoginOf(c *store.Credential, u userRef) bool {
+	return c.Kind == store.CredOAuthLogin && c.ForUser == u.Sub && s.sameIssuer(c.ForUserIssuer, u.Issuer)
+}
+
+// pickLogin is the one oauth_login credential of creds that serves u: the one
+// that names u exactly, else one kept without an issuer that sameIssuer reads
+// as u's. Nil when there is none.
+func (s *Server) pickLogin(creds []store.Credential, u userRef) *store.Credential {
+	var kept *store.Credential
+	for i := range creds {
+		c := &creds[i]
+		switch {
+		case c.Kind != store.CredOAuthLogin || c.ForUser != u.Sub:
+		case c.ForUserIssuer == u.Issuer:
+			return c
+		case kept == nil && s.isLoginOf(c, u):
+			kept = c
+		}
+	}
+	return kept
 }
 
 // injectedHeaderFor is injectedHeader with the session user named. An
@@ -101,24 +160,27 @@ func sessionUserOf(ctx context.Context) string {
 // login the only connection considered is that user's: a call made for nobody,
 // or for a user who has not consented, is refused before anything is opened,
 // and another user's connection is never a fallback.
-func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user string) (http.Header, *redactor, error) {
+func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user userRef) (http.Header, *redactor, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("inventory unavailable: %w", err)
 	}
 	hdr := http.Header{}
 	red := &redactor{}
-	want := "" // the login every agent shares
+	want := userRef{} // the login every agent shares
 	if t.UserLogin {
-		if user == "" {
+		if user.Sub == "" {
 			return nil, red, errLoginNoUser
 		}
 		want = user
 	}
+	// The one login that serves this call: that person's, by `sub` and
+	// issuer (gap G61), and never another person's with the same `sub`.
+	login := s.pickLogin(creds, want)
 	for i := range creds {
 		c := creds[i]
 		if c.Kind == store.CredOAuthLogin {
-			if c.ForUser != want {
+			if login == nil || c.ID != login.ID {
 				continue
 			}
 			if !c.Connected() {
@@ -256,6 +318,9 @@ func (s *Server) pinUpstream(w http.ResponseWriter, r *http.Request) {
 	// to list tools with: the administrator names whose to use (Phase 48).
 	var in struct {
 		User string `json:"user"`
+		// Issuer is the issuer that user signs in at (gap G61); left out, the
+		// one declared `delegation: user`.
+		Issuer string `json:"issuer"`
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(w, r, &in); err != nil {
@@ -263,17 +328,26 @@ func (s *Server) pinUpstream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	in.User = strings.TrimSpace(in.User)
+	in.User, in.Issuer = strings.TrimSpace(in.User), strings.TrimSpace(in.Issuer)
 	switch {
 	case t.UserLogin && in.User == "":
 		writeError(w, http.StatusBadRequest, "this target takes each user's own login: name the user whose connection lists its tools")
 		return
-	case !t.UserLogin && in.User != "":
-		writeError(w, http.StatusBadRequest, "user applies to a target created with user_login")
+	case !t.UserLogin && (in.User != "" || in.Issuer != ""):
+		writeError(w, http.StatusBadRequest, "user and issuer apply to a target created with user_login")
 		return
 	}
+	whose := userRef{}
+	if t.UserLogin {
+		issuer, status, err := s.loginIssuer(in.Issuer)
+		if err != nil {
+			writeError(w, status, err.Error())
+			return
+		}
+		whose = userRef{Issuer: issuer, Sub: in.User}
+	}
 	p := principalFrom(r.Context())
-	pins, skipped, err := s.discoverPins(r.Context(), t, p.Name, in.User)
+	pins, skipped, err := s.discoverPins(r.Context(), t, p.Name, whose)
 	if err != nil {
 		s.audit(r.Context(), p.Name, "upstream.pin_failed", fmt.Sprintf("target:%s reason:%s", t.Name, broker.Field(err.Error(), 160)))
 		writeError(w, http.StatusBadGateway, "upstream discovery failed: "+err.Error())
@@ -294,7 +368,7 @@ func (s *Server) pinUpstream(w http.ResponseWriter, r *http.Request) {
 
 // discoverPins lists the upstream's tools and turns them into pins, skipping
 // names the broker cannot carry.
-func (s *Server) discoverPins(ctx context.Context, t *store.Target, by, user string) ([]store.UpstreamPin, int, error) {
+func (s *Server) discoverPins(ctx context.Context, t *store.Target, by string, user userRef) ([]store.UpstreamPin, int, error) {
 	client, red, err := s.upstreamClientFor(ctx, t, user)
 	if err != nil {
 		return nil, 0, err

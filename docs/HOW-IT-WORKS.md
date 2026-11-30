@@ -680,7 +680,10 @@ becomes its OAuth client:
 The pending login is itself a credential row, not yet connected: its client secret is sealed
 like any other, so nothing about a login rests outside the vault. A target created with
 `user_login` holds one login per session user (§5.4) and serves a call with the connection of
-the human it is made for, or refuses it; no one else's is a fallback.
+the human it is made for, or refuses it; no one else's is a fallback. A session user is a `sub`
+*and* the issuer that vouched for it, so the same `sub` from another user issuer is someone else
+and never rides the connection (gap G61). A login kept from before the issuer was recorded is
+read as the one user issuer while exactly one is declared, and serves nobody while several are.
 
 ### 9.8 `request_access` and `release_access` (`api/tool_jit.go`)
 

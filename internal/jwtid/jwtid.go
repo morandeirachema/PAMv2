@@ -258,6 +258,24 @@ func (v *Verifier) UserDelegation(issuer string) bool {
 	return ok && st.cfg.UserDelegation()
 }
 
+// UserIssuers lists the issuers declared `delegation: user`, sorted. A login
+// or a parked call kept from before PAMvMCP recorded which issuer vouched for
+// its user is read as the one such issuer while there is exactly one (gap
+// G61), so the caller needs to know how many there are.
+func (v *Verifier) UserIssuers() []string {
+	if v == nil {
+		return nil
+	}
+	var out []string
+	for name, st := range v.issuers {
+		if st.cfg.UserDelegation() {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Known reports whether the issuer is configured, for the registry's binding
 // check: an agent is bound only to an issuer PAMvMCP would ever trust.
 func (v *Verifier) Known(issuer string) bool {

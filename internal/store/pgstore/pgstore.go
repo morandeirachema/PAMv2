@@ -174,13 +174,13 @@ func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
 
 // --- credentials ---
 
-const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, created_at, rotated_at, revoke_url, oauth_resource, for_user, connected_at"
+const credCols = "id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, created_at, rotated_at, revoke_url, oauth_resource, for_user, connected_at, for_user_issuer"
 
 // scanCred reads one credential row in credCols order.
 func scanCred(r pgx.Row) (store.Credential, error) {
 	var c store.Credential
 	err := r.Scan(&c.ID, &c.TargetID, &c.Username, &c.Kind, &c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.SecretEnc, &c.CreatedAt, &c.RotatedAt,
-		&c.RevokeURL, &c.Resource, &c.ForUser, &c.ConnectedAt)
+		&c.RevokeURL, &c.Resource, &c.ForUser, &c.ConnectedAt, &c.ForUserIssuer)
 	return c, err
 }
 
@@ -192,11 +192,11 @@ func (s *Store) ReserveCredentialID(ctx context.Context) (int64, error) {
 
 func (s *Store) CreateCredential(ctx context.Context, c *store.Credential) error {
 	if c.ID > 0 {
-		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, revoke_url, oauth_resource, for_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING created_at`,
-			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc, c.RevokeURL, c.Resource, c.ForUser).Scan(&c.CreatedAt))
+		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (id, target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, revoke_url, oauth_resource, for_user, for_user_issuer) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING created_at`,
+			c.ID, c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc, c.RevokeURL, c.Resource, c.ForUser, c.ForUserIssuer).Scan(&c.CreatedAt))
 	}
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, revoke_url, oauth_resource, for_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, created_at`,
-		c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc, c.RevokeURL, c.Resource, c.ForUser).Scan(&c.ID, &c.CreatedAt))
+	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO credentials (target_id, username, kind, header_name, token_url, client_id, scope, public_key, template, secret_enc, revoke_url, oauth_resource, for_user, for_user_issuer) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id, created_at`,
+		c.TargetID, c.Username, c.Kind, c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.SecretEnc, c.RevokeURL, c.Resource, c.ForUser, c.ForUserIssuer).Scan(&c.ID, &c.CreatedAt))
 }
 
 func (s *Store) SetCredentialSecret(ctx context.Context, id int64, secretEnc string) error {

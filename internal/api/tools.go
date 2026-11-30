@@ -185,9 +185,10 @@ func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, ar
 	user := sessionUserOf(ctx)
 	out := make([]map[string]any, 0, len(cs))
 	for _, c := range cs {
-		// A user's OAuth login is that user's (Phase 48): a session for
-		// someone else, or for nobody, is not shown that it exists.
-		if c.Kind == store.CredOAuthLogin && c.ForUser != "" && c.ForUser != user {
+		// A user's OAuth login is that user's (Phase 48), by `sub` and issuer
+		// (gap G61): a session for someone else, the same `sub` from another
+		// issuer included, or for nobody, is not shown that it exists.
+		if c.Kind == store.CredOAuthLogin && c.ForUser != "" && !t.s.isLoginOf(&c, user) {
 			continue
 		}
 		// Metadata only: SecretEnc never leaves this function. An ephemeral

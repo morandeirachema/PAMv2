@@ -211,11 +211,12 @@ func (m *Memstore) CreateCredential(_ context.Context, c *store.Credential) erro
 	if _, ok := m.targets[c.TargetID]; !ok {
 		return store.ErrNotFound
 	}
-	// One oauth_login per target and user (Phase 48): the unique index
-	// credentials_oauth_login in pgstore.
+	// One oauth_login per target and user (Phase 48), a user being an
+	// (issuer, subject) (gap G61): the unique index credentials_oauth_login in
+	// pgstore.
 	if c.Kind == store.CredOAuthLogin {
 		for _, e := range m.creds {
-			if e.Kind == store.CredOAuthLogin && e.TargetID == c.TargetID && e.ForUser == c.ForUser {
+			if e.Kind == store.CredOAuthLogin && e.TargetID == c.TargetID && e.ForUser == c.ForUser && e.ForUserIssuer == c.ForUserIssuer {
 				return store.ErrConflict
 			}
 		}

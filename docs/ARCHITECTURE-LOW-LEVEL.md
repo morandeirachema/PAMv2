@@ -86,7 +86,7 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
 | `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http\|k8s\|winrm), Host, Port, Database, URL, Allow, CA, CreatedAt, DisabledAt, DisabledBy, DisabledReason, UserLogin` (the three before the last set while a human has it disabled, Phase 46, §2.30; `UserLogin` on an mcp or http target that takes each session user's own OAuth login, Phase 48, §2.32) | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries, Phase 33; nil for every other kind, memstore clones it); `k8s`: URL (the API server) and `CA` (its PEM bundle, empty = system roots; Phase 40); `winrm`: URL (the WS-Management endpoint) and `CA` (Phase 41, no migration: the column is Phase 40's) |
-| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|oauth_login\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt, RevokeURL, Resource, ForUser, ConnectedAt` (the last four for `oauth_login`, Phase 48, §2.32) | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation (Phase 34); `Template` is the role an `ephemeral_role` login mints into (Phase 35); `RotatedAt` is the last rotation on the target (Phase 36, nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
+| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|oauth_login\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt, RevokeURL, Resource, ForUser, ConnectedAt, ForUserIssuer` (for `oauth_login`: the four Phase 48 added, §2.32, and the issuer of `ForUser`, gap G61) | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation (Phase 34); `Template` is the role an `ephemeral_role` login mints into (Phase 35); `RotatedAt` is the last rotation on the target (Phase 36, nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON` (Phase 19); a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
 | `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, Namespaces, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies (Phase 23); `Namespaces` (a grant on a k8s target, Phase 40; nil otherwise, memstore clones it) and `Covers(ns)`, membership with no wildcard |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
@@ -191,6 +191,12 @@ binding is `ErrNotFound`), `UserBySubject(issuer, subject)` (a join; both halves
 exactly) and `ListUserSubjects` (by id). memstore deletes a user's bindings in `DeleteUser`, as
 the cascade does; `Reset` truncates the table; storetest `userSubject` (§2.33). `0033` names no
 file (Phase 49 changed no schema);
+migration `0035_credential_user_issuer` (Phase 51, gap G61): `for_user_issuer TEXT NOT NULL
+DEFAULT ''` on `credentials` (`credCols`, `scanCred`, both `CreateCredential` inserts), read and
+written as `Credential.ForUserIssuer`, and `credentials_oauth_login` rebuilt on `(target_id,
+for_user_issuer, for_user) WHERE kind = 'oauth_login'`: one login per target and person, the same
+`sub` under two issuers being two people (memstore's `CreateCredential` compares the pair). A
+login connected before it carries `''`; storetest `loginIssuer`;
 migration `0031_session_user` (Phase 47): `for_user TEXT NOT NULL DEFAULT ''` on `parked_calls`
 (`parkedCols`) and on `delegations` (`delegationCols`, so the sweep returns it), read and written
 as `SessionUser`; the column is not named `session_user` because `SESSION_USER` is a reserved
@@ -1206,17 +1212,20 @@ under `PAM_UPSTREAM_ALLOW_HTTP`), a host, no user, no fragment; redirects are ne
 bodies are bounded at 256 KiB; nothing a server answered is returned but the fields read.
 
 **Starting** (`POST /api/targets/{id}/oauth/start`, `manage_targets`; `startLogin`). Body:
-`client_id?`, `client_secret?`, `scope?`, `user?`, `authorization_server?`. Needs
-`Options.PublicURL` and `Options.OAuthStateKey` (409 otherwise). Any other credential on the
-target is 409; a connected login of the same user is 409; a pending one is replaced. After
+`client_id?`, `client_secret?`, `scope?`, `user?`, `issuer?`, `authorization_server?`. Needs
+`Options.PublicURL` and `Options.OAuthStateKey` (409 otherwise). On a `UserLogin` target the
+login is for the person (`issuer`, `user`) (gap G61; `loginIssuer`): `issuer` must be declared
+`delegation: user` (409), and may be left out while exactly one is (with several, 400; with none,
+409); on any other target `user` and `issuer` are 400. Any other credential on the target is
+409; a connected login of the same person (`isLoginOf`) is 409; a pending one is replaced. After
 discovery and registration: a state `pol1.<nonce>.<mac>` (`stateMAC(oauthStateLabel, nonce)`
 under `OAuthStateKey`), the PKCE verifier `loginVerifier(nonce)` = the MAC of the nonce under a
 second label, so it is stored nowhere and only a key holder can compute it from a state that
 travelled through a browser; a pending credential (reserved id, `loginSecret{refresh_token,
 client_secret, auth}` sealed under `CredentialAAD`, `ConnectedAt` nil); the `oauth_logins` row
 (`TokenHash(state)`, ten minutes); `oauth.login_started` through `mustAudit`, the credential
-deleted if that fails. The answer carries the authorization URL, the server, the client and
-the redirect URI.
+deleted if that fails. The answer carries the authorization URL, the server, the client, the
+redirect URI and whom it is for (`for_user`, `for_user_issuer`).
 
 **The callback** (`GET /api/oauth/callback`, no authz: the state is the credential, on the
 administration mux; `loginCallback`). The MAC first, then `ConsumeOAuthLogin` (the spend); a
@@ -1229,10 +1238,15 @@ envelope read, and `oauth.login_completed` under the administrator who started, 
 `mustAudit`: if the trail is down the token is revoked at the server, the credential deleted
 and the page says so (503). The page is standalone (CSP `default-src 'none'`, no script).
 
-**Per call** (`injectedHeaderFor`, `loginToken`). The login considered is the one whose `ForUser`
-is `""`, or on a `UserLogin` target the session user's (`sessionUserOf`: the executing identity's
-`User`; `errLoginNoUser` for none, `errNoLogin(t)` naming the start route when that user has no
-login; another user's is never a fallback); a pending one is `errLoginPending`. `loginToken`:
+**Per call** (`injectedHeaderFor`, `pickLogin`, `loginToken`). The login considered is the one
+whose `ForUser` is `""`, or on a `UserLogin` target the session user's (`sessionUserOf`: the
+executing identity's `User` and `UserIssuer`, a `userRef`; `errLoginNoUser` for none,
+`errNoLogin(t)` naming the start route when that person has no login; another person's is never a
+fallback); a pending one is `errLoginPending`. A person is the pair (gap G61): `pickLogin` takes
+the login whose `ForUser` and `ForUserIssuer` are the session's, else one whose issuer `''`
+`sameIssuer` reads as the session's, which it does only while exactly one issuer is declared
+`delegation: user` (`soleUserIssuer`, `jwtid.Verifier.UserIssuers`); with several, a login that
+does not say whose it is serves nobody. The same `sub` from another issuer never rides it. `loginToken`:
 the minter's cached token, else under `loginLocks` (one refresh per credential on this replica)
 and `waitLease(oauth_refresh.<id>)` (one across replicas; the lease is `acquireSettingLease`,
 shared with Phase 36's rotation, and lasts `refreshLeaseFor`: the token request's own bound plus
@@ -1243,8 +1257,8 @@ with `RotateCredentialSecret` under `broker.Settled` (`oauth.token_rotated`; a s
 `upstream.token_failed` and logged). The access token, the refresh token and the client secret
 are each `broker.MarkOpened` and in the redactor. A mint failure is `errTokenMint` as for
 Phase 27, so the callers' 401 retry and `upstream.token_failed` apply unchanged.
-`list_credentials` leaves out other users' logins. `pinUpstream` takes `{user}` on a
-`UserLogin` target (`upstreamClientFor`).
+`list_credentials` leaves out other people's logins (`isLoginOf`). `pinUpstream` takes `{user,
+issuer?}` on a `UserLogin` target, the issuer resolved as for a start (`upstreamClientFor`).
 
 **Ending** (`revokeLogin`, `revokeAtServer`). `deleteCredential` and `deleteTarget` call the
 server's revocation endpoint before the row goes and record `revoked_at_server:true|false|none`
@@ -1447,7 +1461,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` / `issuers.reloaded` / `issuers.reload_failed` | 17, 21, 26 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 | `auth.insufficient_scope` | 28 | actor is the agent; `method:`, `scope:`, `owner:`, `tool:`, all three of the first *refused* request (in a batch, not necessarily the first sent, gap G54); a valid token not scoped for the request, at most once a minute per agent |
 | `killswitch.engaged` / `killswitch.released` | 22 | actor is the human; `reason:` (quoted, bounded); written through `mustAudit` and the state put back when the trail is down, so a stop nobody can account for is not thrown. A call refused by it is a `broker.tool_call.denied` row whose reason starts `kill switch engaged`; a refused decision is `broker.approval.refused … reason:kill-switch` (trail and chain) |
-| `oauth.login_started` | 48 | actor is the administrator; `target:`, `cred:`, `for:shared` or `for_user:`, `issuer:`, `token_url:`, `client_id:`, `registered:`, `scope:`, `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
+| `oauth.login_started` | 48 | actor is the administrator; `target:`, `cred:`, `for:shared` or `for_user:` and `for_user_issuer:` (gap G61; every `oauth.*` and `credential.delete` row of a login names whom it is for the same way, and one connected before the issuer was kept has no `for_user_issuer:`), `issuer:`, `token_url:`, `client_id:`, `registered:`, `scope:`, `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
 | `oauth.login_completed` | 48 | actor is the administrator who started (the human in the browser holds no key); `target:`, `cred:`, whom it is for, `client_id:`, `scope:`, `via:callback`; through `mustAudit`, and a connection the trail cannot record is revoked at the server and deleted |
 | `oauth.login_failed` | 48 | actor is the administrator; `stage:` `discovery`, `registration`, `consent`, `exchange` or `store`, `reason:` (quoted, bounded, scrubbed); nothing is connected. An OCSF finding |
 | `oauth.login_refused` | 48 | actor `anonymous`; `ip:`, `reason:` `bad-signature`, `unknown-expired-or-spent` or `login-gone`; at most once a minute per address and replica; the address is counted as for a failed sign-in. An OCSF finding |
@@ -1658,7 +1672,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     nothing. One refresh runs at a time for a login on every replica and reads the row afresh,
     so a rotated refresh token is never presented twice. On a `user_login` target a call is
     served with the session user's own connection or refused: another user's is never a
-    fallback. Deleting a login revokes it at its server before it is forgotten here.
+    fallback, and a user is the (issuer, subject) pair, so the same `sub` from another user
+    issuer is another user (gap G61). Deleting a login revokes it at its server before it is forgotten here.
 40. Four-eyes knows the person behind a session by who they are, and fails closed when it
     cannot (Phase 50). The human bound to the (issuer, subject) a session carried is refused
     the decision, resolved when it is taken and through the one `SessionAccount` and the one
