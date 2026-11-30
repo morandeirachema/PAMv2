@@ -1506,7 +1506,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each delivery |
 | `PAM_ALERT_FORMAT` | `json` | Delivery shape (Phase 38, §2.23): `json` (the event, unchanged), `slack` (Block Kit), `teams` (an Adaptive Card in the Workflows envelope) |
 | `PAM_APPROVAL_LINKS` | `false` | One signed, single-use decision link per approver on a parked call's alert, and the `/api/approvals/{id}/decide` routes (Phase 38); needs the front door, `PAM_ALERT_WEBHOOK_URL` and `PAM_PUBLIC_URL` |
-| `PAM_PUBLIC_URL` | *(empty)* | The administration listener as humans' browsers reach it: the base of every decision link (Phase 38) and of the OAuth login callback `…/api/oauth/callback` (Phase 48). `https://` (plain `http://` only on a loopback host, never with `PAM_REQUIRE_HTTPS`), no user, query or fragment. May be set with links off; unset, `/oauth/start` answers 409 |
+| `PAM_PUBLIC_URL` | *(empty)* | The administration listener as humans' browsers reach it: the base of every decision link (Phase 38) and of the OAuth login callback `…/api/oauth/callback` (Phase 48). A path in it (a proxy that serves PAMvMCP below one) scopes the sign-in and login cookies (`publicPath`, gap G65); the console calls the API relative to the page. `https://` (plain `http://` only on a loopback host, never with `PAM_REQUIRE_HTTPS`), no user, query or fragment. May be set with links off; unset, `/oauth/start` answers 409 |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | Pin target host keys; empty trusts any (logged) |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_SSH_CERT_TTL_SEC` | `120` | Validity of a per-call SSH user certificate, 30–3600 (§2.10) |

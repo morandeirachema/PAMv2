@@ -1296,7 +1296,7 @@ logins started in one browser both connect, and two sign-ins started in one brow
 It fails on the code before, where the first consent is refused. The login rig's browser now
 holds a cookie per start, as a browser does.
 
-### G65. A public address with a path breaks every sign-in and login — open
+### G65. A public address with a path breaks every sign-in and login — closed (Phase 54)
 
 Low. `PAM_PUBLIC_URL` may carry a path, for a reverse proxy that serves PAMvMCP under a prefix,
 and decision links and OAuth redirect URIs honour it. The two cookies of Phases 52 and 53 are
@@ -1309,6 +1309,17 @@ nothing at all.
 Reproduced: with `PAM_PUBLIC_URL=https://pam.example.test/pam`, a start's cookie had the path
 `/api/oauth/callback`, and a cookie jar sent nothing to the redirect URI
 `https://pam.example.test/pam/api/oauth/callback`.
+
+*Closed:*
+- The cookies are scoped to the callback as a browser reaches it: the path of `PAM_PUBLIC_URL`
+  and the callback (`publicPath`).
+- The console calls the API relative to the page (`api/…`), so it works at `/pam/` as at `/`.
+- The sign-in page leads back to the console relatively.
+
+Proof: `api.TestBehindAPathPrefix`. Behind a proxy that strips `/pam`, a login connects and a
+sign-in proves, with a real cookie jar and the cookie scoped to `/pam/api/oauth/callback`.
+`web.TestConsoleCallsTheAPIRelatively` checks that no fetch of the console names an absolute
+path. Both fail on the code before.
 
 ### G66. A key file's unused `ca_file` stops an upgrade — open
 
@@ -1346,7 +1357,7 @@ authorization server, with one login pending.
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 54 closes G64. |
+| 2026-11-30 | Phase 54 closes G64 and G65. |
 | 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
 | 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -115,8 +116,19 @@ func (s *Server) signinRedirectURI() string {
 // second start in the same browser does not replace the first's and fail it
 // as another browser's (gap G64).
 func (s *Server) browserCookie(name, path, value string, maxAge int) *http.Cookie {
-	return &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true,
+	return &http.Cookie{Name: name, Value: value, Path: s.publicPath(path), MaxAge: maxAge, HttpOnly: true,
 		Secure: strings.HasPrefix(s.opts.PublicURL, "https://"), SameSite: http.SameSiteLaxMode} // #nosec G124 -- Secure whenever the public address is https; plain http is a loopback development address
+}
+
+// publicPath is p as a browser reaches it: under the path of PAM_PUBLIC_URL
+// when a proxy serves PAMvMCP below one (gap G65), so the cookie is sent to
+// the callback the provider redirects to.
+func (s *Server) publicPath(p string) string {
+	u, err := url.Parse(s.opts.PublicURL)
+	if err != nil {
+		return p
+	}
+	return strings.TrimRight(u.Path, "/") + p
 }
 
 // cookieFor is the name of the cookie of the start whose state this is: the
@@ -370,6 +382,6 @@ main{max-width:780px}h1{font-size:15px;color:#fff;margin:0 0 4px}.sub{color:#7fd
 {{if .Error}}<p class="err">{{.Error}}</p>
 {{else if .Done}}<p class="done">Proven: {{.User}} is {{.Subject}} at {{.Issuer}}.</p>
 <p class="sub">{{if eq .Outcome "upgraded"}}An administrator had stated this binding; it is now proven.{{else if eq .Outcome "again"}}You had proven it before; the proof is renewed.{{else if eq .Outcome "replaced"}}Another PAMvMCP user had been stated as this account; the binding is now yours, and that is on record.{{else}}The binding is new.{{end}} You may not approve the calls made for this account.</p>{{end}}
-<p><a href="/">Return to the console</a></p>
+<p><a href="../../">Return to the console</a></p>
 </main></body></html>
 `))

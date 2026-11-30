@@ -142,7 +142,7 @@ message naming the variable.
 | `PAM_SIEM_INTERVAL_SEC` | `10` | Wait between polls once caught up, and the first backoff after a failure (1–3600) |
 | `PAM_SIEM_TIMEOUT_SEC` | `30` | One batch's delivery, connect to acknowledgement (1–300) |
 | `PAM_SIEM_LAG_ALERT` | `10000` | Rows waiting past which `siem.lagging` is alerted, at most every five minutes (0 = off; up to 1000000) |
-| `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as humans' browsers reach it: `https://…` (plain `http://` only on a loopback host). Decision links are built on it (§10.2), and it is where an upstream's authorization server sends a browser back after an OAuth login (§11.1), so it may be set with `PAM_APPROVAL_LINKS` off. Unset, a login cannot be started |
+| `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as humans' browsers reach it: `https://…` (plain `http://` only on a loopback host). It may carry a path when a reverse proxy serves PAMvMCP under one (`https://tools.example.com/pam`, the proxy stripping `/pam`): the console, the decision links, and the sign-in and login callbacks and their cookies all follow it. Decision links are built on it (§10.2), and it is where an upstream's authorization server sends a browser back after an OAuth login (§11.1), so it may be set with `PAM_APPROVAL_LINKS` off. Unset, a login cannot be started |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
 | `PAM_SSH_CERT_TTL_SEC` | `120` | Validity of a per-call SSH user certificate, 30–3600 (§6.5.1) |
