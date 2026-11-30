@@ -2,6 +2,30 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.54 — 2026-11-30
+
+- Phase 53: a login only its human can complete. Phase 48's consent URL was a bearer: whoever
+  opened it connected their own upstream account, on a per-user target as the user it was
+  started for. Now every login start sets a cookie on the browser that asked (`pamvmcp_login`,
+  `HttpOnly`, `SameSite=Lax`, scoped to the callback, `Secure` on https). The callback completes
+  the login only in that browser; anywhere else nothing is connected, and
+  `oauth.login_failed stage:browser` is recorded.
+- A per-user login is the human's own act. `POST /api/me/logins {target}` starts one, from their
+  browser, for an account they have proven (Phase 52), and `DELETE /api/me/logins/{id}` ends it,
+  revoked at the server (`credential.delete … via:me`). It completes only if the account is
+  still proven theirs when the consent returns (`stage:proof`). `GET /api/me` lists their logins.
+- Retired: an administrator's start of a per-user login. `POST /api/targets/{id}/oauth/start` on
+  a `user_login` target is `409`, and its `user` and `issuer` fields are `400`. Shared logins are
+  started as before, from the console, in the administrator's own browser. A start made with
+  curl cannot be completed in a browser.
+- An agent with no login is told the user connects their own (`POST /api/me/logins`).
+- Console: option 6 on Work with Targets sends this browser to the consent of a shared login;
+  main menu 15, *Work with My Logins*, connects and disconnects one's own.
+- Migration `0037_login_browser` (`oauth_logins.browser_hash`). A login pending across the
+  upgrade cannot complete: start it again. No new action, no env var.
+- Roadmap: the sign-in run (Phases 51–53) is shipped and no phase is planned. Phases 52–53 have
+  had no code review.
+
 ## v0.1.53 — 2026-11-30
 
 - Phase 52: a binding proven by signing in. A human signed on to the console with their own key

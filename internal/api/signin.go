@@ -106,13 +106,17 @@ func (s *Server) signinRedirectURI() string {
 	return strings.TrimRight(s.opts.PublicURL, "/") + signinCallbackPath
 }
 
-// signinCookieFor is the browser's half of a sign-in, scoped to the callback:
-// HttpOnly, so no script reads it; SameSite=Lax, so it rides the provider's
-// top-level redirect back and no cross-site request; Secure whenever the
-// public address is https.
-func (s *Server) signinCookieFor(value string, maxAge int) *http.Cookie {
-	return &http.Cookie{Name: signinCookie, Value: value, Path: signinCallbackPath, MaxAge: maxAge, HttpOnly: true,
+// browserCookie is the browser's half of a sign-in (Phase 52) or a login
+// (Phase 53), scoped to the callback that needs it: HttpOnly, so no script
+// reads it; SameSite=Lax, so it rides the provider's top-level redirect back
+// and no cross-site request; Secure whenever the public address is https.
+func (s *Server) browserCookie(name, path, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true,
 		Secure: strings.HasPrefix(s.opts.PublicURL, "https://"), SameSite: http.SameSiteLaxMode} // #nosec G124 -- Secure whenever the public address is https; plain http is a loopback development address
+}
+
+func (s *Server) signinCookieFor(value string, maxAge int) *http.Cookie {
+	return s.browserCookie(signinCookie, signinCallbackPath, value, maxAge)
 }
 
 // startProof begins a sign-in for the human who asks: any human with a user

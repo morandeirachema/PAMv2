@@ -128,6 +128,8 @@ const screens = {
       // Phase 52: a human proves who they are at an issuer that declares
       // sign-in, in this browser. The bootstrap key is offered nothing.
       if (S.me && (S.me.signin_issuers || []).length) it.push(['14', 'Prove Sign-in', 'prove']);
+      // Phase 53: the logins of one's own, for an account one proved.
+      if (S.me && (S.me.subjects || []).some(b => b.made === 'proven')) it.push(['15', 'Work with My Logins', 'mylogins']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -178,11 +180,17 @@ ${rows}
         case '6': {
           if (!can('manage_targets')) return say('Not authorized', true);
           if (t.kind !== 'mcp' && t.kind !== 'http') return say('An OAuth login is for an mcp or http target', true);
+          // Phase 53: a per-user login is its human's own act, and a consent
+          // completes only in the browser that started it.
+          if (t.user_login) return say(`${t.name} takes each user's own login: each user connects theirs (main menu 15, Work with My Logins)`, true);
           const body = {};
-          if (t.user_login) { const u = prompt(`${t.name} takes each user's own login. Session user (the token's sub) this consent is for:`); if (u === null) return; if (!u.trim()) return say('A user is required', true); body.user = u.trim(); const iss = prompt(`Issuer ${body.user} signs in at (leave blank while only one is declared delegation: user):`, ''); if (iss === null) return; if (iss.trim()) body.issuer = iss.trim(); }
           const cid = prompt('Client id registered at the authorization server (leave empty to let PAMvMCP register itself):', ''); if (cid === null) return;
           if (cid.trim()) { body.client_id = cid.trim(); const sec = prompt('Client secret (leave empty for a public client):', ''); if (sec === null) return; if (sec) body.client_secret = sec; }
-          try { const r = await api('POST', `/api/targets/${t.id}/oauth/start`, body); go('display', { title: `OAuth login — ${t.name}`, obj: { open_this_url_to_consent: r.authorization_url, valid_until: r.expires_at, authorization_server: r.authorization_server, client_id: r.client_id, registered_by_pamvmcp: r.registered, for_user: r.for_user || '(every agent of the target)', for_user_issuer: r.for_user_issuer || undefined } }); } catch (e) { say(e.message, true); }
+          try {
+            const r = await api('POST', `/api/targets/${t.id}/oauth/start`, body);
+            if (!confirm(`Consent at ${r.authorization_server} now, in this browser, with the account every agent of ${t.name} will use. The login completes only in this browser.`)) return;
+            location.assign(r.authorization_url);
+          } catch (e) { say(e.message, true); }
           return;
         }
         case '8': { if (t.kind !== 'mcp') return say('Only an mcp target can be pinned', true); const pin = {}; if (t.user_login) { const u = prompt(`${t.name} takes each user's own login. Whose connection lists its tools (the token's sub):`); if (u === null) return; pin.user = u.trim(); const iss = prompt(`Issuer ${pin.user} signs in at (leave blank while only one is declared delegation: user):`, ''); if (iss === null) return; if (iss.trim()) pin.issuer = iss.trim(); } try { const r = await api('POST', `/api/targets/${t.id}/pin`, t.user_login ? pin : undefined); say(`Pinned ${r.pinned.length} tool(s), skipped ${r.skipped}`); } catch (e) { say(e.message, true); } return; }
@@ -588,6 +596,43 @@ ${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
   // Emergency Stop (Phase 22): one cluster-wide switch. STOP refuses every
   // agent call, collection, withdrawal and decision on every replica within a
   // second; RELEASE is a second, audited act. Both need a reason on record.
+  mylogins: {
+    async load() {
+      try {
+        const [targets, me] = await Promise.all([api('GET', '/api/targets'), api('GET', '/api/me')]);
+        S.me = me;
+        S.data.rows = targets.filter(t => t.user_login).map(t => ({ t, mine: (me.logins || []).find(l => l.target_id === t.id) }));
+        render();
+      } catch (e) { say(e.message, true); }
+    },
+    render() {
+      const rows = (S.data.rows || []).map(({ t, mine }, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td>${mine ? (mine.connected ? 'connected' : '<span class="amber">PENDING</span>') : '—'}</td><td class="detail">${esc(mine ? `${mine.subject} at ${mine.issuer}` : '')}</td></tr>`).join('');
+      return header('Work with My Logins') + `
+ Type options, press Enter.          <span class="dim">These targets take each user's own login. Yours is for the account you proved (Prove Sign-in) and completes only in this browser.</span>
+   1=Connect   4=Disconnect
+<table><tr><th>Opt</th><th>Target</th><th>Kind</th><th>My login</th><th>Account</th></tr>${rows || '<tr><td colspan="5" class="dim">No target takes each user\'s own login.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const { t, mine } = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '1': {
+            const proven = (S.me.subjects || []).filter(b => b.made === 'proven');
+            const body = { target: t.name };
+            if (proven.length > 1) { const pick = prompt(`The account this login is for:\n${proven.map((b, n) => `${n + 1}=${b.subject} at ${b.issuer}`).join('\n')}`, '1'); if (pick === null) return; const b = proven[Number(pick) - 1]; if (!b) return say('No such account', true); body.issuer = b.issuer; body.subject = b.subject; }
+            const r = await api('POST', '/api/me/logins', body);
+            if (!confirm(`Consent at ${r.authorization_server} now, in this browser, with your own account. Your agents' calls to ${t.name} will use it.`)) return;
+            return location.assign(r.authorization_url);
+          }
+          case '4': { if (!mine) return say('You have no login on this target', true); if (!confirm(`Disconnect your login on ${t.name}? It is revoked at its server.`)) return; await api('DELETE', `/api/me/logins/${mine.id}`); say('Disconnected'); break; }
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
   killswitch: {
     async load() { try { S.kill = await api('GET', '/api/killswitch'); } catch (e) { S.kill = null; say(e.message, true); return; } render(); },
     render() {

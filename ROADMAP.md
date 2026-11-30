@@ -804,9 +804,7 @@ The closing run is shipped. What the record said was open, and where it went:
   probes and a run against the binary, which is not a review: done, Phase 51 (G60–G63, closed).
 - ~~A binding is a statement, not a proof~~ (Phase 50): done, Phase 52, where the issuer declares
   sign-in; an issuer can require the proof of whoever decides its users' calls.
-- **A login link is a bearer for one consent** (Phase 48): whoever opens it connects their own
-  upstream account. Binding the consenting browser to a PAMvMCP human takes that human
-  authenticating to PAMvMCP in the same browser: planned, Phase 53, on what Phase 52 builds.
+- ~~A login link is a bearer for one consent~~ (Phase 48): done, Phase 53.
 - Left out, as before: what needs an estate PAMvMCP does not have (cloud discovery scanners and
   origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
@@ -825,8 +823,8 @@ The closing run is shipped. What the record said was open, and where it went:
 > `v0.1.(N+1)` and keeps migration `00(N−16)` whether or not it uses it.
 >
 > Phase 51 shipped on 2026-11-30 (v0.1.52): four findings, all closed. One of them (G61) took over
-> the issuer that Phase 53 was to put on a per-user connection. Phase 52 shipped the same day
-> (v0.1.53).
+> the issuer that Phase 53 was to put on a per-user connection. Phases 52 and 53 shipped the
+> same day (v0.1.53, v0.1.54).
 >
 > What does not change: humans still sign on to the console and the API with their own key, as
 > they do today. Signing in at the identity provider proves who a human is there. It does not
@@ -953,43 +951,74 @@ stated or left out, and nobody unproven decides at all.
   actions (`user.subject_proven`, `signin.refused`), one refusal reason (`approver-unproven`), no
   env var.
 
-### Phase 53 — A login only its human can complete ⬜
+### Phase 53 — A login only its human can complete ✅ (2026-11-30, v0.1.54)
 
 In Phase 48 an administrator starts a login and hands over a consent URL, and whoever opens that
 URL connects their own upstream account to it. On a per-user target, that is the account of the
-user it was started for. In this phase every consent completes only in the browser that started
-it, and a per-user login is the act of the human it is for.
+user it was started for. Now every consent completes only in the browser that started it, and a
+per-user login is the act of the human it is for.
 
-- Every login start sets Phase 52's cookie on the browser that asked. The callback completes a
-  login only in that browser, so a consent URL passed to anyone else connects nothing.
+- Every login start sets a cookie on the browser that asked (`pamvmcp_login`, made as Phase 52's
+  is, scoped to `/api/oauth/callback`), and the login row keeps its hash
+  (`oauth_logins.browser_hash`). The callback completes a login only in that browser, so a
+  consent URL passed to anyone else connects nothing (`oauth.login_failed stage:browser`). A
+  login pending across the upgrade holds no browser and cannot complete; it is started again.
   - Shared logins: still started by an administrator, who now consents in their own browser.
-  - Per-user logins: on a `user_login` target, a human starts their own, from the console, with
-    `POST /api/me/logins {target}`, and only for a subject they have proven (Phase 52) at an
-    issuer that declares `signin:`. The connection is for that (issuer, subject), never one the
-    human typed.
-- Retired: an administrator's start of a per-user login for someone else (`user` in
-  `POST /api/targets/{id}/oauth/start`). It is refused, with a pointer to the human's own
-  start. A human disconnects their own login with `DELETE /api/me/logins/{id}`, which revokes
-  it at the server as an administrator's delete does.
-- A per-user connection is already one person's, by `sub` and issuer (Phase 51, gap G61). Here
-  the human's own start takes the issuer from the subject they proved, never from a field they
-  type.
+    The console sends that browser to the consent.
+  - Per-user logins: on a `user_login` target, a human starts their own with
+    `POST /api/me/logins {target}`, from the console (menu 15, *Work with My Logins*), for an
+    account they have proven (Phase 52). The connection is for that (issuer, subject), chosen
+    among their proofs (`issuer`, `subject` when they hold several) and never typed; a statement
+    is not a proof. It completes only if the account is still proven theirs when the consent
+    returns (`stage:proof`).
+- Retired: an administrator's start of a per-user login for someone else. `oauth/start` on a
+  `user_login` target is refused (409, pointing to the human's own start), and its `user` and
+  `issuer` fields are refused (400). A human ends their own login with
+  `DELETE /api/me/logins/{id}`, which revokes it at the server as an administrator's delete does
+  (`credential.delete … via:me`; `removeCredential` is shared); someone else's is the same 404 as
+  none. `GET /api/me` lists the human's own logins.
+- A per-user connection is already one person's, by `sub` and issuer (Phase 51, gap G61); the
+  human's own start takes both from the account they proved.
 - An agent refused for want of a connection is told where one is made: on the human's own
-  console, after *Prove sign-in*.
+  console, or `POST /api/me/logins`.
 - Known boundary: the consent is given at the upstream's authorization server, which PAMvMCP
   does not control. What this phase binds is the browser that completes the consent to a
   PAMvMCP human, not the upstream account to that human.
-- **Proof** (planned):
-  - a consent URL completed in another browser connects nothing, for a shared login and for a
-    per-user one;
-  - dana connects her own login, for the subject she proved, and her agent's calls ride it;
-  - an administrator's start for dana is refused;
-  - erin cannot start a login for dana's subject;
-  - deleting her own login revokes it at the server.
+- **Proof**: `api.TestALoginOnlyItsHumanCompletes`:
+  - a consent URL completed in another browser, or in one that holds another login's cookie,
+    connects nothing, for a shared login and for a per-user one, and is spent;
+  - the cookie's attributes;
+  - an administrator's start for someone, or one that names a user, is refused;
+  - a login for an account only stated, for someone else's account, by the bootstrap key, or
+    on a shared target, is refused;
+  - dana connects her own login, her agent's calls ride it, and `/api/me` lists it;
+  - erin, the bootstrap key, and erin stated to be dana's account cannot end it; dana ends it,
+    and it is revoked at the server;
+  - a proof that lapses before the consent returns connects nothing.
 
-  Mutation probes, each of which fails at least one of these tests.
-- Migration `0037`: the browser's hash and the starting human on `oauth_logins`. Two routes.
-  The `user` and `issuer` fields of the administrator's start are retired.
+  `TestPerUserLogin` and `TestALoginIsOnePersons` were rewritten over human starts, the login
+  rig's browser keeps the cookie of each start, and storetest `oauthLogin` round-trips the
+  browser's hash. Eight mutation probes each fail at least one of these.
+- Migration `0037_login_browser` (the browser's hash; the starting human is `started_by`, which
+  was already there). Two routes. No new action and no env var.
+
+## What is left (after Phase 53)
+
+The sign-in run is shipped and no phase is planned. What the record says is open:
+
+- **No code review has covered Phases 52–53** (`v0.1.52..v0.1.54`). They were built with
+  mutation probes, and Phase 52's start was run against the binary, which is not a review; the
+  next one starts at `v0.1.52`.
+- **Subjects, not people** (Phase 52): someone with two accounts at the provider can prove one
+  and act through the other. Not planned: PAMvMCP sees what the provider says.
+- **The consent binds a browser, not an account** (Phase 53): what is proven is that the human
+  who started the login completed it; which upstream account they consented with is the
+  upstream's business. Not planned.
+- Left out, as before: what needs an estate PAMvMCP does not have (cloud discovery scanners and
+  origin IDs, protection of developer tokens on endpoints, inspection of agent-to-agent
+  traffic); an activity map over the chain; ephemeral logins on SQL Server.
+- Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
+  ([MAC-MINI.md](MAC-MINI.md)).
 
 ## Sources for the plan (read 2026-10-22)
 

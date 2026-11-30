@@ -8,7 +8,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
-// testOAuthLogin (Phase 48): an oauth_login credential's public fields and a
+// testOAuthLogin (Phase 48; the browser's hash, Phase 53): an oauth_login credential's public fields and a
 // target's user_login round-trip on every read path; one login per target
 // and user; a pending login is spent once, by exactly one caller, and never
 // after its expiry; connecting is conditional on the pending envelope and
@@ -80,7 +80,7 @@ func testOAuthLogin(t *testing.T, st store.Store) {
 
 	// A pending login: created for a credential that exists, spent once.
 	wantErr(t, st.CreateOAuthLogin(ctx, &store.OAuthLogin{StateHash: "h-none", CredentialID: 999999, StartedBy: "admin", ExpiresAt: now.Add(time.Minute)}), store.ErrNotFound)
-	l := &store.OAuthLogin{StateHash: "h-alice", CredentialID: alice.ID, StartedBy: "admin", ExpiresAt: now.Add(10 * time.Minute)}
+	l := &store.OAuthLogin{StateHash: "h-alice", CredentialID: alice.ID, StartedBy: "alice", BrowserHash: "browser-of-alice", ExpiresAt: now.Add(10 * time.Minute)}
 	must(t, st.CreateOAuthLogin(ctx, l))
 	if l.CreatedAt.IsZero() {
 		t.Fatal("created_at not assigned")
@@ -97,7 +97,7 @@ func testOAuthLogin(t *testing.T, st store.Store) {
 	wantErr(t, err, store.ErrNotFound)
 	spent, err := st.ConsumeOAuthLogin(ctx, "h-alice", now.Add(time.Minute))
 	must(t, err)
-	if spent.CredentialID != alice.ID || spent.StartedBy != "admin" || spent.UsedAt == nil || !spent.ExpiresAt.Equal(now.Add(10*time.Minute)) {
+	if spent.CredentialID != alice.ID || spent.StartedBy != "alice" || spent.BrowserHash != "browser-of-alice" || spent.UsedAt == nil || !spent.ExpiresAt.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("the spent login: %+v", spent)
 	}
 	_, err = st.ConsumeOAuthLogin(ctx, "h-alice", now.Add(time.Minute))

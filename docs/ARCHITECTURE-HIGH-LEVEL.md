@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–52 shipped (v0.1.53) (status column below).
+> Last updated: 2026-11-30 · Reflects: Phases 0–53 shipped (v0.1.54) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -157,7 +157,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Approval channels** | Off by default. A parked call's alert as a Slack or Teams card (agent-supplied text never markup), and with links on, one signed single-use decision link per human the rule names (never an owner): opening it decides nothing, the POST decides through the same gates as the console, under that human, recorded `via:link` | ✅ Phase 38 |
 | **Upstream MCP gateway** | Front another MCP server: tools discovered and pinned, namespaced `<target>__<tool>`, their schemas enforced, drift refused per call, credential injected per call | ✅ Phase 5 |
 | **Secretless upstreams** | An `oauth_client` credential: the vaulted client secret goes to the token endpoint only, a short-lived token minted per call is what the MCP server sees, replaced once on a 401 and forgotten with its credential | ✅ Phase 27 |
-| **Upstreams that need a login** | An `oauth_login` credential: PAMvMCP is the OAuth client of an MCP server or an API that accepts only a user's consent. It finds the authorization server from the upstream's 401, registers itself, and one authorization-code + PKCE consent in a browser leaves a refresh token in the vault; each call gets an access token minted from it, rotated as the server rotates and never shown to the agent; deleting it revokes it at the server. A target may take each session user's own login | ✅ Phase 48 |
+| **Upstreams that need a login** | An `oauth_login` credential: PAMvMCP is the OAuth client of an MCP server or an API that accepts only a user's consent. It finds the authorization server from the upstream's 401, registers itself, and one authorization-code + PKCE consent in a browser leaves a refresh token in the vault; each call gets an access token minted from it, rotated as the server rotates and never shown to the agent; deleting it revokes it at the server. A target may take each session user's own login. Since Phase 53 a consent completes only in the browser that started the login, and a per-user login is started and ended by its human, for an account they proved | ✅ Phase 48, 53 |
 | **5250 console** | Keyboard-first AS/400 green screen for administrators, approvers and auditors; administration listener only | ✅ Phase 6 |
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
@@ -453,6 +453,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 53 (v0.1.54).** A login only its human can complete: the login component row. No change to zones or flows; the login callback now needs the cookie of the browser that started it. |
 | 2026-11-30 | **Phase 52 (v0.1.53).** A proof of who the person behind a session is: one component row. The administration listener gains an unauthenticated callback that the provider sends the human's browser to (`/api/signin/callback`); PAMvMCP becomes an OpenID Connect client of the issuers that declare sign-in, reached over the issuer's own TLS roots. No other change to zones or flows. |
 | 2026-11-30 | **Phase 51 (v0.1.52).** The review of Phase 50 (G60–G63). No change to zones or flows: a per-user upstream connection is chosen by the person's `sub` and issuer, and policy can read that issuer (`caller.user_issuer`). |
 | 2026-11-28 | **Phase 50 (v0.1.51).** Who the person behind a session is: one component row; §6.2 the decision excludes the person the call is for, by the binding of who they are and not only by the name in the token. No change to zones or flows. |

@@ -14,12 +14,16 @@ import (
 // public as each needs, so this row carries no secret. ExpiresAt bounds how
 // long a consent may take; UsedAt is set by the one callback that wins.
 type OAuthLogin struct {
-	StateHash    string     `json:"-"`
-	CredentialID int64      `json:"credential_id"`
-	StartedBy    string     `json:"started_by"`
-	ExpiresAt    time.Time  `json:"expires_at"`
-	UsedAt       *time.Time `json:"used_at,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
+	StateHash    string `json:"-"`
+	CredentialID int64  `json:"credential_id"`
+	StartedBy    string `json:"started_by"`
+	// BrowserHash is the hash of the cookie set on the browser that started
+	// the login (Phase 53): the callback completes it only in that browser.
+	// "" for a login started before it was kept, which cannot complete.
+	BrowserHash string     `json:"-"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	UsedAt      *time.Time `json:"used_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // OAuthLoginStore keeps pending logins and completes their credentials.

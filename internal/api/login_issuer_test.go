@@ -23,12 +23,11 @@ import (
 // issuer was kept serves the one user issuer while exactly one is declared,
 // and nobody while several are.
 func TestALoginIsOnePersons(t *testing.T) {
-	corp := jwtidtest.New(t, "pamvmcp")
-	partner := jwtidtest.New(t, "pamvmcp")
+	corp, partner := signinProvider(t), signinProvider(t)
 	issuers := func(list ...*jwtidtest.Issuer) *jwtid.Verifier {
 		var cfg []jwtid.Issuer
 		for _, is := range list {
-			cfg = append(cfg, jwtid.Issuer{Issuer: is.URL, JWKSURL: is.JWKSURL(), Audience: "pamvmcp", Delegation: jwtid.DelegationUser})
+			cfg = append(cfg, signinIssuer(t, is, ""))
 		}
 		v, err := jwtid.New(cfg)
 		if err != nil {
@@ -59,18 +58,28 @@ func TestALoginIsOnePersons(t *testing.T) {
 	corp1001, partner1001 := token(corp), token(partner)
 	query := map[string]any{"sql": "select 1"}
 
-	// Which 1001 a login is for must be said while two providers issue one.
-	if code, out := r.start(a, adminKey, r.tid, map[string]any{"user": "1001"}); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "name the issuer") {
-		t.Fatalf("a start that does not say whose 1001: %d %v", code, out)
+	// Each 1001 is a PAMvMCP human who proved it at their own provider:
+	// carol at the corporate one, pat at the partner's (Phase 52).
+	keys := map[string]string{}
+	for name, is := range map[string]*jwtidtest.Issuer{"carol": corp, "pat": partner} {
+		var u struct {
+			Token string `json:"token"`
+		}
+		a.want(a.do("POST", "/api/users", adminKey, map[string]any{"username": name, "role": "auditor"}, &u), 201)
+		keys[name] = u.Token
+		proveAt(t, a, is, u.Token, "1001")
 	}
-	for _, bad := range []string{corp.URL + "/", "https://nobody.example"} {
-		if code, out := r.start(a, adminKey, r.tid, map[string]any{"user": "1001", "issuer": bad}); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "delegation: user") {
-			t.Fatalf("a start under %q: %d %v", bad, code, out)
+	// The login is the human's own act, for the account they proved, and
+	// never one they name: an issuer or a subject they did not prove is not
+	// theirs to connect.
+	for _, bad := range []map[string]any{{"target": "notes", "issuer": corp.URL + "/"}, {"target": "notes", "issuer": "https://nobody.example"}, {"target": "notes", "subject": "1002"}, {"target": "notes", "issuer": partner.URL}} {
+		if code, out := r.startMine(a, keys["carol"], bad); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "no account with that issuer and subject") {
+			t.Fatalf("carol's start with %v: %d %v", bad, code, out)
 		}
 	}
 	plain := map[string]any{}
 	a.want(a.do("POST", "/api/targets", adminKey, map[string]any{"name": "shared", "kind": "mcp", "url": r.up.URL}, &plain), 201)
-	if code, out := r.start(a, adminKey, int(plain["id"].(float64)), map[string]any{"issuer": corp.URL}); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "user_login") {
+	if code, out := r.start(a, adminKey, int(plain["id"].(float64)), map[string]any{"issuer": corp.URL}); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "retired") {
 		t.Fatalf("an issuer on a shared login: %d %v", code, out)
 	}
 	if code := a.do("POST", path+"/pin", adminKey, map[string]any{"user": "1001"}, nil).StatusCode; code != 400 {
@@ -78,7 +87,7 @@ func TestALoginIsOnePersons(t *testing.T) {
 	}
 
 	// The corporate 1001 connects. The partner's 1001 is someone else.
-	if out := r.connect(r.tid, map[string]any{"user": "1001", "issuer": corp.URL}, "corp-1001-upstream"); out["for_user"] != "1001" || out["for_user_issuer"] != corp.URL {
+	if out := r.connectMine(keys["carol"], map[string]any{"target": "notes"}, "corp-1001-upstream"); out["for_user"] != "1001" || out["for_user_issuer"] != corp.URL {
 		t.Fatalf("the corporate login: %v", out)
 	}
 	a.want(a.do("POST", path+"/pin", adminKey, map[string]any{"user": "1001", "issuer": corp.URL}, nil), 200)
@@ -123,7 +132,7 @@ func TestALoginIsOnePersons(t *testing.T) {
 	}
 
 	// And may connect an account of their own, which serves only them.
-	r.connect(r.tid, map[string]any{"user": "1001", "issuer": partner.URL}, "partner-1001-upstream")
+	r.connectMine(keys["pat"], map[string]any{"target": "notes"}, "partner-1001-upstream")
 	if got := accountOf(partner1001); got != "partner-1001-upstream" {
 		t.Fatalf("the partner's 1001's call used %q", got)
 	}
@@ -139,7 +148,7 @@ func TestALoginIsOnePersons(t *testing.T) {
 			t.Fatalf("%d completions on record for 1001 of %s", n, is.URL)
 		}
 	}
-	if code, _ := r.start(a, adminKey, r.tid, map[string]any{"user": "1001", "issuer": partner.URL}); code != 409 {
+	if code, _ := r.startMine(a, keys["pat"], map[string]any{"target": "notes"}); code != 409 {
 		t.Fatalf("a second login for the partner's 1001: %d", code)
 	}
 
@@ -171,7 +180,7 @@ func TestALoginIsOnePersons(t *testing.T) {
 	// So the corporate 1001 may connect again beside it, and with one
 	// provider declared, when both would serve, the login that says whose it
 	// is wins over the one that does not.
-	fresh := r.connect(r.tid, map[string]any{"user": "1001", "issuer": corp.URL}, "corp-1001-again")
+	fresh := r.connectMine(keys["carol"], map[string]any{"target": "notes"}, "corp-1001-again")
 	if got := accountOf(corp1001); got != "corp-1001-again" {
 		t.Fatalf("the corporate 1001's call, connected again, used %q", got)
 	}
@@ -187,7 +196,7 @@ func TestALoginIsOnePersons(t *testing.T) {
 	if shown(corp1001) != 1 {
 		t.Fatal("the kept login is not shown to its user")
 	}
-	if code, out := r.start(a, adminKey, r.tid, map[string]any{"user": "1001"}); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "already connected") {
+	if code, out := r.startMine(a, keys["carol"], map[string]any{"target": "notes"}); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "already connected") {
 		t.Fatalf("a start beside the kept login: %d %v", code, out)
 	}
 	r.recordIsClean()

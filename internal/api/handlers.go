@@ -565,25 +565,33 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, storeStatus(err), "credential not found")
 		return
 	}
+	if err := s.removeCredential(r.Context(), principalFrom(r.Context()).Name, c, ""); err != nil {
+		writeError(w, storeStatus(err), "cannot delete credential")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeCredential deletes a credential on behalf of actor: an
+// administrator's deletion, or a human's own login (Phase 53, via " via:me").
+func (s *Server) removeCredential(ctx context.Context, actor string, c *store.Credential, via string) error {
 	// An OAuth login ends at its authorization server before it ends here
 	// (Phase 48): afterwards there is no refresh token left to revoke with.
 	// The deletion does not wait on the answer: a revocation that stands only
 	// when the server is reachable is not one.
-	revoked := s.revokeLogin(r.Context(), c)
-	if err := s.store.DeleteCredential(r.Context(), id); err != nil {
-		writeError(w, storeStatus(err), "cannot delete credential")
-		return
+	revoked := s.revokeLogin(ctx, c)
+	if err := s.store.DeleteCredential(ctx, c.ID); err != nil {
+		return err
 	}
 	// A token minted from a deleted registration must not outlive it here
 	// (Phase 27); the upstream's own expiry bounds it there.
-	s.minter.Forget(mintKey(id))
-	p := principalFrom(r.Context())
-	detail := fmt.Sprintf("cred:%d target_id:%d user:%s", id, c.TargetID, c.Username)
+	s.minter.Forget(mintKey(c.ID))
+	detail := fmt.Sprintf("cred:%d target_id:%d user:%s", c.ID, c.TargetID, c.Username)
 	if c.Kind == store.CredOAuthLogin {
 		detail += fmt.Sprintf(" kind:%s%s revoked_at_server:%s", c.Kind, loginFor(c.ForUserIssuer, c.ForUser), revoked)
 	}
-	s.audit(r.Context(), p.Name, "credential.delete", detail)
-	w.WriteHeader(http.StatusNoContent)
+	s.audit(ctx, actor, "credential.delete", detail+via)
+	return nil
 }
 
 // --- grants ---
