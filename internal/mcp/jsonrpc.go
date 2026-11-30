@@ -55,6 +55,9 @@ type Method func(ctx context.Context, params json.RawMessage) (any, *Error)
 // Dispatcher routes method names to handlers.
 type Dispatcher map[string]Method
 
+// IsNotification reports whether the request is a notification (no id).
+func (r Request) IsNotification() bool { return isNotification(r.ID) }
+
 func isNotification(id json.RawMessage) bool {
 	return len(id) == 0 || string(id) == "null"
 }

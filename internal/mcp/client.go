@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -31,6 +32,9 @@ type ClientConfig struct {
 	// AllowHTTP permits plaintext http:// upstreams. Off by default: the
 	// credential PAMvMCP injects would travel in the clear.
 	AllowHTTP bool
+	// Eras, shared by every client built from the config, remembers which
+	// era each upstream speaks (Phase 55). nil finds out every time.
+	Eras *Eras
 }
 
 // ToolInfo is one upstream tool as advertised by tools/list. InputSchema is kept
@@ -49,14 +53,89 @@ type CallResult struct {
 }
 
 // Client is an MCP client over Streamable HTTP, bound to one upstream and one
-// set of injected headers. It speaks JSON responses and the SSE response form.
+// set of injected headers. It speaks JSON responses and the SSE response form,
+// in either era (Phase 55): the stateless revision, or initialize and a
+// session.
 type Client struct {
-	url     string
-	header  http.Header
-	http    *http.Client
-	session atomic.Value // string
-	nextID  atomic.Int64
+	url      string
+	endpoint string // the URL without its query: what the era is remembered by
+	header   http.Header
+	http     *http.Client
+	eras     *Eras
+	session  atomic.Value // string: the legacy session, when the upstream gave one
+	nextID   atomic.Int64
+	// version is the revision spoken: Modern, or the legacy one initialize
+	// negotiated.
 	version string
+	// assumed is set while the modern revision is spoken because the upstream
+	// was remembered as modern and no answer has confirmed it yet.
+	assumed bool
+	// schemas are the input schemas of the last ListTools, which a modern
+	// tools/call mirrors arguments from into Mcp-Param headers.
+	mu      sync.Mutex
+	schemas map[string]json.RawMessage
+}
+
+// Eras remembers which era each upstream speaks (Phase 55), so the gateway
+// finds out once per upstream and not on every call. An upstream is its
+// endpoint, the URL without its query: two servers behind one origin, at two
+// paths, may be of two eras. A nil *Eras remembers nothing. Safe for
+// concurrent use.
+type Eras struct {
+	mu     sync.Mutex
+	modern map[string]bool
+}
+
+// NewEras returns an empty memory.
+func NewEras() *Eras { return &Eras{modern: map[string]bool{}} }
+
+const maxEras = 4096
+
+func (e *Eras) lookup(endpoint string) (modern, known bool) {
+	if e == nil {
+		return false, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	modern, known = e.modern[endpoint]
+	return modern, known
+}
+
+func (e *Eras) remember(endpoint string, modern bool) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, ok := e.modern[endpoint]; !ok && len(e.modern) >= maxEras {
+		for k := range e.modern { // drop one arbitrary entry: it is a cache
+			delete(e.modern, k)
+			break
+		}
+	}
+	e.modern[endpoint] = modern
+}
+
+// endpointOf is an upstream URL without its query and fragment.
+func endpointOf(u *url.URL) string {
+	return u.Scheme + "://" + u.Host + u.EscapedPath()
+}
+
+// Era is what is remembered for an upstream URL: "modern", "legacy", or ""
+// when nothing is.
+func (e *Eras) Era(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	modern, known := e.lookup(endpointOf(u))
+	switch {
+	case !known:
+		return ""
+	case modern:
+		return "modern"
+	}
+	return "legacy"
 }
 
 // NewClient validates the upstream URL against the config and returns a client
@@ -84,11 +163,136 @@ func NewClient(cfg ClientConfig, rawURL string, header http.Header) (*Client, er
 	// Never follow redirects: a 3xx could move the injected credential to a host
 	// the operator did not register.
 	hc := &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Client{url: rawURL, header: header.Clone(), http: hc, version: Latest}, nil
+	return &Client{url: rawURL, endpoint: endpointOf(u), header: header.Clone(), http: hc, eras: cfg.Eras, version: Latest}, nil
 }
 
-// Initialize performs the lifecycle handshake and records the session.
+// HTTPError is an upstream answer that is no JSON-RPC message: its status.
+type HTTPError struct{ Status int }
+
+func (e *HTTPError) Error() string { return fmt.Sprintf("mcp: upstream returned HTTP %d", e.Status) }
+
+// RPCError is an upstream's JSON-RPC error, with the HTTP status it came with.
+type RPCError struct {
+	Status  int
+	Code    int
+	Message string
+	Data    json.RawMessage
+}
+
+func (e *RPCError) Error() string {
+	return fmt.Sprintf("mcp: upstream error %d: %s", e.Code, e.Message)
+}
+
+// speaksLegacy reports whether an UnsupportedProtocolVersionError lists a
+// revision of the earlier era this client speaks.
+func (e *RPCError) speaksLegacy() bool {
+	var d struct {
+		Supported []string `json:"supported"`
+	}
+	_ = json.Unmarshal(e.Data, &d)
+	for _, v := range d.Supported {
+		if IsSupported(v) {
+			return true
+		}
+	}
+	return false
+}
+
+// Modern reports whether the client speaks the stateless revision.
+func (c *Client) Modern() bool { return c.version == Modern }
+
+// Version is the revision the client speaks.
+func (c *Client) Version() string { return c.version }
+
+// Initialize finds out which era the upstream speaks and opens it (Phase 55).
+// An upstream not remembered is asked server/discover in the modern revision
+// and, by the revision's rule, falls back to initialize when the answer is a
+// 400 whose body is no modern error, or a method an earlier server does not
+// know. An upstream remembered as modern is spoken to as such, and its first
+// answer confirms it or sends the client back to initialize; one remembered
+// as legacy is initialized, and asked again when it answers as a modern
+// server does.
 func (c *Client) Initialize(ctx context.Context) error {
+	modern, known := c.eras.lookup(c.endpoint)
+	if known && modern {
+		c.version, c.assumed = Modern, true
+		return nil
+	}
+	if known {
+		err := c.initializeLegacy(ctx)
+		var re *RPCError
+		if err == nil || !errors.As(err, &re) {
+			return err
+		}
+	}
+	err := c.discover(ctx)
+	if err == nil {
+		c.eras.remember(c.endpoint, true)
+		return nil
+	}
+	if !fromEarlierEra(err) {
+		return err
+	}
+	if err := c.initializeLegacy(ctx); err != nil {
+		return err
+	}
+	c.eras.remember(c.endpoint, false)
+	return nil
+}
+
+// errEarlierEra is a discovery answered with only earlier revisions.
+var errEarlierEra = errors.New("mcp: upstream speaks an earlier revision")
+
+// discover asks server/discover in the modern revision.
+func (c *Client) discover(ctx context.Context) error {
+	c.version = Modern
+	var res struct {
+		SupportedVersions []string `json:"supportedVersions"`
+	}
+	if err := c.call(ctx, "server/discover", map[string]any{}, &res); err != nil {
+		return err
+	}
+	for _, v := range res.SupportedVersions {
+		if IsModern(v) {
+			return nil
+		}
+	}
+	for _, v := range res.SupportedVersions {
+		if IsSupported(v) {
+			return errEarlierEra
+		}
+	}
+	return fmt.Errorf("mcp: upstream speaks none of this gateway's revisions (%s)", strings.Join(res.SupportedVersions, ", "))
+}
+
+// fromEarlierEra reports whether err, the answer to a request in the modern
+// revision, says the upstream is of the earlier era: a version refusal that
+// lists an earlier revision this client speaks; a JSON-RPC error outside the
+// range the modern revision reserves (an earlier server answering a method it
+// does not know, or a request outside a session); a 400, 404 or 405 that is no
+// JSON-RPC error at all. A modern error is not: the server is modern and
+// refused what was sent.
+func fromEarlierEra(err error) bool {
+	var re *RPCError
+	var he *HTTPError
+	switch {
+	case errors.Is(err, errEarlierEra):
+		return true
+	case errors.As(err, &re) && re.Code == CodeUnsupportedVersion:
+		return re.speaksLegacy()
+	case errors.As(err, &re):
+		return !IsModernCode(re.Code)
+	case errors.As(err, &he):
+		return he.Status == http.StatusBadRequest || he.Status == http.StatusNotFound || he.Status == http.StatusMethodNotAllowed
+	}
+	return false
+}
+
+// initializeLegacy performs the earlier era's handshake and records the
+// session.
+func (c *Client) initializeLegacy(ctx context.Context) error {
+	c.version = Latest
+	c.session.Store("")
 	var res struct {
 		ProtocolVersion string `json:"protocolVersion"`
 	}
@@ -109,15 +313,52 @@ func (c *Client) Initialize(ctx context.Context) error {
 	return nil
 }
 
-// ListTools returns the upstream's tools.
+// maxPages bounds how many pages of tools are read from one upstream.
+const maxPages = 64
+
+// ListTools returns the upstream's tools, every page of them. In the modern
+// revision a tool whose x-mcp-header annotations break its rules is left out,
+// as a client of that revision must.
 func (c *Client) ListTools(ctx context.Context) ([]ToolInfo, error) {
-	var res struct {
-		Tools []ToolInfo `json:"tools"`
+	var all []ToolInfo
+	cursor := ""
+	for page := 0; ; page++ {
+		if page == maxPages {
+			return nil, fmt.Errorf("mcp: upstream lists more than %d pages of tools", maxPages)
+		}
+		var res struct {
+			Tools      []ToolInfo `json:"tools"`
+			NextCursor string     `json:"nextCursor"`
+		}
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		if err := c.call(ctx, "tools/list", params, &res); err != nil {
+			return nil, err
+		}
+		all = append(all, res.Tools...)
+		if res.NextCursor == "" {
+			break
+		}
+		cursor = res.NextCursor
 	}
-	if err := c.call(ctx, "tools/list", map[string]any{}, &res); err != nil {
-		return nil, err
+	if !c.Modern() {
+		return all, nil
 	}
-	return res.Tools, nil
+	kept := all[:0]
+	schemas := map[string]json.RawMessage{}
+	for _, t := range all {
+		if ValidHeaderAnnotations(t.InputSchema) != nil {
+			continue
+		}
+		schemas[t.Name] = t.InputSchema
+		kept = append(kept, t)
+	}
+	c.mu.Lock()
+	c.schemas = schemas
+	c.mu.Unlock()
+	return kept, nil
 }
 
 // CallTool invokes one upstream tool.
@@ -130,23 +371,27 @@ func (c *Client) CallTool(ctx context.Context, name string, args map[string]any)
 	return res, err
 }
 
-// Close ends the upstream session (DELETE), best-effort.
+// Close ends the upstream session (DELETE), best-effort. A modern upstream
+// has none.
 func (c *Client) Close(ctx context.Context) {
 	sid, _ := c.session.Load().(string)
-	if sid == "" {
+	if sid == "" || c.Modern() {
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.url, nil)
 	if err != nil {
 		return
 	}
-	c.setHeaders(req, sid)
+	c.setHeaders(req, "", nil)
 	if resp, err := c.http.Do(req); err == nil {
 		resp.Body.Close()
 	}
 }
 
-func (c *Client) setHeaders(req *http.Request, sid string) {
+// setHeaders sets the injected credential and the transport headers: in the
+// legacy era the negotiated version and the session; in the modern one the
+// version and the headers that mirror the body, and no session.
+func (c *Client) setHeaders(req *http.Request, method string, params map[string]any) {
 	for k, vs := range c.header {
 		for _, v := range vs {
 			req.Header.Add(k, v)
@@ -154,15 +399,33 @@ func (c *Client) setHeaders(req *http.Request, sid string) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("MCP-Protocol-Version", c.version)
-	if sid != "" {
-		req.Header.Set("Mcp-Session-Id", sid)
+	req.Header.Set(HeaderProtocolVersion, c.version)
+	if !c.Modern() {
+		if sid, _ := c.session.Load().(string); sid != "" {
+			req.Header.Set("Mcp-Session-Id", sid)
+		}
+		return
+	}
+	req.Header.Set(HeaderMethod, EncodeHeaderValue(method))
+	if method != "tools/call" {
+		return
+	}
+	name, _ := params["name"].(string)
+	req.Header.Set(HeaderName, EncodeHeaderValue(name))
+	args, _ := params["arguments"].(map[string]any)
+	c.mu.Lock()
+	schema := c.schemas[name]
+	c.mu.Unlock()
+	if hs, err := ParamHeaders(schema, args); err == nil {
+		for k, v := range hs {
+			req.Header.Set(k, v)
+		}
 	}
 }
 
 func (c *Client) notify(ctx context.Context, method string) error {
 	body, _ := json.Marshal(Request{JSONRPC: "2.0", Method: method})
-	resp, err := c.post(ctx, body)
+	resp, err := c.post(ctx, body, method, nil)
 	if err != nil {
 		return err
 	}
@@ -170,63 +433,121 @@ func (c *Client) notify(ctx context.Context, method string) error {
 	return nil
 }
 
-// call sends one request and decodes its result into out.
-func (c *Client) call(ctx context.Context, method string, params any, out any) error {
+// call sends one request and decodes its result into out. The first answer
+// to a client that assumed the modern revision from memory confirms it, or
+// says the upstream went back to the earlier era: the request was refused,
+// not run, so the client initializes and sends it once more.
+func (c *Client) call(ctx context.Context, method string, params map[string]any, out any) error {
+	err := c.send(ctx, method, params, out)
+	if !c.assumed {
+		return err
+	}
+	c.assumed = false
+	if err == nil || !fromEarlierEra(err) {
+		return err
+	}
+	if err := c.initializeLegacy(ctx); err != nil {
+		return err
+	}
+	c.eras.remember(c.endpoint, false)
+	return c.send(ctx, method, params, out)
+}
+
+// send sends one request and decodes its result into out. In the modern
+// revision the request carries the client's _meta and the result must be
+// complete: a result asking for input the gateway cannot give is an error.
+func (c *Client) send(ctx context.Context, method string, params map[string]any, out any) error {
 	id := c.nextID.Add(1)
 	rawID, _ := json.Marshal(id)
-	rawParams, _ := json.Marshal(params)
+	sent := params
+	if c.Modern() {
+		sent = map[string]any{}
+		for k, v := range params {
+			sent[k] = v
+		}
+		sent["_meta"] = RequestMetaFor("pamvmcp-gateway", "1")
+	}
+	rawParams, _ := json.Marshal(sent)
 	body, _ := json.Marshal(Request{JSONRPC: "2.0", ID: rawID, Method: method, Params: rawParams})
-	resp, err := c.post(ctx, body)
+	resp, err := c.post(ctx, body, method, params)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
+	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" && !c.Modern() {
 		c.session.Store(sid)
 	}
 	raw, err := c.readResponse(resp, string(rawID))
 	if err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return &HTTPError{Status: resp.StatusCode}
+		}
 		return err
 	}
-	var r Response
+	var r struct {
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Code    int             `json:"code"`
+			Message string          `json:"message"`
+			Data    json.RawMessage `json:"data"`
+		} `json:"error"`
+	}
 	if err := json.Unmarshal(raw, &r); err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return &HTTPError{Status: resp.StatusCode}
+		}
 		return fmt.Errorf("mcp: upstream sent invalid JSON-RPC: %w", err)
 	}
 	if r.Error != nil {
-		return fmt.Errorf("mcp: upstream error %d: %s", r.Error.Code, r.Error.Message)
+		return &RPCError{Status: resp.StatusCode, Code: r.Error.Code, Message: r.Error.Message, Data: r.Error.Data}
 	}
-	if out != nil && r.Result != nil {
-		b, _ := json.Marshal(r.Result)
-		if err := json.Unmarshal(b, out); err != nil {
+	if resp.StatusCode != http.StatusOK {
+		return &HTTPError{Status: resp.StatusCode}
+	}
+	if c.Modern() && len(r.Result) > 0 {
+		var rt struct {
+			ResultType string `json:"resultType"`
+		}
+		_ = json.Unmarshal(r.Result, &rt)
+		switch rt.ResultType {
+		case "", ResultComplete:
+		case "input_required":
+			return errors.New("mcp: upstream asked for input, which the gateway does not give")
+		default:
+			return fmt.Errorf("mcp: upstream sent an unknown resultType %q", clipRunes(rt.ResultType, 32))
+		}
+	}
+	if out != nil && len(r.Result) > 0 && string(r.Result) != "null" {
+		if err := json.Unmarshal(r.Result, out); err != nil {
 			return fmt.Errorf("mcp: upstream result shape: %w", err)
 		}
 	}
 	return nil
 }
 
-func (c *Client) post(ctx context.Context, body []byte) (*http.Response, error) {
+// post sends one message. A 400, 404 or 405 is returned with its body, which
+// says which era the upstream is of; any other failure status is an error.
+func (c *Client) post(ctx context.Context, body []byte, method string, params map[string]any) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	sid, _ := c.session.Load().(string)
-	c.setHeaders(req, sid)
+	c.setHeaders(req, method, params)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: upstream unreachable: %w", err)
 	}
-	if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent {
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode <= 299:
 		return resp, nil
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
+	case resp.StatusCode == http.StatusUnauthorized:
 		resp.Body.Close()
 		return nil, ErrUnauthorized
+	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusNotFound, resp.StatusCode == http.StatusMethodNotAllowed:
+		return resp, nil
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		resp.Body.Close()
-		return nil, fmt.Errorf("mcp: upstream returned HTTP %d", resp.StatusCode)
-	}
-	return resp, nil
+	resp.Body.Close()
+	return nil, &HTTPError{Status: resp.StatusCode}
 }
 
 // maxUpstreamBody bounds what PAMvMCP will read back from an upstream.

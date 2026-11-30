@@ -121,8 +121,12 @@ func (is Issuer) UserDelegation() bool { return is.Delegation == DelegationUser 
 
 // Claims is what a verified token asserts, reduced to what the broker needs.
 type Claims struct {
-	Issuer   string
-	Subject  string
+	Issuer  string
+	Subject string
+	// ID is the token's `jti`, "" when it has none: what names one token
+	// among the issuer's, so a modern MCP client's run lasts as long as its
+	// token (Phase 55). Never a decision.
+	ID       string
 	Audience string
 	Expiry   time.Time
 	// Scopes is the token's `scope` claim split on spaces (or its `scp`
@@ -399,8 +403,20 @@ type payload struct {
 	Exp   *int64          `json:"exp"`
 	Nbf   *int64          `json:"nbf"`
 	Iat   *int64          `json:"iat"`
+	Jti   json.RawMessage `json:"jti"`   // read only when a string (jtiOf)
 	Scope string          `json:"scope"` // RFC 8693 §4.2 / RFC 6749 §3.3: space-separated
 	Scp   json.RawMessage `json:"scp"`   // the array form some providers emit
+}
+
+// jtiOf is the token's `jti` when it is the string RFC 7519 makes it, and ""
+// otherwise: a token whose jti is something else is not refused for it, it is
+// only named by its digest (Phase 55).
+func jtiOf(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return s
 }
 
 // scopesOf reads the scope set in either form: the `scope` string wins when
@@ -462,7 +478,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
 		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
 	}
-	c := Claims{Issuer: p.Iss, Subject: p.Sub, Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
+	c := Claims{Issuer: p.Iss, Subject: p.Sub, ID: jtiOf(p.Jti), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
 	if st.cfg.UserDelegation() {
 		// The token is a human's (Phase 47): which agent it was issued to is in
 		// the signed claims, and a token that does not say is not accepted.

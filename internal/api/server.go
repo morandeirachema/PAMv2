@@ -129,6 +129,10 @@ type Options struct {
 	// surface for humans' own assistants, under their own token (Phase 30).
 	// Needs the MCP front door (sessions and the broker's read paths).
 	AdminMCP bool
+	// AllowedOrigins are the browser origins, normalized
+	// (mcp.NormalizeOrigin), whose pages may speak to /mcp and /admin/mcp
+	// (Phase 55); a request with any other Origin header is refused with 403.
+	AllowedOrigins []string
 	// ResultRetention keeps every executed call's result, as the agent got it,
 	// vault-sealed for auditors this long (Phase 32, session recording);
 	// 0 retains nothing.
@@ -212,6 +216,10 @@ type Server struct {
 // its pinned upstream tools would silently answer "unknown tool" (gap G15).
 func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) (*Server, error) {
 	s := &Server{store: st, vault: v, resolver: resolver, opts: opts, log: logging.Component("api"), mux: http.NewServeMux(), mcpMux: http.NewServeMux()}
+	if s.opts.Upstream.Eras == nil {
+		// Which era each upstream speaks, found out once per origin (Phase 55).
+		s.opts.Upstream.Eras = mcp.NewEras()
+	}
 	if opts.Guard != nil {
 		s.guard.Store(opts.Guard)
 	}

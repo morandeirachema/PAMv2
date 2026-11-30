@@ -487,7 +487,7 @@ ${rows}
     render() {
       const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.session_id.slice(0, 12))}</td><td>${esc(r.agent)}</td><td>${esc(r.owner)}</td><td>${esc(r.client || '—')}</td><td>${esc(r.events)}</td><td>${esc(r.executed)}</td><td class="${r.denied ? 'red' : ''}">${esc(r.denied)}</td><td class="${r.pending ? 'amber' : ''}">${esc(r.pending)}</td><td>${esc(r.last_at.slice(0, 19).replace('T', ' '))}</td></tr>`).join('');
       return header('Display Agent Runs') + `
- Type options, press Enter.          <span class="dim">One run = one MCP session, reassembled from the hash chain.</span>
+ Type options, press Enter.          <span class="dim">One run = one MCP session or one credential's run (run.…), from the hash chain.</span>
    5=Display
 <table><tr><th>Opt</th><th>Run</th><th>Agent</th><th>Owner</th><th>Client</th><th>Events</th><th>Ran</th><th>Denied</th><th>Pending</th><th>Last activity</th></tr>${rows || '<tr><td colspan="10" class="dim">No agent has called yet.</td></tr>'}</table>
 ` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();

@@ -77,12 +77,12 @@ func (s *Server) adminMCPRoutes(m *http.ServeMux) {
 	if !s.opts.AdminMCP {
 		return
 	}
-	m.HandleFunc("POST /admin/mcp", s.humanAuth(s.serveAdminMCP))
-	m.HandleFunc("DELETE /admin/mcp", s.humanAuth(s.closeAdminMCP))
-	m.HandleFunc("GET /admin/mcp", s.humanAuth(func(w http.ResponseWriter, _ *http.Request, _ *auth.Principal) {
+	m.HandleFunc("POST /admin/mcp", s.originGuard(s.humanAuth(s.serveAdminMCP)))
+	m.HandleFunc("DELETE /admin/mcp", s.originGuard(s.humanAuth(s.closeAdminMCP)))
+	m.HandleFunc("GET /admin/mcp", s.originGuard(s.humanAuth(func(w http.ResponseWriter, _ *http.Request, _ *auth.Principal) {
 		w.Header().Set("Allow", "POST, DELETE")
 		writeError(w, http.StatusMethodNotAllowed, "this server does not open server-initiated streams")
-	}))
+	})))
 }
 
 type humanHandler func(w http.ResponseWriter, r *http.Request, p *auth.Principal)
@@ -125,9 +125,10 @@ func adminSubject(p *auth.Principal) string {
 }
 
 // serveAdminMCP is POST /admin/mcp: the same transport rules as the agent front
-// door (body bound, protocol version, initialize opens a session, every other
-// request must carry a session THIS human opened, batches as the agent side),
-// with a dispatcher that reads and never writes.
+// door (body bound, both eras since Phase 55; in the earlier one initialize
+// opens a session, every other request must carry a session THIS human
+// opened, batches as the agent side), with a dispatcher that reads and never
+// writes.
 func (s *Server) serveAdminMCP(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	body, err := io.ReadAll(r.Body)
@@ -135,8 +136,17 @@ func (s *Server) serveAdminMCP(w http.ResponseWriter, r *http.Request, p *auth.P
 		writeError(w, http.StatusRequestEntityTooLarge, "request body too large or unreadable")
 		return
 	}
+	if req, meta, modern := modernRequest(r, body); modern {
+		s.serveModern(w, r, body, req, meta, nil, s.adminModernDispatcher(p, meta.Client), s.adminServerInfo())
+		return
+	}
 	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcp.IsSupported(v) {
-		writeError(w, http.StatusBadRequest, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(mcp.Supported, ", "))
+		if mcp.IsModern(v) {
+			// Only an initialize or a batch reaches here under this header.
+			writeError(w, http.StatusBadRequest, "MCP-Protocol-Version "+v+" is served without initialize and without batches: send each request on its own, with its version in params._meta")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(mcp.AllVersions(), ", "))
 		return
 	}
 	subject := adminSubject(p)
@@ -200,28 +210,66 @@ func (s *Server) closeAdminMCP(w http.ResponseWriter, r *http.Request, p *auth.P
 // session. tools/list shows the tools the role can use; tools/call refuses the
 // rest with an error and a trail row, so a probe is recorded, not silent.
 func (s *Server) adminDispatcher(p *auth.Principal, sess *mcp.Session) mcp.Dispatcher {
+	d := s.adminMethods(p, func() string { return s.sessions.Get(sess.ID, adminSubject(p)).Client() })
+	d["initialize"] = func(_ context.Context, params json.RawMessage) (any, *mcp.Error) {
+		var in struct {
+			ClientInfo struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
+		}
+		_ = json.Unmarshal(params, &in)
+		if in.ClientInfo.Name != "" {
+			s.sessions.SetClient(sess.ID, strings.TrimSuffix(in.ClientInfo.Name+"/"+in.ClientInfo.Version, "/"))
+		}
+		return map[string]any{
+			"protocolVersion": sess.Version,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      s.adminServerInfo(),
+			"instructions":    adminInstructions(p),
+		}, nil
+	}
+	d["notifications/initialized"] = func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil }
+	d["ping"] = func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil }
+	return d
+}
+
+func (s *Server) adminServerInfo() map[string]any {
+	return map[string]any{"name": "pamvmcp-admin", "version": s.opts.Version}
+}
+
+func adminInstructions(p *auth.Principal) string {
+	return "Read-only administration tools, answering as " + p.Name + " (" + string(p.Role) + "). " +
+		"They list and verify; nothing here approves, creates, changes or stops anything. Every call is recorded."
+}
+
+// adminModernDispatcher is the method table of a modern request at the
+// administration surface (Phase 55): its methods, with the client the request
+// declares, and server/discover in place of initialize.
+func (s *Server) adminModernDispatcher(p *auth.Principal, client string) mcp.Dispatcher {
+	d := s.adminMethods(p, func() string { return client })
+	list := d["tools/list"]
+	d["tools/list"] = func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
+		res, e := list(ctx, params)
+		if e != nil {
+			return nil, e
+		}
+		return cacheHints(res.(map[string]any), 0), nil
+	}
+	d["server/discover"] = func(context.Context, json.RawMessage) (any, *mcp.Error) {
+		return cacheHints(map[string]any{
+			"supportedVersions": mcp.AllVersions(),
+			"capabilities":      map[string]any{"tools": map[string]any{"listChanged": false}},
+			"instructions":      adminInstructions(p),
+		}, discoverTTL), nil
+	}
+	return d
+}
+
+// adminMethods are the administration surface's methods in both eras, bound
+// to one human and the client they declared.
+func (s *Server) adminMethods(p *auth.Principal, clientOf func() string) mcp.Dispatcher {
 	return mcp.Dispatcher{
-		"initialize": func(_ context.Context, params json.RawMessage) (any, *mcp.Error) {
-			var in struct {
-				ClientInfo struct {
-					Name    string `json:"name"`
-					Version string `json:"version"`
-				} `json:"clientInfo"`
-			}
-			_ = json.Unmarshal(params, &in)
-			if in.ClientInfo.Name != "" {
-				s.sessions.SetClient(sess.ID, strings.TrimSuffix(in.ClientInfo.Name+"/"+in.ClientInfo.Version, "/"))
-			}
-			return map[string]any{
-				"protocolVersion": sess.Version,
-				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-				"serverInfo":      map[string]any{"name": "pamvmcp-admin", "version": s.opts.Version},
-				"instructions": "Read-only administration tools, answering as " + p.Name + " (" + string(p.Role) + "). " +
-					"They list and verify; nothing here approves, creates, changes or stops anything. Every call is recorded.",
-			}, nil
-		},
-		"notifications/initialized": func(context.Context, json.RawMessage) (any, *mcp.Error) { return nil, nil },
-		"ping":                      func(context.Context, json.RawMessage) (any, *mcp.Error) { return map[string]any{}, nil },
 		"tools/list": func(context.Context, json.RawMessage) (any, *mcp.Error) {
 			out := make([]map[string]any, 0, len(adminTools))
 			for _, t := range adminTools {
@@ -242,7 +290,7 @@ func (s *Server) adminDispatcher(p *auth.Principal, sess *mcp.Session) mcp.Dispa
 			if in.Arguments == nil {
 				in.Arguments = map[string]any{}
 			}
-			client := s.sessions.Get(sess.ID, adminSubject(p)).Client()
+			client := clientOf()
 			record := func(status, reason string) {
 				d := fmt.Sprintf("tool:%s client:%s status:%s", broker.Field(in.Name, 64), broker.Field(client, 64), status)
 				if reason != "" {
@@ -429,7 +477,7 @@ var adminTools = []adminTool{
 	},
 	{
 		name:        adminToolPrefix + "list_runs",
-		description: "List agent runs (one MCP session each): agent, owner, client, activity, executed/denied/pending counts, newest first. Same as GET /api/runs.",
+		description: "List agent runs (an MCP session each, or a modern client's run keyed by its credential; era says which): agent, owner, client, activity, executed/denied/pending counts, newest first. Same as GET /api/runs.",
 		schema:      argsOf(map[string]any{"limit": map[string]any{"type": "integer", "description": "at most this many runs (default 100, max 5000)"}}),
 		cap:         auth.CapReadAudit,
 		run: func(ctx context.Context, s *Server, _ *auth.Principal, args map[string]any) (any, error) {
@@ -437,7 +485,7 @@ var adminTools = []adminTool{
 			if err != nil {
 				return nil, fmt.Errorf("store error")
 			}
-			return runs, nil
+			return runViews(runs), nil
 		},
 	},
 	{

@@ -136,7 +136,7 @@ func (s *Server) bearerChallenge(params ...string) string {
 // action, "" for a method the dispatcher will answer as unknown.
 func requiredScope(req mcp.Request) string {
 	switch req.Method {
-	case "initialize", "notifications/initialized", "ping":
+	case "initialize", "notifications/initialized", "ping", "server/discover":
 		return scopeAny
 	case "tools/list":
 		return ScopeInventory

@@ -2,19 +2,43 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## v0.1.56 — 2026-11-30
 
-- Roadmap: Phases 55–61 are planned, from a new reading of the PAM leaders and of the standards
-  (`docs/RESEARCH-LEADERS-MCP-2026-11.md`):
-  - the front door and the gateway speak MCP 2026-07-28, which removes sessions and `initialize`;
-  - an OAuth client by that revision's rules (Client ID Metadata Documents, RFC 9207 `iss`);
-  - ending a session from outside (a stop for one run, an OpenID Shared Signals receiver);
-  - approving a plan once rather than each call;
-  - an activity map, and least privilege from the record;
-  - per-call credentials for Kubernetes and SQL Server;
-  - the run's review.
+- Phase 55: the front door speaks MCP 2026-07-28. A client of that revision sends no
+  `initialize` and holds no session, and failed against PAMvMCP. `/mcp` and `/admin/mcp` are now
+  dual-era at one address:
+  - A request whose `params._meta` names 2026-07-28 is served on its own, by that revision's
+    rules: `_meta` carries the version and the client's capabilities, and the
+    `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` and the tool's `Mcp-Param-*` headers must
+    say what the body says. The errors are its own: 400 `-32020`, `-32022` and `-32602`, and
+    404 `-32601` for a method it does not have.
+  - `server/discover` answers the versions, capabilities and instructions, and every result
+    carries `resultType` and the server's identity in `_meta`.
+  - An `initialize` (and a batch, and a request whose `_meta` names an earlier revision) keeps
+    the session rules, unchanged. 2025-11-25 is negotiated too.
+- The `Origin` check. Every request to `/mcp` and `/admin/mcp`, in either era, whose `Origin`
+  header is present and not listed in the new `PAM_MCP_ALLOWED_ORIGINS` is refused with 403
+  before authentication. Agents send none. A browser-based MCP client must have its origin
+  listed: it is refused from this release on.
+- A run without a session. A modern request's calls are recorded under a run named from the
+  credential they were made with (`run.…`, a MAC under the session key):
+  - a token: by its issuer and `jti` (else its digest), for as long as the token lives;
+  - a delegated bearer: by its delegation;
+  - a static key: by the key and the declared client, cut after 30 minutes idle (the minute
+    ticker ends idle ones).
 
-  Nothing is built.
+  `GET /api/runs` and the assistant's `list_runs` mark each run `era: modern` or `legacy`.
+- The gateway speaks each upstream's era. It asks `server/discover` first and falls back to
+  `initialize` by the revision's rule (a 400 whose body is no modern error, or a JSON-RPC error
+  outside the modern range). It remembers the answer per upstream endpoint, and follows an
+  upstream that changes era. To a modern upstream it sends `_meta` and the mirrored headers,
+  `Mcp-Param-*` included. It leaves out tools whose `x-mcp-header` annotations break the
+  revision's rules, and refuses a result that asks for input. Tool lists are now read page by
+  page in both eras (at most 64 pages).
+- A token whose `jti` is not a string is accepted as before; its run is keyed by its digest.
+- Migration `0039_modern_runs`. One env var, no new action, no new route.
+- Roadmap: Phases 55–61 were planned from a new reading of the PAM leaders and of the standards
+  (`docs/RESEARCH-LEADERS-MCP-2026-11.md`); Phase 55 is shipped, Phases 56–61 are planned.
 
 ## v0.1.55 — 2026-11-30
 

@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55) (status column below).
+> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -143,6 +143,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Broker** | The one decision loop: validate → policy → capability backstop → chain → execute → chain; parks approvals; caps results | ✅ Phase 2 |
 | **Audit chain** | Keyed-HMAC chain over broker events + signed head; key custody sealed by the vault | ✅ Phase 2 |
 | **MCP front door** | Streamable HTTP server transport; `initialize`, `tools/list` (narrowed per agent), `tools/call`, `broker/resume` | ✅ Phase 2 |
+| **Both eras of MCP** | A client of MCP 2026-07-28, which sends no `initialize` and holds no session, is served request by request at the same address as one of an earlier revision, held to its `_meta` and to the headers that mirror its body; its run is keyed by the credential it was made with. `server/discover`. An `Origin` that is not listed is refused at both MCP doors. The gateway speaks each upstream's era, found out once per upstream | ✅ Phase 55 |
 | **Approvals from a standard client** | `collect_result` and `withdraw_call`: the end of an approval as tools, for clients that can call tools and nothing else. Listed for every agent, answered by the front door outside the broker's loop (no rule, and the resume token recorded nowhere), writing the rows `broker/resume` and `broker/withdraw` write | ✅ Phase 45 |
 | **Native tool: `ssh_exec`** | One-shot command on a machine with the JIT-injected credential; command guard; host-key pinning | ✅ Phase 3 |
 | **SSH certificates** | An `ssh_ca` credential: hosts trust a certificate authority only the vault holds and have no password; each call presents a certificate signed for it alone (one principal, minutes of validity, the call in its key id, optionally one network), recorded before it is presented | ✅ Phase 34 |
@@ -162,7 +163,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **PostgreSQL store + deploy** | pgstore with migrations; Docker and Kubernetes manifests (the only supported deployments) | ✅ Phase 7 |
 | **Hardening** | Per-agent rate limit and daily budget, chain verification endpoints, OCSF export, alert webhook | ✅ Phase 8 |
 | **SIEM streaming** | Off by default. The trail pushed as OCSF to one sink (an HTTPS collector, NDJSON, bearer and signature; or syslog over TLS, RFC 5424/5425) after a durable cursor that moves only once the batch was taken: at-least-once, de-duplicated by row id, never past a row still committing, one replica at a time under a lease; a SIEM that is down stops the cursor and is itself recorded, never a call | ✅ Phase 39 |
-| **Agent runs** | One MCP session reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
+| **Agent runs** | One MCP session (or, since Phase 55, one credential's modern run) reassembled from the chain: REST and a console screen showing what the agent asked, what policy said, what ran, what a human decided | ✅ Phase 11 |
 | **Session recording** | Off by default; with a retention set, every executed result is kept exactly as the agent received it (redacted, capped), sealed by the vault to its call and run, readable by auditors per run and re-verified against the executed chain row, every read recorded under the reader, expired by the minute sweep | ✅ Phase 32 |
 | **HA parked calls** | Parked calls and sealed outcomes in the store; the row delete is the decision claim; any replica lists, decides, collects, sweeps | ✅ Phase 9 |
 | **Agent registry** | What an agent is for, which client family runs it and where it lives (policy reads the last two); accountability transferable; a terminal retire step that kills the key, drops the grants and withdraws parked calls on every replica | ✅ Phase 19 |
@@ -453,6 +454,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 beside the earlier revisions, at the same address, and so do `/admin/mcp` and the gateway's client. No new zone or flow: a modern request crosses the same boundary, authenticated on its own; the `Origin` check now guards both MCP doors; a run is a session or a credential's modern run. |
 | 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53 (G64–G68). No change to zones or flows: each start's cookie is its own and is scoped under the public address's path, the console reaches the API relative to the page, and a human's restarts reuse the OAuth client they registered. |
 | 2026-11-30 | **Phase 53 (v0.1.54).** A login only its human can complete: the login component row. No change to zones or flows; the login callback now needs the cookie of the browser that started it. |
 | 2026-11-30 | **Phase 52 (v0.1.53).** A proof of who the person behind a session is: one component row. The administration listener gains an unauthenticated callback that the provider sends the human's browser to (`/api/signin/callback`); PAMvMCP becomes an OpenID Connect client of the issuers that declare sign-in, reached over the issuer's own TLS roots. No other change to zones or flows. |

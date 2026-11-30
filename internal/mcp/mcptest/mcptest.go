@@ -45,6 +45,26 @@ type Server struct {
 	// guard and metadata make the server an OAuth-protected resource (Protect).
 	guard    func(authorization string) bool
 	metadata []byte
+	// mode is which era the server speaks (Phase 55): both, leniently
+	// (today's default), only the modern one, or only the legacy one at
+	// legacyVersion.
+	mode          int
+	legacyVersion string
+	seen          []Seen
+}
+
+const (
+	modeLenient = iota
+	modeModern
+	modeLegacy
+)
+
+// Seen is one request the MCP endpoint received after authentication: its
+// method, whether it came in the modern form, and its headers.
+type Seen struct {
+	Method string
+	Modern bool
+	Header http.Header
 }
 
 // clientCredentials is the token-endpoint mode: the MCP endpoint accepts only
@@ -101,6 +121,13 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			return
 		}
 		if r.Method == http.MethodDelete {
+			s.mu.Lock()
+			modern := s.mode == modeModern
+			s.mu.Unlock()
+			if modern {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -110,16 +137,66 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if len(req.ID) == 0 {
-			w.WriteHeader(http.StatusAccepted) // notification
-			return
+		_, meta, modern := mcp.ParseModern(body)
+		s.mu.Lock()
+		s.seen = append(s.seen, Seen{Method: req.Method, Modern: modern, Header: r.Header.Clone()})
+		mode, legacyVersion := s.mode, s.legacyVersion
+		s.mu.Unlock()
+		version := mcp.Latest
+		switch mode {
+		case modeModern:
+			// Only 2026-07-28: every message in the modern form, with its headers.
+			if len(req.ID) == 0 {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			var e *mcp.Error
+			if !modern {
+				if hv := r.Header.Get(mcp.HeaderProtocolVersion); hv != "" && hv != mcp.Modern {
+					e = &mcp.Error{Code: mcp.CodeUnsupportedVersion, Message: "Unsupported protocol version", Data: map[string]any{"supported": []string{mcp.Modern}, "requested": hv}}
+				} else {
+					e = mcp.Errorf(mcp.CodeInvalidParams, "params._meta is required")
+				}
+			} else if e = mcp.CheckModern(r.Header, req, meta); e != nil && e.Code == mcp.CodeUnsupportedVersion {
+				e.Data = map[string]any{"supported": []string{mcp.Modern}, "requested": meta.Version}
+			}
+			if e != nil {
+				writeRPC(w, http.StatusBadRequest, mcp.Response{JSONRPC: "2.0", ID: req.ID, Error: e})
+				return
+			}
+		case modeLegacy:
+			// Only the earlier era, at one version: a request outside a session,
+			// or under another version, is refused as such servers do, in plain
+			// text.
+			version = legacyVersion
+			if req.Method != "initialize" {
+				if r.Header.Get("Mcp-Session-Id") != "up-session-1" {
+					http.Error(w, "Bad Request: No valid session ID provided", http.StatusBadRequest)
+					return
+				}
+				if r.Header.Get(mcp.HeaderProtocolVersion) != version {
+					http.Error(w, "Bad Request: Unsupported protocol version", http.StatusBadRequest)
+					return
+				}
+			}
+			if len(req.ID) == 0 {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+		default:
+			if len(req.ID) == 0 {
+				w.WriteHeader(http.StatusAccepted) // notification
+				return
+			}
 		}
 		var result any
-		switch req.Method {
-		case "initialize":
+		switch {
+		case req.Method == "server/discover" && mode == modeModern:
+			result = map[string]any{"supportedVersions": []string{mcp.Modern}, "capabilities": map[string]any{"tools": map[string]any{}}, "ttlMs": 0, "cacheScope": "private"}
+		case req.Method == "initialize" && mode != modeModern:
 			w.Header().Set("Mcp-Session-Id", "up-session-1")
-			result = map[string]any{"protocolVersion": mcp.Latest, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "mcptest", "version": "1"}}
-		case "tools/list":
+			result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "mcptest", "version": "1"}}
+		case req.Method == "tools/list":
 			s.mu.Lock()
 			list := make([]map[string]any, 0, len(s.tools))
 			for _, tl := range s.tools {
@@ -127,12 +204,23 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			}
 			s.mu.Unlock()
 			result = map[string]any{"tools": list}
-		case "tools/call":
+			if mode == modeModern {
+				result = map[string]any{"tools": list, "ttlMs": 0, "cacheScope": "private"}
+			}
+		case req.Method == "tools/call":
 			var p struct {
 				Name string         `json:"name"`
 				Args map[string]any `json:"arguments"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
+			if mode == modeModern {
+				// The arguments the tool's schema mirrors must be in their
+				// headers, as the revision has a server check.
+				if e := mcp.CheckParamHeaders(r.Header, s.schemaOf(p.Name), p.Args); e != nil {
+					writeRPC(w, http.StatusBadRequest, mcp.Response{JSONRPC: "2.0", ID: req.ID, Error: e})
+					return
+				}
+			}
 			s.mu.Lock()
 			s.calls = append(s.calls, Call{Name: p.Name, Args: p.Args, Auth: r.Header.Get("Authorization")})
 			s.mu.Unlock()
@@ -151,10 +239,15 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 				result = map[string]any{"content": []map[string]any{{"type": "text", "text": "echo:" + string(echo)}}, "structuredContent": map[string]any{"echo": p.Args}}
 			}
 		default:
-			out, _ := json.Marshal(mcp.Response{JSONRPC: "2.0", ID: req.ID, Error: mcp.Errorf(mcp.CodeMethodNotFound, "no "+req.Method)})
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(out)
+			status := http.StatusOK
+			if mode == modeModern {
+				status = http.StatusNotFound // the revision's answer to a method it does not know
+			}
+			writeRPC(w, status, mcp.Response{JSONRPC: "2.0", ID: req.ID, Error: mcp.Errorf(mcp.CodeMethodNotFound, "no "+req.Method)})
 			return
+		}
+		if mode == modeModern {
+			result = mcp.ModernResult(result, map[string]any{"name": "mcptest", "version": "1"})
 		}
 		out, _ := json.Marshal(mcp.Response{JSONRPC: "2.0", ID: req.ID, Result: result})
 		s.mu.Lock()
@@ -171,6 +264,52 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 	t.Cleanup(h.Close)
 	s.URL = h.URL
 	return s
+}
+
+// OnlyModern makes the server speak MCP 2026-07-28 alone (Phase 55): no
+// initialize and no session; every request carries its _meta and the headers
+// that mirror its body, or is refused with the revision's errors; a method it
+// does not know is a 404.
+func (s *Server) OnlyModern() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode = modeModern
+}
+
+// OnlyLegacy makes the server speak the earlier era alone, at version: it
+// answers initialize with that version, and refuses in plain text every other
+// request that does not carry its session and that version, as such servers
+// do.
+func (s *Server) OnlyLegacy(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode, s.legacyVersion = modeLegacy, version
+}
+
+// Seen returns every authenticated request the MCP endpoint received.
+func (s *Server) Seen() []Seen {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Seen(nil), s.seen...)
+}
+
+func (s *Server) schemaOf(name string) json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.tools {
+		if t.Name == name {
+			raw, _ := json.Marshal(t.Schema)
+			return raw
+		}
+	}
+	return nil
+}
+
+func writeRPC(w http.ResponseWriter, status int, resp mcp.Response) {
+	out, _ := json.Marshal(resp)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(out)
 }
 
 // SetTools replaces the advertised tool list (simulates a rug pull).

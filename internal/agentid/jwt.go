@@ -2,6 +2,8 @@ package agentid
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
 
@@ -81,7 +83,7 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT, User: claims.User}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: KindJWT, User: claims.User, Token: tokenName(claims, bearer)}
 	if id.User != "" {
 		id.UserIssuer = claims.Issuer // who vouches for that `sub` (Phase 50)
 	}
@@ -136,4 +138,15 @@ func (c *chain) Verify(ctx context.Context, bearer string) (*Identity, error) {
 		}
 	}
 	return nil, ErrUnauthenticated
+}
+
+// tokenName names one token for a modern MCP client's run (Phase 55): the
+// issuer and its `jti` when it has one, which the issuer keeps unique, or a
+// digest of the token, which is as unique and reveals nothing of it.
+func tokenName(c jwtid.Claims, bearer string) string {
+	if c.ID != "" {
+		return "jti:" + c.Issuer + "\n" + c.ID
+	}
+	sum := sha256.Sum256([]byte(bearer))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }

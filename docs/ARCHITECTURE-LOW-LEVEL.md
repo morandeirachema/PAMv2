@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–54 shipped (v0.1.55). Items marked
+> Last updated: 2026-11-30 · Reflects: Phases 0–55 shipped (v0.1.56). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -216,6 +216,11 @@ migration `0037_login_browser` (Phase 53): `browser_hash TEXT NOT NULL DEFAULT '
 `oauth_logins` (`loginCols`, `scanLogin`, `CreateOAuthLogin`), read and written as
 `OAuthLogin.BrowserHash`; a login pending across the upgrade keeps `''` and cannot complete;
 storetest `oauthLogin` round-trips it;
+migration `0039_modern_runs` (Phase 55): `modern_runs (run_key PK, run_id, last_at)`, indexed
+on `last_at`. `ModernRunStore`: `TouchModernRun(key, fresh, now, idle)` is one `INSERT … ON
+CONFLICT DO UPDATE` that keeps the row's run while `last_at > now-idle`, takes `fresh` otherwise,
+and moves `last_at` only forward (`GREATEST`), so racing touches agree on one run;
+`SweepModernRuns(before)` deletes the idle ones. storetest `modernRun`;
 migration `0031_session_user` (Phase 47): `for_user TEXT NOT NULL DEFAULT ''` on `parked_calls`
 (`parkedCols`) and on `delegations` (`delegationCols`, so the sweep returns it), read and written
 as `SessionUser`; the column is not named `session_user` because `SESSION_USER` is a reserved
@@ -436,7 +441,7 @@ minute. `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`.
 
 ### 2.9 `mcp` ✅
 
-**Server (Streamable HTTP, revisions 2025-06-18 / 2025-03-26 / 2024-11-05 negotiated):**
+**Server, the earlier era (Streamable HTTP, revisions 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05 negotiated by `initialize`):**
 `POST /mcp` with a JSON-RPC request or batch; `Accept` may name `application/json` and/or
 `text/event-stream` — the server answers `application/json` (a server MAY). `initialize` returns
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
@@ -447,7 +452,78 @@ forgets the replica's cached client provenance. An `initialize` that carries a l
 is true for `failed` **and `denied`**, and false for `pending_approval`, whose outcome carries
 `next`, a sentence naming the tool that collects it (`api.pendingNext`, set by `toolResult`; Phase 45).
 
-**Client:** `NewClient(ClientConfig{Timeout, CA, AllowHTTP}, url, header)`, `Initialize`, `ListTools`, `CallTool`, `Close`; TLS 1.2+ verified against the system roots or `PAM_UPSTREAM_CA`; `http://` refused unless `PAM_UPSTREAM_ALLOW_HTTP`; redirects never followed (a 3xx could move the injected credential); `Accept: application/json, text/event-stream` and both response forms parsed; bodies bounded at 8 MiB; the upstream's `Mcp-Session-Id` kept per client.
+**Server, the modern era (MCP 2026-07-28, Phase 55; `mcp/modern.go`, `api/mcp_modern.go`).**
+- **Which era.** `modernRequest` sends a request down the modern path when it is one message,
+  not `initialize`, and either its `params._meta` names a version other than the earlier ones
+  (`mcp.ParseModern`), or its `MCP-Protocol-Version` header names `mcp.Modern`. Everything else
+  takes the earlier path above, unchanged.
+- **The checks** (`serveModern`):
+  - an invalid body is 400 `-32700`;
+  - a notification is 202 if its header names the revision, else 400;
+  - `mcp.CheckModern` wants `jsonrpc`/`method`, `_meta`'s `protocolVersion` and
+    `clientCapabilities` (400 `-32602`), the version equal to `mcp.Modern` (400 `-32022`,
+    `mcp.UnsupportedVersion`, whose `data.supported` is `mcp.AllVersions()`), and
+    `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`, `prompts/get` and
+    `resources/read`, `Mcp-Name` each present once and equal to the body after `=?base64?…?=`
+    decoding (400 `-32020`);
+  - then the door's own `before` (the agent door: `scopeRefusal`, `syncUpstreamTools`).
+- **Dispatch.** `Handle` on `modernDispatcher`: `agentMethods` (shared with the earlier era,
+  under an `mcpRun`) plus `server/discover`, without `initialize`, `notifications/initialized`
+  and `ping`.
+  - A JSON-RPC error `-32601` is 404, a modern code (`mcp.IsModernCode`), `-32700` or `-32600`
+    is 400, any other is 200. A result becomes `mcp.ModernResult` (`resultType: complete`,
+    `_meta.io.modelcontextprotocol/serverInfo`).
+  - `server/discover` and `tools/list` carry `cacheHints` (`cacheScope: private`; `ttlMs`
+    300000 and 0).
+  - `tools/call` holds a modern request's `Mcp-Param-*` headers to its arguments under the
+    schema of the tool as `listedTools` shows it to this caller (`paramHeaderRefusal` →
+    `mcp.CheckParamHeaders`). The headers are mirrored by `x-mcp-header` on a string, integer
+    or boolean property reached through `properties` alone (`headerParams`); integers compare
+    numerically; a header for a value the body lacks is refused. A tool the caller is not shown
+    is not looked at.
+- **The run.** `mcpRun{id, client, header}`: `legacyRun` is the session; `modernAgentRun`
+  resolves `modernRunOf` only when a call needs it, after the volume check, and a call whose
+  run cannot be named is a JSON-RPC internal error, not made.
+  - A delegated bearer: `Sessions.RunName("delegation\n"+id)`.
+  - A token (`Identity.Token`: `jti:`+issuer+`\n`+jti, else `sha256:` of the bearer; a
+    non-string `jti` is read as none, `jwtid.jtiOf`): `RunName("token\n"+subject+"\n"+token)`.
+  - A static key: `TouchModernRun(RunKey("key\n"+subject+"\n"+client), NewRunName(), now, 30m)`.
+
+  `RunName` is `run.` + base64url(HMAC-SHA256(session key, "modern-run\0"+material)[:16]),
+  `RunKey` the same MAC under another label. A session id never contains `.`, so
+  `mcp.IsModernRun` tells the eras apart, and `runViews` marks each listed run `era`.
+  `api.SweepModernRuns` (minute ticker) forgets runs idle past 30 minutes.
+- **Origin** (both eras, both doors). `originGuard` wraps `/mcp` and `/admin/mcp` (POST, GET,
+  DELETE) outside authentication. No `Origin`, or exactly one equal after
+  `mcp.NormalizeOrigin` (scheme and host lowered, default port dropped) to an entry of
+  `Options.AllowedOrigins` (`PAM_MCP_ALLOWED_ORIGINS`, normalized by `config`), passes. Anything
+  else is 403 with a JSON-RPC `-32600` and a `Warn` log.
+
+**Client:** `NewClient(ClientConfig{Timeout, CA, AllowHTTP, Eras}, url, header)`, `Initialize`, `ListTools`, `CallTool`, `Close`; TLS 1.2+ verified against the system roots or `PAM_UPSTREAM_CA`; `http://` refused unless `PAM_UPSTREAM_ALLOW_HTTP`; redirects never followed (a 3xx could move the injected credential); `Accept: application/json, text/event-stream` and both response forms parsed; bodies bounded at 8 MiB; the upstream's `Mcp-Session-Id` kept per client in the earlier era.
+
+**The client is dual-era** (Phase 55). `api.New` gives `Options.Upstream` one shared `mcp.Eras`
+(remembered per endpoint, the URL without its query; at most 4096). `Initialize`:
+- **Remembered modern:** speak it at once (`assumed`). The first answer confirms it; or, when
+  it says the upstream is of the earlier era (`fromEarlierEra`), `call` runs
+  `initializeLegacy` and sends the refused request once more.
+- **Remembered legacy:** `initializeLegacy`. A JSON-RPC refusal of it means the upstream moved
+  on: discover again.
+- **Otherwise:** `discover` (`server/discover`; `errEarlierEra` when only earlier versions are
+  listed). `fromEarlierEra` is true for:
+  - a `-32022` whose `supported` lists a revision spoken (`RPCError.speaksLegacy`);
+  - a JSON-RPC error outside the modern range;
+  - an `HTTPError` 400, 404 or 405.
+
+  A modern error is returned as is. Then `initializeLegacy` with `Latest` (2025-11-25),
+  accepting any of `Supported`.
+
+`post` returns 400, 404 and 405 with their bodies, `send` decodes them into `RPCError{Status,
+Code, Message, Data}` or `HTTPError{Status}`. Modern requests carry
+`mcp.RequestMetaFor("pamvmcp-gateway", "1")` in `_meta`, the version, `Mcp-Method`, and for
+`tools/call` `Mcp-Name` and `ParamHeaders` from the schema `ListTools` kept for that name; no
+session. A modern result's `resultType` must be absent or `complete` (`input_required` and
+unknown kinds are errors). `ListTools` follows `nextCursor` (at most `maxPages` = 64, in both
+eras) and, in the modern era, drops a tool `ValidHeaderAnnotations` refuses.
 
 Tool names are `^[A-Za-z0-9_-]{1,64}$`; upstream tools are `<target>__<tool>` (the composite must fit 64 chars, else the tool is skipped and counted), so a target name may not contain `_`. `broker.RawSchemaTool` lets a tool carry a real JSON Schema: `ValidateArgs` enforces `required`, `type`, `enum`, nested objects, array `items`/`maxItems`, `minimum`/`maximum`, `minLength`/`maxLength`, validates undeclared properties against an `additionalProperties` sub-schema (refused unless `true` or a sub-schema); `broker.UnsupportedSchema` names any keyword the gate cannot evaluate (including `items` in its array form, reported as `items[]`, G37) and `discoverPins` skips such tools (`upstream.tool_skipped`); `JSONSchema` advertises the schema verbatim. `api.upstreamTool.Execute`: grant → `forward`: `upstreamClient` (`injectedHeader`, shared with `http_call` since Phase 33: decrypt bearer/header into a header, or for an `oauth_client` credential mint the bearer through `oauthcc` (§2.16) with the secret and the token both marked opened and both added to the redactor; one credential per mcp target) → live `tools/list` → hash compare with the pin (mismatch: unregister, `upstream.tools_drifted`, refuse) → `CallTool` → result `{upstream, tool, is_error, content, structured_content}`. When the bearer was minted and the upstream answers `mcp.ErrUnauthorized`, `Execute` forgets the token (`upstream.token_refreshed`) and repeats `forward` once; a minting failure is `errTokenMint` (`upstream.token_failed` under the agent, reason scrubbed) and the upstream is never reached. `deleteCredential` and `deleteTarget` forget the affected mint keys (Phase 27). `syncUpstreamTools` (startup, and before every `tools/list` and `tools/call`) compares `PinsVersion` with the fingerprint the registry was built from and rebuilds every `<target>__*` tool from the rows on change — so a pin, re-pin, drift deletion or target deletion on one replica reaches all of them at the next request; a failed sync refuses the request (503) and a failed startup load refuses to start. `Execute` requires the granted target's id to equal the pinned one.
 
@@ -538,9 +614,11 @@ exactly as `authz` does (`X-API-Key` or bearer through `auth.Resolver`, the fail
 throttle) without a capability: the table gates per tool. `serveAdminMCP` applies the agent
 transport's rules (body cap, `MCP-Protocol-Version`, `initialize` opens a session, every other
 request needs a session this human opened, no re-initialize on a live session, batches) with
-the owner `user:<username>` (`user:bootstrap` for the bootstrap administrator). `adminDispatcher`
-is its own method table (`initialize`, `notifications/initialized`, `ping`, `tools/list`,
-`tools/call`), not the broker's: no policy, no chain row, no parked call. `adminTools` is the
+the owner `user:<username>` (`user:bootstrap` for the bootstrap administrator), and since
+Phase 55 the modern era's (`serveModern` over `adminModernDispatcher`: `adminMethods` with the
+client from `_meta`, plus `server/discover`; no run is needed, the trail row names the client),
+behind the same `originGuard`. `adminDispatcher` is `adminMethods` plus `initialize`,
+`notifications/initialized` and `ping`, not the broker's: no policy, no chain row, no parked call. `adminTools` is the
 whole table, each `adminTool{name, description, schema, cap, run}` namespaced `pam___` and
 gated by the capability of its REST twin; `run` calls the same store or broker function the
 REST handler calls (`approverOf`, `riskReports`/`riskReport`, `reviewFindings`, `readKillState`
@@ -1456,10 +1534,13 @@ actions, no env var.
 
 ## 3. Front-door wire flow (per tool call)
 
+0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
 1. `agentAuth`: `api.clientIP` (peer, or the `PAM_TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the end) → 429 if the address has spent its failed-auth window → `Authorization: Bearer` → `agentid.Verify` → `Identity` (a static key by its hash, or a workload token by `jwtid` and the binding, Phase 26; the chain orders the two by the bearer's shape and tries both; a `pamd_` bearer is a delegation resolved with its whole ancestry, Phase 31); a failure counts against the address and is 401 with no detail. `authz` does the same for human keys.
 1a. `api.volumeRefusal` (inside `tools/call`, before the broker): `CountChainActions(agent, {requested, denied, failed, pending}, now-1m) >= PAM_AGENT_RATE_PER_MIN`, then `store.CountChainActions(agent, {executed, resumed}, now-24h) >= PAM_AGENT_BUDGET_PER_DAY`; a refusal is a `failed` outcome audited `agent.rate_limited` / `agent.budget_exhausted` and alerted; an unreadable count refuses.
-2. Transport checks: body ≤ 1 MiB; with a resource configured, a scoped token's methods against its scopes (§2.17, Phase 28); `MCP-Protocol-Version` supported; `Mcp-Session-Id` owned
-   by this identity.
+2. Transport checks: body ≤ 1 MiB. A modern request (Phase 55, §2.9): `_meta`, the version and
+   the mirrored headers, then the scopes; its run is resolved inside `tools/call`. The earlier
+   era: `MCP-Protocol-Version` supported, then the scopes (§2.17, Phase 28), then
+   `Mcp-Session-Id` owned by this identity.
 3. JSON-RPC dispatch → `tools/call` → `broker.ProcessCall` (§2.8). A reserved name
    (`collect_result`, `withdraw_call`) goes to `api.answerParked` instead, and steps 1a, 3a, 4
    and 4a do not apply to it: it writes the `resumed` or `withdrawn` rows of §2.29 and no others.
@@ -1477,6 +1558,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 |---|---|---|
 | `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
 | `PAM_MCP_ADDR` | *(empty)* | Separate listener for `/mcp`; `off` disables the front door |
+| `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Browser origins allowed to speak to `/mcp` and `/admin/mcp`; any other `Origin` is 403 (Phase 55; `mcp.NormalizeOrigin`, a bad entry refuses to start) |
 | `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
 | `PAM_MASTER_KEY` | — (required) | Local KEK, from `pamvmcp -genkey` |
 | `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
@@ -1563,7 +1645,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `user.subject_proven` | 52 | actor is the human who proved; `user:`, `id:`, `binding:`, `issuer:`, `subject:` (quoted, bounded), `outcome:created|upgraded|again|replaced`, `via:signin`, and for a replacement `replaced_user:` and `replaced_binding_by:`. Written through `mustAudit` after the store's change, which `RestoreUserSubject` undoes when the trail is down. OCSF API Activity, Update |
 | `signin.refused` | 52 | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, quoted, bounded, never the code or a token). An OCSF finding |
 | `auth.denied` | 1 | a request refused for a missing capability |
-| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:`, `client:` |
+| `broker.tool_call.requested` | 2 | chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or since Phase 55 a modern request's `run.…`), `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | 21 | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.tool_call.withdrawn` / `.resumed` | 4 | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) |
@@ -1816,6 +1898,19 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     undone. Where an issuer requires proven approvers, nobody unproven decides its users' calls
     or is sent a link for them, administrators included, and a lookup that fails decides nothing
     and spends no link.
+42. Both eras are held to the same rules (Phase 55). A request of MCP 2026-07-28 is
+    authenticated on its own, as every request is, and is dispatched only when its `_meta` and
+    every header that mirrors its body agree with the body. That includes the `Mcp-Param-*`
+    headers of a tool the caller is shown, and only of such a tool, so a header never reveals a
+    tool. The scopes, policy, the limits and the chain apply as in the earlier era. A call whose
+    run cannot be named is not made.
+43. A modern request's run is the credential's, never the client's choice (Phase 55). It is a
+    MAC under the session key of the token, the delegation, or the static key and its declared
+    client. A client can split its own runs by the name it declares, but never join another
+    credential's run.
+44. A page a browser loaded from elsewhere cannot drive either MCP door (Phase 55). An `Origin`
+    header that is not listed is refused before authentication, in both eras, on `/mcp` and
+    `/admin/mcp`.
 
 ## 7. Testing
 
@@ -1853,6 +1948,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 55: `api.TestModernFrontDoor` (a client that never initializes discovers, lists, calls, has a call parked, decided, collected, and another withdrawn, all one run under its key and client; another client is another run; the legacy session beside it, and a legacy request with an earlier revision in `_meta`, are the session's; `GET /api/runs` says each era; an idle run ends), `TestModernRefusals` (eleven refusals with their status and code, the version refusal's `supported`, a modern header on a body without `_meta`, nothing chained, 401 first; `Origin` allowed, default port, `null`, other scheme, and a legacy `initialize` from elsewhere at both doors; a notification is 202), `TestModernRunPerToken` (three calls on one token, two clients, one run; another token another; no `jti` keyed by digest; another replica names it alike), `TestModernRunPerDelegation`, `TestModernGateway` (an upstream of only 2026-07-28 and one of only 2025-11-25 fronted to clients of both eras; `Mcp-Param-Region` required and checked at the door, mirrored on; each upstream in its own era; drift refused), `TestModernScopes`, `TestModernAdminSurface`, `TestModernEdges` (`initialize` with a modern `_meta` is legacy; the modern header on `initialize`; a numeric `jti`); `mcp.TestClientEras` (four upstream kinds, one probe per endpoint, headers and `_meta` in form), `TestClientEraChanges`, `TestClientErasPerEndpoint`, `TestClientModernRefusals` (modern errors are not an era; a `-32022` naming an earlier revision, an empty 400 and a 405 are; `input_required` and an unknown kind fail), `TestClientPages`, `TestClientDropsBadAnnotations` (six broken annotations), `TestModernWire`; storetest `modernRun` (idle from the last touch, late touches, races, the sweep). Thirty-eight mutation probes.
 - Phase 53: `api.TestALoginOnlyItsHumanCompletes` (a shared consent completed in another browser, or one holding another login's cookie, connects nothing and is spent; the cookie's attributes; an administrator's start on a per-user target 409 and `user` retired; a statement is not a proof; erin cannot start for dana's account, nor the bootstrap key, nor dana on a shared target; dana's consent in erin's browser connects nothing, in her own it does and her agent rides it; `/api/me` lists it; erin, the bootstrap key and erin stated to be dana's account cannot end it; dana ends it, revoked at the server, `via:me`; a proof that lapses before the consent returns connects nothing), `TestPerUserLogin` and `TestALoginIsOnePersons` rewritten over human starts; storetest `oauthLogin` round-trips `browser_hash`. Eight mutation probes (the browser unchecked, the proof unchecked, an administrator's per-user start, a statement enough to start, the issuer and subject named ignored, a login ended by another, no cookie set, a statement making a login one's own) each fail at least one.
 - Phase 52: storetest `subjectProof` (created, upgraded, again and replaced, each undone exactly; another's proof refused and unchanged; a statement over a proof refused; another issuer's subject another's; a missing user; a deleted user's proofs gone; `ProvenAt` per human and issuer, never for a statement) and `signInState` (spent once, never at its expiry, the sweep, the cascade); `signin.TestSignInRoundTrip` (a confidential and a public client), `TestIDTokenRefusals` (twelve claims and keys, and a trusted provider's token for another trusted provider), `TestDiscoveryRefusals` (six documents), `TestExchangeRefusals` (a wrong verifier, a spent code, a wrong secret, another redirect; no error carries a secret), `TestSignInDeclaration`; `broker.TestApproversMustBeProven`; `api.TestAProofIsTheHumansOwn` (dana proves in her own browser and is refused her own call, her link included; the link in erin's browser or a bare one binds nothing; a replacement on record; a proof not taken by a later one; a proof renewed), `TestWhatAProofIsNot` (four forged states, seven spent sign-ins that bind nothing, the bootstrap key, an issuer without sign-in, another provider's document, no public address), `TestOnlyTheProvenDecide` (no link and 403 for the unproven, the bootstrap key and a statement included; bob proven decides; dana proven refused her own), `TestAProofTheTrailCannotRecord` (created, upgraded and replaced, each undone), `TestALinkOutlivesAnUnreadableProof`; `main.TestSignInNeedsAPublicAddress`. Fifteen mutation probes (six on the ID token's claims; the browser check, the undo, the bootstrap refusal, the cookie's attributes, links and decisions for the unproven, the link spent before the proof is read, a proof over another's, the requirement for every issuer) each fail at least one.
 - Phase 50: storetest `userSubject` (five subject shapes bound and resolved; one human per pair whoever asks; the same subject at another issuer is another's; eight near-misses of the pair resolve nobody; removed only as its own user's; a deleted user's bindings gone and a recreated username inheriting none; the issuer round-trips on a parked call and a delegation, and a row without one has none). `agentid.TestDelegationChainKeepsOneIssuer` (a link under another issuer or under none does not continue a chain; a chain that predates the issuer resolves; `Subject()` unchanged). `broker.TestExcluded`, `TestFourEyesByWhoTheUserIs` (unbound decides; a binding made after the park refuses, in any case of the name; another issuer and a row with no issuer resolve nobody and the store is not asked; a store that cannot answer refuses three approvers, lists no queue and claims nothing; afterwards four-eyes holds; the chain's refusal rows by reason), `TestParkedIdentityKeepsTheIssuer`. `alert.TestCardNamesWhoTheUserIs` (both renderings, read as a human reads them). `api.TestThePersonBehindASessionByWhoTheyAre` (the whole flow over a real token issuer: before and after a binding, the card's links, the queue, the link's page, the refusal, the record keeping the `sub`, policy unchanged, a binding made meanwhile against a link already issued, an unbinding, a delegated child's call, a deleted human), `TestWhatABindingMayBe` (fifteen bindings and nine unbindings refused), `TestBindingIsRecordedOrItIsNot` (trail down), `TestNobodyIsWavedThroughUnresolved` (lookup down: 503, 500, no links, still parked). Sixteen mutation probes each fail at least one.
@@ -1873,6 +1969,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 (§2.9, §2.18, §3, §6 invariants 42–44). `mcp`: `Modern`, `IsModern`, `AllVersions`, 2025-11-25 in `Supported` and `Latest`; `modern.go` (`ParseModern`, `RequestMeta`, `IsBatch`, `CheckModern`, `UnsupportedVersion`, `IsModernCode`, the three codes, header encoding, `headerParams`, `ValidHeaderAnnotations`, `ParamHeaders`, `CheckParamHeaders`, `ModernResult`, `RequestMetaFor`); `origin.go` (`NormalizeOrigin`); `Sessions.RunName`/`RunKey`, `NewRunName`, `RunPrefix`, `IsModernRun`; `Request.IsNotification`; the client's eras (`Eras`, `ClientConfig.Eras`, `discover`, `fromEarlierEra`, `assumed`, `RPCError`, `HTTPError`, pages); `mcptest.OnlyModern`, `OnlyLegacy`, `Seen`. `jwtid.Claims.ID`, `agentid.Identity.Token`. `api/mcp_modern.go` (`originGuard`, `modernRequest`, `serveModern`, `cacheHints`, `mcpRun`, `modernRunOf`, `paramHeaderRefusal`, `SweepModernRuns`, `runViews`); `agentMethods`/`modernDispatcher`, `adminMethods`/`adminModernDispatcher`; `Options.AllowedOrigins`; `requiredScope` knows `server/discover`. `store.ModernRunStore`, migration `0039_modern_runs`. `config.MCPAllowedOrigins` (`PAM_MCP_ALLOWED_ORIGINS`). No action, no route. |
 | 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53 (G64–G68). `cookieFor` (a cookie per start); `publicPath` (cookies under the public address's path); the console's `api()` and export fetch relative to the page; `jwtid.New` builds a web client only for an issuer it fetches from; `broker.ErrProofUnchecked`; `beginLogin` keeps a replaced login's client. No migration (`0038` unused), action, env var or route. |
 | 2026-11-30 | **Phase 53 (v0.1.54).** A login only its human can complete (§2.32, §6 invariant 39). Migration `0037_login_browser` (`OAuthLogin.BrowserHash`). `api/oauth_login.go`: `loginInput`, `startLogin` (shared only; `user`/`issuer` retired), `startMyLogin`, `beginLogin`, the callback's browser and `stillProven` checks, `myLogins`, `deleteMyLogin`; `browserCookie` shared with Phase 52; `removeCredential` shared with `deleteCredential`; `errNoLogin` points at the human's own start; `/api/me` lists `logins`. Two routes. Console: option 6 sends the browser to the consent; menu 15 *Work with My Logins*. No action, no env var. |
 | 2026-11-30 | **Phase 52 (v0.1.53).** A binding proven by signing in (§2.34, §6 invariant 41). `jwtid`: `Issuer.SignIn`, `SignIn`, `ApproversProven`, `SignInClient`, `webClient`, `WebURL`, `signed` (the signature half of `Verify`), `Verifier.SignIn`, `SignInIssuers`, `ApproversProven`, `VerifyIDToken`. New package `internal/signin` (`Provider`, `Discover`, `AuthorizationURL`, `Exchange`); `jwtidtest` is an OpenID provider as well (`OpenID`, `SignIn`, `Refuse`, `TamperIDToken`, `SignIDTokensWith`, `TamperDiscovery`). `store`: `UserSubject.ProvenAt`, `Made`, `Proof`, `ProveUserSubject`, `RestoreUserSubject`, `ProvenAt`, `SignInState`, `SignInStateStore`, migration `0036_signin`, two action constants. `broker`: `ApprovalStore.ProvenAt`, `WithProvenApprovers`, `Unproven`, `ErrApproverUnproven`. `api/signin.go` (two routes, the page, `SweepSignIns`), `subjectView`, `/api/me`'s `signin_issuers` and `subjects`, `mintLinks` and `linkDecide` ask `Unproven`, `decisionAnswer`'s `approver-unproven`. main: `signinNeedsPublicURL` at start and on reload, the sweep. Console: main menu 14 and *(proven)*/*(stated)*. No env var. |
