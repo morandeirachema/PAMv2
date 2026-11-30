@@ -20,6 +20,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Changed
 
+- **Go modules, 2026-12-01** (#491): `aws-sdk-go-v2/config` 1.33.20 →
+  1.33.21, with the indirect `credentials` 1.21.3 and `service/sts`
+  1.53.0. Only the AWS-KMS key-encryption-key provider uses them.
+- **CI and release workflows** (#490). `actions/setup-go` 7.0.0 → 7.1.0
+  in every job and step that installs Go.
 - **Go modules, 2026-11-22** (#484): `aws-sdk-go-v2/config` 1.33.18 →
   1.33.20 and `aws-sdk-go-v2/service/kms` 1.62.6 → 1.63.0, with the
   indirect `credentials` 1.21.2 and `service/signin` 1.14.0. Only the
