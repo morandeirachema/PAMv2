@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–50 shipped (v0.1.51). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–51 shipped (v0.1.52). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -1277,6 +1277,7 @@ self-audits found.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
 | 2026-11-28 | Phase 50 (v0.1.51): §5.4 who the person behind a session is (the issuer beside the `sub`, the binding of a human to the subjects they sign in with); §11 gate 4 resolves it and fails closed; the table list gains `user_subjects`. |
 | 2026-11-28 | Phase 49 (v0.1.50): the review of Phases 45–48; no statement here changed (the lease of §9.7 is now sized from the token request's bound). |
 | 2026-11-28 | Phase 48 (v0.1.49): §9.7 upstreams that need a login (start, callback, the per-call mint with rotation, the end; the pending login as a credential; `user_login`); §2 `oauthlogin`; §9 the credential kinds; §14.2 the table of what replaces what; §16 three rows; §19 two limits; §20 `api/oauth_login.go`. |

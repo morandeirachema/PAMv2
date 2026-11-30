@@ -2,17 +2,44 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## v0.1.52 — 2026-11-30
 
-- Roadmap: Phases 51–53 are planned. They are the code review of Phase 50; a binding the human
-  proves by signing in at the identity provider in the same browser as their console, with an
-  issuer able to require that proof of whoever decides its users' calls; and OAuth logins that
-  complete only in the browser that started them, with each per-user login started by the
-  human it is for. Nothing is built.
+- Phase 51: the review of Phase 50. A code review of `v0.1.50..v0.1.51`, which no audit had
+  covered, is recorded in `docs/SECURITY-GAPS.md` as G60–G63 (one Medium, two Low, one
+  Hardening). Each is closed in its own commit, and every code fix has a test that fails on the
+  code before it. No High finding.
+- G61 (Medium): a per-user OAuth login is one person's, by `sub` and issuer. On a `user_login`
+  target a call was served with the login whose `for_user` was the session's `sub`, so the same
+  `sub` from a second `delegation: user` issuer rode another person's upstream account. That
+  person also could not connect an account of their own. Now:
+  - a login names the issuer of its user (`for_user_issuer`, migration `0035`), and one login per
+    target is per (issuer, subject);
+  - `POST /api/targets/{id}/oauth/start` and `/pin` take `issuer`, which may be left out while
+    exactly one user issuer is declared (several and none named is 400; an issuer that vouches
+    for no user is 409);
+  - a login's trail rows say `for_user_issuer:`;
+  - a login connected before this release serves the one user issuer while exactly one is
+    declared, and nobody while several are.
+- G60 (Low): a decision link is no longer spent by a refusal that leaves the call waiting. When
+  PAMvMCP cannot say who a call was made for, the link answers 503 and still works afterwards.
+- G62 (Low): when a change the trail cannot record cannot be undone either, the answer says it
+  may stand with no record, and where to look, instead of "not changed". This covers the kill
+  switch, a target's stop, a binding and an unbinding.
+- G63 (Hardening): policy gains `caller.user_issuer`, the issuer that vouched for `caller.user`.
+  It is absent with no user. A rule that names only `caller.user` matches that `sub` from every
+  user issuer. The rehearsal and the replay derive it from the agent's binding.
+- Console: the OAuth login and pin prompts of a per-user target ask for the user's issuer, which
+  may be left blank while only one is declared.
 - CI: `actions/checkout@v7` and `actions/setup-go@v7`, which run on Node 24, replace `@v4` and
-  `@v5`, which targeted the deprecated Node 20 and were being forced onto Node 24 by the runner.
+  `@v5`. Those targeted the deprecated Node 20 and were being forced onto Node 24 by the runner.
   Every job is pinned to `ubuntu-24.04` instead of `ubuntu-latest`, so moving to Ubuntu 26 is a
   deliberate change.
+- Tests: the contract suite's runs-order check waits for the clock instead of racing it (it
+  failed on a fast machine whose clock stamped two rows in the same microsecond).
+- Roadmap: Phases 52–53 are planned. Phase 52 is a binding the human proves by signing in at the
+  identity provider in the same browser as their console, with an issuer able to require that
+  proof of whoever decides its users' calls. Phase 53 is OAuth logins that complete only in the
+  browser that started them, with each per-user login started by the human it is for.
 
 ## v0.1.51 — 2026-11-28
 

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-28 · Reflects: Phases 0–50 shipped (v0.1.51); controls below name the phase that
+> Last updated: 2026-11-30 · Reflects: Phases 0–51 shipped (v0.1.52); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -155,6 +155,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 51 (v0.1.52).** The review of Phase 50. No new threat. Two controls now hold with more than one user issuer: a per-user upstream connection serves only the person whose `sub` and issuer it was made for, and policy can tell the same `sub` from two issuers apart (`caller.user_issuer`). |
 | 2026-11-28 | **Phase 50 (v0.1.51).** The residual of the shared-agent row narrows: the person who asked is refused as approver by who they are (a binding of a PAMvMCP human to the issuer and subject they sign in with), not only where their token carries their username. What remains is that the binding is a human's statement, and that it has to be made. |
 | 2026-11-28 | **Phase 49 (v0.1.50).** The review of Phases 45–48. No new threat; one control made to hold under a configuration it did not: the refresh of an OAuth login is serialised across replicas for as long as a refresh can take, so a slow token endpoint cannot make two replicas present one refresh token and cost the operator the consent (G56). |
 | 2026-11-28 | **Phase 48 (v0.1.49).** Three new MCP-specific rows: a user's token for a hosted service pasted where an agent can read it, a forged or replayed OAuth callback, and an upstream that names a hostile authorization server. PAMvMCP holds the login as a refresh token it alone presents; the callback is bound by a signed single-use state and a verifier derived from it; discovery is held to what was asked. Known boundaries: a login link is a bearer for one consent, and the upstream chooses its authorization server. |

@@ -1221,7 +1221,7 @@ the presenter instead of the root.
 
 | Date | Change |
 | --- | --- |
-| 2026-11-30 | Phase 51 closes G61, G60, G62 and G63, one commit each. |
+| 2026-11-30 | Phase 51 (v0.1.52) closes G61, G60, G62 and G63, one commit each. |
 | 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |
 | 2026-11-28 | Phase 50 (v0.1.51): no new finding recorded. Phase 50 has not been reviewed: the next audit starts at `v0.1.50`. |
 | 2026-11-28 | Phase 49 (v0.1.50) closes G56–G59 and the scanner note, one commit each. |
