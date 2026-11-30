@@ -333,6 +333,12 @@ func run() error {
 					} else if n > 0 {
 						log.Info("unfinished oauth logins expired", "count", n)
 					}
+					// Sign-ins nobody completed in time (Phase 52).
+					if n, err := api.SweepSignIns(ctx, st, now); err != nil {
+						log.Error("sign-in sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("unfinished sign-ins expired", "count", n)
+					}
 				}
 			}
 		}()
@@ -348,6 +354,9 @@ func run() error {
 			}
 			jv, err := jwtid.New(issuers)
 			if err != nil {
+				return fmt.Errorf("agent issuers: %w", err)
+			}
+			if err := signinNeedsPublicURL(jv, cfg.PublicURL); err != nil {
 				return fmt.Errorf("agent issuers: %w", err)
 			}
 			// With a resource configured (Phase 28) every token must name it
@@ -582,6 +591,11 @@ func run() error {
 		if cfg.AgentIssuersFile != "" {
 			go jwtid.Watch(ctx, cfg.AgentIssuersFile, cfg.ConfigReload,
 				func(v *jwtid.Verifier) {
+					if err := signinNeedsPublicURL(v, cfg.PublicURL); err != nil {
+						log.Error("issuers file changed but cannot be used; previous issuers stay in force", "file", cfg.AgentIssuersFile, "err", err)
+						audit(store.ActionIssuersReloadFailed, fmt.Sprintf("file:%s reason:%s", cfg.AgentIssuersFile, broker.Field(err.Error(), 200)))
+						return
+					}
 					issuerSet.Store(v.RequireAudience(cfg.OAuthResource))
 					log.Info("agent issuers reloaded", "file", cfg.AgentIssuersFile, "issuers", v.Len())
 					audit(store.ActionIssuersReloaded, fmt.Sprintf("file:%s issuers:%d", cfg.AgentIssuersFile, v.Len()))
@@ -626,4 +640,14 @@ func run() error {
 		_ = mcpSrv.Shutdown(shutdownCtx)
 	}
 	return httpSrv.Shutdown(shutdownCtx)
+}
+
+// signinNeedsPublicURL refuses an issuer set that declares sign-in (Phase 52)
+// on a server with no public address: the provider would have nowhere to send
+// the browser back to, and every proof would fail at its last step.
+func signinNeedsPublicURL(v *jwtid.Verifier, publicURL string) error {
+	if all := v.SignInIssuers(); len(all) > 0 && publicURL == "" {
+		return fmt.Errorf("issuer %s declares signin, which needs PAM_PUBLIC_URL: the identity provider sends the browser back to <PAM_PUBLIC_URL>/api/signin/callback", all[0])
+	}
+	return nil
 }

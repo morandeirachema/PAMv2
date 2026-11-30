@@ -39,6 +39,7 @@ type Memstore struct {
 	links       map[string]store.ApprovalLink  // Phase 38, keyed by jti
 	logins      map[string]store.OAuthLogin    // Phase 48, keyed by state hash
 	subjects    map[int64]store.UserSubject    // Phase 50
+	signins     map[string]store.SignInState   // Phase 52, keyed by state hash
 }
 
 // New returns an empty store.
@@ -62,6 +63,7 @@ func New() *Memstore {
 		links:       map[string]store.ApprovalLink{},
 		logins:      map[string]store.OAuthLogin{},
 		subjects:    map[int64]store.UserSubject{},
+		signins:     map[string]store.SignInState{},
 	}
 }
 
@@ -514,10 +516,16 @@ func (m *Memstore) DeleteUser(_ context.Context, id int64) error {
 		return store.ErrNotFound
 	}
 	delete(m.users, id)
-	// A user's bindings go with them (Phase 50), as the table's cascade does.
+	// A user's bindings go with them (Phase 50), as the table's cascade does,
+	// and so do the sign-ins they started (Phase 52).
 	for bid, b := range m.subjects {
 		if b.UserID == id {
 			delete(m.subjects, bid)
+		}
+	}
+	for h, s := range m.signins {
+		if s.UserID == id {
+			delete(m.signins, h)
 		}
 	}
 	return nil

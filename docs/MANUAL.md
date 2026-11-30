@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–51 (v0.1.52). Every section is live.
+> Last updated: 2026-11-30 · Reflects: Phases 0–52 (v0.1.53). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -202,6 +202,7 @@ what your role permits:
 | 11 | Discover Agents (Kubernetes): the labelled workloads by service account and class (registered, unregistered, mismatch, stale) → 1=Register an unregistered one (name, owner, purpose, environment), 5=Display (§6.3.3) | admins |
 | 12 | Display SIEM Export: the sink, the leader, the cursor against the head, the rows behind, this replica's last success and last error (§8.2) | auditors, approvers, admins |
 | 13 | Posture and Evidence Packs: agents by status, standing against time-bound grants, review coverage, targets by kind; Enter exports and saves an evidence pack for the period typed (§8.3) | auditors, approvers, admins |
+| 14 | Prove Sign-in: sign in at an issuer that declares `signin:` in this browser, and the subject you sign in as is bound to you as proven (§5.2) | every human with a user row, when an issuer declares sign-in |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -277,16 +278,106 @@ What a binding changes, and what it does not:
 - **It does not change policy or the record.** `caller.user` and every `user:` are still the
   verified `sub`. A rule that names users names subjects, and a row written before a binding
   existed reads as it did. (Which provider's subject is `caller.user_issuer`, §6.3.4.)
-- **It is your statement.** PAMvMCP does not watch the person sign in at the identity
-  provider, so nothing proves the subject is theirs: read it off the provider, not off a chat
-  message. Each binding and each removal is in the trail under your name
-  (`user.subject_bound`, `user.subject_unbound`); neither stands if it cannot be recorded
-  (`503`).
+- **It is your statement.** Nothing proves that the subject is theirs: read it off the
+  provider, not off a chat message. Each binding and each removal is in the trail under your
+  name (`user.subject_bound`, `user.subject_unbound`); neither stands if it cannot be recorded
+  (`503`). Where the issuer declares sign-in, the human can prove it instead (§5.2), and an
+  issuer can require that proof of whoever decides its users' calls.
 - **Removing one widens who may approve**: that human is again a stranger to the sessions the
   subject opens. Deleting a user removes their bindings, and the `user.delete` row says how
   many (`subjects_unbound:`); a username created again later inherits none.
 - If the issuer is later removed from the issuers file, its bindings stay listed and can be
   removed; they match nothing, since no token from that issuer is accepted.
+
+### 5.2 Proving a binding by signing in
+
+An administrator's binding is a statement. A human can prove theirs. Signed on to the console
+with their own key, they sign in at the identity provider in the same browser, and the subject
+of the ID token the provider answers is bound to them as **proven**. PAMvMCP is then an OpenID
+Connect relying party of that provider. Signing in there does not sign anyone on to PAMvMCP:
+the human is already signed on, with their own key, and stays so.
+
+**Set it up.** Register a client for PAMvMCP at the provider, with one redirect URI,
+`<PAM_PUBLIC_URL>/api/signin/callback`, and the `openid` scope. A confidential client is best;
+a public one works if the provider offers PKCE S256. Declare it on the issuer in
+`PAM_AGENT_ISSUERS_FILE` (§6.3.4):
+
+```yaml
+issuers:
+  - issuer: https://login.example.com
+    jwks_url: https://login.example.com/.well-known/jwks.json
+    audience: pamvmcp
+    delegation: user
+    signin:
+      client_id: pamvmcp-console          # the client you registered
+      client_secret_file: /run/secrets/pamvmcp-signin   # leave out for a public client
+      approvers: proven                   # optional: see below
+```
+
+`signin:` is for an issuer declared `delegation: user` whose `issuer` is an https URL (http only
+on loopback): the provider's endpoints are read from
+`<issuer>/.well-known/openid-configuration` when a sign-in starts. A server whose issuers
+declare sign-in does not start without `PAM_PUBLIC_URL`, and a reload that would leave it so is
+refused and the previous issuers stay in force (`issuers.reload_failed`).
+
+**Prove it.** Console: main menu option 14, *Prove Sign-in*, then sign in at the provider in the
+tab it opens to. Or by hand:
+
+```bash
+curl -s -c jar -XPOST -H "X-API-Key: $MYKEY" $PAM/api/me/subjects/prove -d '{"issuer":"https://login.example.com"}'
+# 200 {"authorization_url":"https://login.example.com/authorize?…","issuer":"…","expires_at":"…","redirect_uri":"…/api/signin/callback",…}
+```
+
+The answer also sets a cookie, `pamvmcp_signin`, on the browser that asked: `HttpOnly`,
+`SameSite=Lax`, scoped to the callback's path, `Secure` when `PAM_PUBLIC_URL` is https, for ten
+minutes. The provider sends the browser back to the callback with a code and the state, and the
+sign-in completes **only in the browser that holds that cookie**. A curl jar is not a browser:
+start the sign-in from the console, in the browser you sign in with, at the `PAM_PUBLIC_URL`
+address. `issuer` may be left out while only one issuer declares sign-in.
+
+The callback checks, in order:
+1. the state: signed by PAMvMCP, never used, and inside its ten minutes;
+2. the cookie of the browser that started it;
+3. the code, exchanged at the provider's token endpoint with the PKCE verifier and the client;
+4. the ID token: the issuer's signature, by the keys PAMvMCP already holds for it; `iss`; `aud`
+   naming the client; `azp` when present; `exp` and `iat`; and the nonce of this sign-in.
+
+Then the binding:
+
+| Before | After | `outcome:` |
+|---|---|---|
+| nobody bound to the subject | bound to you, proven | `created` |
+| bound to you by an administrator | proven | `upgraded` |
+| proven by you before | proven, at the new time | `again` |
+| bound to **another** human by an administrator | bound to you, proven; the row names who lost it (`replaced_user:`) | `replaced` |
+| proven by **another** human | refused (`409`); nothing changes | — |
+
+Each proof is recorded (`user.subject_proven` under you, `via:signin`) or it does not stand. A
+sign-in that proves nothing is recorded as `signin.refused`, with a reason, and binds nothing. That
+covers:
+- a link opened in another browser;
+- a state that was forged, spent or expired;
+- a provider that refused, or a code it never issued;
+- an ID token for another client, with another nonce, from another issuer, or signed by another
+  key.
+
+`GET /api/users` shows how each binding was made: `"made": "stated"` or `"proven"`, and
+`proven_at`. Work with Users shows it beside the subject, and `GET /api/me` shows you your own.
+
+**Require the proof.** With `approvers: proven` on the issuer, a call made for one of its users
+is decided only by a human who has proven a subject **at that issuer**. Everyone else is refused
+(`403`, `reason:approver-unproven`) and is sent no decision link, an administrator included; the
+bootstrap key, which is nobody, can never decide such a call. That is what turns the proof into
+a check. Without the requirement, a person nobody bound, whose `sub` is an opaque id, could
+approve the call they asked for. With it, they must prove who they are before they can approve
+anything for that issuer's users, and once they have, four-eyes refuses them their own calls. If
+PAMvMCP cannot read whether an approver has proven a subject, nobody decides (`503`,
+`four-eyes-unchecked`) and a decision link stays usable.
+
+**What a proof is not.** PAMvMCP sees subjects, not people: someone with two accounts at the
+provider can prove one and act through the other. A proof is only as good as the browser that
+holds the PAMvMCP key. And a proof binds an account at the provider to a PAMvMCP human; it does
+not make that human's sessions anyone else's business.
 
 ## 6. Inventory: targets, credentials, agents, grants
 
@@ -627,7 +718,11 @@ issuers:
     jwks_url: https://login.example.com/.well-known/jwks.json
     audience: pamvmcp
     delegation: user        # these tokens are a person's, obtained for an agent
+    # signin: { client_id: …, client_secret_file: …, approvers: proven }   # §5.2
 ```
+
+`signin:` makes PAMvMCP a client of that provider as well, so that a human can prove which of its
+subjects is theirs (§5.2).
 
 In such a token **`sub` is the human**, and the agent is **the client the token was issued
 to**: `act.sub` when the token carries an actor (a token exchange), otherwise `client_id`, or
@@ -2526,7 +2621,12 @@ and for whom.
 | `409` on create | Duplicate name (targets, agents, users) or duplicate grant |
 | `503 audit unavailable` | The store refused the audit row; the create was rolled back |
 | `403 the agent's owner may not approve its own call, nor may the user it was made for` | Four-eyes: you own the agent, or the call was made in a session for you (§6.3.4): your username is the token's `sub`, or you are bound to it (§5.1); ask another approver |
-| An approver can approve the call they asked for through a shared agent | Their token's `sub` is an id, not their username, and nobody bound them to it: `POST /api/users/{id}/subjects` (§5.1) |
+| An approver can approve the call they asked for through a shared agent | Their token's `sub` is an id, not their username, and nobody bound them to it: `POST /api/users/{id}/subjects` (§5.1), or have them prove it and require the proof (`signin: {approvers: proven}`, §5.2) |
+| `403 this call was made for a user of an issuer whose calls are decided only by a human who has proven who they are there` | The issuer declares `approvers: proven` and you have proven no subject at it: console menu 14, *Prove Sign-in* (§5.2). An administrator's binding is not a proof |
+| *This sign-in was started in another browser* | The sign-in completes only in the browser that started it: start it from the console in the browser you sign in with, reached at the `PAM_PUBLIC_URL` address (a cookie set for `localhost` is not sent to `pam.example.com`) |
+| *That account at the identity provider is already proven by user …* | Another human has proven that subject; a proof does not take a proven binding. If it is wrong, an administrator removes that binding (§5.1) and you prove yours |
+| `502 the identity provider could not be used` on *Prove Sign-in* | The issuer's `/.well-known/openid-configuration` could not be read, is for another issuer, names no usable endpoints (https, or http on loopback), or offers neither the code flow nor PKCE S256 where it lists them; a public client needs S256 listed. The message says which |
+| The server does not start: `issuer … declares signin, which needs PAM_PUBLIC_URL` | Set `PAM_PUBLIC_URL` to the administration listener's address (§5.2) |
 | `409 issuer is not one declared delegation: user` on `/api/users/{id}/subjects` | The `issuer` must equal, character for character, an entry of `PAM_AGENT_ISSUERS_FILE` that says `delegation: user` (a trailing `/` is a different issuer); with `PAM_MCP_ADDR=off` there is none |
 | `409 that subject of that issuer is already bound to user …` | One subject names one human: unbind it there first, or check which person the id really is |
 | `503 the user this call was made for could not be resolved` on approve or deny | The database did not answer the lookup of who the session's user is. Nothing was decided; the call is still in the queue. Try again |
@@ -2565,6 +2665,7 @@ and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 52 (v0.1.53): new §5.2 (proving a binding by signing in: the issuer's `signin:`, the start, the browser, the outcomes, `approvers: proven`, what a proof is not); §5.1 the statement points at it; §4.1 menu 14; §6.3.4 `signin:` in the issuers file; §13 six rows. |
 | 2026-11-30 | Phase 51 (v0.1.52): §6.3.4 `caller.user_issuer`; §7 the attribute; §7.1 the rehearsal's issuer; each user's own login names the issuer, and a login from before; §10.1 an undo that fails; §10.2 a link refused without being spent; §13 two rows. |
 | 2026-11-28 | Phase 50 (v0.1.51): new §5.1 (binding a human to the subjects they sign in with); §4.1 the console's user options; §6.3.4 the limit on four-eyes now points at the binding; §10 `user_account`, the card's wording and `four-eyes-unchecked`; §13 five rows. |
 | 2026-11-28 | Phase 49 (v0.1.50): §11.1 a pending login is removed a couple of minutes after its ten; §10 the page a decision link opens shows *For user*; §13 the refusal of a login start when the front door is off. |

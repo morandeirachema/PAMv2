@@ -50,7 +50,11 @@ var (
 	// ErrFourEyesUnchecked: who the call was made for could not be resolved
 	// (Phase 50), so nobody is let decide it for now; the call stays parked.
 	ErrFourEyesUnchecked = errors.New("broker: the user the call was made for could not be resolved; the decision was not taken")
-	ErrAgentInvalid      = errors.New("broker: the requesting agent is no longer valid; call dropped")
+	// ErrApproverUnproven: the call was made for a user of an issuer that
+	// requires its approvers to have proven who they are there (Phase 52),
+	// and this human has not.
+	ErrApproverUnproven = errors.New("broker: calls made for this issuer's users are decided only by a human who has proven a subject at it")
+	ErrAgentInvalid     = errors.New("broker: the requesting agent is no longer valid; call dropped")
 	// ErrAuditUnavailable is returned when a human decision cannot be written to
 	// the chain; the call is not executed (gap G7).
 	ErrAuditUnavailable = errors.New("broker: audit chain unavailable; decision not recorded, call refused")
@@ -79,6 +83,10 @@ type ApprovalStore interface {
 	// an approval flow cannot be wired without the half of four-eyes that
 	// needs it.
 	UserBySubject(ctx context.Context, issuer, subject string) (*store.User, error)
+	// ProvenAt is when a human last proved a binding at an issuer, or
+	// ErrNotFound (Phase 52): what an issuer that requires proven approvers
+	// asks of whoever decides its users' calls.
+	ProvenAt(ctx context.Context, username, issuer string) (time.Time, error)
 }
 
 // Sealer protects a stored outcome at rest; the vault satisfies it.
@@ -134,6 +142,34 @@ func (b *Broker) WithApproval(st ApprovalStore, sealer Sealer, ttl time.Duration
 // WithApprovalGrace is how long after a decision the agent may still collect
 // its outcome, even when the approval window has lapsed (gap G10; default 5m).
 func (b *Broker) WithApprovalGrace(d time.Duration) *Broker { b.approvalGrace = d; return b }
+
+// WithProvenApprovers installs which issuers require that whoever decides a
+// call made for one of their users has proven a subject at them (Phase 52):
+// the issuers file's `signin: {approvers: proven}`, read on every decision so
+// a reload applies at once. Nil requires it of none.
+func (b *Broker) WithProvenApprovers(required func(issuer string) bool) *Broker {
+	b.provenRequired = required
+	return b
+}
+
+// Unproven reports whether name may not decide the parked call for want of a
+// proof (Phase 52): the call was made for a user whose issuer requires its
+// approvers to have proven a subject at it, and name holds no proven binding
+// there. It is the one check Decide and the minting of decision links share.
+// An error is the store's: the caller must not read it as either answer.
+func (b *Broker) Unproven(ctx context.Context, p *store.ParkedCall, name string) (bool, error) {
+	if b.approvals == nil || b.provenRequired == nil || p.SessionUser == "" || p.SessionUserIssuer == "" || !b.provenRequired(p.SessionUserIssuer) {
+		return false, nil
+	}
+	_, err := b.approvals.ProvenAt(ctx, name, p.SessionUserIssuer)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	return false, nil
+}
 
 func (b *Broker) grace() time.Duration {
 	if b.approvalGrace <= 0 {
@@ -406,6 +442,19 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if Excluded(p, account, a.Name) {
 		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes")
 		return Outcome{}, ErrFourEyes
+	}
+	// An issuer can require the proof (Phase 52): then only a human who has
+	// proven a subject at it decides its users' calls, which is what makes
+	// four-eyes hold by who they are rather than by an administrator's word.
+	// No administrator exception, and a lookup that fails decides nothing.
+	switch unproven, err := b.Unproven(ctx, p, a.Name); {
+	case err != nil:
+		b.log.Error("four-eyes: whether the approver has proven a subject could not be read; decision refused", "call", callID, "err", err)
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:four-eyes-unchecked")
+		return Outcome{}, ErrFourEyesUnchecked
+	case unproven:
+		_ = b.chainApproval(ctx, id, p, a.Name, ActionApprovalRefused, "reason:approver-unproven")
+		return Outcome{}, ErrApproverUnproven
 	}
 	if err := b.approvals.DeleteParkedCall(ctx, callID); err != nil {
 		return Outcome{}, ErrNoSuchApproval // another replica or human got there first

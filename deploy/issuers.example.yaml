@@ -15,7 +15,12 @@
 # whose tokens are the agents' own. A person who works through such an agent
 # and may also approve is bound to their `sub` here with
 # POST /api/users/{id}/subjects (Phase 50), so four-eyes knows them whatever
-# id the provider issues. The file is reloaded
+# id the provider issues, or proves it themselves by signing in at the
+# provider from the console when the issuer declares `signin:` (Phase 52):
+# PAMvMCP is then that provider's OpenID Connect client, registered there with
+# the redirect URI <PAM_PUBLIC_URL>/api/signin/callback, and `approvers: proven`
+# has the issuer's users' calls decided only by humans who have proven who they
+# are there. The file is reloaded
 # within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in force.
 issuers:
   # Kubernetes projected service-account tokens: ask for the audience in the
@@ -41,3 +46,7 @@ issuers:
   #   jwks_url: https://login.example.com/.well-known/jwks.json
   #   audience: pamvmcp
   #   delegation: user
+  #   signin:                                   # optional (Phase 52)
+  #     client_id: pamvmcp-console
+  #     client_secret_file: /run/secrets/pamvmcp-signin   # leave out for a public client
+  #     approvers: proven

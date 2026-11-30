@@ -72,6 +72,11 @@ func (s *Server) decisionAnswer(ctx context.Context, name, callID string, approv
 	case errors.Is(err, broker.ErrFourEyes):
 		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:four-eyes"+via)
 		return http.StatusForbidden, "the agent's owner may not approve its own call, nor may the user it was made for", nil
+	case errors.Is(err, broker.ErrApproverUnproven):
+		// The call was made for a user of an issuer that requires its
+		// approvers to have proven who they are there (Phase 52).
+		s.audit(ctx, name, broker.ActionApprovalRefused, detail+" reason:approver-unproven"+via)
+		return http.StatusForbidden, "this call was made for a user of an issuer whose calls are decided only by a human who has proven who they are there: prove your sign-in from the console (Prove sign-in), then decide", nil
 	case errors.Is(err, broker.ErrFourEyesUnchecked):
 		// Who the call was made for could not be resolved (Phase 50): nothing
 		// was decided and the call is still waiting.

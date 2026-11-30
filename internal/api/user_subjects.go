@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,7 +42,18 @@ func (s *Server) userSubjectRoutes() {
 // are bound to.
 type userView struct {
 	store.User
-	Subjects []store.UserSubject `json:"subjects,omitempty"`
+	Subjects []subjectView `json:"subjects,omitempty"`
+}
+
+// subjectView is a binding as a listing shows it: the row and how it was
+// made, `stated` by an administrator or `proven` by the human (Phase 52).
+type subjectView struct {
+	store.UserSubject
+	Made string `json:"made"`
+}
+
+func viewOfSubject(b store.UserSubject) subjectView {
+	return subjectView{UserSubject: b, Made: b.Made()}
 }
 
 // usersWithSubjects is the user listing: every human with their bindings.
@@ -54,9 +66,9 @@ func (s *Server) usersWithSubjects(r *http.Request) ([]userView, error) {
 	if err != nil {
 		return nil, err
 	}
-	by := map[int64][]store.UserSubject{}
+	by := map[int64][]subjectView{}
 	for _, b := range subjects {
-		by[b.UserID] = append(by[b.UserID], b)
+		by[b.UserID] = append(by[b.UserID], viewOfSubject(b))
 	}
 	out := make([]userView, 0, len(us))
 	for _, u := range us {
@@ -66,8 +78,8 @@ func (s *Server) usersWithSubjects(r *http.Request) ([]userView, error) {
 }
 
 // userByID finds a human by id (the store reads them by name or by token).
-func (s *Server) userByID(r *http.Request, id int64) (*store.User, error) {
-	users, err := s.store.ListUsers(r.Context())
+func (s *Server) userByID(ctx context.Context, id int64) (*store.User, error) {
+	users, err := s.store.ListUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +131,7 @@ func (s *Server) bindUserSubject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "issuer is not one declared `delegation: user`: no session carries a user from it")
 		return
 	}
-	u, err := s.userByID(r, id)
+	u, err := s.userByID(r.Context(), id)
 	if err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "user not found"))
 		return
@@ -168,7 +180,7 @@ func (s *Server) unbindUserSubject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid subject id")
 		return
 	}
-	u, err := s.userByID(r, id)
+	u, err := s.userByID(r.Context(), id)
 	if err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "user not found"))
 		return

@@ -80,6 +80,12 @@ const (
 	// with at a `delegation: user` issuer, or removed such a binding.
 	ActionUserSubjectBound   = "user.subject_bound"
 	ActionUserSubjectUnbound = "user.subject_unbound"
+	// Phase 52: a human proved a binding by signing in at the issuer, and a
+	// sign-in that proved nothing (a forged, spent or expired state, another
+	// browser, a refused consent or code, an ID token that is not this
+	// sign-in's, a subject another human proved).
+	ActionUserSubjectProven = "user.subject_proven"
+	ActionSignInRefused     = "signin.refused"
 	// Phase 46: a human disabled one target, or enabled it again.
 	ActionTargetDisabled         = "target.disabled"
 	ActionTargetEnabled          = "target.enabled"

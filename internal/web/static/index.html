@@ -125,6 +125,9 @@ const screens = {
       if (can('manage_agents')) it.push(['11', 'Discover Agents (Kubernetes)', 'discovery']);
       if (can('read_audit')) it.push(['12', 'Display SIEM Export', 'siem']);
       if (can('read_audit')) it.push(['13', 'Posture and Evidence Packs', 'posture']);
+      // Phase 52: a human proves who they are at an issuer that declares
+      // sign-in, in this browser. The bootstrap key is offered nothing.
+      if (S.me && (S.me.signin_issuers || []).length) it.push(['14', 'Prove Sign-in', 'prove']);
       it.push(['90', 'Sign off', 'signoff']);
       return it;
     },
@@ -139,7 +142,7 @@ ${rows}
  ===> <input id="f-sel" size="20" autocomplete="off">
 ` + msg() + fkeys('F3=Exit   F5=Refresh');
     },
-    enter() { const v = document.getElementById('f-sel').value.trim(); const hit = this.items().find(i => i[0] === v); if (!hit) return say('Invalid selection', true); if (hit[2] === 'signoff') return signoff(); go(hit[2]); }
+    enter() { const v = document.getElementById('f-sel').value.trim(); const hit = this.items().find(i => i[0] === v); if (!hit) return say('Invalid selection', true); if (hit[2] === 'signoff') return signoff(); if (hit[2] === 'prove') return prove(); go(hit[2]); }
   },
 
   targets: {
@@ -378,9 +381,9 @@ ${rows}
   users: {
     async load() { try { S.data.rows = await api('GET', '/api/users'); render(); } catch (e) { say(e.message, true); } },
     render() {
-      const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td class="detail">${esc((u.subjects || []).map(b => b.subject).join(', ') || '—')}</td><td>${esc(u.created_at)}</td></tr>`).join('');
+      const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td class="detail">${esc((u.subjects || []).map(b => `${b.subject} (${b.made || 'stated'})`).join(', ') || '—')}</td><td>${esc(u.created_at)}</td></tr>`).join('');
       return header('Work with Users') + `
- Type options, press Enter.          <span class="dim">A human bound to the subject they sign in with may not approve the calls made for them.</span>
+ Type options, press Enter.          <span class="dim">A human bound to the subject they sign in with may not approve the calls made for them. (proven) = they signed in as it; (stated) = an administrator said so.</span>
    4=Delete   5=Display   6=Rotate token   7=Bind subject   8=Unbind subject
 <table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Role</th><th>Groups</th><th>Signs in as</th><th>Created</th></tr>${rows}</table>
 ` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
@@ -777,6 +780,18 @@ function opts() {
   if (!hit) return null;
   return { i: parseInt(hit.dataset.i, 10), v: hit.value.trim() };
 }
+// prove starts a sign-in at the identity provider for the signed-on human
+// (Phase 52). The answer sets a cookie on this browser; the provider sends this
+// same browser back, and the sign-in completes only here.
+async function prove() {
+  const list = (S.me && S.me.signin_issuers) || [];
+  let issuer = list[0];
+  if (list.length > 1) { issuer = prompt(`Issuer to prove your sign-in at:\n${list.join('\n')}`, list[0]); if (issuer === null) return; issuer = issuer.trim(); }
+  const mine = ((S.me && S.me.subjects) || []).filter(b => b.issuer === issuer).map(b => `${b.subject} (${b.made})`).join(', ');
+  if (!confirm(`Sign in at ${issuer} as yourself, in this browser. The account you sign in with is bound to you, ${S.me.name}, as proven, and you may not approve the calls made for it.${mine ? '\nBound now: ' + mine : ''}`)) return;
+  try { const r = await api('POST', '/api/me/subjects/prove', { issuer }); location.assign(r.authorization_url); } catch (e) { say(e.message, true); }
+}
+
 function signoff() { S.key = ''; S.me = null; sessionStorage.removeItem('pam.key'); S.stack = []; S.screen = 'signon'; S.data = {}; load(); }
 
 function load() { const sc = screens[S.screen]; if (sc && sc.load) sc.load(); else render(); }

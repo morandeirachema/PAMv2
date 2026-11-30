@@ -226,8 +226,11 @@ type Broker struct {
 	approvalGrace time.Duration
 	execTimeout   time.Duration
 	revalidate    func(ctx context.Context, id *agentid.Identity) bool
-	redactor      func() *redact.Set
-	onRedacted    func(ctx context.Context, agent, tool, callID string, n int)
+	// provenRequired reports the issuers whose users' calls only a human
+	// with a proven binding there may decide (Phase 52).
+	provenRequired func(issuer string) bool
+	redactor       func() *redact.Set
+	onRedacted     func(ctx context.Context, agent, tool, callID string, n int)
 	// onExecuted receives every executed result as the agent received it, for
 	// session recording (Phase 32); nil records nothing.
 	onExecuted func(ctx context.Context, e Executed)
