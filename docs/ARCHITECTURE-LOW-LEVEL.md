@@ -1259,7 +1259,7 @@ second label, so it is stored nowhere and only a key holder can compute it from 
 travelled through a browser; a pending credential (reserved id, `loginSecret{refresh_token,
 client_secret, auth}` sealed under `CredentialAAD`, `ConnectedAt` nil); the `oauth_logins` row
 (`TokenHash(state)`, the starter in `started_by`, and the hash of 32 random bytes in
-`browser_hash`, which go to the browser as the `pamvmcp_login` cookie, `browserCookie` with
+`browser_hash`, which go to the browser as the cookie `cookieFor("pamvmcp_login", state)`, the base and 16 hex digits of the state's hash, so each start has its own (gap G64), `browserCookie` with
 `Path=/api/oauth/callback`, as Phase 52's sign-in cookie is set; ten minutes);
 `oauth.login_started` through `mustAudit`, under the starter, the credential deleted if that
 fails. The answer carries the authorization URL, the server, the client, the redirect URI and
@@ -1269,7 +1269,7 @@ whom it is for (`for_user`, `for_user_issuer`).
 administration mux; `loginCallback`). The MAC first, then `ConsumeOAuthLogin` (the spend); a
 failure of either is one 404 page, counted by `AuthFailures`, recorded as `oauth.login_refused`
 once a minute per address. From the spend on the cookie is cleared and the context is detached
-from the browser. Then the browser (Phase 53): the `pamvmcp_login` cookie's hash must be the
+from the browser. Then the browser (Phase 53): the hash of the cookie the state names (`cookieFor`) must be the
 row's `browser_hash`, in constant time, and a row without one (pending across the upgrade) never
 completes; otherwise 403, the pending credential deleted, `oauth.login_failed stage:browser`,
 counted by `AuthFailures`. For a per-user login, the starter must still hold a proven binding
@@ -1411,7 +1411,7 @@ the `id_token`; no error carries the code, the verifier or the secret.
 bootstrap principal. A state `psi1.<nonce>.<mac>` (`stateMAC(signinStateLabel, nonce)` under
 `Options.OAuthStateKey`, the key of Phase 48 under a label of its own); the PKCE verifier and the
 OpenID nonce are MACs of the nonce under two more labels, stored nowhere. 32 random bytes are the
-browser's half, set as the `pamvmcp_signin` cookie (`signinCookieFor`: `HttpOnly`,
+browser's half, set as the cookie `cookieFor("pamvmcp_signin", state)` (`signinCookieFor`; one per sign-in, gap G64: `HttpOnly`,
 `SameSite=Lax`, `Path=/api/signin/callback`, `Secure` when the public address is https, ten
 minutes); the `signin_states` row holds both hashes, the human and the issuer. Nothing is
 recorded: nothing has changed.

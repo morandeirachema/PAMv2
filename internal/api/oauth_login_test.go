@@ -123,7 +123,7 @@ func (r *loginRig) keep(resp *http.Response, out map[string]any) {
 		return
 	}
 	for _, c := range resp.Cookies() {
-		if c.Name == "pamvmcp_login" {
+		if strings.HasPrefix(c.Name, "pamvmcp_login_") {
 			r.cookies[u.Query().Get("state")] = c
 		}
 	}

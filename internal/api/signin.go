@@ -110,13 +110,22 @@ func (s *Server) signinRedirectURI() string {
 // (Phase 53), scoped to the callback that needs it: HttpOnly, so no script
 // reads it; SameSite=Lax, so it rides the provider's top-level redirect back
 // and no cross-site request; Secure whenever the public address is https.
+//
+// Each start has a cookie of its own, named after its state (cookieFor), so a
+// second start in the same browser does not replace the first's and fail it
+// as another browser's (gap G64).
 func (s *Server) browserCookie(name, path, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true,
 		Secure: strings.HasPrefix(s.opts.PublicURL, "https://"), SameSite: http.SameSiteLaxMode} // #nosec G124 -- Secure whenever the public address is https; plain http is a loopback development address
 }
 
-func (s *Server) signinCookieFor(value string, maxAge int) *http.Cookie {
-	return s.browserCookie(signinCookie, signinCallbackPath, value, maxAge)
+// cookieFor is the name of the cookie of the start whose state this is: the
+// base and 16 hex digits of the state's hash, which the callback computes
+// from the state it is presented (gap G64).
+func cookieFor(base, state string) string { return base + "_" + auth.TokenHash(state)[:16] }
+
+func (s *Server) signinCookieFor(state, value string, maxAge int) *http.Cookie {
+	return s.browserCookie(cookieFor(signinCookie, state), signinCallbackPath, value, maxAge)
 }
 
 // startProof begins a sign-in for the human who asks: any human with a user
@@ -191,7 +200,7 @@ func (s *Server) startProof(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store error; nothing was started")
 		return
 	}
-	http.SetCookie(w, s.signinCookieFor(browser, int(signinTTL/time.Second)))
+	http.SetCookie(w, s.signinCookieFor(state, browser, int(signinTTL/time.Second)))
 	noStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authorization_url": authURL, "issuer": c.Issuer, "expires_at": expires, "redirect_uri": s.signinRedirectURI(),
@@ -227,7 +236,7 @@ func (s *Server) signinCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The state is spent: what follows is settled whatever the browser does,
 	// and the browser's half of it is no longer needed.
-	http.SetCookie(w, s.signinCookieFor("", -1))
+	http.SetCookie(w, s.signinCookieFor(q.Get("state"), "", -1))
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), signinCompletionBudget)
 	defer cancel()
 	u, err := s.userByID(ctx, st.UserID)
@@ -241,7 +250,7 @@ func (s *Server) signinCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The browser that started the sign-in, and no other: a link carried to
 	// another browser, or a callback forged into this one, proves nothing.
-	cookie, err := r.Cookie(signinCookie)
+	cookie, err := r.Cookie(cookieFor(signinCookie, q.Get("state")))
 	if err != nil || subtle.ConstantTimeCompare([]byte(auth.TokenHash(cookie.Value)), []byte(st.BrowserHash)) != 1 {
 		s.opts.AuthFailures.Allow(ip)
 		fail(http.StatusForbidden, "another-browser", "This sign-in was started in another browser, so it proves nothing here. Nothing was bound. Start it from the console in the browser you sign in with, at "+s.opts.PublicURL+".")
