@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–52 (v0.1.53); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-11-30 · Reflects: Phases 0–53 (v0.1.54); every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1221,6 +1221,7 @@ the presenter instead of the root.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 53 (v0.1.54): no new finding recorded. The Phase 48 boundary "a login link is a bearer for one consent" closes (the threat model's forged-callback row). Phases 52–53 have not been reviewed: the next audit starts at `v0.1.52`. |
 | 2026-11-30 | Phase 52 (v0.1.53): no new finding recorded. Phase 52 has not been reviewed: the next audit starts at `v0.1.52`. The Phase 50 boundary "a binding is a statement" narrows where an issuer declares sign-in (the threat model's shared-agent row). |
 | 2026-11-30 | Phase 51 (v0.1.52) closes G61, G60, G62 and G63, one commit each. |
 | 2026-11-30 | Review of Phase 50 recorded: G60–G63, all open. |

@@ -631,3 +631,38 @@ func TestALinkOutlivesAnUnreadableProof(t *testing.T) {
 		t.Fatalf("the same link once proofs can be read: %d %s", code, page)
 	}
 }
+
+// signinProvider is an identity provider that is also an OpenID provider
+// PAMvMCP is registered at, redirecting to the public address the login
+// tests use (Phase 52).
+func signinProvider(t *testing.T) *jwtidtest.Issuer {
+	t.Helper()
+	idp := jwtidtest.New(t, "pamvmcp")
+	idp.OpenID(signinClient, signinSecret, signinPublicURL+"/api/signin/callback")
+	return idp
+}
+
+// signinIssuer declares idp `delegation: user` with sign-in.
+func signinIssuer(t *testing.T, idp *jwtidtest.Issuer, approvers string) jwtid.Issuer {
+	t.Helper()
+	f := t.TempDir() + "/signin-secret"
+	if err := os.WriteFile(f, []byte(signinSecret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return jwtid.Issuer{Issuer: idp.URL, JWKSURL: idp.JWKSURL(), Audience: "pamvmcp", Delegation: jwtid.DelegationUser,
+		SignIn: &jwtid.SignIn{ClientID: signinClient, ClientSecretFile: f, Approvers: approvers}}
+}
+
+// proveAt runs a whole sign-in at idp, on harness h, for the human whose key
+// it is, as sub.
+func proveAt(t *testing.T, h *mcpHarness, idp *jwtidtest.Issuer, key, sub string) {
+	t.Helper()
+	r := &signinRig{mcpHarness: h, idp: idp}
+	code, out, cookie := r.start(key, map[string]any{"issuer": idp.URL})
+	if code != 200 || cookie == nil {
+		t.Fatalf("start: %d %v", code, out)
+	}
+	if status, page, _ := r.back(idp.SignIn(t, out["authorization_url"].(string), sub), cookie); status != 200 || !strings.Contains(page, "Proven: ") {
+		t.Fatalf("callback: %d %s", status, page)
+	}
+}

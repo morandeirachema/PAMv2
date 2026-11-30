@@ -577,6 +577,20 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 				}
 				out["subjects"] = mine
 			}
+			// And the logins of their own on targets that take each user's
+			// own (Phase 53), which they may end.
+			if creds, err := s.myLogins(r.Context(), u.ID); err == nil {
+				logins := []map[string]any{}
+				for _, c := range creds {
+					target := ""
+					if t, err := s.store.GetTarget(r.Context(), c.TargetID); err == nil {
+						target = t.Name
+					}
+					logins = append(logins, map[string]any{"id": c.ID, "target": target, "target_id": c.TargetID, "connected": c.Connected(),
+						"issuer": c.ForUserIssuer, "subject": c.ForUser, "scope": c.Scope})
+				}
+				out["logins"] = logins
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

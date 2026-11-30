@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–52 shipped (v0.1.53). Every statement was read
+> Last updated: 2026-11-30 · Reflects: Phases 0–53 shipped (v0.1.54). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -686,17 +686,23 @@ becomes its OAuth client:
    its 401 names its metadata (RFC 9728), which names its authorization server, whose own
    metadata (RFC 8414) names the endpoints. Each document is held to what was asked: the
    resource, the issuer, PKCE `S256`. PAMvMCP registers itself there (RFC 7591) or uses a client
-   the administrator supplies, and answers the URL a human consents at.
+   the administrator supplies, and answers the URL a human consents at. It also sets a cookie
+   on the browser that asked, whose hash the login row keeps (Phase 53). A shared login is
+   started by an administrator. A per-user one is started only by the human it is for, signed
+   on with their own key (`POST /api/me/logins`), for an account they proved (§5.4).
 2. *Callback* (`GET /api/oauth/callback`, administration listener). The authorization server
    sends the browser back with a code and the `state`: a signed bearer for this one completion,
-   stored as a hash and spent by one conditional `UPDATE`. The PKCE verifier is not stored at
+   stored as a hash and spent by one conditional `UPDATE`. The login completes only if the
+   browser also brings the cookie of the start, so a consent URL handed to someone else connects
+   nothing; and a per-user login only if its human still holds that account proven. The PKCE verifier is not stored at
    all: it is an HMAC of the state's nonce under a key only the servers hold. The code is
    exchanged and the refresh token sealed into the vault under the credential's AAD.
 3. *Each call* (`loginToken`). An access token is minted from the refresh token and cached per
    replica. A server that rotates refresh tokens ends the one presented, so one refresh runs at
    a time for a login, on this replica (a lock) and on every other (a lease), and it reads the
    row again first; the next refresh token is swapped into the vault on the envelope read.
-4. *End*. Deleting the credential revokes it at the server (RFC 7009), then here.
+4. *End*. Deleting the credential revokes it at the server (RFC 7009), then here; a human ends
+   their own the same way (`DELETE /api/me/logins/{id}`).
 
 The pending login is itself a credential row, not yet connected: its client secret is sealed
 like any other, so nothing about a login rests outside the vault. A target created with
@@ -1299,6 +1305,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-11-30 | Phase 53 (v0.1.54): §9.7 a login completes only in the browser that started it; a per-user login is started, and ended, by its human, for an account they proved. |
 | 2026-11-30 | Phase 52 (v0.1.53): §5.4 a binding proven by signing in (the start, the cookie, the callback, the ID token, the outcomes); §11 gate 4 the proof an issuer can require; §2 `signin`; the table list gains `signin_states`; §20 the files. |
 | 2026-11-28 | Phase 50 (v0.1.51): §5.4 who the person behind a session is (the issuer beside the `sub`, the binding of a human to the subjects they sign in with); §11 gate 4 resolves it and fails closed; the table list gains `user_subjects`. |
 | 2026-11-28 | Phase 49 (v0.1.50): the review of Phases 45–48; no statement here changed (the lease of §9.7 is now sized from the token request's bound). |

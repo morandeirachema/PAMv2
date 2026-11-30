@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–52 (v0.1.53). Every section is live.
+> Last updated: 2026-11-30 · Reflects: Phases 0–53 (v0.1.54). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -203,6 +203,7 @@ what your role permits:
 | 12 | Display SIEM Export: the sink, the leader, the cursor against the head, the rows behind, this replica's last success and last error (§8.2) | auditors, approvers, admins |
 | 13 | Posture and Evidence Packs: agents by status, standing against time-bound grants, review coverage, targets by kind; Enter exports and saves an evidence pack for the period typed (§8.3) | auditors, approvers, admins |
 | 14 | Prove Sign-in: sign in at an issuer that declares `signin:` in this browser, and the subject you sign in as is bound to you as proven (§5.2) | every human with a user row, when an issuer declares sign-in |
+| 15 | Work with My Logins: the targets that take each user's own login, with yours on each → 1=Connect (in this browser, for the account you proved), 4=Disconnect (§11.1) | every human with a proven account |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -2434,15 +2435,25 @@ somewhere: `<PAM_PUBLIC_URL>/api/oauth/callback`, on the administration listener
 ```bash
 # 1. the target, as in §11 (an http target works the same, with http_call; §6.12)
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"notes","kind":"mcp","url":"https://notes.example.com/mcp"}'
-# 2. start a login; the answer is where a human consents, good for ten minutes
+# 2. start a login from the console, in the browser you will consent in: menu 1, 6=OAuth login.
+#    By hand it is this call, but its answer sets a cookie the consent needs (below):
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start
 # {"authorization_url":"https://auth.example.com/authorize?…","expires_at":"…","credential_id":7,
 #  "authorization_server":"https://auth.example.com","token_endpoint":"https://auth.example.com/token",
 #  "client_id":"…","registered":true,"redirect_uri":"https://pam.example.com/api/oauth/callback"}
-# 3. open authorization_url in a browser, sign in to the upstream, consent.
+# 3. in that same browser, sign in to the upstream and consent.
 #    The browser lands on PAMvMCP: "Connected: notes".
 # 4. pin and grant as in §11.
 ```
+
+**The consent completes only in the browser that started the login** (Phase 53). The start's
+answer sets a cookie, `pamvmcp_login`, on the browser that asked: `HttpOnly`, `SameSite=Lax`,
+scoped to `/api/oauth/callback`, `Secure` when `PAM_PUBLIC_URL` is https, ten minutes. The
+callback needs it as well as the `state`. A consent URL passed to someone else connects nothing,
+whoever's account they consent with; the attempt spends the login and is recorded
+(`oauth.login_failed stage:browser`). So start a login from the console, in the browser you will
+consent in, reached at the `PAM_PUBLIC_URL` address: a start made with curl cannot be completed
+in a browser.
 
 What PAMvMCP does at step 2, in order: it asks the target without a credential and reads, from
 its `401`, where the resource's metadata is (RFC 9728; or tries the well-known path); checks
@@ -2487,33 +2498,51 @@ consent at the upstream instead, the next refresh fails, the agent is told the l
 longer valid, and `upstream.token_failed` is recorded: delete the credential and start again.
 
 **Each user's own login.** Create the target with `"user_login": true` and it takes no shared
-connection: each person behind a session (§6.3.4) consents for themselves.
+connection: each person behind a session (§6.3.4) connects their own. Since Phase 53 that is the
+person's own act. An administrator starts none for them: `oauth/start` on such a target is `409`,
+and its `user` and `issuer` fields are retired (`400`). The person first proves which account at
+the identity provider is theirs (§5.2). Then, signed on to the console with their own key, they
+connect: menu 15, *Work with My Logins*, `1=Connect`, which is this call:
 
 ```bash
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"notes","kind":"mcp","url":"https://notes.example.com/mcp","user_login":true}'
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start -d '{"user":"alice"}'   # send alice the URL
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin -d '{"user":"alice"}'           # whose connection lists the tools
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"notes","kind":"mcp","url":"https://notes.example.com/mcp","user_login":true}'   # the administrator
+curl -s -XPOST -H "X-API-Key: $MYKEY" $PAM/api/me/logins -d '{"target":"notes"}'    # the person, from their browser
+curl -s -XDELETE -H "X-API-Key: $MYKEY" $PAM/api/me/logins/<id>                     # the person ends their own
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin -d '{"user":"00u7f3a9-dana"}'   # whose connection lists the tools
 ```
 
-`user` is the session user as the record shows it (`user:"…"`, the `sub` of that person's
-token). A person is that `sub` *at one issuer*: with more than one issuer declared `delegation:
-user`, say which with `"issuer"` (the start and the pin answer 400 until you do), because the
-same `sub` at another provider is someone else and never rides this connection. With one such
-issuer it may be left out. A call is served with the connection of the human it is made for,
-and with nobody else's: a delegated child acts through its root session's user's. A call made for someone who
-has not consented is `failed: no login on notes for this user …`, naming the route above; a
-call made for nobody (a key agent, or the agent's own token) is refused outright. Such a target
-holds nothing but logins, and a session's `list_credentials` shows its own and no one else's.
-**Give each person their own link**: whoever consents at it connects *their* upstream account
-as that user's.
+The login is for the account the person proved: its `sub` and issuer, never one they type. With
+several proven accounts they choose one (`"issuer"`, `"subject"`), and an account they have not
+proven, or one only stated by an administrator, is `409`. It completes only in their browser, and
+only if that account is still proven theirs when the consent comes back
+(`oauth.login_failed stage:proof` otherwise). A connected login is listed in their `GET /api/me`
+(`logins`). They end it with `DELETE /api/me/logins/<id>`, which revokes it at its server as an
+administrator's deletion does (`credential.delete … via:me`); another person's login, or none,
+is the same `404`. The client is registered as for a shared login (dynamic registration, or the
+`client_id` and `client_secret` the person passes for an upstream that registers no clients
+itself). The other optional fields are `scope` and `authorization_server`.
+
+A person is that `sub` *at one issuer*: the same `sub` at another provider is someone else and
+never rides this connection. A call is served with the connection of the human it is made for,
+and with nobody else's: a delegated child acts through its root session's user's. A call made
+for someone who has no login is `failed: no login on notes for this user …`, naming where they
+connect one; a call made for nobody (a key agent, or the agent's own token) is refused outright.
+Such a target holds nothing but logins, and a session's `list_credentials` shows its own and no
+one else's. The pin still names whose connection lists the tools (`"user"`, and `"issuer"` while
+several issuers are declared `delegation: user`).
 
 A login connected before PAMvMCP kept the issuer (before v0.1.52) names none. It keeps serving
 while exactly one issuer is declared `delegation: user`; once a second is declared it serves
 nobody, since it cannot be told whose it was. Delete it and have that person connect again.
 
-Console: menu 1, `6=OAuth login` asks for the user and their issuer (on such a target; the issuer
-may be left blank while only one is declared) and an optional client, and shows the URL to open; the credentials screen shows each login as `PENDING` or `connected`
-and for whom.
+A login pending when PAMvMCP was upgraded to v0.1.54 holds no browser and cannot complete:
+start it again.
+
+Console: menu 1, `6=OAuth login` starts the shared login of a target (asking for an optional
+client) and sends this browser to the consent; on a per-user target it points to menu 15. Menu
+15, *Work with My Logins*, lists the per-user targets with your login on each (`connected`,
+`PENDING`, or none) and the account it is for: `1=Connect`, `4=Disconnect`. The credentials
+screen shows each login as `PENDING` or `connected`, and for whom.
 
 ## 12. Operations
 
@@ -2623,6 +2652,10 @@ and for whom.
 | `403 the agent's owner may not approve its own call, nor may the user it was made for` | Four-eyes: you own the agent, or the call was made in a session for you (§6.3.4): your username is the token's `sub`, or you are bound to it (§5.1); ask another approver |
 | An approver can approve the call they asked for through a shared agent | Their token's `sub` is an id, not their username, and nobody bound them to it: `POST /api/users/{id}/subjects` (§5.1), or have them prove it and require the proof (`signin: {approvers: proven}`, §5.2) |
 | `403 this call was made for a user of an issuer whose calls are decided only by a human who has proven who they are there` | The issuer declares `approvers: proven` and you have proven no subject at it: console menu 14, *Prove Sign-in* (§5.2). An administrator's binding is not a proof |
+| *This login was started in another browser, so nothing was connected* | The consent completes only in the browser that started the login (§11.1): start it from the console in the browser you consent in, at the `PAM_PUBLIC_URL` address; a start made with curl cannot be completed in a browser |
+| `409 this target takes each user's own login` on `oauth/start` | Since v0.1.54 each person connects their own (§11.1): menu 15, or `POST /api/me/logins` with their own key, after proving their account (§5.2) |
+| `409 you have proven no account …` / `… no account with that issuer and subject` on `/api/me/logins` | Prove your sign-in first (§5.2); an administrator's binding is not a proof. With several proven accounts, name the issuer and subject of the one the login is for |
+| *The account this login was for is no longer proven as yours* | Your proof was removed while you consented: prove your sign-in again and start the login again |
 | *This sign-in was started in another browser* | The sign-in completes only in the browser that started it: start it from the console in the browser you sign in with, reached at the `PAM_PUBLIC_URL` address (a cookie set for `localhost` is not sent to `pam.example.com`) |
 | *That account at the identity provider is already proven by user …* | Another human has proven that subject; a proof does not take a proven binding. If it is wrong, an administrator removes that binding (§5.1) and you prove yours |
 | `502 the identity provider could not be used` on *Prove Sign-in* | The issuer's `/.well-known/openid-configuration` could not be read, is for another issuer, names no usable endpoints (https, or http on loopback), or offers neither the code flow nor PKCE S256 where it lists them; a public client needs S256 listed. The message says which |
@@ -2647,8 +2680,8 @@ and for whom.
 | The browser lands on "this login link is not valid" | The link was used already, its ten minutes passed, the login was started again, or the credential was deleted meanwhile: start the login again (§11.1) |
 | The browser lands on "issued no refresh token" | The server granted an access token only; ask for a scope that grants offline access (`scope` on the start) |
 | `failed: … the login on <target> is no longer valid at its authorization server` | The consent was revoked at the upstream, or the refresh token expired there: delete the credential and connect again |
-| `failed: no login on <target> for this user …` / `… made for no user` | The target was created with `user_login`: that person has not consented (start one with `{"user": …, "issuer": …}`), their login is under another issuer with the same `sub`, a login from before v0.1.52 no longer serves because several user issuers are declared, or the session has no person behind it (§6.3.4) |
-| `400 several issuers are declared delegation: user` on `/oauth/start` or `/pin` | Name the issuer the user signs in at: `{"user": …, "issuer": …}` |
+| `failed: no login on <target> for this user …` / `… made for no user` | The target was created with `user_login`: that person has no login (they connect their own: menu 15, `POST /api/me/logins`), their login is under another issuer with the same `sub`, a login from before v0.1.52 no longer serves because several user issuers are declared, or the session has no person behind it (§6.3.4) |
+| `400 several issuers are declared delegation: user` on `/pin` | Name the issuer the user signs in at: `{"user": …, "issuer": …}` |
 | `collect_result` → `failed: invalid, expired or already-used resume_token` (`broker/resume` → invalid token) | Spent already (an outcome is delivered once), expired, or you are not the agent that parked it |
 | `withdraw_call` → `failed: no parked call of yours matches that resume_token` | The call was decided, withdrawn or swept before you cancelled, or it is another agent's; `collect_result` fetches a decided call's outcome |
 | The model never fetches an approved call's result | A standard client is not told when a human decides (§9.2): the model must call `collect_result` again with the `resume_token` it was given; if it lost the token, the call ran and the record has it, and the result is gone |
@@ -2665,6 +2698,7 @@ and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 53 (v0.1.54): §11.1 a consent completes only in the browser that started it; each user's own login is their own act (`POST /api/me/logins`, `DELETE /api/me/logins/{id}`), for the account they proved; the administrator's per-user start retired; §4.1 menu 15 and option 6; §13 four rows. |
 | 2026-11-30 | Phase 52 (v0.1.53): new §5.2 (proving a binding by signing in: the issuer's `signin:`, the start, the browser, the outcomes, `approvers: proven`, what a proof is not); §5.1 the statement points at it; §4.1 menu 14; §6.3.4 `signin:` in the issuers file; §13 six rows. |
 | 2026-11-30 | Phase 51 (v0.1.52): §6.3.4 `caller.user_issuer`; §7 the attribute; §7.1 the rehearsal's issuer; each user's own login names the issuer, and a login from before; §10.1 an undo that fails; §10.2 a link refused without being spent; §13 two rows. |
 | 2026-11-28 | Phase 50 (v0.1.51): new §5.1 (binding a human to the subjects they sign in with); §4.1 the console's user options; §6.3.4 the limit on four-eyes now points at the binding; §10 `user_account`, the card's wording and `four-eyes-unchecked`; §13 five rows. |

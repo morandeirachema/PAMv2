@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -66,6 +66,9 @@ const (
 	oauthStateLabel   = "pamvmcp-oauth-state"
 	oauthPKCELabel    = "pamvmcp-oauth-pkce"
 	oauthCallbackPath = "/api/oauth/callback"
+	// loginCookie holds the browser's half of a pending login (Phase 53), as
+	// signinCookie does for a sign-in.
+	loginCookie = "pamvmcp_login"
 	// oauthLoginTTL is how long a human has to consent after a start.
 	oauthLoginTTL = 10 * time.Minute
 	// loginCompletionBudget bounds what a callback does after it spent the
@@ -91,6 +94,10 @@ type loginSecret struct {
 
 func (s *Server) oauthLoginRoutes() {
 	s.mux.Handle("POST /api/targets/{id}/oauth/start", s.authz(auth.CapManageTargets, s.startLogin))
+	// A human's own login on a target that takes each user's own (Phase 53):
+	// every human may hold one, never an agent and never the bootstrap key.
+	s.mux.Handle("POST /api/me/logins", s.authz(auth.CapReadInventory, s.startMyLogin))
+	s.mux.Handle("DELETE /api/me/logins/{id}", s.authz(auth.CapReadInventory, s.deleteMyLogin))
 	// No authz: the state in the query is the credential, as a decision link's
 	// token is. The human in the browser holds no PAMvMCP key.
 	s.mux.HandleFunc("GET "+oauthCallbackPath, s.loginCallback)
@@ -195,6 +202,33 @@ func (s *Server) loginIssuer(named string) (string, int, error) {
 }
 
 // startLogin begins a login on an mcp or http target.
+// loginInput is what a start may say about the OAuth client: ClientID and
+// ClientSecret are a client registered at the authorization server by hand
+// (left out, PAMvMCP registers itself, RFC 7591); Scope; AuthorizationServer
+// chooses among several the resource lists.
+type loginInput struct {
+	ClientID            string `json:"client_id"`
+	ClientSecret        string `json:"client_secret"`
+	Scope               string `json:"scope"`
+	AuthorizationServer string `json:"authorization_server"`
+}
+
+func (in *loginInput) clean() error {
+	in.ClientID = strings.TrimSpace(in.ClientID)
+	in.Scope = strings.Join(strings.Fields(in.Scope), " ")
+	switch {
+	case len(in.ClientID) > 256 || len(in.ClientSecret) > 4096 || len(in.Scope) > 512 || len(in.AuthorizationServer) > 2048:
+		return errors.New("client_id (256), client_secret (4096), scope (512) or authorization_server (2048) is too long")
+	case in.ClientSecret != "" && in.ClientID == "":
+		return errors.New("a client_secret needs its client_id")
+	}
+	return nil
+}
+
+// startLogin begins the shared login of an mcp or http target: an
+// administrator's, who consents in their own browser (Phase 53). A target
+// that takes each user's own login takes it from that user (startMyLogin):
+// an administrator's start for someone else is retired.
 func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -202,18 +236,11 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		// ClientID and ClientSecret: a client registered at the authorization
-		// server by hand; left out, PAMvMCP registers itself (RFC 7591).
-		ClientID     string `json:"client_id"`
-		ClientSecret string `json:"client_secret"`
-		Scope        string `json:"scope"`
-		// User: on a user_login target, the session user this consent is for;
-		// Issuer, the issuer that user signs in at (gap G61), which may be
-		// left out while only one is declared `delegation: user`.
+		loginInput
+		// User and Issuer named whom a per-user login was for (Phases 48,
+		// 51): retired by Phase 53, refused rather than ignored.
 		User   string `json:"user"`
 		Issuer string `json:"issuer"`
-		// AuthorizationServer chooses among several the resource lists.
-		AuthorizationServer string `json:"authorization_server"`
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(w, r, &in); err != nil {
@@ -221,14 +248,103 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx := r.Context()
-	t, err := s.store.GetTarget(ctx, id)
+	t, err := s.store.GetTarget(r.Context(), id)
 	if err != nil {
 		writeError(w, storeStatus(err), "target not found")
 		return
 	}
-	in.ClientID, in.User, in.Issuer = strings.TrimSpace(in.ClientID), strings.TrimSpace(in.User), strings.TrimSpace(in.Issuer)
-	in.Scope = strings.Join(strings.Fields(in.Scope), " ")
+	switch {
+	case t.UserLogin:
+		writeError(w, http.StatusConflict, "this target takes each user's own login, which is that user's act: they connect it from their console (Prove Sign-in, then Connect Login), POST /api/me/logins")
+		return
+	case in.User != "" || in.Issuer != "":
+		writeError(w, http.StatusBadRequest, "user and issuer are retired: a per-user login is started by the human it is for (POST /api/me/logins)")
+		return
+	}
+	if err := in.clean(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.beginLogin(w, r, t, userRef{}, principalFrom(r.Context()).Name, in.loginInput)
+}
+
+// startMyLogin begins a human's own login on a target that takes each user's
+// own (Phase 53), for an account they have proven at its issuer (Phase 52):
+// the connection is for that (issuer, subject), chosen among their proofs and
+// never typed.
+func (s *Server) startMyLogin(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := principalFrom(ctx)
+	if p.Bootstrap {
+		writeError(w, http.StatusForbidden, "the bootstrap key is nobody's: sign on with your own token to connect your own login")
+		return
+	}
+	u, err := s.store.GetUserByName(ctx, p.Name)
+	if err != nil {
+		writeError(w, http.StatusForbidden, "only a human with a user row has a login of their own")
+		return
+	}
+	var in struct {
+		loginInput
+		Target  string `json:"target"`
+		Issuer  string `json:"issuer"`
+		Subject string `json:"subject"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := in.clean(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	t, err := s.store.GetTargetByName(ctx, strings.TrimSpace(in.Target))
+	if err != nil {
+		writeError(w, storeStatus(err), "target not found")
+		return
+	}
+	if !t.UserLogin {
+		writeError(w, http.StatusConflict, "this target has one login for every agent, an administrator's: there is no login of your own to connect")
+		return
+	}
+	// The accounts this human has proven, at an issuer whose sessions carry
+	// users; narrowed by the issuer and the subject they name, if any.
+	all, err := s.store.ListUserSubjects(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	var mine []userRef
+	for _, b := range all {
+		if b.UserID != u.ID || b.ProvenAt == nil || s.opts.Issuers == nil || !s.opts.Issuers().UserDelegation(b.Issuer) {
+			continue
+		}
+		if (in.Issuer == "" || in.Issuer == b.Issuer) && (in.Subject == "" || in.Subject == b.Subject) {
+			mine = append(mine, userRef{Issuer: b.Issuer, Sub: b.Subject})
+		}
+	}
+	switch {
+	case len(mine) == 0 && in.Issuer == "" && in.Subject == "":
+		writeError(w, http.StatusConflict, "you have proven no account at an identity provider: prove your sign-in first (Prove Sign-in, POST /api/me/subjects/prove), and the login is for that account")
+		return
+	case len(mine) == 0:
+		writeError(w, http.StatusConflict, "you have proven no account with that issuer and subject")
+		return
+	case len(mine) > 1:
+		names := make([]string, 0, len(mine))
+		for _, m := range mine {
+			names = append(names, m.Sub+" at "+m.Issuer)
+		}
+		writeError(w, http.StatusBadRequest, "you have proven several accounts: name the issuer and subject this login is for ("+strings.Join(names, "; ")+")")
+		return
+	}
+	s.beginLogin(w, r, t, mine[0], u.Username, in.loginInput)
+}
+
+// beginLogin starts a login on an mcp or http target, for whose (nobody: the
+// shared one), started by startedBy, and binds it to the browser that asked.
+func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Target, whose userRef, startedBy string, in loginInput) {
+	ctx := r.Context()
 	switch {
 	case t.Kind != store.TargetKindMCP && t.Kind != store.TargetKindHTTP:
 		writeError(w, http.StatusBadRequest, "an OAuth login is for an mcp or http target")
@@ -242,27 +358,6 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	case s.opts.PublicURL == "" || len(s.opts.OAuthStateKey) < 16:
 		writeError(w, http.StatusConflict, "PAM_PUBLIC_URL is not set: the authorization server needs the administration listener's address to send the browser back to")
 		return
-	case t.UserLogin && in.User == "":
-		writeError(w, http.StatusBadRequest, "this target takes each user's own login: name the user it is for")
-		return
-	case !t.UserLogin && (in.User != "" || in.Issuer != ""):
-		writeError(w, http.StatusBadRequest, "user and issuer apply to a target created with user_login; this target has one login for every agent")
-		return
-	case len(in.User) > jwtid.MaxUserLen || len(in.ClientID) > 256 || len(in.ClientSecret) > 4096 || len(in.Scope) > 512 || len(in.AuthorizationServer) > 2048:
-		writeError(w, http.StatusBadRequest, "user (255), client_id (256), client_secret (4096), scope (512) or authorization_server (2048) is too long")
-		return
-	case in.ClientSecret != "" && in.ClientID == "":
-		writeError(w, http.StatusBadRequest, "a client_secret needs its client_id")
-		return
-	}
-	whose := userRef{}
-	if t.UserLogin {
-		issuer, status, err := s.loginIssuer(in.Issuer)
-		if err != nil {
-			writeError(w, status, err.Error())
-			return
-		}
-		whose = userRef{Issuer: issuer, Sub: in.User}
 	}
 	// One injected credential per upstream, and one login per user, a user
 	// being an (issuer, subject): a pending login of the same user is
@@ -272,7 +367,6 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	p := principalFrom(ctx)
 	for i := range existing {
 		c := &existing[i]
 		switch {
@@ -286,13 +380,13 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		default:
 			// The start it belonged to is on record; so is its end.
 			if s.store.DeleteCredential(ctx, c.ID) == nil {
-				s.audit(ctx, p.Name, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser)))
+				s.audit(ctx, startedBy, store.ActionOAuthLoginExpired, fmt.Sprintf("target:%s cred:%d%s reason:replaced-by-a-new-start", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser)))
 			}
 		}
 	}
 	srv, err := s.finder.Discover(ctx, t.URL, t.Kind == store.TargetKindMCP, strings.TrimSpace(in.AuthorizationServer))
 	if err != nil {
-		s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:discovery reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(err.Error(), 200)))
+		s.audit(ctx, startedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:discovery reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(err.Error(), 200)))
 		writeError(w, http.StatusBadGateway, "the target's authorization server could not be found: "+err.Error())
 		return
 	}
@@ -300,7 +394,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	registered := false
 	if client.ID == "" {
 		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMvMCP"); err != nil {
-			s.audit(ctx, p.Name, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
+			s.audit(ctx, startedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
 			writeError(w, http.StatusBadGateway, "registration at the authorization server failed: "+err.Error())
 			return
 		}
@@ -314,6 +408,12 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	state, nonce := s.newLoginState()
+	// The browser's half of the login (Phase 53): 32 random bytes in a cookie
+	// on the browser that asked, their hash beside the state's. The consent
+	// completes only where both come back.
+	bb := make([]byte, 32)
+	_, _ = rand.Read(bb)
+	browser := base64.RawURLEncoding.EncodeToString(bb)
 	authURL, err := oauthlogin.AuthorizationURL(srv, client.ID, s.loginRedirectURI(), state, oauthlogin.Challenge(s.loginVerifier(nonce)), scope)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -336,7 +436,7 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := time.Now().UTC().Add(oauthLoginTTL)
-	if err := s.store.CreateOAuthLogin(ctx, &store.OAuthLogin{StateHash: auth.TokenHash(state), CredentialID: c.ID, StartedBy: p.Name, ExpiresAt: expires}); err != nil {
+	if err := s.store.CreateOAuthLogin(ctx, &store.OAuthLogin{StateHash: auth.TokenHash(state), CredentialID: c.ID, StartedBy: startedBy, BrowserHash: auth.TokenHash(browser), ExpiresAt: expires}); err != nil {
 		_ = s.store.DeleteCredential(ctx, c.ID)
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
@@ -346,15 +446,111 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	// upstream chose.
 	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%t scope:%s expires_at:%s", t.Name, c.ID, loginFor(whose.Issuer, whose.Sub),
 		broker.Field(srv.Issuer, 160), broker.Field(srv.TokenURL, 160), broker.Field(client.ID, 64), registered, broker.Field(scope, 160), expires.Format(time.RFC3339))
-	if err := s.mustAudit(ctx, p.Name, store.ActionOAuthLoginStarted, detail); err != nil {
+	if err := s.mustAudit(ctx, startedBy, store.ActionOAuthLoginStarted, detail); err != nil {
 		_ = s.store.DeleteCredential(ctx, c.ID)
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the login was not started")
 		return
 	}
+	http.SetCookie(w, s.browserCookie(loginCookie, oauthCallbackPath, browser, int(oauthLoginTTL/time.Second)))
+	noStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{
+		"note":              "open the authorization URL in this same browser: the consent completes only where the login was started",
 		"authorization_url": authURL, "expires_at": expires, "credential_id": c.ID, "client_id": client.ID, "registered": registered,
 		"authorization_server": srv.Issuer, "token_endpoint": srv.TokenURL, "redirect_uri": s.loginRedirectURI(), "for_user": whose.Sub, "for_user_issuer": whose.Issuer,
 	})
+}
+
+// myLogins are the logins on targets that take each user's own that are this
+// human's: one whose (issuer, subject) is an account they have proven.
+func (s *Server) myLogins(ctx context.Context, userID int64) ([]store.Credential, error) {
+	all, err := s.store.ListUserSubjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var proven []userRef
+	for _, b := range all {
+		if b.UserID == userID && b.ProvenAt != nil {
+			proven = append(proven, userRef{Issuer: b.Issuer, Sub: b.Subject})
+		}
+	}
+	if len(proven) == 0 {
+		return nil, nil
+	}
+	creds, err := s.store.ListCredentials(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Credential
+	for i := range creds {
+		c := &creds[i]
+		if c.Kind != store.CredOAuthLogin || c.ForUser == "" {
+			continue
+		}
+		for _, u := range proven {
+			if s.isLoginOf(c, u) {
+				out = append(out, *c)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// deleteMyLogin ends a human's own login (Phase 53): at its server first, as
+// an administrator's deletion does, then here.
+func (s *Server) deleteMyLogin(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := principalFrom(ctx)
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	u, err := s.store.GetUserByName(ctx, p.Name)
+	if p.Bootstrap || err != nil {
+		writeError(w, http.StatusNotFound, "no such login of yours")
+		return
+	}
+	mine, err := s.myLogins(ctx, u.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	for i := range mine {
+		if mine[i].ID == id {
+			if err := s.removeCredential(ctx, u.Username, &mine[i], " via:me"); err != nil {
+				writeError(w, storeStatus(err), "cannot delete the login")
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	// Another human's login, or none: the same answer, so a human cannot map
+	// who holds which.
+	writeError(w, http.StatusNotFound, "no such login of yours")
+}
+
+// stillProven reports whether the human named username holds a proven
+// binding to exactly u (Phase 52).
+func (s *Server) stillProven(ctx context.Context, username string, u userRef) (bool, error) {
+	h, err := s.store.GetUserByName(ctx, username)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	all, err := s.store.ListUserSubjects(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, b := range all {
+		if b.UserID == h.ID && b.ProvenAt != nil && b.Issuer == u.Issuer && b.Subject == u.Sub {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // loginRefusalMemo throttles oauth.login_refused rows per client address.
@@ -386,7 +582,9 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		refuse("unknown-expired-or-spent")
 		return
 	}
-	// The state is spent: what follows is settled whatever the browser does.
+	// The state is spent: what follows is settled whatever the browser does,
+	// and the browser's half of the login is no longer needed.
+	http.SetCookie(w, s.browserCookie(loginCookie, oauthCallbackPath, "", -1))
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), loginCompletionBudget)
 	defer cancel()
 	c, err := s.store.GetCredential(ctx, l.CredentialID)
@@ -399,11 +597,35 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		refuse("login-gone")
 		return
 	}
-	fail := func(stage, reason, shown string) {
+	failWith := func(status int, stage, reason, shown string) {
 		_ = s.store.DeleteCredential(ctx, c.ID)
 		s.minter.Forget(mintKey(c.ID))
 		s.audit(ctx, l.StartedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s cred:%d%s stage:%s reason:%s via:callback", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser), stage, broker.Field(reason, 200)))
-		s.loginPage(w, http.StatusBadGateway, loginPageData{Target: t.Name, Error: shown})
+		s.loginPage(w, status, loginPageData{Target: t.Name, Error: shown})
+	}
+	fail := func(stage, reason, shown string) { failWith(http.StatusBadGateway, stage, reason, shown) }
+	// The browser that started the login, and no other (Phase 53): a consent
+	// URL carried to anyone else, or a callback forged into this browser,
+	// connects nothing. A login started before the browser was kept has none
+	// and cannot complete.
+	cookie, cerr := r.Cookie(loginCookie)
+	if l.BrowserHash == "" || cerr != nil || subtle.ConstantTimeCompare([]byte(auth.TokenHash(cookie.Value)), []byte(l.BrowserHash)) != 1 {
+		s.opts.AuthFailures.Allow(ip)
+		failWith(http.StatusForbidden, "browser", "the consent came back to a browser other than the one that started the login",
+			"This login was started in another browser, so nothing was connected. Start it again from the console, in the browser you consent in, at "+s.opts.PublicURL+".")
+		return
+	}
+	// A per-user login is for an account its human proved (Phase 52); that
+	// must still be so when the consent comes back.
+	if c.ForUser != "" {
+		if ok, err := s.stillProven(ctx, l.StartedBy, userRef{Issuer: c.ForUserIssuer, Sub: c.ForUser}); err != nil || !ok {
+			reason := "the account is no longer proven by the human who started the login"
+			if err != nil {
+				reason = "whether the account is still proven could not be read"
+			}
+			failWith(http.StatusConflict, "proof", reason, "The account this login was for is no longer proven as yours, so nothing was connected. Prove your sign-in again and start the login again.")
+			return
+		}
 	}
 	if e := q.Get("error"); e != "" {
 		fail("consent", "the authorization server answered "+e, "The authorization server did not grant the login ("+clipText(e, 64)+"). Nothing was connected; start the login again.")
@@ -498,7 +720,7 @@ var (
 // errNoLogin tells a call made for a user who has not consented where a
 // connection is made.
 func errNoLogin(t *store.Target) error {
-	return fmt.Errorf("no login on %s for this user: an administrator starts one with POST /api/targets/%d/oauth/start {\"user\": …, \"issuer\": …} and the user consents at the address it answers", t.Name, t.ID)
+	return fmt.Errorf("no login on %s for this user: the user connects their own from the PAMvMCP console (Prove Sign-in, then Connect Login on %s; POST /api/me/logins {\"target\": %q})", t.Name, t.Name, t.Name)
 }
 
 // defaultTokenTimeout is the minter's own bound on a token request when the

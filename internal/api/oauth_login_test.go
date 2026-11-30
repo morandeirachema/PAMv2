@@ -60,6 +60,10 @@ type loginRig struct {
 	as  *oauthtest.Server
 	up  *mcptest.Server
 	tid int // the notes target
+	// cookies are the browser's halves of the logins started (Phase 53), by
+	// state: browse presents the one of the login a callback belongs to, as
+	// the browser that started it would.
+	cookies map[string]*http.Cookie
 }
 
 func loginOptions(o *api.Options) {
@@ -80,7 +84,7 @@ func newLoginRig(t *testing.T, userLogin bool, tweak func(*api.Options)) *loginR
 			tweak(o)
 		}
 	})
-	r := &loginRig{mcpHarness: h, as: as, up: up}
+	r := &loginRig{mcpHarness: h, as: as, up: up, cookies: map[string]*http.Cookie{}}
 	var tgt map[string]any
 	h.want(h.do("POST", "/api/targets", adminKey, map[string]any{"name": "notes", "kind": "mcp", "url": up.URL, "user_login": userLogin}, &tgt), 201)
 	r.tid = int(tgt["id"].(float64))
@@ -93,12 +97,49 @@ func newLoginRig(t *testing.T, userLogin bool, tweak func(*api.Options)) *loginR
 	return r
 }
 
-// start asks for a login and returns the HTTP status and the answer.
+// start asks for a login and returns the HTTP status and the answer; the
+// browser keeps the cookie it was given.
 func (r *loginRig) start(h *mcpHarness, key string, tid int, body map[string]any) (int, map[string]any) {
 	r.t.Helper()
 	var out map[string]any
 	resp := h.do("POST", fmt.Sprintf("/api/targets/%d/oauth/start", tid), key, body, &out)
+	r.keep(resp, out)
 	return resp.StatusCode, out
+}
+
+// startMine is a human starting their own login (Phase 53).
+func (r *loginRig) startMine(h *mcpHarness, key string, body map[string]any) (int, map[string]any) {
+	r.t.Helper()
+	var out map[string]any
+	resp := h.do("POST", "/api/me/logins", key, body, &out)
+	r.keep(resp, out)
+	return resp.StatusCode, out
+}
+
+func (r *loginRig) keep(resp *http.Response, out map[string]any) {
+	raw, _ := out["authorization_url"].(string)
+	u, err := url.Parse(raw)
+	if resp.StatusCode != 200 || err != nil {
+		return
+	}
+	for _, c := range resp.Cookies() {
+		if c.Name == "pamvmcp_login" {
+			r.cookies[u.Query().Get("state")] = c
+		}
+	}
+}
+
+// connectMine runs a whole login of the human whose key it is, as account.
+func (r *loginRig) connectMine(key string, body map[string]any, account string) map[string]any {
+	r.t.Helper()
+	code, out := r.startMine(r.mcpHarness, key, body)
+	if code != 200 {
+		r.t.Fatalf("start: %d %v", code, out)
+	}
+	if status, page, _ := r.browse(r.mcpHarness, r.as.Consent(r.t, out["authorization_url"].(string), account)); status != 200 || !strings.Contains(page, "Connected: ") {
+		r.t.Fatalf("callback: %d %s", status, page)
+	}
+	return out
 }
 
 // browse requests a callback URL the authorization server sent the browser to,
@@ -106,10 +147,21 @@ func (r *loginRig) start(h *mcpHarness, key string, tid int, body map[string]any
 // page and its headers.
 func (r *loginRig) browse(h *mcpHarness, callback string) (int, string, http.Header) {
 	r.t.Helper()
+	u, _ := url.Parse(callback)
+	return r.browseWith(h, callback, r.cookies[u.Query().Get("state")])
+}
+
+// browseWith is browse from a browser that holds cookie, or none.
+func (r *loginRig) browseWith(h *mcpHarness, callback string, cookie *http.Cookie) (int, string, http.Header) {
+	r.t.Helper()
 	if !strings.HasPrefix(callback, loginPublicURL+"/api/oauth/callback?") {
 		r.t.Fatalf("the browser was sent to %s", callback)
 	}
-	resp, err := http.Get(h.srv.URL + strings.TrimPrefix(callback, loginPublicURL))
+	req, _ := http.NewRequest("GET", h.srv.URL+strings.TrimPrefix(callback, loginPublicURL), nil)
+	if cookie != nil {
+		req.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -281,6 +333,8 @@ func TestOAuthLogin(t *testing.T) {
 		hdr    http.Header
 	}
 	arrivals := make(chan landed, 8)
+	backURL, _ := url.Parse(back)
+	browser := r.cookies[backURL.Query().Get("state")] // the same browser, eight times
 	var landing sync.WaitGroup
 	for i := range 8 {
 		h := b
@@ -290,7 +344,9 @@ func TestOAuthLogin(t *testing.T) {
 		landing.Add(1)
 		go func() {
 			defer landing.Done()
-			resp, err := http.Get(h.srv.URL + strings.TrimPrefix(back, loginPublicURL))
+			req, _ := http.NewRequest("GET", h.srv.URL+strings.TrimPrefix(back, loginPublicURL), nil)
+			req.AddCookie(&http.Cookie{Name: browser.Name, Value: browser.Value})
+			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				arrivals <- landed{status: -1}
 				return
@@ -676,8 +732,8 @@ func TestOAuthLoginOnAnHTTPTarget(t *testing.T) {
 // own consent serves every call with the connection of the human it is made
 // for, and with nobody else's.
 func TestPerUserLogin(t *testing.T) {
-	idp := jwtidtest.New(t, "pamvmcp")
-	jv, err := jwtid.New([]jwtid.Issuer{{Issuer: idp.URL, JWKSURL: idp.JWKSURL(), Audience: "pamvmcp", Delegation: jwtid.DelegationUser}})
+	idp := signinProvider(t)
+	jv, err := jwtid.New([]jwtid.Issuer{signinIssuer(t, idp, "")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,16 +756,30 @@ func TestPerUserLogin(t *testing.T) {
 	own := idp.Token(t, "ES256", jwtidtest.Claims{Sub: copilotClient, Extra: map[string]any{"client_id": copilotClient}})
 	query := map[string]any{"sql": "select 1"}
 
-	// Such a target holds logins and nothing else, each one somebody's.
+	// Such a target holds logins and nothing else, each one somebody's, and
+	// each started by its somebody (Phase 53): an administrator starts none.
 	a.want(a.do("POST", path+"/credentials", adminKey, map[string]any{"kind": "bearer", "secret": "one-for-everyone"}, nil), 400)
-	if code, out := r.start(a, adminKey, r.tid, nil); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "name the user") {
-		t.Fatalf("a login for nobody: %d %v", code, out)
+	if code, out := r.start(a, adminKey, r.tid, nil); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "each user's own login") {
+		t.Fatalf("an administrator's start: %d %v", code, out)
 	}
-	if out := r.connect(r.tid, map[string]any{"user": "alice"}, "alice-upstream"); out["for_user"] != "alice" {
+	keys := map[string]string{}
+	for _, name := range []string{"alice", "erin"} {
+		var u struct {
+			Token string `json:"token"`
+		}
+		if name == "alice" { // the harness made her; she takes a token of her own
+			a.want(a.do("POST", fmt.Sprintf("/api/users/%d/rotate", userIDOf(t, a, "alice")), adminKey, nil, &u), 200)
+		} else {
+			a.want(a.do("POST", "/api/users", adminKey, map[string]any{"username": name, "role": "auditor"}, &u), 201)
+		}
+		keys[name] = u.Token
+		proveAt(t, a, idp, u.Token, name)
+	}
+	if out := r.connectMine(keys["alice"], map[string]any{"target": "notes"}, "alice-upstream"); out["for_user"] != "alice" || out["for_user_issuer"] != idp.URL {
 		t.Fatalf("alice's login: %v", out)
 	}
-	r.connect(r.tid, map[string]any{"user": "erin"}, "erin-upstream")
-	if code, _ := r.start(a, adminKey, r.tid, map[string]any{"user": "alice"}); code != 409 {
+	r.connectMine(keys["erin"], map[string]any{"target": "notes"}, "erin-upstream")
+	if code, _ := r.startMine(a, keys["alice"], map[string]any{"target": "notes"}); code != 409 {
 		t.Fatalf("a second login for alice: %d", code)
 	}
 	creds := r.credentials(r.tid)
@@ -758,7 +828,7 @@ func TestPerUserLogin(t *testing.T) {
 	// where a login is made, and a call made for no user is refused.
 	calls := len(r.up.Calls())
 	none := call(a, dana, "notes__query", query)
-	if none["status"] != "failed" || !strings.Contains(none["reason"].(string), "no login on notes for this user") || !strings.Contains(none["reason"].(string), fmt.Sprintf("/api/targets/%d/oauth/start", r.tid)) {
+	if none["status"] != "failed" || !strings.Contains(none["reason"].(string), "no login on notes for this user") || !strings.Contains(none["reason"].(string), "/api/me/logins") {
 		t.Fatalf("dana, who has not consented: %v", none)
 	}
 	for who, bearer := range map[string]string{"the agent with nobody behind it": own, "an agent with a key": a.botKey} {
