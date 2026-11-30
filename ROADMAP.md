@@ -1004,11 +1004,10 @@ per-user login is the act of the human it is for.
 
 ## What is left (after Phase 53)
 
-The sign-in run is shipped and no phase is planned. What the record says is open:
+The sign-in run is shipped. What the record says is open:
 
 - **No code review has covered Phases 52–53** (`v0.1.52..v0.1.54`). They were built with
-  mutation probes, and Phase 52's start was run against the binary, which is not a review; the
-  next one starts at `v0.1.52`.
+  mutation probes and run against the binary, which is not a review: planned, Phase 54.
 - **Subjects, not people** (Phase 52): someone with two accounts at the provider can prove one
   and act through the other. Not planned: PAMvMCP sees what the provider says.
 - **The consent binds a browser, not an account** (Phase 53): what is proven is that the human
@@ -1019,6 +1018,28 @@ The sign-in run is shipped and no phase is planned. What the record says is open
   traffic); an activity map over the chain; ephemeral logins on SQL Server.
 - Still unproven against a real SQL Server: `PAM_MSSQL_TLS=verify` and `strict`
   ([MAC-MINI.md](MAC-MINI.md)).
+
+## The review of the sign-in run: Phase 54
+
+> Written 2026-11-30, when the maintainer answered "ok" to the review that Phase 53 left as the
+> next step. Every run so far has ended with a review (Phases 12, 18, the review tagged v0.1.30,
+> 44, 49 and 51), and each found something. Phases 52 and 53 add an OpenID Connect relying party,
+> two unauthenticated callbacks that a browser cookie binds, and a requirement on who may decide.
+> Phase N ships as `v0.1.(N+1)` and keeps migration `00(N−16)` whether or not it uses it.
+
+### Phase 54 — Sixth review, one commit each ⬜
+
+- A code review of Phases 52–53 (`v0.1.52..v0.1.54`), which no audit has covered: the 27
+  non-test Go files they added or changed (about 2,060 lines), migrations `0036` and `0037`, the
+  console's Prove Sign-in and Work with My Logins, and the paths a sign-in, a login and a
+  decision take to reach them. The findings go in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md)
+  from G64 on, by the method of Phases 49 and 51:
+  - the toolchain run for real, with `gosec` at every confidence;
+  - the living documents compared with the code by script;
+  - each behavioural finding reproduced by a throwaway probe before it is recorded.
+- Closed one commit each, most severe first, every code fix with a test that fails on the code
+  before it. A review that finds nothing says so, with what it ran.
+- Migration `0038` is reserved for it.
 
 ## Sources for the plan (read 2026-10-22)
 

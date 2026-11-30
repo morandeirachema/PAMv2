@@ -2,6 +2,10 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- Roadmap: Phase 54 is planned, the code review of Phases 52–53. Nothing is built.
+
 ## v0.1.54 — 2026-11-30
 
 - Phase 53: a login only its human can complete. Phase 48's consent URL was a bearer: whoever
