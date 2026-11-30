@@ -485,7 +485,7 @@ var adminTools = []adminTool{
 			if err != nil {
 				return nil, fmt.Errorf("store error")
 			}
-			return runViews(runs), nil
+			return runViews(runs, s.stoppedRuns(ctx)), nil
 		},
 	},
 	{

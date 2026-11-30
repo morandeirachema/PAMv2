@@ -339,6 +339,13 @@ func run() error {
 					} else if n > 0 {
 						log.Info("unfinished sign-ins expired", "count", n)
 					}
+					// The jtis of Security Event Tokens past the window one is
+					// accepted in (Phase 57).
+					if n, err := api.SweepSpentSETs(ctx, st, now); err != nil {
+						log.Error("spent SET sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("spent SET jtis forgotten", "count", n)
+					}
 					// Static keys' modern runs idle past their cut (Phase 55):
 					// the next call starts a new run.
 					if n, err := api.SweepModernRuns(ctx, st, now); err != nil {

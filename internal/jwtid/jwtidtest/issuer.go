@@ -221,7 +221,67 @@ type fatal interface {
 
 func (is *Issuer) sign(t fatal, alg, kid string, payload map[string]any) string {
 	t.Helper()
-	hdr, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": "JWT"})
+	return is.signTyped(t, alg, kid, "JWT", payload)
+}
+
+// SETClaims is a Security Event Token (RFC 8417) the issuer transmits (Phase
+// 57). Aud is required; Iat defaults to now, JTI to a random one, Typ to
+// secevent+jwt; SubID is the subject identifier (RFC 9493), left out when nil.
+type SETClaims struct {
+	// Iss defaults to the issuer's URL; another is a SET forged in that
+	// issuer's name with this issuer's key.
+	Iss    string
+	Aud    any
+	Iat    time.Time
+	JTI    string
+	Typ    string
+	Events map[string]any
+	SubID  map[string]any
+	// Extra is merged into the payload as is.
+	Extra map[string]any
+}
+
+// SET signs a Security Event Token with the issuer's ES256 key, as a Shared
+// Signals transmitter does before it pushes one.
+func (is *Issuer) SET(t *testing.T, c SETClaims) string {
+	t.Helper()
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	if c.Iat.IsZero() {
+		c.Iat = time.Now()
+	}
+	if c.JTI == "" {
+		c.JTI = b64rand()
+	}
+	if c.Typ == "" {
+		c.Typ = "secevent+jwt"
+	}
+	if c.Iss == "" {
+		c.Iss = is.URL
+	}
+	payload := map[string]any{"iss": c.Iss, "aud": c.Aud, "iat": c.Iat.Unix(), "jti": c.JTI, "events": c.Events}
+	if c.SubID != nil {
+		payload["sub_id"] = c.SubID
+	}
+	for k, v := range c.Extra {
+		payload[k] = v
+	}
+	return is.signTyped(t, "ES256", is.ecKid, c.Typ, payload)
+}
+
+// SignalAbout is a SET about sub at this issuer (an iss_sub identifier) with
+// one event, its payload as given.
+func (is *Issuer) SignalAbout(t *testing.T, aud, eventType, sub string, event map[string]any) string {
+	t.Helper()
+	if event == nil {
+		event = map[string]any{}
+	}
+	return is.SET(t, SETClaims{Aud: aud, Events: map[string]any{eventType: event}, SubID: map[string]any{"format": "iss_sub", "iss": is.URL, "sub": sub}})
+}
+
+func (is *Issuer) signTyped(t fatal, alg, kid, typ string, payload map[string]any) string {
+	t.Helper()
+	hdr, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": typ})
 	body, _ := json.Marshal(payload)
 	input := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(body)
 	var sig []byte

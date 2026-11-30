@@ -209,6 +209,8 @@ type Server struct {
 	loginMemo loginRefusalMemo
 	// signinMemo throttles signin.refused rows per address (Phase 52).
 	signinMemo linkRefusalMemo
+	// signalMemo throttles signal.refused rows per address (Phase 57).
+	signalMemo linkRefusalMemo
 	// clientKey caches the keys PAMvMCP signs client assertions with (Phase 56).
 	clientKey clientKeyCache
 }
@@ -258,6 +260,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithOnRedacted(s.onRedacted)
 		opts.Broker.WithKillSwitch(s.killSwitchEngaged)
 		opts.Broker.WithProvenApprovers(s.approversMustBeProven) // Phase 52
+		opts.Broker.WithRunStop(s.runStopped)                    // Phase 57
 		if opts.ResultRetention > 0 {
 			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
 		}
@@ -268,6 +271,8 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.auditRoutes()
 		s.signerRoutes()
 		s.evidenceRoutes() // Phase 43: evidence packs
+		s.runStopRoutes()  // Phase 57: a stop for one run
+		s.signalRoutes()   // Phase 57: the Shared Signals receiver
 		if err := s.syncUpstreamTools(context.Background()); err != nil {
 			return nil, fmt.Errorf("api: loading pinned upstream tools: %w", err)
 		}

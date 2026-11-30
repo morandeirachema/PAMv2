@@ -786,6 +786,46 @@ What this does not do, so that you plan for it:
 - **Rate, budget and risk stay the agent's.** They count the agent's calls, whoever asked.
 - **`agents:` and `not_agents:` name agents**, not users: use `caller.user`.
 
+### 6.3.5 Signals from the identity provider: OpenID Shared Signals
+
+When your identity provider ends a session, changes a credential or disables an account, it can
+tell PAMvMCP at once (Phase 57). PAMvMCP is then a receiver of the **OpenID Shared Signals
+Framework**: the provider pushes Security Event Tokens (RFC 8417) to
+`<PAM_PUBLIC_URL>/api/signals` (RFC 8935 push). Declare the issuer a transmitter in the issuers
+file:
+
+```yaml
+issuers:
+  - issuer: https://login.example.com
+    jwks_url: https://login.example.com/.well-known/jwks.json
+    audience: pamvmcp
+    delegation: user
+    signals: {}                       # or {audience: …}; left out, PAM_PUBLIC_URL
+```
+
+and configure a push stream at the provider to that URL, with PAMvMCP's public address (or the
+`audience` you declared) as the stream's audience.
+
+Each SET is the credential. It is verified with the issuer's own keys, must be typed
+`secevent+jwt`, must name PAMvMCP's audience, must have been issued within the last 24 hours,
+and is acted on once (its `jti`). A transmitter's retry is answered `202` and changes nothing.
+Anything else is answered `400` with an RFC 8935 error code (`invalid_key`, `invalid_issuer`,
+`invalid_audience`, `invalid_request`), changes nothing, counts like a failed sign-in, and is
+recorded at most once a minute per address (`signal.refused`). The subject is an `iss_sub`
+identifier naming that issuer, or an `opaque` one (RFC 9493). It may be a person behind
+sessions, from a `delegation: user` issuer, or an agent bound to that issuer and subject.
+
+| Event | What PAMvMCP does |
+|---|---|
+| CAEP `session-revoked`, `credential-change` | The subject's tokens issued before the event are refused from now on, so every run they carried stops at its next request; a token issued after it works. A person's parked calls are withdrawn and the delegations minted for them revoked; an agent's too |
+| RISC `account-disabled` | The subject is refused whatever its tokens, until `account-enabled`; runs stop as above; an agent is also **suspended** (§6.9), which a human undoes |
+| RISC `account-enabled` | The subject is accepted again (tokens refused by an earlier revocation stay refused) |
+| RISC `account-purged` | The subject is refused for good; an agent is suspended |
+
+Each SET acted on is `signal.received` under `system`, naming the issuer, its `jti`, the
+events, the subject and what was done, and is alerted when it did something. A SET is never
+accepted as an access token.
+
 ### 6.4 Grants
 
 A grant lets one named, existing agent reach one target. Without it the target is invisible to
@@ -1760,7 +1800,8 @@ token for as long as it lives, one delegation, or one static key under one decla
 until it goes 30 minutes without a call (§9). `GET /api/runs` lists recent runs with the
 agent, its owner, the client it declared, its `era` (`legacy` or `modern`), and counts of
 executed, denied and pending calls;
-`GET /api/runs/<session>` returns that conversation's chain events oldest-first: each request,
+`GET /api/runs/<session>` returns that conversation's chain events oldest-first (a run a human
+stopped, §10.4, is listed with its `stopped`): each request,
 each decision, each execution with the result's digest, each human approval or denial, each
 collection. Console menu 6 shows the same. Each row's `args:` is a bounded prefix for
 reading; its `args_sha256:` is the full digest, and `GET /api/runs/args/<hash>` returns the
@@ -2405,6 +2446,36 @@ credentials, and an upstream's tools are listed again with no re-pin. Console: m
 state of every target and `9=Disable/Enable` asks for the reason; the posture report counts
 disabled targets (§8.3).
 
+### 10.4 Stopping one run
+
+```bash
+curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/runs/<run>/stop -d '{"reason":"reading the shadow file"}'
+# {"run":"…","agent":"bot","stopped_by":"alice","reason":"…","parked_withdrawn":1,"delegations_revoked":1}
+```
+
+The kill switch stops everything, a kill one agent, a target stop one target. When it is one
+conversation an agent is having that goes wrong, **stop that run** (Phase 57). `<run>` is what
+`GET /api/runs` lists (§8): a session id, or a modern run's `run.…`. Approvers and
+administrators may; a reason is required (at most 500 characters); a run that never made a call
+is `404`, a run stopped already `409`. From then on:
+
+- **Its calls are refused**, before anything else is done: `denied: run stopped: stopped by
+  <human>: <reason>`. The record says `broker.tool_call.stopped`, and like every operator's stop
+  it is **nobody's risk signal**.
+- **Its parked calls are withdrawn**, and what it was owed collects nothing: `collect_result`
+  answers `failed: run stopped: …` and the resume token is left unspent, so an auditor can still
+  see what was decided.
+- **The delegations minted in it are revoked**, with every delegation below them, and their
+  parked calls withdrawn: a sub-agent the run started stops with it.
+- It holds on every replica at its next call; a call already executing finishes.
+
+A session ends with the stop and the agent may open another, as after any session; to stop the
+agent, kill it (§10.1). A modern run (§9) is its credential's: a token's run stays stopped as
+long as the token lives, and a static key's until it goes 30 minutes without a call. The same
+key under another client name is another run. The stop is `run.stopped` under the human, and is
+alerted. `GET /api/runs` lists each stopped run with its `stopped` (who, why, when). A stop the
+trail cannot record is taken back (`503`).
+
 ## 11. Fronting an upstream MCP server
 
 Many privileged capabilities already arrive as MCP servers: a database server, a cloud
@@ -2788,6 +2859,9 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `403 Origin not allowed` on `/mcp` or `/admin/mcp` | The request carried an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list: a browser-based MCP client. List its page's origin (`https://host[:port]`), or use a client that is not a browser (§9) |
 | `400` with `-32020` (`Header mismatch`) | A client of MCP 2026-07-28 sent a `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` or `Mcp-Param-…` header that is missing or says something else than the body (§9) |
 | `404` with `-32601` for `ping` | A client of MCP 2026-07-28 sent a method that revision removed; it is served only inside an `initialize` session |
+| `denied: run stopped: stopped by <human>: <reason>` | A human stopped this run (§10.4). Open another session; the agent itself is not stopped |
+| A person's or a workload's token is refused right after an identity provider event | A Shared Signal revoked the subject's sessions or disabled its account (§6.3.5). A token issued after a revocation works; a disabled account works again after `account-enabled` |
+| The provider's push to `/api/signals` gets `400` | Read the `err`: `invalid_key` (signed by a key the issuer does not publish, not typed `secevent+jwt`, or issued more than 24 hours ago), `invalid_issuer` (the issuer declares no `signals:`), `invalid_audience` (the stream's audience is not `PAM_PUBLIC_URL` or the declared one) |
 | A login's consent page says "This answer did not come from the authorization server the login was started with" | The callback named another issuer than the server the login was started with, or none where that server promised one (RFC 9207): a mix-up, or a proxy that dropped `iss`. Nothing was connected; start again (§11.1) |
 | The authorization server refuses PAMvMCP's client at consent (`invalid_client`, an unknown client) with `registration: metadata` | It could not fetch `<PAM_PUBLIC_URL>/oauth/client.json`: the address is not https or not reachable from it. Start with `{"registration": "dcr"}` (§11.1) |
 | A call fails with `needs scope "…", which its login was not granted` | The upstream answered `insufficient_scope`. Start the login again: it is a step-up asking for the missing scopes (§11.1) |
@@ -2823,6 +2897,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | Phase 57 (v0.1.58): §10.4 stopping one run; §6.3.5 signals from the identity provider (OpenID Shared Signals: the `signals:` block, what each event does, the refusals); §8 runs list their stop; §13 three rows. |
 | 2026-11-30 | Phase 56 (v0.1.57): §11.1 how PAMvMCP becomes a server's client (named, kept for that server only, its Client ID Metadata Document with a signed assertion, registration as the fallback; `registration`), the signing key and its rotation, which server answered (RFC 9207), scope challenges and the step-up; §5.2 the sign-in's issuer check; §13 three rows. |
 | 2026-11-30 | Phase 55 (v0.1.56): §9 clients of MCP 2026-07-28 (no `initialize`, `_meta`, the mirrored headers, the errors, a curl recipe); §8 runs of both eras; §3 `PAM_MCP_ALLOWED_ORIGINS`; §9.1 both eras; §11 upstreams of either era; §13 four rows. |
 | 2026-11-30 | Phase 54 (v0.1.55): §3 `PAM_PUBLIC_URL` may carry a path; §5.2 and §11.1 one cookie per start; §11.1 a restart keeps its client. |

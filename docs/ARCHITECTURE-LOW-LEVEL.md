@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-11-30 · Reflects: Phases 0–56 shipped (v0.1.57). Items marked
+> Last updated: 2026-11-30 · Reflects: Phases 0–57 shipped (v0.1.58). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -1621,6 +1621,86 @@ doubles:
 - `jwtidtest.NameIssuerInResponses`;
 - `mcptest.ChallengeScope`.
 
+### 2.36 Ending a session from outside (`api/run_stop.go`, `api/signals.go`, `jwtid/set.go`) ✅
+
+Phase 57.
+
+**A stop for one run.** `POST /api/runs/{session}/stop {reason}` (`approve`, `stopRun`):
+- refuses an empty reason or one over 500 runes (400);
+- refuses a run with no chain rows (404);
+- `StopRun`s the row (ErrConflict 409), with the reason `stopped by <human>: <reason>`;
+- `mustAudit`s `run.stopped` (`run:`, `agent:`, `by:`, `reason:`), `UnstopRun`ning and answering
+  503 when the trail is down;
+- then, under `broker.Settled`:
+  - `WithdrawWhere` the run's parked calls;
+  - `revokeDelegationsMintedIn`: the `delegate` calls executed in the run, by the chain rows'
+    `tool:` and `call:`, matched to `Delegation.CallID`, with their `descendants` revoked and
+    their parked calls withdrawn;
+- alerts.
+
+The broker's `WithRunStop(s.runStopped)`:
+- `runStopped` reads `GetStoppedRun` and fails closed when it cannot.
+- `ProcessCall` checks it right after the kill switch, as `killed`: `denied: run stopped: …`,
+  chained `stopped`, no risk.
+- `Resume` checks it on a still-parked call's run, and on a decided outcome's run after opening
+  it and before spending the token: such a collection is refused, as `killed`, and the token is
+  left as it was.
+
+`runViews` takes the stopped runs (`ListStoppedRuns`) and lists each one's `stopped`.
+
+**The Shared Signals receiver.** `jwtid.Issuer.Signals` (`audience`, optional, no spaces, ≤ 2048)
+declares a transmitter; `Verifier.Signals(issuer)` reads it. `Verifier.VerifySET(token,
+defaultAudience)` → `jwtid.SET`:
+- `signedTyped`: `signed` with the header; `signed` itself now refuses `typ` `secevent+jwt`, so a
+  SET is never an access token or an ID token;
+- `typ` `secevent+jwt` (or `application/…`), and an issuer that declares `signals:`;
+- `aud` naming the declared audience, else `PAM_PUBLIC_URL`;
+- `iat` present, not in the future past the skew, at most `SETMaxAge` (24h) old;
+- a `jti` ≤ 256, and 1–8 events.
+
+`subjectOf` reads `sub_id` (or an event's `subject`, as earlier CAEP drafts put it): an `iss_sub`
+identifier naming that issuer, or an `opaque` one; anything else names no subject.
+`EventTime` is the event's `event_timestamp`, else `toe`, else `iat`. `jwtid.Claims.IssuedAt` is
+new; `jtiOf` and `unixOrZero` read the claims.
+
+`POST /api/signals` (no authz, `receiveSignal`):
+- the failed-auth throttle;
+- `Content-Type: application/secevent+jwt`; a body ≤ 64 KiB;
+- `VerifySET`. A refusal is 400 with an RFC 8935 `err` (`invalid_request`, `invalid_key`,
+  `invalid_issuer`, `invalid_audience`), counted, and `signal.refused` at most once a minute per
+  address (`signalMemo`).
+- `SpendSET(issuer, jti)`: one already spent is 202, and nothing else happens.
+- `actOnSignal`, on a person (the issuer is in `UserIssuers`) and/or the agent bound to (issuer,
+  subject):
+  - session-revoked and credential-change: `RevokeSubjectBefore(event time)`;
+  - account-disabled: `SetSubjectDisabled(true)`, and the agent suspended
+    (`SetAgentKeyDisabled`, `agent.suspended reason:signal`);
+  - account-enabled: `SetSubjectDisabled(false)`;
+  - account-purged: `PurgeSubject`, and the agent suspended.
+
+  Each of the three that stop runs also withdraws the parked calls (by `SessionUser` and its
+  issuer for a person, `WithdrawAllOf` for an agent) and revokes the delegations (by session
+  user, `revokeDelegationsOfUser`; or `revokeDelegationsOf`).
+- `mustAudit`s `signal.received` (`issuer:`, `jti:`, `events:`, `subject:`, `format:`,
+  `effects:`). When the trail is down it `ForgetSET`s the jti and answers 503, so the
+  transmitter's retry acts again, harmlessly, and is recorded.
+- alerts when anything was done; 202.
+
+`SweepSpentSETs` runs on the minute ticker, past `SETMaxAge` and an hour.
+
+`agentid.JWTVerifier.Verify` reads `GetSubjectSignal` for the agent's bound subject and for the
+person behind the token, and refuses a token `SubjectSignal.Refuses` (disabled, purged, or
+issued before `NotBefore`; a token with no `iat` counts as before). A signal that cannot be read
+refuses the token.
+
+Migration `0041_run_stop_signals`: `stopped_runs`, `subject_signals` and `spent_sets`.
+`RunStopStore` (`StopRun`, `GetStoppedRun`, `ListStoppedRuns`, `UnstopRun`) and `SignalStore`
+(`SpendSET`, `ForgetSET`, `SweepSpentSETs`, `RevokeSubjectBefore`, which only moves forward,
+`SetSubjectDisabled`, `PurgeSubject`, which nothing undoes, and `GetSubjectSignal`). Storetest
+`runStop` and `signals`; pgstore `Reset` now also truncates `modern_runs` (Phase 55's, missed
+then) and the three new tables. `jwtidtest`: `SET`, `SETClaims` (`Iss`, `Typ`, `Extra`) and
+`SignalAbout`. Two routes, three actions, no env var.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -1760,6 +1840,9 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `oauth.login_expired` | 48 | actor `system`; a login nobody completed in ten minutes and the pending credential it would have connected; `started_by:` |
 | `oauth.client_key_rotated` | 56 | actor is the administrator; `from:` and `to:` name the keys (their RFC 7638 thumbprints) PAMvMCP signs its client assertions with; through `mustAudit`, the key list put back when the trail is down |
 | `oauth.scope_challenged` | 56 | actor is the agent; an upstream reached through an oauth_login answered `insufficient_scope`: `target:`, `cred:`, whom the login is for, `scope:` (what the challenge named, quoted, bounded). Alerted. An OCSF finding |
+| `run.stopped` | 57 | actor is the approver or administrator; `run:`, `agent:`, `by:`, `reason:` (quoted, bounded); through `mustAudit`, the stop taken back when the trail is down; alerted |
+| `signal.received` | 57 | actor `system`; an identity provider's Security Event Token acted on: `issuer:`, `jti:`, `events:` (e.g. `caep:session-revoked`), `subject:`, `format:`, `effects:` (what was done: tokens refused before a time, a subject refused or accepted again, parked calls withdrawn, delegations revoked, an agent suspended); through `mustAudit`, the jti given back when the trail is down; alerted when anything was done |
+| `signal.refused` | 57 | actor `anonymous`; a SET that was not accepted (`ip:`, `reason:`), at most once a minute per address. An OCSF finding |
 | `oauth.token_rotated` | 48 | actor `system`; the authorization server rotated the refresh token and the vault was updated to match (`target:`, `cred:`, whom it is for). A swap that failed is `upstream.token_failed`, which is also what a refresh the server refuses writes, under the agent |
 | `target.disabled` / `target.enabled` | 46 | actor is the human; `target:`, `kind:`, `id:`, `reason:` (quoted, bounded), and on `enabled` the stop it ends: `disabled_by:`, `disabled_at:`. Written through `mustAudit` after the store's conditional update and the row put back when the trail is down (503); each alerted. A call the stop refused is `broker.tool_call.stopped`; an approved call it refused carries `reason:` on the `broker.approval.granted` trail row (§2.30) |
 | `agent.killed` | 22 | actor is the human; `agent:`, `id:`, `reason:` (quoted, bounded), `parked:` withdrawn; the key is suspended and the parked calls withdrawn (`broker.tool_call.withdrawn`, reason `killed`) before the row |
@@ -2010,6 +2093,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     is used only at the issuer and token endpoint it was registered with. A client of PAMvMCP's
     metadata document carries no secret: its assertion is signed for one server, for one minute,
     once. The key that signs is under custody, and only an administrator rotates it.
+47. A run a human stopped runs nothing more (Phase 57). Its calls are refused before anything
+    is stored or decided, a state that cannot be read refuses too, and what it was owed is not
+    collected. A stop the trail cannot record is taken back.
+48. An identity provider's word is taken only from that provider, once (Phase 57). A Security
+    Event Token acts only when it is signed by the issuer's own keys, typed as one, for
+    PAMvMCP's audience, recent, and not spent; and a SET is never taken for an access token. A
+    revocation refuses the tokens from before it and never the ones after; a purged subject
+    never comes back.
 
 ## 7. Testing
 
@@ -2047,6 +2138,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 57: `api.TestRunStop` (who may stop and how; the stopped run's call denied and chained `stopped`; its withdrawn and its decided calls collect nothing, tokens unspent; the delegated bearer revoked; the other run goes on; listed, recorded, no risk), `TestModernRunStop`, `TestRunStopFailsClosed` (an unreadable state refuses; an unrecordable stop is taken back), `TestRunStopStillParked`, `TestSharedSignals` (seven kinds of refused SET change nothing; a SET as an access token; a revocation stops dana's runs on two copilots and her parked call, not erin's or the partner's dana, and a later token works; a replay recorded once; disabled, enabled, purged; a disabled workload suspends its agent); `jwtid.TestSET` (subject formats, shapes, the event's time, the issuer's audience); storetest `runStop`, `signals`. Twenty-three mutation probes.
 - Phase 56: `api.TestLoginByMetadataDocument` (the public document and key set, no private part; the client is the document's URL, no registration, no secret in the vault; the exchange, a refresh and the revocation each signed for the server), `TestClientKeyRotation` (an approver cannot; the new key signs the next refresh, the old stays published, a second rotation drops it), `TestLoginFallsBackToRegistration` (`dcr` as a web application; `registration` both ways; a server that takes documents only from public clients), `TestLoginMixUpRefused` (another issuer, a trailing slash, none where promised: nothing connected, no code redeemed; a mixed-up refusal not shown; the right one connects; an unpromised wrong one refused), `TestIssAccepted` (the four rows and no normalization), `TestSignInMixUpRefused`, `TestAClientIsNeverPresentedToAnotherServer` (two issuers sharing a token endpoint), `TestScopeStepUp`, `TestScopeChallengeOnAnHTTPTarget`; `clientkey.TestKeyAndAssertion`; `mcp.TestInsufficientScope`; storetest `oauthClient`. Twenty-five mutation probes.
 - Phase 55: `api.TestModernFrontDoor` (a client that never initializes discovers, lists, calls, has a call parked, decided, collected, and another withdrawn, all one run under its key and client; another client is another run; the legacy session beside it, and a legacy request with an earlier revision in `_meta`, are the session's; `GET /api/runs` says each era; an idle run ends), `TestModernRefusals` (eleven refusals with their status and code, the version refusal's `supported`, a modern header on a body without `_meta`, nothing chained, 401 first; `Origin` allowed, default port, `null`, other scheme, and a legacy `initialize` from elsewhere at both doors; a notification is 202), `TestModernRunPerToken` (three calls on one token, two clients, one run; another token another; no `jti` keyed by digest; another replica names it alike), `TestModernRunPerDelegation`, `TestModernGateway` (an upstream of only 2026-07-28 and one of only 2025-11-25 fronted to clients of both eras; `Mcp-Param-Region` required and checked at the door, mirrored on; each upstream in its own era; drift refused), `TestModernScopes`, `TestModernAdminSurface`, `TestModernEdges` (`initialize` with a modern `_meta` is legacy; the modern header on `initialize`; a numeric `jti`); `mcp.TestClientEras` (four upstream kinds, one probe per endpoint, headers and `_meta` in form), `TestClientEraChanges`, `TestClientErasPerEndpoint`, `TestClientModernRefusals` (modern errors are not an era; a `-32022` naming an earlier revision, an empty 400 and a 405 are; `input_required` and an unknown kind fail), `TestClientPages`, `TestClientDropsBadAnnotations` (six broken annotations), `TestModernWire`; storetest `modernRun` (idle from the last touch, late touches, races, the sweep). Thirty-eight mutation probes.
 - Phase 53: `api.TestALoginOnlyItsHumanCompletes` (a shared consent completed in another browser, or one holding another login's cookie, connects nothing and is spent; the cookie's attributes; an administrator's start on a per-user target 409 and `user` retired; a statement is not a proof; erin cannot start for dana's account, nor the bootstrap key, nor dana on a shared target; dana's consent in erin's browser connects nothing, in her own it does and her agent rides it; `/api/me` lists it; erin, the bootstrap key and erin stated to be dana's account cannot end it; dana ends it, revoked at the server, `via:me`; a proof that lapses before the consent returns connects nothing), `TestPerUserLogin` and `TestALoginIsOnePersons` rewritten over human starts; storetest `oauthLogin` round-trips `browser_hash`. Eight mutation probes (the browser unchecked, the proof unchecked, an administrator's per-user start, a statement enough to start, the issuer and subject named ignored, a login ended by another, no cookie set, a statement making a login one's own) each fail at least one.
@@ -2069,6 +2161,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside (§2.36, §6 invariants 47–48). `api/run_stop.go` (`stopRun`, `runStopped`, `revokeDelegationsMintedIn`, `stoppedRuns`); `broker.WithRunStop`, `RunStopReason`, the run check in `ProcessCall` and `Resume`; `runViews` lists stops. `api/signals.go` (`receiveSignal`, `actOnSignal`, `revokeDelegationsOfUser`, `SweepSpentSETs`, the five event types). `jwtid`: `Issuer.Signals`, `Verifier.Signals`, `VerifySET`, `SET`, `SETType`, `SETMaxAge`, `Claims.IssuedAt`, `signedTyped`, and `signed` refusing a SET. `agentid.JWTVerifier` checks `GetSubjectSignal`. `store`: `RunStopStore`, `SignalStore`, `SubjectSignal.Refuses`, migration `0041`; three actions; two routes; no env var. Also a test-only fix: `siem.TestTwoExportersOneLeader` counts batches at the exporters' sinks. |
 | 2026-11-30 | **Phase 56 (v0.1.57).** An OAuth client by the rules of MCP 2026-07-28 (§2.35, §6 invariants 45–46). New package `clientkey`; `oauthcc.AuthPrivateKeyJWT`, `Client.Assert`/`Issuer`; `oauthlogin.Server.MetadataDocuments`/`IssParameter`/`SigningAlgs`/`TakesClientKey`, `Issuer` from the metadata, `application_type: web`; `signin.Provider.IssParameter`; `mcp.ScopeError`, `InsufficientScope`; `httpexec.Result.Challenges`; `api/client_key.go` (custody, cache, rotation, the two documents, `loginClient`), `issAccepted`, the client order and `keptClient` in `beginLogin`, the step-up, `api/scope_challenge.go`; `store.Credential.AuthIssuer`/`Registration`/`ScopeChallenge`, `OAuthLogin.IssRequired`, `SignInState.IssRequired`, `SetScopeChallenge`, migration `0040_oauth_client`; two actions; three routes; no env var. |
 | 2026-11-30 | **Phase 55 (v0.1.56).** The front door speaks MCP 2026-07-28 (§2.9, §2.18, §3, §6 invariants 42–44). `mcp`: `Modern`, `IsModern`, `AllVersions`, 2025-11-25 in `Supported` and `Latest`; `modern.go` (`ParseModern`, `RequestMeta`, `IsBatch`, `CheckModern`, `UnsupportedVersion`, `IsModernCode`, the three codes, header encoding, `headerParams`, `ValidHeaderAnnotations`, `ParamHeaders`, `CheckParamHeaders`, `ModernResult`, `RequestMetaFor`); `origin.go` (`NormalizeOrigin`); `Sessions.RunName`/`RunKey`, `NewRunName`, `RunPrefix`, `IsModernRun`; `Request.IsNotification`; the client's eras (`Eras`, `ClientConfig.Eras`, `discover`, `fromEarlierEra`, `assumed`, `RPCError`, `HTTPError`, pages); `mcptest.OnlyModern`, `OnlyLegacy`, `Seen`. `jwtid.Claims.ID`, `agentid.Identity.Token`. `api/mcp_modern.go` (`originGuard`, `modernRequest`, `serveModern`, `cacheHints`, `mcpRun`, `modernRunOf`, `paramHeaderRefusal`, `SweepModernRuns`, `runViews`); `agentMethods`/`modernDispatcher`, `adminMethods`/`adminModernDispatcher`; `Options.AllowedOrigins`; `requiredScope` knows `server/discover`. `store.ModernRunStore`, migration `0039_modern_runs`. `config.MCPAllowedOrigins` (`PAM_MCP_ALLOWED_ORIGINS`). No action, no route. |
 | 2026-11-30 | **Phase 54 (v0.1.55).** The review of Phases 52–53 (G64–G68). `cookieFor` (a cookie per start); `publicPath` (cookies under the public address's path); the console's `api()` and export fetch relative to the page; `jwtid.New` builds a web client only for an issuer it fetches from; `broker.ErrProofUnchecked`; `beginLogin` keeps a replaced login's client. No migration (`0038` unused), action, env var or route. |
