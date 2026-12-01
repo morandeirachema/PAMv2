@@ -32,6 +32,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
@@ -81,6 +82,11 @@ type Options struct {
 	MSSQL mssqlexec.Config
 	// Upstream configures how the gateway reaches upstream MCP servers.
 	Upstream mcp.ClientConfig
+	// NetGuard decides which addresses a URL named by an upstream or by its
+	// authorization server may reach (Phase 63, PAM_OAUTH_PRIVATE_HOSTS). nil
+	// is a guard with no host listed: such a URL reaches a private address
+	// only on the target's own network.
+	NetGuard *netguard.Guard
 	// HTTP configures the http_call connector (Phase 33): timeout, response
 	// bound, and the upstream TLS roots and plaintext switch.
 	HTTP httpexec.Config
@@ -231,7 +237,8 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 	if opts.Guard != nil {
 		s.guard.Store(opts.Guard)
 	}
-	oauthCfg := oauthcc.Config{Timeout: opts.Upstream.Timeout, CA: opts.Upstream.CA, AllowHTTP: opts.Upstream.AllowHTTP}
+	// The URLs a login's servers name are fetched behind a guard (Phase 63).
+	oauthCfg := oauthcc.Config{Timeout: opts.Upstream.Timeout, CA: opts.Upstream.CA, AllowHTTP: opts.Upstream.AllowHTTP, Guard: opts.NetGuard}
 	s.minter, s.finder = oauthcc.New(oauthCfg), oauthlogin.New(oauthCfg)
 	s.routes()
 	s.registryRoutes()

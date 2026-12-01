@@ -269,6 +269,26 @@ func TestWinRMTimeout(t *testing.T) {
 	}
 }
 
+// Phase 63: the private hosts a login's servers may name are hosts, each
+// normalized, and anything that is not one refuses the start.
+func TestOAuthPrivateHosts(t *testing.T) {
+	setMinimal(t)
+	if cfg, err := Load(); err != nil || len(cfg.OAuthPrivateHosts) != 0 {
+		t.Fatalf("default: %v %v", cfg.OAuthPrivateHosts, err)
+	}
+	t.Setenv("PAM_OAUTH_PRIVATE_HOSTS", " IdP.Internal , 10.0.0.9,[fd00::1] ,")
+	cfg, err := Load()
+	if err != nil || strings.Join(cfg.OAuthPrivateHosts, "|") != "idp.internal|10.0.0.9|fd00::1" {
+		t.Fatalf("%v %v", cfg.OAuthPrivateHosts, err)
+	}
+	for _, v := range []string{"https://idp.internal", "idp.internal:8443", "*.internal", "idp.internal/x", "idp.internal, bad host"} {
+		t.Setenv("PAM_OAUTH_PRIVATE_HOSTS", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_OAUTH_PRIVATE_HOSTS") {
+			t.Fatalf("PAM_OAUTH_PRIVATE_HOSTS=%s: %v", v, err)
+		}
+	}
+}
+
 // Phase 42: the SQL Server leg verifies by default, takes strict and require,
 // and has no plaintext posture to ask for.
 func TestMSSQLTLS(t *testing.T) {

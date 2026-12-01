@@ -85,6 +85,7 @@ services:
       # PAM_ALERT_FORMAT: slack
       # PAM_APPROVAL_LINKS: "true"
       # PAM_PUBLIC_URL: https://pam.example.com   # also where an OAuth login's callback lands (usable without the links)
+      # PAM_OAUTH_PRIVATE_HOSTS: idp.internal     # private hosts an upstream's OAuth login may name (its authorization server)
       # SIEM streaming: the trail as OCSF to one sink, at-least-once, from one
       # replica at a time; the bearer file is re-read for every batch
       # PAM_SIEM_URL: https://collector.example/ingest

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -439,8 +440,30 @@ func TestScopeStepUp(t *testing.T) {
 	if r.trail(store.ActionOAuthLoginStarted, fmt.Sprintf("step_up_of:%d", old)) != 1 {
 		t.Fatal("the start does not say what it steps up")
 	}
+	// A scope that grows is recorded as such (Phase 63): what the login had,
+	// and what this start asks for besides. The first start, which stepped
+	// nothing up, says neither.
+	if r.trail(store.ActionOAuthLoginStarted, fmt.Sprintf(`step_up_of:%d scope_had:"notes.read" scope_added:"notes.write"`, old)) != 1 || r.trail(store.ActionOAuthLoginStarted, "scope_added:") != 1 {
+		t.Fatal("the step-up's start does not say which scopes it adds")
+	}
+	if r.trail(store.ActionOAuthLoginCompleted, "scope_added:") != 0 {
+		t.Fatal("a login that stepped nothing up says it added a scope")
+	}
 	if status, page, _ := r.browse(r.mcpHarness, r.as.Consent(t, out["authorization_url"].(string), "acct-1")); status != 200 {
 		t.Fatalf("the step-up consent: %d %s", status, page)
+	}
+	// And the completion says what the consent granted beyond the old login,
+	// by the server's own word; what the pending login carried to say so is
+	// not kept by the connected one.
+	if r.trail(store.ActionOAuthLoginCompleted, fmt.Sprintf(`scope:"notes.read notes.write" via:callback step_up_of:%d scope_added:"notes.write"`, old)) != 1 {
+		t.Fatal("the step-up's completion does not say which scopes were added")
+	}
+	stepped := r.credentials(r.tid)
+	if len(stepped) != 1 {
+		t.Fatalf("credentials after the step-up: %v", stepped)
+	}
+	if sealed := sealedLogin(t, r.mcpHarness, int64(stepped[0]["id"].(float64))); sealed["step_up_of"] != nil || sealed["had"] != nil || sealed["refresh_token"] == nil {
+		t.Fatalf("the connected login's sealed half: %v", keysOf(sealed))
 	}
 	if res := call(r.mcpHarness, r.botKey, "notes__query", map[string]any{"sql": "x"}); res["status"] != "executed" {
 		t.Fatalf("the call after the step-up: %v", res)
@@ -523,4 +546,13 @@ func TestScopeChallengeOnAnHTTPTarget(t *testing.T) {
 	if res := call(a, a.botKey, "http_call", map[string]any{"target": "crm", "method": "GET", "path": "/items"}); res["result"].(map[string]any)["status"] != float64(200) {
 		t.Fatalf("after the step-up: %v", res)
 	}
+}
+
+func keysOf(m map[string]any) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }

@@ -27,15 +27,33 @@ func testCredentialOAuth(t *testing.T, st store.Store) {
 	// A reserved id inserted sealed carries the registration too.
 	rid, err := st.ReserveCredentialID(ctx)
 	must(t, err)
-	r := &store.Credential{ID: rid, TargetID: tg.ID, Kind: store.CredOAuthClient, TokenURL: "https://idp.example/t2", ClientID: "c2", SecretEnc: "v1:x"}
+	r := &store.Credential{ID: rid, TargetID: tg.ID, Kind: store.CredOAuthClient, TokenURL: "https://idp.example/t2", ClientID: "c2", SecretEnc: "v1:x",
+		ClientAuth: "private_key_jwt", AuthIssuer: "https://idp.example"}
 	must(t, st.CreateCredential(ctx, r))
 	if again, _ := st.GetCredential(ctx, rid); again.TokenURL != "https://idp.example/t2" || again.Scope != "" {
 		t.Fatalf("%+v", again)
 	}
+	// How the client authenticates round-trips, by id and in a listing (Phase
+	// 63); a row that does not say reads back as the secret it always was.
+	if again, _ := st.GetCredential(ctx, rid); again.ClientAuth != "private_key_jwt" || again.AuthIssuer != "https://idp.example" {
+		t.Fatalf("client_auth: %+v", again)
+	}
+	if got.ClientAuth != "" {
+		t.Fatalf("a client with a secret reads back as %q", got.ClientAuth)
+	}
+	list, err = st.ListCredentials(ctx, tg.ID)
+	must(t, err)
+	auths := map[int64]string{}
+	for _, x := range list {
+		auths[x.ID] = x.ClientAuth
+	}
+	if auths[rid] != "private_key_jwt" || auths[c.ID] != "" {
+		t.Fatalf("listed client_auth: %v", auths)
+	}
 	// Bearer and header rows are unaffected: the new columns read back empty.
 	b := &store.Credential{TargetID: tg.ID, Kind: store.CredBearer, SecretEnc: "v1:b"}
 	must(t, st.CreateCredential(ctx, b))
-	if bb, _ := st.GetCredential(ctx, b.ID); bb.TokenURL != "" || bb.ClientID != "" || bb.Scope != "" {
+	if bb, _ := st.GetCredential(ctx, b.ID); bb.TokenURL != "" || bb.ClientID != "" || bb.Scope != "" || bb.ClientAuth != "" {
 		t.Fatalf("%+v", bb)
 	}
 }

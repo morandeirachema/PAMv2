@@ -190,6 +190,12 @@ type Credential struct {
 	AuthIssuer     string `json:"auth_issuer,omitempty"`
 	Registration   string `json:"registration,omitempty"`
 	ScopeChallenge string `json:"scope_challenge,omitempty"`
+	// ClientAuth applies to Kind=oauth_client (Phase 63): how the client
+	// authenticates at TokenURL. "" is its secret in the Authorization
+	// header; "private_key_jwt" is an assertion PAMvMCP signs with the client
+	// key in custody, addressed to AuthIssuer, and the row then holds no
+	// client secret (its SecretEnc seals the empty string).
+	ClientAuth string `json:"client_auth,omitempty"`
 }
 
 // Connected reports whether an oauth_login credential's consent was completed.

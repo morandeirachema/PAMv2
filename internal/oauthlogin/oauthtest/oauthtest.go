@@ -32,7 +32,7 @@ import (
 
 // TokenRequest is one request the token endpoint received.
 type TokenRequest struct {
-	Grant    string // authorization_code | refresh_token
+	Grant    string // authorization_code | refresh_token | client_credentials
 	ClientID string
 	Auth     string // basic | post | none | private_key_jwt: how the client authenticated
 	// Kid is the key a private_key_jwt client's assertion named.
@@ -53,6 +53,9 @@ type client struct {
 type grant struct {
 	account, clientID, resource, scope string
 	revoked                            bool
+	// service is a client's own grant (client_credentials): no account
+	// consented and no resource was named; the client is the principal.
+	service bool
 }
 
 type code struct {
@@ -276,6 +279,15 @@ func (s *Server) AddClient(id, secret string, redirects ...string) {
 		c.method = "client_secret_post"
 	}
 	s.clients[id] = c
+}
+
+// AddKeyClient registers, by hand, a client that authenticates with a key
+// (private_key_jwt): its assertions are checked against the key set at
+// jwksURI, fetched as Reach says. It holds no secret here either.
+func (s *Server) AddKeyClient(id, jwksURI string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clients[id] = &client{method: "private_key_jwt", jwksURI: jwksURI}
 }
 
 // authorize is the consent screen with the human replaced by two headers: the
@@ -602,6 +614,10 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			delete(s.refresh, presented)
 			s.spent[presented] = live
 		}
+	case "client_credentials":
+		// The client's own token (RFC 6749 §4.4): whoever authenticated is
+		// the principal, and no refresh token is issued.
+		g = &grant{clientID: id, scope: r.PostFormValue("scope"), service: true}
 	default:
 		oauthError(w, http.StatusBadRequest, "unsupported_grant_type", rec.Grant)
 		return
@@ -611,7 +627,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	at := "at-" + random()
 	s.access[at] = &accessToken{g: g, expires: time.Now().Add(s.AccessTTL)}
 	out["access_token"] = at
-	if !s.NoRefresh && (rec.Grant == "authorization_code" || s.Rotate) {
+	if !s.NoRefresh && !g.service && (rec.Grant == "authorization_code" || s.Rotate) {
 		rt := "rt-" + random()
 		s.refresh[rt] = g
 		out["refresh_token"] = rt
@@ -650,7 +666,7 @@ func (s *Server) Guard(resource string) func(authorization string) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		at, known := s.access[tok]
-		return known && !at.g.revoked && time.Now().Before(at.expires) && at.g.resource == resource
+		return known && !at.g.revoked && time.Now().Before(at.expires) && (at.g.resource == resource || at.g.service)
 	}
 }
 

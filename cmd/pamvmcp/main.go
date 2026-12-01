@@ -43,6 +43,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/logging"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 	"github.com/morandeirachema/pamvmcp/internal/policy"
 	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
 	"github.com/morandeirachema/pamvmcp/internal/redact"
@@ -496,6 +497,13 @@ func run() error {
 		}
 		if cfg.UpstreamAllowHTTP {
 			log.Warn("PAM_UPSTREAM_ALLOW_HTTP: plaintext upstream MCP servers and http targets permitted; injected credentials travel in the clear")
+		}
+		// What an upstream or its authorization server names is fetched
+		// behind a guard (Phase 63): nothing inside this network that the
+		// operator did not vouch for.
+		opts.NetGuard = netguard.New(cfg.OAuthPrivateHosts)
+		if len(cfg.OAuthPrivateHosts) > 0 {
+			log.Info("PAM_OAUTH_PRIVATE_HOSTS: private hosts a login's servers may name", "hosts", len(cfg.OAuthPrivateHosts))
 		}
 		// http_call (Phase 33) reaches http targets under the gateway's TLS
 		// roots and plaintext rule: one policy for every outbound leg that

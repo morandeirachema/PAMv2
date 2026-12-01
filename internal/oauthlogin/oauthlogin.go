@@ -15,7 +15,10 @@
 // authorization server. So: https only (http when plaintext upstreams were
 // allowed on purpose), no redirect followed, bodies bounded, the resource and
 // the issuer each checked against what was asked for, and nothing a server
-// answered is returned except the fields read from it.
+// answered is returned except the fields read from it. And since Phase 63
+// none of them is fetched at an address inside the operator's network that
+// the operator did not vouch for: the client is oauthcc's guarded one, and
+// the caller's context names the target (netguard.WithHome).
 package oauthlogin
 
 import (
@@ -28,12 +31,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 )
 
@@ -92,11 +97,20 @@ func (srv *Server) TakesClientKey() bool {
 type Finder struct {
 	http      *http.Client
 	allowHTTP bool
+	// guard is the one the client is held to (Phase 63): discovery also asks
+	// it about the endpoints a server names for later, so a login whose token
+	// endpoint points inward is refused when it is started, not when its
+	// consent comes back.
+	guard *netguard.Guard
 }
 
-// New returns a Finder that reaches servers the way the minter does.
+// New returns a Finder that reaches servers the way the minter reaches the
+// endpoints a server named: behind the guard.
 func New(cfg oauthcc.Config) *Finder {
-	return &Finder{http: oauthcc.NewHTTPClient(cfg), allowHTTP: cfg.AllowHTTP}
+	if cfg.Guard == nil {
+		cfg.Guard = netguard.New(nil)
+	}
+	return &Finder{http: oauthcc.NewNamedHTTPClient(cfg), allowHTTP: cfg.AllowHTTP, guard: cfg.Guard}
 }
 
 // ErrSeveralServers is returned, wrapped with their names, when a resource
@@ -128,6 +142,13 @@ func (f *Finder) Discover(ctx context.Context, resourceURL string, mcp bool, wan
 			continue
 		}
 		if err := f.getJSON(ctx, candidate, &prm); err != nil {
+			// A place the guard will not go ends the search: a resource that
+			// names its metadata inside the operator's network is not asked
+			// where else it might be (Phase 63).
+			var refused *netguard.Refused
+			if errors.As(err, &refused) {
+				return nil, fmt.Errorf("oauthlogin: the resource metadata of %s: %w", res.String(), err)
+			}
 			lastErr = err
 			continue
 		}
@@ -269,20 +290,49 @@ func (f *Finder) serverMetadata(ctx context.Context, issuer string) (*Server, er
 	// is bound to it.
 	srv := &Server{Issuer: md.Issuer, AuthorizeURL: md.AuthorizeURL, TokenURL: md.TokenURL, RegisterURL: md.RegisterURL, RevokeURL: md.RevokeURL, AuthMethods: md.AuthMethods,
 		SigningAlgs: md.SigningAlgs, MetadataDocuments: md.Documents, IssParameter: md.IssParameter}
-	for what, raw := range map[string]string{"authorization_endpoint": srv.AuthorizeURL, "token_endpoint": srv.TokenURL} {
-		if _, err := f.checkURL(raw, what); err != nil {
-			return nil, err
-		}
+	// The authorization endpoint is where a human's browser is sent with the
+	// request that asks for their consent: https, whatever plaintext was
+	// allowed for the fetches PAMvMCP makes itself (Phase 63).
+	if err := consentURL(srv.AuthorizeURL); err != nil {
+		return nil, err
 	}
-	for what, raw := range map[string]string{"registration_endpoint": srv.RegisterURL, "revocation_endpoint": srv.RevokeURL} {
-		if raw == "" {
+	// The endpoints PAMvMCP will post to later, for this login: each a URL,
+	// and none at an address the guard would refuse then. Asked now, so the
+	// login is not started; the connection made later is checked again and
+	// pinned, whatever the name answers by then.
+	for _, e := range []struct{ what, raw string }{{"token_endpoint", srv.TokenURL}, {"registration_endpoint", srv.RegisterURL}, {"revocation_endpoint", srv.RevokeURL}} {
+		if e.raw == "" && e.what != "token_endpoint" {
 			continue
 		}
-		if _, err := f.checkURL(raw, what); err != nil {
+		u, err := f.checkURL(e.raw, e.what)
+		if err != nil {
 			return nil, err
+		}
+		if _, err := f.guard.Check(ctx, u.Hostname()); err != nil {
+			return nil, fmt.Errorf("oauthlogin: the %s of %s: %w", e.what, iss.String(), err)
 		}
 	}
 	return srv, nil
+}
+
+// consentURL holds an authorization endpoint to what a browser may be sent
+// to with a consent request: an absolute https URL with a host and no user
+// or fragment, or http on a loopback host, where a development server lives.
+func consentURL(raw string) error {
+	if len(raw) > maxURL {
+		return errors.New("oauthlogin: authorization_endpoint is too long")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return fmt.Errorf("oauthlogin: authorization_endpoint is not a usable URL: %q", clip(raw))
+	}
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	loopback := host == "localhost" || ip != nil && ip.IsLoopback()
+	if u.Scheme == "https" || u.Scheme == "http" && loopback {
+		return nil
+	}
+	return fmt.Errorf("oauthlogin: authorization_endpoint %q is not https: a consent is asked over https only", clip(raw))
 }
 
 // Register registers PAMvMCP with the server as a client that redirects to
@@ -423,6 +473,12 @@ func (f *Finder) getJSON(ctx context.Context, raw string, into any) error {
 	req.Header.Set("Accept", "application/json")
 	resp, err := f.http.Do(req)
 	if err != nil {
+		// A fetch the guard refused says so: the operator is the one who can
+		// vouch for the host, and has to be told which.
+		var refused *netguard.Refused
+		if errors.As(err, &refused) {
+			return refused
+		}
 		return fmt.Errorf("%s unreachable", clip(raw))
 	}
 	defer resp.Body.Close()

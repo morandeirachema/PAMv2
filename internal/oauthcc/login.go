@@ -94,7 +94,7 @@ func (m *Minter) grant(ctx context.Context, key, tokenURL string, c Client, form
 		form.Set("resource", resource)
 	}
 	secrets = append(secrets, c.Secret)
-	body, status, err := m.post(ctx, tokenURL, c, form)
+	body, status, err := m.post(ctx, m.named, tokenURL, c, form)
 	if err != nil {
 		return Tokens{}, errors.New(scrub("oauthcc: token endpoint unreachable: "+err.Error(), secrets...))
 	}
@@ -149,7 +149,7 @@ func (m *Minter) Revoke(ctx context.Context, revokeURL string, c Client, refresh
 		return err
 	}
 	form := url.Values{"token": {refreshToken}, "token_type_hint": {"refresh_token"}}
-	body, status, err := m.post(ctx, revokeURL, c, form)
+	body, status, err := m.post(ctx, m.named, revokeURL, c, form)
 	if err != nil {
 		return errors.New(scrub("oauthcc: revocation endpoint unreachable: "+err.Error(), refreshToken, c.Secret))
 	}
@@ -160,8 +160,9 @@ func (m *Minter) Revoke(ctx context.Context, revokeURL string, c Client, refresh
 }
 
 // post sends one form to a token or revocation endpoint with the client
-// authenticated the way it was registered.
-func (m *Minter) post(ctx context.Context, endpoint string, c Client, form url.Values) ([]byte, int, error) {
+// authenticated the way it was registered, through hc: the guarded client
+// for an endpoint a server named, the plain one for the operator's.
+func (m *Minter) post(ctx context.Context, hc *http.Client, endpoint string, c Client, form url.Values) ([]byte, int, error) {
 	switch c.Method {
 	case AuthPrivateKeyJWT:
 		// A fresh assertion per request, for this server alone (its issuer).
@@ -191,7 +192,7 @@ func (m *Minter) post(ctx context.Context, endpoint string, c Client, form url.V
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := m.http.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, 0, err
 	}

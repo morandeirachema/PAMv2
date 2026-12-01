@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–62 shipped (v0.1.63). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–63 shipped (v0.1.64). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -765,7 +765,12 @@ becomes its OAuth client:
 1. *Start* (`POST /api/targets/{id}/oauth/start`). The target is asked without a credential;
    its 401 names its metadata (RFC 9728), which names its authorization server, whose own
    metadata (RFC 8414) names the endpoints. Each document is held to what was asked: the
-   resource, the issuer, PKCE `S256`. PAMvMCP becomes the server's client in the order MCP
+   resource, the issuer, PKCE `S256`. Every one of those URLs is one PAMvMCP was told, so
+   each is fetched behind `netguard` (Phase 63): the host is resolved, an address that is not
+   public is refused unless it is the target's own host, on the target's own private network,
+   or listed in `PAM_OAUTH_PRIVATE_HOSTS`, and the connection is made to the address checked.
+   The endpoints the server names for later (token, registration, revocation) are asked about
+   now, and the authorization endpoint must be https. PAMvMCP becomes the server's client in the order MCP
    2026-07-28 prescribes (Phase 56):
    - a client the administrator supplies;
    - the client of the login a start replaces, kept only for that same server (issuer and token
@@ -1425,9 +1430,10 @@ These are in the source, usually as a comment beside the code that has the limit
 - **Session ids and client names are declared, not verified.** They reassemble a run; they
   decide nothing.
 - **An upstream names its own authorization server.** PAMvMCP checks that each document is
-  about what was asked and fetches only https URLs without following redirects, but who holds
-  the consent is the upstream's choice; the start answers the server's name so a human reads it
-  before signing in.
+  about what was asked, fetches only https URLs without following redirects, and since Phase
+  63 reaches nothing inside the operator's network on the upstream's word; but who holds the
+  consent is the upstream's choice; the start answers the server's name so a human reads it
+  before signing in. Through an egress proxy an address is checked and not pinned.
 - **A login link is a bearer for one consent.** Whoever opens it connects *their* upstream
   account. On a `user_login` target the administrator hands each person their own.
 - **Nothing is pushed to an agent.** `GET /mcp` is 405: a parked call's outcome waits to be
@@ -1470,6 +1476,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 63 (v0.1.64): §9.7 a login's server-named fetches behind `netguard`, the consent over https, an `oauth_client` that signs instead of holding a secret; §19 the limit restated. |
 | 2026-12-01 | Phase 62 (v0.1.63): §5.2 a bearer is an access token by its type, `crit` refused, `act` refused from an agents' issuer, a SPIFFE trust domain by its bundle; §5.4 an actor bound by its own issuer, and the earlier actors on every row. |
 | 2026-12-01 | Phase 61 (v0.1.62): §11 the decision's gates 8 (the tool asked against, G71) and 9 (policy asked again, Phase 58); collecting names the call's digest (G73) and renews a modern run (G69). |
 | 2026-12-01 | Phase 60 (v0.1.61): §9.3 a login per call on SQL Server; §9.5 a token per call on Kubernetes. |

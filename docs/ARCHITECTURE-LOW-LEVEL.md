@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–62 shipped (v0.1.63). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–63 shipped (v0.1.64). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -1991,6 +1991,73 @@ Migration `0046_actors` (`agent_keys.actor_issuer` and the binding index over th
 No action, no route, no env var; one issuers-file key (`spiffe`), one request field
 (`identity.actor_issuer`), one row field (`actors:`).
 
+### 2.41 Fetches that cannot be turned inward (`internal/netguard`, `oauthcc`, `oauthlogin`) ✅
+
+Phase 63. An OAuth login makes PAMvMCP fetch URLs it was told: the resource metadata the
+upstream's 401 names, the authorization server the resource names, the token, registration and
+revocation endpoints that server names. `netguard` keeps those fetches out of the operator's
+network unless the operator vouched for the host.
+
+`netguard.Class(addr)` names an address that is not public: `loopback`, `private` (RFC 1918),
+`shared` (RFC 6598), `link-local` (both families, and the link-local multicast ranges),
+`unique-local`, `unspecified`, `multicast`, `reserved` (`0.0.0.0/8`, `192.0.0.0/24`,
+`198.18.0.0/15`, `240.0.0.0/4`). An IPv4 address written as IPv6 is the IPv4 address: mapped
+(`Unmap`), NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) by `embedded`.
+
+`Guard.Check(ctx, host)` resolves the host (itself when it is an address; else `Guard.Lookup`,
+by default `net.DefaultResolver.LookupNetIP`) and returns its addresses, or `*Refused{Host,
+Addr, Class}`. Every address must pass; a name with one public and one private answer is
+refused whole. An address passes when it is public, when the host is listed
+(`netguard.New(hosts)`, each entry through `NormalizeHost`: a name or an address, no scheme,
+port, path or wildcard), when the host is the home (`WithHome(ctx, targetURL)`: the target's
+own host), or when it is `sameNetwork` as an address the home resolves to: both loopback, both
+in one RFC 1918 block, both shared, both in one unique-local /48. Never by neighbourhood for
+link-local, unspecified, multicast or reserved. A fetch with no home reaches nothing private
+that is not listed.
+
+`Guard.Transport(base)` is the `http.RoundTripper`: per request it runs `Check` on the URL's
+host, clones `base` with `DisableKeepAlives`, and replaces `DialContext` with one that connects
+to the checked addresses (with the port the transport asked for) and to nothing else, so the
+name is resolved once and the connection is pinned to that answer. A refused request dials
+nothing. The clone lives for one request (`body.Close` drops it), so no connection made under
+one target's leave is reused under another's. When `base.Proxy` routes the request through a
+proxy the check still runs, and the dial is the proxy's (checked, not pinned).
+
+Wiring. `oauthcc.Config.Guard`; `oauthcc.NewNamedHTTPClient` is `NewHTTPClient` behind it. The
+`Minter` holds both clients: `Exchange`, `Refresh` and `Revoke` post through the guarded one
+(`post(ctx, hc, …)`), `Token`/`TokenAs` through the plain one, because an `oauth_client`'s
+`token_url` is the operator's. `oauthlogin.Finder` uses the guarded client for everything, and
+in `serverMetadata` asks `guard.Check` about the token, registration and revocation endpoints
+before returning, so a login whose later endpoints point inward is not started. `Discover`
+stops at a metadata URL the guard refuses rather than trying the next candidate, and `getJSON`
+returns the `*Refused` itself, so the start's 502 says which host and why. `api`:
+`Options.NetGuard` (main: `netguard.New(cfg.OAuthPrivateHosts)`), and `netguard.WithHome(ctx,
+t.URL)` in `beginLogin`, at the callback's `Exchange`, in `loginToken`'s `Refresh` and in
+`revokeAtServer` (which loads the target for it). A call site that forgets the home fails
+closed: every test's authorization server is on loopback beside its target, and is refused
+without it.
+
+**The consent URL.** `oauthlogin.consentURL`: the authorization endpoint is `https`, or `http`
+on a loopback host, whatever `AllowHTTP` permits for PAMvMCP's own fetches.
+
+**Scope growth.** `loginSecret` carries `StepUpOf` and `Had` while a step-up is pending.
+`oauth.login_started` adds `scope_had:` and `scope_added:` (`scopesBeyond`) to `step_up_of:`;
+`oauth.login_completed` adds `step_up_of:` and `scope_added:` computed from the scope the
+server granted, and the connected login's sealed half drops both fields.
+
+**A keyed `oauth_client`.** `store.Credential.ClientAuth` (`client_auth`, migration
+`0047_client_auth`): `""` or `private_key_jwt`. `createCredential` takes `auth` and `issuer`:
+with `private_key_jwt` a `secret` is refused, `issuer` (the assertion's audience) is required,
+the client key is opened or made (`clientKeys`), and the row seals the empty string.
+`injectedHeader` builds `oauthcc.Client{Method: AuthPrivateKeyJWT, Assert: clientAsserter,
+Issuer: c.AuthIssuer}` for `Minter.TokenAs`, which `Token` now calls with a Basic client.
+`oauthtest`: `AddKeyClient`, the `client_credentials` grant, a service grant admitted by
+`Guard`.
+
+`PAM_OAUTH_PRIVATE_HOSTS` (`config.OAuthPrivateHosts`, normalized, a bad entry refuses to
+start). No route and no action; two request fields (`auth`, `issuer`), one response field
+(`client_auth`), three row fields.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2018,6 +2085,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
 | `PAM_MCP_ADDR` | *(empty)* | Separate listener for `/mcp`; `off` disables the front door |
 | `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Browser origins allowed to speak to `/mcp` and `/admin/mcp`; any other `Origin` is 403 (Phase 55; `mcp.NormalizeOrigin`, a bad entry refuses to start) |
+| `PAM_OAUTH_PRIVATE_HOSTS` | *(empty)* | Hosts on a private network that a URL named by an upstream or its authorization server may reach (Phase 63, §2.41; `netguard.NormalizeHost`, a bad entry refuses to start) |
 | `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
 | `PAM_MASTER_KEY` | — (required) | Local KEK, from `pamvmcp -genkey` |
 | `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
@@ -2093,7 +2161,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | Action | Phase | Meaning |
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory; `target.create` of an http target adds `allow:` (the list, quoted and bounded, Phase 33) |
-| `credential.create` / `credential.delete` | 1 | never carries the secret; a human ending their own login (Phase 53) is the actor of its `credential.delete`, which ends `via:me`; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34); an mssql target's adds `read_as:` (the read-only user, Phase 42) |
+| `credential.create` / `credential.delete` | 1 | never carries the secret; an `oauth_client` that authenticates with a key says `auth:private_key_jwt issuer:` (Phase 63); a human ending their own login (Phase 53) is the actor of its `credential.delete`, which ends `via:me`; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34); an mssql target's adds `read_as:` (the read-only user, Phase 42) |
 | `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; a bound agent's `agent.create` says `identity:jwt issuer:` and `subject:` or `client:` (Phase 47), and `actor_issuer:` when the agent is named at another issuer (Phase 62); `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14), and under `system` with `agent:`, `id:`, `owner:`, `idle_days:`, `last_used:`, `reason:idle` when the idle sweep disabled it (Phase 59, alerted); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
@@ -2126,8 +2194,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` / `issuers.reloaded` / `issuers.reload_failed` | 17, 21, 26 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 | `auth.insufficient_scope` | 28 | actor is the agent; `method:`, `scope:`, `owner:`, `tool:`, all three of the first *refused* request (in a batch, not necessarily the first sent, gap G54); a valid token not scoped for the request, at most once a minute per agent |
 | `killswitch.engaged` / `killswitch.released` | 22 | actor is the human; `reason:` (quoted, bounded); written through `mustAudit` and the state put back when the trail is down, so a stop nobody can account for is not thrown. A call refused by it is a `broker.tool_call.denied` row whose reason starts `kill switch engaged`; a refused decision is `broker.approval.refused … reason:kill-switch` (trail and chain) |
-| `oauth.login_started` | 48 | actor is the administrator, or since Phase 53 the human who starts their own login; `target:`, `cred:`, `for:shared` or `for_user:` and `for_user_issuer:` (gap G61; every `oauth.*` and `credential.delete` row of a login names whom it is for the same way, and one connected before the issuer was kept has no `for_user_issuer:`), `issuer:`, `token_url:`, `client_id:`, `registered:` (since Phase 56 how the client was obtained: `manual`, `kept`, `metadata` or `dcr`), `scope:`, `iss_required:` (Phase 56), `step_up_of:` for a step-up (Phase 56), `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
-| `oauth.login_completed` | 48 | actor is whoever started: the administrator for a shared login, the human for their own since Phase 53; `target:`, `cred:`, whom it is for, `client_id:`, `scope:`, `via:callback`; through `mustAudit`, and a connection the trail cannot record is revoked at the server and deleted |
+| `oauth.login_started` | 48 | actor is the administrator, or since Phase 53 the human who starts their own login; `target:`, `cred:`, `for:shared` or `for_user:` and `for_user_issuer:` (gap G61; every `oauth.*` and `credential.delete` row of a login names whom it is for the same way, and one connected before the issuer was kept has no `for_user_issuer:`), `issuer:`, `token_url:`, `client_id:`, `registered:` (since Phase 56 how the client was obtained: `manual`, `kept`, `metadata` or `dcr`), `scope:`, `iss_required:` (Phase 56), `step_up_of:` for a step-up (Phase 56) with, since Phase 63, `scope_had:` and `scope_added:` (what the login it replaces was granted, and what this start asks for besides), `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
+| `oauth.login_completed` | 48 | actor is whoever started: the administrator for a shared login, the human for their own since Phase 53; `target:`, `cred:`, whom it is for, `client_id:`, `scope:`, `via:callback`, and for a step-up `step_up_of:` and `scope_added:` (what the consent granted beyond the old login, Phase 63); through `mustAudit`, and a connection the trail cannot record is revoked at the server and deleted |
 | `oauth.login_failed` | 48 | actor is whoever started; `stage:` `discovery`, `registration`, `consent`, `exchange`, `store`, and since Phase 53 `browser` (the consent came back to another browser) and `proof` (the account is no longer proven by the human who started), and since Phase 56 `issuer` (the response named another authorization server, or none where one was promised: RFC 9207), `reason:` (quoted, bounded, scrubbed); nothing is connected. An OCSF finding |
 | `oauth.login_refused` | 48 | actor `anonymous`; `ip:`, `reason:` `bad-signature`, `unknown-expired-or-spent` or `login-gone`; at most once a minute per address and replica; the address is counted as for a failed sign-in. An OCSF finding |
 | `oauth.login_expired` | 48 | actor `system`; a login nobody completed in ten minutes and the pending credential it would have connected; `started_by:` |
@@ -2426,6 +2494,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     recorded whole or the token is refused, and nothing is decided on them. A SPIFFE bundle's
     keys verify JWT-SVIDs of that trust domain and nothing else, and only its JWT-SVID
     authorities do.
+55. A fetch PAMvMCP was told to make does not reach inside (Phase 63). A URL named by an
+    upstream or by its authorization server is resolved, refused when any address it resolves
+    to is not public and nobody vouched for it (the list, the target's own host, the target's
+    own private network), and connected to by the address that was checked. Nothing is sent
+    for a refused fetch. A consent is asked over https. A scope that grows is on the record
+    as growing. A client that can sign holds no secret.
 
 ## 7. Testing
 
@@ -2463,6 +2537,18 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 63:
+  - `netguard.TestClass`, `TestCheck` (what each kind of target may be told to reach),
+    `TestNormalizeHost`, `TestNothingIsSentWhenRefused` (a live server sees no connection),
+    `TestTheConnectionIsPinned` (a name that answers differently later is asked once).
+  - `oauthcc.TestNamedEndpointsAreGuarded` (exchange, refresh, revocation; the operator's
+    token URL is not), `TestTokenAsAKeyedClient`; `oauthlogin.TestConsentGoesToHTTPSOnly`;
+    `config.TestOAuthPrivateHosts`.
+  - `api.TestServerNamedFetchesStayOutside` (a hostile upstream in a simulated network:
+    thirteen ways to point inward, each a 502 that says why, with nothing dialed; a listed
+    host reached by its checked address), `TestOAuthClientWithAKeyHoldsNoSecret`,
+    `TestScopeStepUp` (the growth rows). storetest `credentialOAuth`. Forty-two mutation
+    probes, each failing a named test.
 - Phase 62:
   - `jwtid.TestOnlyAccessTokensAreBearers`, `TestCritIsRefused`, `TestActorsReadWhole` (two
     vendors' token shapes, the depth and size bounds, `may_act` unread), `TestSPIFFEBundle`
@@ -2529,6 +2615,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward (§2.41, §4 `PAM_OAUTH_PRIVATE_HOSTS`, §5 `scope_had:`/`scope_added:` and `auth:`/`issuer:`, §6 invariant 55). New package `netguard` (`Class`, `Guard`, `Check`, `Transport`, `WithHome`, `NormalizeHost`, `Refused`); `oauthcc.Config.Guard`, `NewNamedHTTPClient`, `Minter.named`, `TokenAs`; `oauthlogin.Finder.guard`, `consentURL`, the early endpoint check; `api.Options.NetGuard`, `scopesBeyond`, `loginSecret.StepUpOf`/`Had`; `store.Credential.ClientAuth` (migration `0047_client_auth`); `config.OAuthPrivateHosts`. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§2.40, §2.2, §5 `actors:` and `actor_issuer:`, §6 invariant 54). `jwtid`: `types.go` (`mediaType`, `bearerType`, `present`, `Printable`), `actors.go` (`Actor`, `actorsOf`, `renderActors`, `MaxActors`, `MaxActorsBytes`, `ValidActorIssuer`), `spiffe.go` (`SPIFFE`, `refreshHint`, `validTrustDomain`, `trustDomainOf`, `spiffeIDIn`, `Verifier.SPIFFE`, `SPIFFEID`); `header.Crit`, `payload.Act`, `signedRaw(…, frontDoor)` (`signedTyped` gone), `Claims.ActorIssuer`/`Actors`, `Claims.Issuer` from the configuration, `parseJWKS(raw, bundle)`, `issuerState.maxAge`/`keyAge`. `agentid.Identity.Actors`, binding and signals by actor issuer, `ResolveDelegation`'s one-list check. `broker.userField` writes `actors:` (`MaxActorsRunes`). `store.AgentKey.ActorIssuer`, `ParkedCall.Actors`, `Delegation.Actors`, `GetAgentKeyByBinding(issuer, actorIssuer, subject)`, migration `0046_actors`. `api`: `agentBinding.ActorIssuer`, `agentsNamedAt`. Before it, gap G74 (§2.15): keys from a URL age out after five minutes. |
 | 2026-12-01 | **Phase 61 (v0.1.62).** The seventh review, G69–G73 (§6 invariant 50 extended; §5 `.resumed` and `db.role_drop_failed`). `broker.VersionedTool`, `toolVersion`, `ReasonToolChanged`, `ParkedCall.ToolVersion`, `PlanStep.ToolVersion`, `StepMatch.ToolVersion` (migration `0045_tool_version`); `upstreamTool.ToolVersion`; `sealedOutcome.ArgsHash` and `Call.argsHash`; reserved tools name their run first; `dropMinted`, `pendingDropSay`. |
 | 2026-12-01 | **Phase 60 (v0.1.61).** No standing credential for Kubernetes or SQL Server (§2.39, §5 `k8s.token_issued`, `db.login_dropped`, `db.role_drop_failed` for logins, §6 invariant 53). `k8s.Client.RequestToken`, `store.CredK8sTokenRequest`, `mintK8sToken`; `mssqlexec.Ephemeral` (`CreateLogin`, `DropLogin`, `Leg.Minted`), `runMSSQLEphemeral`, `SweepPendingDrops`; `k8stest` mints, `mssqltest` keeps logins; migration `0044_pending_drops`. |

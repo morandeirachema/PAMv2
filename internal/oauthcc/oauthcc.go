@@ -22,13 +22,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 )
 
 // Config is how the minter reaches token endpoints. It mirrors the upstream
@@ -41,6 +42,11 @@ type Config struct {
 	// AllowHTTP permits a plaintext http:// token endpoint. Off by default: the
 	// client secret would travel in the clear.
 	AllowHTTP bool
+	// Guard holds the fetches of URLs a server named (a login's metadata,
+	// registration, token and revocation endpoints) to addresses the operator
+	// vouched for (Phase 63). nil is a guard with nothing listed. A URL the
+	// operator configured, an oauth_client's token_url, is not held to it.
+	Guard *netguard.Guard
 }
 
 const (
@@ -58,7 +64,10 @@ const (
 
 // Minter mints and caches tokens. Safe for concurrent use.
 type Minter struct {
-	http  *http.Client
+	http *http.Client
+	// named reaches the endpoints an authorization server named for a login
+	// (Phase 63): the same client behind the guard.
+	named *http.Client
 	allow bool
 	now   func() time.Time
 	mu    sync.Mutex
@@ -74,20 +83,39 @@ type entry struct {
 // the configured CA, no redirects (a 3xx could move the client secret to a
 // host the operator did not register).
 func New(cfg Config) *Minter {
-	return &Minter{http: NewHTTPClient(cfg), allow: cfg.AllowHTTP, now: time.Now, cache: map[string]entry{}}
+	return &Minter{http: NewHTTPClient(cfg), named: NewNamedHTTPClient(cfg), allow: cfg.AllowHTTP, now: time.Now, cache: map[string]entry{}}
 }
 
 // NewHTTPClient is the client every OAuth leg uses (the minter, and the
 // discovery and registration of Phase 48): TLS 1.2 minimum, the configured CA,
 // a bounded request, and no redirect followed.
 func NewHTTPClient(cfg Config) *http.Client {
+	hc, _ := newHTTPClient(cfg)
+	return hc
+}
+
+func newHTTPClient(cfg Config) (*http.Client, *http.Transport) {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: cfg.CA}
-	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, tr
+}
+
+// NewNamedHTTPClient is NewHTTPClient for a URL a server named rather than
+// the operator (Phase 63): every request's host is resolved and checked by
+// the guard, and the connection is made to the address that passed. The
+// request's context says which target the fetch is for (netguard.WithHome).
+func NewNamedHTTPClient(cfg Config) *http.Client {
+	hc, tr := newHTTPClient(cfg)
+	guard := cfg.Guard
+	if guard == nil {
+		guard = netguard.New(nil)
+	}
+	hc.Transport = guard.Transport(tr)
+	return hc
 }
 
 // ValidateTokenURL applies the scheme rule an upstream URL gets: https, or
@@ -114,35 +142,43 @@ func ValidateTokenURL(raw string, allowHTTP bool) error {
 // when none is cached. key identifies the credential (its row id); the cache
 // never keys on the secret.
 func (m *Minter) Token(ctx context.Context, key, tokenURL, clientID, clientSecret, scope string) (string, error) {
+	if clientID == "" || clientSecret == "" {
+		if tok, ok := m.cached(key); ok {
+			return tok, nil
+		}
+		if err := ValidateTokenURL(tokenURL, m.allow); err != nil {
+			return "", err
+		}
+		return "", errors.New("oauthcc: client id and secret are required")
+	}
+	return m.TokenAs(ctx, key, tokenURL, Client{ID: clientID, Secret: clientSecret, Method: AuthBasic}, scope)
+}
+
+// TokenAs is Token for a client that authenticates the way c says: its
+// secret in the header or the form, or (Phase 63) an assertion it signs with
+// its own key, private_key_jwt, in which case there is no secret to present
+// or to hold. The token endpoint is the operator's own choice, so it is
+// reached by the plain client, not the guarded one.
+func (m *Minter) TokenAs(ctx context.Context, key, tokenURL string, c Client, scope string) (string, error) {
 	if tok, ok := m.cached(key); ok {
 		return tok, nil
 	}
 	if err := ValidateTokenURL(tokenURL, m.allow); err != nil {
 		return "", err
 	}
-	if clientID == "" || clientSecret == "" {
-		return "", errors.New("oauthcc: client id and secret are required")
+	if c.ID == "" {
+		return "", errors.New("oauthcc: a client id is required")
 	}
 	form := url.Values{"grant_type": {"client_credentials"}}
 	if scope != "" {
 		form.Set("scope", scope)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	body, status, err := m.post(ctx, m.http, tokenURL, c, form)
 	if err != nil {
-		return "", fmt.Errorf("oauthcc: %w", err)
+		return "", errors.New(scrub("oauthcc: token endpoint unreachable: "+err.Error(), c.Secret))
 	}
-	// RFC 6749 §2.3.1: both halves form-urlencoded before the Basic encoding.
-	req.SetBasicAuth(url.QueryEscape(clientID), url.QueryEscape(clientSecret))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	resp, err := m.http.Do(req)
-	if err != nil {
-		return "", errors.New(scrub("oauthcc: token endpoint unreachable: "+err.Error(), clientSecret))
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	if resp.StatusCode != http.StatusOK {
-		return "", errors.New(scrub(fmt.Sprintf("oauthcc: token endpoint returned HTTP %d%s", resp.StatusCode, errorField(body)), clientSecret))
+	if status != http.StatusOK {
+		return "", errors.New(scrub(fmt.Sprintf("oauthcc: token endpoint returned HTTP %d%s", status, errorField(body)), c.Secret))
 	}
 	var tr struct {
 		AccessToken string          `json:"access_token"`
@@ -164,14 +200,9 @@ func (m *Minter) Token(ctx context.Context, key, tokenURL, clientID, clientSecre
 	if secs, ok := expiresIn(tr.ExpiresIn); ok {
 		ttl = time.Duration(secs) * time.Second
 	}
-	m.mu.Lock()
-	if ttl > skew {
-		m.cache[key] = entry{token: tr.AccessToken, expires: m.now().Add(ttl - skew)}
-	} else {
-		// Too short to be worth holding: every call mints its own.
-		delete(m.cache, key)
-	}
-	m.mu.Unlock()
+	// Put holds it unless it is too short-lived to be worth holding: then
+	// every call mints its own.
+	m.Put(key, tr.AccessToken, ttl)
 	return tr.AccessToken, nil
 }
 
