@@ -219,6 +219,9 @@ type Server struct {
 	loginMemo loginRefusalMemo
 	// signinMemo throttles signin.refused rows per address (Phase 52).
 	signinMemo linkRefusalMemo
+	// pdpMemo throttles the alert that the external decision point gives no
+	// answer (Phase 68).
+	pdpMemo linkRefusalMemo
 	// bcProviders keeps the discovery documents of the issuers that offer
 	// backchannel authentication (Phase 67).
 	bcProviders providerCache

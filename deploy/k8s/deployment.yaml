@@ -53,6 +53,10 @@ spec:
             # - { name: PAM_APPROVAL_LINKS, value: "true" }
             # - { name: PAM_PUBLIC_URL, value: "https://pam.example.com" }   # also the OAuth login callback's base (usable without the links)
             # - { name: PAM_OAUTH_PRIVATE_HOSTS, value: "idp.internal" }      # private hosts an upstream's OAuth login may name (its authorization server)
+            # An external decision point (AuthZEN 1.0, off by default): every call policy does
+            # not deny is evaluated there too, both must permit, and no answer refuses the call.
+            # - { name: PAM_AUTHZEN_URL, value: "https://pdp.example.com" }
+            # - { name: PAM_AUTHZEN_TOKEN_FILE, value: /var/run/secrets/pdp/token }
             # SIEM streaming (off by default): the trail as OCSF, at-least-once, to one sink;
             # the bearer is a mounted file, re-read for every batch.
             # - { name: PAM_SIEM_URL, value: "https://collector.example/ingest" }

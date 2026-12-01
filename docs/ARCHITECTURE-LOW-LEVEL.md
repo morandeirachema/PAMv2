@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–67 shipped (v0.1.68). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–68 shipped (v0.1.69). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -2268,6 +2268,47 @@ approver, whichever replica races), `Save`, `Take` (`DELETE … RETURNING`, one 
 No route, no env var; three actions; `ocsf` classifies them (`asked` Create, `ended` Delete,
 `refused` a finding).
 
+### 2.46 An external decision point (`internal/authzen`, `broker/external.go`) ✅
+
+Phase 68. With `PAM_AUTHZEN_URL` set, PAMvMCP is a policy enforcement point of the OpenID
+AuthZEN Authorization API 1.0 (Final, 2026-01-11) as well as its own decision point.
+
+**`authzen`.** `New(Config{URL, TokenFile, CAFile, Timeout, Clock})`; `ValidURL` (https, or
+http on a loopback host; no user, query or fragment). `Evaluate(ctx, Request) (Decision,
+error)` posts `{subject, action, resource, context}` with `Content-Type: application/json`,
+`X-Request-ID` (16 random bytes, hex) and the bearer read from the token file for that
+request. The endpoint is `evaluationURL`: the metadata document at the well-known string
+inserted between host and path (§9.2), kept an hour; its `policy_decision_point` must equal the
+configured URL and its `access_evaluation_endpoint` must be on the same scheme and host
+(`sameOrigin`), or the metadata is not used and that is an error; a `404` means none is
+published and the default path `/access/v1/evaluation` is appended; any other status is an
+error. A redirect is never followed. The answer must be a `200` whose body, at most 64 KiB,
+has a boolean `decision`; an `X-Request-ID` that is present must be this request's. Everything
+else is an error. `Decision{Permit, RequestID, Reason}`: `Reason` is `context.reason_admin`
+as text or compact JSON, at most 512 runes. `authzentest` is the in-process decision point.
+
+**`broker`.** `WithDecisionPoint(DecisionPoint, sendArgs)`. `decide` (and only `decide`:
+`DecideAt`, used by the what-if and the replay, asks nobody) calls `external` after the engine:
+nothing when no decision point is set or the engine denied; else `question` (the binding's
+default mapping of `tools/call`: subject `identity` = the session's user or the agent, action
+`tools/call`, resource `tool:<name>`, `context.agent`, `context.pamvmcp` = owner, rule, effect,
+run, agent kind, environment, actor chain, proof, and `context.arguments` when `sendArgs`) and
+`Evaluate`. A permit returns the engine's `Decision` with `External = "pdp:permit
+pdp_request:…"`. A denial returns a `Decision` of effect deny, the same rule id, reason
+`ReasonDecisionPoint`, `External = "pdp:deny …"`, and a `PolicyPDPDenied` event. An error
+returns `ErrDecisionPoint` and a `PolicyPDPFailed` event; every evaluation site turns that
+into a refusal through `refusalOf`. `policy.Decision.External` is copied to `Outcome.external`
+at the first judgement and at the approval's second asking (`refusedNow` returns it), and
+`chainEvent` appends it to every row of the call. `withJudgedCall` names the call for the
+events.
+
+**`api`.** `onPolicyEvent` writes `policy.pdp_denied` (with `request:` and the decision
+point's `reason:`) and `policy.pdp_unreachable` (with `error:`), the latter alerted at most
+once a minute (`pdpMemo`). `config.validateAuthZEN`; main builds the client and logs a warning
+when no token file is set.
+
+No migration (`0052` unused), no route.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2354,6 +2395,11 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_K8S_CA_FILE` / `PAM_K8S_TOKEN_FILE` | — | With an explicit API server only (refused otherwise): its CA bundle; a token file re-read on every request |
 | `PAM_SIEM_URL` | *(empty)* | SIEM streaming (§2.24) to an HTTPS collector, NDJSON OCSF per batch: absolute `https://` (plain `http://` only on a loopback host, never with `PAM_REQUIRE_HTTPS`), no user information or fragment; exclusive with the next |
 | `PAM_SIEM_SYSLOG` | *(empty)* | SIEM streaming as RFC 5424 over TLS: exactly `tls://host:port` |
+| `PAM_AUTHZEN_URL` | *(empty)* | An external decision point (§2.46): `https://` (plain `http://` only on a loopback host), no user, query or fragment |
+| `PAM_AUTHZEN_TOKEN_FILE` | *(empty)* | Its bearer, read for every question; needs the URL |
+| `PAM_AUTHZEN_CA` | *(empty)* | PEM bundle verifying it; needs the URL; must hold a certificate |
+| `PAM_AUTHZEN_TIMEOUT_MS` | `2000` | One question's bound (100–30000) |
+| `PAM_AUTHZEN_SEND_ARGS` | `false` | Strict boolean: the arguments ride in `context.arguments`; needs the URL |
 | `PAM_SIEM_TOKEN_FILE` | *(empty)* | The collector's bearer, read for every batch; URL sink only; checked at start |
 | `PAM_SIEM_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each batch; URL sink only |
 | `PAM_SIEM_CA` | *(empty)* | PEM bundle verifying either sink; needs a sink; must hold a certificate |
@@ -2415,6 +2461,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `oauth.login_elicited` | 66 | actor is the agent: a call that failed because the session's user has no login on a per-user target was answered, to a client that declared URL-mode elicitation, with the URL of PAMvMCP's console; `target:`, `call:` (the failed call), `tool:`, and `user:` as on every row under the agent |
 | `run.stopped` | 57 | actor is the approver or administrator; `run:`, `agent:`, `by:`, `reason:` (quoted, bounded); through `mustAudit`, the stop taken back when the trail is down; alerted |
 | `policy.monitor_matched` / `policy.budget_exhausted` / `run.tainted` | 64 | actor is the agent. A rule marked `monitor` matched and decided nothing: `rule:`, `would:` (the effect it would have had), `tool:`, `call:`, `session:`, `owner:`, `reason:`; alerted. A rule's budget refused a call: `rule:`, `of:` (`rule` or `tool`), `tool:`, `call:`, `session:`, `owner:`, `calls:`, `per_minutes:`, `used:`, `until:`; alerted, and the call's own row is `broker.tool_call.denied`. A run executed a tool whose output is untrusted, once per run: `tool:`, `call:`, `session:`, `owner:`; not alerted. The first two are OCSF findings |
+| `policy.pdp_denied` | 68 | actor is the agent; the external decision point denied a call PAMvMCP's own policy did not: `rule:` (the rule that would have let it through), `would:` (`allow` or `require_approval`), `tool:`, `call:`, `session:`, `owner:`, `request:` (the question's `X-Request-ID`, also on the call's chain rows as `pdp_request:`), `reason:` (its `context.reason_admin`, bounded). Not alerted |
+| `policy.pdp_unreachable` | 68 | actor is the agent, alerted at most once a minute; the external decision point gave no answer to act on and the call was refused: the same fields, with `error:` in place of `reason:` |
 | `signal.received` | 57 | actor `system`; an identity provider's Security Event Token acted on: `issuer:`, `jti:`, `events:` (e.g. `caep:session-revoked`), `subject:`, `format:`, `effects:` (what was done: tokens refused before a time, a subject refused or accepted again, parked calls withdrawn, delegations revoked, an agent suspended); through `mustAudit`, the jti given back when the trail is down; alerted when anything was done |
 | `signal.refused` | 57 | actor `anonymous`; a SET that was not accepted (`ip:`, `reason:`), at most once a minute per address. An OCSF finding |
 | `oauth.token_rotated` | 48 | actor `system`; the authorization server rotated the refresh token and the vault was updated to match (`target:`, `cred:`, whom it is for). A swap that failed is `upstream.token_failed`, which is also what a refresh the server refuses writes, under the agent |
@@ -2744,6 +2792,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     failure ends the question and decides nothing; a call that left the queue takes its
     questions with it. An approver's authenticator holds one question at a time. No question
     stands that the trail does not record.
+60. The external decision point can only refuse (Phase 68). It is asked after the engine and
+    never about a call the engine denies; its permit leaves the engine's verdict as it was, an
+    approval still to be had included; its denial denies; and anything that is not a `200`
+    carrying a boolean decision for that request refuses the call. There is no setting that
+    lets a call through unasked. What it said, and the question's id, are on the call's chain
+    rows before anything runs; what it says for an administrator never reaches the agent.
 
 ## 7. Testing
 
@@ -2781,6 +2835,16 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 68:
+  - `authzen.TestEvaluate`, `TestWithoutMetadata`, `TestAnswersThatAreNoDecision`,
+    `TestMetadataRefusals`, `TestDecisionPointURL`, over `authzentest`.
+  - `config.TestAuthZENConfig`.
+  - `api.TestTheDecisionPointIsAskedToo` (the question's shape; a denial refuses what policy
+    allows; it is not asked about what policy denies; a what-if asks nobody),
+    `TestTheDecisionPointAndApprovals` (a permit leaves the approval; asked again at the
+    approval; a plan and its steps), `TestNoAnswerRefuses`, `TestArgumentsToTheDecisionPoint`.
+  - Fifty-eight mutation probes, each failing a named test.
+  - Not covered by a test: the lines of main that build the client from the configuration.
 - Phase 67:
   - `ciba.TestBackchannelRoundTrip`, `TestHintForms`, `TestAskRefusals`,
     `TestDiscoveryRefusals`, `TestBackchannelIDTokenRefusals`, `TestBackchannelDeclaration`,
@@ -2906,6 +2970,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 68 (v0.1.69).** An external decision point (§2.46, §5 `policy.pdp_denied`/`policy.pdp_unreachable`, `pdp:` and `pdp_request:` on chain rows, §6 invariant 60, five `PAM_AUTHZEN_*` variables). New `internal/authzen` (`Client.Evaluate`, `ValidURL`, metadata), `broker/external.go` (`WithDecisionPoint`, `external`, `question`, `ErrDecisionPoint`, `refusalOf`), `policy.Decision.External`, `refusedNow` returns the second answer. No migration. |
 | 2026-12-01 | **Phase 67 (v0.1.68).** Approvals on the approver's phone (§2.45, §5 `approval.backchannel_asked`/`_ended`/`_refused`, `via:backchannel`, §6 invariant 59). New `internal/ciba` (`Discover`, `Ask`, `Poll`, `Hint`, `BindingMessage`, `Refused`); `jwtid.Backchannel`, `VerifyBackchannelIDToken`, `BackchannelIssuers`; `api/backchannel.go` (`queueQuestions`, `TickBackchannel`, `backchannelStep`, `mayBeAsked`, `ask`, `answered`), `eligibleNow` shared with the links; `store.BackchannelStore`, migration `0051_backchannel`; `PendingApproval.Asked`. |
 | 2026-12-01 | **Phase 66 (v0.1.67).** Parked calls as tasks, a missing login as a URL (§2.44, §5 `oauth.login_elicited`, §6 invariant 58). `mcp/tasks.go` (`ExtensionTasks`, `ResultTask`, `ResultInputRequired`, `DeclaresExtension`, `ElicitsURL`, `MissingExtension`), `mirroredName` for the task methods; `api/tasks.go` (`taskMethods`, `asTask`, `taskID`, `parseTaskID`), `api/elicit.go` (`elicitMethods`, `consoleURL`, `loginTargetOf`); `modernDispatcher` takes what the request declared; `broker.ReasonWithdrawn`. No migration. |
 | 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§2.43, §5 `auth.dpop_refused`, `proof:dpop`, `dpop:` on `agent.create`/`agent.updated`, §6 invariant 57). New package `dpop` (`Verify`, `Proof`, `Hash`, `Window`, `Skew`) and `dpoptest`; `jwtid/jwk.go` (`PublicJWK`, `Thumbprint`, `ValidThumbprint`, `CheckSignature`, `confirmation`), `Claims.JKT`; `agentid.Identity.ProofRequired`/`ProofJKT`/`Proven`; `api/dpop.go` (`credentialOf`, `doorURL`, `proven`, `proofRefused`, `agentDPoP`, `setAgentDPoP`, `SweepProofs`); `policy.Caller.Proven`; `store.AgentKey.DPoPRequired`/`DPoPJKT`, `ParkedCall.Proven`, `ProofStore` (migration `0049_dpop`). |

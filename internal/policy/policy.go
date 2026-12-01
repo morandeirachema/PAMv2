@@ -282,6 +282,10 @@ type Decision struct {
 	// Tainted says the verdict was an allow that a tainted run's privileged
 	// call turned into an approval: Approvers are then the taint section's.
 	Tainted bool
+	// External is what a decision point outside the engine said of the call
+	// when the broker put it there too (Phase 68), for the record. The
+	// engine never sets it.
+	External string
 }
 
 // Engine holds an ordered, validated rule set.

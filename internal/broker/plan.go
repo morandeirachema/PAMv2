@@ -125,7 +125,7 @@ func (b *Broker) judgePlan(ctx context.Context, id *agentid.Identity, run string
 		// governs.
 		d, err := b.decide(ctx, id, run, st.Tool, st.Args)
 		if err != nil {
-			return nil, fmt.Sprintf("step %d (%s) could not be judged: %s", i, st.Tool, reasonPolicyState)
+			return nil, fmt.Sprintf("step %d (%s) could not be judged: %s", i, st.Tool, refusalOf(err))
 		}
 		if d.Effect == policy.EffectDeny {
 			return nil, fmt.Sprintf("step %d (%s) is denied by policy: %s", i, st.Tool, d.Reason)
@@ -139,10 +139,10 @@ func (b *Broker) judgePlan(ctx context.Context, id *agentid.Identity, run string
 func (b *Broker) processPlan(ctx context.Context, id *agentid.Identity, c Call, out Outcome) Outcome {
 	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
 	if err != nil {
-		b.log.Error("policy state unreadable; refusing the plan", "call", out.CallID, "err", err)
-		return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+		b.log.Error("the plan could not be judged; refusing it", "call", out.CallID, "err", err)
+		return b.finish(ctx, id, c, out, StatusFailed, refusalOf(err), false)
 	}
-	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
+	out.RuleID, out.Scope, out.Reason, out.external = d.RuleID, d.Scope, d.Reason, d.External
 	b.reportMonitored(ctx, id, c, out.CallID, d)
 	if d.Effect == policy.EffectDeny {
 		return b.finish(ctx, id, c, out, StatusDenied, d.Reason, false)
@@ -309,32 +309,35 @@ func (b *Broker) spendPlanStep(ctx context.Context, id *agentid.Identity, c Call
 // asks, else why not. Policy may now deny the call, or ask for a human the
 // approver is not; a plan is judged again whole, every step, and its approver
 // must be one every step that needs a human still accepts.
-func (b *Broker) refusedNow(ctx context.Context, id *agentid.Identity, c Call, a Approver) string {
+//
+// The second value is what the external decision point said of the call at
+// this asking (Phase 68), for the rows that follow.
+func (b *Broker) refusedNow(ctx context.Context, id *agentid.Identity, c Call, a Approver) (string, string) {
 	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
 	if err != nil {
-		return "policy, asked again at the approval, could not be: " + reasonPolicyState
+		return "policy, asked again at the approval, could not be: " + refusalOf(err), ""
 	}
 	if d.Effect == policy.EffectDeny {
-		return "policy, asked again at the approval, denies this call: " + d.Reason
+		return "policy, asked again at the approval, denies this call: " + d.Reason, d.External
 	}
 	if c.Tool == PlanTool && b.plans != nil {
 		_, _, steps, err := parsePlan(c.Args)
 		if err != nil {
-			return "the plan, judged again at its approval, is refused: " + err.Error()
+			return "the plan, judged again at its approval, is refused: " + err.Error(), d.External
 		}
 		judged, why := b.judgePlan(ctx, id, c.SessionID, steps)
 		if why != "" {
-			return "the plan, judged again at its approval, is refused: " + why
+			return "the plan, judged again at its approval, is refused: " + why, d.External
 		}
 		if groups, needs, _ := planGroups(d, judged); needs > 0 && !approverPermitted(a, groups) {
-			return fmt.Sprintf("policy, asked again at the approval, wants this plan approved by %s", strings.Join(groups, ", "))
+			return fmt.Sprintf("policy, asked again at the approval, wants this plan approved by %s", strings.Join(groups, ", ")), d.External
 		}
-		return ""
+		return "", d.External
 	}
 	if d.Effect == policy.EffectRequireApproval && !approverPermitted(a, d.Approvers) {
-		return fmt.Sprintf("policy, asked again at the approval, wants this call approved by %s", strings.Join(d.Approvers, ", "))
+		return fmt.Sprintf("policy, asked again at the approval, wants this call approved by %s", strings.Join(d.Approvers, ", ")), d.External
 	}
-	return ""
+	return "", d.External
 }
 
 // PlanView is a parked plan as a human reads it before deciding (Phase 58):

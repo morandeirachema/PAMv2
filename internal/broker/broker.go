@@ -209,6 +209,9 @@ type Outcome struct {
 	// it would be told without the stop.
 	stopped    bool
 	stopReason string
+	// external is what the external decision point said of the call (Phase
+	// 68), as its chain rows carry it.
+	external string
 }
 
 const maxRemembered = 4096
@@ -258,6 +261,10 @@ type Broker struct {
 	// 64), and onPolicy hears what it did.
 	across   AcrossStore
 	onPolicy func(ctx context.Context, id *agentid.Identity, ev PolicyEvent)
+	// pdp is the external decision point every call policy does not deny is
+	// put to as well, and pdpArgs whether it is sent the arguments (Phase 68).
+	pdp     DecisionPoint
+	pdpArgs bool
 
 	mu    sync.Mutex
 	calls map[string]Outcome
@@ -566,6 +573,9 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 		}
 	}
 
+	// What an external decision point says of the call is recorded under it
+	// (Phase 68).
+	ctx = withJudgedCall(ctx, out.CallID)
 	// A plan is judged step by step and parked as one approval (Phase 58).
 	if c.Tool == PlanTool && b.plans != nil {
 		return b.processPlan(ctx, id, c, out)
@@ -575,10 +585,10 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	// that cannot be read refuses the call.
 	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
 	if err != nil {
-		b.log.Error("policy state unreadable; refusing tool call", "call", out.CallID, "err", err)
-		return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+		b.log.Error("the call could not be judged; refusing tool call", "call", out.CallID, "err", err)
+		return b.finish(ctx, id, c, out, StatusFailed, refusalOf(err), false)
 	}
-	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
+	out.RuleID, out.Scope, out.Reason, out.external = d.RuleID, d.Scope, d.Reason, d.External
 	// A monitor rule that matched is on record whatever the verdict.
 	b.reportMonitored(ctx, id, c, out.CallID, d)
 	switch d.Effect {
@@ -777,6 +787,11 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 	detail := fmt.Sprintf("call:%s tool:%s args_sha256:%s%s", out.CallID, Field(c.Tool, 64), argsHash, summary)
 	if out.RuleID != "" {
 		detail += " rule:" + Field(out.RuleID, 64)
+	}
+	if out.external != "" {
+		// What the external decision point said of the call (Phase 68),
+		// server-built: `pdp:permit` or `pdp:deny`, and the question's id.
+		detail += " " + out.external
 	}
 	if approver := ApprovedBy(ctx); approver != "" && action == ActionToolCallRequested {
 		detail += " approver:" + Field(approver, 64)

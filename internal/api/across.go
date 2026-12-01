@@ -43,6 +43,20 @@ func (s *Server) onPolicyEvent(ctx context.Context, id *agentid.Identity, ev bro
 		// follows from it, a privileged call parked, alerts as every parked
 		// call does.
 		s.audit(ctx, id.AgentName, store.ActionRunTainted, where+" owner:"+broker.Field(id.OnBehalfOf, 64))
+	case broker.PolicyPDPDenied:
+		// The decision point's own reason is for an administrator: it is on
+		// this row and nowhere the agent reads. Not alerted: a denial is a
+		// decision point doing its work, and the call's own denial alerts.
+		s.audit(ctx, id.AgentName, store.ActionDecisionPointDenied, fmt.Sprintf("rule:%s would:%s %s owner:%s request:%s reason:%s",
+			broker.Field(ev.RuleID, 64), ev.Effect, where, broker.Field(id.OnBehalfOf, 64), broker.Field(ev.Request, 64), broker.Field(ev.Reason, 300)))
+	case broker.PolicyPDPFailed:
+		s.audit(ctx, id.AgentName, store.ActionDecisionPointUnreachable, fmt.Sprintf("rule:%s would:%s %s owner:%s request:%s error:%s",
+			broker.Field(ev.RuleID, 64), ev.Effect, where, broker.Field(id.OnBehalfOf, 64), broker.Field(ev.Request, 64), broker.Field(ev.Reason, 300)))
+		// Every call is being refused while it lasts: a human should hear of
+		// it now, once a minute and not once a call.
+		if s.pdpMemo.due("pdp", time.Now()) {
+			s.alert(ctx, store.ActionDecisionPointUnreachable, "system", "the external decision point gives no answer: every call policy does not deny is refused until it does ("+broker.Field(ev.Reason, 200)+")")
+		}
 	}
 }
 

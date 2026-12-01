@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func setMinimal(t *testing.T) {
@@ -457,5 +458,52 @@ func TestSIEMConfig(t *testing.T) {
 	t.Setenv("PAM_POLICY_FILE", "")
 	if _, err := Load(); err != nil {
 		t.Fatalf("export on an administration-only instance: %v", err)
+	}
+}
+
+// Phase 68: an external decision point is off unless its URL is set, takes a
+// URL a bearer may be sent to and a bound that bounds, and nothing of it is
+// set without it.
+func TestAuthZENConfig(t *testing.T) {
+	setMinimal(t)
+	cfg, err := Load()
+	if err != nil || cfg.AuthZENURL != "" || cfg.AuthZENTimeout != 2*time.Second || cfg.AuthZENSendArgs {
+		t.Fatalf("default: %+v %v", cfg, err)
+	}
+	for _, alone := range []string{"PAM_AUTHZEN_TOKEN_FILE", "PAM_AUTHZEN_CA"} {
+		t.Setenv(alone, "/run/secrets/x")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "need PAM_AUTHZEN_URL") {
+			t.Fatalf("%s alone: %v", alone, err)
+		}
+		t.Setenv(alone, "")
+	}
+	t.Setenv("PAM_AUTHZEN_SEND_ARGS", "true")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "need PAM_AUTHZEN_URL") {
+		t.Fatalf("PAM_AUTHZEN_SEND_ARGS alone: %v", err)
+	}
+	t.Setenv("PAM_AUTHZEN_URL", " https://pdp.example.com/tenant1 ")
+	t.Setenv("PAM_AUTHZEN_TOKEN_FILE", "/run/secrets/pdp")
+	t.Setenv("PAM_AUTHZEN_TIMEOUT_MS", "750")
+	cfg, err = Load()
+	if err != nil || cfg.AuthZENURL != "https://pdp.example.com/tenant1" || cfg.AuthZENTokenFile != "/run/secrets/pdp" || cfg.AuthZENTimeout != 750*time.Millisecond || !cfg.AuthZENSendArgs {
+		t.Fatalf("set: %+v %v", cfg, err)
+	}
+	for _, v := range []string{"http://pdp.example.com", "https://pdp.example.com?x=1", "https://u:p@pdp.example.com", "pdp.example.com", "https://pdp.example.com/#a"} {
+		t.Setenv("PAM_AUTHZEN_URL", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_AUTHZEN_URL") {
+			t.Fatalf("PAM_AUTHZEN_URL=%s: %v", v, err)
+		}
+	}
+	t.Setenv("PAM_AUTHZEN_URL", "http://127.0.0.1:8181")
+	for _, v := range []string{"0", "99", "30001", "-5", "fast"} {
+		t.Setenv("PAM_AUTHZEN_TIMEOUT_MS", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_AUTHZEN_TIMEOUT_MS") {
+			t.Fatalf("PAM_AUTHZEN_TIMEOUT_MS=%s: %v", v, err)
+		}
+	}
+	t.Setenv("PAM_AUTHZEN_TIMEOUT_MS", "100")
+	t.Setenv("PAM_AUTHZEN_SEND_ARGS", "yes")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_AUTHZEN_SEND_ARGS") {
+		t.Fatalf("a loose boolean: %v", err)
 	}
 }
