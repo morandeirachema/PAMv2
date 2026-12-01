@@ -54,7 +54,7 @@ de fósforo verde** sin concesiones, porque tocar un PAM debe *sentirse* serio.
 
 Construido fase a fase con una regla: **cada fase es funcional de principio a fin** — arranca,
 pasa los tests y se despliega como Infraestructura-como-Código. El **[roadmap](ROADMAP.md)**
-abarca de la 0 a la 227 y de la 229 a la 299, **se han entregado todas las fases**, y la release etiquetada y
+abarca de la 0 a la 227 y de la 229 a la 300, **se han entregado todas las fases**, y la release etiquetada y
 firmada con cosign vigente es la
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 la primera fue la v0.10.0, el 2026-07-28). Lo que eso suma:
@@ -167,7 +167,7 @@ resultado.
 
 ## Qué funciona hoy
 
-Fases 0–227 y 229–299, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
+Fases 0–227 y 229–300, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
 
 ### Identidad y acceso
 
@@ -578,8 +578,8 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   que coinciden con la lista de comandos denegados, sin reproducirla).
   Desde la 297 cada fila de auditoría de una conexión por el proxy lleva el
   identificador de su sesión, y el resumen enumera con él el resto de filas
-  de esa sesión; las sesiones que aloja el servidor de la API (visor
-  RDP/VNC, WinRM por REST, herramientas del broker) aún no lo llevan. De las
+  de esa sesión; desde la 300 también las sesiones que aloja el servidor de
+  la API (visor RDP/VNC, WinRM por REST, herramientas del broker). De las
   notas de versión de BeyondTrust (26.2–26.3) salen cuatro filas más:
   entregadas las **credenciales TOTP** (298: la bóveda guarda la semilla y
   entrega el código vigente, nunca la semilla); abiertas la justificación
