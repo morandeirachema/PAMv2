@@ -362,6 +362,12 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// the two is the transport, never the policy — and decrypts just-in-time only
 	// if all pass. refuse() maps whatever it returns to SQL Server's own refusal.
 	credUser, targetName := splitLogin(loginName)
+	// One id for everything this connection writes to the trail from here on
+	// (Phase 297): minted BEFORE admission, so the row that admits the session
+	// — or refuses it — carries the same id as every row after it, and passed
+	// to the registry so the id a supervisor watches and kills by is the id in
+	// the trail.
+	ctx = session.WithID(ctx, session.NewID())
 	res := m.gate.admit(ctx, admitRequest{
 		principal:      principal,
 		targetName:     targetName,
@@ -418,6 +424,7 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	var sid string
 	if m.sessions != nil {
 		sid = m.sessions.Register(session.Info{
+			ID:    session.IDFrom(ctx),
 			Actor: actor, Target: target.Name, Protocol: "mssql", Remote: remote, Started: time.Now(),
 			Deadline: res.bounds.deadline, DeadlineReason: res.bounds.reason,
 		}, func() { conn.Close(); up.conn.Close() })

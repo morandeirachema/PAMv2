@@ -123,7 +123,14 @@ func (r *Registry) AllowNew(actor string) bool {
 // is also upserted into the shared inventory so every replica's listing shows
 // it (best-effort; the heartbeat repairs a missed write).
 func (r *Registry) Register(info Info, kill func()) string {
-	id := randID()
+	// A caller that already minted the session's id — so that the audit rows
+	// written BEFORE registration, the admission above all, carry the same id
+	// as everything after it (Phase 297) — passes it in. Everyone else gets a
+	// fresh one, as before.
+	id := info.ID
+	if id == "" {
+		id = randID()
+	}
 	info.ID = id
 	// Normalize the start time to UTC at the one choke point every session
 	// enters through (the SSH/DB/MSSQL proxies, the RDP/VNC viewer and the

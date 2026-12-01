@@ -106,7 +106,7 @@ func TestWinRMShellThroughProxy(t *testing.T) {
 	// session.end lands when the connection, not the channel, closes.
 	client.Close()
 	waitForAuditDetail(t, st, "session.end", "target:win-01 protocol:winrm")
-	if _, rec := waitForAudit(t, st, "session.record"); !strings.HasPrefix(rec, "target:win-01 cred_user:Administrator file:") || !strings.HasSuffix(rec, " protocol:winrm") {
+	if _, rec := waitForAudit(t, st, "session.record"); !strings.HasPrefix(rec, "target:win-01 cred_user:Administrator file:") || !sessionStampedTail(rec, " protocol:winrm") {
 		t.Fatalf("session.record detail = %q", rec)
 	}
 }
@@ -280,4 +280,24 @@ func tail(s string, n int) string {
 		return s
 	}
 	return s[len(s)-n:]
+}
+
+// sessionStampedTail reports whether an audit detail ends with want followed
+// by the session id every row of a connection carries since Phase 297 — the
+// last field of the row, sixteen hex characters.
+func sessionStampedTail(detail, want string) bool {
+	i := strings.LastIndex(detail, " session:")
+	if i < 0 || !strings.HasSuffix(detail[:i], want) {
+		return false
+	}
+	id := detail[i+len(" session:"):]
+	if len(id) != 16 {
+		return false
+	}
+	for _, c := range id {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
 }

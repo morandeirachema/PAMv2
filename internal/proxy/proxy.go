@@ -913,6 +913,12 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if principal.TerminalOnly && isLoopbackAddr(sconn.RemoteAddr()) {
 		serving = auth.ScopeTerminal
 	}
+	// One id for everything this connection writes to the trail from here on
+	// (Phase 297): minted BEFORE admission, so the row that admits the session
+	// — or refuses it — carries the same id as every row after it, and passed
+	// to the registry so the id a supervisor watches and kills by is the id in
+	// the trail.
+	ctx = session.WithID(ctx, session.NewID())
 	res := p.gate.admit(ctx, admitRequest{
 		principal:  principal,
 		targetName: ext["target"],
@@ -1031,6 +1037,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	var sid string
 	if p.sessions != nil {
 		sid = p.sessions.Register(session.Info{
+			ID:    session.IDFrom(ctx),
 			Actor: actor, Target: target.Name, Protocol: "ssh", Remote: remote, Started: time.Now(),
 			CredUser: cred.Username, Deadline: res.bounds.deadline, DeadlineReason: res.bounds.reason,
 		}, func() { sconn.Close() })
@@ -2052,6 +2059,9 @@ func (p *Proxy) serveSessionChannels(ctx context.Context, sconn *ssh.ServerConn,
 	var sid string
 	if p.sessions != nil {
 		info.Started = time.Now()
+		if info.ID == "" {
+			info.ID = session.IDFrom(ctx) // the id admission was audited under (Phase 297)
+		}
 		sid = p.sessions.Register(info, func() { sconn.Close() })
 		defer p.sessions.Remove(sid)
 	}
