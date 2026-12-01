@@ -433,6 +433,7 @@ func run() error {
 		// A human's own assistant may read through /admin/mcp (Phase 30).
 		opts.AdminMCP = cfg.AdminMCP
 		opts.AllowedOrigins = cfg.MCPAllowedOrigins // Phase 55: the Origin check
+		opts.MCPURL = cfg.MCPURL                    // gap G78: what a proof of possession is held to
 		if cfg.AdminMCP {
 			log.Info("administration MCP on: /admin/mcp serves read-only tools to human tokens on the administration listener")
 		}

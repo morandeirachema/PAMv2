@@ -507,3 +507,26 @@ func TestAuthZENConfig(t *testing.T) {
 		t.Fatalf("a loose boolean: %v", err)
 	}
 }
+
+// Gap G78: the address a proof of possession is held to is a URL agents can
+// reach, and nothing looser.
+func TestMCPURL(t *testing.T) {
+	setMinimal(t)
+	if cfg, err := Load(); err != nil || cfg.MCPURL != "" {
+		t.Fatalf("default: %q %v", cfg.MCPURL, err)
+	}
+	t.Setenv("PAM_MCP_URL", " https://pam.example.com/mcp ")
+	if cfg, err := Load(); err != nil || cfg.MCPURL != "https://pam.example.com/mcp" {
+		t.Fatalf("set: %q %v", cfg.MCPURL, err)
+	}
+	for _, v := range []string{"http://pam.example.com/mcp", "pam.example.com/mcp", "https://pam.example.com/mcp?x=1", "https://u:p@pam.example.com/mcp", "https://pam.example.com/mcp#a"} {
+		t.Setenv("PAM_MCP_URL", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_MCP_URL") {
+			t.Fatalf("PAM_MCP_URL=%s: %v", v, err)
+		}
+	}
+	t.Setenv("PAM_MCP_URL", "http://127.0.0.1:8080/mcp")
+	if _, err := Load(); err != nil {
+		t.Fatalf("a loopback address: %v", err)
+	}
+}

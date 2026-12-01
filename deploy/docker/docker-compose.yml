@@ -86,6 +86,9 @@ services:
       # PAM_APPROVAL_LINKS: "true"
       # PAM_PUBLIC_URL: https://pam.example.com   # also where an OAuth login's callback lands (usable without the links)
       # PAM_OAUTH_PRIVATE_HOSTS: idp.internal     # private hosts an upstream's OAuth login may name (its authorization server)
+      # The MCP endpoint as agents reach it: what a DPoP proof is held to. Set it as soon
+      # as an agent is bound to a key (dpop), unless PAM_OAUTH_RESOURCE is set
+      # PAM_MCP_URL: https://pam.example.com:8443/mcp
       # An external decision point (AuthZEN 1.0): every call policy does not deny is
       # evaluated there too, both must permit, and no answer refuses the call
       # PAM_AUTHZEN_URL: https://pdp.example.com

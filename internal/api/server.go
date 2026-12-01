@@ -65,7 +65,11 @@ type Options struct {
 	// verifier behind Issuers must then also RequireAudience it. Empty leaves
 	// every earlier behaviour untouched. OAuthAuthorizationServers overrides
 	// the advertised issuers (default: every configured issuer).
-	OAuthResource             string
+	OAuthResource string
+	// MCPURL is the agent listener's MCP endpoint as agents reach it: what a
+	// proof of possession is held to when no resource identifier is
+	// configured (gap G78).
+	MCPURL                    string
 	OAuthAuthorizationServers []string
 	// SplitMCP serves /mcp only through MCPHandler (a second listener) so the
 	// agent surface can sit on a different network from administration.

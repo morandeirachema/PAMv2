@@ -51,6 +51,7 @@ type sent struct {
 	method             string
 	params             any
 	httpMethod, path   string // POST /mcp unless set
+	host               string // the Host header, the server's own unless set
 }
 
 // send returns the status, the decoded JSON-RPC answer of a 200, the session
@@ -67,6 +68,9 @@ func (h *mcpHarness) send(m sent) (int, map[string]any, string, string) {
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": m.method, "params": m.params})
 	req, _ := http.NewRequest(m.httpMethod, h.srv.URL+m.path, bytes.NewReader(body))
 	req.Header.Set("Authorization", m.scheme+" "+m.credential)
+	if m.host != "" {
+		req.Host = m.host
+	}
 	for _, p := range m.proofs {
 		req.Header.Add("DPoP", p)
 	}
@@ -456,5 +460,58 @@ func TestProofTravelsWithTheCall(t *testing.T) {
 	}
 	if status, _, _, body := h.send(with(handed, sent{})); status != 200 {
 		t.Fatalf("a delegated bearer with the child's proof: %d %s", status, body)
+	}
+}
+
+// TestAProofIsHeldToTheServersOwnAddress (gap G78): the address a proof must
+// have been made for is one PAMvMCP knows, never one the sender names. A
+// proof made for another server, relayed with that server's name in the
+// Host header, is refused; with PAM_MCP_URL set that address is the one,
+// whatever the request says of itself; and with nothing set a proof is
+// taken only on this machine's own address.
+func TestAProofIsHeldToTheServersOwnAddress(t *testing.T) {
+	bound := func(h *mcpHarness, key *dpoptest.Key) string {
+		t.Helper()
+		var out map[string]any
+		h.want(h.do("POST", "/api/agents", adminKey, map[string]any{"name": "prover", "owner": "alice", "dpop": map[string]any{"required": true, "jwk": key.JWK()}}, &out), 201)
+		return out["key"].(string)
+	}
+	// Nothing configured: the door is where the test reaches it, a loopback
+	// address, and a proof for it is good.
+	h := newMCPHarnessWith(t, proofPolicy, nil)
+	key := dpoptest.New(t)
+	secret := bound(h, key)
+	if status, _, _, body := h.send(sent{scheme: "DPoP", credential: secret, proofs: []string{key.Proof("POST", h.door(), secret, dpoptest.Options{})}}); status != 200 {
+		t.Fatalf("a proof for the door on this machine: %d %s", status, body)
+	}
+	// The same agent, phished: it made a proof for a relay's address. The
+	// relay presents it here and says, in the Host header, that here is
+	// there.
+	const relay = "relay.evil.example"
+	for _, door := range []string{"http://" + relay + "/mcp", "https://" + relay + "/mcp"} {
+		if status, _, _, _ := h.send(sent{scheme: "DPoP", credential: secret, host: relay, proofs: []string{key.Proof("POST", door, secret, dpoptest.Options{})}}); status != 401 {
+			t.Fatalf("a proof made for %s, relayed with its name as the Host: %d", door, status)
+		}
+	}
+	if n := countTrail(t, h.st, "prover", store.ActionProofRefused, "PAM_MCP_URL"); n != 1 {
+		t.Fatalf("%d rows say there is no address to hold the proof to", n)
+	}
+
+	// The address set: proofs are held to it, and to nothing the request
+	// says of itself.
+	const door = "https://pam.example.test/mcp"
+	h = newMCPHarnessWith(t, proofPolicy, func(o *api.Options) { o.MCPURL = door })
+	secret = bound(h, key)
+	if status, _, _, body := h.send(sent{scheme: "DPoP", credential: secret, host: relay, proofs: []string{key.Proof("POST", door, secret, dpoptest.Options{})}}); status != 200 {
+		t.Fatalf("a proof for the address set: %d %s", status, body)
+	}
+	for name, m := range map[string]sent{
+		"a proof for where the request arrived": {proofs: []string{key.Proof("POST", h.door(), secret, dpoptest.Options{})}},
+		"a proof for the relay, as the relay":   {host: relay, proofs: []string{key.Proof("POST", "https://"+relay+"/mcp", secret, dpoptest.Options{})}},
+	} {
+		m.scheme, m.credential = "DPoP", secret
+		if status, _, _, _ := h.send(m); status != 401 {
+			t.Fatalf("%s: %d", name, status)
+		}
 	}
 }

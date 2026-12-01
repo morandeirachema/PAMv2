@@ -103,6 +103,7 @@ message naming the variable.
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
 | `PAM_AGENT_ISSUERS_FILE` | *(empty)* | Trusted token issuers for bound agents (§6.3.1): YAML `issuers: [{issuer, jwks_url \| jwks_file, audience, ca_file}]`; reloaded like the policy. With it set, an agent may be bound to an issuer and subject and authenticate with that issuer's tokens instead of a key |
 | `PAM_OAUTH_RESOURCE` | *(empty)* | OAuth 2.1 resource identifier of the agent listener (§6.3.2); needs `PAM_AGENT_ISSUERS_FILE`, https under `PAM_REQUIRE_HTTPS` |
+| `PAM_MCP_URL` | *(empty)* | The MCP endpoint as agents reach it (`https://pam.example.com/mcp`; plain `http://` only on a loopback host): the address a proof of possession is held to (§6.3.6) when `PAM_OAUTH_RESOURCE` is not set. Needed as soon as an agent is bound to a key and PAMvMCP is reached by a name |
 | `PAM_OAUTH_AUTHORIZATION_SERVERS` | *(issuers)* | Comma-separated authorization servers to advertise instead of every configured issuer |
 | `PAM_K8S_DISCOVERY` | `off` | Kubernetes discovery (§6.3.3): `in-cluster` (the pod's own service account), or an API server `https://host:port` with the two files below; needs `PAM_AGENT_ISSUERS_FILE` and the MCP front door |
 | `PAM_K8S_ISSUER` | — | The cluster's service-account token issuer; required with discovery and must be one of `PAM_AGENT_ISSUERS_FILE`'s (checked at start) |
@@ -953,9 +954,13 @@ fragment aside), `iat` (within the last 60 seconds; 30 seconds of clock skew), `
 and `ath` (the base64url SHA-256 of the credential it accompanies). PAMvMCP checks, in order:
 the signature by the key in the header; the method and URL; the window; that it was made for
 this credential; that its key is the one the credential is bound to; and that this `jti` was
-never seen from this key, on any replica. **`htu` is the URL your clients use**: set
-`PAM_OAUTH_RESOURCE` to it (§6.3.2) whenever PAMvMCP is behind a proxy or a load balancer;
-without it PAMvMCP compares with the URL the request arrived at.
+never seen from this key, on any replica. **`htu` is the URL your clients use, and PAMvMCP
+must be told it**: `PAM_OAUTH_RESOURCE` (§6.3.2) when it is an OAuth resource, else
+`PAM_MCP_URL` (for example `https://pam.example.com/mcp`). It is never read from the request:
+the `Host` header is the sender's word, and a proof an agent was lured into making for another
+server would otherwise be good here for whoever relayed it. With neither set, a proof is taken
+only on a loopback address, as when you run PAMvMCP on your own machine; anywhere else a bound
+credential is refused and the trail says to set `PAM_MCP_URL`.
 
 What is refused, each as the same opaque `401` a bad key gets: the credential alone; the
 credential as `Bearer`, with a proof or without; no proof or two; another key's proof; a proof

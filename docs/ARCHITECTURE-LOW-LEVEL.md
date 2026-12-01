@@ -2143,7 +2143,9 @@ names a key, and the key is the token's. `DelegatedIdentity`: the child's row. N
 **`api`.** `agentAuth` splits the header with `credentialOf` (`Bearer` or `DPoP`), verifies the
 credential as before, then `proven(r, id, scheme, credential)`: a credential bound to no key
 must be a bearer; a bound one must be `DPoP`, with exactly one `DPoP` header, a proof `Verify`
-accepts for `r.Method` and `doorURL(r)` (`PAM_OAUTH_RESOURCE`, else the request's own URL), by
+accepts for `r.Method` and `doorURL(r)` (`PAM_OAUTH_RESOURCE`, else `PAM_MCP_URL`, else the
+request's own URL only when its host is a loopback one, else nothing and the credential is
+refused: the `Host` header is never what a proof is held to, gap G78), by
 `ProofJKT`, and not spent (`store.SpendDPoPProof`, keyed by thumbprint and `jti`). A spend that
 fails for any reason but a replay is `503`; every refusal is the opaque `401`, counted by the
 failure limiter, logged with its reason, and recorded by `proofRefused` (`auth.dpop_refused`,
@@ -2405,6 +2407,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_AUTHZEN_CA` | *(empty)* | PEM bundle verifying it; needs the URL; must hold a certificate |
 | `PAM_AUTHZEN_TIMEOUT_MS` | `2000` | One question's bound (100–30000) |
 | `PAM_AUTHZEN_SEND_ARGS` | `false` | Strict boolean: the arguments ride in `context.arguments`; needs the URL |
+| `PAM_MCP_URL` | *(empty)* | The MCP endpoint as agents reach it: what a DPoP proof's `htu` is held to without `PAM_OAUTH_RESOURCE` (§2.43, gap G78); `https://` (plain `http://` only on a loopback host), no user, query or fragment |
 | `PAM_SIEM_TOKEN_FILE` | *(empty)* | The collector's bearer, read for every batch; URL sink only; checked at start |
 | `PAM_SIEM_SECRET` | *(empty)* | HMAC-SHA256 key for `X-PAMvMCP-Signature` on each batch; URL sink only |
 | `PAM_SIEM_CA` | *(empty)* | PEM bundle verifying either sink; needs a sink; must hold a certificate |
