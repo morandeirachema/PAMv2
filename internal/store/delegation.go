@@ -39,6 +39,10 @@ type Delegation struct {
 	// SessionUserIssuer is the issuer whose token named SessionUser (Phase
 	// 50); it travels with the user down the chain.
 	SessionUserIssuer string `json:"session_user_issuer,omitempty"`
+	// Actors are the actors the root session's token passed through before
+	// the root agent (Phase 62; see ParkedCall.Actors). Every link carries
+	// the same list, and the child's rows record it.
+	Actors string `json:"actors,omitempty"`
 }
 
 // Delegation states, as Status reports them.

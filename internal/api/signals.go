@@ -156,15 +156,17 @@ func shortEvent(uri string) string {
 }
 
 // actOnSignal applies the SET's events to the subject it names: a person of
-// a `delegation: user` issuer, and an agent bound to the issuer and subject.
+// a `delegation: user` issuer, and every agent that is that subject of the
+// issuer's: the one bound to the issuer and subject, and each one another
+// issuer's tokens name as that subject at this issuer (`act.iss`, Phase 62).
 // It returns what was done, as the record says it.
 func (s *Server) actOnSignal(ctx context.Context, v *jwtid.Verifier, set *jwtid.SET) string {
 	if set.Subject == "" {
 		return "none"
 	}
 	person := slices.Contains(v.UserIssuers(), set.Issuer)
-	agent, _ := s.store.GetAgentKeyByBinding(ctx, set.Issuer, set.Subject)
-	if !person && agent == nil {
+	agents := s.agentsNamedAt(ctx, set.Issuer, set.Subject)
+	if !person && len(agents) == 0 {
 		return "none"
 	}
 	var done []string
@@ -176,22 +178,24 @@ func (s *Server) actOnSignal(ctx context.Context, v *jwtid.Verifier, set *jwtid.
 			revoked := s.revokeDelegationsOfUser(ctx, set.Issuer, set.Subject)
 			done = append(done, fmt.Sprintf("user_parked_withdrawn:%d user_delegations_revoked:%d", parked, revoked))
 		}
-		if agent != nil {
+		for _, agent := range agents {
 			parked := s.opts.Broker.WithdrawAllOf(ctx, agent.Name, why)
 			revoked := s.revokeDelegationsOf(ctx, agent.Name, "system")
 			done = append(done, fmt.Sprintf("agent:%s parked_withdrawn:%d delegations_revoked:%d", agent.Name, parked, revoked))
 		}
 	}
 	suspend := func(why string) {
-		if agent == nil || !agent.Active(time.Now()) {
-			return
+		for _, agent := range agents {
+			if !agent.Active(time.Now()) {
+				continue
+			}
+			if err := s.store.SetAgentKeyDisabled(ctx, agent.ID, true); err != nil {
+				s.log.Error("a shared signal's suspension failed", "agent", agent.Name, "err", err)
+				continue
+			}
+			_ = s.mustAudit(ctx, "system", ActionAgentSuspended, fmt.Sprintf("agent:%s id:%d owner:%s reason:signal issuer:%s event:%s", agent.Name, agent.ID, agent.Owner, broker.Field(set.Issuer, 256), why))
+			done = append(done, "agent_suspended:"+agent.Name)
 		}
-		if err := s.store.SetAgentKeyDisabled(ctx, agent.ID, true); err != nil {
-			s.log.Error("a shared signal's suspension failed", "agent", agent.Name, "err", err)
-			return
-		}
-		_ = s.mustAudit(ctx, "system", ActionAgentSuspended, fmt.Sprintf("agent:%s id:%d owner:%s reason:signal issuer:%s event:%s", agent.Name, agent.ID, agent.Owner, broker.Field(set.Issuer, 256), why))
-		done = append(done, "agent_suspended:"+agent.Name)
 	}
 	for _, t := range []string{EventSessionRevoked, EventCredentialChange, EventAccountDisabled, EventAccountEnabled, EventAccountPurged} {
 		if _, ok := set.Events[t]; !ok {
@@ -235,6 +239,31 @@ func (s *Server) actOnSignal(ctx context.Context, v *jwtid.Verifier, set *jwtid.
 		return "none"
 	}
 	return strings.Join(done, " ")
+}
+
+// agentsNamedAt lists the live agents that are subject at issuer: the one
+// bound to (issuer, subject) with no actor issuer, and every one bound under
+// any token issuer with that actor issuer and subject (Phase 62). The
+// verifier reads an agent's signals at the same place (agentid.JWTVerifier),
+// so what a signal refuses and what it stops are the same agents. A listing
+// that fails stops none of them and says so in the log; the tokens are
+// refused all the same, by the signal the caller records.
+func (s *Server) agentsNamedAt(ctx context.Context, issuer, subject string) []store.AgentKey {
+	var out []store.AgentKey
+	if k, err := s.store.GetAgentKeyByBinding(ctx, issuer, "", subject); err == nil {
+		out = append(out, *k)
+	}
+	all, err := s.store.ListAgentKeys(ctx)
+	if err != nil {
+		s.log.Error("a shared signal's agents by actor issuer could not be listed", "issuer", issuer, "err", err)
+		return out
+	}
+	for _, k := range all {
+		if k.RetiredAt == nil && k.ActorIssuer == issuer && k.Subject == subject {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // revokeDelegationsOfUser revokes every live delegation minted for the

@@ -25,8 +25,17 @@
 # and a revoked session, a changed credential or a disabled account of one of
 # its subjects (a person, or an agent's workload) takes effect here at once.
 # `signals: {}` holds each SET to PAMvMCP's public address as its audience;
-# `signals: {audience: …}` names another. The file is reloaded
-# within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in force.
+# `signals: {audience: …}` names another. `spiffe: {trust_domain: …}` (Phase 62)
+# makes the issuer a SPIFFE trust domain: `jwks_url` (or `jwks_file`) is then
+# the domain's bundle, of which only the keys marked `jwt-svid` are used, and
+# its tokens are JWT-SVIDs, whose `sub` is a SPIFFE ID of that domain and which
+# need carry no `iss`. A bearer is an access token only (Phase 62): untyped, or
+# typed JWT, JOSE or at+jwt; anything else the issuer signs is refused, as is a
+# token of an issuer without `delegation: user` that carries an `act` claim.
+# Where a person's token names its agent at another issuer (`act.iss`), bind
+# the agent with identity.client and identity.actor_issuer. The file is
+# reloaded within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in
+# force.
 issuers:
   # Kubernetes projected service-account tokens: ask for the audience in the
   # pod spec (serviceAccountToken.audience: pamvmcp) and bind the agent to
@@ -36,12 +45,16 @@ issuers:
     ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
     audience: pamvmcp
     scopes: ignore
-  # SPIFFE JWT-SVIDs from a SPIRE deployment with the OIDC discovery provider:
-  # bind the agent to its SPIFFE ID (spiffe://<trust-domain>/<path>).
-  - issuer: https://oidc.spire.example.internal
-    jwks_url: https://oidc.spire.example.internal/keys
+  # SPIFFE JWT-SVIDs, verified by the trust domain's bundle (SPIRE's bundle
+  # endpoint, no OIDC discovery provider needed): bind the agent to its SPIFFE
+  # ID (spiffe://<trust-domain>/<path>). `issuer` is the name the binding uses;
+  # a JWT-SVID that carries `iss` must carry this one.
+  - issuer: https://spire.example.internal
+    jwks_url: https://spire.example.internal/bundle
     audience: pamvmcp
     scopes: ignore
+    spiffe:
+      trust_domain: prod.example.internal
   # An identity provider your people sign in with, through an MCP client that
   # acts for them (OAuth authorization code), or a service that exchanges
   # their token (RFC 8693). The session then carries the person: policy reads

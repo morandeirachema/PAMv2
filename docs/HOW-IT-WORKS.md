@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–61 shipped (v0.1.62). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–62 shipped (v0.1.63). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -361,6 +361,18 @@ together.
   with 60 seconds of skew.
 - A bound agent has no key at all: its token-hash column holds the sentinel `bound:<id>`, which
   no SHA-256 can equal.
+- A bearer is an access token and nothing else its issuer signs (Phase 62, `jwtid/types.go`):
+  its `typ`, when it states one, must be `JWT`, `JOSE` or `at+jwt`. A Security Event Token, a
+  workload identity token or proof, a transaction token, an ID-JAG, a client assertion, a
+  logout token and any type not on the list are refused whatever their signature; so is any
+  token whose header carries `crit`. A token of an issuer that mints agents' own tokens and
+  names an actor (`act`) is refused: its subject would not be who presents it.
+- An issuer declared `spiffe: {trust_domain}` is a SPIFFE trust domain (`jwtid/spiffe.go`): its
+  key set is the domain's bundle, of which only the `jwt-svid` keys with a key id are taken,
+  re-read as often as the bundle asks (one to five minutes). Its tokens are JWT-SVIDs: RS256
+  or ES256, a named key, a `sub` that is a SPIFFE ID of that domain. One with no `iss` is
+  matched by its subject's trust domain, at the front door only. The identity's issuer is the
+  configured one, never the claim.
 
 ### 5.3 Humans (`auth/auth.go`)
 
@@ -397,6 +409,12 @@ its user in, or a service that exchanged the user's token for one naming itself 
   `sub`, and any other issuer's never by a client claim.
 - `Identity.User` is that `sub`, bounded at 255 bytes. When `sub` is the client itself (the
   client's own credentials, nobody signed in) there is no user and the agent acts on its own.
+- `act` is read whole (Phase 62, `jwtid/actors.go`). Where it names the issuer the actor is
+  known at (`act.iss`) and that is not the token's own, the agent is bound by `(issuer, actor
+  issuer, client)`: the same name at the token's issuer is another agent, and its Shared
+  Signals are read at the actor's issuer. The actors nested inside, up to eight in all and
+  1024 bytes rendered, become `Identity.Actors`, written as `actors:` after `user:` on every
+  row; a token with more is refused. Nothing is decided on them, and `may_act` is not read.
 
 Everything else follows from the identity carrying it. Policy reads `caller.user` (§7). The
 subject above binds the session id and the resume tokens to the person. Every chain row gets
@@ -1452,6 +1470,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 62 (v0.1.63): §5.2 a bearer is an access token by its type, `crit` refused, `act` refused from an agents' issuer, a SPIFFE trust domain by its bundle; §5.4 an actor bound by its own issuer, and the earlier actors on every row. |
 | 2026-12-01 | Phase 61 (v0.1.62): §11 the decision's gates 8 (the tool asked against, G71) and 9 (policy asked again, Phase 58); collecting names the call's digest (G73) and renews a modern run (G69). |
 | 2026-12-01 | Phase 60 (v0.1.61): §9.3 a login per call on SQL Server; §9.5 a token per call on Kubernetes. |
 | 2026-12-01 | Phase 59 (v0.1.60): §14.4.1 what each agent uses (the activity map, the least policy, first use, idle agents); §14.4 two findings from the record; §13 the first-use weight; §12.5 the detection rules. |

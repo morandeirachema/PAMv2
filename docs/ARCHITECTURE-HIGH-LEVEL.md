@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–61 shipped (v0.1.62) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–62 shipped (v0.1.63) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -206,6 +206,14 @@ Kubernetes service account, a SPIFFE JWT-SVID, an OIDC provider) whose subject i
 authenticates it, no key exists to copy, and policy sees `caller.identity_kind: jwt`. With a
 resource configured (Phase 28) PAMvMCP is an OAuth 2.1 protected resource: such tokens must
 name it as their audience, and their scopes (`pam:inventory`, `pam:tools`) bound what they may ask.
+
+Since Phase 62 such a token is **read exactly**. The front door takes an access token by its
+declared type and nothing else an issuer signs with the same keys. A token minted for a person
+may name the agent acting for them at another issuer (`act.iss`): the agent is then bound by
+that issuer and its subject together, the same name elsewhere is another agent, and each is
+revoked by its own issuer. The actors a token passed through before the agent are recorded on
+every row and never decided on. A SPIFFE trust domain can be trusted by its bundle directly,
+whose JWT-SVID authorities, and only those, verify that domain's JWT-SVIDs.
 
 Since Phase 31 an orchestrating agent can **delegate**: the `delegate` tool, under policy, mints
 a short-lived bearer for a registered sub-agent, narrowed to tools the orchestrator may call
@@ -460,6 +468,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§4). No new zone or flow: the same verifier now holds a bearer to an access token's type, binds an actor by its own issuer, records the actors before it, and reads a SPIFFE trust domain's bundle where it read a key set. |
 | 2026-12-01 | **Phase 61 (v0.1.62).** The seventh review (G69–G73). No new zone or flow: an approval is now held to the version of the tool it was asked against, a poll renews its run, and the sweep of per-call logins says what it cannot drop. |
 | 2026-12-01 | **Phase 60 (v0.1.61).** No standing credential for Kubernetes or SQL Server. No new zone or flow: per call, PAMvMCP asks the cluster's API server for a token (TokenRequest) before the call it already makes there, and creates and drops a login on the SQL Server it already reaches; a minute sweep retries drops that failed. |
 | 2026-12-01 | **Phase 59 (v0.1.60).** What each agent uses. No new zone or flow: the map and the least policy are read from the chain the broker already writes; an hourly sweep acts on idle agents; detection rules ship beside the deployment for the SIEM the stream already reaches. |

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–61 shipped (v0.1.62); controls below name the phase that
+> Last updated: 2026-12-01 · Reflects: Phases 0–62 shipped (v0.1.63); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -63,7 +63,7 @@ Agency moved to third, and System Prompt Leakage gave way to Hidden Context Expo
 |---|---|---|---|
 | **ASI01** | Agent goal hijack | Bounded, not prevented: policy over caller, tool and arguments on every call (2); a plan states its calls and why, each step running only as written (58); the agent's registered purpose in policy (58) | A run that read untrusted content is not tainted (Phase 64) |
 | **ASI02** | Tool misuse and exploitation | Schemas held before policy (2); the deny list and `WindowsEvasion` (3, 41); one statement by the server's own parse (35, 42); an API token held to its allow list (33); a fixed table of Kubernetes kinds (40); credential harvesting refused by the shipped deny list (61) | — |
-| **ASI03** | Identity and privilege abuse | Keys or workload tokens (26); audience-bound tokens (28); grant, policy and capability, all required; time-bound grants (23); delegation narrowed (31); a credential per call for SSH, PostgreSQL, Kubernetes and SQL Server (34, 35, 60) | A copied agent credential works from anywhere (Phase 65, DPoP) |
+| **ASI03** | Identity and privilege abuse | Keys or workload tokens (26); audience-bound tokens (28); a bearer held to an access token's type, an actor bound by its own issuer (62); grant, policy and capability, all required; time-bound grants (23); delegation narrowed (31); a credential per call for SSH, PostgreSQL, Kubernetes and SQL Server (34, 35, 60) | A copied agent credential works from anywhere (Phase 65, DPoP) |
 | **ASI04** | Agentic supply chain | Upstream tools pinned and refused on drift (5, 14); a call held to its tool's version (61, G71); a delayed rug pull replayed (61) | — |
 | **ASI05** | Unexpected code execution | PAMvMCP executes no agent-authored code; commands run on the targets, under policy and the deny list: the targets are the sandbox | — |
 | **ASI06** | Memory and context poisoning | Results scrubbed of secrets before they reach the context (21); what an agent was shown recorded (32); a poisoned result replayed (61) | No taint on a run that read untrusted content (Phase 64) |
@@ -82,7 +82,7 @@ Agency moved to third, and System Prompt Leakage gave way to Hidden Context Expo
 | **MCP04** | Software supply chain and dependency tampering | `govulncheck` in CI; upstream tools only as pinned; registries and server cards never trusted at call time |
 | **MCP05** | Command injection and execution | The deny list and `WindowsEvasion`; the server's own parse of SQL; the Kubernetes table; the HTTP allow lists |
 | **MCP06** | Prompt injection via contextual payloads | The chokepoint (2); a poisoned result replayed (61) |
-| **MCP07** | Insufficient authentication and authorization | Every request authenticated; the `Origin` guard (55); the authorization response's `iss` checked (56); grant, policy and capability |
+| **MCP07** | Insufficient authentication and authorization | Every request authenticated; the `Origin` guard (55); the authorization response's `iss` checked (56); only an access token is a bearer, by its type (62); grant, policy and capability |
 | **MCP08** | Lack of audit and telemetry | A hash-chained record written before execution; OCSF to a SIEM (39); evidence packs (43); detection rules (59) |
 | **MCP09** | Shadow MCP servers | Upstreams only as registered `mcp` targets; workload discovery (37); targets reachable only from PAMvMCP, where the operator's network makes them so |
 | **MCP10** | Context injection and over-sharing | `tools/list` narrowed to what policy could allow (2); results bounded and scrubbed (15, 21) |
@@ -104,6 +104,10 @@ shaped the way it is.
 | **Header and body that disagree** | A request whose `Mcp-Method`, `Mcp-Name` or `Mcp-Param-*` header says one thing and its body another, so that a gateway or firewall in front of PAMvMCP routes or allows it on the header while PAMvMCP acts on the body | A request of MCP 2026-07-28 is refused (400, `-32020`) unless every header that mirrors its body equals it once decoded, before anything is dispatched; the arguments a tool's schema mirrors are checked only for a tool the caller is shown, so the check reveals no tool (55) |
 | **A run that cannot be told apart** | A client of the stateless revision has no session, so its calls could be recorded under nothing, or under a run of its choosing | A modern request's run is a MAC of the credential it was made with (a token, a delegation, or a static key and its declared client, cut when idle); a call whose run cannot be named is not made; a client can split its own runs but not join another's (55) |
 | **Stolen or forged agent credential** | A long-lived static key is copied from a workload's environment; a forged token claims an identity | An agent may be bound to a workload identity instead of holding a key (26): the issuer's short-lived token is verified against the issuer's published keys, the configured audience and its validity window, then resolved by (issuer, subject) alone; `alg: none` and unknown algorithms are refused; an unbound subject, a wrong audience and a forgery are the same opaque 401; policy tells a bound agent from a key (`caller.identity_kind`) so production can insist on attestation |
+| **Cross-type token confusion** | An issuer signs many kinds of token with one key set: a Security Event Token, a workload identity token, a transaction token, an identity assertion, a client assertion, a logout token. One of them, obtained somewhere it is cheap to obtain, is presented as a bearer; it verifies, and it happens to carry `sub` and `aud` | A bearer's `typ`, when stated, must be an access token's (`JWT`, `JOSE`, `at+jwt`): an allow-list, so a type registered tomorrow is refused with today's. A token that requires an extension (`crit`) is refused in every role (62). An untyped token is still accepted, because most issuers mint access tokens so: the audience is then the only wall, which is why each issuer's `audience` should be PAMvMCP's alone |
+| **Actor confusion across issuers** | An identity provider's token names the agent acting for a person as `act.sub`. An agent directory and the provider's own client registry are different namespaces: a client an attacker can register at the provider under an agent's name would be taken for that agent, or the reverse; and revoking the agent at its own issuer would not reach it | Where the token says where its actor is named (`act.iss`), the agent is bound by the token's issuer, that issuer and the subject together; neither binding answers for the other; a signal about the agent is acted on only from the issuer it is a subject of. An agents' issuer's token that names an actor at all is refused: its subject would not be the presenter (62) |
+| **A chain of actors the record loses** | A token exchanged several times reaches PAMvMCP naming only who presents it; who handed it on is in the token and nowhere in the record | The actors nested in `act` are written on every row of the call, most recent first, quoted and bounded; a token whose chain is deeper than eight or does not fit is refused, never recorded cut short. They are never a policy input: a claim about the past is not a reason to allow (62) |
+| **A trust bundle's other keys** | A SPIFFE bundle publishes X.509 authorities beside JWT ones; a verifier that takes every key lets whoever holds an X.509 authority's key, or a key the bundle lists for something else, mint JWT-SVIDs; and a JWT-SVID for one trust domain is presented under another's keys | Only keys marked `jwt-svid` with a key id are taken, and only for an issuer declared `spiffe:`; the token's subject must be a SPIFFE ID of that issuer's trust domain exactly; a token with no `iss` is matched by its subject's domain and must be signed by that domain's bundle (62) |
 | **Token replay across resources** | A token minted for another MCP server, or with broader intent, is presented here | With `PAM_OAUTH_RESOURCE` set every token must name this resource in `aud` (RFC 8707), and its scopes bound which methods it reaches before anything is dispatched or chained (28) |
 | **Argument smuggling** | An undeclared, mistyped or empty argument slips past a rule written against the declared one | Schema validation before policy: undeclared, missing, mistyped and empty-string arguments are refused (2) |
 | **Bypass by omission** | A `not_in` block-list satisfied by sending no argument | Every value operator requires presence; `present: false` is the explicit way to speak of absence (2) |
@@ -162,8 +166,9 @@ Open, and planned (the review of 2026-12-01 replayed the 2026 incidents):
   minted, or a modern request's run named from its credential, so it cannot be chosen by the
   agent. A static key's modern runs are split by the client name it declares, which the holder
   of the key chooses.
-- **A static key proves possession, not workload.** Until SPIFFE SVIDs ship (roadmap), an
-  agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
+- **A static key proves possession, not workload.** An agent bound to a workload identity
+  (26; a SPIFFE trust domain by its bundle, 62) holds no key, but its token is a bearer too
+  until Phase 65. An agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
   offboarding are the containment levers. The registry's kind and environment are what an
   administrator recorded, not an attestation of the client.
 - **WinRM uses Basic authentication with local accounts.** The password crosses the wire in every
@@ -220,6 +225,7 @@ Open, and planned (the review of 2026-12-01 replayed the 2026 incidents):
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 62 (v0.1.63).** Four rows in the MCP-specific table: cross-type token confusion, actor confusion across issuers, a chain of actors the record loses, a trust bundle's other keys; ASI03 and MCP07 name the controls; the static-key boundary no longer waits for SPIFFE. Before it, gap G74: a signing key its issuer withdrew stops verifying within five minutes. |
 | 2026-12-01 | **Phase 61 (v0.1.62).** Remapped to the OWASP LLM Top 10 for 2026; tables for the Agentic Top 10 and the MCP Top 10 (beta); MITRE ATLAS's agent techniques and mitigations (v2026.11); the two gaps still open named with their phases (a copied agent credential, a run's taint). |
 | 2026-12-01 | **Phase 60 (v0.1.61).** One row: standing cluster and database credentials (a token minted per call; a SQL Server login per call). |
 | 2026-12-01 | **Phase 59 (v0.1.60).** Three rows: over-privilege nobody sees (the activity map and the least policy), behavioural drift (the first-use signal), and dormant agent identities (idle agents noticed and disabled). |

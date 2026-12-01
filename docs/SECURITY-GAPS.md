@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–61 (v0.1.62), and G74, found while building Phase 62; every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-01 · Reflects: Phases 0–62 (v0.1.63); G74, found while building Phase 62, shipped with it; every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1582,6 +1582,7 @@ first fails on the code before.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Phase 62 (v0.1.63) ships G74's fix. Phase 62 itself has had no review: Phase 69's to do. |
 | 2026-12-01 | G74 found while building Phase 62, and closed. |
 | 2026-12-01 | Phase 61 (v0.1.62) closes G69, G70, G71, G72 and G73, one commit each. |
 | 2026-12-01 | G73 found replaying the incidents, and closed. |

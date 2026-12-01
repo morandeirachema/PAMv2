@@ -72,6 +72,14 @@ type Identity struct {
 	// approve the call either. Policy and the record do not read it: the same
 	// `sub` means in a rule and in a row what it meant before a binding existed.
 	UserIssuer string
+	// Actors are the actors the token's authority passed through before this
+	// agent (Phase 62): the `act` nested inside the token's `act`, rendered as
+	// a JSON list of {sub, iss, sub_profile}, most recent first; for a
+	// delegated identity, those of the root session. "" for none. From the
+	// verified token (or the row written from one). Every row of the call
+	// records them beside the user; no rule reads them and nothing is decided
+	// on them: the agent is the one acting, whoever acted before it.
+	Actors string
 	// Token names the token a KindJWT identity was verified from (Phase 55):
 	// its issuer and `jti`, or the SHA-256 of the token when it carries no
 	// `jti`. "" for a static key and a delegated bearer. A modern MCP request

@@ -35,6 +35,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"k8sTarget", testK8sTarget},
 		{"targetDisabled", testTargetDisabled},
 		{"sessionUser", testSessionUser},
+		{"actors", testActors},
 		{"oauthLogin", testOAuthLogin},
 		{"userSubject", testUserSubject},
 		{"loginIssuer", testLoginIssuer},

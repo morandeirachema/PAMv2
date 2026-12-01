@@ -31,7 +31,7 @@ func KindOf(k *store.AgentKey) string {
 
 // bindingStore is the slice of the store the JWT verifier needs.
 type bindingStore interface {
-	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*store.AgentKey, error)
+	GetAgentKeyByBinding(ctx context.Context, issuer, actorIssuer, subject string) (*store.AgentKey, error)
 	TouchAgentKey(ctx context.Context, id int64, at time.Time) error
 	// GetSubjectSignal is what the issuer said of a subject through Shared
 	// Signals (Phase 57); ErrNotFound when nothing.
@@ -49,6 +49,11 @@ type bindingStore interface {
 // client the token was issued to, and the human in `sub` becomes the
 // identity's User. The two bindings never cross: such an issuer's token is
 // never matched by its subject, and any other issuer's never by a client.
+//
+// Where such a token names its actor at another issuer (`act.iss`, Phase 62),
+// the agent is the one bound to (issuer, that issuer, client): a client of
+// the same name at the token's own issuer is another agent, and neither
+// binding answers for the other.
 type JWTVerifier struct {
 	get func() *jwtid.Verifier // the current issuer set (hot-reloaded)
 	st  bindingStore
@@ -79,7 +84,7 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	if claims.UserDelegation {
 		bound = claims.Client
 	}
-	k, err := v.st.GetAgentKeyByBinding(ctx, claims.Issuer, bound)
+	k, err := v.st.GetAgentKeyByBinding(ctx, claims.Issuer, claims.ActorIssuer, bound)
 	if err != nil {
 		return nil, ErrUnauthenticated
 	}
@@ -91,12 +96,19 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	// refuses the tokens issued before it, a disabled or purged account every
 	// token; for the agent's own subject, and for the person behind the
 	// token. A signal that cannot be read refuses the token: one that might
-	// say "revoked" is not ignored.
-	for _, sub := range []string{bound, claims.User} {
+	// say "revoked" is not ignored. Each subject is looked up at the issuer
+	// it is a subject of (Phase 62): an agent named at its own issuer is
+	// that issuer's to revoke, and the person is the token issuer's.
+	agentAt := claims.Issuer
+	if claims.ActorIssuer != "" {
+		agentAt = claims.ActorIssuer
+	}
+	for _, s := range [][2]string{{agentAt, bound}, {claims.Issuer, claims.User}} {
+		at, sub := s[0], s[1]
 		if sub == "" {
 			continue
 		}
-		sig, err := v.st.GetSubjectSignal(ctx, claims.Issuer, sub)
+		sig, err := v.st.GetSubjectSignal(ctx, at, sub)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
@@ -104,7 +116,7 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 			return nil, ErrUnauthenticated
 		}
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: KindJWT, User: claims.User, Token: tokenName(claims, bearer)}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: KindJWT, User: claims.User, Actors: claims.Actors, Token: tokenName(claims, bearer)}
 	if id.User != "" {
 		id.UserIssuer = claims.Issuer // who vouches for that `sub` (Phase 50)
 	}

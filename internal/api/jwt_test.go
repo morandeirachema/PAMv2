@@ -18,8 +18,8 @@ import (
 // store (the verifier is only consulted once requests flow).
 type lateStore struct{ st store.Store }
 
-func (l *lateStore) GetAgentKeyByBinding(ctx context.Context, iss, sub string) (*store.AgentKey, error) {
-	return l.st.GetAgentKeyByBinding(ctx, iss, sub)
+func (l *lateStore) GetAgentKeyByBinding(ctx context.Context, iss, actorIss, sub string) (*store.AgentKey, error) {
+	return l.st.GetAgentKeyByBinding(ctx, iss, actorIss, sub)
 }
 func (l *lateStore) TouchAgentKey(ctx context.Context, id int64, at time.Time) error {
 	return l.st.TouchAgentKey(ctx, id, at)

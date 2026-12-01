@@ -789,15 +789,32 @@ func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, a
 // reads back.
 const MaxUserRunes = 255
 
+// MaxActorsRunes bounds the `actors:` of a row. A verified token's earlier
+// actors render to at most 1024 bytes (jwtid.MaxActorsBytes), so the list is
+// never cut here: a row holds it whole, as JSON a reader can parse back.
+const MaxActorsRunes = 1024
+
 // userField is the ` user:"…"` every row of a call made for a human carries
 // (Phase 47), or "" for an agent acting on its own. The value came from a
 // verified token, and is still quoted and bounded like any other string that
 // reaches the record.
+//
+// Since Phase 62 it is followed by ` actors:"…"` when the token said the
+// authority passed through other actors before the agent: the list as JSON,
+// most recent first, quoted like every other value. Written here and nowhere
+// else, so every row that names the user names them too.
 func userField(id *agentid.Identity) string {
-	if id == nil || id.User == "" {
+	if id == nil {
 		return ""
 	}
-	return " user:" + Field(id.User, MaxUserRunes)
+	out := ""
+	if id.User != "" {
+		out = " user:" + Field(id.User, MaxUserRunes)
+	}
+	if id.Actors != "" {
+		out += " actors:" + Field(id.Actors, MaxActorsRunes)
+	}
+	return out
 }
 
 // UserField is userField for the api layer's trail rows.
