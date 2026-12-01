@@ -436,6 +436,14 @@ erDiagram
     string Name
     int64 ManagementCredentialID
   }
+  CredentialSecretVersion {
+    int64 ID
+    int64 CredentialID
+    int64 TargetID
+    time_Time ReplacedAt
+    string ReplacedBy
+    string Reason
+  }
   EndpointAgent {
     int64 ID
     string Name
@@ -691,6 +699,7 @@ erDiagram
   Credential ||--o{ AppSecretGrant : "has"
   Credential ||--o{ Checkout : "has"
   Credential ||--o{ CredentialDependency : "has"
+  Credential ||--o{ CredentialSecretVersion : "has"
   Credential ||--o{ SubjectGrant : "has"
   Credential ||--o{ TargetGrant : "has"
   Safe ||--o{ SafeMember : "has"
@@ -700,6 +709,7 @@ erDiagram
   Target ||--o{ AccessRequest : "has"
   Target ||--o{ Checkout : "has"
   Target ||--o{ Credential : "has"
+  Target ||--o{ CredentialSecretVersion : "has"
   Target ||--o{ EndpointAgent : "has"
   Target ||--o{ ProbeRule : "has"
   Target ||--o{ Session : "has"
@@ -712,7 +722,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 254 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 256 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -778,6 +788,8 @@ The 254 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/credentials/{id}/reveal` | CapRevealSecret |
 | POST | `/api/credentials/{id}/rotate` | CapManageCredentials |
 | POST | `/api/credentials/{id}/totp` | CapRevealSecret |
+| GET | `/api/credentials/{id}/versions` | CapManageCredentials |
+| POST | `/api/credentials/{id}/versions/{vid}/restore` | CapManageCredentials |
 | POST | `/api/discovery/scan` | CapManageTargets |
 | GET | `/api/endpoint-agents` | CapReadInventory |
 | POST | `/api/endpoint-agents` | CapManageTargets |

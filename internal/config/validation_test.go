@@ -21,6 +21,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"sftp mode enum", map[string]string{"PAM_SSH_SFTP": "bogus"}, "PAM_SSH_SFTP must be one of"},
 		{"analytics baseline days", map[string]string{"PAM_ANALYTICS_BASELINE_DAYS": "400"}, "PAM_ANALYTICS_BASELINE_DAYS"},
 		{"analytics sweep limit", map[string]string{"PAM_ANALYTICS_SWEEP_LIMIT": "-1"}, "PAM_ANALYTICS_SWEEP_LIMIT"},
+		{"secret versions", map[string]string{"PAM_SECRET_VERSIONS": "21"}, "PAM_SECRET_VERSIONS"},
 		{"conjur refresh minutes", map[string]string{"PAM_CONJUR_REFRESH_MIN": "5000"}, "PAM_CONJUR_REFRESH_MIN"},
 		{"cert remind days", map[string]string{"PAM_CERT_REMIND_DAYS": "400"}, "PAM_CERT_REMIND_DAYS"},
 		{"rdp clipboard enum", map[string]string{"PAM_RDP_CLIPBOARD": "maybe"}, "PAM_RDP_CLIPBOARD must be one of"},
