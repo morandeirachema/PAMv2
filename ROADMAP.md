@@ -231,9 +231,11 @@ again. This is the part that looks.*
   today, one page announced; with a published page added and the date moved
   to October 2027 it reports the page, the reminder and the stale pass, and
   sets `findings=true`; a file that is not a baseline exits 2. `shellcheck`
-  is clean. **The workflow itself has not run on GitHub** — a scheduled
-  workflow exists only once it is on the default branch — so its
-  issue-opening step is unexercised.
+  is clean. A scheduled workflow exists only once it is on the default
+  branch, so the workflow also runs its check — never its issue step — on
+  any pull request that changes the watch itself; that is how it first ran
+  on a GitHub runner. **The issue-opening step is still unexercised**: it
+  runs only on a schedule or a manual dispatch, with a finding.
 - [x] **Docs**: CONTRIBUTING (*Keeping up with the market*), README Tier 11.
 
 GitHub disables a scheduled workflow after 60 days without repository

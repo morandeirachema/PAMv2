@@ -16,6 +16,14 @@ on:
   schedule:
     - cron: "17 6 * * 1" # Mondays, 06:17 UTC
   workflow_dispatch:
+  # Run the check — never the issue step — when the watch itself changes, so
+  # a broken script or a malformed baseline is found in the pull request
+  # that broke it rather than on some later Monday, silently.
+  pull_request:
+    paths:
+      - .github/vendor-watch.json
+      - .github/scripts/vendor-watch.sh
+      - .github/workflows/vendor-watch.yml
 
 permissions:
   contents: read
@@ -39,7 +47,7 @@ jobs:
       # One issue, refreshed in place: a finding that is still true next week
       # must not open a second issue, or the signal becomes a list to ignore.
       - name: Open or refresh the issue
-        if: steps.watch.outputs.findings == 'true'
+        if: steps.watch.outputs.findings == 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: "Vendor watch: there is something new to read"
