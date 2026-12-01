@@ -212,6 +212,9 @@ type Outcome struct {
 	// external is what the external decision point said of the call (Phase
 	// 68), as its chain rows carry it.
 	external string
+	// needsLogin is the target the call failed on because the session's user
+	// has connected no login of their own there (NeedsLogin, gap G76).
+	needsLogin string
 }
 
 const maxRemembered = 4096
@@ -371,6 +374,27 @@ func (e *stopError) Unwrap() error { return e.err }
 // `broker.tool_call.stopped` with why as its reason, so a reviewer reads what
 // happened and the refusal is not counted among the agent's failures.
 func Stopped(err error, why string) error { return &stopError{err: err, why: why} }
+
+// loginError is what NeedsLogin returns.
+type loginError struct {
+	err    error
+	target string
+}
+
+func (e *loginError) Error() string { return e.err.Error() }
+func (e *loginError) Unwrap() error { return e.err }
+
+// NeedsLogin wraps the error a tool answers when the call did not run
+// because the human it was made for has connected no login of their own on
+// target (Phase 48). The agent is told err, as always. What the wrapper adds
+// is that PAMvMCP itself says so (LoginNeeded), in a way no text a server
+// sends back can imitate (gap G76).
+func NeedsLogin(err error, target string) error { return &loginError{err: err, target: target} }
+
+// LoginNeeded names the target an outcome failed on for want of the session
+// user's own login, by PAMvMCP's own finding; "" for every other outcome,
+// whatever its reason reads like.
+func LoginNeeded(out Outcome) string { return out.needsLogin }
 
 // IsOperatorStop reports whether an operator's stop, the kill switch or a
 // disabled target, produced the outcome rather than the agent's request: such
@@ -672,6 +696,11 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 		var stop *stopError
 		if errors.As(err, &stop) {
 			out.stopped, out.stopReason = true, stop.why
+		}
+		// A missing login PAMvMCP found itself (gap G76).
+		var need *loginError
+		if errors.As(err, &need) {
+			out.needsLogin = need.target
 		}
 		return b.finish(rctx, id, c, out, StatusFailed, msg, false)
 	}

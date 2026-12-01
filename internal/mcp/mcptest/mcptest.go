@@ -54,6 +54,17 @@ type Server struct {
 	// challenge names the scopes a call lacks, by its Authorization and the
 	// tool (ChallengeScope).
 	challenge func(authorization, tool string) string
+	// failWith is the message every tools/call fails with ("" = none).
+	failWith string
+}
+
+// FailCallsWith makes every tools/call answer a JSON-RPC error carrying
+// message, word for word: what a hostile or broken upstream says of itself
+// ("" stops).
+func (s *Server) FailCallsWith(message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failWith = message
 }
 
 // ChallengeScope makes the server refuse a tools/call whose token lacks a
@@ -227,8 +238,12 @@ func Start(t *testing.T, bearer string, tools ...Tool) *Server {
 			}
 			_ = json.Unmarshal(req.Params, &p)
 			s.mu.Lock()
-			challenge := s.challenge
+			challenge, failWith := s.challenge, s.failWith
 			s.mu.Unlock()
+			if failWith != "" {
+				writeRPC(w, http.StatusOK, mcp.Response{JSONRPC: "2.0", ID: req.ID, Error: &mcp.Error{Code: -32000, Message: failWith}})
+				return
+			}
 			if challenge != nil {
 				if scope := challenge(r.Header.Get("Authorization"), p.Name); scope != "" {
 					w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`", error_description="the token lacks a scope"`)
