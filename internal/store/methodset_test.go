@@ -99,9 +99,11 @@ import (
 // administrator or its owner sees in a list. Phase 295 added
 // RecordingCollectionStore (8) — named sets of recordings with their own
 // readers. Phase 302 added CredentialSecretVersionStore (4) — the last few
-// secrets a credential held, kept encrypted for a restore.
+// secrets a credential held, kept encrypted for a restore. Phase 306 added
+// AuditStore.AuditActivityByActor (1) — a per-actor row count for the hygiene
+// report, made in the store so the window is never loaded.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 257
+	const want = 258
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

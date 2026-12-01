@@ -1645,6 +1645,37 @@ func (s *PGStore) ExportAuditActions(ctx context.Context, since, until time.Time
 	return pgx.CollectRows(rows, scanAuditEvent)
 }
 
+// AuditActivityByActor counts each actor's rows in the window in SQL, leaving
+// out the excluded actions, so the hygiene report never loads the trail.
+func (s *PGStore) AuditActivityByActor(ctx context.Context, since, until time.Time, exclude []string) (map[string]int, error) {
+	if until.IsZero() {
+		until = time.Now()
+	}
+	if exclude == nil {
+		exclude = []string{}
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT actor, count(*)
+		 FROM audit_events
+		 WHERE ($1::timestamptz IS NULL OR ts >= $1) AND ts < $2
+		   AND actor <> '' AND NOT (action = ANY($3))
+		 GROUP BY actor`, nullableTime(since), until.UTC(), exclude)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var actor string
+		var n int
+		if err := rows.Scan(&actor, &n); err != nil {
+			return nil, err
+		}
+		out[actor] = n
+	}
+	return out, rows.Err()
+}
+
 // LatestAuditByAction returns the most recent event with the given action, or
 // (nil, nil) if there is none.
 //

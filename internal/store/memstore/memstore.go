@@ -1758,6 +1758,28 @@ func (m *Memstore) ExportAuditActions(_ context.Context, since, until time.Time,
 	return out, nil
 }
 
+// AuditActivityByActor counts each actor's rows in the window, leaving out
+// the excluded actions.
+func (m *Memstore) AuditActivityByActor(_ context.Context, since, until time.Time, exclude []string) (map[string]int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if until.IsZero() {
+		until = time.Now()
+	}
+	skip := make(map[string]bool, len(exclude))
+	for _, a := range exclude {
+		skip[a] = true
+	}
+	out := map[string]int{}
+	for _, e := range m.audit {
+		if e.Actor == "" || skip[e.Action] || (!since.IsZero() && e.TS.Before(since)) || !e.TS.Before(until) {
+			continue
+		}
+		out[e.Actor]++
+	}
+	return out, nil
+}
+
 // LatestAuditByAction returns the most recent event with the given action, or
 // (nil, nil) if there is none.
 func (m *Memstore) LatestAuditByAction(_ context.Context, action string) (*store.AuditEvent, error) {

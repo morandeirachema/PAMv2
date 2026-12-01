@@ -2022,6 +2022,38 @@ func RunStoreContract(t *testing.T, st store.Store) {
 			t.Fatalf("ExportAuditActions(nil) = %d events, err %v; want none", len(none), err)
 		}
 	}
+	// AuditActivityByActor (Phase 306) counts each actor's rows in the window
+	// without the excluded actions: an actor whose every row is excluded is
+	// absent, not zero, and a window that ends before the rows sees nothing.
+	for _, e := range []store.AuditEvent{
+		{Actor: "activity-a", Action: "user.create", Detail: "x role:user"},
+		{Actor: "activity-a", Action: "report.view", Detail: "report:unused"},
+		{Actor: "activity-a", Action: "login.failed", Detail: "reason:credentials"},
+		{Actor: "activity-b", Action: "login.failed", Detail: "reason:credentials"},
+	} {
+		if err := st.AppendAudit(ctx, &e); err != nil {
+			t.Fatalf("AppendAudit: %v", err)
+		}
+	}
+	act, err := st.AuditActivityByActor(ctx, time.Time{}, future, []string{"login.failed"})
+	if err != nil {
+		t.Fatalf("AuditActivityByActor: %v", err)
+	}
+	if act["activity-a"] != 2 {
+		t.Fatalf("AuditActivityByActor: activity-a = %d, want 2 (the failed login is excluded)", act["activity-a"])
+	}
+	if _, present := act["activity-b"]; present {
+		t.Fatalf("AuditActivityByActor: activity-b is present with only excluded rows: %v", act)
+	}
+	if all, err := st.AuditActivityByActor(ctx, time.Time{}, future, nil); err != nil || all["activity-a"] != 3 || all["activity-b"] != 1 {
+		t.Fatalf("AuditActivityByActor(no exclusions) = %v, err %v", all, err)
+	}
+	if early, err := st.AuditActivityByActor(ctx, time.Time{}, time.Now().Add(-24*time.Hour), nil); err != nil || early["activity-a"] != 0 {
+		t.Fatalf("AuditActivityByActor(window ending yesterday) = %v, err %v", early, err)
+	}
+	if late, err := st.AuditActivityByActor(ctx, future, future.Add(time.Hour), nil); err != nil || len(late) != 0 {
+		t.Fatalf("AuditActivityByActor(window after every row) = %v, err %v", late, err)
+	}
 	if evs, err := st.ExportAudit(ctx, time.Time{}, future); err != nil || len(evs) == 0 {
 		t.Fatalf("ExportAudit: %d err %v", len(evs), err)
 	}
