@@ -197,12 +197,12 @@ func TestAnAdministratorEndsOneLogin(t *testing.T) {
 	}
 }
 
-// TestASharedNameIsNotASharedLoginList pins why the self view rests on the
+// TestAnAPITokenHasNoLoginsToManage pins that the self view rests on the
 // presented login and not on the caller's name. A local API-token user is
 // created with the SAME name as a person who is logged in. The token holder
-// asks for "their" logins and is told they have none to ask about — they do
-// not get, and cannot end, the other identity's.
-func TestASharedNameIsNotASharedLoginList(t *testing.T) {
+// asks for "their" logins and is told a token has none — a long-lived token
+// cannot list a person's interactive logins, or end them.
+func TestAnAPITokenHasNoLoginsToManage(t *testing.T) {
 	srv, _ := twoPeople(t)
 	laptop := loginAs(t, srv, "alice", "laptop")
 	laptopID := int64(myLogins(t, srv, laptop)[0]["id"].(float64))

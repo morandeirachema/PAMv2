@@ -565,12 +565,17 @@ func (s *Server) revokeLoginSession(w http.ResponseWriter, r *http.Request) {
 // caller that is not using one.
 //
 // The self-service routes below rest on THIS ROW rather than on the
-// principal's name. Names are not one namespace — an AI-agent key, an
-// application key and a person can all be called "alice" — but a login
-// session can only have been minted for the identity that proved itself at
-// login. So "the logins of the username on the row you are presenting" is a
-// set nobody else can ask for, whatever they are named. The cost is that a
-// bare API token sees nothing here, which is right: it has no logins.
+// principal's name, for two reasons. A login row can only have been minted
+// for the identity that proved itself at login, so "the logins of the
+// username on the row you are presenting" never depends on matching a name
+// across identity sources (a local API-token user and a directory user can
+// carry the same name). And a long-lived API token — the credential most
+// likely to sit in a script or leak from one — cannot be used to enumerate a
+// person's interactive logins or end them. The cost is that a bare token sees
+// nothing here, which is right: it has no logins of its own.
+//
+// (Agent, application and SCIM keys never reach these routes at all: they
+// authenticate on their own surfaces, not through X-API-Key.)
 func (s *Server) callerLogin(w http.ResponseWriter, r *http.Request) (*store.Session, bool) {
 	// An enrollment-only session exists to finish MFA setup and nothing else;
 	// it does not get to inspect or end the account's real logins.

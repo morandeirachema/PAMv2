@@ -177,11 +177,11 @@ only an administrator could see a login at all; nobody could see theirs.*
   carries no username. Ending the one in use is a logout, and the answer
   says so.
 - [x] **Whose logins "mine" are** rests on the login row being presented, not
-  on the caller's name. Names are not one namespace — an agent key, an
-  application key and a person can share one — but a login row was minted
-  only for the identity that proved itself at login. An API token or the
-  bootstrap key therefore gets `409`: it has no logins. An MFA-enrollment
-  session gets `403`.
+  on the caller's name: a login row was minted only for the identity that
+  proved itself at login, so the answer never depends on matching a name
+  across identity sources, and a long-lived API token cannot list or end a
+  person's interactive logins. An API token or the bootstrap key therefore
+  gets `409` — it has no logins. An MFA-enrollment session gets `403`.
 - [x] **No oracle.** Someone else's login id answers byte for byte as an id
   that does not exist, and writes no row naming them. An expired row is
   `404` to revoke, as invisible as it is to list.
@@ -191,8 +191,8 @@ only an administrator could see a login at all; nobody could see theirs.*
 - [x] **Proven** with real password logins from two clients: a person sees
   exactly their own, newest first, with address and client; ends their
   phone from their laptop and only that; cannot end or distinguish another
-  user's; an administrator ends one and the rest survive; a same-named API
-  token sees nothing and ends nothing; an enrollment session is refused; a
+  user's; an administrator ends one and the rest survive; an API token of
+  the same name sees nothing and ends nothing; an enrollment session is refused; a
   hostile User-Agent is stored safe and bounded. The store contract covers
   `DeleteSessionByID` and the origin fields on both stores (store surface
   244 → **245**).
