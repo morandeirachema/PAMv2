@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–301 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–302 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -380,7 +380,7 @@ Sentinel errors `ErrNotFound` / `ErrConflict` map to HTTP/SSH errors upstream.
     `hashtext` collision with either of the others is not possible.
 
 The shared conformance suite `storetest.RunStoreContract` exercises the whole
-interface — every one of its methods (253 today), which
+interface — every one of its methods (257 today), which
 `store.TestContractCallsEveryStoreMethod` keeps true — against both
 implementations (and, in CI, against a live PostgreSQL via
 `PAM_TEST_DATABASE_URL`), so the pgstore SQL is verified, not just assumed. Its
@@ -1270,6 +1270,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 302 (secret history): §3.3 store surface 253 → 257 (`CredentialSecretVersionStore`); `api/secret_versions.go` (`keepSecretVersion`, `restoreSecretVersion`); `maint.RotateVaultKEK`'s fifth kind. |
 | 2026-12-01 | Phase 301 (a justification before connecting): `store/connectreason.go`; `proxy` gate step 12b and `afterFactors`/`promptReason`/`answerReason`; `api/connect_reason.go` (`connectReasonGate`, `noteConnectReason`). |
 | 2026-12-01 | Phase 300: `api.auditAs` stamps `session.AuditDetail`; `superviseSession` and the viewer mint the id into their session context. Phase 299 added `.github/scripts/vendor-watch.sh` (no Go). |
 | 2026-12-01 | Phase 298 (TOTP credentials): `store.SecretTypeTOTP`, `Credential.YieldsCodes`/`OpensSessions`, `store.LoginCredentials`; `api/totp_credential.go` (`totpSeed`, `totpCode`). |

@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#12-change-log) with each update.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–301 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–302 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
 
 > ⚠️ **Educational / pre-production.** PAMv1 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -342,6 +342,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_LOG_FORMAT` | | `json` | `json` (for SIEM) \| `text` (for humans). |
 | `PAM_ROTATE_INTERVAL_MIN` | | `0` (off) | Credential-lifecycle worker interval (minutes). |
 | `PAM_ROTATE_MAX_AGE_HOURS` | | `0` (report) | Auto-rotate password credentials older than this. |
+| `PAM_SECRET_VERSIONS` | | `0` (off, max `20`) | Keep the last N secrets a rotation replaces, encrypted, so a rotation can be undone from the vault (Phase 302; see *Undoing a rotation*). |
 | `PAM_ROTATE_PREVALIDATE` | | `false` | Before a rotation changes anything, check every declared dependent of the credential and refuse the rotation — `424`, nothing changed — if one is not ready (Phase 292; see *Dependent accounts*). |
 | `PAM_ROTATE_AFTER_SESSION` | | `false` | Rotate a credential **as soon as the proxied session that used it ends**, so a secret can never be reused in a second session (this is also what forces rotation after a break-glass session). Zero-standing-privilege `ssh_ca` credentials are skipped — there is no stored secret. See §6. |
 | `PAM_REQUIRE_APPROVAL` | | `false` | OT: gate every target behind an approved access request (4-eyes). |
@@ -793,6 +794,52 @@ PAM_PASSWORD_HISTORY_COUNT=5     # default 0 (off); refuses to reissue one of
 History is tracked as SHA-256 hashes only — never the secrets themselves —
 and restart-only, like the length/class minimums above (a domain-wide
 complexity policy is an infrequent, deliberate change).
+
+**Undoing a rotation (Phase 302).** A rotation overwrites. That is right when
+it worked, and the worst moment for it when it did not: the target was
+restored from last night's snapshot, a directory replicated the change to only
+some controllers, a device accepted the command and kept its old password. The
+vault then holds a secret the account does not have, and the one that still
+works is gone. Keep the last few:
+
+```bash
+PAM_SECRET_VERSIONS=3            # default 0 (off), at most 20
+```
+
+With it, each rotation keeps the secret it replaced — still encrypted,
+exactly as it sat in the vault — and prunes to the newest three. Then:
+
+```bash
+# What is kept (never the secrets): newest first
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/credentials/3/versions
+# → [{"id":41,"replaced_at":"2026-12-01T09:14:02Z","replaced_by":"rotation-worker","reason":"rotate"}, …]
+
+# Put one back
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/3/versions/41/restore
+# → {"id":3,"target":"db-01","username":"svc-app","restored_version":41,"verified":"yes"}
+```
+
+- **Restore changes the vault, not the target.** It is for when the two
+  disagree and the *target* is right. If the target should have the new
+  password, rotate again instead.
+- **`verified`** is PAMv1 trying the restored secret against the target:
+  `yes` it logged in, `no` it did not (the restore is done all the same — you
+  may know something the check cannot see), `untested` there is no verifier
+  for that protocol.
+- **A restore can be undone.** What it displaces is kept as a version in turn
+  (`"reason":"restore"`), even if the setting has since been turned off.
+- **A version is never shown.** Restore it, then reveal the credential in the
+  ordinary way, with the grants, approval and audit that carries.
+- Needs `manage_credentials` and everything a rotation of that credential
+  needs (its target's grants, an approved request where required). Audited as
+  `credential.version_restore … verified:yes|no|untested`.
+- **DoubleLock is respected**: a DoubleLocked secret is never kept as a
+  version, and nothing is restored onto a DoubleLocked credential (`409`).
+- **`-rotate-kek` re-wraps versions** along with everything else.
+- **The cost**: each kept version is a secret that once worked, and may still
+  work wherever it was reused. Keep a handful — an undo, not an archive.
+
+Console: *Work with Vaulted Credentials* → **12=Previous secrets**.
 
 **Checkout / check-in (exclusive lease).** For accounts a person or app must use
 the password directly, check it out: you get the secret exclusively for a lease
@@ -5890,6 +5937,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **Phase 302 (secret history, with revert).** §7 *Undoing a rotation*: `PAM_SECRET_VERSIONS`, listing and restoring a kept version, what `verified` means, and the DoubleLock and key-rotation behaviour; §4 gains the variable. |
 | 2026-12-01 | **Phase 301 (a justification before connecting).** New §7 subsection: `require_reason` on a target and `PAM_REQUIRE_CONNECT_REASON`, how each door gives a reason, which doors cannot and refuse, and what to check before turning it on; §4 gains the variable. |
 | 2026-12-01 | **Phase 300 (session ids for API-hosted sessions).** §9.2 and §9.3e: portal desktops, REST WinRM runs, brokered execs and Kubernetes operations carry `session:<id>` on their rows as proxied sessions do. |
 | 2026-12-01 | **Phase 298 (TOTP credentials).** New *One-time-code secrets* section: the `totp` secret type, `POST /api/credentials/{id}/totp`, why the seed is never returned, and that data-only credentials (`file`, `totp`) are never used to connect. |
