@@ -23,6 +23,10 @@ const (
 	pendingDropGrace = 15 * time.Minute
 	// pendingDropRetry: how often one row is tried again.
 	pendingDropRetry = 5 * time.Minute
+	// pendingDropSay is the attempt whose failure the sweep records and
+	// alerts (gap G72): the call alerted the first failure; a login the
+	// sweep cannot drop either is said once more, for a human to drop.
+	pendingDropSay = 3
 )
 
 // forgetPending deletes the record of a login that is gone.
@@ -53,6 +57,12 @@ func (s *Server) SweepPendingDrops(ctx context.Context, now time.Time) (int, err
 		if err != nil {
 			if err := s.store.NotePendingDropFailed(ctx, d.ID, err.Error()); err != nil {
 				s.log.Error("pending drop not updated", "login", d.Login, "err", err)
+			}
+			s.log.Warn("left-behind login not dropped", "login", d.Login, "attempts", d.Attempts+1, "err", err)
+			if d.Attempts+1 == pendingDropSay {
+				detail := fmt.Sprintf("target:%s login:%s call:%s attempts:%d reason:%s", broker.Field(target, 64), d.Login, d.CallID, d.Attempts+1, broker.Field(err.Error(), 200))
+				s.audit(ctx, "system", store.ActionDBRoleDropFailed, detail)
+				s.alert(ctx, store.ActionDBRoleDropFailed, "system", detail+"; the sweep keeps trying")
 			}
 			continue
 		}

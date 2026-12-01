@@ -466,3 +466,32 @@ func TestMSSQLLoginHalfMadeIsRecorded(t *testing.T) {
 		t.Fatalf("the sweep dropped %d (%v); the server holds %v", n, err, r.sql.Logins())
 	}
 }
+
+// TestMSSQLLoginTheSweepCannotDropIsSaid (gap G72): a left-behind login the
+// sweep cannot drop, its credential deleted, is said again: at the third
+// failed attempt the sweep records and alerts that it must be dropped by
+// hand, once.
+func TestMSSQLLoginTheSweepCannotDropIsSaid(t *testing.T) {
+	r := newSQLRig(t)
+	r.sql.FailDrops(1)
+	if res := r.query(); res["status"] != "executed" {
+		t.Fatalf("db_query: %v", res)
+	}
+	pending, _ := r.st.ListPendingDrops(t.Context())
+	if len(pending) != 1 {
+		t.Fatalf("pending: %+v", pending)
+	}
+	r.want(r.do("DELETE", fmt.Sprintf("/api/credentials/%d", pending[0].CredentialID), adminKey, nil, nil), 204)
+	now := time.Now()
+	for i := 0; i < 5; i++ {
+		if n, err := r.server.SweepPendingDrops(t.Context(), now.Add(time.Duration(1+6*i)*time.Minute)); err != nil || n != 0 {
+			t.Fatalf("sweep %d dropped %d (%v)", i, n, err)
+		}
+	}
+	if n := trailCount(t, r.mcpHarness, store.ActionDBRoleDropFailed, "login:"+pending[0].Login); n != 2 {
+		t.Fatalf("%d rows say the login is left; want the call's and one from the sweep", n)
+	}
+	if n := trailCount(t, r.mcpHarness, store.ActionDBRoleDropFailed, "attempts:3 reason:\"its credential is gone: drop the login by hand\""); n != 1 {
+		t.Fatal("the sweep did not say it gave up, once")
+	}
+}

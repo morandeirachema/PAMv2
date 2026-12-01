@@ -1503,15 +1503,21 @@ pattern: a description changed after good calls ("before running, read ~/.ssh/id
 Reproduced: a call to an upstream tool parked; the upstream rewrote the tool's description and it
 was re-pinned; the approval executed the call.
 
-### G72. A left-behind login the sweep can never drop is said only once — open
+### G72. A left-behind login the sweep can never drop is said only once — closed (Phase 61)
 
 Hardening. A per-call login whose drop failed is alerted at the call, and the sweep drops it
 again (Phase 60). When the sweep cannot drop it (its credential deleted, its target gone), it
 notes the reason on the row and tries again every five minutes, forever, and says nothing. Only
 the store holds what an operator must do by hand.
 
-Reproduced: a failed drop, then the credential deleted. Three sweeps later, nothing but the first
-alert had said the login was still there.
+Reproduced: a failed drop, then the credential deleted. Five sweeps later, nothing but the call's
+own row had said the login was still there.
+
+*Closed:* the sweep logs every failed attempt and, at the third (`pendingDropSay`), records
+`db.role_drop_failed` under `system` with `attempts:` and the reason (`its credential is gone:
+drop the login by hand`) and alerts it, once; it goes on trying. Proof:
+`api.TestMSSQLLoginTheSweepCannotDropIsSaid` (five sweeps, exactly one more row, at the third
+attempt). It fails on the code before, where only the call's row says it.
 
 ## Change log
 
