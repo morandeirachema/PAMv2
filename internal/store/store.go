@@ -115,8 +115,18 @@ const (
 	// CredEphemeralRole is a postgres administrative login holding CREATEROLE
 	// (Phase 35): Username is that role, the vaulted secret its password, and
 	// Template the role a login minted per call joins. The statement runs as
-	// the minted role, which is dropped after the call; no standing login is used.
+	// the minted role, which is dropped after the call; no standing login is
+	// used. On an mssql target (Phase 60) Username is a SQL login that may
+	// create logins and users, and Template the database role each call's
+	// login joins.
 	CredEphemeralRole = "ephemeral_role"
+	// CredK8sTokenRequest is a minting service account's token on a k8s
+	// target (Phase 60): Username names that service account, the vaulted
+	// secret is its token, whose only right is to create tokens, and Template
+	// is the service account each call runs as, `namespace/name`. Per call a
+	// TokenRequest mints that account's token for the API's shortest life;
+	// the minting token never reaches a call, and nothing minted is stored.
+	CredK8sTokenRequest = "k8s_token_request"
 )
 
 // Credential is a vaulted secret for a target. SecretEnc is the vault token and
@@ -364,6 +374,7 @@ type Store interface {
 	PlanStore
 	ActivityStore
 	UsageStore
+	PendingDropStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error

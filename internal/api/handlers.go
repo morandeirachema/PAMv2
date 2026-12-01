@@ -392,7 +392,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		in.TokenURL, in.ClientID, in.Scope = "", "", "" // registration fields belong to oauth_client only
 	}
 	var publicKey, caFingerprint string
-	if in.Kind != store.CredEphemeralRole && t.Kind != store.TargetKindMSSQL {
+	if in.Kind != store.CredEphemeralRole && in.Kind != store.CredK8sTokenRequest && t.Kind != store.TargetKindMSSQL {
 		in.Template = ""
 	}
 	switch t.Kind {
@@ -440,15 +440,25 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		// read_only statements run as: SQL Server has no read-only
 		// transaction, so read_only is that user's privileges, held by the
 		// server.
+		//
+		// Or (Phase 60) an ephemeral_role: an administrative login that
+		// mints, per call, a login in the template role and drops it.
 		switch {
-		case in.Kind != store.CredPassword:
-			writeError(w, http.StatusBadRequest, "an mssql target takes a password credential")
+		case in.Kind != store.CredPassword && in.Kind != store.CredEphemeralRole:
+			writeError(w, http.StatusBadRequest, "an mssql target takes a password or ephemeral_role credential")
 			return
 		case !mssqlexec.ValidLogin(in.Username):
 			// A backslash would make the driver try Windows (NTLM)
 			// authentication instead of SQL authentication.
 			writeError(w, http.StatusBadRequest, "username (a SQL login: 1–128 characters, no backslash or control character) is required")
 			return
+		case in.Kind == store.CredEphemeralRole && !mssqlexec.ValidTemplate(in.Template):
+			writeError(w, http.StatusBadRequest, "template (the database role each call's login joins: a plain identifier, not dbo, guest, sys, db_owner, db_securityadmin, db_accessadmin or db_ddladmin) is required for an ephemeral_role credential")
+			return
+		case in.Kind == store.CredEphemeralRole && strings.EqualFold(in.Template, in.Username):
+			writeError(w, http.StatusBadRequest, "template must differ from the administrative login")
+			return
+		case in.Kind == store.CredEphemeralRole:
 		case !mssqlexec.ValidReadAs(in.Template):
 			writeError(w, http.StatusBadRequest, "template (the read-only database user read_only statements run as: a plain identifier, not dbo, guest or sys) is required for an mssql credential")
 			return
@@ -472,12 +482,19 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		// A service-account token, named by its service account: a target
 		// may hold several (a reader, a restarter) and the agent picks one
 		// with the tools' username argument, as ssh_exec picks an account.
+		//
+		// Or (Phase 60) a k8s_token_request: the token of a minting service
+		// account, and the service account (namespace/name) each call's
+		// token is minted for.
 		switch {
-		case in.Kind != store.CredBearer:
-			writeError(w, http.StatusBadRequest, "a k8s target takes a bearer credential (a service-account token)")
+		case in.Kind != store.CredBearer && in.Kind != store.CredK8sTokenRequest:
+			writeError(w, http.StatusBadRequest, "a k8s target takes a bearer credential (a service-account token) or a k8s_token_request credential (a minting service account's token)")
 			return
 		case !k8s.ValidServiceAccount(in.Username):
 			writeError(w, http.StatusBadRequest, "username (the service account the token belongs to, a DNS subdomain) is required")
+			return
+		case in.Kind == store.CredK8sTokenRequest && !validServiceAccountRef(in.Template):
+			writeError(w, http.StatusBadRequest, "template (namespace/name: the service account each call's token is minted for) is required for a k8s_token_request credential")
 			return
 		}
 	case store.TargetKindMCP, store.TargetKindHTTP:
@@ -542,8 +559,11 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	if c.Kind == store.CredEphemeralRole {
 		detail += " template:" + c.Template
 	}
-	if t.Kind == store.TargetKindMSSQL {
+	if t.Kind == store.TargetKindMSSQL && c.Kind == store.CredPassword {
 		detail += " read_as:" + c.Template
+	}
+	if c.Kind == store.CredK8sTokenRequest {
+		detail += " service_account:" + c.Template
 	}
 	// A credential nobody can account for must not exist: audit or roll back.
 	if err := s.mustAudit(r.Context(), p.Name, "credential.create", detail); err != nil {
@@ -1146,4 +1166,11 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, evs)
+}
+
+// validServiceAccountRef reports whether s names a service account as
+// namespace/name (Phase 60).
+func validServiceAccountRef(s string) bool {
+	ns, name, ok := strings.Cut(s, "/")
+	return ok && k8s.ValidNamespace(ns) && k8s.ValidServiceAccount(name)
 }

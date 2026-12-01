@@ -126,11 +126,33 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 (cd deploy/docker && cp .env.example .env && docker compose config -q && rm .env)
 ```
 
-## 4. What comes after
+## 4. Phase 60 — per-call tokens on a real cluster (pending, added 2026-12-01)
 
-Phases 0–54 have shipped; Phases 55–61 are planned in `ROADMAP.md` (2026-11-30). Phase 60 will add a
-live Kubernetes check here (per-call service-account tokens through TokenRequest), which CI cannot
-run; its SQL Server half runs in CI's `mssql` job. Every migration is covered by
+A `k8s_token_request` credential mints a token per call through the API server's TokenRequest.
+`api.TestKubernetesTokenPerCall` proves it against the in-process API server; CI has no
+cluster, so this runs here, on a kind or k3d cluster:
+
+1. Apply the minting half of `deploy/k8s/target-rbac.example.yaml` (`pamvmcp-minter`, its Role
+   allowing `create` on `serviceaccounts/token` for `pamvmcp-tools` alone, and the RoleBinding).
+2. `kubectl auth can-i list pods --as=system:serviceaccount:pamvmcp-tools:pamvmcp-minter -n payments`
+   answers **no**, and `kubectl auth can-i create serviceaccounts/token --subresource=token
+   --as=system:serviceaccount:pamvmcp-tools:pamvmcp-minter -n pamvmcp-tools` answers **yes**
+   (for `pamvmcp-tools` only).
+3. Register the cluster as a `k8s` target; vault the minter's token as `{"kind":
+   "k8s_token_request", "username": "pamvmcp-minter", "template": "pamvmcp-tools/pamvmcp-tools"}`;
+   grant an agent `payments`.
+4. A `k8s_get` runs; the trail has `k8s.token_issued` with the `jti` the API server put in the
+   token, and the cluster's audit log shows the request as
+   `system:serviceaccount:pamvmcp-tools:pamvmcp-tools` with that credential id.
+5. Ten minutes later the token is refused (`kubectl --token=<it> get pods` → 401, if you copied
+   it from a debug session; PAMvMCP never shows it).
+
+- [ ] Steps 1–5 pass.
+
+## 5. What comes after
+
+Phases 0–60 have shipped (v0.1.61); Phases 61–69 are planned in `ROADMAP.md`. The SQL Server half
+of Phase 60 (a login per call) runs in CI's `mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`). Every migration is covered by
 the contract suite in CI's `pgstore` job. With GitHub Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
 to whatever still needs a machine of its own. CI moved to `actions/checkout@v7` and

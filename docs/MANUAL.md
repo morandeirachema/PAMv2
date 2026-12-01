@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–59 (v0.1.60). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–60 (v0.1.61). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -480,11 +480,16 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
 # service account; it may hold several (a reader, a restarter), picked with `username`
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
   -d "{\"username\":\"pamvmcp-tools\",\"secret\":\"$(kubectl -n pamvmcp-tools create token pamvmcp-tools --duration=720h)\"}"
+# or (Phase 60) a k8s_token_request: a minting service account's token, and the service
+# account each call's own token is minted for, namespace/name
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
+  -d '{"kind":"k8s_token_request","username":"pamvmcp-minter","template":"pamvmcp-tools/pamvmcp-tools","secret":"…"}'
 # a winrm target (§6.16) takes password credentials of local Windows accounts
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/6/credentials \
   -d '{"username":"pamsvc","secret":"…"}'
 # an mssql target (§6.17) takes password credentials of SQL logins, each naming the
-# read-only database user its read_only statements run as
+# read-only database user its read_only statements run as; or (Phase 60) an ephemeral_role,
+# an administrative login that mints a login per call in the template role
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/7/credentials \
   -d '{"username":"pam_broker","template":"pam_reader","secret":"…"}'
 # an administrative login that mints a role per db_query call (§6.13): no standing login
@@ -1479,7 +1484,9 @@ What PAMvMCP does, in order:
    agent in the chain holds. The grant is read when the call runs, so an approved call is held
    to the grant in force at that moment.
 4. **Credential.** The target's only token, or the one whose service account `username` names
-   (several and none named is a refusal: which RBAC a call runs under is a policy matter).
+   (several and none named is a refusal: which RBAC a call runs under is a policy matter). A
+   `k8s_token_request` credential is named by the service account each call runs as,
+   `namespace/name`, and mints that account's token for this call (below).
 5. **One request**, to that API server alone: TLS 1.2+ against the target's CA, no proxy from
    the environment, redirects never followed, `PAM_K8S_TOOL_TIMEOUT_SEC`. The path is built by
    PAMvMCP from the table and the validated names, every segment escaped; no argument is ever
@@ -1498,6 +1505,31 @@ attach, port-forward or proxy). Split reader and restarter into two service acco
 credentials, if only some agents may restart, and let policy match `args.username`. Mint the token
 with a bounded life (`kubectl create token … --duration=720h`) and replace the credential before it
 expires; `credential_old` (§6.10) counts its age.
+
+**No standing token** (Phase 60). A `k8s_token_request` credential vaults instead the token of a
+**minting** service account, whose only right is to create tokens for the one service account
+the calls run as:
+
+```bash
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/7/credentials" -d '{"kind":"k8s_token_request",
+  "username":"pamvmcp-minter","template":"pamvmcp-tools/pamvmcp-tools","secret":"<the minter's token>"}'
+```
+
+`username` names the minter; `template` is the service account each call runs as,
+`namespace/name`, and the name the tools' `username` argument takes. Per call:
+1. PAMvMCP opens the minter's token and asks the API server's TokenRequest for a token of
+   `template`, for ten minutes, the shortest life the API allows.
+2. It records `k8s.token_issued` under the agent: `target:`, `call:`, `tool:`,
+   `service_account:`, `minted_by:`, `expires_at:`, and `jti:` when the token names one (the
+   credential id the cluster's own audit log records, so the two records join). A token the trail
+   cannot record is not presented.
+3. The call runs on that token, which is scrubbed from what comes back like any opened secret
+   and kept nowhere.
+
+The minter's token never reaches a call, and the cluster refuses it for anything but minting. The
+RBAC for both halves is at the end of the
+[example](../deploy/k8s/target-rbac.example.yaml): a Role allowing `create` on
+`serviceaccounts/token` for `pamvmcp-tools` alone.
 
 ```yaml
 - id: cluster-reads
@@ -1606,6 +1638,33 @@ can step back to the login's privileges. The login also asks `ApplicationIntent=
 an availability group's listener routes to a readable secondary (which refuses every write), and
 the transaction is rolled back whatever the statement did. `read_write` runs as the login's own
 database user and commits; park it for a DBA, as the shipped example does.
+
+**A login per call** (Phase 60). An `ephemeral_role` credential on an `mssql` target vaults an
+administrative login instead of the statement's own, as §6.13 does on PostgreSQL:
+
+```bash
+curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/9/credentials" -d '{"kind":"ephemeral_role",
+  "username":"pam_minter","template":"erp_reader","secret":"<the minter's password>"}'
+```
+
+`template` is the database role each call's login joins: a plain identifier, never `dbo`,
+`guest`, `sys`, `db_owner`, `db_securityadmin`, `db_accessadmin` or `db_ddladmin`. Per call:
+1. PAMvMCP records the login it is about to make (`pam_<call id>`) as a pending drop.
+2. As the administrative login, it creates that login with a random password, its database
+   user, and its membership in the template role, and nothing else.
+3. The statement runs as that login. `read_only` runs with the login's own rights, the
+   template's, so there is no `EXECUTE AS`; the plan check, `ApplicationIntent=ReadOnly` and the
+   rollback hold as always.
+4. PAMvMCP drops the user and the login, and deletes the record. The result names the login
+   (`"username":"pam_…"`) and the template.
+
+SQL Server logins have no expiry, so nothing is left to chance. A drop that fails is recorded as
+`db.role_drop_failed` under `system` (with `login:`) and alerted. A sweep then drops it again,
+every five minutes, as the credential's administrative login, until it is gone
+(`db.login_dropped`, with `attempts:`). A login whose call never came back, a crash between its
+creation and its drop, is swept once its call is presumed over (15 minutes). The administrative
+login needs `ALTER ANY LOGIN` (granted in `master`), and in the database `ALTER ANY USER` and
+`ALTER` on the template role; the template needs `SHOWPLAN` and the rights the calls may use.
 
 Before anything is opened, the deny list (§6.6) and a tripwire refuse what can hide inside a
 `SELECT` and reach past the database: `OPENROWSET`, `OPENDATASOURCE`, `OPENQUERY` (other servers,
@@ -3057,6 +3116,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
 | 2026-12-01 | Phase 59 (v0.1.60): §6.18 what each agent uses (the activity map, privilege classes, the least policy proposed and rehearsed, first use, idle agents, the credentials on `upstream.call`, the detection rules); §6.10 `rule_unmatched` and `tool_unused`; §6.9 the first-use signal; §3 `PAM_AGENT_IDLE_NOTICE_DAYS` and `PAM_AGENT_IDLE_DISABLE_DAYS`; §4.1 menu 16; `pam___activity`. |
 | 2026-12-01 | Phase 58 (v0.1.59): §10.5 approving a plan (`request_plan`: judged at once, one approval, each step once in its run, ended by its token, window or run); §10 policy asked again when an approved call runs; §7 `caller.purpose`; §9.2 `withdraw_call` ends an approved plan; the queue's `plan` and `agent_purpose`; troubleshooting. |
 | 2026-11-30 | Phase 57 (v0.1.58): §10.4 stopping one run; §6.3.5 signals from the identity provider (OpenID Shared Signals: the `signals:` block, what each event does, the refusals); §8 runs list their stop; §13 three rows. |

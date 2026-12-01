@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -157,6 +157,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Native tools: `k8s_get`, `k8s_logs`, `k8s_rollout_restart`** | Read objects and logs and restart a workload on a Kubernetes cluster with the JIT-opened service-account token, only in the namespaces the grant names (a delegated call: those every agent in its chain holds), only for the kinds in a fixed table; every API path built by PAMvMCP, so secrets, exec, attach, port-forward and proxy have none; a restart annotates the pod template with the call; a namespace outside the grant is `k8s.blocked` and agent risk | ✅ Phase 40 |
 | **Native tool: `winrm_exec`** | One command on a Windows host through cmd.exe over WinRM/HTTPS with the JIT-opened password of a local account; the guard first refuses the Windows constructs that make what runs differ from what is written (cmd's caret, variable editing, delayed expansion, PowerShell's encoded commands and escapes), then the deny list in any case; one shell per call, deleted whatever happens; https only, the host's answers bounded and parsed strictly | ✅ Phase 41 |
 | **Ephemeral database roles** | An `ephemeral_role` credential: the vaulted login only mints `pam_<call id>` in a template role for one call, the statement runs as it, it is dropped after; no standing login; the server names agent and call | ✅ Phase 35 |
+| **No standing credential for Kubernetes or SQL Server** | A `k8s_token_request` credential: the vaulted token only mints, and each call runs on a service-account token TokenRequest issues for it, for ten minutes, recorded before use. On SQL Server, `ephemeral_role` mints a login per call in a template role, recorded before it is made, dropped after, and swept until gone if its drop fails | ✅ Phase 60 |
 | **Rotation on the target** | A vaulted password on an ssh or postgres target changed where it is used: over a session the old password opened, proven by a fresh login before the vault follows on condition, put back and proven otherwise; one rotation per credential across replicas; old passwords become review findings | ✅ Phase 36 |
 | **Human in the loop** | Parked calls, four-eyes (no administrator exception), approver groups, single-use resume tokens, re-validation at decision time, expiry sweep | ✅ Phase 4 |
 | **Approval channels** | Off by default. A parked call's alert as a Slack or Teams card (agent-supplied text never markup), and with links on, one signed single-use decision link per human the rule names (never an owner): opening it decides nothing, the POST decides through the same gates as the console, under that human, recorded `via:link` | ✅ Phase 38 |
@@ -459,6 +460,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 60 (v0.1.61).** No standing credential for Kubernetes or SQL Server. No new zone or flow: per call, PAMvMCP asks the cluster's API server for a token (TokenRequest) before the call it already makes there, and creates and drops a login on the SQL Server it already reaches; a minute sweep retries drops that failed. |
 | 2026-12-01 | **Phase 59 (v0.1.60).** What each agent uses. No new zone or flow: the map and the least policy are read from the chain the broker already writes; an hourly sweep acts on idle agents; detection rules ship beside the deployment for the SIEM the stream already reaches. |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call. No new zone or flow: a plan is a tool call through the same front door and broker, parked through the same approval; its approved steps run as calls do, each named on the record. Policy is asked again at every approval, so a policy reload takes effect on calls already waiting. |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside. One new inbound flow: an identity provider pushes Security Event Tokens to the administration listener's public address (`/api/signals`), unauthenticated but each verified by the issuer's keys. A stop for one run is a new incident act beside the kill switch and the target stop. |

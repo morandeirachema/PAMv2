@@ -101,7 +101,7 @@ func TestMSSQLDBQuery(t *testing.T) {
 	creds := fmt.Sprintf("/api/targets/%d/credentials", id)
 	for _, bad := range []map[string]any{
 		{"kind": "bearer", "secret": "x"},
-		{"kind": "ephemeral_role", "username": "pam_login", "template": "pam_reader", "secret": mssqlPassword},
+		{"kind": "ephemeral_role", "username": "pam_login", "template": "db_owner", "secret": mssqlPassword}, // Phase 60: never a fixed role that administers
 		{"template": "pam_reader", "secret": mssqlPassword},
 		{"username": `CORP\svc`, "template": "pam_reader", "secret": mssqlPassword},
 		{"username": "pam_login", "secret": mssqlPassword},

@@ -28,6 +28,11 @@ type Live struct {
 	// PAM_TEST_MSSQL_CA's PEM, for verify or strict.
 	TLS string
 	CA  []byte
+	// Minter is the administrative login of an ephemeral_role credential
+	// (Phase 60), holding only what minting needs: ALTER ANY LOGIN, ALTER ANY
+	// USER, and ALTER on Template, the role each call's login joins, which
+	// reads pam_invoices and may ask for a plan.
+	Minter, MinterPassword, Template string
 }
 
 const (
@@ -35,7 +40,17 @@ const (
 	liveLogin    = "pam_mssql_login"
 	livePassword = "Vaulted-Mssql-Pa55!"
 	liveReader   = "pam_mssql_reader"
+	liveMinter   = "pam_mssql_minter"
+	liveTemplate = "pam_mssql_template"
 )
+
+// dropMinted removes the per-call logins (pam_<hex>) a run left behind.
+const dropMinted = `DECLARE @q nvarchar(max) = N'';
+SELECT @q += N'DROP USER ' + QUOTENAME(name) + N';' FROM sys.database_principals WHERE name LIKE N'pam[_][0-9a-f][0-9a-f][0-9a-f][0-9a-f]%';
+EXEC sp_executesql @q;
+SET @q = N'';
+SELECT @q += N'DROP LOGIN ' + QUOTENAME(name) + N';' FROM sys.server_principals WHERE name LIKE N'pam[_][0-9a-f][0-9a-f][0-9a-f][0-9a-f]%';
+EXEC sp_executesql @q;`
 
 // NewLive connects to PAM_TEST_MSSQL_URL as an administrator (sysadmin: the
 // container's sa) and builds the fixture, removed when the test ends. It skips
@@ -78,6 +93,10 @@ func NewLive(t *testing.T) *Live {
 		"IF USER_ID(N'" + liveReader + "') IS NOT NULL DROP USER " + liveReader,
 		"IF USER_ID(N'" + liveLogin + "') IS NOT NULL DROP USER " + liveLogin,
 		"IF SUSER_ID(N'" + liveLogin + "') IS NOT NULL DROP LOGIN " + liveLogin,
+		dropMinted,
+		"IF DATABASE_PRINCIPAL_ID(N'" + liveTemplate + "') IS NOT NULL DROP ROLE " + liveTemplate,
+		"IF USER_ID(N'" + liveMinter + "') IS NOT NULL DROP USER " + liveMinter,
+		"IF SUSER_ID(N'" + liveMinter + "') IS NOT NULL DROP LOGIN " + liveMinter,
 	}
 	for _, q := range clean {
 		exec(admin, q)
@@ -100,11 +119,21 @@ func NewLive(t *testing.T) *Live {
 		"GRANT IMPERSONATE ON USER::" + liveReader + " TO " + liveLogin,
 		"CREATE TABLE dbo.pam_invoices (id int PRIMARY KEY, name nvarchar(50) NULL, amount decimal(10,2) NOT NULL, ref uniqueidentifier NULL)",
 		"INSERT INTO dbo.pam_invoices VALUES (1, N'acme', 1250.50, '6F9619FF-8B86-D011-B42D-00C04FC964FF'), (2, NULL, -0.07, NULL), (3, N'initech', 10.00, NULL)",
+		// Phase 60: the minting login and the template role. Server
+		// permissions are granted only from master.
+		"CREATE LOGIN " + liveMinter + " WITH PASSWORD = N'" + livePassword + "', CHECK_POLICY = OFF",
+		"USE master; GRANT ALTER ANY LOGIN TO " + liveMinter + "; USE " + liveDB,
+		"CREATE USER " + liveMinter + " FOR LOGIN " + liveMinter,
+		"GRANT ALTER ANY USER TO " + liveMinter,
+		"CREATE ROLE " + liveTemplate,
+		"GRANT SELECT ON dbo.pam_invoices TO " + liveTemplate,
+		"GRANT SHOWPLAN TO " + liveTemplate,
+		"GRANT ALTER ON ROLE::" + liveTemplate + " TO " + liveMinter,
 	} {
 		exec(admin, q)
 	}
 	l := &Live{Admin: admin, Host: p.Host, Port: int(p.Port), Database: liveDB, Login: liveLogin, Password: livePassword, Reader: liveReader, // #nosec G115 -- a port
-		TLS: os.Getenv("PAM_TEST_MSSQL_TLS")}
+		TLS: os.Getenv("PAM_TEST_MSSQL_TLS"), Minter: liveMinter, MinterPassword: livePassword, Template: liveTemplate}
 	if l.Port == 0 {
 		l.Port = 1433
 	}

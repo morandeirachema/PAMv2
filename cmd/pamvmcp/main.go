@@ -560,6 +560,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Per-call SQL Server logins left behind (Phase 60): a drop that failed,
+	// or a call that never came back, dropped again every minute.
+	go func() {
+		tick := time.NewTicker(time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				if n, err := srv.SweepPendingDrops(ctx, now); err != nil {
+					log.Error("pending login sweep failed", "err", err)
+				} else if n > 0 {
+					log.Info("left-behind logins dropped", "count", n)
+				}
+			}
+		}
+	}()
 	// Agents left unused (Phase 59): recorded idle and alerted past the first
 	// threshold, disabled past the second, by an hourly sweep. Started here,
 	// once the alert sink is set.

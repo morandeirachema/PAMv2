@@ -2,6 +2,21 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.61 — 2026-12-01
+
+- Phase 60: no standing credential for Kubernetes or SQL Server.
+- `k8s_token_request` credentials on k8s targets: the vault holds a minting service account's
+  token. Each call runs on a token TokenRequest mints for the service account named in
+  `template` (`namespace/name`), for ten minutes, recorded as `k8s.token_issued` (with the
+  token's `jti`) before it is used, and never stored. The minting token never reaches a call.
+  The example RBAC gains the minter's Role.
+- `ephemeral_role` credentials on mssql targets: each `db_query` runs as a login minted for it
+  in the template role and dropped after, recorded as a pending drop before it is made. A drop
+  that fails is recorded, alerted and retried by a sweep until the login is gone
+  (`db.login_dropped`); `read_only` on a minted login runs with its own rights.
+- The k8s tools' `username` takes a service account as `namespace/name` too.
+- Migration `0044_pending_drops`.
+
 ## v0.1.60 — 2026-12-01
 
 - Phase 59: what each agent uses, and the least that would do.

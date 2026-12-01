@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.60** · Phases 0–59 shipped · Phases 60–69 planned · 15 native tools ·
+- **Status**: **v0.1.61** · Phases 0–60 shipped · Phases 61–69 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -232,11 +232,10 @@ is shown beside every call an approver decides. Phase 59 shows what each agent u
 record: an activity map with each agent's privilege class, the narrowest policy that would have
 allowed what was done (proposed and rehearsed, never applied), a signal on an agent's first use
 of a tool on a target, idle agents noticed and disabled, and Sigma rules for the SIEM stream.
-Phases 60–61 are planned in the [roadmap](ROADMAP.md), from a new reading of the leaders and of
-the standards, and Phases 62–69 from a deeper one
-([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
-- per-call credentials for Kubernetes and SQL Server;
-- the run's review;
+Phase 60 leaves no standing credential on Kubernetes or SQL Server: a service-account token
+minted per call through TokenRequest, and a SQL Server login made for each call and dropped
+after. Phase 61, the run's review, is planned in the [roadmap](ROADMAP.md), and Phases 62–69
+from a deeper reading ([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
 - tokens read exactly, and server-side fetches that cannot be turned inward;
 - policy across calls (separation of duties, monitor rules, taint);
 - credentials bound to the agent's key (DPoP);
@@ -309,6 +308,7 @@ one tag each.
 | 57 | Ending a session from outside: a stop for one run (its calls refused, its parked calls withdrawn, what it was owed not collected, its delegations revoked) and an OpenID Shared Signals receiver (a revoked session or a disabled account at the identity provider takes effect here at once) | ✅ v0.1.58 |
 | 58 | Approve the plan, not each call: `request_plan` states exact calls and why, judged step by step at once; the steps that need a human are approved together and each then runs once in its run inside the window; ended by its agent's token, its window or a stop of its run; policy asked again whenever an approved call runs; the agent's registered purpose in policy (`caller.purpose`) and beside every call to decide | ✅ v0.1.59 |
 | 59 | What each agent uses: an activity map from the chain (each call once; what each agent may call and did not; a privilege class by reach), the narrowest policy that would have allowed it (never wider than the policy in force, rehearsed, never applied), `rule_unmatched` and `tool_unused` findings, a first-use risk signal past a learning period, idle agents noticed and disabled, the credentials on `upstream.call`, Sigma detection rules | ✅ v0.1.60 |
+| 60 | No standing credential for Kubernetes or SQL Server: `k8s_token_request` (a minting service account's token; each call's own token minted through TokenRequest for ten minutes, recorded before use, never stored) and `ephemeral_role` on `mssql` (a login per call in the template role, recorded before it is made, dropped after, a failed drop swept until gone) | ✅ v0.1.61 |
 
 ## Quick start
 

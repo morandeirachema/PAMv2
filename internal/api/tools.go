@@ -196,7 +196,7 @@ func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, ar
 		// credential is shown by its template, the name db_query's `username`
 		// takes; the administrative login behind it is not the agent's business.
 		user := c.Username
-		if c.Kind == store.CredEphemeralRole {
+		if c.Kind == store.CredEphemeralRole || c.Kind == store.CredK8sTokenRequest {
 			user = c.Template
 		}
 		out = append(out, map[string]any{"id": c.ID, "username": user, "kind": c.Kind})
