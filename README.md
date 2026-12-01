@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–292, and **every phase has shipped**, and the current
+runs 0–227 and 229–293, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–292, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–293, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -676,7 +676,7 @@ struck as phases ship.
 | Gap | Leaders | PAMv1 today |
 |---|---|---|
 | ~~**Rotation pre-validation**~~ **✅ shipped (Phase 292)** | Delinea *Remote Password Pre-Validation* (Winter 2026): every dependent system is checked before a rotation, and one failure stops it with nothing changed | `PAM_ROTATE_PREVALIDATE`: each declared consumer is checked while the old secret is still valid — host and name usable, the update not refused by command control, the managing account resolvable, and a read-only query over WinRM as that account connects, logs on and finds it. One consumer not ready refuses the rotation with `424` and `credential.rotate_prevalidation_failed`; target, vault and consumers are untouched. Found on the way: propagation discarded the WinRM exit code, so an update the host refused was audited as done |
-| **Vault-sweep detection** | Idira ITDR ends a session or raises authentication on "vault sweeping" | risk scoring counts sessions, refusals and new targets; revealing or checking out credentials counts for nothing, however many |
+| ~~**Vault-sweep detection**~~ **✅ shipped (Phase 293)** | Idira ITDR ends a session or raises authentication on "vault sweeping" | a `vault_sweep` risk signal: the **distinct** credentials revealed to or checked out by one actor in a window, past `PAM_ANALYTICS_SWEEP_LIMIT` (default 5), fifteen points each — the eleventh is critical — and it may drive `PAM_ANALYTICS_AUTO_STEPUP` and `PAM_ANALYTICS_AUTO_KILL`. Before it, revealing every secret in the vault scored zero: neither action was in any signal map. Application retrievals and JIT injection are deliberately not deliveries. Detection on the worker's schedule, not a rate limit |
 | **A structured summary of a session** | Idira *Session Intelligence* (AI-generated summaries); Delinea *Iris Auditing* (structured, searchable session summaries) | a recording, content search over it, and the audit rows — nothing that says what a session did in one answer |
 | **Collections of recordings** with their own access | Delinea *Collections of Session Recordings* (Fall 2026, public preview): view, comment, download and delete per collection, so an auditor is given specific recordings | every recording is readable with `read_audit`, and none without it; an archive export hands over copies |
 | **Revoke one portal login**, and a user's view of their own | Delinea *Manage Active User Sessions* (Summer 2026) | an administrator lists every login and revokes all of one user's; one login cannot be ended, and a user cannot see theirs |

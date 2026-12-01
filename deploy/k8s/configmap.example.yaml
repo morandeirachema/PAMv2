@@ -408,6 +408,7 @@ data:
 
   # --- Analytics, certification, reports, Kubernetes targets ---------------
   # PAM_ANALYTICS_BASELINE_DAYS: "30"
+  # PAM_ANALYTICS_SWEEP_LIMIT: "5"                # distinct credentials revealed/checked out per window before vault_sweep scores (0 = off)
   # PAM_ANALYTICS_AUTO_STEPUP: "false"
   # PAM_CERT_REMIND_DAYS: "7"
   # PAM_REPORT_DIGEST_TO: "soc@example.com"

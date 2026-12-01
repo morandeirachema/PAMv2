@@ -20,6 +20,14 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Vault-sweep detection** (Phase 293). The risk engine gains a
+  `vault_sweep` signal: the distinct credentials revealed to or checked out
+  by one actor in a scoring window, past `PAM_ANALYTICS_SWEEP_LIMIT`
+  (default 5, `0` off), fifteen points each. It is on by default wherever
+  analytics is read, and it may drive `PAM_ANALYTICS_AUTO_STEPUP` and
+  `PAM_ANALYTICS_AUTO_KILL` — an account that reveals eleven different
+  secrets in an hour is now critical. Raise the limit before enabling
+  either response if bulk reveals are routine in your estate.
 - **Rotation pre-validation** (Phase 292, `PAM_ROTATE_PREVALIDATE`, default
   off). Before a rotation changes anything, every declared dependent of the
   account is checked: its host and name, command control over its update,
