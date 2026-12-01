@@ -20,6 +20,13 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **A risk finding has a status** (Phase 307). `POST /api/analytics/reviews`
+  (console: *Risk Analytics*, option 7) records who reviewed an actor's
+  finding, as what — expected, investigating, confirmed — why and until
+  when; `GET /api/analytics/risk` shows it on the finding, marked stale if
+  the score has risen since. A review is a record only: it changes no
+  score and stops no alert or automated response. New audit actions
+  `analytics.review` and `analytics.review_denied`.
 - **Hygiene report for PAMv1's own privileged accounts** (Phase 306).
   `GET /api/reports/hygiene` (console: *Reports* → F6) reports
   administrators nobody uses, disabled accounts that keep an administrator

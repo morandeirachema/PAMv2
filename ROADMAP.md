@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–306 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–307 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,54 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 307 — A risk finding has a status (Tier 12, row 4) ✅
+
+*Tier 12's fourth and last row, from BeyondTrust Identity Security Insights
+26.10.1, whose findings record who changed their status, when and why. A
+PAMv1 finding is recomputed from the audit trail on every read, so nothing
+about it could be remembered: the same expected spike was re-read by every
+operator who opened the screen, and nobody's judgment of it was on the
+record.*
+
+- [x] **`POST /api/analytics/reviews`** (read_audit): `{actor, status,
+  reason, hours}`. Status is `expected`, `investigating`, `confirmed`, or
+  `open` to withdraw. A reason of 8–500 characters is required. It stands
+  for 24 hours by default and a week at most.
+- [x] **On the finding**: `GET /api/analytics/risk` attaches the standing
+  review — status, reason, by whom, when, until when, and the score it was
+  made at.
+- [x] **An annotation, and nothing else.** A review changes no score,
+  filters no finding, silences no alert and stops no automated response.
+  If "expected" could switch off auto-kill, marking their own tracks
+  expected is the first thing an intruder with an auditor's token would do.
+- [x] **Nobody reviews a finding about themselves** (`403`, audited
+  `analytics.review_denied reason:self`).
+- [x] **It does not outlive what was looked at.** It is a review of a
+  finding that exists now (`404` otherwise); when the score has since
+  risen, the review is reported `stale` rather than hidden; and it expires.
+- [x] **It lives in the audit trail** (`analytics.review`), not in a table:
+  the trail is already the hash-chained record of who decided what. No
+  migration, no store method.
+- [x] **Read back safely**: with the quote-aware field reader, so a reason
+  containing `status:open actor:"theo"` is one quoted value; a row of any
+  other action shaped like a review is not one; a review row that does not
+  parse decides nothing.
+- [x] **Console**: *Risk Analytics* gains a **Reviewed** column and option
+  7, *Review Risk Finding*.
+- [x] **Living docs**: low-level (§5 vocabulary, route, change log),
+  high-level, ADMIN-GUIDE §9.7, CODE-GUIDE, README Tier 12 row.
+
+Limits, stated. A review is per actor, not per signal: it covers the
+finding as it stood. Whoever can read findings can review them — there is
+no separate capability, because there is nothing a review can switch off.
+The lookup reads a week of `analytics.review` rows on each read of the risk
+endpoint. And the alert a finding raises is not annotated: an operator
+paged for a reviewed actor sees the review in the console, not in the page.
+
+**With this, every row of Tier 12 has shipped.**
 
 ---
 
