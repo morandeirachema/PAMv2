@@ -67,6 +67,11 @@ type Config struct {
 	// metadata, names it in every challenge, requires it in every token's
 	// `aud`, and gates scoped tokens by method. Empty leaves all of that off.
 	OAuthResource string
+	// MCPURL is the agent listener's MCP endpoint as agents reach it
+	// (PAM_MCP_URL, for example https://pam.example.com/mcp): the address a
+	// proof of possession is held to when PAM_OAUTH_RESOURCE is not set (gap
+	// G78). Without either, a proof is taken only on a loopback address.
+	MCPURL string
 	// OAuthAuthorizationServers overrides the advertised authorization servers
 	// (PAM_OAUTH_AUTHORIZATION_SERVERS, comma-separated); empty advertises every
 	// configured issuer.
@@ -291,6 +296,7 @@ func Load() (*Config, error) {
 		RedactFile:         strings.TrimSpace(os.Getenv("PAM_REDACT_FILE")),
 		AgentIssuersFile:   strings.TrimSpace(os.Getenv("PAM_AGENT_ISSUERS_FILE")),
 		OAuthResource:      strings.TrimSpace(os.Getenv("PAM_OAUTH_RESOURCE")),
+		MCPURL:             strings.TrimSpace(os.Getenv("PAM_MCP_URL")),
 		LogLevel:           envOr("PAM_LOG_LEVEL", "info"),
 		LogFormat:          envOr("PAM_LOG_FORMAT", "json"),
 		TLSCert:            strings.TrimSpace(os.Getenv("PAM_TLS_CERT")),
@@ -550,6 +556,13 @@ func validate(cfg *Config) []error {
 			continue
 		}
 		cfg.OAuthPrivateHosts[i] = norm
+	}
+	if cfg.MCPURL != "" {
+		// Held to what a decision point's address is: https, or http on a
+		// loopback host; no user, query or fragment.
+		if err := authzen.ValidURL(cfg.MCPURL); err != nil {
+			errs = append(errs, fmt.Errorf("PAM_MCP_URL: %w", err))
+		}
 	}
 	errs = append(errs, validateSIEM(cfg)...)
 	errs = append(errs, validateAuthZEN(cfg)...)

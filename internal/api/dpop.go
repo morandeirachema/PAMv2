@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -50,14 +51,29 @@ func credentialOf(h string) (scheme, credential string) {
 	return "", ""
 }
 
-// doorURL is the URL a proof must have been made for: the MCP resource as
-// the operator named it (PAM_OAUTH_RESOURCE), or, when none is configured,
-// the URL this request arrived at. Behind a proxy that rewrites the host or
-// terminates TLS only the first is what a client sees, so an operator who
-// binds agents sets it.
+// doorURL is the URL a proof must have been made for, as PAMvMCP knows it:
+// the MCP resource the operator named (PAM_OAUTH_RESOURCE), or the MCP
+// endpoint as agents reach it (PAM_MCP_URL). It is never taken from the
+// request (gap G78): the Host header is the sender's word, and a proof an
+// agent was lured into making for another server would be good here for
+// whoever relayed it under that server's name. With neither set, the one
+// address taken from the request is this machine's own, a loopback host, as
+// a development run has it; anywhere else there is no address to hold a
+// proof to, and "" is returned.
 func (s *Server) doorURL(r *http.Request) string {
-	if s.opts.OAuthResource != "" {
+	switch {
+	case s.opts.OAuthResource != "":
 		return s.opts.OAuthResource
+	case s.opts.MCPURL != "":
+		return s.opts.MCPURL
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(r.Host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return ""
 	}
 	scheme := "http"
 	if r.TLS != nil {
@@ -95,7 +111,11 @@ func (s *Server) proven(r *http.Request, id *agentid.Identity, scheme, credentia
 	if len(proofs) != 1 {
 		return fmt.Sprintf("%d DPoP headers, want one", len(proofs)), nil
 	}
-	p, err := dpop.Verify(proofs[0], r.Method, s.doorURL(r), credential, time.Now())
+	door := s.doorURL(r)
+	if door == "" {
+		return "no address to hold a proof to: set PAM_MCP_URL to the MCP endpoint as agents reach it (or PAM_OAUTH_RESOURCE)", nil
+	}
+	p, err := dpop.Verify(proofs[0], r.Method, door, credential, time.Now())
 	if err != nil {
 		return err.Error(), nil
 	}

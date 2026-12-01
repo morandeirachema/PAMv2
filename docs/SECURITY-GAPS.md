@@ -1694,6 +1694,35 @@ them in `PAM_OAUTH_PRIVATE_HOSTS`. The documentation blocks of either family are
 nowhere and stay as they were. Proof: `netguard.TestIPv6RangesThatAreNobodysInternet`, which
 fails on the code before.
 
+### G78. A proof of possession is held to an address the sender names — closed (Phase 69)
+
+Low. Found asking which address each check is held to. A DPoP proof says which URL it was made
+for (`htu`), and a server holds it to its own: that is what makes a proof made for one server
+useless at another. Phase 65 held it to `PAM_OAUTH_RESOURCE` and, when that was not set, to
+the URL the request arrived at, built from the request's `Host` header. That header is the
+sender's word. `PAM_OAUTH_RESOURCE` cannot be set without an issuers file, so a deployment
+that binds key agents and has no issuers always ran on the fallback. There, an agent lured
+into presenting its key and a proof to another server (a look-alike endpoint in its
+configuration) gave that server what it needed: the proof, made for the other server's address,
+was good at PAMvMCP for whoever relayed it with that server's name as the `Host`. A relay
+that keeps the agent talking gets a fresh proof for every request it forwards, and a proof
+does not bind the request's body. The binding to a key, which is the point of the phase, did
+not stop a relay.
+
+Reproduced: a bound agent's proof made for `http://relay.evil.example/mcp`, presented to
+PAMvMCP with `Host: relay.evil.example`, was accepted: `200` and a session.
+
+*Closed:* the address a proof is held to is one PAMvMCP knows. `PAM_OAUTH_RESOURCE` as
+before; else the new `PAM_MCP_URL`, the MCP endpoint as agents reach it, which needs no
+issuers file; and with neither, the request's own address only when it is this machine's (a
+loopback host, as a development run has it). Anywhere else a bound credential is refused, and
+the trail says what to set (`auth.dpop_refused … no address to hold a proof to: set
+PAM_MCP_URL`). **Behaviour change:** a deployment that binds agents, reaches PAMvMCP by a
+name, and sets neither variable must set `PAM_MCP_URL`. Proof:
+`api.TestAProofIsHeldToTheServersOwnAddress` (the relayed proof is refused under either scheme;
+with the address set, a proof for it is good whatever the request says of itself, and one for
+where the request arrived is not) and `config.TestMCPURL`. The first fails on the code before.
+
 ## Change log
 
 | Date | Change |
