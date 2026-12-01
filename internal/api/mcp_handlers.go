@@ -37,8 +37,10 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 			writeError(w, http.StatusTooManyRequests, "too many failed authentications; slow down")
 			return
 		}
-		h := r.Header.Get("Authorization")
-		if !strings.HasPrefix(strings.ToLower(h), "bearer ") {
+		// A credential arrives as a bearer, or, when it is bound to a key,
+		// as DPoP with a proof beside it (Phase 65).
+		scheme, credential := credentialOf(r.Header.Get("Authorization"))
+		if scheme == "" {
 			s.opts.AuthFailures.Allow(ip)
 			// The challenge names the resource metadata when OAuth is configured
 			// (Phase 28); the body stays opaque either way.
@@ -46,9 +48,26 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		id, err := s.agents.Verify(r.Context(), strings.TrimSpace(h[7:]))
+		id, err := s.agents.Verify(r.Context(), credential)
 		if err != nil {
 			s.opts.AuthFailures.Allow(ip) // counts the failure (gap G5)
+			w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		// The credential is good. If it is bound to a key, so must the
+		// request be: the answer to a copy without the key is the same
+		// opaque 401 a bad credential gets, and the trail says why.
+		why, err := s.proven(r, id, scheme, credential)
+		if err != nil {
+			s.log.Error("proof replay state unavailable; refusing request", "agent", id.AgentName, "err", err)
+			writeError(w, http.StatusServiceUnavailable, "proof state unavailable")
+			return
+		}
+		if why != "" {
+			s.opts.AuthFailures.Allow(ip)
+			s.log.Warn("proof of possession refused", "agent", id.AgentName, "ip", ip, "reason", why)
+			s.proofRefused(r.Context(), id, ip, why)
 			w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return

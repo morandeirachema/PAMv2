@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -206,6 +206,12 @@ Kubernetes service account, a SPIFFE JWT-SVID, an OIDC provider) whose subject i
 authenticates it, no key exists to copy, and policy sees `caller.identity_kind: jwt`. With a
 resource configured (Phase 28) PAMvMCP is an OAuth 2.1 protected resource: such tokens must
 name it as their audience, and their scopes (`pam:inventory`, `pam:tools`) bound what they may ask.
+
+Since Phase 65 a credential need not be a bearer. An agent registered with a public key, or a
+token its issuer bound to one, is accepted only with a **proof of possession** (DPoP, RFC
+9449): a short JWT the client signs for each request with a private key it never sends, used
+once. A copy of the key or the token without that private key is refused, policy can require
+the proof (`caller.proof`), and the record says which calls carried one.
 
 Since Phase 62 such a token is **read exactly**. The front door takes an access token by its
 declared type and nothing else an issuer signs with the same keys. A token minted for a person
@@ -477,6 +483,7 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§4). No new zone or flow: the front door checks a proof of possession beside the credential it already verified, and remembers each proof, across replicas, for the minute it could be replayed in. |
 | 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§7). No new zone or flow: the broker asks the same engine, now with the record of earlier calls and the run's taint in hand, spends a rule's budget before the call it lets through, and marks a run before an untrusted tool runs. |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward. No new zone, and one flow narrowed: the requests an OAuth login makes on an upstream's word (its metadata, its authorization server, that server's endpoints) no longer reach an address inside the operator's network that the operator did not vouch for, and connect only to the address they checked. An upstream's client-credentials client may sign with PAMvMCP's client key instead of holding a secret. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§4). No new zone or flow: the same verifier now holds a bearer to an access token's type, binds an actor by its own issuer, records the actors before it, and reads a SPIFFE trust domain's bundle where it read a key set. |

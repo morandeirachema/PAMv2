@@ -1709,18 +1709,38 @@ Four things a rule can say about more than one call. Each narrows; none widens.
   - forty-seven mutation probes, each failing a named test.
 - Migration `0048_across_calls`.
 
-### Phase 65 — Credentials that are not bearers ⬜
+### Phase 65 — Credentials that are not bearers ✅ (2026-12-01, v0.1.66)
 
-- **DPoP** (RFC 9449) for agents. An agent bound with `dpop: required` presents a DPoP proof with
-  every request:
-  - for a token, one bound to its `cnf.jkt`;
-  - for a static key, one bound to the public key registered beside it.
-
-  A copied key or token without the private key is refused. Proofs are single-use within their
-  window, by a replay cache every replica shares.
-- **Proof** (planned): a replayed proof, a proof for another method or URL, a token presented
-  without its proof, or with another key's, is refused; a bound agent works. Mutation probes.
-- Migration `0049` (bound keys; the replay cache).
+- **DPoP** (RFC 9449) for agents, new package `internal/dpop`. An agent bound with
+  `dpop: required` presents `Authorization: DPoP <credential>` and one `DPoP` proof with every
+  request, in either protocol era:
+  - for a token, a proof by the key its `cnf.jkt` names. A token that carries `cnf.jkt` needs
+    its proof whatever the agent was registered as, and one bound by anything else is refused;
+  - for a static key, a proof by the public key registered beside it (`dpop.jwk` or
+    `dpop.jkt` on `POST /api/agents`, and `POST /api/agents/{id}/dpop`);
+  - for a delegated bearer, a proof by the child's registered key.
+- A proof is a JWS typed `dpop+jwt`, signed by the key in its own header, for this method and
+  this URL (`PAM_OAUTH_RESOURCE`, else the request's own), made within 60 seconds, carrying the
+  hash of the credential. It is single-use: its `jti` is spent per key in `dpop_proofs`, by a
+  primary key every replica shares, and swept when it could no longer be presented.
+- A copied key or token without the private key is the opaque 401 of a bad credential:
+  alone, as a bearer with or without a proof, with another key's proof. Each attempt is
+  `auth.dpop_refused` under the agent, alerted, at most once a minute.
+- `caller.proof` in policy; `proof:dpop` on the record; a parked call is judged as proven when
+  it is decided; the what-if and the rehearsal read it.
+- **Opt-in, and why.** The research note asked which agents can produce DPoP proofs before
+  building this, and that was not measured. So nothing is required of an agent that is not
+  bound: a deployment turns it on agent by agent, and a rule on `caller.proof` holds the
+  privileged tools to the agents that are.
+- **Not built, and said**: no server nonce (`DPoP-Nonce`); HTTP Message Signatures (WIMSE)
+  once published; a proof for the human administration API.
+- **Proof**:
+  - `dpop.TestVerify`; `jwtid.TestThumbprintAndPublicJWK`, `TestTokenConfirmation`;
+  - `api.TestKeyAgentBoundToAProofKey` (a replayed proof, a proof for another method or URL,
+    the key presented without its proof or with another key's, each refused; a bound agent
+    works), `TestTokenBoundToAKey`, `TestProofTravelsWithTheCall`;
+  - storetest `proofs`; forty-seven mutation probes, each failing a named test.
+- Migration `0049_dpop`.
 
 ### Phase 66 — Parked calls as MCP Tasks ⬜
 

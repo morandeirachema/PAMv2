@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -363,6 +363,16 @@ together.
   with 60 seconds of skew.
 - A bound agent has no key at all: its token-hash column holds the sentinel `bound:<id>`, which
   no SHA-256 can equal.
+- A credential may be bound to a key (Phase 65, `internal/dpop`, `api/dpop.go`): an agent
+  registered `dpop: required` with a public key, or a token carrying `cnf.jkt`. It then arrives
+  as `Authorization: DPoP <credential>` with one `DPoP` header: a JWS typed `dpop+jwt`, signed
+  by the key in its own header, naming the method, the URL (`PAM_OAUTH_RESOURCE`, else the
+  request's own), an `iat` within a minute, a `jti` and the hash of the credential. The front
+  door checks the credential as before, then the proof, then that the proof's key is the one
+  the credential is bound to, then spends the `jti` in the store so no replica accepts it
+  twice. Anything else is the opaque 401, recorded as `auth.dpop_refused`. A bound credential
+  presented as a bearer is refused even with a proof. The identity is then `Proven`, which
+  policy reads as `caller.proof: dpop` and every row of the call records.
 - A bearer is an access token and nothing else its issuer signs (Phase 62, `jwtid/types.go`):
   its `typ`, when it states one, must be `JWT`, `JOSE` or `at+jwt`. A Security Event Token, a
   workload identity token or proof, a transaction token, an ID-JAG, a client assertion, a
@@ -1357,6 +1367,7 @@ The rule is in `CLAUDE.md`: *never execute what cannot be audited.* Where it is 
 | Append `requested` to the chain | the call is refused; nothing runs |
 | Read the record a rule's `after` asks about (Phase 64) | the call is denied under that rule |
 | Count a rule's budget, or read or write a run's taint (Phase 64) | the call is refused: `policy state unavailable` |
+| Record a proof of possession as used (Phase 65) | the request is answered 503: a proof that cannot be checked for replay is not accepted |
 | Append `pending_approval` | the call is un-parked |
 | Append the human's decision | the approved call is not executed |
 | Record a verdict (a denial) | the agent is told the record is unavailable, not "denied" |
@@ -1500,6 +1511,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 65 (v0.1.66): §5.2 a credential bound to a key and its proof of possession; §16 a proof that cannot be checked for replay. |
 | 2026-12-01 | Phase 64 (v0.1.65): §4.3 gate 7 reads the record and the run's taint, gates 7a (budget) and 7b (taint); §7 policy across calls; §16 what it refuses when it cannot read. |
 | 2026-12-01 | Phase 63 (v0.1.64): §9.7 a login's server-named fetches behind `netguard`, the consent over https, an `oauth_client` that signs instead of holding a secret; §19 the limit restated. |
 | 2026-12-01 | Phase 62 (v0.1.63): §5.2 a bearer is an access token by its type, `crit` refused, `act` refused from an agents' issuer, a SPIFFE trust domain by its bundle; §5.4 an actor bound by its own issuer, and the earlier actors on every row. |

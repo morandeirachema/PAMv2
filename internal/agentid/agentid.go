@@ -80,6 +80,17 @@ type Identity struct {
 	// records them beside the user; no rule reads them and nothing is decided
 	// on them: the agent is the one acting, whoever acted before it.
 	Actors string
+	// ProofRequired says the credential is bound to a key (Phase 65): the
+	// agent was registered `dpop: required`, or its token names a key
+	// (cnf.jkt). ProofJKT is the thumbprint of that key: the agent's
+	// registered one for a static key or a delegated bearer, the token's for
+	// a workload token; "" when a proof is required and nothing names a key,
+	// which no request can satisfy. The front door refuses a request whose
+	// proof is not by it and sets Proven on one whose proof is. A verifier
+	// never sets Proven.
+	ProofRequired bool
+	ProofJKT      string
+	Proven        bool
 	// Token names the token a KindJWT identity was verified from (Phase 55):
 	// its issuer and `jti`, or the SHA-256 of the token when it carries no
 	// `jti`. "" for a static key and a delegated bearer. A modern MCP request
@@ -177,7 +188,8 @@ func (v *StaticVerifier) Verify(ctx context.Context, bearer string) (*Identity, 
 	if !k.Active(now) {
 		return nil, ErrUnauthenticated
 	}
-	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: KindKey}
+	id := &Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Purpose: k.Purpose, Kind: KindKey,
+		ProofRequired: k.DPoPRequired, ProofJKT: k.DPoPJKT}
 	if k.ExpiresAt != nil {
 		id.ExpiresAt = *k.ExpiresAt
 	}

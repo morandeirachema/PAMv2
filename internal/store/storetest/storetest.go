@@ -50,6 +50,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"usage", testUsage},
 		{"pendingDrops", testPendingDrops},
 		{"across", testAcross},
+		{"proofs", testProofs},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })

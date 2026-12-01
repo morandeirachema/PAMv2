@@ -744,7 +744,7 @@ func callerOf(id *agentid.Identity) policy.Caller {
 		return policy.Caller{}
 	}
 	return policy.Caller{Agent: id.AgentName, OnBehalfOf: id.OnBehalfOf, Kind: id.Kind, AgentKind: id.AgentKind, Environment: id.Environment,
-		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User, UserIssuer: id.UserIssuer, Purpose: id.Purpose}
+		Delegator: id.Delegator, Chain: id.ActorChain, User: id.User, UserIssuer: id.UserIssuer, Purpose: id.Purpose, Proven: id.Proven}
 }
 
 // ReasonNotDelegated is the denial a delegated identity gets for a tool
@@ -842,6 +842,12 @@ func userField(id *agentid.Identity) string {
 	}
 	if id.Actors != "" {
 		out += " actors:" + Field(id.Actors, MaxActorsRunes)
+	}
+	// A call made with a proof of possession says so (Phase 65): the record
+	// tells a credential that was held from one that was only presented, and
+	// a replay judges the call as proven.
+	if id.Proven {
+		out += " proof:dpop"
 	}
 	return out
 }

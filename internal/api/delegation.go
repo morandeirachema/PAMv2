@@ -235,7 +235,8 @@ func (s *Server) delegator(ctx context.Context, agent string, now time.Time) (*a
 	}
 	// The human behind the session is the executing identity's (Phase 47): it
 	// came from the verified token, or from the parked call that kept it.
-	fresh := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: id.User, UserIssuer: id.UserIssuer, Actors: id.Actors}
+	fresh := &agentid.Identity{AgentName: k.Name, OnBehalfOf: k.Owner, KeyID: k.ID, AgentKind: k.Kind, Environment: k.Environment, Kind: agentid.KindOf(k), User: id.User, UserIssuer: id.UserIssuer, Actors: id.Actors,
+		ProofRequired: id.ProofRequired, ProofJKT: id.ProofJKT, Proven: id.Proven}
 	if k.ExpiresAt != nil {
 		fresh.ExpiresAt = *k.ExpiresAt
 	}

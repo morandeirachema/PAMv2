@@ -274,7 +274,7 @@ func (b *Broker) parkWith(ctx context.Context, id *agentid.Identity, c Call, d p
 		CallID: out.CallID, Agent: id.AgentName, Owner: id.OnBehalfOf, KeyID: id.KeyID, Subject: id.Subject(),
 		SessionID: c.SessionID, Client: c.Client, Tool: c.Tool, Args: args,
 		RuleID: d.RuleID, Reason: d.Reason, Scope: d.Scope, Approvers: d.Approvers, JTI: jti, RequestedAt: now, ExpiresAt: expires,
-		ActorChain: id.Chain(), Owners: id.Owners, SessionUser: id.User, SessionUserIssuer: id.UserIssuer, Actors: id.Actors,
+		ActorChain: id.Chain(), Owners: id.Owners, SessionUser: id.User, SessionUserIssuer: id.UserIssuer, Actors: id.Actors, Proven: id.Proven,
 		ToolVersion: b.toolVersion(c.Tool),
 	}
 	if err := b.approvals.CreateParkedCall(ctx, p); err != nil {
@@ -321,7 +321,7 @@ func (b *Broker) unpark(ctx context.Context, callID string) {
 func identityOf(p *store.ParkedCall) *agentid.Identity {
 	// The session's user rides with the call (Phase 47): the rows a decision
 	// writes carry it, and an approved execution runs for that human.
-	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID, User: p.SessionUser, UserIssuer: p.SessionUserIssuer, Actors: p.Actors}
+	id := &agentid.Identity{AgentName: p.Agent, OnBehalfOf: p.Owner, KeyID: p.KeyID, User: p.SessionUser, UserIssuer: p.SessionUserIssuer, Actors: p.Actors, Proven: p.Proven}
 	if d := agentid.DelegationOf(p.Subject); d > 0 {
 		id.Delegation, id.Kind, id.Owners = d, agentid.KindDelegated, p.Owners
 		id.ActorChain = agentid.SplitChain(p.ActorChain)

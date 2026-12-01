@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.65** · Phases 0–64 shipped · Phases 65–69 planned · 15 native tools ·
+- **Status**: **v0.1.66** · Phases 0–65 shipped · Phases 66–69 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -244,10 +244,11 @@ no loopback, private or cloud-metadata address on a server's word, and the conne
 to the address checked. Phase 64 lets policy speak across calls, only ever to narrow: an
 earlier call that must not have happened (separation of duties), a rule on trial that records
 and decides nothing, a budget per rule or tool, and a run that has read untrusted content
-making its privileged calls only with a human. Phases 65–69 are planned in the
-[roadmap](ROADMAP.md), from a deeper reading
+making its privileged calls only with a human. Phase 65 makes an agent's credential more than
+a bearer where the agent can prove a key: a DPoP proof on every request, so a key or a token
+copied out of a config file is refused without the private key it is bound to. Phases 66–69
+are planned in the [roadmap](ROADMAP.md), from a deeper reading
 ([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
-- credentials bound to the agent's key (DPoP);
 - parked calls as MCP Tasks, approvals on the approver's phone (CIBA), an external
   decision point (AuthZEN);
 - that run's review.
@@ -322,6 +323,7 @@ one tag each.
 | 62 | Tokens read exactly: a bearer is an access token by its `typ` (a SET, a workload identity token, a transaction token, an ID-JAG, a client assertion and any unlisted type are refused, as is `crit`); an actor bound by `act.iss` and `act.sub` together, revoked by its own issuer's signals; the earlier actors on every row (`actors:`), never a decision; a SPIFFE trust domain by its bundle's `jwt-svid` keys; a withdrawn signing key stops verifying within five minutes (G74) | ✅ v0.1.63 |
 | 63 | Fetches that cannot be turned inward: every URL an upstream or its authorization server names for a login (metadata, registration, token, revocation) is resolved, refused at a loopback, private, link-local or reserved address nobody vouched for (`PAM_OAUTH_PRIVATE_HOSTS`, the target's own host and private network), and connected to by the address checked; a consent over https only; the scopes a step-up adds on its rows; an `oauth_client` that signs with PAMvMCP's key and holds no secret | ✅ v0.1.64 |
 | 64 | Policy across calls, each addition only narrowing: `after` (an earlier call that must not have happened in the same run or for the same person, read from the audit chain, denied when it cannot be read); `monitor: true` (a rule on trial: recorded, alerted, decides nothing); `budget` per rule or tool, counted and bounded in one step; a `taint:` section (a run that executed an untrusted tool makes its privileged calls, and delegates, only with a human; `caller.run_tainted`) | ✅ v0.1.65 |
+| 65 | Credentials that are not bearers: an agent bound to a private key it never sends (a registered public key, or a token's `cnf.jkt`) presents a DPoP proof with every request, for this method, URL and credential, within a minute, once on any replica; the copied key or token alone is the opaque 401, recorded and alerted; `caller.proof` in policy and `proof:dpop` on the record; opt-in per agent | ✅ v0.1.66 |
 
 ## Quick start
 

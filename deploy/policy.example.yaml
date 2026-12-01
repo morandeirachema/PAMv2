@@ -304,6 +304,16 @@ rules:
   #   effect: allow
   #   budget: { calls: 5, per_minutes: 60 }
 
+  # Proof of possession (Phase 65): an agent bound to a key proves it on every
+  # request (DPoP), and policy sees caller.proof: dpop. A copied key or token
+  # cannot make that proof. (Commented out: enable once your agents are bound.)
+  # - id: prod-needs-a-proven-caller
+  #   tool: ssh_exec
+  #   when:
+  #     args.target: { in: [prd-db-01, prd-web-01] }
+  #     caller.proof: { not: dpop }
+  #   effect: deny
+
 # A run that has executed a tool whose output nobody vouches for makes its
 # privileged calls only with a human (Phase 64). Every upstream tool
 # (<target>__<tool>) is untrusted unless listed under `trusted`; `delegate` is
