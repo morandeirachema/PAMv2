@@ -673,13 +673,25 @@
   const needsSessionMFA = (e) => !!(e && e.data && e.data.session_mfa_required && e.data.reason === "session-mfa-required");
   // withSessionMFA calls path once as it stands and, only if the target turns
   // out to require a second factor, once more with a ticket in its header.
-  async function withSessionMFA(t, method, path, body) {
-    try { return await api(method, path, body); }
+  async function withSessionMFA(t, method, path, body, headers) {
+    try { return await api(method, path, body, headers); }
     catch (e) {
       if (!t || !needsSessionMFA(e)) throw e;
       const ticket = await sessionMFATicket(t);
-      return await api(method, path, body, { "X-PAM-Session-MFA": ticket });
+      return await api(method, path, body, { ...(headers || {}), "X-PAM-Session-MFA": ticket });
     }
+  }
+
+  // askReason asks for the typed justification a session to this target must
+  // begin with (Phase 301), when the target or the deployment requires one.
+  // Returns "" when none is needed, the text when one was typed, and null
+  // when the operator cancelled — in which case nothing is opened. The server
+  // decides what counts as a reason; this only collects it. Break-glass is
+  // not held to one and is not asked.
+  function askReason(t) {
+    if (!t || (me && me.break_glass) || !(t.require_reason || (me && me.connect_reason_required))) return "";
+    const r = window.prompt(`Target ${t.name} requires a justification, which is recorded with the session.\n\nReason for access (8 to 500 characters):`, "");
+    return r === null ? null : r.trim();
   }
 
   // apiAll drains a cursor-paged list endpoint (Phase 44): the API caps every
@@ -1481,6 +1493,8 @@
   async function openViewer(t) {
     const v = VIEWERS[t.protocol];
     if (!v) { say("CPF0002: TARGET " + String(t.name).toUpperCase() + " HAS NO IN-PORTAL VIEWER.", true); render(); return; }
+    const reason = askReason(t);
+    if (reason === null) { say("SESSION NOT OPENED: NO JUSTIFICATION WAS GIVEN."); render(); return; }
     let Guac, tok;
     try {
       Guac = await loadGuac();
@@ -1500,7 +1514,7 @@
         else tok = await sessionMFATicket(t);
       }
     } catch (e) { say("CPF9999: " + String(e.message || (v.label + " VIEWER UNAVAILABLE")).toUpperCase(), true); render(); return; }
-    startViewer(Guac, t, tok, v);
+    startViewer(Guac, t, tok, v, reason);
   }
 
   // ---- In-portal SSH terminal (Phase 254) ------------------------------
@@ -1520,18 +1534,20 @@
   }
   async function openTerminal(t) {
     if (t.protocol !== "ssh") { say("CPF0002: TARGET " + String(t.name).toUpperCase() + " IS NOT AN SSH TARGET.", true); render(); return; }
+    const reason = askReason(t);
+    if (reason === null) { say("SESSION NOT OPENED: NO JUSTIFICATION WAS GIVEN."); render(); return; }
     let Term, mint, ticket = "";
     try {
       Term = await loadXterm();
       // Naming the target lets the server refuse — before any WebSocket exists —
       // a target the caller may not use, and say whether it needs a session-MFA
       // ticket, which then rides beside the terminal token as the SSH password.
-      mint = await api("POST", "/api/ssh-token", { target_id: t.id });
+      mint = await api("POST", "/api/ssh-token", { target_id: t.id }, reason ? { "X-PAM-Reason": reason } : undefined);
       if (mint.session_mfa_required) ticket = await sessionMFATicket(t);
     } catch (e) { say("CPF9999: " + String(e.message || "TERMINAL UNAVAILABLE").toUpperCase(), true); render(); return; }
-    startTerminal(Term, t, mint, ticket);
+    startTerminal(Term, t, mint, ticket, reason);
   }
-  function startTerminal(Term, t, mint, ticket) {
+  function startTerminal(Term, t, mint, ticket, reason) {
     const wrap = document.createElement("div"); wrap.className = "rdpwrap"; wrap.tabIndex = -1;
     const bar = document.createElement("div"); bar.className = "rdpbar";
     bar.innerHTML = `<span><span class="white">SSH</span> ${esc(mint.cred_user)}@${esc(t.name)} <span class="cyan">${esc(t.host)}:${esc(t.port || 22)}</span></span>` +
@@ -1542,7 +1558,8 @@
     const term = new Term({ cursorBlink: true, fontFamily: "monospace", fontSize: 14, theme: { background: "#000000", foreground: "#33ff33" } });
     term.open(view);
     const cols = Math.max(40, Math.min(term.cols || 120, 500)), rows = Math.max(10, Math.min(term.rows || 40, 200));
-    const q = `?token=${encodeURIComponent(mint.token)}&cols=${cols}&rows=${rows}` + (ticket ? `&ticket=${encodeURIComponent(ticket)}` : "");
+    const q = `?token=${encodeURIComponent(mint.token)}&cols=${cols}&rows=${rows}` + (ticket ? `&ticket=${encodeURIComponent(ticket)}` : "") +
+      (reason ? `&reason=${encodeURIComponent(reason)}` : ""); // the API server answers the proxy's prompt with it
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/targets/${t.id}/ssh/terminal${q}`);
     ws.binaryType = "arraybuffer";
     let closed = false;
@@ -1592,7 +1609,7 @@
   // the overlay element (not document), so removing the overlay on teardown drops
   // every listener — guacamole-common-js has no detach API. Ctrl+Alt+Q disconnects
   // and is swallowed inside onkeydown so the chord never reaches the remote host.
-  function startViewer(Guac, t, tok, v) {
+  function startViewer(Guac, t, tok, v, reason) {
     const wrap = document.createElement("div"); wrap.className = "rdpwrap"; wrap.tabIndex = -1;
     const bar = document.createElement("div"); bar.className = "rdpbar";
     bar.innerHTML = `<span><span class="white">${esc(v.label)}</span> ${esc(t.name)} <span class="cyan">${esc(t.host)}:${esc(t.port || v.port)}</span></span>` +
@@ -1712,7 +1729,7 @@
     client.onstatechange = (state) => { if (state === 5) teardown(); };       // 5 = client DISCONNECTED
     tunnel.onstatechange = (state) => { if (state === 2) teardown(); };        // 2 = tunnel CLOSED (e.g. admin kill / clean server close)
 
-    client.connect("token=" + encodeURIComponent(tok) + "&width=" + w + "&height=" + h);
+    client.connect("token=" + encodeURIComponent(tok) + "&width=" + w + "&height=" + h + (reason ? "&reason=" + encodeURIComponent(reason) : ""));
   }
 
   // ---- Graphical watch and replay (Phase 258) ---------------------------
@@ -2064,6 +2081,7 @@ Type choices, press Enter.
 <label>Require approval  . :  <input name="require_approval" type="checkbox">   <span class="cyan">connections need an approved request (4-eyes)</span></label>
 <label>Session MFA . . . . :  <input name="require_session_mfa" type="checkbox">   <span class="cyan">every session and every secret handed out needs a fresh second factor</span></label>
 <label>Critical  . . . . . :  <input name="critical" type="checkbox">   <span class="cyan">every connection is alerted and audited (target.critical_connect)</span></label>
+<label>Require reason  . . :  <input name="require_reason" type="checkbox">   <span class="cyan">every session must begin with a typed justification, recorded with it (not for database targets)</span></label>
 <label>Approval tiers  . . :  <input name="approval_tiers" size="36" placeholder="manager; approver:2; admin">   <span class="cyan">ordered chain (Phase 256); blank = the safe's, else N-of-M</span></label>
 <label>RDP clipboard . . . :  <select name="rdp_clipboard"><option value="">(global)</option><option>allow</option><option>readonly</option><option>deny</option></select>   <span class="cyan">tighten the global policy for this target (strictest wins)</span></label>
 <label>RDP clip. audit . . :  <select name="rdp_clipboard_audit"><option value="">(global)</option><option>off</option><option>meta</option><option>full</option></select>   <span class="cyan">full records clipboard CONTENT — often a password</span></label>
@@ -2076,7 +2094,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
           const body = { name: f.name, host: f.host, port: Number(f.port), os_type: f.os_type, protocol: f.protocol, require_approval: ev.target.require_approval.checked,
-            require_session_mfa: ev.target.require_session_mfa.checked, critical: ev.target.critical.checked,
+            require_session_mfa: ev.target.require_session_mfa.checked, critical: ev.target.critical.checked, require_reason: ev.target.require_reason.checked,
             rdp_clipboard: f.rdp_clipboard, rdp_clipboard_audit: f.rdp_clipboard_audit, labels: parseLabels(f.labels), approval_tiers: f.approval_tiers || "", rights: (f.rights || "").trim(), scenario: f.scenario || "" };
           try { await api("POST", "/api/targets", body); say(`TARGET ${String(f.name).toUpperCase()} ADDED.`); await openTargets(); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
@@ -2102,6 +2120,7 @@ Editing target <span class="white">${esc(t.name)}</span> (id ${esc(t.id)}). Type
 <label>Require approval  . :  <input name="require_approval" type="checkbox"${t.require_approval ? " checked" : ""}>   <span class="cyan">connections need an approved request (4-eyes)</span></label>
 <label>Session MFA . . . . :  <input name="require_session_mfa" type="checkbox"${t.require_session_mfa ? " checked" : ""}>   <span class="cyan">every session and every secret handed out needs a fresh second factor</span></label>
 <label>Critical  . . . . . :  <input name="critical" type="checkbox"${t.critical ? " checked" : ""}>   <span class="cyan">every connection is alerted and audited (target.critical_connect)</span></label>
+<label>Require reason  . . :  <input name="require_reason" type="checkbox"${t.require_reason ? " checked" : ""}>   <span class="cyan">every session must begin with a typed justification, recorded with it (not for database targets)</span></label>
 <label>Approval tiers  . . :  <input name="approval_tiers" size="36" value="${esc(t.approval_tiers || "")}" placeholder="manager; approver:2; admin">   <span class="cyan">ordered chain (Phase 256); blank = the safe's, else N-of-M</span></label>
 <label>RDP clipboard . . . :  <select name="rdp_clipboard"><option value=""${t.rdp_clipboard ? "" : " selected"}>(global)</option>${sel(["allow", "readonly", "deny"], t.rdp_clipboard)}</select>   <span class="cyan">tighten the global policy for this target (strictest wins)</span></label>
 <label>RDP clip. audit . . :  <select name="rdp_clipboard_audit"><option value=""${t.rdp_clipboard_audit ? "" : " selected"}>(global)</option>${sel(["off", "meta", "full"], t.rdp_clipboard_audit)}</select>   <span class="cyan">full records clipboard CONTENT — often a password</span></label>
@@ -2115,7 +2134,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
           const body = { name: f.name, host: f.host, port: Number(f.port), os_type: f.os_type, protocol: f.protocol, require_approval: ev.target.require_approval.checked,
-            require_session_mfa: ev.target.require_session_mfa.checked, critical: ev.target.critical.checked,
+            require_session_mfa: ev.target.require_session_mfa.checked, critical: ev.target.critical.checked, require_reason: ev.target.require_reason.checked,
             rdp_clipboard: f.rdp_clipboard, rdp_clipboard_audit: f.rdp_clipboard_audit, labels: parseLabels(f.labels), approval_tiers: f.approval_tiers || "", rights: (f.rights || "").trim(), scenario: f.scenario || "" };
           try { await api("PUT", `/api/targets/${t.id}`, body); say(`TARGET ${String(f.name).toUpperCase()} CHANGED.`); await openTargets(); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
@@ -3227,7 +3246,9 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           f.tail_lines = Number(f.tail_lines) || 0;
           for (const k of Object.keys(f)) { if (f[k] === "") delete f[k]; }
           kubeErr = "";
-          try { kubeResult = await withSessionMFA(t, "POST", `/api/targets/${t.id}/kubectl`, f); }
+          try { const reason = askReason(t);
+            if (reason === null) { say("NOT RUN: NO JUSTIFICATION WAS GIVEN."); render(); return; }
+            kubeResult = await withSessionMFA(t, "POST", `/api/targets/${t.id}/kubectl`, f, reason ? { "X-PAM-Reason": reason } : undefined); }
           catch (e) { kubeResult = null; kubeErr = "CPF9899: " + e.message; }
           render();
         };
