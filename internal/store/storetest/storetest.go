@@ -151,7 +151,7 @@ func RunStoreContract(t *testing.T, st store.Store) {
 
 	// --- targets ---
 	tgt := &store.Target{Name: "web-01", Host: "10.0.0.5", Port: 22, OSType: "linux", Protocol: "ssh", RequireApproval: true,
-		RequireSessionMFA: true, RDPClipboard: "deny", RDPClipboardAudit: "meta", Critical: true}
+		RequireSessionMFA: true, RDPClipboard: "deny", RDPClipboardAudit: "meta", Critical: true, RequireReason: true}
 	if err := st.CreateTarget(ctx, tgt); err != nil {
 		t.Fatalf("CreateTarget: %v", err)
 	}
@@ -167,6 +167,9 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	// Critical (Phase 277) must round-trip through create, list and update —
 	// a column dropped from one of the three queries would silently turn the
 	// per-connection alert off.
+	if got, err := st.GetTarget(ctx, tgt.ID); err != nil || !got.RequireReason {
+		t.Fatalf("GetTarget must return require_reason: %+v err %v", got, err)
+	}
 	if got, err := st.GetTarget(ctx, tgt.ID); err != nil || !got.Critical {
 		t.Fatalf("GetTarget must carry critical (Phase 277): %+v err %v", got, err)
 	}

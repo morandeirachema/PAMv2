@@ -102,6 +102,12 @@ type Target struct {
 	// second factor, not only the one at login (Phase 244). Strictest-wins
 	// with PAM_SESSION_MFA and the safe's own flag — see EffectiveSessionMFA.
 	RequireSessionMFA bool `json:"require_session_mfa"`
+	// RequireReason makes every session to this target start with a typed
+	// justification (Phase 301): the door that opens the session must be
+	// given one, it is written to the audit trail with the session, and a
+	// door that cannot carry one refuses. Either this or
+	// PAM_REQUIRE_CONNECT_REASON is enough — see EffectiveConnectReason.
+	RequireReason bool `json:"require_reason"`
 	// SafeID, when set, places the target in a safe (Phase 17): safe members may
 	// connect to every target in the safe. nil means the target is not in a safe.
 	SafeID *int64 `json:"safe_id,omitempty"`
