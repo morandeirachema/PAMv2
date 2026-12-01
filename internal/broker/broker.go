@@ -162,6 +162,9 @@ type Call struct {
 	Client    string
 	Tool      string
 	Args      Args
+	// argsHash is the digest of arguments not at hand: a collection's row
+	// names the call's own (gap G73), and has no summary to show.
+	argsHash string
 }
 
 // Outcome is the terminal (or pending) result of a call.
@@ -171,9 +174,12 @@ type Outcome struct {
 	SessionID string `json:"session_id,omitempty"`
 	// Plan names the step of an approved plan the call ran as (Phase 58),
 	// `<plan call>#<step>`; "" for every other call.
-	Plan   string         `json:"plan,omitempty"`
-	Status Status         `json:"status"`
-	Result map[string]any `json:"result,omitempty"`
+	Plan string `json:"plan,omitempty"`
+	// argsHash is the digest of the call's arguments, kept with a parked
+	// call's outcome so that the row of its collection names it (gap G73).
+	argsHash string
+	Status   Status         `json:"status"`
+	Result   map[string]any `json:"result,omitempty"`
 	// Redactions counts the values removed from Result before it was handed
 	// out (Phase 21): the agent is told something was taken, never what.
 	Redactions  int        `json:"redactions,omitempty"`
@@ -733,7 +739,13 @@ func canonicalArgs(args Args) (json.RawMessage, string) {
 // full result digest; an execution a human approved names the approver.
 func (b *Broker) chainEvent(ctx context.Context, id *agentid.Identity, c Call, action string, out Outcome, reason string) error {
 	_, argsHash := canonicalArgs(c.Args)
-	detail := fmt.Sprintf("call:%s tool:%s args_sha256:%s args:%s", out.CallID, Field(c.Tool, 64), argsHash, argsSummary(c.Args))
+	summary := " args:" + argsSummary(c.Args)
+	if c.Args == nil && c.argsHash != "" {
+		// A row about a call whose arguments are not at hand (a collection):
+		// the call's digest, which its other rows carry, and no summary.
+		argsHash, summary = c.argsHash, ""
+	}
+	detail := fmt.Sprintf("call:%s tool:%s args_sha256:%s%s", out.CallID, Field(c.Tool, 64), argsHash, summary)
 	if out.RuleID != "" {
 		detail += " rule:" + Field(out.RuleID, 64)
 	}

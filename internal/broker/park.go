@@ -351,7 +351,9 @@ func callOf(p *store.ParkedCall) Call {
 // outcomeOf is the pending outcome a parked row represents.
 func outcomeOf(p *store.ParkedCall) Outcome {
 	exp := p.ExpiresAt
-	return Outcome{CallID: p.CallID, Tool: p.Tool, SessionID: p.SessionID, Status: StatusPendingApproval, RuleID: p.RuleID, Reason: p.Reason, Scope: p.Scope, ApprovalID: p.CallID, ExpiresAt: &exp}
+	_, hash := canonicalArgs(callOf(p).Args)
+	return Outcome{CallID: p.CallID, Tool: p.Tool, SessionID: p.SessionID, Status: StatusPendingApproval, RuleID: p.RuleID, Reason: p.Reason, Scope: p.Scope, ApprovalID: p.CallID, ExpiresAt: &exp,
+		argsHash: hash}
 }
 
 // PendingApprovals lists live parked calls oldest-first, from the store.
@@ -592,6 +594,9 @@ func decidedBy(out Outcome, p *store.ParkedCall) Outcome {
 type sealedOutcome struct {
 	Outcome
 	Client string `json:"client,omitempty"`
+	// ArgsHash is the digest of the call's arguments, for its collection's
+	// row (gap G73); empty in an outcome sealed before it was kept.
+	ArgsHash string `json:"args_sha256,omitempty"`
 }
 
 // jtis remembers the resume-token hash of each call being decided, so
@@ -631,7 +636,7 @@ func (b *Broker) storeOutcome(ctx context.Context, out Outcome, client string, e
 		_ = b.approvals.ExtendResumeToken(ctx, jti, expires)
 	}
 	out.ResumeToken = ""
-	raw, _ := json.Marshal(sealedOutcome{Outcome: out, Client: client})
+	raw, _ := json.Marshal(sealedOutcome{Outcome: out, Client: client, ArgsHash: out.argsHash})
 	var err error
 	for attempt := 0; ; attempt++ {
 		var sealed string
@@ -812,7 +817,7 @@ func (b *Broker) Resume(ctx context.Context, id *agentid.Identity, token string)
 	defer done()
 	out := so.Outcome
 	_ = b.approvals.DeleteCallOutcome(ctx, callID) // delivered once
-	if err := b.chainEvent(ctx, id, Call{Tool: out.Tool, SessionID: out.SessionID, Client: so.Client}, ActionToolCallResumed, out, "resume_jti:"+jti[:16]); err != nil {
+	if err := b.chainEvent(ctx, id, Call{Tool: out.Tool, SessionID: out.SessionID, Client: so.Client, argsHash: so.ArgsHash}, ActionToolCallResumed, out, "resume_jti:"+jti[:16]); err != nil {
 		b.log.Error("audit chain append failed", "call", callID, "err", err)
 	}
 	return out, true
