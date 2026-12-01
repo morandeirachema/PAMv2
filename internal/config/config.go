@@ -524,6 +524,10 @@ type Config struct {
 	// are checked to refuse reissuing a recently-used password
 	// (PAM_PASSWORD_HISTORY_COUNT, default 0 = off).
 	PasswordHistoryCount int
+	// RotatePrevalidate — PAM_ROTATE_PREVALIDATE (Phase 292, default false) —
+	// checks every declared dependent of a credential before a rotation
+	// changes anything, and refuses the rotation if one is not ready.
+	RotatePrevalidate bool
 	// CredentialFileMaxKB caps a SecretTypeFile credential's (base64) content
 	// at creation (Phase 145, PAM_CREDENTIAL_FILE_MAX_KB). Refused over the
 	// cap, not truncated — the same posture PAM_SSH_SFTP_CAPTURE_MAX_MB
@@ -1013,6 +1017,7 @@ func Load() (*Config, error) {
 		PasswordMinDigit:           integer("PAM_PASSWORD_MIN_DIGIT", 1),
 		PasswordMinSymbol:          integer("PAM_PASSWORD_MIN_SYMBOL", 1),
 		PasswordHistoryCount:       integer("PAM_PASSWORD_HISTORY_COUNT", 0),
+		RotatePrevalidate:          boolean("PAM_ROTATE_PREVALIDATE", false),
 		CredentialFileMaxKB:        integer("PAM_CREDENTIAL_FILE_MAX_KB", 1024),
 		ExtensionTokenTTLHours:     integer("PAM_EXTENSION_TOKEN_TTL_HOURS", 24),
 		ConjurRefreshMin:           integer("PAM_CONJUR_REFRESH_MIN", 0),
