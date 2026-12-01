@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–297, and **every phase has shipped**, and the current
+runs 0–227 and 229–298, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–297, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–298, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -648,9 +648,15 @@ posts; the Delinea Platform release notes for
 [Fall](https://docs.delinea.com/online-help/delinea-platform/release-notes/fall-2026.htm) 2026
 and its [runtime-authorization announcement](https://delinea.com/news/delinea-delivers-runtime-authorization-for-ai-agents);
 and BeyondTrust's [Pathfinder 26.1 changelog](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-26-1).
-BeyondTrust's press pages refuse automated readers, so its other 2026 modules
-(AI Agent Security on endpoints, NHI Governance, Workload Credentials) are
-known here by title only and no row rests on them. Idira's pages are product
+BeyondTrust's press pages refuse automated readers, so its AI Agent Security,
+NHI Governance and Workload Credentials modules are known here by title only
+and no row rests on them. Its documentation does load, and a second reading
+on the same day added its 2026 release notes —
+[Pathfinder 26.2](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-26-2),
+[Privileged Remote Access 26.2.1](https://docs.beyondtrust.com/pra/changelog/privileged-remote-access-26-2-1-release-notes),
+Password Safe [26.2](https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-2-release-notes)
+and [26.3](https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-3-release-notes) —
+which the last four rows below come from. Idira's pages are product
 marketing: they name capabilities and seldom mechanisms, so a row cites Idira
 only where the mechanism is stated.
 
@@ -680,6 +686,11 @@ struck as phases ship.
 | ~~**A structured summary of a session**~~ **✅ shipped (Phases 296–297)** — *sessions hosted by the API server (RDP/VNC viewer, REST WinRM, broker tools) are not stamped with an id yet* | Idira *Session Intelligence* (AI-generated summaries); Delinea *Iris Auditing* (structured, searchable session summaries) | `GET /api/recordings/{name}/summary` and console option 6: the hash verdict, duration, volume, the longest quiet gap, and the lines of recorded output that the command deny list matches, each with the time to seek to — the look back over the interactive PTY, which command control never parses while a session runs. Computed from the recording alone, with no model: it reports how many patterns were applied and where matching stopped, and a hit is a place to look, not a verdict. Since Phase 297 every audit row of a proxied connection ends with the session's id — the one the live registry lists — and the summary lists the rest of that session's rows by it, never by actor, target and time |
 | ~~**Collections of recordings** with their own access~~ **✅ shipped (Phase 295)** — *one permission, replay; comment and delete deliberately not* | Delinea *Collections of Session Recordings* (Fall 2026, public preview): view, comment, download and delete per collection, so an auditor is given specific recordings | a **recording collection** names recordings and the usernames who may replay them, with an optional expiry (migration `0070`). Managing one needs `manage_users` **and** `read_audit` — nobody delegates what they cannot see; reading needs neither: a member replays exactly those recordings through the ordinary audited, hash-checked playback, preceded by `recording.collection.view`. Every refusal on the member route is one `404`, with the reason on the audit trail. Console menus **39** and **40** |
 | ~~**Revoke one portal login**, and a user's view of their own~~ **✅ shipped (Phase 294)** | Delinea *Manage Active User Sessions* (Summer 2026) | every login records the address and client it was made from (migration `0069`); `DELETE /api/login-sessions/{id}` ends one and leaves the user's others and their target sessions; `GET` / `DELETE /api/me/login-sessions` and console menu **38** give a signed-in person their own, the one in use marked. "Mine" rests on the login row presented, not on the caller's name, so an API token — even one of the same name — gets `409` and cannot list or end a person's logins; someone else's id answers exactly as a missing one |
+
+| ~~**TOTP secrets on a credential**~~ **✅ shipped (Phase 298)** | BeyondTrust Password Safe 26.3: a time-based one-time-password secret stored on a credential, its current code viewed or retrieved | `secret_type: "totp"` vaults the seed (or an `otpauth://` URI) and `POST /api/credentials/{id}/totp` returns the current code and until when it is good, behind the same gates as reveal. The seed is never revealed, checked out or delivered — break-glass included. Found on the way and fixed for every type: a data-only credential (a vaulted `file`) could be picked to open a session, and the SSH proxy offered it to the target as a password |
+| **A justification before connecting** | BeyondTrust PRA 26.2.1: a per-asset policy that will not start a session without a typed reason, written to the audit log | a reason can be required on an access *request* (`PAM_REQUIRE_REASON`) and may be given at checkout; a session to a target that needs no approval starts with none |
+| **Secret history, with revert** | BeyondTrust Secrets Safe 26.2: previous versions of a secret are kept and can be restored | rotation overwrites the secret; only hashes of past passwords are kept, to refuse reuse (Phase 120). A rotation that locked an account out cannot be undone from the vault |
+| **Workload identity for the application-secrets API** | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | an application authenticates with a bearer key it must store; AI agents can present a SPIFFE SVID, applications cannot present anything short-lived |
 
 ### Deliberate non-goal
 
