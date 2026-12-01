@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–292 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–293 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,53 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 293 — Vault-sweep detection (Tier 11, row 2) ✅
+
+*Tier 11's second row: Idira's threat detection ends a session or raises
+authentication on "vault sweeping" — one identity pulling secret after
+secret out of the vault. PAMv1's risk engine scored sessions, refusals and
+new targets. Revealing or checking out a credential was in none of its
+signal maps, so an account could read every secret in the vault inside one
+window and score zero.*
+
+- [x] **The signal.** `vault_sweep` counts the **distinct** credentials whose
+  secret was delivered to an actor as data in the scoring window —
+  `credential.reveal` (the REST route, the browser extension and the
+  broker's `reveal_credential` tool all write it) and `credential.checkout`
+  — and scores each one past the limit. Distinct, because reading one
+  password eleven times exposes one credential.
+- [x] **The numbers.** `PAM_ANALYTICS_SWEEP_LIMIT` (default 5, `0` off, max
+  10000) and fifteen points per credential past it: with the defaults the
+  seventh distinct secret in a window is medium, the ninth high, the
+  eleventh critical.
+- [x] **It may drive the response.** A reveal or checkout is audited only
+  after the actor authenticated and passed every gate, so nobody can pin one
+  on another name — unlike `auth_failure`. `PAM_ANALYTICS_AUTO_STEPUP` and
+  `PAM_ANALYTICS_AUTO_KILL` therefore act on it as they do on a blocked
+  command: logins revoked at high, live sessions ended at critical.
+- [x] **Two exclusions, on purpose.** `app.secret_retrieved`: an
+  application's reach is fixed by its explicit grants and it reads all of
+  them at every start, so the signal would fire on every application at
+  every deploy. And JIT injection through the proxy: the secret goes to the
+  target, never to the operator.
+- [x] **Proven**: eleven distinct secrets are critical and one secret read
+  eleven times is nothing; the limit itself is silent; applications and
+  injected sessions do not score; the limit configures and disables; and
+  seven secrets taken through the real reveal and checkout routes surface on
+  `GET /api/analytics/risk` — the test that pins the audit detail the engine
+  parses to the detail the API writes.
+- [x] **Living docs**: low-level (§2.5b, env table, change log), high-level,
+  ADMIN-GUIDE §4 and §9.7, CODE-GUIDE, README Tier 11 row.
+
+It is detection on a schedule, not a rate limit: the worker scores every
+`PAM_ANALYTICS_INTERVAL_MIN`, so secrets revealed before the next pass have
+left. What stops a sweep outright is what already did — `PAM_REVEAL_DISABLED`,
+grants, approval and DoubleLock; this is how one that got through is seen.
+No console change: *Risk analytics* (menu 18) lists whatever signals a
+finding carries.
 
 ---
 

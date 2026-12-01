@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–292 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–293 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -947,7 +947,9 @@ opaque model, so every point of a score traces to a named signal.
 
 - **`Engine.Score(events)`** is a pure function (no clock, no I/O): it groups audit
   events by actor and accumulates **signals** — `break_glass`, `command_blocked`,
-  `auth_failure`, `off_hours`, `decrypt_failure`, `high_velocity` — each with a
+  `auth_failure`, `off_hours`, `decrypt_failure`, `high_velocity`, `new_target`,
+  `peer_outlier`, `vault_sweep` (Phase 293: distinct credentials delivered as
+  data, a set keyed by `credentialOf`) — each with a
   configurable weight and a per-signal cap. The total maps to a level
   (low/medium/high/critical) via thresholds. `Config` carries the weights,
   thresholds, business hours + their `Location` (off-hours is evaluated in
@@ -1268,6 +1270,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 293 (vault-sweep detection): `analytics.secretDeliveryActions`, `credentialOf`, `perActor.secrets`, `Weights.VaultSweep`, `Config.SweepLimit`. |
 | 2026-12-01 | Phase 292 (rotation pre-validation): `api.prevalidateDependencies`, `prevalidateDependency`, `dependencyProbeCommand`, `ErrPrevalidation`; `propagateDependencies` reads the WinRM exit code. |
 | 2026-11-22 | Phase 290: §3.3 store surface 243 → 244 (`AuditStore.FindAuditEvents`). |
 | 2026-11-16 | Phase 287: the CI-gate list states `govulncheck`'s accepted-advisory list. |
