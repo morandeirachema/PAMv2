@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–305, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–306, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 306 (hygiene of the privileged accounts) documented: ARCHITECTURE-LOW-LEVEL (store surface, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.2c, CODE-GUIDE, README Tier 12 row 3. |
 | 2026-12-01 | Phase 305 (a risk signal says what it is and what to do) documented: ARCHITECTURE-LOW-LEVEL (§3, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.7, CODE-GUIDE, README Tier 12 row 2. |
 | 2026-12-01 | Phase 304 (minting standing access is a risk signal) documented: ARCHITECTURE-LOW-LEVEL (§3, §4, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §4 and §9.7, CODE-GUIDE, deploy examples, README Tier 12 row 1. |
 | 2026-12-01 | Phase 303 (workload identity for applications) documented: ARCHITECTURE-LOW-LEVEL (§4, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §4 and §7, CODE-GUIDE, BACKUP-AND-RESTORE (`0073`), deploy examples, README Tier 11 row 9 — the tier's last. |

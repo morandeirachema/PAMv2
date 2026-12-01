@@ -20,6 +20,13 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Hygiene report for PAMv1's own privileged accounts** (Phase 306).
+  `GET /api/reports/hygiene` (console: *Reports* → F6) reports
+  administrators nobody uses, disabled accounts that keep an administrator
+  role, administrators with no second factor, a console that does not
+  require one, more administrators than a limit, tokens that never expire,
+  the bootstrap key in day-to-day use and AI-agent keys left behind — each
+  with who it is about and what to do.
 - **A risk signal says what it is and what to do** (Phase 305). Every
   signal carries a theme and the MITRE ATT&CK technique it is evidence of;
   `GET /api/analytics/signals` serves the full reference — NIST SP 800-53

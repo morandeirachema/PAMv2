@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–305 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–306 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -380,7 +380,7 @@ Sentinel errors `ErrNotFound` / `ErrConflict` map to HTTP/SSH errors upstream.
     `hashtext` collision with either of the others is not possible.
 
 The shared conformance suite `storetest.RunStoreContract` exercises the whole
-interface — every one of its methods (257 today), which
+interface — every one of its methods (258 today), which
 `store.TestContractCallsEveryStoreMethod` keeps true — against both
 implementations (and, in CI, against a live PostgreSQL via
 `PAM_TEST_DATABASE_URL`), so the pgstore SQL is verified, not just assumed. Its
@@ -1272,6 +1272,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 306 (hygiene report): `report/hygiene.go` (`FindHygiene`, `HygieneChecks`, `NotOwnActivity`), `api.reportHygiene`; §3.3 store surface 257 → 258 (`AuditActivityByActor`). |
 | 2026-12-01 | Phase 305 (signal reference): `analytics/catalog.go` (`Catalog`, `Describe`, `TechniquesOf`), `api.analyticsSignals`, `ocsf.attacksOf`; three guard tests in `catalog_test.go`. |
 | 2026-12-01 | Phase 304 (access minting): `analytics.mintingActions`, `perActor.minted`, `leadingName`, `Config.MintLimit`. |
 | 2026-12-01 | Phase 303 (workload identity): `api/app_oidc.go` (`AppOIDC`, `jwksCache`, `appFromOIDC`); `store.AppKey.OIDCSubject`; `appAuth` tries a JWT-shaped bearer. |
