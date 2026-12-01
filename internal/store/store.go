@@ -362,6 +362,8 @@ type Store interface {
 	RunStopStore
 	SignalStore
 	PlanStore
+	ActivityStore
+	UsageStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error

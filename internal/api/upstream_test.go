@@ -53,7 +53,8 @@ func TestUpstreamGateway(t *testing.T) {
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "header", "secret": "no"}, nil), 400)
 	// Pinning before any credential: the upstream refuses us → 502, audited.
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/pin", id), adminKey, nil, nil), 502)
-	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "bearer", "secret": "up-secret-value"}, nil), 201)
+	var upCred map[string]any
+	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "bearer", "secret": "up-secret-value"}, &upCred), 201)
 	h.want(h.do("POST", fmt.Sprintf("/api/targets/%d/credentials", id), adminKey, map[string]any{"kind": "bearer", "secret": "second"}, nil), 409)
 
 	var pinned map[string]any
@@ -165,6 +166,10 @@ func TestUpstreamGateway(t *testing.T) {
 		seen[e["action"].(string)]++
 		if strings.Contains(e["detail"].(string), "up-secret") {
 			t.Fatal("upstream secret in audit")
+		}
+		// Each upstream call names the credential that served it (Phase 59).
+		if want := fmt.Sprintf(" credentials:%d", int(upCred["id"].(float64))); e["action"] == "upstream.call" && !strings.HasSuffix(e["detail"].(string), want) {
+			t.Fatalf("an upstream call row without %q: %v", want, e["detail"])
 		}
 	}
 	if seen["upstream.pinned"] != 3 || seen["upstream.pin_failed"] != 1 || seen["upstream.tools_drifted"] != 1 || seen["upstream.call"] != 3 || seen["upstream.tool_skipped"] < 1 {

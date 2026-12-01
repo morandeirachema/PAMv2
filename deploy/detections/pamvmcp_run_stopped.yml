@@ -1,0 +1,20 @@
+title: "PAMvMCP run stopped by a human"
+id: 555fc29f-8777-4414-a0d7-ba74d8ed1fd6
+status: experimental
+description: "An approver stopped one run of an agent: an incident response to a conversation that went wrong."
+references:
+  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+author: PAMvMCP
+date: 2026-12-01
+tags:
+  - attack.impact
+logsource:
+  product: pamvmcp
+  service: ocsf
+detection:
+  selection:
+    api.operation: "run.stopped"
+  condition: selection
+falsepositives:
+  - "A drill"
+level: medium

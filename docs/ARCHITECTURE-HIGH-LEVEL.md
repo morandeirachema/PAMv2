@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -179,6 +179,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 | **Who that person is** | An administrator binds a PAMvMCP human to the (issuer, subject) pairs they sign in with. Four-eyes resolves the binding when a decision is taken: that human is refused the calls made for them and gets no decision link, whatever id the token carries, and the queue and the card name them. If the binding cannot be read, nothing is decided. Policy and the record keep the `sub` | ✅ Phase 50 |
 | **A proof of who that person is** | A human signed on to the console signs in at the identity provider in the same browser; PAMvMCP, as that provider's OpenID Connect client, binds the ID token's subject to them as proven. The callback needs the state it minted and the cookie of the browser that started; the code is exchanged with PKCE and the client; the ID token is the issuer's, for the client, with the request's nonce. An issuer can require that only proven humans decide its users' calls. Signing in there signs nobody on to PAMvMCP | ✅ Phase 52 |
 | **Risk signals** | A score per agent from the record over a rolling window (denials, failures, blocked commands, refusals, redactions), readable by auditors; at an operator's threshold the agent is suspended on the spot, its parked calls withdrawn, the trail and the operator told | ✅ Phase 24 |
+| **What each agent uses** | From the chain, on every read: each agent's calls by person, target, tool, rule and outcome, what it may call and did not, and a privilege class by reach; the narrowest policy that would have allowed what was done, written from the policy in force and never wider, rehearsed and never applied; a risk signal on an agent's first use of a tool on a target past a learning period; idle agents noticed and disabled; Sigma rules for the SIEM stream | ✅ Phase 59 |
 | **Access reviews** | The review is computed from the inventory on every read, never scheduled: idle agents, orphans, keys that never expire, unused and standing grants, old credentials, unreachable targets, each with evidence and a suggestion; a reviewer certifies (hidden for one period) or revokes (the inventory's own delete or retire path) | ✅ Phase 25 |
 | **Kubernetes discovery** | Off by default. With PAMvMCP's own service account, the cluster's workloads labelled `pamvmcp.io/agent` are listed and set against the registry by service account (the subject their token carries): registered, mismatch, unregistered (a shadow agent), stale. An administrator binds a running one to a new agent in one call, only while it runs, through the ordinary registration | ✅ Phase 37 |
 | **Workload identity** | Trusted issuers (`PAM_AGENT_ISSUERS_FILE`, hot-reloaded); an agent bound to an issuer and subject authenticates with that issuer's token instead of a key: signature against the issuer's JWKS, audience, validity window, then the binding; `alg: none` never | ✅ Phase 26 |
@@ -458,6 +459,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 59 (v0.1.60).** What each agent uses. No new zone or flow: the map and the least policy are read from the chain the broker already writes; an hourly sweep acts on idle agents; detection rules ship beside the deployment for the SIEM the stream already reaches. |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call. No new zone or flow: a plan is a tool call through the same front door and broker, parked through the same approval; its approved steps run as calls do, each named on the record. Policy is asked again at every approval, so a policy reload takes effect on calls already waiting. |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside. One new inbound flow: an identity provider pushes Security Event Tokens to the administration listener's public address (`/api/signals`), unauthenticated but each verified by the issuer's keys. A stop for one run is a new incident act beside the kill switch and the target stop. |
 | 2026-11-30 | **Phase 56 (v0.1.57).** PAMvMCP as an OAuth client by the rules of MCP 2026-07-28. One new flow: an authorization server fetches PAMvMCP's client metadata document and key set from the administration listener's public address (`/oauth/client.json`, `/oauth/jwks.json`), so that address must be reachable from it for that kind of login. |

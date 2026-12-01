@@ -125,6 +125,13 @@ type Config struct {
 	// credential is a finding (1…3650, default 90).
 	ReviewIdleDays int
 	ReviewCredDays int
+	// AgentIdleNoticeDays and AgentIdleDisableDays are the lifecycle of an
+	// unused agent (Phase 59, as Entra's): past the first an alert says it
+	// is idle, once (0…3650, default 60, 0 = off); past the second it is
+	// disabled (0…3650, default 0 = off; 90 is the usual choice), which must
+	// come after the notice when both are set.
+	AgentIdleNoticeDays  int
+	AgentIdleDisableDays int
 	// RotateAfterDays is the rotation period, in days, for passwords PAMvMCP
 	// can rotate on their targets (Phase 36; 0…3650, default 0 = off): an older
 	// one is the review finding credential_unrotated. RotateSSHCommand is the
@@ -317,6 +324,8 @@ func Load() (*Config, error) {
 	cfg.RiskSuspendAt = intEnv("PAM_RISK_SUSPEND_AT", 0, &errs)
 	cfg.ReviewIdleDays = intEnv("PAM_REVIEW_IDLE_DAYS", 30, &errs)
 	cfg.ReviewCredDays = intEnv("PAM_REVIEW_CRED_DAYS", 90, &errs)
+	cfg.AgentIdleNoticeDays = intEnv("PAM_AGENT_IDLE_NOTICE_DAYS", 60, &errs)
+	cfg.AgentIdleDisableDays = intEnv("PAM_AGENT_IDLE_DISABLE_DAYS", 0, &errs)
 	cfg.RotateAfterDays = intEnv("PAM_ROTATE_AFTER_DAYS", 0, &errs)
 	cfg.ResultRetentionDays = intEnv("PAM_RESULT_RETENTION_DAYS", 0, &errs)
 	cfg.SSHTimeout = time.Duration(intEnv("PAM_SSH_TIMEOUT_SEC", 15, &errs)) * time.Second
@@ -404,6 +413,11 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.ReviewIdleDays < 1 || cfg.ReviewIdleDays > 3650 || cfg.ReviewCredDays < 1 || cfg.ReviewCredDays > 3650 {
 		errs = append(errs, errors.New("PAM_REVIEW_IDLE_DAYS and PAM_REVIEW_CRED_DAYS must be 1 to 3650 days"))
+	}
+	if cfg.AgentIdleNoticeDays < 0 || cfg.AgentIdleNoticeDays > 3650 || cfg.AgentIdleDisableDays < 0 || cfg.AgentIdleDisableDays > 3650 {
+		errs = append(errs, errors.New("PAM_AGENT_IDLE_NOTICE_DAYS and PAM_AGENT_IDLE_DISABLE_DAYS must be 0 (off) to 3650 days"))
+	} else if cfg.AgentIdleNoticeDays > 0 && cfg.AgentIdleDisableDays > 0 && cfg.AgentIdleDisableDays <= cfg.AgentIdleNoticeDays {
+		errs = append(errs, errors.New("PAM_AGENT_IDLE_DISABLE_DAYS must come after PAM_AGENT_IDLE_NOTICE_DAYS: an agent is told idle before it is disabled"))
 	}
 	if cfg.RotateAfterDays < 0 || cfg.RotateAfterDays > 3650 {
 		errs = append(errs, errors.New("PAM_ROTATE_AFTER_DAYS must be 0 (off) to 3650 days"))

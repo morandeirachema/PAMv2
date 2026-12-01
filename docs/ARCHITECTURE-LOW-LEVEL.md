@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -1784,6 +1784,94 @@ TEXT[]`, a partial index on open steps). `PlanStore` (`CreatePlan`, `GetPlan`, `
 `SpendPlanStep`, `EndPlan`, `DeletePlan`, `SweepPlans`); storetest `plans`; pgstore `Reset`
 truncates both. One native tool, one action, one row field, no env var.
 
+### 2.38 What each agent uses (`internal/activity`, `api/activity.go`, `api/idle.go`) ✅
+
+Phase 59.
+
+**The map.** `activity.Build(evs, since, until)` groups the chain rows of the call actions
+(requested, executed, denied, failed, stopped, withdrawn, pending, resumed, and the approval
+rows) by their `call:`:
+- the call's outcome is the last its rows in the period give; a refusal at the gate and a
+  collection give none;
+- its user, tool, rule and target are the first its rows name; the target is read from the
+  `args:` summary by `broker.SummaryArgs`, the inverse of `argsSummary`;
+- `approved` and `plan` are set by an `approver:` or `plan:` field on any row;
+- its use is dated by the rows that settle it.
+
+Calls are counted per (agent, user, target, tool, rule, outcome).
+`ListChainBetween(since, until, afterID, limit)` reads the period by id, a page of 1000 at a
+time, under a cap of 500,000 rows (`errActivityTooLarge`, 413). Migration `0043_activity`
+indexes `chain_events (ts, id)`.
+
+**The view.** `activityView` adds every live agent (idle ones on the map with nothing), and for
+each:
+- `MayCall`: `Broker.ToolsFor` of an identity built from the key, with its registry context and
+  `KindOf`;
+- `Unused`: those not called in the period;
+- `Privilege`, from `reachOf`, the live grants by agent and target name:
+  - `highest`: `delegate`, `request_access`, or with a grant `ssh_exec`, `winrm_exec`,
+    `k8s_rollout_restart`;
+  - `high`: with a grant, `db_query`, `http_call`, `k8s_get`, `k8s_logs`;
+  - `undetermined`: an upstream tool whose upstream it holds a grant on;
+  - `low`: the rest.
+
+`GET /api/activity` (`read_audit`) and `pam___activity`; `?since`/`?until` RFC 3339, the review
+period up to now by default, at most 366 days.
+
+**The proposal.** `activity.Propose(m, live.Rules())` walks the live rules in order:
+- deny rules are kept;
+- a rule that let calls execute is written once per tool it let run (`<id>-least-<tool>`), its
+  `agents` the ones that ran and, when every such call named a target, `args.target in` those
+  targets, its own conditions (rendered back by `conditionYAML`), effect and approvers kept;
+- then `<id>-else`, a deny with the rule's own conditions, kept only while a later rule that
+  lets calls through could match the same tool;
+- a rule that let nothing run becomes `<id>-unused`, a deny.
+
+Every call's proposed decision is the live one or a deny (`activity.TestPropose` checks a grid).
+`GET /api/activity/policy` renders it with a header, loads it with `policy.Load`, and replays the
+period through it with `rehearse`. `rehearse` is the loop of `POST /api/policy/simulate`, now a
+function bounded by `until` too.
+
+**Findings.** `usageFindings` adds `review.KindRuleUnmatched` and `review.KindToolUnused` to
+`reviewFindings`, from the review period's map; both are revoked by hand (409). A rule's finding
+id is `RuleFindingID(name)`, the first 63 bits of its SHA-256. A period too large to read leaves
+those two out and logs; any other error fails the review.
+
+**First use.** The broker's new `WithOnUsed` hook runs after every executed call (in `finish`,
+sensitive results included, unlike `WithOnExecuted`'s recording). The api's `onUsed`:
+- `NoteUse(agent, tool, target, now)` on `agent_usage` (one `INSERT … ON CONFLICT DO UPDATE
+  RETURNING (xmax = 0)`), which says whether it was the first;
+- on a first, outside the learning period, it writes `agent.first_use` and runs `riskCheck`.
+
+The learning period is `Options.UsageLearning` (7 days), counted from the later of the key's
+`CreatedAt` and `activity.usage_since`, a setting the first executed call writes once. The
+weight table gains `agent.first_use` (trail, 2), and OCSF counts it a finding.
+
+**Idle agents.** `SweepIdleAgents(st, notifier, notice, disable, now)` runs hourly, from a
+goroutine started after `api.New`, so it reads a settled alert sink. For each active key, idle
+from `LastUsedAt` (or `CreatedAt`):
+- `disable` or `notice` by the thresholds;
+- the stamp `<action> <last use>` is swapped into `agent.idle.<id>`, and the swap's winner acts:
+  `agent.disable reason:idle` with `SetAgentKeyDisabled`, or `agent.idle`;
+- a stamp equal to the stored one is skipped, so a human's enable stands until the agent is used
+  again.
+
+`config`: `PAM_AGENT_IDLE_NOTICE_DAYS` (60) and `PAM_AGENT_IDLE_DISABLE_DAYS` (0); 0 is off, and
+disable must come after notice.
+
+**Upstream credentials.** `redactor.used` collects each injected credential's id;
+`upstream.call` ends in `credentials:` (`credentialsField`).
+
+**Detection rules.** `deploy/detections/*.yml`, Sigma over the OCSF stream (`logsource:
+pamvmcp/ocsf`, keyed on `api.operation`). `repodocs.TestDetectionRules` holds each rule to an
+id, a level, the log source and a condition, every action named to §5 below, and a correlation
+to a named rule.
+
+Migration `0043_activity`: the index and `agent_usage`. `ActivityStore` (`ListChainBetween`),
+`UsageStore` (`NoteUse`, `ListUsage`); storetest `activity` and `usage`; pgstore `Reset`
+truncates `agent_usage`. Two routes, one admin tool, one console screen, two actions, two env
+vars.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -1887,7 +1975,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory; `target.create` of an http target adds `allow:` (the list, quoted and bounded, Phase 33) |
 | `credential.create` / `credential.delete` | 1 | never carries the secret; a human ending their own login (Phase 53) is the actor of its `credential.delete`, which ends `via:me`; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34); an mssql target's adds `read_as:` (the read-only user, Phase 42) |
-| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
+| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14), and under `system` with `agent:`, `id:`, `owner:`, `idle_days:`, `last_used:`, `reason:idle` when the idle sweep disabled it (Phase 59, alerted); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
 | `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
 | `grant.jit_issued` / `grant.released` | 23 | under the agent: `target:` `agent:` `id:` `minutes:` `expires_at:` `granted_by:"…"` `justification:"…"` / `target:` `agent:` |
@@ -1909,7 +1997,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `k8s.blocked` | 40 | a `k8s_*` call into a namespace the agent's grant on the k8s target does not name (for a delegated call: one some agent in its chain lacks), refused before the token is opened; `target:`, `tool:`, `namespace:` (quoted, bounded), `granted:` (the namespaces it may reach); actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A bad kind or name never gets here: it is `failed` before policy |
 | `ssh.cert_issued` | 34 | actor is the agent; written through `mustAudit` before an SSH user certificate is presented (none is presented if it cannot be): `target:`, `call:`, `principal:` (quoted), `serial:`, `key_id:` (quoted; `pamvmcp:<agent>:<call>`, what the host logs), `valid_before:`, `ca:` (fingerprint) |
 | `upstream.tool_skipped` | 17 | a discovered tool not pinned: bad name, or `reason:unsupported-schema-keyword keyword:` |
-| `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`) |
+| `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`, and since Phase 59 `credentials:` the ids of the vaulted credentials injected into it, comma-separated) |
 | `upstream.token_refreshed` / `upstream.token_failed` | 27 | actor is the agent: a minted token the upstream refused was replaced once (`target:`), or the token endpoint would not issue one (`target:`, `reason:` scrubbed of the secret, the call never reached the upstream); `credential.create` carries `token_url:` and `client_id:` for an `oauth_client` row; for an http target both add `tool:http_call` (Phase 33) |
 | `agent.rate_limited`, `agent.budget_exhausted` | 8 | containment refusals under the agent (`tool:`, `owner:`, `budget:`, `used:`) |
 | `audit.verify` | 8 | a human ran the chain verification (`ok:`, `count:`, `broke_at:`, `truncated:`) |
@@ -1931,6 +2019,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `target.disabled` / `target.enabled` | 46 | actor is the human; `target:`, `kind:`, `id:`, `reason:` (quoted, bounded), and on `enabled` the stop it ends: `disabled_by:`, `disabled_at:`. Written through `mustAudit` after the store's conditional update and the row put back when the trail is down (503); each alerted. A call the stop refused is `broker.tool_call.stopped`; an approved call it refused carries `reason:` on the `broker.approval.granted` trail row (§2.30) |
 | `agent.killed` | 22 | actor is the human; `agent:`, `id:`, `reason:` (quoted, bounded), `parked:` withdrawn; the key is suspended and the parked calls withdrawn (`broker.tool_call.withdrawn`, reason `killed`) before the row |
 | `policy.evaluated` / `policy.simulated` | 20 | actor is the human; a what-if verdict (`agent:`, `tool:`, `effect:`, `rule:`) or a candidate replayed over the record (`rows:`, `skipped:`, `changed:`, `candidate_rules:`, `unmatched:`); neither writes a chain row |
+| `agent.first_use` | 59 | trail, actor is the agent: its first executed call of a tool on a target, past its learning period; `call:`, `agent:`, `tool:`, `target:` (quoted, when the call named one), `user:`. A risk signal (weight 2); an OCSF Detection Finding |
+| `agent.idle` | 59 | trail, actor `system`: an active agent unused past `PAM_AGENT_IDLE_NOTICE_DAYS`, once per stretch of idleness; `agent:`, `id:`, `owner:`, `idle_days:`, `last_used:`, and `disable_in_days:` when the disable threshold is set; alerted |
 | `agent.suspended` | 24 | actor `system`; the risk score reached `PAM_RISK_SUSPEND_AT` right after a signal: `agent:`, `id:`, `owner:`, `reason:risk`, `score:`, `level:`, `threshold:`, `parked:` withdrawn; alerted under the same type; reversed by `agent.enable` |
 | `review.certified` / `review.revoked` | 25 | actor is the reviewer; `kind:`, `id:`, `subject:` (quoted, bounded) and `until:` + `note:` (certify) or `action:` (`grant_deleted` / `agent_retired` / `credential_deleted`); the action's own row (`grant.delete`, `agent.retired`, `credential.delete`) sits beside it |
 | `audit.signer_rotated` | 29 | chain row AND trail row, actor is the administrator; the chain row carries `kid:`, `public_key:`, `previous_kid:`, `name:`, `handover_sig:` (the old signer's endorsement) and its id is the new signer's `from_id`; the trail row `kid:`, `previous_kid:`, `from_id:` |
@@ -2194,6 +2284,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     (Phase 58). Policy is evaluated again, of the agent as the registry now describes it, before
     an approved call or plan runs. A deny, or approvers the decider is not one of, wins over the
     approval, and nothing runs.
+51. A proposal never widens the policy in force (Phase 59). The least policy PAMvMCP writes
+    decides every call as the policy in force does, or refuses it; it is shown and rehearsed,
+    never applied, and adopted only by a human editing the file.
+52. A signal from use counts once, and never a baseline (Phase 59). An agent's first use of a
+    tool on a target is recorded once, even when racing, and only past its learning period; a
+    stretch of idleness is acted on once across replicas, and never against a human's enable.
 
 ## 7. Testing
 
@@ -2231,6 +2327,20 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 59:
+  - `api.TestActivityMap`: each call once, by target, tool, rule and outcome, as the chain
+    holds them; privilege by reach; unused tools; `pam___activity`; bad periods.
+  - `TestLeastPolicy`: rehearsed on its own record, nothing changes; never-done calls refused;
+    the recorded change still needs sre-oncall; nothing applied.
+  - `TestUsageFindings`, `TestFirstUse` (once, scored, not within the learning period),
+    `TestIdleAgents` (once across four sweepers reading together; disable; a human's enable
+    stands; a new stretch).
+  - `TestUpstreamGateway` (`credentials:`).
+  - `activity.TestBuild`, `activity.TestPropose`; `broker.TestSummaryArgs`;
+    `siem.TestLeaseReleasedAfterARenewalCutShort`; storetest `activity` and `usage`;
+    `repodocs.TestDetectionRules`.
+
+  Seventeen mutation probes.
 - Phase 58: `api.TestPlanApprovedOnce` (shown whole, approved once, four steps run once each and are named on every row; a spent step, a changed argument, another run and another agent wait; the host ran exactly the four), `TestPlanRefusedAtRequest`, `TestPlanFourEyes`, `TestPlanForAUser` (the person it is for and the owner may not approve; the card; the identity kind asked again), `TestApprovalAsksPolicyAgain` (a freeze, other approvers, quarantine, a plan with a step now denied, a step whose rule names other approvers), `TestPlanEnds`; `policy.TestCallerPurpose`; storetest `plans`. Twenty-one mutation probes.
 - Phase 57: `api.TestRunStop` (who may stop and how; the stopped run's call denied and chained `stopped`; its withdrawn and its decided calls collect nothing, tokens unspent; the delegated bearer revoked; the other run goes on; listed, recorded, no risk), `TestModernRunStop`, `TestRunStopFailsClosed` (an unreadable state refuses; an unrecordable stop is taken back), `TestRunStopStillParked`, `TestSharedSignals` (seven kinds of refused SET change nothing; a SET as an access token; a revocation stops dana's runs on two copilots and her parked call, not erin's or the partner's dana, and a later token works; a replay recorded once; disabled, enabled, purged; a disabled workload suspends its agent); `jwtid.TestSET` (subject formats, shapes, the event's time, the issuer's audience); storetest `runStop`, `signals`. Twenty-three mutation probes.
 - Phase 56: `api.TestLoginByMetadataDocument` (the public document and key set, no private part; the client is the document's URL, no registration, no secret in the vault; the exchange, a refresh and the revocation each signed for the server), `TestClientKeyRotation` (an approver cannot; the new key signs the next refresh, the old stays published, a second rotation drops it), `TestLoginFallsBackToRegistration` (`dcr` as a web application; `registration` both ways; a server that takes documents only from public clients), `TestLoginMixUpRefused` (another issuer, a trailing slash, none where promised: nothing connected, no code redeemed; a mixed-up refusal not shown; the right one connects; an unpromised wrong one refused), `TestIssAccepted` (the four rows and no normalization), `TestSignInMixUpRefused`, `TestAClientIsNeverPresentedToAnotherServer` (two issuers sharing a token endpoint), `TestScopeStepUp`, `TestScopeChallengeOnAnHTTPTarget`; `clientkey.TestKeyAndAssertion`; `mcp.TestInsufficientScope`; storetest `oauthClient`. Twenty-five mutation probes.
@@ -2255,6 +2365,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 59 (v0.1.60).** What each agent uses (§2.38, §5 `agent.first_use`, `agent.idle`, `agent.disable reason:idle`, `upstream.call credentials:`, §6 invariants 51–52). New package `activity` (`Build`, `Propose`); `broker.SummaryArgs`, `WithOnUsed`; `api/activity.go` (`activityMap`, `activityView`, `reachOf`, `getLeastPolicy`, `onUsed`, `usageFindings`), `api/idle.go`; `rehearse` out of `simulatePolicy`; `review.KindRuleUnmatched`/`KindToolUnused`; risk weight `agent.first_use`; OCSF finding; migration `0043_activity`; `deploy/detections/`. Also, in v0.1.59's release: the SIEM exporter frees a lease its cancelled renewal wrote. |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call (§2.37, §5 `broker.plan.ended` and `plan:`, §6 invariants 49–50). `broker/plan.go` (`processPlan`, `judgePlan`, `planGroups`, `spendPlanStep`, `refusedNow`, `EndPlanByToken`, `PlanOf`), `park.go` (`parkWith`, `PendingApproval.Plan`/`AgentPurpose`, `refusedNow` in `Decide`), `api/tool_plan.go`, `revalidateAgent` refreshes the registry context, `withPurposes`, `planCard`, the link page and the cards; `policy.Caller.Purpose`; `store/plan.go` (`StepMatch`), migration `0042_plans`. |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside (§2.36, §6 invariants 47–48). `api/run_stop.go` (`stopRun`, `runStopped`, `revokeDelegationsMintedIn`, `stoppedRuns`); `broker.WithRunStop`, `RunStopReason`, the run check in `ProcessCall` and `Resume`; `runViews` lists stops. `api/signals.go` (`receiveSignal`, `actOnSignal`, `revokeDelegationsOfUser`, `SweepSpentSETs`, the five event types). `jwtid`: `Issuer.Signals`, `Verifier.Signals`, `VerifySET`, `SET`, `SETType`, `SETMaxAge`, `Claims.IssuedAt`, `signedTyped`, and `signed` refusing a SET. `agentid.JWTVerifier` checks `GetSubjectSignal`. `store`: `RunStopStore`, `SignalStore`, `SubjectSignal.Refuses`, migration `0041`; three actions; two routes; no env var. Also a test-only fix: `siem.TestTwoExportersOneLeader` counts batches at the exporters' sinks. |
 | 2026-11-30 | **Phase 56 (v0.1.57).** An OAuth client by the rules of MCP 2026-07-28 (§2.35, §6 invariants 45–46). New package `clientkey`; `oauthcc.AuthPrivateKeyJWT`, `Client.Assert`/`Issuer`; `oauthlogin.Server.MetadataDocuments`/`IssParameter`/`SigningAlgs`/`TakesClientKey`, `Issuer` from the metadata, `application_type: web`; `signin.Provider.IssParameter`; `mcp.ScopeError`, `InsufficientScope`; `httpexec.Result.Challenges`; `api/client_key.go` (custody, cache, rotation, the two documents, `loginClient`), `issAccepted`, the client order and `keptClient` in `beginLogin`, the step-up, `api/scope_challenge.go`; `store.Credential.AuthIssuer`/`Registration`/`ScopeChallenge`, `OAuthLogin.IssRequired`, `SignInState.IssRequired`, `SetScopeChallenge`, migration `0040_oauth_client`; two actions; three routes; no env var. |

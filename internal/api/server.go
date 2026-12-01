@@ -117,6 +117,10 @@ type Options struct {
 	// is a finding (0 = 90 days).
 	ReviewIdle    time.Duration
 	ReviewCredAge time.Duration
+	// UsageLearning is how long an agent's first uses of tools on targets
+	// are its baseline rather than a signal (Phase 59): from its creation,
+	// or from when usage began to be kept (0 = 7 days).
+	UsageLearning time.Duration
 	// RotateAfter is the rotation period for passwords PAMvMCP can rotate on
 	// their targets (Phase 36): a password on an ssh or postgres target whose
 	// secret is older is the review finding credential_unrotated, and revoking
@@ -262,6 +266,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithProvenApprovers(s.approversMustBeProven) // Phase 52
 		opts.Broker.WithRunStop(s.runStopped)                    // Phase 57
 		opts.Broker.WithPlans(st)                                // Phase 58
+		opts.Broker.WithOnUsed(s.onUsed)                         // Phase 59: what each agent uses
 		if opts.ResultRetention > 0 {
 			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
 		}
@@ -274,6 +279,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.evidenceRoutes() // Phase 43: evidence packs
 		s.runStopRoutes()  // Phase 57: a stop for one run
 		s.signalRoutes()   // Phase 57: the Shared Signals receiver
+		s.activityRoutes() // Phase 59: what each agent uses
 		if err := s.syncUpstreamTools(context.Background()); err != nil {
 			return nil, fmt.Errorf("api: loading pinned upstream tools: %w", err)
 		}

@@ -127,6 +127,7 @@ const screens = {
       if (can('manage_agents')) it.push(['11', 'Discover Agents (Kubernetes)', 'discovery']);
       if (can('read_audit')) it.push(['12', 'Display SIEM Export', 'siem']);
       if (can('read_audit')) it.push(['13', 'Posture and Evidence Packs', 'posture']);
+      if (can('read_audit')) it.push(['16', 'Display Agent Activity', 'activity']);
       // Phase 52: a human proves who they are at an issuer that declares
       // sign-in, in this browser. The bootstrap key is offered nothing.
       if (S.me && (S.me.signin_issuers || []).length) it.push(['14', 'Prove Sign-in', 'prove']);
@@ -512,6 +513,32 @@ ${rows}
       const r = S.data.rows[o.i];
       const signals = (r.signals || []).map(s => `${s.action} ×${s.count} (weight ${s.weight}) = ${s.points}`).join('; ') || 'none';
       go('display', { title: `Display Agent Risk — ${r.agent}`, obj: { agent: r.agent, level: r.level, score: r.score, since: r.since, signals } });
+    }
+  },
+
+  activity: {
+    async load() { try { S.data.act = await api('GET', '/api/activity'); S.data.rows = S.data.act.agents || []; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const a = S.data.act || {};
+      const cls = p => p === 'highest' ? 'red' : (p === 'high' || p === 'undetermined') ? 'amber' : '';
+      const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.agent)}</td><td class="${cls(r.privilege)}">${esc(r.privilege)}</td><td>${esc(r.calls)}</td><td>${esc(r.calls ? r.last : '—')}</td><td>${esc((r.users || []).join(',') || '—')}</td><td class="detail">${esc((r.unused_tools || []).join(', ') || '—')}</td></tr>`).join('');
+      return header('Display Agent Activity') + `
+ Type options, press Enter.          <span class="dim">From the record, ${esc((a.since || '').slice(0, 10))} to ${esc((a.until || '').slice(0, 10))}: ${esc(a.calls || 0)} call(s).</span>
+   5=Display
+<table><tr><th>Opt</th><th>Agent</th><th>Privilege</th><th>Calls</th><th>Last use</th><th>For users</th><th>May call, did not</th></tr>${rows || '<tr><td colspan="7" class="dim">No agents.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Least policy   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const r = S.data.rows[o.i];
+      const uses = (r.uses || []).map(u => `${u.tool}${u.target ? ' on ' + u.target : ''}${u.user ? ' for ' + u.user : ''}: ${u.outcome} x${u.calls}${u.rule ? ' (rule ' + u.rule + ')' : ''}`).join('; ') || 'none';
+      go('display', { title: `Display Agent Activity - ${r.agent}`, obj: { agent: r.agent, owner: r.owner || '', privilege: r.privilege, calls: r.calls, may_call: (r.may_call || []).join(', '), unused_tools: (r.unused_tools || []).join(', '), uses } });
+    },
+    async create() {
+      try {
+        const p = await api('GET', '/api/activity/policy');
+        go('display', { title: 'Least Policy - proposed, never applied', obj: { calls: p.calls, narrowed: p.narrowed, refused: p.refused, rehearsal: `${p.rehearsal.rows} row(s) replayed, ${p.rehearsal.changed} decision(s) changed`, policy: '\n' + p.policy.split('\n').map(l => ' '.repeat(21) + l).join('\n') } });
+      } catch (e) { say(e.message, true); }
     }
   },
 

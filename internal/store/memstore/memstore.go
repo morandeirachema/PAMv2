@@ -44,7 +44,8 @@ type Memstore struct {
 	stoppedRuns map[string]store.StoppedRun    // Phase 57
 	signals     map[signalKey]store.SubjectSignal
 	spentSETs   map[signalKey]time.Time
-	plans       map[string]store.Plan // Phase 58, by the request_plan call
+	plans       map[string]store.Plan     // Phase 58, by the request_plan call
+	usage       map[usageKey]*store.Usage // Phase 59, made on first use
 }
 
 // New returns an empty store.

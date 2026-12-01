@@ -1,0 +1,21 @@
+title: "PAMvMCP agent used a tool on a target for the first time"
+id: 69af5d31-9966-4e6c-aabe-5e2f426aae5a
+status: experimental
+description: "An agent called a tool on a target it never had before, past its learning period: drift from what it does. One is ordinary; several in a short time are an agent doing something new."
+references:
+  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+author: PAMvMCP
+date: 2026-12-01
+tags:
+  - attack.discovery
+logsource:
+  product: pamvmcp
+  service: ocsf
+detection:
+  selection:
+    api.operation: "agent.first_use"
+  condition: selection
+falsepositives:
+  - "A new task given to the agent"
+  - "A target newly granted to it"
+level: low

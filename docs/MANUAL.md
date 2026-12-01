@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–58 (v0.1.59). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–59 (v0.1.60). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -125,6 +125,8 @@ message naming the variable.
 | `PAM_RISK_SUSPEND_AT` | `0` | Score at or above which an agent is suspended automatically right after a denial, failure, refusal or redaction; 0 = report only (§6.9) |
 | `PAM_REVIEW_IDLE_DAYS` | `30` | Access-review period (1–3650): an agent or grant unused for longer is a finding, and a certified finding stays hidden this long (§6.10) |
 | `PAM_REVIEW_CRED_DAYS` | `90` | Age past which a credential is a `credential_old` finding (1–3650), counted from its last rotation (§6.10) |
+| `PAM_AGENT_IDLE_NOTICE_DAYS` | `60` | An agent unused this long is recorded `agent.idle` and alerted, once per stretch of idleness (0 = off, 1–3650; §6.18) |
+| `PAM_AGENT_IDLE_DISABLE_DAYS` | `0` | An agent unused this long is disabled (`agent.disable reason:idle`); 0 = off, 90 is the usual choice, and it must come after the notice (§6.18) |
 | `PAM_ROTATE_AFTER_DAYS` | `0` | Rotation period for passwords PAMvMCP can rotate on their targets (ssh, postgres): an older one is the finding `credential_unrotated`, and revoking it rotates (0 = off, up to 3650) (§6.14) |
 | `PAM_ROTATE_SSH_COMMAND` | `chpasswd` | The command that changes an ssh account's password; it reads `user:password` on standard input (e.g. `sudo -n chpasswd`) (§6.14) |
 | `PAM_ADMIN_MCP` | `false` | Serve `/admin/mcp`, the read-only MCP surface for humans' own assistants, on the administration listener (§9.1). Needs the MCP front door |
@@ -205,6 +207,7 @@ what your role permits:
 | 13 | Posture and Evidence Packs: agents by status, standing against time-bound grants, review coverage, targets by kind; Enter exports and saves an evidence pack for the period typed (§8.3) | auditors, approvers, admins |
 | 14 | Prove Sign-in: sign in at an issuer that declares `signin:` in this browser, and the subject you sign in as is bound to you as proven (§5.2) | every human with a user row, when an issuer declares sign-in |
 | 15 | Work with My Logins: the targets that take each user's own login, with yours on each → 1=Connect (in this browser, for the account you proved), 4=Disconnect (§11.1) | every human with a proven account |
+| 16 | Display Agent Activity: every agent's calls in the review period, its privilege class, the users it served and the tools it may call and did not → 5=Display its uses; F6=Least policy, proposed and rehearsed (§6.18) | auditors, approvers, admins |
 | 90 | Sign off | |
 
 Keyboard first: type an option number in the `Opt` column and press **Enter**; **↑/↓** move
@@ -1077,6 +1080,7 @@ of rows attributed to the agent, by actor and action, in the chain or the primar
 | `agent.rate_limited` | trail | 3 |
 | `agent.budget_exhausted` | trail | 5 |
 | `broker.result.redacted` | trail | 4 |
+| `agent.first_use` (a tool used on a target for the first time, past the agent's learning period, §6.18) | trail | 2 |
 
 Score = Σ count × weight. Level: `low` under 10, `elevated` from 10, `high` from 30.
 
@@ -1089,11 +1093,11 @@ Both need `read_audit`. The console has the same under menu 9, *Display Agent Ri
 5=Display for the signals behind a number.
 
 **Automatic suspension.** With `PAM_RISK_SUSPEND_AT=N` (default 0, report only), an agent whose
-score reaches N right after a denial, a failure, a rate or budget refusal or a redaction is
+score reaches N right after a denial, a failure, a rate or budget refusal, a redaction or a first use is
 suspended on the spot: its key stops authenticating on every replica, its parked calls are
 withdrawn (the agent would collect `failed: suspended: risk`), the trail records
 `agent.suspended` under `system` with the score and level, and the alert webhook fires. The
-check runs only where a signal is written, never on an executed call, so a well-behaved agent
+check runs only where a signal is written, never on an ordinary executed call, so a well-behaved agent
 costs nothing extra. A suspension is a `disable`: `POST /api/agents/{id}/enable` (console option
 9 on the agent) lifts it, and the agent's window restarts at that moment: the signals that
 suspended it no longer count, and only what it does next can suspend it again (read them
@@ -1119,7 +1123,7 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/reviews" | jq .
  ],"certified":1,"idle_days":30,"cred_days":90,"rotate_days":0}
 ```
 
-The eight rules, each one line (`internal/review`):
+The ten rules, each one line (`internal/review`; the last two read the record, §6.18):
 
 | Kind | Fires when | Revoke does |
 |---|---|---|
@@ -1131,6 +1135,8 @@ The eight rules, each one line (`internal/review`):
 | `credential_old` | a credential's secret is older than `PAM_REVIEW_CRED_DAYS`, counted from its last rotation (or its creation) | deletes the credential; vault a rotated one |
 | `credential_unrotated` | with `PAM_ROTATE_AFTER_DAYS` set: a password on an ssh or postgres target whose secret is older than that period (such a password is judged by this rule, not by `credential_old`) | rotates it on the target (§6.14) |
 | `target_unreachable` | no agent holds a live grant to the target | nothing (409): grant an agent or delete the target |
+| `rule_unmatched` | a rule of the policy in force no call matched in the period (its id is a number derived from the rule's name, stable while the name is) | nothing (409): remove or narrow the rule in the file; `GET /api/activity/policy` proposes |
+| `tool_unused` | an agent may call tools (policy could allow them) that it did not call in the period | nothing (409): narrow the policy for that agent |
 
 Retired agents are never reviewed; an expired, not-yet-swept grant counts as absent. The idle
 boundary is strict: exactly the period is not yet idle.
@@ -1150,7 +1156,7 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/reviews/agent_idle/5/revoke"
 Both are audited under your name: `review.certified` (`kind:`, `id:`, `subject:`, `until:`,
 `note:`) and `review.revoked` (`kind:`, `id:`, `subject:`, `action:`), beside the `grant.delete`,
 `agent.retired` or `credential.delete` row the action itself writes. A decision on a finding that
-no longer exists is 404 (the screen was stale); a kind that is not one of the eight is 404.
+no longer exists is 404 (the screen was stale); a kind that is not one of the ten is 404.
 Revoking `credential_unrotated` runs the rotation of §6.14, which writes its own rows; when it
 fails the answer is the rotation's (with `stage` and `state`) and no `review.revoked` is written.
 
@@ -1647,6 +1653,90 @@ needs no server role at all. An mssql password is not rotatable on the target ye
 /api/credentials/{id}/rotate` answers 409); `credential_old` (§6.10) counts its age. Egress to
 1433 goes in the NetworkPolicy (commented in `deploy/k8s/networkpolicy.yaml`).
 
+### 6.18 What each agent uses: activity, least privilege, idle agents
+
+**The activity map** is computed from the chain on every read, so it never disagrees with it:
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/activity"                                  # the review period up to now
+curl -s -H "X-API-Key: $KEY" "$PAM/api/activity?since=2026-11-01T00:00:00Z&until=2026-12-01T00:00:00Z"
+```
+
+For each agent (idle ones included) it shows:
+- each line of what it did: the person behind its session (`user`), the `target`, the `tool`,
+  the `rule`, the `outcome` (`executed`, `denied`, `failed`, `stopped`, `withdrawn`, `expired`,
+  `pending`), with `calls`, `approved` (ran under a human's approval), `plan_steps`, and `last`;
+- `may_call`: every tool policy could ever allow it; `unused_tools`: those it did not call;
+- `privilege`, from what it may call and reach:
+  - `highest`: it runs commands, restarts workloads, hands on authority or asks for grants;
+  - `high`: it reads or changes data through a bounded tool (`db_query`, `http_call`, `k8s_get`,
+    `k8s_logs`);
+  - `undetermined`: it calls an upstream MCP tool, whose effect PAMvMCP cannot know;
+  - `low`: the inventory only.
+
+  A tool that acts on a target counts only when the agent holds a live grant.
+
+Each call is counted once, by the last outcome its rows in the period give it. A period is at
+most 366 days and 500,000 chain rows (`413` beyond: ask for a shorter one). It needs
+`read_audit`. The console has it under menu 16, and the administration MCP door as
+`pam___activity`.
+
+**Least privilege, proposed.** `GET /api/activity/policy` (same period) answers the narrowest
+policy that would have allowed what the period recorded, rehearsed on the same record:
+
+```bash
+curl -s -H "X-API-Key: $KEY" "$PAM/api/activity/policy" | jq -r .policy > least.yaml
+```
+
+It is your policy, in its order, with:
+- every deny rule kept;
+- every rule that let calls run narrowed, tool by tool, to the agents that ran them and the
+  targets they ran on, keeping its conditions, decision and approvers;
+- what that rule matched beyond the record refused right after it, where a later rule could
+  otherwise take it;
+- every rule that let nothing run refused.
+
+So it never allows what your policy would not, keeps every recorded decision (`rehearsal.changed`
+is 0 on the record it came from), and refuses what was never done. It narrows by agent, tool and
+target, not by other arguments or by person. PAMvMCP never applies it: read it, rehearse it
+against a longer period (`POST /api/policy/simulate`), and adopt what you want by editing your
+policy file.
+
+**Findings.** The access review (§6.10) gains `rule_unmatched` and `tool_unused`, computed from
+the review period's activity. Both are fixed in the policy file, so revoking them is `409`;
+certifying hides them for a period.
+
+**First use.** PAMvMCP keeps what each agent has used, once per (agent, tool, target). An
+agent's first call of a tool on a target is recorded `agent.first_use` and counted by the risk
+score (weight 2, §6.9), but only after a learning period of seven days. The period runs from the
+agent's creation, or from when PAMvMCP began keeping usage (the first call after an upgrade to
+v0.1.60), whichever is later. A first use is drift, not wrongdoing: a few are a new task, many in
+a short time are worth a look.
+
+**Idle agents.** An active agent unused for `PAM_AGENT_IDLE_NOTICE_DAYS` (default 60) is
+recorded `agent.idle` under `system` and alerted. With `PAM_AGENT_IDLE_DISABLE_DAYS` (off by
+default; 90 is the usual choice) it is disabled after that long (`agent.disable reason:idle`,
+alerted). Idleness runs from the last use, or from creation when there was none. Each stretch of
+idleness is acted on once, by one replica. If you enable an agent the sweep disabled, it is not
+disabled again until it has been used and gone idle anew. The sweep runs hourly.
+
+**Upstream calls** name the credentials that served them: each `upstream.call` row ends in
+`credentials:<id>[,<id>…]`, the vaulted credential ids injected into it.
+
+**Detection rules.** [`deploy/detections/`](../deploy/detections/README.md) holds Sigma rules
+for the OCSF stream (§8.2). They key on `api.operation`, PAMvMCP's action name, and cover:
+- the chain failing verification;
+- upstream tool drift;
+- the kill switch;
+- a risk suspension;
+- a burst of denials (a correlation);
+- an owner trying to approve their own agent's call;
+- refused decision links;
+- a stopped run;
+- first use;
+- idle agents;
+- identity provider signals.
+
 ## 7. Policy
 
 `PAM_POLICY_FILE` is YAML. Rules are evaluated top to bottom; the first match wins; **no match
@@ -1883,7 +1973,8 @@ silent.
 `GET /api/audit/ocsf` lets a SIEM pull; with a sink set, PAMvMCP pushes instead. Every row of the
 primary trail (the brokered calls' rows, every human action, every refusal) leaves as one OCSF
 object, mapped exactly as that route maps it: API Activity (class 6003) for routine rows, a
-Detection Finding (class 2004) for refusal-shaped ones. `metadata.uid` is the trail row id.
+Detection Finding (class 2004) for refusal-shaped ones. `metadata.uid` is the trail row id. Sigma rules for this stream are in
+[`deploy/detections/`](../deploy/detections/README.md) (§6.18).
 
 ```bash
 # an HTTPS collector (Cortex XSIAM HTTP collector, Splunk HEC raw endpoint, Elastic, Vector, Fluent Bit…)
@@ -2156,6 +2247,7 @@ it is refused and that refusal is recorded too.
 | `pam___verify_chain` | `read_audit` | `GET /api/audit/verify` (recorded as `audit.verify`, like REST) |
 | `pam___posture` | `read_audit` | `GET /api/posture` (§8.3) |
 | `pam___risk {agent?}` | `read_audit` | `GET /api/risk`, `GET /api/agents/{id}/risk` |
+| `pam___activity {since?, until?}` | `read_audit` | `GET /api/activity` |
 | `pam___reviews` | `read_audit` | `GET /api/reviews` |
 
 The agents' `PAM_AGENT_RATE_PER_MIN` applies to you here as well, counted from your own
@@ -2965,6 +3057,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Phase 59 (v0.1.60): §6.18 what each agent uses (the activity map, privilege classes, the least policy proposed and rehearsed, first use, idle agents, the credentials on `upstream.call`, the detection rules); §6.10 `rule_unmatched` and `tool_unused`; §6.9 the first-use signal; §3 `PAM_AGENT_IDLE_NOTICE_DAYS` and `PAM_AGENT_IDLE_DISABLE_DAYS`; §4.1 menu 16; `pam___activity`. |
 | 2026-12-01 | Phase 58 (v0.1.59): §10.5 approving a plan (`request_plan`: judged at once, one approval, each step once in its run, ended by its token, window or run); §10 policy asked again when an approved call runs; §7 `caller.purpose`; §9.2 `withdraw_call` ends an approved plan; the queue's `plan` and `agent_purpose`; troubleshooting. |
 | 2026-11-30 | Phase 57 (v0.1.58): §10.4 stopping one run; §6.3.5 signals from the identity provider (OpenID Shared Signals: the `signals:` block, what each event does, the refusals); §8 runs list their stop; §13 three rows. |
 | 2026-11-30 | Phase 56 (v0.1.57): §11.1 how PAMvMCP becomes a server's client (named, kept for that server only, its Client ID Metadata Document with a signed assertion, registration as the fallback; `registration`), the signing key and its rotation, which server answered (RFC 9207), scope challenges and the step-up; §5.2 the sign-in's issuer check; §13 three rows. |
