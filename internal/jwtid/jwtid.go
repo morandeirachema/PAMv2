@@ -10,6 +10,12 @@
 // What this package does NOT do: issue tokens, accept `alg: none` or any
 // algorithm outside the three above, or trust a token for an audience other
 // than the one configured for its issuer.
+//
+// A token is read exactly (Phase 62): the front door takes an access token by
+// its type and nothing else an issuer signs (types.go), an actor (`act`) is
+// read whole and binds by its own issuer where it names one (actors.go), and
+// an issuer declared `spiffe:` is a trust domain whose bundle's JWT-SVID keys
+// verify JWT-SVIDs (spiffe.go).
 package jwtid
 
 import (
@@ -74,6 +80,12 @@ type Issuer struct {
 	// <PAM_PUBLIC_URL>/api/signals, about its subjects (people, or agents'
 	// workload subjects).
 	Signals *Signals `yaml:"signals"`
+	// SPIFFE makes the issuer a SPIFFE trust domain (Phase 62): its keys are
+	// the JWT-SVID keys of the trust domain's bundle (`jwks_url` is the
+	// bundle endpoint, or `jwks_file` a bundle on disk), and its tokens are
+	// JWT-SVIDs, whose `sub` is a SPIFFE ID of that trust domain. Not for an
+	// issuer declared `delegation: user`: a JWT-SVID is a workload's own.
+	SPIFFE *SPIFFE `yaml:"spiffe"`
 }
 
 // Signals is an issuer's Shared Signals stream (Phase 57). Audience is what
@@ -159,6 +171,16 @@ type Claims struct {
 	UserDelegation bool
 	Client         string
 	User           string
+	// ActorIssuer is the issuer the token's actor is named at (`act.iss`,
+	// Phase 62) when that is not the token's own issuer, and "" otherwise:
+	// Client is then a name in that issuer's namespace, and an agent is bound
+	// by the three together (issuer, actor issuer, client).
+	ActorIssuer string
+	// Actors are the actors the authority passed through before Client (the
+	// `act` nested inside `act`, Phase 62), most recent first, rendered as a
+	// JSON list of {sub, iss, sub_profile}; "" when the token names none. A
+	// record for audit, never a decision: only the outermost actor acts.
+	Actors string
 }
 
 // ErrInvalid is the sentinel every verification failure wraps; callers that
@@ -185,7 +207,10 @@ const (
 type Verifier struct {
 	mu      sync.Mutex
 	issuers map[string]*issuerState
-	now     func() time.Time
+	// spiffe are the issuers declared `spiffe:`, by trust domain (Phase 62):
+	// a JWT-SVID need not carry `iss`, and is then matched by its subject's.
+	spiffe map[string]*issuerState
+	now    func() time.Time
 	// resource, when set, must appear in every token's `aud` beside the
 	// issuer's audience (RFC 8707 resource indicator, Phase 28).
 	resource string
@@ -218,6 +243,9 @@ type issuerState struct {
 	keys        map[string]crypto.PublicKey // by kid; "" when the JWKS names none
 	lastRefresh time.Time                   // the last fetch attempt, successful or not
 	fetchedAt   time.Time                   // the last fetch that succeeded (gap G74)
+	// maxAge is how long the keys fetched last serve (zero: keyMaxAge). A
+	// SPIFFE bundle says how often to read it again (Phase 62).
+	maxAge time.Duration
 	// fetchMu lets one fetch per issuer run at a time, outside the verifier
 	// lock, so a slow or unreachable JWKS stalls only that issuer's tokens
 	// and only once per window (gap G42).
@@ -231,7 +259,7 @@ func New(issuers []Issuer) (*Verifier, error) {
 	if len(issuers) == 0 {
 		return nil, errors.New("jwtid: no issuers")
 	}
-	v := &Verifier{issuers: make(map[string]*issuerState, len(issuers)), now: time.Now}
+	v := &Verifier{issuers: make(map[string]*issuerState, len(issuers)), spiffe: map[string]*issuerState{}, now: time.Now}
 	for _, is := range issuers {
 		if err := validate(is); err != nil {
 			return nil, err
@@ -268,7 +296,7 @@ func New(issuers []Issuer) (*Verifier, error) {
 			if err != nil {
 				return nil, fmt.Errorf("jwtid: issuer %q: %w", is.Issuer, err)
 			}
-			keys, err := parseJWKS(raw)
+			keys, _, err := parseJWKS(raw, is.SPIFFE != nil)
 			if err == nil && len(keys) == 0 {
 				// A verifier with no keys accepts nothing, and would do so
 				// silently: a file is checked now, where it is loud.
@@ -282,6 +310,12 @@ func New(issuers []Issuer) (*Verifier, error) {
 			st.client = web
 		}
 		v.issuers[is.Issuer] = st
+		if is.SPIFFE != nil {
+			if other, dup := v.spiffe[is.SPIFFE.TrustDomain]; dup {
+				return nil, fmt.Errorf("jwtid: issuers %q and %q both declare the SPIFFE trust domain %q", other.cfg.Issuer, is.Issuer, is.SPIFFE.TrustDomain)
+			}
+			v.spiffe[is.SPIFFE.TrustDomain] = st
+		}
 	}
 	return v, nil
 }
@@ -332,6 +366,15 @@ func validate(is Issuer) error {
 	}
 	if sg := is.Signals; sg != nil && sg.Audience != "" && (len(sg.Audience) > 2048 || strings.ContainsAny(sg.Audience, " \t\n")) {
 		return fmt.Errorf("jwtid: issuer %q: signals.audience is not a usable audience", is.Issuer)
+	}
+	if sp := is.SPIFFE; sp != nil {
+		switch {
+		case !validTrustDomain(sp.TrustDomain):
+			return fmt.Errorf("jwtid: issuer %q: spiffe needs trust_domain, a SPIFFE trust domain name (lower-case letters, digits, dots, dashes and underscores; no spiffe:// and no path)", is.Issuer)
+		case is.UserDelegation():
+			// A JWT-SVID is a workload's own identity: there is no person in it.
+			return fmt.Errorf("jwtid: issuer %q: spiffe is not for an issuer declared delegation: %s", is.Issuer, DelegationUser)
+		}
 	}
 	if si := is.SignIn; si != nil {
 		switch {
@@ -422,6 +465,10 @@ type header struct {
 	Alg string `json:"alg"`
 	Kid string `json:"kid"`
 	Typ string `json:"typ"`
+	// Crit lists header parameters the token requires its reader to
+	// understand (RFC 7515 §4.1.11). PAMvMCP understands no extension, so a
+	// token that carries the member at all is refused (Phase 62).
+	Crit json.RawMessage `json:"crit"`
 }
 
 type payload struct {
@@ -434,6 +481,7 @@ type payload struct {
 	Jti   json.RawMessage `json:"jti"`   // read only when a string (jtiOf)
 	Scope string          `json:"scope"` // RFC 8693 §4.2 / RFC 6749 §3.3: space-separated
 	Scp   json.RawMessage `json:"scp"`   // the array form some providers emit
+	Act   json.RawMessage `json:"act"`   // RFC 8693 §4.1, read whole by actorsOf (Phase 62)
 }
 
 // jtiOf is the token's `jti` when it is the string RFC 7519 makes it, and ""
@@ -476,14 +524,23 @@ func scopesOf(p payload) []string {
 // Verify checks the token's signature and claims and returns what it asserts.
 // Every failure wraps ErrInvalid; the message says why, for the server log.
 func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
-	st, p, rawPayload, err := v.signed(ctx, token)
+	st, h, p, rawPayload, err := v.signedRaw(ctx, token, true)
 	if err != nil {
 		return Claims{}, err
+	}
+	// The type, when the token states one, must be an access token's (Phase
+	// 62): everything else an issuer signs with the same keys is for someone
+	// else to read, however valid its signature and its claims.
+	if !bearerType(h.Typ) {
+		return Claims{}, fmt.Errorf("%w: a token of type %q is not an access token", ErrInvalid, Printable(h.Typ, 64))
 	}
 	// Claims, only after the signature: an unsigned claim is not a claim.
 	now := v.now()
 	if p.Sub == "" {
 		return Claims{}, fmt.Errorf("%w: no subject", ErrInvalid)
+	}
+	if sp := st.cfg.SPIFFE; sp != nil && !spiffeIDIn(p.Sub, sp.TrustDomain) {
+		return Claims{}, fmt.Errorf("%w: the subject is not a SPIFFE ID of the trust domain %q", ErrInvalid, sp.TrustDomain)
 	}
 	if !audienceContains(p.Aud, st.cfg.Audience) {
 		return Claims{}, fmt.Errorf("%w: audience is not %q", ErrInvalid, st.cfg.Audience)
@@ -506,21 +563,45 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
 		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
 	}
-	c := Claims{Issuer: p.Iss, Subject: p.Sub, ID: jtiOf(p.Jti), IssuedAt: unixOrZero(p.Iat), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
-	if st.cfg.UserDelegation() {
-		// The token is a human's (Phase 47): which agent it was issued to is in
-		// the signed claims, and a token that does not say is not accepted.
-		client, err := clientOf(rawPayload)
-		if err != nil {
+	// The issuer is the configured one, never the claim: a JWT-SVID matched by
+	// its trust domain carries no `iss` at all (Phase 62).
+	c := Claims{Issuer: st.cfg.Issuer, Subject: p.Sub, ID: jtiOf(p.Jti), IssuedAt: unixOrZero(p.Iat), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
+	if !st.cfg.UserDelegation() {
+		// The token is the agent's own, bound by `sub`. One that names an actor
+		// says somebody else is presenting it (RFC 8693 §4.1), and `sub` would
+		// then not be the caller: it is not accepted as an agent's own (Phase
+		// 62).
+		if present(p.Act) {
+			return Claims{}, fmt.Errorf("%w: the token names an actor (act) and its issuer is not declared delegation: %s, so its subject would not be who presents it", ErrInvalid, DelegationUser)
+		}
+		return c, nil
+	}
+	// The token is a human's (Phase 47): which agent it was issued to is in
+	// the signed claims, and a token that does not say is not accepted.
+	client, actors, err := clientOf(rawPayload)
+	if err != nil {
+		return Claims{}, err
+	}
+	c.UserDelegation, c.Client = true, client
+	if len(actors) > 0 {
+		// The actor is named at its own issuer when the token says so and that
+		// issuer is another (Phase 62): the same name at the token's issuer is
+		// somebody else.
+		if iss := actors[0].Iss; iss != "" && iss != st.cfg.Issuer {
+			c.ActorIssuer = iss
+		}
+		if c.Actors, err = renderActors(actors[1:]); err != nil {
 			return Claims{}, err
 		}
-		c.UserDelegation, c.Client = true, client
-		if p.Sub != client {
-			if err := validUser(p.Sub); err != nil {
-				return Claims{}, err
-			}
-			c.User = p.Sub
+	}
+	// A subject that is the client itself is the agent's own token, and
+	// nobody is behind it; but only in one namespace: the same name at
+	// another issuer is not the same party.
+	if p.Sub != client || c.ActorIssuer != "" {
+		if err := validUser(p.Sub); err != nil {
+			return Claims{}, err
 		}
+		c.User = p.Sub
 	}
 	return c, nil
 }
@@ -529,7 +610,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 // checks the signature with that issuer's keys; nothing in the payload is
 // believed before this returns. Verify and VerifyIDToken share it.
 func (v *Verifier) signed(ctx context.Context, token string) (*issuerState, payload, []byte, error) {
-	st, h, p, raw, err := v.signedTyped(ctx, token)
+	st, h, p, raw, err := v.signedRaw(ctx, token, false)
 	// A Security Event Token is never an access token, an ID token, or
 	// anything else this verifier reads (Phase 57): its type says so.
 	if err == nil && isSETType(h.Typ) {
@@ -538,14 +619,11 @@ func (v *Verifier) signed(ctx context.Context, token string) (*issuerState, payl
 	return st, p, raw, err
 }
 
-// signedTyped is signed with the header, whose type a caller holds a token
-// to.
-func (v *Verifier) signedTyped(ctx context.Context, token string) (*issuerState, header, payload, []byte, error) {
-	st, h, p, raw, err := v.signedRaw(ctx, token)
-	return st, h, p, raw, err
-}
-
-func (v *Verifier) signedRaw(ctx context.Context, token string) (*issuerState, header, payload, []byte, error) {
+// signedRaw is signed with the header, whose type a caller holds a token to.
+// frontDoor is true for an agent's bearer only: there, and nowhere else, a
+// token with no `iss` is a JWT-SVID matched by the trust domain of its
+// subject (Phase 62).
+func (v *Verifier) signedRaw(ctx context.Context, token string, frontDoor bool) (*issuerState, header, payload, []byte, error) {
 	if v == nil {
 		return nil, header{}, payload{}, nil, fmt.Errorf("%w: no issuers configured", ErrInvalid)
 	}
@@ -570,6 +648,11 @@ func (v *Verifier) signedRaw(ctx context.Context, token string) (*issuerState, h
 	default:
 		return nil, header{}, payload{}, nil, fmt.Errorf("%w: algorithm %q not accepted", ErrInvalid, h.Alg)
 	}
+	// An extension the token says must be understood is one PAMvMCP does not
+	// understand (RFC 7515 §4.1.11): refused for every token, of every type.
+	if len(h.Crit) > 0 {
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: the token requires header extensions (crit)", ErrInvalid)
+	}
 	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
 		return nil, header{}, payload{}, nil, fmt.Errorf("%w: payload encoding", ErrInvalid)
@@ -583,8 +666,23 @@ func (v *Verifier) signedRaw(ctx context.Context, token string) (*issuerState, h
 		return nil, header{}, payload{}, nil, fmt.Errorf("%w: signature encoding", ErrInvalid)
 	}
 	st, ok := v.issuers[p.Iss]
+	if !ok && p.Iss == "" && frontDoor {
+		// A JWT-SVID need not say who issued it: its subject's trust domain
+		// does, and the signature below must be by that domain's bundle.
+		st, ok = v.spiffe[trustDomainOf(p.Sub)]
+	}
 	if !ok {
-		return nil, header{}, payload{}, nil, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, p.Iss)
+		return nil, header{}, payload{}, nil, fmt.Errorf("%w: issuer %q not trusted", ErrInvalid, Printable(p.Iss, 256))
+	}
+	if st.cfg.SPIFFE != nil {
+		// JWT-SVID §3: the algorithm is one of the SPIFFE set (of which
+		// PAMvMCP verifies RS256 and ES256) and the key is named.
+		if h.Alg == "EdDSA" {
+			return nil, header{}, payload{}, nil, fmt.Errorf("%w: algorithm %q is not one a JWT-SVID is signed with", ErrInvalid, h.Alg)
+		}
+		if h.Kid == "" {
+			return nil, header{}, payload{}, nil, fmt.Errorf("%w: a JWT-SVID names its key (kid)", ErrInvalid)
+		}
 	}
 	key, err := v.keyFor(ctx, st, h.Kid)
 	if err != nil {
@@ -691,36 +789,33 @@ func (v *Verifier) VerifyIDToken(ctx context.Context, token, issuer, clientID, n
 // issued to. After a token exchange (RFC 8693) the actor is `act.sub`, the
 // party acting for the subject, and it wins; otherwise `client_id` (RFC 9068)
 // or `azp` (OpenID Connect), which must agree when a token carries both. The
-// claims are read here and not with the rest of the payload, so a token from
-// any other issuer is judged exactly as before whatever it holds under these
-// names.
-func clientOf(rawPayload []byte) (string, error) {
+// actors are returned as the token nests them, the one acting first (nil when
+// the token carries no `act`).
+func clientOf(rawPayload []byte) (string, []Actor, error) {
 	var d struct {
 		ClientID string          `json:"client_id"`
 		Azp      string          `json:"azp"`
 		Act      json.RawMessage `json:"act"`
 	}
 	if err := json.Unmarshal(rawPayload, &d); err != nil {
-		return "", fmt.Errorf("%w: client claims", ErrInvalid)
+		return "", nil, fmt.Errorf("%w: client claims", ErrInvalid)
 	}
-	if len(d.Act) > 0 && string(d.Act) != "null" {
-		var act struct {
-			Sub string `json:"sub"`
+	if present(d.Act) {
+		actors, err := actorsOf(d.Act)
+		if err != nil {
+			return "", nil, err
 		}
-		if err := json.Unmarshal(d.Act, &act); err != nil || act.Sub == "" {
-			return "", fmt.Errorf("%w: act names no actor", ErrInvalid)
-		}
-		return act.Sub, nil
+		return actors[0].Sub, actors, nil
 	}
 	switch {
 	case d.ClientID != "" && d.Azp != "" && d.ClientID != d.Azp:
-		return "", fmt.Errorf("%w: client_id and azp disagree", ErrInvalid)
+		return "", nil, fmt.Errorf("%w: client_id and azp disagree", ErrInvalid)
 	case d.ClientID != "":
-		return d.ClientID, nil
+		return d.ClientID, nil, nil
 	case d.Azp != "":
-		return d.Azp, nil
+		return d.Azp, nil, nil
 	}
-	return "", fmt.Errorf("%w: the token names no client (client_id, azp or act.sub)", ErrInvalid)
+	return "", nil, fmt.Errorf("%w: the token names no client (client_id, azp or act.sub)", ErrInvalid)
 }
 
 // ValidUser reports whether sub could be the human of a `delegation: user`
@@ -759,7 +854,7 @@ func validUser(sub string) error {
 func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (crypto.PublicKey, error) {
 	v.mu.Lock()
 	k, ok := lookup(st.keys, kid)
-	stale := st.client != nil && v.now().Sub(st.fetchedAt) >= keyMaxAge
+	stale := st.client != nil && v.now().Sub(st.fetchedAt) >= st.keyAge()
 	v.mu.Unlock()
 	if ok && !stale {
 		return k, nil
@@ -781,7 +876,7 @@ func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (cry
 	v.mu.Lock()
 	now := v.now()
 	k, ok = lookup(st.keys, kid)
-	if ok && now.Sub(st.fetchedAt) < keyMaxAge { // fetched while this caller waited
+	if ok && now.Sub(st.fetchedAt) < st.keyAge() { // fetched while this caller waited
 		v.mu.Unlock()
 		return k, nil
 	}
@@ -798,7 +893,7 @@ func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (cry
 	}
 	st.lastRefresh = now
 	v.mu.Unlock()
-	keys, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL)
+	keys, hint, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL, st.cfg.SPIFFE != nil)
 	if err != nil {
 		if ok {
 			// The issuer's key set cannot be read: the keys it published last
@@ -811,11 +906,21 @@ func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (cry
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	st.keys, st.fetchedAt = keys, v.now()
+	st.keys, st.fetchedAt, st.maxAge = keys, v.now(), hint
 	if k, ok := lookup(st.keys, kid); ok {
 		return k, nil
 	}
 	return nil, unknownKey(st, kid)
+}
+
+// keyAge is how long the keys held serve before they are read again: what a
+// SPIFFE bundle asked for, within bounds, and keyMaxAge otherwise. Called
+// with the verifier lock held.
+func (st *issuerState) keyAge() time.Duration {
+	if st.maxAge > 0 {
+		return st.maxAge
+	}
+	return keyMaxAge
 }
 
 // unknownKey is the refusal of a token whose key the issuer does not (or no
@@ -930,28 +1035,28 @@ type jwk struct {
 	Y   string `json:"y"`
 }
 
-func fetchJWKS(ctx context.Context, c *http.Client, rawURL string) (map[string]crypto.PublicKey, error) {
+func fetchJWKS(ctx context.Context, c *http.Client, rawURL string, bundle bool) (map[string]crypto.PublicKey, time.Duration, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("jwks: HTTP %d", resp.StatusCode)
+		return nil, 0, fmt.Errorf("jwks: HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(body) > maxJWKSBytes {
-		return nil, errors.New("jwks: body over 1 MiB")
+		return nil, 0, errors.New("jwks: body over 1 MiB")
 	}
-	return parseJWKS(body)
+	return parseJWKS(body, bundle)
 }
 
 // parseJWKS turns a JWK Set into public keys by kid. Keys of an unsupported
@@ -959,31 +1064,49 @@ func fetchJWKS(ctx context.Context, c *http.Client, rawURL string) (map[string]c
 // is returned empty, not as an error: published by an issuer, it says that no
 // key of the issuer's verifies anything any more (a JWKS file must hold one,
 // which New checks).
-func parseJWKS(raw []byte) (map[string]crypto.PublicKey, error) {
+//
+// With bundle set the document is a SPIFFE bundle (Phase 62), which holds the
+// trust domain's X.509 authorities beside its JWT ones: only a key whose use
+// is `jwt-svid` and that carries a key id is taken, and the second result is
+// how long the bundle asks to be served before it is read again
+// (`spiffe_refresh_hint`, held to one to five minutes; zero when it names
+// none). Without it a `jwt-svid` key is skipped like any key not for
+// signatures: a bundle's keys verify nothing for an issuer not declared
+// `spiffe:`.
+func parseJWKS(raw []byte, bundle bool) (map[string]crypto.PublicKey, time.Duration, error) {
 	var set struct {
-		Keys []jwk `json:"keys"`
+		Keys []jwk           `json:"keys"`
+		Hint json.RawMessage `json:"spiffe_refresh_hint"`
 	}
 	if err := json.Unmarshal(raw, &set); err != nil {
-		return nil, fmt.Errorf("jwks: %w", err)
+		return nil, 0, fmt.Errorf("jwks: %w", err)
 	}
 	out := map[string]crypto.PublicKey{}
 	for _, k := range set.Keys {
-		if k.Use != "" && k.Use != "sig" {
+		if bundle {
+			if k.Use != useJWTSVID || k.Kid == "" {
+				continue
+			}
+		} else if k.Use != "" && k.Use != "sig" {
 			continue
 		}
 		pub, err := publicKey(k)
 		if err != nil {
-			return nil, fmt.Errorf("jwks: key %q: %w", k.Kid, err)
+			return nil, 0, fmt.Errorf("jwks: key %q: %w", k.Kid, err)
 		}
 		if pub == nil {
 			continue
 		}
 		if _, dup := out[k.Kid]; dup {
-			return nil, fmt.Errorf("jwks: key id %q listed twice", k.Kid)
+			return nil, 0, fmt.Errorf("jwks: key id %q listed twice", k.Kid)
 		}
 		out[k.Kid] = pub
 	}
-	return out, nil
+	var hint time.Duration
+	if bundle {
+		hint = refreshHint(set.Hint)
+	}
+	return out, hint, nil
 }
 
 func publicKey(k jwk) (crypto.PublicKey, error) {
@@ -1053,8 +1176,8 @@ func b64(s string) ([]byte, error) {
 // --- issuers file ---
 
 // LoadIssuers reads the YAML issuers file: `issuers: [{issuer, jwks_url |
-// jwks_file, audience, ca_file, scopes}]`. Unknown keys and an empty list are
-// refused.
+// jwks_file, audience, ca_file, scopes, delegation, signin, signals,
+// spiffe}]`. Unknown keys and an empty list are refused.
 func LoadIssuers(path string) ([]Issuer, error) {
 	f, err := os.Open(path) // #nosec G304 -- operator-configured path
 	if err != nil {
@@ -1080,7 +1203,7 @@ func ParseIssuers(r io.Reader) ([]Issuer, error) {
 	if len(doc.Issuers) == 0 {
 		return nil, errors.New("jwtid: issuers file lists no issuers")
 	}
-	seen := map[string]bool{}
+	seen, domains := map[string]bool{}, map[string]bool{}
 	for i := range doc.Issuers {
 		doc.Issuers[i].Issuer = strings.TrimSpace(doc.Issuers[i].Issuer)
 		if err := validate(doc.Issuers[i]); err != nil {
@@ -1090,6 +1213,12 @@ func ParseIssuers(r io.Reader) ([]Issuer, error) {
 			return nil, fmt.Errorf("jwtid: issuer %q listed twice", doc.Issuers[i].Issuer)
 		}
 		seen[doc.Issuers[i].Issuer] = true
+		if sp := doc.Issuers[i].SPIFFE; sp != nil {
+			if domains[sp.TrustDomain] {
+				return nil, fmt.Errorf("jwtid: the SPIFFE trust domain %q is declared by two issuers", sp.TrustDomain)
+			}
+			domains[sp.TrustDomain] = true
+		}
 	}
 	return doc.Issuers, nil
 }

@@ -224,6 +224,11 @@ type AgentKey struct {
 	// agent. A bound agent holds no static key; TokenHash is the bound sentinel.
 	Issuer  string `json:"issuer,omitempty"`
 	Subject string `json:"subject,omitempty"`
+	// ActorIssuer is the issuer the agent is named at when that is not the
+	// issuer of the tokens it arrives in (Phase 62): a token of Issuer, minted
+	// for a person, names its actor as Subject at ActorIssuer (`act.iss`).
+	// "" for every other binding: the subject is Issuer's own.
+	ActorIssuer string `json:"actor_issuer,omitempty"`
 	// RetiredAt marks a decommissioned agent: the key can never authenticate
 	// again, its grants are gone, the row stays for the trail and the name is
 	// never reused. Retirement is terminal; Disabled is the reversible stop.
@@ -659,6 +664,12 @@ type ParkedCall struct {
 	// decision resolves the PAMvMCP human bound to (issuer, subject), who may
 	// not approve the call either.
 	SessionUserIssuer string `json:"session_user_issuer,omitempty"`
+	// Actors are the actors the session's token passed through before the
+	// agent (Phase 62): a JSON list of {sub, iss, sub_profile}, most recent
+	// first, "" for none. Not ActorChain, which is PAMvMCP's own delegations:
+	// these happened at the issuer, before the token arrived. The rows of the
+	// decision carry them; nothing is decided on them.
+	Actors string `json:"actors,omitempty"`
 	// ToolVersion is the version of the tool the call was asked against
 	// (gap G71): an upstream tool's pin hash, "" for a native tool and for a
 	// row from before. A tool re-pinned since refuses the decision.
@@ -844,11 +855,14 @@ type ReviewStore interface {
 // AgentBindingStore resolves a workload identity to its agent (Phase 26).
 type AgentBindingStore interface {
 	// GetAgentKeyByBinding returns the live (not retired) agent bound to the
-	// (issuer, subject) pair, or ErrNotFound. Disabled and expired rows are
-	// returned; the verifier decides, as for hashes. CreateAgentKey fills the
-	// bound sentinel into TokenHash when Issuer is set and refuses a second
-	// live binding of the same pair with ErrConflict.
-	GetAgentKeyByBinding(ctx context.Context, issuer, subject string) (*AgentKey, error)
+	// (issuer, actor issuer, subject) triple, or ErrNotFound; actorIssuer is
+	// "" for a subject of the issuer's own (Phase 62), and a binding with one
+	// never answers for a lookup without it, nor the reverse. Disabled and
+	// expired rows are returned; the verifier decides, as for hashes.
+	// CreateAgentKey fills the bound sentinel into TokenHash when Issuer is
+	// set and refuses a second live binding of the same triple with
+	// ErrConflict.
+	GetAgentKeyByBinding(ctx context.Context, issuer, actorIssuer, subject string) (*AgentKey, error)
 }
 
 // Vault-token kinds a RewrapItem can carry: the places the store holds a vault

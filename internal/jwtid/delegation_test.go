@@ -79,19 +79,31 @@ func TestUserDelegation(t *testing.T) {
 		}
 	}
 
-	// The same claims under an issuer that mints agents' own tokens change
+	// The client claims under an issuer that mints agents' own tokens change
 	// nothing: no client, no user, and shapes that the other issuer refuses
 	// are not even looked at.
 	for name, extra := range map[string]map[string]any{
 		"none":                 nil,
 		"a client":             {"client_id": "claude-code", "azp": "claude-code"},
 		"clients that differ":  {"client_id": "claude-code", "azp": "cursor"},
-		"an actor":             {"act": map[string]any{"sub": "sre-agent"}},
-		"claims of odd shapes": {"client_id": 7, "azp": []string{"x"}, "act": "sre-agent"},
+		"claims of odd shapes": {"client_id": 7, "azp": []string{"x"}, "act": nil},
 	} {
 		got, err := v.Verify(ctx, workloads.Token(t, "EdDSA", jwtidtest.Claims{Sub: "system:serviceaccount:agents:deployer", Extra: extra}))
 		if err != nil || got.UserDelegation || got.Client != "" || got.User != "" || got.Subject != "system:serviceaccount:agents:deployer" {
 			t.Errorf("an agent's own token with %s: %+v %v", name, got, err)
+		}
+	}
+	// An actor is another matter since Phase 62: the token says somebody else
+	// presents it, so its subject is not the caller, and such an issuer binds
+	// by the subject. Whatever shape the claim has.
+	for name, act := range map[string]any{
+		"an actor":           map[string]any{"sub": "sre-agent"},
+		"an act of no shape": "sre-agent",
+		"an empty act":       map[string]any{},
+	} {
+		_, err := v.Verify(ctx, workloads.Token(t, "EdDSA", jwtidtest.Claims{Sub: "system:serviceaccount:agents:deployer", Extra: map[string]any{"act": act}}))
+		if !errors.Is(err, jwtid.ErrInvalid) || !strings.Contains(err.Error(), "names an actor") {
+			t.Errorf("an agent's own token with %s: %v, want a refusal", name, err)
 		}
 	}
 }

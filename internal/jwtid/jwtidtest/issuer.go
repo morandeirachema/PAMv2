@@ -44,6 +44,10 @@ type Issuer struct {
 	// it can still sign with them, as whoever stole one can.
 	withdrawn map[string]bool
 	op        openID // the OpenID provider (oidc.go), off until OpenID is called
+	// hint is the `spiffe_refresh_hint` of the bundle, in seconds, published
+	// once hinted is set.
+	hint   atomic.Int64
+	hinted atomic.Bool
 }
 
 // New starts an issuer serving its JWKS at <URL>/jwks.
@@ -68,6 +72,17 @@ func New(t *testing.T, audience string) *Issuer {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(is.jwks())
 	})
+	// The same keys as a SPIFFE bundle (Phase 62): what a trust domain's
+	// bundle endpoint serves.
+	mux.HandleFunc("GET /bundle", func(w http.ResponseWriter, r *http.Request) {
+		is.fetches.Add(1)
+		if is.disabled.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(is.Bundle())
+	})
 	is.serveOpenID(mux)
 	is.srv = httptest.NewServer(mux)
 	t.Cleanup(is.srv.Close)
@@ -77,6 +92,59 @@ func New(t *testing.T, audience string) *Issuer {
 
 // JWKSURL is where the verifier fetches the keys.
 func (is *Issuer) JWKSURL() string { return is.URL + "/jwks" }
+
+// BundleURL is where the verifier fetches the keys of an issuer declared
+// `spiffe:`.
+func (is *Issuer) BundleURL() string { return is.URL + "/bundle" }
+
+// SetRefreshHint makes the bundle ask to be read again every secs seconds.
+func (is *Issuer) SetRefreshHint(secs int64) {
+	is.hint.Store(secs)
+	is.hinted.Store(true)
+}
+
+// X509Kid and SigKid are key ids the bundle publishes the RSA key under with
+// a use that is not `jwt-svid`: an X.509 authority, and a plain signing key.
+// A token naming either is signed by a key the bundle holds and must still
+// not verify.
+const (
+	X509Kid = "x509-1"
+	SigKid  = "sig-1"
+)
+
+// Bundle renders the current keys as a SPIFFE bundle: the RSA, P-256 and
+// Ed25519 keys as JWT-SVID authorities, and the RSA key again as an X.509
+// authority and as a plain signing key.
+func (is *Issuer) Bundle() []byte {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	b := func(x []byte) string { return base64.RawURLEncoding.EncodeToString(x) }
+	pt, err := is.ecKey.PublicKey.Bytes()
+	if err != nil {
+		panic("jwtidtest: " + err.Error())
+	}
+	n, e := b(is.rsaKey.N.Bytes()), b(big.NewInt(int64(is.rsaKey.E)).Bytes())
+	keys := []map[string]string{
+		{"kty": "RSA", "kid": is.rsaKid, "use": "jwt-svid", "n": n, "e": e},
+		{"kty": "EC", "kid": is.ecKid, "use": "jwt-svid", "crv": "P-256", "x": b(pt[1:33]), "y": b(pt[33:65])},
+		{"kty": "OKP", "kid": is.edKid, "use": "jwt-svid", "crv": "Ed25519", "x": b(is.edKey.Public().(ed25519.PublicKey))},
+		{"kty": "RSA", "kid": X509Kid, "use": "x509-svid", "n": n, "e": e},
+		{"kty": "RSA", "kid": SigKid, "use": "sig", "n": n, "e": e},
+		{"kty": "RSA", "use": "jwt-svid", "n": n, "e": e}, // no key id: not a JWT-SVID authority
+	}
+	published := keys[:0]
+	for _, k := range keys {
+		if !is.withdrawn[k["kid"]] {
+			published = append(published, k)
+		}
+	}
+	doc := map[string]any{"keys": published, "spiffe_sequence": 1}
+	if is.hinted.Load() {
+		doc["spiffe_refresh_hint"] = is.hint.Load()
+	}
+	out, _ := json.Marshal(doc)
+	return out
+}
 
 // Fetches counts JWKS requests the verifier made.
 func (is *Issuer) Fetches() int64 { return is.fetches.Load() }
@@ -166,6 +234,11 @@ type Claims struct {
 	// Extra is merged into the payload as is: a `scope` string, an `scp`
 	// array, anything a test needs the token to carry.
 	Extra map[string]any
+	// NoIss leaves `iss` out, as a JWT-SVID may.
+	NoIss bool
+	// Header is merged into the JOSE header as is; a nil value removes the
+	// member (`"typ": nil` mints an untyped token).
+	Header map[string]any
 }
 
 // Token mints a token with alg RS256, ES256 or EdDSA for the issuer's
@@ -185,6 +258,9 @@ func (is *Issuer) Token(t *testing.T, alg string, c Claims) string {
 		c.Exp = time.Now().Add(5 * time.Minute)
 	}
 	payload := map[string]any{"iss": c.Iss, "sub": c.Sub, "aud": c.Aud, "exp": c.Exp.Unix()}
+	if c.NoIss {
+		delete(payload, "iss")
+	}
 	if !c.Nbf.IsZero() {
 		payload["nbf"] = c.Nbf.Unix()
 	}
@@ -205,7 +281,15 @@ func (is *Issuer) Token(t *testing.T, alg string, c Claims) string {
 	default:
 		kid = "none"
 	}
-	return is.sign(t, alg, kid, payload)
+	hdr := map[string]any{"alg": alg, "kid": kid, "typ": "JWT"}
+	for k, v := range c.Header {
+		if v == nil {
+			delete(hdr, k)
+			continue
+		}
+		hdr[k] = v
+	}
+	return is.signHeader(t, alg, hdr, payload)
 }
 
 // TokenNoExp mints a token without an expiry claim.
@@ -302,7 +386,12 @@ func (is *Issuer) SignalAbout(t *testing.T, aud, eventType, sub string, event ma
 
 func (is *Issuer) signTyped(t fatal, alg, kid, typ string, payload map[string]any) string {
 	t.Helper()
-	hdr, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": typ})
+	return is.signHeader(t, alg, map[string]any{"alg": alg, "kid": kid, "typ": typ}, payload)
+}
+
+func (is *Issuer) signHeader(t fatal, alg string, header, payload map[string]any) string {
+	t.Helper()
+	hdr, _ := json.Marshal(header)
 	body, _ := json.Marshal(payload)
 	input := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(body)
 	var sig []byte

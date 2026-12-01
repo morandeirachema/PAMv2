@@ -21,6 +21,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/dbexec"
 	"github.com/morandeirachema/pamvmcp/internal/httpexec"
+	"github.com/morandeirachema/pamvmcp/internal/jwtid"
 	"github.com/morandeirachema/pamvmcp/internal/k8s"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
@@ -784,14 +785,17 @@ type agentRequest struct {
 	// Identity binds the agent to a workload identity instead of a key
 	// (Phase 26): a token from Issuer whose subject is Subject. For an issuer
 	// declared `delegation: user` (Phase 47) the tokens are a human's, and the
-	// agent is the Client they are issued to instead.
+	// agent is the Client they are issued to instead; where those tokens name
+	// their actor at another issuer (`act.iss`, Phase 62), ActorIssuer is
+	// that issuer, and the agent is bound by the three together.
 	Identity *agentBinding `json:"identity"`
 }
 
 type agentBinding struct {
-	Issuer  string `json:"issuer"`
-	Subject string `json:"subject"`
-	Client  string `json:"client"`
+	Issuer      string `json:"issuer"`
+	Subject     string `json:"subject"`
+	Client      string `json:"client"`
+	ActorIssuer string `json:"actor_issuer"`
 }
 
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
@@ -852,6 +856,7 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 		// configured to trust, or the binding could never authenticate and
 		// would only reserve a name.
 		iss, sub, client := strings.TrimSpace(in.Identity.Issuer), strings.TrimSpace(in.Identity.Subject), strings.TrimSpace(in.Identity.Client)
+		actorIss := strings.TrimSpace(in.Identity.ActorIssuer)
 		if iss == "" || len(iss) > maxBindingLen || len(sub) > maxBindingLen || len(client) > maxBindingLen {
 			return nil, "", http.StatusBadRequest, fmt.Sprintf("identity needs an issuer; issuer, subject and client are each at most %d characters", maxBindingLen)
 		}
@@ -870,7 +875,29 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 		case userTokens:
 			sub = client // one column holds what the binding is compared with
 		}
-		k.Issuer, k.Subject = iss, sub
+		// The actor's issuer (Phase 62) is where the client is named when the
+		// tokens say it is not their own issuer (`act.iss`). It applies to an
+		// actor only, so to a `delegation: user` issuer only; it need not be
+		// an issuer PAMvMCP is configured with, since no token of its own is
+		// ever read: the token's issuer vouches for the claim. Naming the
+		// token's issuer itself is refused rather than stored: the verifier
+		// reads that as no actor issuer, and the binding would never match.
+		switch {
+		case actorIss == "":
+		case !s.opts.Issuers().UserDelegation(iss):
+			return nil, "", http.StatusBadRequest, "identity.actor_issuer applies only to an issuer declared `delegation: user`, whose tokens name the agent as an actor"
+		case actorIss == iss:
+			return nil, "", http.StatusBadRequest, "identity.actor_issuer is the issuer the actor is named at when that is not the token's own; leave it out for an actor of the same issuer"
+		case !jwtid.ValidActorIssuer(actorIss):
+			return nil, "", http.StatusBadRequest, fmt.Sprintf("identity.actor_issuer is at most %d characters and holds no control character", maxBindingLen)
+		}
+		// A SPIFFE trust domain's tokens name SPIFFE IDs of that domain and
+		// nothing else (Phase 62): a subject that is not one could never
+		// authenticate, and would only reserve a name.
+		if td, ok := s.opts.Issuers().SPIFFE(iss); ok && !jwtid.SPIFFEID(sub, td) {
+			return nil, "", http.StatusBadRequest, fmt.Sprintf("this issuer is the SPIFFE trust domain %s: identity.subject must be a SPIFFE ID in it (spiffe://%s/<path>)", td, td)
+		}
+		k.Issuer, k.Subject, k.ActorIssuer = iss, sub, actorIss
 	} else {
 		var err error
 		if token, err = newToken(); err != nil {
@@ -893,6 +920,9 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 			claim = " client:"
 		}
 		identity = "identity:jwt issuer:" + broker.Field(k.Issuer, 128) + claim + broker.Field(k.Subject, 128)
+		if k.ActorIssuer != "" {
+			identity += " actor_issuer:" + broker.Field(k.ActorIssuer, 128)
+		}
 	}
 	if err := s.mustAudit(ctx, p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity, extra)); err != nil {
 		_ = s.store.DeleteAgentKey(ctx, k.ID)

@@ -1562,7 +1562,8 @@ ephemeral credentials for databases and Kubernetes.
 >   constrains.
 >
 > Waiting on others: Enterprise-Managed Authorization in the client role, which needs an IdP
-> refresh token at sign-in; and Microsoft's claim names for Entra agent user accounts.
+> refresh token at sign-in; and Microsoft's claim names for Entra agent user accounts (still
+> undocumented when Phase 62 shipped, 2026-12-01).
 
 | What prompted it | Where it comes from | Phase |
 |---|---|---|
@@ -1575,25 +1576,56 @@ ephemeral credentials for databases and Kubernetes.
 | Some deployments decide authorization in one engine for everything | OpenID AuthZEN 1.0 (Final), its MCP binding | 68 |
 | Every run ends with a review | Phases 12, 18, 44, 49, 51, 54, 61 | 69 |
 
-### Phase 62 — Tokens read exactly ⬜
+### Phase 62 — Tokens read exactly ✅ (2026-12-01, v0.1.63)
 
-- **Typed tokens.** A bearer at the front door may be untyped, `JWT`, `JOSE` or `at+jwt`. Every
-  other type is refused, whatever its signature: a SET (Phase 57 refuses those already), a
-  workload identity token or proof (`wit+jwt`, `wpt+jwt`), a transaction token (`txntoken+jwt`),
-  an ID-JAG (`oauth-id-jag+jwt`), a client assertion (`client-authentication+jwt`), a logout
-  token.
-- **Actors read whole.** A token's agent is bound by `act.iss` and `act.sub` together where the
-  token names an actor's issuer (the OAuth actor profile). Nested actors are recorded on every
-  row (`actors:`) for audit, never for a decision; `sub_profile` is a label, and `may_act` is
-  ignored.
-- **SPIFFE bundles.** Keys whose `use` is `jwt-svid` are accepted from a SPIFFE bundle, so
-  JWT-SVIDs verify without SPIRE's OIDC discovery provider.
-- **Entra agent users** (when Microsoft documents the claims): an agent's own user account never
-  becomes `caller.user` or four-eyes' human.
-- **Proof** (planned): every refused type, signed by a trusted key, is a 401; tokens shaped as
-  Okta's and Ping's agent tokens bind by actor; nested actors land on the rows; a SPIFFE bundle
-  verifies a JWT-SVID. Mutation probes.
-- Migration `0046`, if the actor chain needs a column.
+- **Typed tokens.** A bearer at the front door is untyped, `JWT`, `JOSE` or `at+jwt`, compared
+  without case and with `application/` optional (`jwtid.bearerType`). Every other type is
+  refused whatever its signature, by an allow-list: a SET, a workload identity token or proof
+  (`wit+jwt`, `wpt+jwt`), a transaction token (`txntoken+jwt`), an ID-JAG
+  (`oauth-id-jag+jwt`), a client assertion (`client-authentication+jwt`), a logout token, a
+  DPoP proof, and a type nobody has registered yet. A token whose header carries `crit` is
+  refused in every role (RFC 7515 §4.1.11). ID tokens and SETs are otherwise judged as before.
+- **Actors read whole** (`jwtid/actors.go`, the OAuth actor profile):
+  - under an issuer declared `delegation: user`, where the token names its actor's issuer
+    (`act.iss`) and that is not the token's own, the agent is bound by issuer, actor issuer
+    and client together: `identity.actor_issuer` on `POST /api/agents`, `agent_keys.actor_issuer`
+    and the binding index over three columns. The two bindings never answer for each other;
+  - a subject that spells the client is nobody only in one namespace: at another issuer it is
+    a person;
+  - Shared Signals are read, and acted on, at the issuer the agent is a subject of;
+  - the actors nested inside (at most eight in all, 1024 bytes rendered, or the token is
+    refused) are `Identity.Actors`, written as `actors:` after `user:` on every chain row and
+    every trail row under the agent, kept by a parked call and handed down a delegation. Never
+    a decision: policy has no `caller.actors`, `sub_profile` is a label, `may_act` is not read;
+  - **a behaviour change**: a token of an issuer *not* declared `delegation: user` that names
+    an actor is refused. Its subject would not be who presents it.
+- **SPIFFE bundles** (`jwtid/spiffe.go`): an issuer declared `spiffe: {trust_domain}` reads its
+  keys from the trust domain's bundle, a URL or a file. Only `jwt-svid` keys with a key id are
+  taken; `spiffe_refresh_hint` is honoured between one and five minutes. Its tokens are
+  JWT-SVIDs: RS256 or ES256, a named key, a `sub` that is a SPIFFE ID of that domain; one with
+  no `iss` is matched by its subject's trust domain, at the front door only. Not with
+  `delegation: user`; one issuer per trust domain; an agent is bound to a SPIFFE ID of the
+  domain or refused. A `jwt-svid` key verifies nothing for an issuer not declared `spiffe:`.
+- **Gap G74**, found reading the key loader for the bundles and closed before the phase: keys
+  from a URL are fetched again once five minutes old, so a key its issuer withdrew stops
+  verifying ([SECURITY-GAPS](docs/SECURITY-GAPS.md)).
+- **Entra agent users: not built, still waiting.** Microsoft's page on agent identities (read
+  again 2026-12-01, last updated 2026-11-17) names no claim that tells an agent's own user
+  account from a person's. Until it does, such an account under a `delegation: user` issuer is
+  a `caller.user` like any other `sub`; an operator who has them should bind those subjects to
+  no human and name them in policy. It stays under "waiting on others" above.
+- **Proof**:
+  - `jwtid.TestOnlyAccessTokensAreBearers`, `TestCritIsRefused`, `TestActorsReadWhole` (tokens
+    shaped as two vendors' agent tokens bind by actor), `TestSPIFFEBundle`,
+    `TestSPIFFEBundleRefresh`, `TestSPIFFEInTheIssuersFile`;
+  - `agentid.TestDelegationChainKeepsItsActors`;
+  - `api.TestOnlyAnAccessTokenOpensTheFrontDoor` (every refused type, signed by a trusted key,
+    is a 401 in both eras), `TestAgentBoundByItsActorIssuer`, `TestEarlierActorsOnEveryRow`,
+    `TestJWTSVIDFromABundle` (a JWT-SVID runs a command on a host),
+    `TestSignalAboutAnAgentAtItsActorIssuer`;
+  - storetest `agentBinding` and `actors`, on both stores;
+  - forty-one mutation probes, each failing a named test.
+- Migration `0046_actors`.
 
 ### Phase 63 — Fetches that cannot be turned inward ⬜
 

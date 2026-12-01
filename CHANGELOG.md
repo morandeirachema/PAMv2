@@ -2,6 +2,36 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.63 — 2026-12-01
+
+- Phase 62: tokens read exactly.
+- Only an access token is a bearer. At the front door a token's `typ`, when it states one, must
+  be `JWT`, `JOSE` or `at+jwt`; every other type an issuer signs (`secevent+jwt`, `wit+jwt`,
+  `wpt+jwt`, `txntoken+jwt`, `oauth-id-jag+jwt`, `client-authentication+jwt`, a logout token,
+  a DPoP proof, anything not on the list) is refused whatever its signature. A token whose
+  header carries `crit` is refused as a bearer, an ID token or a SET.
+- **Behaviour change.** A token from an issuer not declared `delegation: user` that carries an
+  `act` claim is now refused: it says somebody other than its subject presents it.
+- An agent named at another issuer: where a person's token names its actor's issuer
+  (`act.iss`, the OAuth actor profile), the agent is bound by issuer, actor issuer and client
+  together (`identity.actor_issuer` on `POST /api/agents`). The same name at the token's own
+  issuer is another agent, and each is revoked by the Shared Signals of the issuer it is a
+  subject of.
+- The actors a token passed through before the agent (`act` nested in `act`) are on every row
+  of the call as `actors:`, after `user:`: a JSON list, most recent first. A parked call and
+  a delegation carry them. Never a policy input; `may_act` is not read. More than eight
+  actors, or a list over 1024 bytes, refuses the token.
+- SPIFFE bundles: an issuer declared `spiffe: {trust_domain}` takes its keys from the trust
+  domain's bundle (only `jwt-svid` keys with a key id, re-read by the bundle's refresh hint
+  within one to five minutes) and its tokens are JWT-SVIDs (RS256 or ES256, a named key, a
+  SPIFFE ID of that domain as `sub`, `iss` optional). No OIDC discovery provider is needed.
+- Gap G74 (found building this phase): keys fetched from an issuer are fetched again once five
+  minutes old, so a signing key its issuer withdrew stops verifying; a key set published
+  empty refuses every token; one that cannot be read leaves the last keys in force.
+- Entra agent users are not handled yet: Microsoft's documentation still names no claim that
+  tells an agent's own user account from a person's.
+- Migration `0046_actors`.
+
 ## v0.1.62 — 2026-12-01
 
 - Phase 61: the review of Phases 55–60, one commit each (G69–G73).

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -22,10 +21,7 @@ const SETType = "secevent+jwt"
 // A receiver remembers spent jtis at least this long.
 const SETMaxAge = 24 * time.Hour
 
-func isSETType(typ string) bool {
-	t := strings.ToLower(strings.TrimPrefix(strings.ToLower(typ), "application/"))
-	return t == SETType
-}
+func isSETType(typ string) bool { return mediaType(typ) == SETType }
 
 func unixOrZero(v *int64) time.Time {
 	if v == nil {
@@ -85,7 +81,7 @@ func (v *Verifier) Signals(issuer string) (audience string, ok bool) {
 // in the future nor older than SETMaxAge, a jti, and at least one event.
 // It does not spend the jti; the receiver does.
 func (v *Verifier) VerifySET(ctx context.Context, token, defaultAudience string) (*SET, error) {
-	st, h, p, raw, err := v.signedTyped(ctx, token)
+	st, h, p, raw, err := v.signedRaw(ctx, token, false)
 	if err != nil {
 		return nil, err
 	}

@@ -225,11 +225,11 @@ func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
 
 // --- agent keys ---
 
-const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at, purpose, kind, environment, retired_at, issuer, subject"
+const keyCols = "id, name, owner, token_hash, disabled, expires_at, last_used_at, created_at, purpose, kind, environment, retired_at, issuer, subject, actor_issuer"
 
 func scanKey(row pgx.Row) (*store.AgentKey, error) {
 	var k store.AgentKey
-	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt, &k.Issuer, &k.Subject); err != nil {
+	if err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt, &k.Issuer, &k.Subject, &k.ActorIssuer); err != nil {
 		return nil, mapErr(err)
 	}
 	return &k, nil
@@ -239,10 +239,10 @@ func scanKey(row pgx.Row) (*store.AgentKey, error) {
 // sentinel as its token hash, built from the id the sequence hands out in the
 // same statement, so no transient placeholder ever sits in the UNIQUE column.
 func (s *Store) CreateAgentKey(ctx context.Context, k *store.AgentKey) error {
-	err := mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (id, name, owner, token_hash, disabled, expires_at, purpose, kind, environment, issuer, subject)
-		SELECT nid, $1, $2, CASE WHEN $9 <> '' THEN 'bound:' || nid::text ELSE $3 END, $4, $5, $6, $7, $8, $9, $10
+	err := mapErr(s.pool.QueryRow(ctx, `INSERT INTO agent_keys (id, name, owner, token_hash, disabled, expires_at, purpose, kind, environment, issuer, subject, actor_issuer)
+		SELECT nid, $1, $2, CASE WHEN $9 <> '' THEN 'bound:' || nid::text ELSE $3 END, $4, $5, $6, $7, $8, $9, $10, $11
 		FROM nextval('agent_keys_id_seq') AS nid RETURNING id, created_at`,
-		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt, k.Purpose, k.Kind, k.Environment, k.Issuer, k.Subject).Scan(&k.ID, &k.CreatedAt))
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.ExpiresAt, k.Purpose, k.Kind, k.Environment, k.Issuer, k.Subject, k.ActorIssuer).Scan(&k.ID, &k.CreatedAt))
 	if err == nil && k.Issuer != "" {
 		k.TokenHash = store.BoundTokenHash(k.ID)
 	}
@@ -271,7 +271,7 @@ func (s *Store) ListAgentKeys(ctx context.Context) ([]store.AgentKey, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.AgentKey, error) {
 		var k store.AgentKey
-		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt, &k.Issuer, &k.Subject)
+		err := r.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt, &k.Purpose, &k.Kind, &k.Environment, &k.RetiredAt, &k.Issuer, &k.Subject, &k.ActorIssuer)
 		return k, err
 	})
 }
@@ -606,12 +606,12 @@ func (s *Store) SweepResumeTokens(ctx context.Context, now time.Time) (int, erro
 
 // --- parked calls ---
 
-const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at, actor_chain, owners, for_user, for_user_issuer, tool_version"
+const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at, actor_chain, owners, for_user, for_user_issuer, tool_version, actors"
 
 func scanParked(r pgx.Row) (store.ParkedCall, error) {
 	var p store.ParkedCall
 	var args []byte
-	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt, &p.ActorChain, &p.Owners, &p.SessionUser, &p.SessionUserIssuer, &p.ToolVersion)
+	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt, &p.ActorChain, &p.Owners, &p.SessionUser, &p.SessionUserIssuer, &p.ToolVersion, &p.Actors)
 	p.Args = args
 	if p.Approvers == nil {
 		p.Approvers = []string{}
@@ -635,8 +635,8 @@ func (s *Store) CreateParkedCall(ctx context.Context, p *store.ParkedCall) error
 	if owners == nil {
 		owners = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
-		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC(), p.ActorChain, owners, p.SessionUser, p.SessionUserIssuer, p.ToolVersion)
+	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC(), p.ActorChain, owners, p.SessionUser, p.SessionUserIssuer, p.ToolVersion, p.Actors)
 	return mapErr(err)
 }
 

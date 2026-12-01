@@ -364,10 +364,11 @@ ${rows}
    Issuer . . . . . . . <input id="f-issuer" size="50" autocomplete="off">   <span class="dim">optional: bind to a workload identity instead of a key (a configured issuer)</span>
    Subject  . . . . . . <input id="f-subject" size="50" autocomplete="off">   <span class="dim">the token's sub, e.g. system:serviceaccount:agents:deployer</span>
    Client . . . . . . . <input id="f-client" size="50" autocomplete="off">   <span class="dim">instead of Subject, for an issuer declared delegation: user (the tokens are a human's; this is the client they are issued to)</span>
+   Actor issuer . . . . <input id="f-actor-issuer" size="50" autocomplete="off">   <span class="dim">with Client, when the tokens name the agent at another issuer (act.iss); blank when it is the issuer's own</span>
 ` + msg() + fkeys('Enter=Create   F12=Cancel');
     },
     async enter() {
-      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env'), identity: v('f-issuer') ? { issuer: v('f-issuer'), subject: v('f-subject'), client: v('f-client') } : undefined }); back(); if (r.key) { S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; } else { say(`Agent ${r.agent.name} bound to ${r.agent.issuer} — it authenticates with that issuer's tokens; there is no key`); } render(); } catch (e) { say(e.message, true); }
+      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env'), identity: v('f-issuer') ? { issuer: v('f-issuer'), subject: v('f-subject'), client: v('f-client'), actor_issuer: v('f-actor-issuer') } : undefined }); back(); if (r.key) { S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; } else { say(`Agent ${r.agent.name} bound to ${r.agent.issuer} — it authenticates with that issuer's tokens; there is no key`); } render(); } catch (e) { say(e.message, true); }
     }
   },
 

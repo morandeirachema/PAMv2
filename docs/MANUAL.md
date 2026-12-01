@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–61 (v0.1.62). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–62 (v0.1.63). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -571,11 +571,13 @@ issuers:
     jwks_url: https://kubernetes.default.svc/openid/v1/jwks
     ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
     audience: pamvmcp
-  # A SPIFFE trust domain: JWT-SVIDs from the workload API, keys published
-  # by the OIDC discovery provider.
-  - issuer: https://oidc.example-spire.internal
-    jwks_url: https://oidc.example-spire.internal/keys
+  # A SPIFFE trust domain: JWT-SVIDs from the workload API, verified by the
+  # JWT-SVID authorities of the trust domain's bundle (below).
+  - issuer: https://spire.example.internal
+    jwks_url: https://spire.example.internal/bundle
     audience: pamvmcp
+    scopes: ignore
+    spiffe: { trust_domain: prod.example.org }
 ```
 
 Each issuer needs `issuer` (what the token's `iss` must equal), exactly one of `jwks_url`
@@ -589,6 +591,36 @@ most every ten seconds, and a slow or unreachable JWKS delays only that issuer's
 are also fetched again once they are five minutes old, so a key the issuer withdraws stops
 verifying within five minutes, and an issuer that publishes no key at all is refused. While an
 issuer's JWKS cannot be read, the keys it published last stay in force.
+
+**Only an access token is a bearer** (Phase 62). An issuer signs many things with the same
+keys, and each says what it is in its header. The front door takes a token that is untyped, or
+typed `JWT`, `JOSE` or `at+jwt` (RFC 9068), in any case and with or without `application/`.
+Everything else is refused whatever its signature and its claims: a Security Event Token
+(`secevent+jwt`), a workload identity token or its proof (`wit+jwt`, `wpt+jwt`), a transaction
+token (`txntoken+jwt`), an identity assertion grant (`oauth-id-jag+jwt`), a client assertion
+(`client-authentication+jwt`), a logout token, a DPoP proof, and any type not on the list. A
+token whose header says its reader must understand an extension (`crit`) is refused too, as an
+access token, an ID token or a SET. And a token of an issuer **not** declared `delegation: user`
+(§6.3.4) that names an actor (`act`) is refused: it says somebody other than its subject is
+presenting it, and such an issuer binds by the subject. If an agent of yours gets a 401 after
+upgrading to v0.1.63, look at its token's `typ` and for an `act` claim first; the server log
+says which.
+
+**A SPIFFE trust domain by its bundle** (Phase 62). `spiffe: {trust_domain: …}` makes the
+issuer a trust domain: `jwks_url` is then its bundle endpoint (or `jwks_file` a bundle on
+disk), and you need no OIDC discovery provider in front of SPIRE. A bundle holds the domain's
+X.509 authorities beside its JWT ones; PAMvMCP takes only the keys whose `use` is `jwt-svid`
+and that carry a key id, and a bundle with none is refused at load. Its tokens are held to
+what a JWT-SVID is: signed RS256 or ES256 (EdDSA is not a JWT-SVID algorithm), a key id in the
+header, and a `sub` that is a SPIFFE ID **of that trust domain**
+(`spiffe://prod.example.org/<path>`). A JWT-SVID need not carry `iss`: one without it is
+matched by its subject's trust domain, and must be signed by that domain's bundle; `issuer`
+is then only the name the binding and the record use (with `iss` present, it must equal it).
+The bundle's `spiffe_refresh_hint` says how often to read it again, honoured between one and
+five minutes. One trust domain is declared by one issuer, `spiffe:` cannot be combined with
+`delegation: user`, and an agent of such an issuer is bound to a SPIFFE ID of the domain or
+refused (`identity.subject`). A `jwt-svid` key in the key set of an issuer **not** declared
+`spiffe:` verifies nothing.
 
 Then bind the agent. It gets no key; the response carries none:
 
@@ -761,6 +793,39 @@ column a binding is compared with; the `agent.create` row says `client:` or `sub
 **Changing `delegation` on an issuer that already has bound agents changes what their binding
 is compared with**: re-register them.
 
+**An agent named at another issuer** (Phase 62). Identity providers that register AI agents
+as identities of their own mint the person's token with the agent as its actor *and* say where
+that agent is named: `act: {sub: "wlp1agent", iss: "https://agents.example.com", sub_profile:
+"ai_agent"}` (the OAuth actor profile). The same name at the token's own issuer is somebody
+else, so the agent is bound by the three together:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
+  -d '{"name":"sre-agent","owner":"olivia",
+       "identity":{"issuer":"https://login.example.com","client":"wlp1agent",
+                   "actor_issuer":"https://agents.example.com"}}'
+```
+
+A token whose `act.iss` is that issuer reaches this agent; a token whose actor has no `iss`, or
+the token's own, reaches the agent bound without `actor_issuer`; neither binding ever answers
+for the other, and one live binding is per (issuer, actor issuer, client). `actor_issuer`
+applies only under a `delegation: user` issuer, must not be the token's issuer itself (leave it
+out), and need not be an issuer in your file: PAMvMCP never reads a token of its, the token's
+issuer vouches for the claim. With an actor issuer, a `sub` that spells the agent's name is a
+person all the same: the two names are in different namespaces. The `agent.create` row adds
+`actor_issuer:`, and a listing shows it.
+
+**The actors before the agent.** A token exchanged more than once nests its earlier actors
+inside `act` (`act.act`, and so on). PAMvMCP decides on the outermost actor alone, which is the
+agent, and records the rest: every chain row of the call, and every trail row written under
+the agent, says `actors:"[…]"` after `user:`, a JSON list of `{sub, iss, sub_profile}`, most
+recent first. A parked call keeps them for the rows of its decision and a delegation hands
+them to the child. They are a record and never a decision: no rule can read them
+(`caller.actors` is refused at load), `sub_profile` is a label, and `may_act` is not read at
+all. A token nesting more than eight actors, or whose earlier actors do not fit 1024 bytes, or
+naming an actor with a control character, is refused: the record holds the whole chain or the
+call is not made.
+
 What the session then carries:
 
 - **Policy reads `caller.user`** (§7): the verified `sub`. It is absent for an agent acting on
@@ -825,6 +890,10 @@ Anything else is answered `400` with an RFC 8935 error code (`invalid_key`, `inv
 recorded at most once a minute per address (`signal.refused`). The subject is an `iss_sub`
 identifier naming that issuer, or an `opaque` one (RFC 9493). It may be a person behind
 sessions, from a `delegation: user` issuer, or an agent bound to that issuer and subject.
+An agent bound with an `actor_issuer` (§6.3.4) is that issuer's subject, not the token
+issuer's: it is the actor's issuer that revokes or disables it, so list that issuer in the file
+with `signals:` if it transmits, and a signal from the token's issuer about the same name
+reaches only the agent bound without one.
 
 | Event | What PAMvMCP does |
 |---|---|
@@ -3126,6 +3195,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 62 (v0.1.63): §6.3.1 only an access token is a bearer (`typ`, `crit`, `act` under an agents' issuer) and a SPIFFE trust domain by its bundle (`spiffe:`); §6.3.4 an agent named at another issuer (`identity.actor_issuer`) and the actors before the agent (`actors:`); §6.3.5 signals about an agent at its actor's issuer. Before it, gap G74: keys are fetched again once five minutes old. |
 | 2026-12-01 | Phase 61 (v0.1.62): §10 an approval refused when the upstream tool was re-pinned while the call waited; §10.5 a step re-pinned since waits, and polling keeps a run alive; §6.17 the sweep says a login it cannot drop; §3 the deny list's credential-harvesting section. |
 | 2026-12-01 | Phase 59 (v0.1.60): §6.18 what each agent uses (the activity map, privilege classes, the least policy proposed and rehearsed, first use, idle agents, the credentials on `upstream.call`, the detection rules); §6.10 `rule_unmatched` and `tool_unused`; §6.9 the first-use signal; §3 `PAM_AGENT_IDLE_NOTICE_DAYS` and `PAM_AGENT_IDLE_DISABLE_DAYS`; §4.1 menu 16; `pam___activity`. |
 | 2026-12-01 | Phase 58 (v0.1.59): §10.5 approving a plan (`request_plan`: judged at once, one approval, each step once in its run, ended by its token, window or run); §10 policy asked again when an approved call runs; §7 `caller.purpose`; §9.2 `withdraw_call` ends an approved plan; the queue's `plan` and `agent_purpose`; troubleshooting. |
