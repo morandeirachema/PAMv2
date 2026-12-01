@@ -19,6 +19,8 @@ import (
 
 	"github.com/morandeirachema/pamv1/internal/recording"
 	"github.com/morandeirachema/pamv1/internal/report"
+	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv1/internal/store"
 )
 
 // --- session-recording playback (Phase 26) ---
@@ -233,18 +235,107 @@ const recordingStampScan = 200
 // value, and the file is compared by base name: the SSH proxy audits a full
 // path, the other recorders a bare name.
 func (s *Server) recordingStamped(ctx context.Context, actions []string, name, sum string) bool {
+	return s.recordingStampEvent(ctx, actions, name, sum) != nil
+}
+
+// recordingStampEvent is recordingStamped for a caller that needs the row
+// itself — the summary reads the session id off it (Phase 297) — or nil when
+// no row stamps this file with this hash.
+func (s *Server) recordingStampEvent(ctx context.Context, actions []string, name, sum string) *store.AuditEvent {
 	for _, action := range actions {
 		events, err := s.store.FindAuditEvents(ctx, action, "sha256:"+sum, recordingStampScan)
 		if err != nil {
 			continue // unverifiable is reported as not audited, never as audited
 		}
-		for _, e := range events {
+		for i := range events {
+			e := &events[i]
 			if report.Field(e.Detail, "sha256") == sum && filepath.Base(report.Field(e.Detail, "file")) == name {
-				return true
+				return e
 			}
 		}
 	}
-	return false
+	return nil
+}
+
+// recordingSessionEvent is one audit row of the session a recording belongs to.
+type recordingSessionEvent struct {
+	TS     time.Time `json:"ts"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Detail string    `json:"detail"`
+}
+
+// recordingSessionOut is everything else the session that produced a
+// recording wrote to the trail (Phase 297), found by the session id on the
+// row that stamped the recording.
+type recordingSessionOut struct {
+	ID string `json:"id"`
+	// Events are the session's rows, oldest first: the proxy's own (start,
+	// commands, transfers, forwards, the stamp, end) and the supervisory ones
+	// that name the session (watched, suspended, a step-up decided, killed).
+	Events []recordingSessionEvent `json:"events"`
+	// Counts is rows per action over ALL of them, including any past the cap.
+	Counts map[string]int `json:"counts"`
+	// Truncated: more rows than recordingSessionMaxEvents, or a session that
+	// began before the window this looks back over.
+	Truncated bool `json:"truncated"`
+}
+
+// recordingSessionMaxEvents bounds the rows a summary returns for a session.
+const recordingSessionMaxEvents = 500
+
+// recordingSessionWindow bounds how far before a recording's stamp the trail
+// is read for its session's rows. A session is bounded in practice by
+// PAM_SESSION_MAX_MIN; one that outlived this is reported as truncated.
+const recordingSessionWindow = 24 * time.Hour
+
+// sessionTrail collects the rows of session sid around the row that stamped
+// its recording. It reads the trail from the session's start — found by the
+// id on its start row — to a little after the stamp, and keeps the rows whose
+// own session field is sid. That field is read quote-aware
+// (session.AuditIDOf), so an id typed inside a command is not a match.
+func (s *Server) sessionTrail(ctx context.Context, sid string, stamp time.Time) (*recordingSessionOut, error) {
+	out := &recordingSessionOut{ID: sid, Events: []recordingSessionEvent{}, Counts: map[string]int{}}
+	since := stamp.Add(-recordingSessionWindow)
+	started := false
+	for _, action := range []string{"session.start", "db.session.start"} {
+		starts, err := s.store.FindAuditEvents(ctx, action, session.AuditField+sid, 8)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range starts {
+			if session.AuditIDOf(e.Detail) != sid {
+				continue
+			}
+			started = true
+			if e.TS.After(since) {
+				since = e.TS
+			}
+		}
+	}
+	if !started {
+		// No start row in reach: either it predates the window or the trail
+		// was pruned. What is found is still shown, marked incomplete.
+		out.Truncated = true
+	}
+	// The stamp is written as the recording closes; session.end and a
+	// supervisor's kill row land within moments of it.
+	events, err := s.store.ExportAudit(ctx, since.Add(-time.Second), stamp.Add(5*time.Minute))
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range events {
+		if session.AuditIDOf(e.Detail) != sid {
+			continue
+		}
+		out.Counts[e.Action]++
+		if len(out.Events) >= recordingSessionMaxEvents {
+			out.Truncated = true
+			continue
+		}
+		out.Events = append(out.Events, recordingSessionEvent{TS: e.TS, Actor: e.Actor, Action: e.Action, Detail: e.Detail})
+	}
+	return out, nil
 }
 
 // playRecording serves one stored recording for replay. Before any byte leaves,
@@ -529,6 +620,11 @@ type recordingSummaryOut struct {
 	// Content is nil for a kind with no text to read (a desktop recording, a
 	// captured file): the facts above are then the whole summary.
 	Content *recording.Summary `json:"content,omitempty"`
+	// Session is the rest of what the recording's session wrote to the trail
+	// (Phase 297). Nil when the row that stamped the recording carries no
+	// session id: a recording made before that phase, one made by a path that
+	// does not stamp it yet, or a file no row stamps at all.
+	Session *recordingSessionOut `json:"session,omitempty"`
 }
 
 // recordingSummary answers "what is in this recording?" without replaying it
@@ -573,10 +669,24 @@ func (s *Server) recordingSummary(w http.ResponseWriter, r *http.Request) {
 		Name: name, Kind: recordingKind(name), Size: fi.Size(), Modified: fi.ModTime().UTC(), SHA256: sum,
 		Patterns: s.cmdGuard.Size(),
 	}
-	out.Audited = s.recordingStamped(r.Context(), recordingAuditActionList, name, sum)
+	stamp := s.recordingStampEvent(r.Context(), recordingAuditActionList, name, sum)
+	out.Audited = stamp != nil
 	out.Imported = !out.Audited && s.recordingStamped(r.Context(), []string{"recording.imported"}, name, sum)
 	who := s.recordingOwners(r, map[string]bool{name: true})[name]
 	out.Target, out.Actor = who[0], who[1]
+	// The session's other rows, joined on the id its stamp carries — never on
+	// actor, target and time, which two concurrent sessions share. A failed
+	// read leaves the block out rather than failing the summary: the facts
+	// and the content above do not depend on it.
+	if stamp != nil {
+		if sid := session.AuditIDOf(stamp.Detail); sid != "" {
+			if trail, terr := s.sessionTrail(r.Context(), sid, stamp.TS); terr == nil {
+				out.Session = trail
+			} else {
+				s.log.Warn("recording summary: session trail unavailable", "file", name, "err", terr)
+			}
+		}
+	}
 
 	// Only the two kinds that are text. A sealed one is decrypted exactly as
 	// playback decrypts it; an authentication failure is an error, never an

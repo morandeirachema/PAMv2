@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/morandeirachema/pamv1/internal/api"
@@ -153,5 +154,92 @@ func TestRecordingSummaryOfAKindWithNoText(t *testing.T) {
 	notable := c["notable"].([]any)
 	if c["lines"].(float64) != 3 || len(notable) != 1 || notable[0].(map[string]any)["line"] != `PS> rm -rf C:\data` {
 		t.Fatalf("transcript content = %v", c)
+	}
+}
+
+// TestRecordingSummaryJoinsItsSessionAndOnlyItsSession covers Phase 297 from
+// the reading side. Alice has two sessions on db-01 at the same time. The
+// summary of the first one's recording lists what THAT session wrote — the
+// proxy's rows and the supervisor's kill — and nothing of the other session,
+// though it shares the actor, the target and the minute. An id typed inside a
+// command does not pull a row in.
+func TestRecordingSummaryJoinsItsSessionAndOnlyItsSession(t *testing.T) {
+	dir := t.TempDir()
+	srv, st := newTestServerOpts(t, nil, api.Options{RecordingDir: dir})
+	ctx := context.Background()
+	const mine, other = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"
+	name := "100_db-01_alice.cast"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(wipeCast), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(wipeCast))
+	add := func(actor, action, detail string) {
+		t.Helper()
+		if err := st.AppendAudit(ctx, &store.AuditEvent{Actor: actor, Action: action, Detail: detail}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("alice", "session.start", "target:db-01 host:\"10.0.0.5\":22 cred_user:root mode:interactive session:"+mine)
+	add("alice", "session.start", "target:db-01 host:\"10.0.0.5\":22 cred_user:root mode:interactive session:"+other)
+	add("alice", "ssh.exec", "target:db-01 cred_user:root via:proxy cmd:\"systemctl stop app\" session:"+mine)
+	add("alice", "ssh.exec", "target:db-01 cred_user:root via:proxy cmd:\"uptime\" session:"+other)
+	// A command in the OTHER session that types this session's id.
+	add("alice", "ssh.exec", "target:db-01 cred_user:root via:proxy cmd:\"echo session:"+mine+" done\" session:"+other)
+	add("alice", "sftp.put", "target:db-01 path:\"/etc/app.conf\" bytes:812 session:"+mine)
+	add("sam", "session.kill", "session:\""+mine+"\"")
+	add("alice", "session.record", fmt.Sprintf("target:db-01 cred_user:root file:%s bytes:%d sha256:%s chain:ab session:%s",
+		name, len(wipeCast), hex.EncodeToString(sum[:]), mine))
+	add("alice", "session.end", "target:db-01 session:"+mine)
+	add("alice", "session.end", "target:db-01 session:"+other)
+
+	code, data := do(t, srv, http.MethodGet, "/api/recordings/"+name+"/summary", testAPIKey, nil)
+	if code != http.StatusOK {
+		t.Fatalf("summary: status %d body %s", code, data)
+	}
+	sess, ok := jsonMap(t, data)["session"].(map[string]any)
+	if !ok {
+		t.Fatalf("no session block: %s", data)
+	}
+	if sess["id"] != mine || sess["truncated"] != false {
+		t.Fatalf("session = %v", sess)
+	}
+	var got []string
+	for _, raw := range sess["events"].([]any) {
+		e := raw.(map[string]any)
+		got = append(got, e["actor"].(string)+" "+e["action"].(string))
+		if strings.Contains(e["detail"].(string), "session:"+other) {
+			t.Fatalf("a row of the other session was joined in: %v", e)
+		}
+	}
+	want := []string{"alice session.start", "alice ssh.exec", "alice sftp.put", "sam session.kill", "alice session.record", "alice session.end"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("session rows = %v, want %v", got, want)
+	}
+	counts := sess["counts"].(map[string]any)
+	if counts["ssh.exec"].(float64) != 1 || counts["session.kill"].(float64) != 1 || len(counts) != 6 {
+		t.Fatalf("counts = %v", counts)
+	}
+}
+
+// TestRecordingSummaryWithoutASessionIDSaysNothingAboutASession: a recording
+// stamped before Phase 297 has no id on its row. Its summary carries no
+// session block — it does not fall back to guessing by actor, target and time.
+func TestRecordingSummaryWithoutASessionIDSaysNothingAboutASession(t *testing.T) {
+	dir := t.TempDir()
+	srv, st := newTestServerOpts(t, nil, api.Options{RecordingDir: dir})
+	stampedCast(t, st, dir, "100_db-01_alice.cast", wipeCast) // an old-style stamp: no session field
+	if err := st.AppendAudit(context.Background(), &store.AuditEvent{Actor: "alice", Action: "ssh.exec", Detail: "target:db-01 cred_user:root via:proxy cmd:\"id\""}); err != nil {
+		t.Fatal(err)
+	}
+	code, data := do(t, srv, http.MethodGet, "/api/recordings/100_db-01_alice.cast/summary", testAPIKey, nil)
+	if code != http.StatusOK {
+		t.Fatalf("summary: status %d body %s", code, data)
+	}
+	m := jsonMap(t, data)
+	if _, has := m["session"]; has {
+		t.Fatalf("a recording with no session id was given a session block: %s", data)
+	}
+	if m["audited"] != true {
+		t.Fatalf("facts = %s", data)
 	}
 }
