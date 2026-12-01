@@ -278,6 +278,10 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		"break_glass":     p.BreakGlass,
 		"capabilities":    p.CapabilityNames(),
 		"scoped_approver": scoped,
+		// The console asks for a justification before opening a session when
+		// the deployment requires one everywhere (Phase 301); a target's own
+		// flag is on the target row it already holds.
+		"connect_reason_required": s.requireConnectReason,
 	})
 }
 
