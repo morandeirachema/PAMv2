@@ -429,10 +429,14 @@ type Config struct {
 	// AnalyticsBusinessStart/End bound business hours for the off-hours signal,
 	// interpreted in AnalyticsTimezone (an IANA name; empty = UTC, matching the
 	// UTC audit timestamps).
-	AnalyticsInterval      time.Duration
-	AnalyticsWindow        time.Duration
-	AnalyticsAutoKill      bool
-	AnalyticsBaselineDays  int
+	AnalyticsInterval     time.Duration
+	AnalyticsWindow       time.Duration
+	AnalyticsAutoKill     bool
+	AnalyticsBaselineDays int
+	// AnalyticsSweepLimit — PAM_ANALYTICS_SWEEP_LIMIT (Phase 293, default 5,
+	// 0 = off) — distinct credentials an actor may reveal or check out in one
+	// scoring window before each further one scores as a vault sweep.
+	AnalyticsSweepLimit    int
 	AnalyticsAutoStepUp    bool
 	AnalyticsBusinessStart int
 	AnalyticsBusinessEnd   int
@@ -991,6 +995,7 @@ func Load() (*Config, error) {
 		// positive — and because the first-run alert storm it might have caused
 		// is already prevented by only scoring actors that HAVE history.
 		AnalyticsBaselineDays:      integer("PAM_ANALYTICS_BASELINE_DAYS", 30),
+		AnalyticsSweepLimit:        integer("PAM_ANALYTICS_SWEEP_LIMIT", 5),
 		AnalyticsAutoStepUp:        boolean("PAM_ANALYTICS_AUTO_STEPUP", false),
 		AnalyticsBusinessStart:     integer("PAM_ANALYTICS_BUSINESS_START", 7),
 		AnalyticsBusinessEnd:       integer("PAM_ANALYTICS_BUSINESS_END", 20),
@@ -1313,6 +1318,11 @@ func validate(cfg *Config) []string {
 	// every pass; negative is a fat-finger.
 	if cfg.AnalyticsBaselineDays < 0 || cfg.AnalyticsBaselineDays > 366 {
 		errs = append(errs, "PAM_ANALYTICS_BASELINE_DAYS must be between 0 (off) and 366")
+	}
+	// Negative is a fat-finger; the ceiling is far above any real estate's
+	// working window and only stops a typo from silently disabling the signal.
+	if cfg.AnalyticsSweepLimit < 0 || cfg.AnalyticsSweepLimit > 10000 {
+		errs = append(errs, "PAM_ANALYTICS_SWEEP_LIMIT must be between 0 (off) and 10000")
 	}
 	// A refresh faster than a minute hammers Conjur for values that change
 	// rarely; slower than a day is not a refresh.

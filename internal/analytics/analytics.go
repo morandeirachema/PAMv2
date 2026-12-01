@@ -42,6 +42,11 @@ type Weights struct {
 	// PeerOutlier scores an actor whose activity is far above their peers' in
 	// the same window. Volume only means something relative to a peer group.
 	PeerOutlier int
+	// VaultSweep scores each DISTINCT credential, past the sweep limit, whose
+	// secret was delivered to the actor as data in the window (Phase 293). It
+	// is the one signal about what left the vault rather than what was done
+	// through it.
+	VaultSweep int
 }
 
 // Config tunes the scorer: signal weights, per-signal caps, level thresholds,
@@ -55,6 +60,12 @@ type Config struct {
 	BusinessStart int // first business hour, inclusive [0,23]
 	BusinessEnd   int // first non-business hour, exclusive [1,24]
 	VelocityLimit int // sessions within the window before velocity counts as risk
+	// SweepLimit is how many distinct credentials an actor may have delivered
+	// to them — revealed or checked out — in one window before each further
+	// one scores as a vault sweep. Zero means the default; a NEGATIVE value
+	// turns the signal off, which zero cannot do without making "unset" and
+	// "off" the same thing.
+	SweepLimit int
 	// PeerFactor is how many times the peer MEDIAN an actor's activity must
 	// exceed to count as an outlier. The median, not the mean: the mean is
 	// dragged up by the very outlier being looked for.
@@ -91,6 +102,11 @@ func DefaultConfig() Config {
 			// Being well above your peers is one fact, not a verdict; it earns
 			// medium alongside anything else, and nothing alone.
 			PeerOutlier: 20,
+			// Fifteen a credential past the limit: with the default limit of
+			// five, the seventh distinct secret in a window reaches medium, the
+			// ninth high and the eleventh critical. One reveal too many is a
+			// busy afternoon; six too many is somebody emptying the vault.
+			VaultSweep: 15,
 		},
 		PerSignalCap:  100,
 		MediumScore:   25,
@@ -101,6 +117,7 @@ func DefaultConfig() Config {
 		BusinessStart: 7,
 		BusinessEnd:   20,
 		VelocityLimit: 8,
+		SweepLimit:    5,
 	}
 }
 
@@ -182,6 +199,10 @@ func New(cfg Config) *Engine {
 	}
 	if cfg.VelocityLimit <= 0 {
 		cfg.VelocityLimit = d.VelocityLimit
+	}
+	// Zero is "unset"; negative is "off" and is left alone (see Config).
+	if cfg.SweepLimit == 0 {
+		cfg.SweepLimit = d.SweepLimit
 	}
 	// These two must be defaulted, not left zero. A zero PeerFactor makes the
 	// outlier threshold `median * 0` = 0, and a zero PeerMinActors removes the
@@ -297,6 +318,26 @@ var (
 		// volume. Executed calls are exempt from off-hours — see offHoursExempt.
 		"broker.tool_call.executed": true,
 	}
+	// secretDeliveryActions are the two ways a vaulted secret leaves PAMv1 AS
+	// DATA to an authenticated person or agent: a reveal (the REST route, the
+	// browser extension, and the broker's reveal_credential tool all audit this
+	// one action) and a checkout. They feed vault_sweep and nothing else.
+	//
+	// Until Phase 293 neither was in any map here, so by the rule at the top of
+	// this block they were invisible: an account could read every secret in the
+	// vault inside one window and score zero. Sessions were counted, refusals
+	// were counted — the act a PAM exists to make rare was not.
+	//
+	// Deliberately NOT here: `app.secret_retrieved`. An application's reach is
+	// fixed by its explicit grants, and a well-behaved one reads all of them
+	// every time it starts — so the signal would fire on every application at
+	// every deploy, which is how a signal gets ignored. And a JIT injection
+	// through the proxy is not a delivery at all: the secret goes to the
+	// target, never to the operator.
+	secretDeliveryActions = map[string]bool{
+		"credential.reveal":   true,
+		"credential.checkout": true,
+	}
 )
 
 // perActor accumulates raw signal counts for one actor while scanning events.
@@ -311,6 +352,10 @@ type perActor struct {
 	// tool calls, tracked alongside the total so the actor's class can be
 	// derived from behaviour. See perActor.class.
 	brokerActivity int
+	// secrets is the SET of credentials whose secret was delivered to this
+	// actor in the window. A set, for the reason newTargets is one: reading
+	// the same password five times is one credential exposed, not five.
+	secrets map[string]struct{}
 }
 
 // actorClass is the kind of actor a finding is about — a person or an AI agent.
@@ -392,6 +437,18 @@ func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline
 		case decryptActions[ev.Action]:
 			pa.counts["decrypt_failure"]++
 		}
+		if secretDeliveryActions[ev.Action] {
+			// A delivery whose detail names no credential cannot be attributed
+			// to one and is skipped rather than pooled under "": a pool of
+			// unparseable rows would count as a single credential and hide a
+			// sweep, while counting each as distinct would invent one.
+			if c := credentialOf(ev); c != "" {
+				if pa.secrets == nil {
+					pa.secrets = map[string]struct{}{}
+				}
+				pa.secrets[c] = struct{}{}
+			}
+		}
 		if activityActions[ev.Action] {
 			pa.counts["activity"]++
 			if brokerAction(ev.Action) {
@@ -458,6 +515,13 @@ func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline
 	}
 	for _, pa := range byActor {
 		pa.counts["new_target"] = len(pa.newTargets)
+		// Only the credentials PAST the limit count, as with velocity: the
+		// limit is what an ordinary working window looks like.
+		if e.cfg.SweepLimit > 0 {
+			if over := len(pa.secrets) - e.cfg.SweepLimit; over > 0 {
+				pa.counts["vault_sweep"] = over
+			}
+		}
 	}
 
 	findings := make([]Finding, 0, len(byActor))
@@ -505,6 +569,10 @@ func (e *Engine) finding(actor string, pa *perActor) Finding {
 	// no peer group simply do not carry them.
 	add("new_target", pa.counts["new_target"], w.NewTarget)
 	add("peer_outlier", pa.counts["peer_outlier"], w.PeerOutlier)
+	// Breadth of secrets taken out as data (Phase 293). Response-eligible: a
+	// reveal or checkout is recorded only after the actor authenticated and
+	// passed every gate, so nobody can pin one on someone else's name.
+	add("vault_sweep", pa.counts["vault_sweep"], w.VaultSweep)
 	f.Level = e.level(f.Score)
 	// The response-eligibility score drops the signals a stranger can attribute
 	// to this actor's name (see responseExcludedSignals). Everything left is

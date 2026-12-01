@@ -615,3 +615,160 @@ func TestAgentAdmissionRefusalsScoreAsBlocked(t *testing.T) {
 		t.Error("four_eyes_unverified is not a blocked command: the call was approved, only unverifiably")
 	}
 }
+
+// delivery builds a secret-delivery audit event the way the API writes one.
+func delivery(actor, action string, credential int) store.AuditEvent {
+	detail := fmt.Sprintf("credential:%d target:3 user:root", credential)
+	if action == "credential.checkout" {
+		detail = fmt.Sprintf("checkout:%d credential:%d target:db-01 until:2026-12-01T11:00:00Z", 900+credential, credential)
+	}
+	return store.AuditEvent{Actor: actor, Action: action, Detail: detail, TS: businessTime()}
+}
+
+// signalOf returns the named signal of a finding, and whether it is there.
+func signalOf(f Finding, name string) (Signal, bool) {
+	for _, s := range f.Signals {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Signal{}, false
+}
+
+// TestVaultSweepScoresBreadthNotRepetition is Phase 293 in one test. Mallory
+// takes eleven different secrets out of the vault in one window; Alice reads
+// the same one eleven times. Before this phase both scored zero. Now the first
+// is critical and the second is nothing — the signal is about how much of the
+// vault was exposed, not how many requests were made.
+func TestVaultSweepScoresBreadthNotRepetition(t *testing.T) {
+	e := New(DefaultConfig())
+	var events []store.AuditEvent
+	for c := 1; c <= 11; c++ {
+		action := "credential.reveal"
+		if c%2 == 0 {
+			action = "credential.checkout" // both doors count toward one set
+		}
+		events = append(events, delivery("mallory", action, c))
+		events = append(events, delivery("alice", "credential.reveal", 7))
+	}
+	findings := e.Score(events)
+	if len(findings) != 1 || findings[0].Actor != "mallory" {
+		t.Fatalf("findings = %+v, want only mallory", findings)
+	}
+	f := findings[0]
+	sig, ok := signalOf(f, "vault_sweep")
+	if !ok {
+		t.Fatalf("no vault_sweep signal: %+v", f.Signals)
+	}
+	// Eleven distinct, limit five: six past the limit, fifteen points each.
+	if sig.Count != 6 || sig.Points != 90 {
+		t.Fatalf("vault_sweep = count %d points %d, want 6 and 90", sig.Count, sig.Points)
+	}
+	if f.Level != LevelCritical {
+		t.Fatalf("level = %s (score %d), want critical", f.Level, f.Score)
+	}
+	// The actor authenticated and passed every gate before each row was
+	// written, so this may drive an automated response.
+	if f.ResponseLevel != LevelCritical {
+		t.Fatalf("response level = %s, want critical", f.ResponseLevel)
+	}
+}
+
+// TestVaultSweepIsSilentAtTheLimit: a working window — the limit itself — is
+// not a finding, and the first credential past it is a low one.
+func TestVaultSweepIsSilentAtTheLimit(t *testing.T) {
+	e := New(DefaultConfig())
+	var events []store.AuditEvent
+	for c := 1; c <= 5; c++ {
+		events = append(events, delivery("alice", "credential.reveal", c))
+	}
+	if findings := e.Score(events); len(findings) != 0 {
+		t.Fatalf("five distinct reveals scored: %+v", findings)
+	}
+	events = append(events, delivery("alice", "credential.reveal", 6))
+	findings := e.Score(events)
+	if len(findings) != 1 || findings[0].Score != 15 || findings[0].Level != LevelLow {
+		t.Fatalf("six distinct reveals = %+v, want one low finding of 15", findings)
+	}
+}
+
+// TestVaultSweepIgnoresApplicationsAndInjection pins the two exclusions. An
+// application reading every secret it was granted is what an application
+// does, and a session through the proxy delivers the secret to the target,
+// not to the person.
+func TestVaultSweepIgnoresApplicationsAndInjection(t *testing.T) {
+	e := New(DefaultConfig())
+	var events []store.AuditEvent
+	for c := 1; c <= 30; c++ {
+		events = append(events, store.AuditEvent{
+			Actor: "app:billing", Action: "app.secret_retrieved", TS: businessTime(),
+			Detail: fmt.Sprintf("credential:%d target:db-%d user:svc", c, c),
+		})
+	}
+	for _, f := range e.Score(events) {
+		if _, ok := signalOf(f, "vault_sweep"); ok {
+			t.Fatalf("an application's retrievals scored as a sweep: %+v", f)
+		}
+	}
+	events = events[:0]
+	for c := 1; c <= 7; c++ {
+		events = append(events, store.AuditEvent{
+			Actor: "alice", Action: "session.start", TS: businessTime(),
+			Detail: fmt.Sprintf("target:host-%d credential:%d", c, c),
+		})
+	}
+	for _, f := range e.Score(events) {
+		if _, ok := signalOf(f, "vault_sweep"); ok {
+			t.Fatalf("JIT-injected sessions scored as a sweep: %+v", f)
+		}
+	}
+}
+
+// TestVaultSweepLimitConfiguresAndDisables: zero is "unset" and takes the
+// default; a negative limit turns the signal off; a custom limit moves the
+// line.
+func TestVaultSweepLimitConfiguresAndDisables(t *testing.T) {
+	var events []store.AuditEvent
+	for c := 1; c <= 12; c++ {
+		events = append(events, delivery("mallory", "credential.reveal", c))
+	}
+	cfg := DefaultConfig()
+	cfg.SweepLimit = 0
+	if f := New(cfg).Score(events); len(f) != 1 {
+		t.Fatalf("limit 0 (unset) did not take the default: %+v", f)
+	}
+	cfg.SweepLimit = -1
+	if f := New(cfg).Score(events); len(f) != 0 {
+		t.Fatalf("a negative limit did not turn the signal off: %+v", f)
+	}
+	cfg.SweepLimit = 10
+	f := New(cfg).Score(events)
+	if len(f) != 1 {
+		t.Fatalf("limit 10: findings = %+v", f)
+	}
+	if sig, _ := signalOf(f[0], "vault_sweep"); sig.Count != 2 {
+		t.Fatalf("limit 10: count = %d, want 2", sig.Count)
+	}
+}
+
+// TestCredentialOfParsesTheAuditDetail covers the parser the signal rests on,
+// including the value that only LOOKS like the key.
+func TestCredentialOfParsesTheAuditDetail(t *testing.T) {
+	cases := map[string]string{
+		"credential:12 target:3 user:root":              "12",
+		"checkout:5 credential:12 target:db-01 until:x": "12",
+		"credential:12": "12",
+		"credential:12 target:3 user:root via:agent-broker": "12",
+		"target:3 user:root":               "",
+		"credential: target:3":             "",
+		"credential:abc target:3":          "",
+		"credential:12x target:3":          "",
+		"reason:reveal-disabled-by-policy": "",
+		"":                                 "",
+	}
+	for detail, want := range cases {
+		if got := credentialOf(store.AuditEvent{Detail: detail}); got != want {
+			t.Errorf("credentialOf(%q) = %q, want %q", detail, got, want)
+		}
+	}
+}

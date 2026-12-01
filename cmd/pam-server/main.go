@@ -1274,10 +1274,17 @@ func run() error {
 			analyticsLoc = loc
 		}
 	}
+	// The environment says 0 for "off"; the engine keeps zero for "unset" and
+	// takes a negative for off (analytics.Config.SweepLimit).
+	sweepLimit := cfg.AnalyticsSweepLimit
+	if sweepLimit == 0 {
+		sweepLimit = -1
+	}
 	analyticsEngine := analytics.New(analytics.Config{
 		BusinessStart: cfg.AnalyticsBusinessStart,
 		BusinessEnd:   cfg.AnalyticsBusinessEnd,
 		Location:      analyticsLoc,
+		SweepLimit:    sweepLimit,
 	})
 
 	if cfg.AppSecretsEnabled {
