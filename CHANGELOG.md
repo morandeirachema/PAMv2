@@ -20,6 +20,12 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **A risk signal says what it is and what to do** (Phase 305). Every
+  signal carries a theme and the MITRE ATT&CK technique it is evidence of;
+  `GET /api/analytics/signals` serves the full reference — NIST SP 800-53
+  controls, meaning, numbered remediation steps — and the console shows it
+  from *Risk Analytics* with F6. An exported `analytics.risk_flagged`
+  finding gains an OCSF `finding_info.attacks` array.
 - **Minting standing access is a risk signal** (Phase 304). An actor who
   issues credentials to more than `PAM_ANALYTICS_MINT_LIMIT` distinct
   identities in one scoring window (default 3, `0` = off) scores

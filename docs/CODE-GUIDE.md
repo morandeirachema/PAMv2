@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–304 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–305 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1272,6 +1272,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 305 (signal reference): `analytics/catalog.go` (`Catalog`, `Describe`, `TechniquesOf`), `api.analyticsSignals`, `ocsf.attacksOf`; three guard tests in `catalog_test.go`. |
 | 2026-12-01 | Phase 304 (access minting): `analytics.mintingActions`, `perActor.minted`, `leadingName`, `Config.MintLimit`. |
 | 2026-12-01 | Phase 303 (workload identity): `api/app_oidc.go` (`AppOIDC`, `jwksCache`, `appFromOIDC`); `store.AppKey.OIDCSubject`; `appAuth` tries a JWT-shaped bearer. |
 | 2026-12-01 | Phase 302 (secret history): §3.3 store surface 253 → 257 (`CredentialSecretVersionStore`); `api/secret_versions.go` (`keepSecretVersion`, `restoreSecretVersion`); `maint.RotateVaultKEK`'s fifth kind. |

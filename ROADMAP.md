@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–304 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–305 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,50 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 305 — A risk signal says what it is and what to do (Tier 12, row 2) ✅
+
+*Tier 12's second row, from BeyondTrust Identity Security Insights 26.10.1,
+which gives every detection one theme, a MITRE ATT&CK technique, a NIST
+800-53 control and numbered remediation steps ending in a verification.
+PAMv1's risk finding was `vault_sweep=45`: a name and a number, whose
+meaning and next step lived in the admin guide and reached neither the
+operator looking at the screen nor the SIEM receiving the finding.*
+
+- [x] **A catalog of the ten signals** (`internal/analytics/catalog.go`):
+  for each, one theme — risky behavior, indicator of attack, indicator of
+  compromise — one ATT&CK technique with its tactic, the NIST SP 800-53
+  Rev. 5 controls it supports, what it means *including the innocent
+  explanation*, and what to do, in order, the last step always being how to
+  verify.
+- [x] **On the finding**: each signal in `GET /api/analytics/risk` carries
+  `theme` and `attack`.
+- [x] **`GET /api/analytics/signals`** (read_audit) serves the whole
+  catalog.
+- [x] **In the SIEM export**: an `analytics.risk_flagged` finding carries an
+  OCSF `finding_info.attacks` array — technique, tactic, ATT&CK version —
+  one entry per distinct technique. It is read from the *last* `signals:`
+  field of the detail, because the detail begins with a name that a failed
+  login lets anyone choose.
+- [x] **Console**: *Risk Analytics* → F6 *Risk Signal Reference*, option 5
+  to display one.
+- [x] **Guards**: the catalog must be exactly the signals the engine adds
+  (read from its source); every entry must be complete; every `menu N` and
+  `PAM_*` a step cites must exist on the console's main menu and in the
+  configuration loader; `response_eligible` must agree with the rule the
+  automated response obeys.
+- [x] **Living docs**: low-level (§3, routes, change log), high-level,
+  ADMIN-GUIDE §9.7, CODE-GUIDE, README Tier 12 row.
+
+Limits, stated. A mapping says what a signal is *evidence of*, never that
+the technique occurred. Only three of Insights' six themes appear: Hygiene,
+Misconfiguration and Excessive Access are findings about how a system is
+set up, which a behavioural engine over an audit trail cannot honestly
+raise (the hygiene report is where they belong). One technique per signal,
+no sub-techniques, written against ATT&CK v17 and not checked against a
+later release. The steps are guidance; nothing here runs them.
 
 ---
 
