@@ -461,7 +461,7 @@
   let editTarget = null, editSafe = null, editUser = null; // 2=Change subjects (Phase 44)
   // Phase 45: the remaining console screens.
   let vendors = [], vendorGrants = [], grantsVendor = 0, newVendor = null, editVendor = null;
-  let sshCerts = [], caInfo = null, loginSessions = [], agents = [], newAgent = null;
+  let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "", agents = [], newAgent = null;
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
@@ -945,6 +945,15 @@
   async function openLoginSessions() {
     try { loginSessions = await api("GET", "/api/login-sessions"); } catch (e) { loginSessions = []; }
     go("loginsessions");
+  }
+  // My logins (Phase 294): the signed-in person's own login sessions. A 409
+  // means the identity is not using a portal login at all (an API token, the
+  // bootstrap key) — that is an answer, not an error, so it is shown as one.
+  async function openMyLogins() {
+    myLoginsNote = "";
+    try { myLogins = await api("GET", "/api/me/login-sessions"); }
+    catch (e) { myLogins = []; myLoginsNote = e.status === 409 ? "This identity is signed on with an API token, not a portal login — it has no login sessions." : e.message; }
+    go("mylogins");
   }
   // Agent keys (Phase 13): the routes exist only when the broker is enabled, so
   // a 404 shows a hint rather than an error — the app-secrets screen's pattern.
@@ -1934,6 +1943,7 @@ ${fkeys("")}
           line(35, can("read_audit"), "Work with restriction rules (per user/role command & transfer limits)") +
           line(36, can("read_audit"), "Reports (unused users/targets, connection statistics)") +
           line(37, can("read_inventory"), "Inventory import/export (CSV)") +
+          line(38, true, "My logins (where you are signed on)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV1 Main Menu")}
 Select one of the following:
@@ -1962,6 +1972,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "35": openRestrictions,
             "36": openReports,
             "37": () => { invResult = null; go("inventory"); },
+            "38": openMyLogins,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -2840,11 +2851,11 @@ ${fkeys("F3=Exit   F12=Back to the graph")}`;
         back = "main";
         term.innerHTML = `${head("PAMWRKSES", "Work with Login Sessions")}
 Active password / SSO login sessions (distinct from proxied target sessions, menu 4).
-Type options, press Enter.  <span class="cyan">4=Revoke every session for that username (also cuts their live target sessions)</span>
+Type options, press Enter.  <span class="cyan">4=Revoke every session for that username (also cuts their live target sessions)   5=Revoke this one login only</span>
 
 <form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>Username</th><th>Role(s)</th><th>Scope</th><th>Created</th><th>Expires</th></tr>
-${loginSessions.map((sx) => `<tr><td>${opt(sx.id)}</td><td>${esc(sx.id)}</td><td class="white">${pad(sx.username, 14)}</td><td>${pad(sx.roles || sx.role, 12)}</td><td>${pad(sx.scope || "full", 8)}</td><td class="cyan">${fmtTime(sx.created_at)}</td><td class="amber">${fmtTime(sx.expires_at)}</td></tr>`).join("")}
+<tr><th>Opt</th><th>ID</th><th>Username</th><th>Role(s)</th><th>Scope</th><th>From</th><th>Client</th><th>Created</th><th>Expires</th></tr>
+${loginSessions.map((sx) => `<tr><td>${opt(sx.id)}</td><td>${esc(sx.id)}</td><td class="white">${pad(sx.username, 14)}</td><td>${pad(sx.roles || sx.role, 12)}</td><td>${pad(sx.scope || "full", 8)}</td><td>${pad(sx.remote || "-", 15)}</td><td>${esc(String(sx.user_agent || "-").slice(0, 28))}</td><td class="cyan">${fmtTime(sx.created_at)}</td><td class="amber">${fmtTime(sx.expires_at)}</td></tr>`).join("")}
 </table>${loginSessions.length ? "" : `<div class="cyan indent">(No login sessions. Token-based API access does not create one.)</div>`}
 <input type="submit" hidden></form>
 ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
@@ -2854,9 +2865,45 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
             for (const sx of loginSessions) {
               const o = optVal(ev.target, sx.id);
               if (o === "4") { const r = await api("POST", "/api/login-sessions/revoke", { username: sx.username }); say(`USER ${String(sx.username).toUpperCase()}: ${r.revoked} LOGIN(S) REVOKED, ${r.killed} LIVE SESSION(S) CUT.`); }
+              else if (o === "5") { await api("DELETE", "/api/login-sessions/" + sx.id); say(`LOGIN ${sx.id} OF ${String(sx.username).toUpperCase()} REVOKED. THEIR OTHER LOGINS AND SESSIONS ARE UNTOUCHED.`); }
               else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
             }
             await openLoginSessions();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 38 — my logins (Phase 294). Everyone signed on with a portal
+      // login sees their own, with where each was made from, and can end one:
+      // the way a person notices a login they did not make. Ending the login
+      // in use is a sign-off, so it goes through signoff() rather than
+      // leaving the console holding a dead token.
+      mylogins() {
+        back = "main";
+        term.innerHTML = `${head("PAMWRKMYL", "Work with My Logins")}
+Every place you are signed on to PAMV1 right now. A login you do not recognise is
+one to end — then change your password and tell an administrator.
+Type options, press Enter.  <span class="cyan">4=End this login</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Scope</th><th>From</th><th>Client</th><th>Signed on</th><th>Expires</th><th></th></tr>
+${myLogins.map((sx) => `<tr><td>${opt(sx.id)}</td><td>${esc(sx.id)}</td><td>${pad(sx.scope || "full", 12)}</td><td class="white">${pad(sx.remote || "-", 15)}</td><td>${esc(String(sx.user_agent || "-").slice(0, 40))}</td><td class="cyan">${fmtTime(sx.created_at)}</td><td class="amber">${fmtTime(sx.expires_at)}</td><td>${sx.current ? '<span class="green">THIS ONE</span>' : ""}</td></tr>`).join("")}
+</table>${myLogins.length ? "" : `<div class="cyan indent">(${esc(myLoginsNote || "No logins.")})</div>`}
+<input type="submit" hidden></form>
+<div class="cyan indent">Scope: full = a console login; anything else is a short, narrow token (a desktop viewer, the browser extension, a terminal).
+From and Client are what the login reported when it was made — the client line is its own claim.</div>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            let endedCurrent = false;
+            for (const sx of myLogins) {
+              const o = optVal(ev.target, sx.id);
+              if (o === "4") { const r = await api("DELETE", "/api/me/login-sessions/" + sx.id); if (r.current) endedCurrent = true; else say(`LOGIN ${sx.id} ENDED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            if (endedCurrent) { signoff(); return; }
+            await openMyLogins();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
@@ -5216,7 +5263,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
