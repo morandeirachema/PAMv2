@@ -133,6 +133,9 @@ func DelegatedIdentity(ctx context.Context, st DelegationStore, d *store.Delegat
 		}
 		if i == len(chain)-1 {
 			id.AgentName, id.KeyID, id.AgentKind, id.Environment, id.Purpose = k.Name, k.ID, k.Kind, k.Environment, k.Purpose
+			// The bearer is the child's to present: a child that must
+			// prove possession proves it for this bearer too (Phase 65).
+			id.ProofRequired, id.ProofJKT = k.DPoPRequired, k.DPoPJKT
 			if k.ExpiresAt != nil && k.ExpiresAt.Before(id.ExpiresAt) {
 				id.ExpiresAt = *k.ExpiresAt
 			}

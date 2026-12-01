@@ -830,6 +830,9 @@ type agentRequest struct {
 	// their actor at another issuer (`act.iss`, Phase 62), ActorIssuer is
 	// that issuer, and the agent is bound by the three together.
 	Identity *agentBinding `json:"identity"`
+	// DPoP makes the agent's credential more than a bearer (Phase 65): each
+	// request must prove possession of a key.
+	DPoP *agentDPoP `json:"dpop"`
 }
 
 type agentBinding struct {
@@ -950,6 +953,12 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 		exp := time.Now().UTC().Add(time.Duration(in.ExpiresInDays) * 24 * time.Hour)
 		k.ExpiresAt = &exp
 	}
+	// Bound to a proof key from the first request (Phase 65).
+	required, jkt, problem := in.DPoP.resolve(k.Issuer != "")
+	if problem != "" {
+		return nil, "", http.StatusBadRequest, problem
+	}
+	k.DPoPRequired, k.DPoPJKT = required, jkt
 	if err := s.store.CreateAgentKey(ctx, &k); err != nil {
 		return nil, "", storeStatus(err), s.storeErrorMessage(err, "cannot create agent")
 	}
@@ -964,6 +973,9 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 		if k.ActorIssuer != "" {
 			identity += " actor_issuer:" + broker.Field(k.ActorIssuer, 128)
 		}
+	}
+	if k.DPoPRequired {
+		identity += " " + dpopDetail(true, k.DPoPJKT)
 	}
 	if err := s.mustAudit(ctx, p.Name, "agent.create", fmt.Sprintf("agent:%s owner:%s id:%d kind:%s environment:%s %s%s", k.Name, k.Owner, k.ID, orDash(k.Kind), orDash(k.Environment), identity, extra)); err != nil {
 		_ = s.store.DeleteAgentKey(ctx, k.ID)

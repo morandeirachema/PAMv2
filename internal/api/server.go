@@ -221,6 +221,8 @@ type Server struct {
 	signinMemo linkRefusalMemo
 	// signalMemo throttles signal.refused rows per address (Phase 57).
 	signalMemo linkRefusalMemo
+	// proofMemo throttles auth.dpop_refused rows per agent (Phase 65).
+	proofMemo linkRefusalMemo
 	// clientKey caches the keys PAMvMCP signs client assertions with (Phase 56).
 	clientKey clientKeyCache
 }

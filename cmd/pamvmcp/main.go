@@ -361,6 +361,11 @@ func run() error {
 					} else if n > 0 {
 						log.Info("idle modern runs ended", "count", n)
 					}
+					// Proofs of possession too old to be presented again
+					// (Phase 65).
+					if _, err := api.SweepProofs(ctx, st, now); err != nil {
+						log.Error("proof sweep failed", "err", err)
+					}
 					// Budget windows and run taints nothing can read any more
 					// (Phase 64).
 					if n, err := api.SweepAcross(ctx, st, now); err != nil {

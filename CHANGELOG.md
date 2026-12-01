@@ -2,6 +2,29 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.66 — 2026-12-01
+
+- Phase 65: credentials that are not bearers (DPoP, RFC 9449).
+- An agent can be bound to a private key it never sends: `"dpop": {"required": true, "jwk": …}`
+  (or `"jkt"`) on `POST /api/agents`, and `POST /api/agents/{id}/dpop` for an agent that
+  exists. Every request of a bound agent arrives as `Authorization: DPoP <credential>` with a
+  `DPoP` proof: signed by that key, for this method, this URL and this credential, made within
+  a minute, used once on any replica. The key alone, the key as a bearer, another key's proof,
+  a proof for another request and a replayed one are the opaque 401.
+- **Behaviour change.** A token that carries `cnf.jkt` is accepted only with a proof of that
+  key, whatever the agent was registered as; a token whose `cnf` binds it by anything else is
+  refused.
+- An agent bound to an issuer registers `{"dpop": {"required": true}}` and proves the key its
+  token names; such an agent is refused a token that names none. A delegated bearer for a
+  child registered with a key is the child's to prove.
+- `caller.proof` in policy (`dpop` or `none`); `proof:dpop` on every row of a proven call; a
+  parked call judged as proven when it is decided; `proof` on `POST /api/policy/evaluate`.
+- `auth.dpop_refused` under the agent, alerted, at most once a minute per agent.
+- A proof's `htu` is `PAM_OAUTH_RESOURCE` when set, else the URL the request arrived at: set it
+  behind a proxy.
+- Opt-in: an agent that is not bound is a bearer as before.
+- Migration `0049_dpop`.
+
 ## v0.1.65 — 2026-12-01
 
 - Phase 64: policy across calls. Each addition narrows; none widens a rule.

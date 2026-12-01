@@ -120,6 +120,10 @@ func (v *JWTVerifier) Verify(ctx context.Context, bearer string) (*Identity, err
 	if id.User != "" {
 		id.UserIssuer = claims.Issuer // who vouches for that `sub` (Phase 50)
 	}
+	// A token its issuer bound to a key needs a proof of that key, whatever
+	// the agent was registered as; and an agent registered to prove
+	// possession needs a token that names a key (Phase 65).
+	id.ProofRequired, id.ProofJKT = k.DPoPRequired || claims.JKT != "", claims.JKT
 	// The identity lasts as long as the earlier of the key and the token, so
 	// nothing derived from it (a delegation, Phase 31) can outlive the token.
 	id.ExpiresAt = claims.Expiry

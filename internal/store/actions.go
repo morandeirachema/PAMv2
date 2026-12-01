@@ -108,8 +108,12 @@ const (
 	ActionPolicyMonitored     = "policy.monitor_matched"
 	ActionRuleBudgetExhausted = "policy.budget_exhausted"
 	ActionRunTainted          = "run.tainted"
-	ActionSignalReceived      = "signal.received"
-	ActionSignalRefused       = "signal.refused"
+	// Phase 65: a credential bound to a key arrived without a good proof of
+	// possession of it: the wrong scheme, no proof, another key's, one made
+	// for another request, a stale one or one used before.
+	ActionProofRefused   = "auth.dpop_refused"
+	ActionSignalReceived = "signal.received"
+	ActionSignalRefused  = "signal.refused"
 	// Phase 50: an administrator bound a human to a subject they sign in
 	// with at a `delegation: user` issuer, or removed such a binding.
 	ActionUserSubjectBound   = "user.subject_bound"

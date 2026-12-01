@@ -329,7 +329,7 @@ func TestExamplePolicyLoads(t *testing.T) {
 	if !ok {
 		t.Fatal("the example policy carries no examples of policy across calls")
 	}
-	yamlLine := regexp.MustCompile(`^\s*#(\s+(- )?[a-z_]+:( .*)?)$`)
+	yamlLine := regexp.MustCompile(`^\s*#(\s+(- )?[a-z_.]+:( .*)?)$`)
 	var rules, taint []string
 	inTaint := false
 	for _, line := range strings.Split(tail, "\n") {

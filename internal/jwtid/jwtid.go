@@ -176,6 +176,10 @@ type Claims struct {
 	// Client is then a name in that issuer's namespace, and an agent is bound
 	// by the three together (issuer, actor issuer, client).
 	ActorIssuer string
+	// JKT is the thumbprint of the key the token is bound to (`cnf.jkt`, RFC
+	// 9449; Phase 65), "" for a bearer token. A bound token is accepted only
+	// with a proof of possession of that key, which the front door checks.
+	JKT string
 	// Actors are the actors the authority passed through before Client (the
 	// `act` nested inside `act`, Phase 62), most recent first, rendered as a
 	// JSON list of {sub, iss, sub_profile}; "" when the token names none. A
@@ -482,6 +486,7 @@ type payload struct {
 	Scope string          `json:"scope"` // RFC 8693 §4.2 / RFC 6749 §3.3: space-separated
 	Scp   json.RawMessage `json:"scp"`   // the array form some providers emit
 	Act   json.RawMessage `json:"act"`   // RFC 8693 §4.1, read whole by actorsOf (Phase 62)
+	Cnf   json.RawMessage `json:"cnf"`   // RFC 7800, read by confirmation (Phase 65)
 }
 
 // jtiOf is the token's `jti` when it is the string RFC 7519 makes it, and ""
@@ -563,9 +568,15 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if p.Iat != nil && now.Add(skew).Before(time.Unix(*p.Iat, 0)) {
 		return Claims{}, fmt.Errorf("%w: issued in the future", ErrInvalid)
 	}
+	// A token bound to a key says which (Phase 65). One bound by a means
+	// PAMvMCP cannot check is not a bearer token, and is not taken for one.
+	jkt, err := confirmation(p.Cnf)
+	if err != nil {
+		return Claims{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	// The issuer is the configured one, never the claim: a JWT-SVID matched by
 	// its trust domain carries no `iss` at all (Phase 62).
-	c := Claims{Issuer: st.cfg.Issuer, Subject: p.Sub, ID: jtiOf(p.Jti), IssuedAt: unixOrZero(p.Iat), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
+	c := Claims{JKT: jkt, Issuer: st.cfg.Issuer, Subject: p.Sub, ID: jtiOf(p.Jti), IssuedAt: unixOrZero(p.Iat), Audience: st.cfg.Audience, Expiry: exp, Scopes: scopesOf(p), ScopesEnforced: st.cfg.EnforcesScopes()}
 	if !st.cfg.UserDelegation() {
 		// The token is the agent's own, bound by `sub`. One that names an actor
 		// says somebody else is presenting it (RFC 8693 §4.1), and `sub` would

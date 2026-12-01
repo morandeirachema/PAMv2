@@ -235,6 +235,13 @@ type AgentKey struct {
 	// for a person, names its actor as Subject at ActorIssuer (`act.iss`).
 	// "" for every other binding: the subject is Issuer's own.
 	ActorIssuer string `json:"actor_issuer,omitempty"`
+	// DPoPRequired makes the agent's credential more than a bearer (Phase
+	// 65): every request must carry a proof of possession (RFC 9449) of a
+	// private key. For a key agent that key is the one whose thumbprint is
+	// DPoPJKT; for an agent bound to an issuer it is the one its token names
+	// (cnf.jkt), and DPoPJKT is "".
+	DPoPRequired bool   `json:"dpop_required,omitempty"`
+	DPoPJKT      string `json:"dpop_jkt,omitempty"`
 	// RetiredAt marks a decommissioned agent: the key can never authenticate
 	// again, its grants are gone, the row stays for the trail and the name is
 	// never reused. Retirement is terminal; Disabled is the reversible stop.
@@ -387,6 +394,7 @@ type Store interface {
 	UsageStore
 	PendingDropStore
 	AcrossStore
+	ProofStore
 	// Ping reports whether the store can be reached right now (readiness).
 	Ping(ctx context.Context) error
 	Close() error
@@ -677,6 +685,10 @@ type ParkedCall struct {
 	// these happened at the issuer, before the token arrived. The rows of the
 	// decision carry them; nothing is decided on them.
 	Actors string `json:"actors,omitempty"`
+	// Proven says the request that parked the call proved possession of the
+	// key its credential is bound to (Phase 65): policy, asked again when
+	// the call is decided, reads caller.proof as it was.
+	Proven bool `json:"proven,omitempty"`
 	// ToolVersion is the version of the tool the call was asked against
 	// (gap G71): an upstream tool's pin hash, "" for a native tool and for a
 	// row from before. A tool re-pinned since refuses the decision.

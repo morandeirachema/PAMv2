@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–64 (v0.1.65). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–65 (v0.1.66). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -906,6 +906,73 @@ reaches only the agent bound without one.
 Each SET acted on is `signal.received` under `system`, naming the issuer, its `jti`, the
 events, the subject and what was done, and is alerted when it did something. A SET is never
 accepted as an access token.
+
+### 6.3.6 Credentials that are not bearers: DPoP
+
+An agent key, and a workload token, are bearers: whoever copies one out of a config file, a
+log or a compromised laptop *is* the agent, from anywhere, until somebody notices. Since Phase
+65 an agent can be bound to a key it never sends. Every request then carries a **DPoP proof**
+(RFC 9449): a small JWT signed with that private key, made for this one request. The copied
+credential without the key is refused.
+
+**A key agent.** Register the public key, as a JWK or as its RFC 7638 thumbprint:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents \
+  -d '{"name":"sre-copilot","owner":"alice",
+       "dpop":{"required":true,"jwk":{"kty":"EC","crv":"P-256","x":"…","y":"…"}}}'
+# or bind an agent that exists, change its key, or make it a bearer again:
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/<id>/dpop -d '{"required":true,"jkt":"<thumbprint>"}'
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/agents/<id>/dpop -d '{"required":false}'
+```
+
+**An agent bound to an issuer** (§6.3.1) registers no key of its own: `{"dpop":{"required":true}}`,
+and the key is the one its token names in `cnf.jkt`, which your identity provider puts there
+when the client asks for a DPoP-bound token. Whatever the agent was registered as, **a token
+that carries `cnf.jkt` is accepted only with a proof of that key**: the issuer bound it. And
+an agent registered `required` is refused a token that names no key. A token bound by
+something PAMvMCP cannot check (a certificate thumbprint, `x5t#S256`) is refused: it is not a
+bearer token.
+
+**What the agent sends**, on every request, in either protocol era:
+
+```
+Authorization: DPoP <the agent key, or the token>
+DPoP: <the proof>
+```
+
+The proof is a JWS typed `dpop+jwt`, signed ES256, EdDSA or RS256 by the key whose public JWK
+is in its header, with the claims `htm` (`POST`), `htu` (the MCP endpoint's URL, query and
+fragment aside), `iat` (within the last 60 seconds; 30 seconds of clock skew), `jti` (unique)
+and `ath` (the base64url SHA-256 of the credential it accompanies). PAMvMCP checks, in order:
+the signature by the key in the header; the method and URL; the window; that it was made for
+this credential; that its key is the one the credential is bound to; and that this `jti` was
+never seen from this key, on any replica. **`htu` is the URL your clients use**: set
+`PAM_OAUTH_RESOURCE` to it (§6.3.2) whenever PAMvMCP is behind a proxy or a load balancer;
+without it PAMvMCP compares with the URL the request arrived at.
+
+What is refused, each as the same opaque `401` a bad key gets: the credential alone; the
+credential as `Bearer`, with a proof or without; no proof or two; another key's proof; a proof
+for another method, URL or credential; a stale one; the same proof twice. A credential that is
+bound to no key and arrives as `DPoP` is refused too. The trail says what the caller is not
+told: `auth.dpop_refused` under the agent, with the reason and the address, at most one row
+and one alert a minute per agent. A valid credential arriving without its key is what a stolen
+one looks like.
+
+What follows from a proof:
+- **Policy can insist on one**: `caller.proof` is `dpop` or `none`, always present.
+  `when: { caller.proof: { not: dpop } }` with `effect: deny` keeps production for callers
+  that hold their key.
+- **The record says it**: every row of a proven call carries `proof:dpop`. A parked call keeps
+  it, so policy asked again at the approval judges it as it was asked; a what-if takes
+  `"proof": "dpop"`.
+- **A delegated bearer** (§6.11) for a child registered with a key is the child's to prove: the
+  child presents it as `DPoP` with a proof by its own key. A child bound to an issuer has no
+  registered key, so it cannot use a delegated bearer while it is `required`.
+
+What this does not do: PAMvMCP issues no server nonce (`DPoP-Nonce`), so a proof is bounded by
+its 60-second window and its single use; and the binding protects the credential, not the
+machine that holds both it and the key.
 
 ### 6.4 Grants
 
@@ -3304,6 +3371,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `404 unknown session` after signing in as someone else | A session belongs to the agent and the person together (§6.3.4): initialize again |
 | `403 Origin not allowed` on `/mcp` or `/admin/mcp` | The request carried an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list: a browser-based MCP client. List its page's origin (`https://host[:port]`), or use a client that is not a browser (§9) |
 | `502` starting a login: `netguard: … a private (or loopback, link-local) address and a server named it: refused` | The upstream, its resource metadata or its authorization server named a URL inside your network (§11.1). If that host is yours, an authorization server on a private network for instance, list it in `PAM_OAUTH_PRIVATE_HOSTS` and restart. If it is not, the upstream is misconfigured or hostile: nothing was sent to the address, and the refusal is in the trail (`oauth.login_failed stage:discovery`) |
+| An agent registered with `dpop`, or presenting a token with `cnf.jkt`, gets `401` | Proof of possession (§6.3.6). The trail says which check failed (`auth.dpop_refused`, one row a minute per agent) and so does the server log. The usual causes: the credential sent as `Bearer` and not `DPoP`; `htu` is not the URL PAMvMCP knows itself by (set `PAM_OAUTH_RESOURCE` behind a proxy); the client's clock is more than 30 seconds ahead or the proof older than 60; `ath` computed over something other than the exact credential; a proof reused for a second request |
 | A call is `denied` with `the budget of rule … is spent`, or parked with `the run has read untrusted content`, or denied with `a rule reads the record of earlier calls, and it could not be read` | Policy across calls (§7.2). A budget: wait for the window to end (the reason says when), or raise it in the policy file. A tainted run: a human of the `taint:` section decides, or the agent starts a new run. An unreadable record: the audit chain could not be read, which refuses the call a rule with `after` would have judged; check the database |
 | `400` with `-32020` (`Header mismatch`) | A client of MCP 2026-07-28 sent a `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` or `Mcp-Param-…` header that is missing or says something else than the body (§9) |
 | `404` with `-32601` for `ping` | A client of MCP 2026-07-28 sent a method that revision removed; it is served only inside an `initialize` session |
@@ -3346,6 +3414,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 65 (v0.1.66): §6.3.6 credentials that are not bearers (DPoP: `dpop` on an agent, `POST /api/agents/{id}/dpop`, a token's `cnf.jkt`, `caller.proof`, `auth.dpop_refused`); §13 a bound agent answered 401. |
 | 2026-12-01 | Phase 64 (v0.1.65): §7.2 policy across calls: `after` (separation of duties over the record), `monitor: true` (a rule on trial), `budget` (per rule or tool), the `taint:` section and `caller.run_tainted`; §13 the refusals they give. |
 | 2026-12-01 | Phase 63 (v0.1.64): §11.1 the fetches a login's servers name stay outside your network (`PAM_OAUTH_PRIVATE_HOSTS`, §3), the consent is https only, a step-up says which scopes it adds; §11 an `oauth_client` with a key and no secret (`auth: private_key_jwt`); §13 a start refused by the guard. |
 | 2026-12-01 | Phase 62 (v0.1.63): §6.3.1 only an access token is a bearer (`typ`, `crit`, `act` under an agents' issuer) and a SPIFFE trust domain by its bundle (`spiffe:`); §6.3.4 an agent named at another issuer (`identity.actor_issuer`) and the actors before the agent (`actors:`); §6.3.5 signals about an agent at its actor's issuer. Before it, gap G74: keys are fetched again once five minutes old. |

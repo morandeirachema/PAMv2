@@ -110,6 +110,9 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		// taint and what already ran in it are what a rule reads across
 		// calls. Left out, the call is judged in a run where nothing ran.
 		Session string `json:"session"`
+		// Proof judges the call as made with a proof of possession (Phase
+		// 65): "dpop", or left out for a bearer. What caller.proof would be.
+		Proof string `json:"proof"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -174,6 +177,14 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "user must be the delegation's own (or omitted): a delegation carries the user of the session it was minted in")
 			return
 		}
+	}
+	switch in.Proof {
+	case "", "none":
+	case "dpop":
+		id.Proven = true
+	default:
+		writeError(w, http.StatusBadRequest, "proof is dpop, or left out")
+		return
 	}
 	var v verdict
 	if !id.MayUse(in.Tool) {
@@ -343,6 +354,8 @@ walk:
 			// session carried the user, the root of a delegated call's chain
 			// (gap G63), as it is now, like the registry attributes above.
 			id.User = f["user"]
+			// And as proven, when it was (Phase 65).
+			id.Proven = f["proof"] == "dpop"
 			if id.User != "" {
 				root := ev.Actor
 				if len(id.ActorChain) > 0 {

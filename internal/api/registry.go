@@ -28,6 +28,8 @@ func (s *Server) registryRoutes() {
 	s.mux.Handle("PATCH /api/agents/{id}", s.authz(auth.CapManageAgents, s.updateAgentContext))
 	s.mux.Handle("POST /api/agents/{id}/owner", s.authz(auth.CapManageAgents, s.transferAgentOwner))
 	s.mux.Handle("POST /api/agents/{id}/retire", s.authz(auth.CapManageAgents, s.retireAgentHandler))
+	// Phase 65: bind an agent to a proof key, or make it a bearer again.
+	s.mux.Handle("POST /api/agents/{id}/dpop", s.authz(auth.CapManageAgents, s.setAgentDPoP))
 }
 
 // agentContext is the registry's free-form slice of an agent, validated once

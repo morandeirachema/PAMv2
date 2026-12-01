@@ -174,11 +174,16 @@ type Caller struct {
 	// never anything the agent says. Always present, "true" or "false", so a
 	// rule can name either.
 	RunTainted bool
+	// Proven says the request carried a good proof of possession of the key
+	// its credential is bound to (Phase 65): caller.proof is "dpop" then and
+	// "none" otherwise, always present, so a rule can insist on a credential
+	// that is not a bearer.
+	Proven bool
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer", "purpose", "run_tainted"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer", "purpose", "run_tainted", "proof"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -207,6 +212,11 @@ func (c Caller) attr(field string) (string, bool) {
 		return c.Purpose, c.Purpose != ""
 	case "run_tainted":
 		return strconv.FormatBool(c.RunTainted), true
+	case "proof":
+		if c.Proven {
+			return "dpop", true
+		}
+		return "none", true
 	}
 	return "", false
 }

@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -2115,6 +2115,50 @@ pgstore, so a fragment is never a pattern), `SpendBudget` (one `INSERT … ON CO
 
 Three actions, no route, no env var.
 
+### 2.43 Credentials that are not bearers (`internal/dpop`, `jwtid/jwk.go`, `api/dpop.go`) ✅
+
+Phase 65. A key or a token bound to a key is accepted only with a DPoP proof (RFC 9449) of it.
+
+**`dpop`.** `Verify(proof, method, url, credential, now) (*Proof, error)`: a compact JWS under
+8 KiB, `typ` `dpop+jwt`, no `crit`, a `jwk` header read by `jwtid.PublicJWK` (RSA of 2048 bits
+or more, P-256, Ed25519; any private member refuses it), the signature by that key through
+`jwtid.CheckSignature` before a claim is read; then `jti` (1 to 128 bytes), `htm` equal to the
+method, `htu` equal to the URL by `sameURL` (query and fragment aside, scheme and host
+case-folded, a default port as none), `iat` no older than `Window` (60 s) and no further ahead
+than `Skew` (30 s), and `ath` equal to `Hash(credential)`. `Proof{JKT, JTI, IssuedAt}`; `JKT`
+is `jwtid.Thumbprint` of the header's JWK (RFC 7638: the required members in order).
+`Proof.Expiry` is how long a spent proof is kept. No server nonce. `dpoptest.Key` makes proofs
+and bends them (`Options`: `At`, `JTI`, `Typ`, `NoATH`, `Header`, `Claims`, `SignWith`).
+
+**`jwtid`.** `payload.Cnf` and `confirmation`: no `cnf` is a bearer token; `cnf.jkt` shaped as
+a thumbprint is `Claims.JKT`; any other `cnf` refuses the token.
+
+**`agentid`.** `Identity.ProofRequired`, `ProofJKT`, `Proven`. `StaticVerifier`: the row's
+`DPoPRequired` and `DPoPJKT`. `JWTVerifier`: required when the row says so **or** the token
+names a key, and the key is the token's. `DelegatedIdentity`: the child's row. No verifier sets
+`Proven`.
+
+**`api`.** `agentAuth` splits the header with `credentialOf` (`Bearer` or `DPoP`), verifies the
+credential as before, then `proven(r, id, scheme, credential)`: a credential bound to no key
+must be a bearer; a bound one must be `DPoP`, with exactly one `DPoP` header, a proof `Verify`
+accepts for `r.Method` and `doorURL(r)` (`PAM_OAUTH_RESOURCE`, else the request's own URL), by
+`ProofJKT`, and not spent (`store.SpendDPoPProof`, keyed by thumbprint and `jti`). A spend that
+fails for any reason but a replay is `503`; every refusal is the opaque `401`, counted by the
+failure limiter, logged with its reason, and recorded by `proofRefused` (`auth.dpop_refused`,
+alerted, one a minute per agent through `proofMemo`). `agentRequest.DPoP` and
+`POST /api/agents/{id}/dpop` (`setAgentDPoP`, `manage_agents`, through `mustAudit` and undone
+when the trail is down) share `agentDPoP.resolve`: a key agent that is `required` names a key
+(`jwk` or `jkt`), an agent bound to an issuer names none. `SweepProofs`.
+
+**Policy and the record.** `policy.Caller.Proven` → `caller.proof` (`dpop`/`none`);
+`broker.userField` appends ` proof:dpop`; `ParkedCall.Proven` carries it to `identityOf`, so
+`refusedNow` judges the caller as it asked; `evaluatePolicy` takes `proof`; `rehearse` reads
+`proof:` from each row.
+
+Migration `0049_dpop` (`agent_keys.dpop_required`/`dpop_jkt`, `parked_calls.proven`,
+`dpop_proofs`); `ProofStore` (`SetAgentKeyDPoP`, `SpendDPoPProof`, `SweepDPoPProofs`);
+storetest `proofs`. One route, one action, no env var.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2219,8 +2263,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 |---|---|---|
 | `target.create` / `target.delete` | 1 | inventory; `target.create` of an http target adds `allow:` (the list, quoted and bounded, Phase 33) |
 | `credential.create` / `credential.delete` | 1 | never carries the secret; an `oauth_client` that authenticates with a key says `auth:private_key_jwt issuer:` (Phase 63); a human ending their own login (Phase 53) is the actor of its `credential.delete`, which ends `via:me`; an `ssh_ca` row's create adds `ca:` (the authority's SHA256 fingerprint, Phase 34); an mssql target's adds `read_as:` (the read-only user, Phase 42) |
-| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; a bound agent's `agent.create` says `identity:jwt issuer:` and `subject:` or `client:` (Phase 47), and `actor_issuer:` when the agent is named at another issuer (Phase 62); `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14), and under `system` with `agent:`, `id:`, `owner:`, `idle_days:`, `last_used:`, `reason:idle` when the idle sweep disabled it (Phase 59, alerted); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
-| `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded); accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
+| `agent.create` / `agent.disable` / `agent.enable` / `agent.rotate` / `agent.delete` | 1, 17 | agent key lifecycle; an agent registered to prove possession says `dpop:required jkt:<thumbprint>`, or `dpop:required key:token` when the key is its token's (Phase 65); a bound agent's `agent.create` says `identity:jwt issuer:` and `subject:` or `client:` (Phase 47), and `actor_issuer:` when the agent is named at another issuer (Phase 62); `agent.disable … reason:owner-offboarded owner:` when the owner was deleted (Phase 14), and under `system` with `agent:`, `id:`, `owner:`, `idle_days:`, `last_used:`, `reason:idle` when the idle sweep disabled it (Phase 59, alerted); `agent.create` carries `kind:` `environment:` (`-` when unset) since Phase 19, and ` via:discovery namespace: service_account: workloads:` (quoted, bounded) when the Kubernetes discovery registered it (Phase 37) |
+| `agent.updated` / `agent.owner_changed` / `agent.retired` | 19 | the registry: context edit (`kind:`, `environment:`, `purpose:` quoted and bounded), or since Phase 65 a change of the agent's proof binding (`dpop:required jkt:`, `dpop:required key:token`, `dpop:off`), written through `mustAudit`; accountability transfer (`from:` `to:`); decommissioning (`owner:`, `grants:` removed, `parked:` withdrawn), the last two written through `mustAudit` (503 when the trail is down) |
 | `grant.create` / `grant.delete` | 1 | agent ↔ target; both carry `target:` `agent:` (Phase 14); `grant.create` adds `expires_at:` (`standing` or RFC 3339) and `justification:"…"` (Phase 23) |
 | `grant.jit_issued` / `grant.released` | 23 | under the agent: `target:` `agent:` `id:` `minutes:` `expires_at:` `granted_by:"…"` `justification:"…"` / `target:` `agent:` |
 | `grant.expired` | 23 | actor `system`, written by the minute sweep: `target:` `agent:` `id:` `granted_by:"…"` `expires_at:` |
@@ -2229,7 +2273,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `user.subject_proven` | 52 | actor is the human who proved; `user:`, `id:`, `binding:`, `issuer:`, `subject:` (quoted, bounded), `outcome:created|upgraded|again|replaced`, `via:signin`, and for a replacement `replaced_user:` and `replaced_binding_by:`. Written through `mustAudit` after the store's change, which `RestoreUserSubject` undoes when the trail is down. OCSF API Activity, Update |
 | `signin.refused` | 52 | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, and since Phase 56 `issuer: …`, quoted, bounded, never the code or a token). An OCSF finding |
 | `auth.denied` | 1 | a request refused for a missing capability |
-| `broker.tool_call.requested` | 2 | every `broker.*` row of a call made for a human carries `user:` (Phase 47), followed since Phase 62 by `actors:` (the token's earlier actors, a quoted JSON list, most recent first) when the token named any; so does every trail row written under the agent. This row is chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or since Phase 55 a modern request's `run.…`), `client:` |
+| `broker.tool_call.requested` | 2 | every row of a call made with a proof of possession ends its caller fields with `proof:dpop` (Phase 65); every `broker.*` row of a call made for a human carries `user:` (Phase 47), followed since Phase 62 by `actors:` (the token's earlier actors, a quoted JSON list, most recent first) when the token named any; so does every trail row written under the agent. This row is chained BEFORE a side-effecting execution; carries `call:`, `tool:`, `args_sha256:` (full digest, Phase 13), `args:` (quoted, bounded prefix: each key to 32 runes, each value to 160, at most 32 arguments in key order and then `…+N`, gap G51), `approver:` when a human approved it, `session:` (the run: an MCP session id, or since Phase 55 a modern request's `run.…`), `client:` |
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | 2 | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and, since Phase 21, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | 21 | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.plan.ended` | 58 | chain and trail, actor is the agent: an approved plan its agent ended with its resume token (`withdraw_call`); `plan:`, `purpose:` (quoted, bounded), `unspent:` (steps that needed a human and did not run), the actor chain, `user:`, `session:`. Every row of a call that spent a step carries `plan:"<plan>#<step>"` beside `approver:` |
@@ -2250,6 +2294,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `audit.export` | 43 | a human took an evidence pack: `from:`, `to:`, `chain_rows:`, `first_id:`, `last_id:`, `trail_rows:`, `arguments:`, `arguments_missing:`, `kid:` (the signer), `sha256:` (the body's digest, matching the file); OCSF API Activity, Read |
 | `policy.reloaded` / `policy.reload_failed` / `denylist.reloaded` / `denylist.reload_failed` / `redact.reloaded` / `redact.reload_failed` / `issuers.reloaded` / `issuers.reload_failed` | 17, 21, 26 | actor `system`; a changed file swapped in, or refused with the previous one kept |
 | `auth.insufficient_scope` | 28 | actor is the agent; `method:`, `scope:`, `owner:`, `tool:`, all three of the first *refused* request (in a batch, not necessarily the first sent, gap G54); a valid token not scoped for the request, at most once a minute per agent |
+| `auth.dpop_refused` | 65 | actor is the agent whose credential it is: a credential bound to a key arrived without a good proof of possession of it (the wrong scheme, no proof or several, another key's, one for another method, URL or credential, a stale one, one used before); `owner:`, `ip:`, `reason:` (quoted, bounded); alerted; at most one row a minute per agent. An OCSF finding |
 | `killswitch.engaged` / `killswitch.released` | 22 | actor is the human; `reason:` (quoted, bounded); written through `mustAudit` and the state put back when the trail is down, so a stop nobody can account for is not thrown. A call refused by it is a `broker.tool_call.denied` row whose reason starts `kill switch engaged`; a refused decision is `broker.approval.refused … reason:kill-switch` (trail and chain) |
 | `oauth.login_started` | 48 | actor is the administrator, or since Phase 53 the human who starts their own login; `target:`, `cred:`, `for:shared` or `for_user:` and `for_user_issuer:` (gap G61; every `oauth.*` and `credential.delete` row of a login names whom it is for the same way, and one connected before the issuer was kept has no `for_user_issuer:`), `issuer:`, `token_url:`, `client_id:`, `registered:` (since Phase 56 how the client was obtained: `manual`, `kept`, `metadata` or `dcr`), `scope:`, `iss_required:` (Phase 56), `step_up_of:` for a step-up (Phase 56) with, since Phase 63, `scope_had:` and `scope_added:` (what the login it replaces was granted, and what this start asks for besides), `expires_at:`; through `mustAudit`, the pending credential deleted when the trail is down. The row names the authorization server the upstream chose |
 | `oauth.login_completed` | 48 | actor is whoever started: the administrator for a shared login, the human for their own since Phase 53; `target:`, `cred:`, whom it is for, `client_id:`, `scope:`, `via:callback`, and for a step-up `step_up_of:` and `scope_added:` (what the consent granted beyond the old login, Phase 63); through `mustAudit`, and a connection the trail cannot record is revoked at the server and deleted |
@@ -2565,6 +2610,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     rules after it do; a budget is counted and bounded in one step on every replica; a run is
     tainted before the untrusted tool runs, once, and its privileged calls then wait for a
     human whatever rule allowed them.
+57. A credential bound to a key is worth nothing without the key (Phase 65). An agent
+    registered to prove possession, and any token its issuer bound to a key, is accepted only
+    as DPoP with one proof, signed by that key, made for this method, this URL and this
+    credential, within a minute, and never seen before on any replica. A bound credential as
+    a bearer is refused with a proof or without. A proof that cannot be checked for replay is
+    not accepted. What is refused is told nothing and recorded under the agent.
 
 ## 7. Testing
 
@@ -2602,6 +2653,17 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 65:
+  - `dpop.TestVerify` (twenty-five ways a proof is off); `jwtid.TestThumbprintAndPublicJWK`,
+    `TestTokenConfirmation`.
+  - `api.TestKeyAgentBoundToAProofKey` (the copied key alone, as a bearer, with another key's
+    proof, a forged one, one for another method, path, server or credential, a stale one, the
+    same one twice: each the opaque 401; both protocol eras; binding and unbinding),
+    `TestTokenBoundToAKey` (`cnf.jkt`, a strict agent, a certificate-bound token),
+    `TestProofTravelsWithTheCall` (a named resource, a parked call judged as proven, a
+    delegated bearer, the what-if and the rehearsal).
+  - storetest `proofs` (fifty presentations of one proof, one accepted). Forty-seven mutation
+    probes, each failing a named test.
 - Phase 64:
   - `policy.TestSeparationOfDuties`, `TestMonitorRules`, `TestBudgetAndTaintOnTheDecision`,
     `TestAcrossCallsRefusedAtLoad`.
@@ -2692,6 +2754,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§2.43, §5 `auth.dpop_refused`, `proof:dpop`, `dpop:` on `agent.create`/`agent.updated`, §6 invariant 57). New package `dpop` (`Verify`, `Proof`, `Hash`, `Window`, `Skew`) and `dpoptest`; `jwtid/jwk.go` (`PublicJWK`, `Thumbprint`, `ValidThumbprint`, `CheckSignature`, `confirmation`), `Claims.JKT`; `agentid.Identity.ProofRequired`/`ProofJKT`/`Proven`; `api/dpop.go` (`credentialOf`, `doorURL`, `proven`, `proofRefused`, `agentDPoP`, `setAgentDPoP`, `SweepProofs`); `policy.Caller.Proven`; `store.AgentKey.DPoPRequired`/`DPoPJKT`, `ParkedCall.Proven`, `ProofStore` (migration `0049_dpop`). |
 | 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§2.42, §5 `policy.monitor_matched`, `policy.budget_exhausted`, `run.tainted`, §6 invariant 56). `policy`: `After`, `Budget`, `Taint`, `Monitored`, `Facts`, `Engine.Decide`, `Taint()`, `UntrustedOutput`, `Privileged`, `Caller.RunTainted`, `Decision.Monitored`/`Budget`/`BudgetTool`/`Tainted`. `broker`: `AcrossStore`, `WithAcross`, `WithOnPolicyEvent`, `PolicyEvent`, `DecideAt`, `decide`, `happened`, `spendBudget`, `taint`, `ErrPolicyState`. `api/across.go` (`onPolicyEvent`, `SweepAcross`); `verdict.Monitored`/`Tainted`/`Budget`. `store.AcrossStore`, `ChainQuery`, `RunTaint` (migration `0048_across_calls`). `activity.ProposedRule.After`/`Monitor`/`Budget`, `Proposal.Taint`. |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward (§2.41, §4 `PAM_OAUTH_PRIVATE_HOSTS`, §5 `scope_had:`/`scope_added:` and `auth:`/`issuer:`, §6 invariant 55). New package `netguard` (`Class`, `Guard`, `Check`, `Transport`, `WithHome`, `NormalizeHost`, `Refused`); `oauthcc.Config.Guard`, `NewNamedHTTPClient`, `Minter.named`, `TokenAs`; `oauthlogin.Finder.guard`, `consentURL`, the early endpoint check; `api.Options.NetGuard`, `scopesBeyond`, `loginSecret.StepUpOf`/`Had`; `store.Credential.ClientAuth` (migration `0047_client_auth`); `config.OAuthPrivateHosts`. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§2.40, §2.2, §5 `actors:` and `actor_issuer:`, §6 invariant 54). `jwtid`: `types.go` (`mediaType`, `bearerType`, `present`, `Printable`), `actors.go` (`Actor`, `actorsOf`, `renderActors`, `MaxActors`, `MaxActorsBytes`, `ValidActorIssuer`), `spiffe.go` (`SPIFFE`, `refreshHint`, `validTrustDomain`, `trustDomainOf`, `spiffeIDIn`, `Verifier.SPIFFE`, `SPIFFEID`); `header.Crit`, `payload.Act`, `signedRaw(…, frontDoor)` (`signedTyped` gone), `Claims.ActorIssuer`/`Actors`, `Claims.Issuer` from the configuration, `parseJWKS(raw, bundle)`, `issuerState.maxAge`/`keyAge`. `agentid.Identity.Actors`, binding and signals by actor issuer, `ResolveDelegation`'s one-list check. `broker.userField` writes `actors:` (`MaxActorsRunes`). `store.AgentKey.ActorIssuer`, `ParkedCall.Actors`, `Delegation.Actors`, `GetAgentKeyByBinding(issuer, actorIssuer, subject)`, migration `0046_actors`. `api`: `agentBinding.ActorIssuer`, `agentsNamedAt`. Before it, gap G74 (§2.15): keys from a URL age out after five minutes. |

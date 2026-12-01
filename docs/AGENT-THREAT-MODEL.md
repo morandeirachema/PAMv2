@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65); controls below name the phase that
+> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -63,7 +63,7 @@ Agency moved to third, and System Prompt Leakage gave way to Hidden Context Expo
 |---|---|---|---|
 | **ASI01** | Agent goal hijack | Bounded, not prevented: policy over caller, tool and arguments on every call (2); a plan states its calls and why, each step running only as written (58); the agent's registered purpose in policy (58); a run that has executed a tool whose output is untrusted makes its privileged calls only with a human (64) | Taint is per run and marks tools the operator named: content that reaches the model another way is not seen |
 | **ASI02** | Tool misuse and exploitation | Schemas held before policy (2); the deny list and `WindowsEvasion` (3, 41); one statement by the server's own parse (35, 42); an API token held to its allow list (33); a fixed table of Kubernetes kinds (40); credential harvesting refused by the shipped deny list (61) | — |
-| **ASI03** | Identity and privilege abuse | Keys or workload tokens (26); audience-bound tokens (28); a bearer held to an access token's type, an actor bound by its own issuer (62); grant, policy and capability, all required; time-bound grants (23); delegation narrowed (31); a credential per call for SSH, PostgreSQL, Kubernetes and SQL Server (34, 35, 60) | A copied agent credential works from anywhere (Phase 65, DPoP) |
+| **ASI03** | Identity and privilege abuse | Keys or workload tokens (26); audience-bound tokens (28); a bearer held to an access token's type, an actor bound by its own issuer (62); grant, policy and capability, all required; time-bound grants (23); delegation narrowed (31); a credential per call for SSH, PostgreSQL, Kubernetes and SQL Server (34, 35, 60) | An agent not bound to a key is still a bearer: binding is opt-in, per agent (65) |
 | **ASI04** | Agentic supply chain | Upstream tools pinned and refused on drift (5, 14); a call held to its tool's version (61, G71); a delayed rug pull replayed (61) | — |
 | **ASI05** | Unexpected code execution | PAMvMCP executes no agent-authored code; commands run on the targets, under policy and the deny list: the targets are the sandbox | — |
 | **ASI06** | Memory and context poisoning | Results scrubbed of secrets before they reach the context (21); what an agent was shown recorded (32); a poisoned result replayed (61); the run that read it is tainted, and cannot hand its authority on or make a privileged call without a human (64) | — |
@@ -104,6 +104,7 @@ shaped the way it is.
 | **Header and body that disagree** | A request whose `Mcp-Method`, `Mcp-Name` or `Mcp-Param-*` header says one thing and its body another, so that a gateway or firewall in front of PAMvMCP routes or allows it on the header while PAMvMCP acts on the body | A request of MCP 2026-07-28 is refused (400, `-32020`) unless every header that mirrors its body equals it once decoded, before anything is dispatched; the arguments a tool's schema mirrors are checked only for a tool the caller is shown, so the check reveals no tool (55) |
 | **A run that cannot be told apart** | A client of the stateless revision has no session, so its calls could be recorded under nothing, or under a run of its choosing | A modern request's run is a MAC of the credential it was made with (a token, a delegation, or a static key and its declared client, cut when idle); a call whose run cannot be named is not made; a client can split its own runs but not join another's (55) |
 | **Stolen or forged agent credential** | A long-lived static key is copied from a workload's environment; a forged token claims an identity | An agent may be bound to a workload identity instead of holding a key (26): the issuer's short-lived token is verified against the issuer's published keys, the configured audience and its validity window, then resolved by (issuer, subject) alone; `alg: none` and unknown algorithms are refused; an unbound subject, a wrong audience and a forgery are the same opaque 401; policy tells a bound agent from a key (`caller.identity_kind`) so production can insist on attestation |
+| **A harvested agent credential replayed from elsewhere** | An agent's key or token is read out of an MCP client's config file, an environment dump, a CI log or a compromised laptop (the 2026 incidents; ATLAS AML.T0083) and used from the attacker's own machine: it is valid, so every control downstream treats the attacker as the agent | The agent is bound to a private key it never sends: registered with its public key, or holding a token its issuer bound (`cnf.jkt`). Every request must carry a DPoP proof signed by that key, for this method, this URL and this credential, made within a minute and never used before on any replica; the credential presented alone, or as a bearer, is the opaque 401 a bad key gets, and the attempt is recorded and alerted under the agent (65). Policy can require the proof for production (`caller.proof`). Residual: the binding is opt-in per agent; an attacker who takes the private key with the credential holds both; no server nonce is issued, so a proof is bounded by its minute and its single use |
 | **Cross-type token confusion** | An issuer signs many kinds of token with one key set: a Security Event Token, a workload identity token, a transaction token, an identity assertion, a client assertion, a logout token. One of them, obtained somewhere it is cheap to obtain, is presented as a bearer; it verifies, and it happens to carry `sub` and `aud` | A bearer's `typ`, when stated, must be an access token's (`JWT`, `JOSE`, `at+jwt`): an allow-list, so a type registered tomorrow is refused with today's. A token that requires an extension (`crit`) is refused in every role (62). An untyped token is still accepted, because most issuers mint access tokens so: the audience is then the only wall, which is why each issuer's `audience` should be PAMvMCP's alone |
 | **Actor confusion across issuers** | An identity provider's token names the agent acting for a person as `act.sub`. An agent directory and the provider's own client registry are different namespaces: a client an attacker can register at the provider under an agent's name would be taken for that agent, or the reverse; and revoking the agent at its own issuer would not reach it | Where the token says where its actor is named (`act.iss`), the agent is bound by the token's issuer, that issuer and the subject together; neither binding answers for the other; a signal about the agent is acted on only from the issuer it is a subject of. An agents' issuer's token that names an actor at all is refused: its subject would not be the presenter (62) |
 | **A chain of actors the record loses** | A token exchanged several times reaches PAMvMCP naming only who presents it; who handed it on is in the token and nowhere in the record | The actors nested in `act` are written on every row of the call, most recent first, quoted and bounded; a token whose chain is deeper than eight or does not fit is refused, never recorded cut short. They are never a policy input: a claim about the past is not a reason to allow (62) |
@@ -157,12 +158,15 @@ signer, KEK re-wrap — in Phase 29); the second audit of 2026-10-21 (G32–G39)
 hardening items are still stated there.
 
 Open, and planned (the review of 2026-12-01 replayed the 2026 incidents):
-- **A copied agent credential works from anywhere** (AML.T0083, ASI03): a static key or a token
-  harvested from a developer's machine is accepted until the agent is killed, suspended, or its
-  identity provider signals the session's end. Proof of possession (DPoP) is Phase 65.
+- **An agent that is not bound to a key holds a bearer** (AML.T0083, ASI03): binding to a
+  proof key is opt-in, per agent (Phase 65), because not every MCP client can make a DPoP
+  proof yet. Until an agent is bound, its key or token harvested from a developer's machine is
+  accepted until the agent is killed, suspended, or its identity provider signals the
+  session's end. A rule on `caller.proof` keeps what matters for the agents that are.
 
 Closed since: a run that read untrusted content is now tainted (Phase 64, ASI01, ASI06,
-AML.M0030), where the operator says which tools are untrusted and which privileged.
+AML.M0030), where the operator says which tools are untrusted and which privileged; and a
+copied credential of an agent bound to a key is refused (Phase 65).
 
 ## Known boundaries (stated, not hidden)
 
@@ -173,8 +177,9 @@ AML.M0030), where the operator says which tools are untrusted and which privileg
   agent. A static key's modern runs are split by the client name it declares, which the holder
   of the key chooses.
 - **A static key proves possession, not workload.** An agent bound to a workload identity
-  (26; a SPIFFE trust domain by its bundle, 62) holds no key, but its token is a bearer too
-  until Phase 65. An agent key is a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
+  (26; a SPIFFE trust domain by its bundle, 62) holds no key, and a key or a token can be
+  bound to a private key the agent proves on every request (65). An agent that is not so
+  bound holds a bearer: whoever holds it is the agent. Expiry, disable, retire and the owner's
   offboarding are the containment levers. The registry's kind and environment are what an
   administrator recorded, not an attestation of the client.
 - **WinRM uses Basic authentication with local accounts.** The password crosses the wire in every
@@ -231,6 +236,7 @@ AML.M0030), where the operator says which tools are untrusted and which privileg
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 65 (v0.1.66).** One row in the MCP-specific table, a harvested agent credential replayed from elsewhere, and the stolen-credential row names the control; ASI03's open item is now the opt-in; the open gap about a copied credential is closed for agents bound to a key. |
 | 2026-12-01 | **Phase 64 (v0.1.65).** Three rows in the MCP-specific table: toxic combinations across calls, a rule nobody dares enforce, and a run steered by what it read; ASI01 and ASI06 name the taint, and the open gap about it is closed. One gap stays open: a copied agent credential (Phase 65). |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Two rows in the MCP-specific table: server-side request forgery through a login, and a client secret that need not exist; the hostile-authorization-server row names the new controls; MCP02 names scope growth on the record. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Four rows in the MCP-specific table: cross-type token confusion, actor confusion across issuers, a chain of actors the record loses, a trust bundle's other keys; ASI03 and MCP07 name the controls; the static-key boundary no longer waits for SPIFFE. Before it, gap G74: a signing key its issuer withdrew stops verifying within five minutes. |

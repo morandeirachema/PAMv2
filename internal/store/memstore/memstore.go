@@ -44,6 +44,7 @@ type Memstore struct {
 	stoppedRuns  map[string]store.StoppedRun    // Phase 57
 	budgets      map[budgetKey]int              // Phase 64
 	taints       map[string]store.RunTaint      // Phase 64
+	proofs       map[proofKey]time.Time         // Phase 65
 	signals      map[signalKey]store.SubjectSignal
 	spentSETs    map[signalKey]time.Time
 	plans        map[string]store.Plan       // Phase 58, by the request_plan call
@@ -77,6 +78,7 @@ func New() *Memstore {
 		stoppedRuns: map[string]store.StoppedRun{},
 		budgets:     map[budgetKey]int{},
 		taints:      map[string]store.RunTaint{},
+		proofs:      map[proofKey]time.Time{},
 		signals:     map[signalKey]store.SubjectSignal{},
 		spentSETs:   map[signalKey]time.Time{},
 		plans:       map[string]store.Plan{},
