@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.69** · Phases 0–68 shipped · Phase 69 planned · 15 native tools ·
+- **Status**: **v0.1.70** · Phases 0–69 shipped · no phase planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -252,9 +252,10 @@ with the decision still a human's, out of band. Phase 67 puts a parked call to t
 may decide it on their own authenticator (CIBA), by the subject each has proven, and takes a
 completed authentication as their approval. Phase 68 lets an organisation's own policy
 decision point (AuthZEN) be asked about every call PAMvMCP's policy does not deny: both must
-permit, and its silence refuses. Phase 69, the review of that run, is planned in the
-[roadmap](ROADMAP.md), from a deeper reading
-([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)).
+permit, and its silence refuses. Phase 69 reviewed that run and closed what it found (four
+gaps, [recorded](docs/SECURITY-GAPS.md)). The run came from a deeper reading
+([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)) and is complete; the
+[roadmap](ROADMAP.md) plans nothing after it.
 **Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
@@ -330,6 +331,7 @@ one tag each.
 | 66 | Parked calls as MCP Tasks: a client of 2026-07-28 that declares the Tasks extension gets a call (or a plan) that waits for a human as a task, polls it with `tasks/get`, withdraws it with `tasks/cancel` and receives the call's own result once; the task is the parked call, its id the subject-bound resume token, and the decision never travels through it. A missing per-user login is answered, to a client that can open a URL, with the console's address | ✅ v0.1.67 |
 | 67 | Approvals on the approver's phone: an issuer that declares `signin.backchannel` is asked, by OpenID CIBA in poll mode, to have each human who may decide a parked call authenticate on their own device; who is asked is who a decision link would go to and has proven a subject there, the answer counts only if the provider's ID token names that subject, and it decides through the console's own path. A refusal or a lapse decides nothing; one question at a time per approver | ✅ v0.1.68 |
 | 68 | An external decision point: with `PAM_AUTHZEN_URL` set, every call PAMvMCP's own policy does not deny is also evaluated by an OpenID AuthZEN 1.0 policy decision point, shaped by the AuthZEN MCP binding, and both must permit. It can only refuse: it is never asked about what policy denies, a permit never replaces an approval, and anything but a `200` with a boolean decision refuses the call. Its answer is on the call's chain rows | ✅ v0.1.69 |
+| 69 | Eighth review, of Phases 62–68, one commit each (gaps G75–G78): an outage on the operator's side is not counted against agents; a missing login is PAMvMCP's own finding, not a sentence in an upstream's error; five IPv6 ranges the fetch guard read as public; a proof of possession held to an address PAMvMCP knows (`PAM_MCP_URL`), never the `Host` header | ✅ v0.1.70 |
 
 ## Quick start
 

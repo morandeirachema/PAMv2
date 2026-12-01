@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–68 shipped (v0.1.69). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–69 shipped (v0.1.70). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -575,7 +575,8 @@ decision point as well: one `POST` of `{subject, action: tools/call, resource: t
 with the bearer from its token file and an `X-Request-ID`. A `true` leaves the engine's verdict
 as it was, an approval still to be had included; a `false` turns it into a denial; and anything
 that is not a `200` with a boolean decision for that request is an error, which every
-evaluation site answers by refusing the call. The answer and the request's id go on the call's
+evaluation site answers by refusing the call, recorded as stopped and not as the agent's
+failure (`broker.unjudged`, gap G75), as a call whose policy state cannot be read is. The answer and the request's id go on the call's
 chain rows (`pdp:permit pdp_request:"…"`). `DecideAt` asks nobody.
 
 ## 8. The vault: how a secret is held
@@ -1540,6 +1541,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 69 (v0.1.70), gaps G75–G78: §7 a call nobody could judge is an operator's stop. |
 | 2026-12-01 | Phase 68 (v0.1.69): §7 the external decision point (AuthZEN). |
 | 2026-12-01 | Phase 67 (v0.1.68): §11 a parked call put to an approver's authenticator (CIBA). |
 | 2026-12-01 | Phase 66 (v0.1.67): §11 a parked call as an MCP task; a missing login as a URL elicitation. |

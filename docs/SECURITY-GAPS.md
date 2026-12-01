@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–68 (v0.1.69); G74, found while building Phase 62, shipped with it; every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-01 · Reflects: Phases 0–69 (v0.1.70); G74, found while building Phase 62, shipped with it; the review of Phases 62–68 found G75–G78, closed in Phase 69; every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1727,6 +1727,7 @@ where the request arrived is not) and `config.TestMCPURL`. The first fails on th
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Review of Phases 62–68 (Phase 69, v0.1.70): G75 (Medium), G78 (Low), G76 and G77 (Hardening), each reproduced by a probe and closed in a commit of its own. |
 | 2026-12-01 | Phase 68 (v0.1.69) records no gap; Phases 62–68 have had no review, which is Phase 69's. |
 | 2026-12-01 | Phase 67 (v0.1.68) records no gap; Phases 62–67 have had no review, which is Phase 69's. |
 | 2026-12-01 | Phase 66 (v0.1.67) records no gap; Phases 62–66 have had no review, which is Phase 69's. |
