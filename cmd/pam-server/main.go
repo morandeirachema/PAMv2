@@ -1280,11 +1280,16 @@ func run() error {
 	if sweepLimit == 0 {
 		sweepLimit = -1
 	}
+	mintLimit := cfg.AnalyticsMintLimit
+	if mintLimit == 0 {
+		mintLimit = -1
+	}
 	analyticsEngine := analytics.New(analytics.Config{
 		BusinessStart: cfg.AnalyticsBusinessStart,
 		BusinessEnd:   cfg.AnalyticsBusinessEnd,
 		Location:      analyticsLoc,
 		SweepLimit:    sweepLimit,
+		MintLimit:     mintLimit,
 	})
 
 	if cfg.AppSecretsEnabled {

@@ -440,7 +440,11 @@ type Config struct {
 	// AnalyticsSweepLimit — PAM_ANALYTICS_SWEEP_LIMIT (Phase 293, default 5,
 	// 0 = off) — distinct credentials an actor may reveal or check out in one
 	// scoring window before each further one scores as a vault sweep.
-	AnalyticsSweepLimit    int
+	AnalyticsSweepLimit int
+	// AnalyticsMintLimit — PAM_ANALYTICS_MINT_LIMIT (Phase 304, default 3,
+	// 0 = off) — distinct identities an actor may issue a credential to in one
+	// scoring window before each further one scores as access minting.
+	AnalyticsMintLimit     int
 	AnalyticsAutoStepUp    bool
 	AnalyticsBusinessStart int
 	AnalyticsBusinessEnd   int
@@ -1012,6 +1016,7 @@ func Load() (*Config, error) {
 		// is already prevented by only scoring actors that HAVE history.
 		AnalyticsBaselineDays:      integer("PAM_ANALYTICS_BASELINE_DAYS", 30),
 		AnalyticsSweepLimit:        integer("PAM_ANALYTICS_SWEEP_LIMIT", 5),
+		AnalyticsMintLimit:         integer("PAM_ANALYTICS_MINT_LIMIT", 3),
 		AnalyticsAutoStepUp:        boolean("PAM_ANALYTICS_AUTO_STEPUP", false),
 		AnalyticsBusinessStart:     integer("PAM_ANALYTICS_BUSINESS_START", 7),
 		AnalyticsBusinessEnd:       integer("PAM_ANALYTICS_BUSINESS_END", 20),
@@ -1366,6 +1371,9 @@ func validate(cfg *Config) []string {
 	// working window and only stops a typo from silently disabling the signal.
 	if cfg.AnalyticsSweepLimit < 0 || cfg.AnalyticsSweepLimit > 10000 {
 		errs = append(errs, "PAM_ANALYTICS_SWEEP_LIMIT must be between 0 (off) and 10000")
+	}
+	if cfg.AnalyticsMintLimit < 0 || cfg.AnalyticsMintLimit > 10000 {
+		errs = append(errs, "PAM_ANALYTICS_MINT_LIMIT must be between 0 (off) and 10000")
 	}
 	// A refresh faster than a minute hammers Conjur for values that change
 	// rarely; slower than a day is not a refresh.

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -769,6 +770,150 @@ func TestCredentialOfParsesTheAuditDetail(t *testing.T) {
 	for detail, want := range cases {
 		if got := credentialOf(store.AuditEvent{Detail: detail}); got != want {
 			t.Errorf("credentialOf(%q) = %q, want %q", detail, got, want)
+		}
+	}
+}
+
+// mint is one identity-minting audit row, in the shape the API writes it.
+func mint(actor, action, detail string) store.AuditEvent {
+	return store.AuditEvent{TS: businessTime(), Actor: actor, Action: action, Detail: detail}
+}
+
+// TestAccessMintingScoresIdentitiesLeftBehind is Phase 304 in one test.
+// Mallory, holding an administrator's session, keys eleven identities in one
+// window — users, agents, applications, a SCIM key, a workload identity.
+// Alice rotates one account's token eleven times. Before this phase both
+// scored zero. Now the first is critical and the second is nothing: the
+// signal counts the access that will outlive the actor's own.
+func TestAccessMintingScoresIdentitiesLeftBehind(t *testing.T) {
+	e := New(DefaultConfig())
+	events := []store.AuditEvent{
+		mint("mallory", "user.create", "spare1 role:admin"),
+		mint("mallory", "user.create", "spare2 role:user ip_allowlist:10.0.0.0/8"),
+		mint("mallory", "user.token_rotate", "oldadmin token_expires:2027-01-01T00:00:00Z"),
+		mint("mallory", "agent.create", "bot-a owner:mallory expires:never"),
+		mint("mallory", "agent.create", "bot-b owner:mallory expires:never"),
+		mint("mallory", "agent.identity_register", "spiffe_id:spiffe://corp/agent/x owner:mallory"),
+		mint("mallory", "app.create", "ci owner:mallory"),
+		mint("mallory", "app.create", `ci2 owner:mallory oidc_subject:"repo:acme/x:ref:refs/heads/main"`),
+		mint("mallory", "scim.key_create", "hr-sync owner:mallory"),
+		mint("mallory", "user.create", "spare3 role:auditor"),
+		mint("mallory", "user.create", "spare4 role:user"),
+	}
+	for i := 0; i < 11; i++ {
+		events = append(events, mint("alice", "user.token_rotate", "bob"))
+	}
+	findings := e.Score(events)
+	if len(findings) != 1 || findings[0].Actor != "mallory" {
+		t.Fatalf("findings = %+v, want only mallory", findings)
+	}
+	f := findings[0]
+	sig, ok := signalOf(f, "access_minting")
+	if !ok {
+		t.Fatalf("no access_minting signal: %+v", f.Signals)
+	}
+	// Eleven distinct, limit three: eight past the limit, ten points each.
+	if sig.Count != 8 || sig.Points != 80 {
+		t.Fatalf("access_minting = count %d points %d, want 8 and 80", sig.Count, sig.Points)
+	}
+	if f.Level != LevelCritical || f.ResponseLevel != LevelCritical {
+		t.Fatalf("level = %s, response level = %s (score %d), want critical for both", f.Level, f.ResponseLevel, f.Score)
+	}
+}
+
+// TestAccessMintingCountsAnIdentityOnce: creating an account and then
+// rotating its token is one identity keyed; a user and an agent that share a
+// name are two; and the limit itself is silent.
+func TestAccessMintingCountsAnIdentityOnce(t *testing.T) {
+	e := New(DefaultConfig())
+	events := []store.AuditEvent{
+		mint("admin", "user.create", "carol role:user"),
+		mint("admin", "user.token_rotate", "carol"),
+		mint("admin", "user.token_rotate", "carol token_expires:2027-01-01T00:00:00Z"),
+		mint("admin", "agent.create", "carol owner:admin expires:never"),
+		mint("admin", "app.create", "deploy owner:admin"),
+	}
+	// carol the user, carol the agent, deploy the application: three — the limit.
+	if f := e.Score(events); len(f) != 0 {
+		t.Fatalf("three identities, the limit itself, scored: %+v", f)
+	}
+	events = append(events, mint("admin", "app.create", "deploy2 owner:admin"))
+	f := e.Score(events)
+	if len(f) != 1 {
+		t.Fatalf("four identities: findings = %+v", f)
+	}
+	if sig, _ := signalOf(f[0], "access_minting"); sig.Count != 1 || sig.Points != 10 {
+		t.Fatalf("four identities: %+v, want count 1 points 10", sig)
+	}
+}
+
+// TestAccessMintingIgnoresProvisioningAndShortLivedTokens pins the
+// exclusions: the directory provisioning people, a caller's own short-lived
+// tokens, and widening an existing identity's reach are not minting.
+func TestAccessMintingIgnoresProvisioningAndShortLivedTokens(t *testing.T) {
+	e := New(DefaultConfig())
+	var events []store.AuditEvent
+	for i := 0; i < 40; i++ {
+		n := strconv.Itoa(i)
+		events = append(events,
+			mint("scim:hr-sync", "scim.user_create", "user"+n+" role:user"),
+			mint("dave", "extension.token_issued", "ttl:8h0m0s"),
+			mint("agent:bot", "broker.token.exchanged", "audience:svc"+n),
+			mint("erin", "grant.create", "user"+n+" target:db-01"),
+			mint("erin", "safe.member.add", "safe:ops member:user"+n),
+			mint("erin", "user.update", "user"+n+" role:admin"),
+		)
+	}
+	for _, f := range e.Score(events) {
+		if _, ok := signalOf(f, "access_minting"); ok {
+			t.Fatalf("%s scored access_minting for something that mints nothing lasting: %+v", f.Actor, f.Signals)
+		}
+	}
+}
+
+// TestAccessMintingLimitConfiguresAndDisables mirrors the sweep limit: zero
+// is "unset", negative is off, and a custom limit moves the line.
+func TestAccessMintingLimitConfiguresAndDisables(t *testing.T) {
+	var events []store.AuditEvent
+	for i := 0; i < 12; i++ {
+		events = append(events, mint("mallory", "agent.create", "bot"+strconv.Itoa(i)+" owner:mallory expires:never"))
+	}
+	cfg := DefaultConfig()
+	cfg.MintLimit = 0
+	if f := New(cfg).Score(events); len(f) != 1 {
+		t.Fatalf("limit 0 (unset) did not take the default: %+v", f)
+	}
+	cfg.MintLimit = -1
+	if f := New(cfg).Score(events); len(f) != 0 {
+		t.Fatalf("a negative limit did not turn the signal off: %+v", f)
+	}
+	cfg.MintLimit = 10
+	f := New(cfg).Score(events)
+	if len(f) != 1 {
+		t.Fatalf("limit 10: findings = %+v", f)
+	}
+	if sig, _ := signalOf(f[0], "access_minting"); sig.Count != 2 {
+		t.Fatalf("limit 10: count = %d, want 2", sig.Count)
+	}
+}
+
+// TestLeadingNameReadsTheFirstField covers the parser the signal rests on,
+// including the quoted name whose first word is shared with another's.
+func TestLeadingNameReadsTheFirstField(t *testing.T) {
+	cases := map[string]string{
+		"carol role:user":     "carol",
+		"carol":               "carol",
+		`"billing a" owner:x`: `"billing a"`,
+		`"billing b" owner:x`: `"billing b"`,
+		"spiffe_id:spiffe://corp/agent/x owner:m": "spiffe_id:spiffe://corp/agent/x",
+		"  padded owner:x":                        "padded",
+		"":                                        "",
+		`"unterminated owner:x`:                   `"unterminated`,
+		"bot-a owner:mallory expires:never session:ab": "bot-a",
+	}
+	for in, want := range cases {
+		if got := leadingName(in); got != want {
+			t.Errorf("leadingName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
