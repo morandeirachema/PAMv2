@@ -77,6 +77,7 @@ const (
 	gateTargetPolicy                // per-target grants/safe-membership denied the connect
 	gateSessionMFACheck             // session-MFA policy lookup or ticket spend errored (check-failed)
 	gateSessionMFA                  // per-session MFA refused (reason = auth.ReasonSessionMFA*)
+	gateConnectReason               // the target requires a typed justification and none was given (Phase 301)
 	gateApprovalPolicy              // approval-policy lookup errored (check-failed)
 	gateApprovalClaim               // the approval claim errored (check-failed)
 	gateApproval                    // no approved access request (reason = approval-required / ticket-not-valid)
@@ -141,6 +142,12 @@ type admitRequest struct {
 	// which the API server dials the proxy with on the operator's behalf —
 	// passes gates 1-3 there and nowhere else.
 	serving auth.SessionScope
+	// reason is the justification the caller typed for this session, or ""
+	// (Phase 301). Only a door that can ASK supplies one — the SSH gateway's
+	// prompt does; a database client has no channel to be asked through, so
+	// the database proxies leave it empty and a target that requires a reason
+	// refuses them. Checked and cleaned by admit, never trusted as given.
+	reason string
 	// remoteAddr is the already-resolved client address (host:port or bare
 	// host) each proxy computes before calling admit — checked against
 	// principal.IPAllowlist (Phase 118). Every call site already has this
@@ -207,11 +214,20 @@ type gates struct {
 	// fresh second factor. Targets and safes can require it on their own;
 	// store.EffectiveSessionMFA folds all three, strictest wins.
 	sessionMFA bool
+	// requireReason is PAM_REQUIRE_CONNECT_REASON (Phase 301): every session
+	// must begin with a typed justification. A target can require it on its
+	// own; store.EffectiveConnectReason folds the two.
+	requireReason bool
 	// alerter (optional) is told of every session opened to a critical
 	// target (Phase 277); nil sends no alert but the audit row is still
 	// written.
 	alerter alert.Notifier
 }
+
+// reasonJustificationRequired is the audit reason for a session refused
+// because its target requires a typed justification and the door was given
+// none — or one too short to be one.
+const reasonJustificationRequired = "justification-required"
 
 // sessionMFARefusal is the wire message for a per-session MFA refusal, the
 // same on every proxy. prompt reports whether this transport can ask for the
@@ -436,6 +452,24 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 			"target:"+target.Name+" factor:"+factor+" path:"+target.Protocol)
 	}
 
+	// 12b. A typed justification (Phase 301): when the deployment or the
+	// target requires one, the session does not start without it. After
+	// authorization and MFA, so a caller who may not reach the target is not
+	// asked to explain themselves; before the approval gate, so a missing
+	// reason never burns a single-use approval. Break-glass bypasses, as it
+	// bypasses every gate that could keep an emergency out — and is loudly
+	// audited on its own account.
+	reason := ""
+	if req.reason != "" || (store.EffectiveConnectReason(target, g.requireReason) && !principal.BreakGlass) {
+		clean, rerr := store.CleanConnectReason(req.reason)
+		switch {
+		case rerr == nil:
+			reason = clean
+		case store.EffectiveConnectReason(target, g.requireReason) && !principal.BreakGlass:
+			return admitResult{outcome: admitDenied, gate: gateConnectReason, reason: reasonJustificationRequired, target: target, cred: cred}
+		}
+	}
+
 	// 13. Approval gate (4-eyes / OT window). Break-glass bypasses. A single-use
 	// approval is BURNED by the connection it admits (consume-on-connect), even
 	// one that later fails upstream, so it can never authorize a second session.
@@ -491,6 +525,11 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// refuse rather than open an unaudited privileged session — the audit
 	// analogue of the fail-closed recording policy.
 	startAction, startDetail := req.startAudit(target, cred)
+	if reason != "" {
+		// On the row that opens the session, so "who, what, when" and "why"
+		// cannot be separated — and quoted, because it is operator-typed.
+		startDetail += " reason:" + auditField(reason, store.ConnectReasonMax)
+	}
 	if err := appendAuditErr(ctx, g.store, g.log, actor, startAction, startDetail); err != nil {
 		return admitResult{outcome: admitAuditUnavailable, gate: gateAudit, target: target, cred: cred}
 	}
