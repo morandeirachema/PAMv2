@@ -28,6 +28,14 @@ on:
 permissions:
   contents: read
 
+# `shell: bash` is not the default it looks like: unset, a step runs under
+# `bash -e`, WITHOUT pipefail — and the check is piped into tee, so a script
+# that failed on a malformed baseline would have been reported as a pass. The
+# first run on a runner showed the shell line; naming bash turns pipefail on.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   watch:
     runs-on: ubuntu-latest
