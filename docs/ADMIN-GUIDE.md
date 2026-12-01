@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#12-change-log) with each update.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–305 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–306 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
 
 > ⚠️ **Educational / pre-production.** PAMv1 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -4334,6 +4334,45 @@ Both routes need `CapReadAudit`, the gate of the audit trail itself, and each
 run is audited `report.view`. Console: main menu **36** (F9 downloads the
 CSV).
 
+**Hygiene of the privileged accounts (Phase 306).** The reports above are about
+what PAMv1 guards. This one is about PAMv1: who can administer it, and what is
+wrong with how those accounts are kept. *Reports* (menu 36) → **F6**, or:
+
+```bash
+curl -s "https://pam.example/api/reports/hygiene?days=30&max_admins=5" -H "X-API-Key: $KEY" \
+  | jq '{administrators, findings: [.findings[] | {id, severity, subjects}], not_judged}'
+```
+
+| Finding | Theme | Severity | Raised when |
+|---|---|---|---|
+| `dormant_administrator` | hygiene | high | an active administrator left no audit row of their own in the window |
+| `disabled_administrator` | hygiene | medium | a deactivated account still holds an administrator role or profile |
+| `administrator_without_second_factor` | misconfiguration | high | an active administrator has no confirmed TOTP and no security key |
+| `second_factor_not_required` | misconfiguration | medium | `PAM_MFA_REQUIRED` is off |
+| `too_many_administrators` | excessive access | medium | active administrators exceed `max_admins` (default 5) |
+| `administrator_token_never_expires` | hygiene | medium | an active administrator's token has no expiry |
+| `shared_administrator_key_in_use` | hygiene | medium | the bootstrap `PAM_API_KEY` wrote audit rows in the window |
+| `dormant_agent_key` | hygiene | medium | an enabled AI-agent key has not authenticated in the window, or ever |
+
+- **An administrator** is a stored account whose role *or permission profile*
+  holds `manage_users`. `administrators` lists them all, so the number is
+  visible even when it is under the limit.
+- **Every finding says who it is about and what to do**, in numbered steps
+  that name the console menu or the setting; the last step is how to check.
+- **`checks` names every check that ran**, and `not_judged` counts what was
+  left out on purpose: accounts and keys created inside the window, and
+  directory-provisioned administrators, whose second factor is your identity
+  provider's and cannot be seen from here.
+- **In use means any audit row of the account's own** — a change, an audited
+  read, a session, a completed sign-in. Failed logins under the name do not
+  count: that is somebody else trying it.
+- Reading the report with the bootstrap key is itself a use of the bootstrap
+  key. Check `shared_administrator_key_in_use` signed in as yourself.
+- It judges stored accounts. A directory user who is an administrator through
+  a group mapping has no row until they sign in, and is not counted.
+- It is a report: nothing alerts on a finding and nothing fixes one. Each run
+  is audited `report.view report:hygiene`.
+
 **The daily digest.** Set `PAM_REPORT_DIGEST_TO` to one or more addresses and
 PAMv1 mails a plain-text digest once a day at `PAM_REPORT_DIGEST_HOUR` (UTC,
 default 6): the last 24 hours' connections by protocol, user and target,
@@ -4357,6 +4396,11 @@ certifying the relay is inside the enclave.
 - Reports match targets by **name**: a target renamed during the window reads
   as unused under its new name, and a name reused for a new target inherits
   the old one's use.
+- "Unused" means no completed portal sign-in and no connection. A stored user
+  who signs on to the console with their **token** writes no sign-in row, so
+  an account that only manages — and never opens a session — is listed here
+  although it is in use. The hygiene report (above, Phase 306) counts any
+  activity of the account's own instead.
 
 ### 9.3 Session recordings
 
@@ -6054,6 +6098,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **Phase 306 (hygiene report).** §9.2c: *Hygiene of the privileged accounts* — the eight findings, what an administrator is, what `not_judged` means; and one limit of the unused report written down (a token sign-on writes no sign-in row). |
 | 2026-12-01 | **Phase 305 (signal reference).** §9.7: the table of signals with theme, ATT&CK technique, NIST controls and response eligibility; `GET /api/analytics/signals`; the console's F6; `finding_info.attacks` in the OCSF export. |
 | 2026-12-01 | **Phase 304 (minting standing access).** §9.7: the `access_minting` signal, its score table, what it counts and excludes, and what to do when it fires; §4: `PAM_ANALYTICS_MINT_LIMIT`. |
 | 2026-12-01 | **Phase 303 (workload identity for applications).** §7 *Workload identity instead of a key*: `PAM_APP_OIDC_ISSUER` / `_AUDIENCE` / `_JWKS_URL`, binding an application to an `oidc_subject`, what is checked on a token and why the audience matters; §4 gains the variables. |

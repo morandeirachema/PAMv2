@@ -54,7 +54,7 @@ de fósforo verde** sin concesiones, porque tocar un PAM debe *sentirse* serio.
 
 Construido fase a fase con una regla: **cada fase es funcional de principio a fin** — arranca,
 pasa los tests y se despliega como Infraestructura-como-Código. El **[roadmap](ROADMAP.md)**
-abarca de la 0 a la 227 y de la 229 a la 305, **se han entregado todas las fases**, y la release etiquetada y
+abarca de la 0 a la 227 y de la 229 a la 306, **se han entregado todas las fases**, y la release etiquetada y
 firmada con cosign vigente es la
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 la primera fue la v0.10.0, el 2026-07-28). Lo que eso suma:
@@ -167,7 +167,7 @@ resultado.
 
 ## Qué funciona hoy
 
-Fases 0–227 y 229–305, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
+Fases 0–227 y 229–306, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
 
 ### Identidad y acceso
 
@@ -598,7 +598,9 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   identidades con credencial propia —usuarios, claves de agente,
   aplicaciones— puntúa como señal de riesgo `access_minting`) y la segunda
   (305: cada señal de riesgo lleva su tema, su técnica MITRE ATT&CK, sus
-  controles NIST 800-53 y los pasos de remediación). Un
+  controles NIST 800-53 y los pasos de remediación) y la tercera (306: un
+  informe de higiene sobre las cuentas que pueden administrar el propio
+  PAMv1). Un
   flujo semanal (`vendor-watch`, fase 299) avisa con una incidencia cuando
   estos fabricantes publican notas de versión nuevas.
 

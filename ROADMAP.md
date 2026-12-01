@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–305 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–306 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,65 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 306 — Hygiene of the privileged accounts themselves (Tier 12, row 3) ✅
+
+*Tier 12's third row, from BeyondTrust Identity Security Insights 26.10.1 —
+Super Admins who are dormant, suspended or too many, an admin console that
+does not require MFA — and 26.04.1's "stale accounts with privileged
+access". PAMv1 asked those questions of every target it guards and of
+nothing it is: nothing counted who can administer it, which of them have no
+second factor, or which agent keys were never used.*
+
+- [x] **`GET /api/reports/hygiene`** (read_audit; `?days=` 1–366, default
+  30; `?max_admins=`, default 5). Eight checks, each a finding with a theme
+  — hygiene, misconfiguration, excessive access: the three the signal
+  catalog leaves unused — a severity, who it is about, and numbered steps
+  ending in a verification:
+  `dormant_administrator`, `disabled_administrator`,
+  `administrator_without_second_factor`, `second_factor_not_required`,
+  `too_many_administrators`, `administrator_token_never_expires`,
+  `shared_administrator_key_in_use`, `dormant_agent_key`.
+- [x] **An administrator** is an account whose role *or permission
+  profile* holds `manage_users`, resolved through the same tables sign-in
+  uses: whoever can mint an account can reach everything else.
+- [x] **It says what it looked at.** `checks` names every check that ran,
+  `administrators` lists who was judged, and `not_judged` counts what was
+  left out on purpose: accounts and keys created inside the window, and
+  directory-provisioned administrators, whose second factor is the identity
+  provider's.
+- [x] **"In use" is any audit row of the account's own.** A stored user
+  signs on to the console with a token, which writes no `login` row, so by
+  the unused report's definition — a sign-in or an opened session — an
+  administrator who managed users all day read as dormant. The first
+  browser run showed it. Failed and challenged logins do not count: they
+  carry a name nobody proved.
+- [x] **Without reading the trail.** `AuditStore.AuditActivityByActor`
+  counts rows per actor in the store (a `GROUP BY` in Postgres), keeping
+  Phase 281's rule that a report does not load a window. Store surface
+  257 → **258**.
+- [x] **Console**: *Reports* shows a summary line; F6 opens *Privileged
+  Account Hygiene*, option 5 displays a finding.
+- [x] **Proven**: a deployment wrong in all eight ways raises all eight with
+  the right subjects; a clean one raises none and still names its checks;
+  through the real API a profile holding `manage_users` counts and a plain
+  user does not; every menu number and setting a step cites exists; the
+  screens were driven in a browser.
+- [x] **Living docs**: low-level (routes, store, change log), high-level,
+  ADMIN-GUIDE §9.2c, CODE-GUIDE, README Tier 12 row.
+
+Limits, stated. It judges **stored** accounts: a directory user who becomes
+an administrator through a group mapping has no row until they sign in, and
+is not counted. A second factor means one enrolled *here*. Five is a
+default, not a rule. The findings are a report somebody has to read —
+nothing alerts on them and nothing fixes them. The store query is **not
+verified against PostgreSQL locally**; the live-Postgres CI job runs its
+contract test. And the older unused report still means "no sign-in and no
+session", so it lists an account that only ever works with its token at the
+console; that definition was left as documented and the limit is now
+written down.
 
 ---
 
