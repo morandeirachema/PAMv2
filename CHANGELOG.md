@@ -18,6 +18,17 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ## [Unreleased]
 
+### Added
+
+- **Rotation pre-validation** (Phase 292, `PAM_ROTATE_PREVALIDATE`, default
+  off). Before a rotation changes anything, every declared dependent of the
+  account is checked: its host and name, command control over its update,
+  the managing account, and a read-only query over WinRM as that account. A
+  dependent that is not ready refuses the rotation with `424` and
+  `credential.rotate_prevalidation_failed`; the target, the vault and every
+  dependent are untouched. A pass is audited as
+  `credential.rotate_prevalidated`.
+
 ### Changed
 
 - **Go modules, 2026-12-01** (#491): `aws-sdk-go-v2/config` 1.33.20 →
@@ -32,6 +43,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Fixed
 
+- **A dependent's refused update was audited as done.** Propagation after a
+  rotation discarded the WinRM exit code, so `sc.exe config` answering 1060
+  (no such service) wrote `credential.dependency_updated`. It now writes
+  `credential.dependency_failed reason:command-exit exit:<n>`. Expect that
+  action where a stale dependency row used to pass silently.
 - **A flaky proxy test** (`TestSFTPCaptureRefusesReusedRequestID`) no
   longer depends on timing. The proxy is unchanged.
 

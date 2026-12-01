@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-11-22 · Reflects: Phases 0–227 and 229–291, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–292, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 292 (rotation pre-validation) documented: ARCHITECTURE-LOW-LEVEL (env table, audit vocabulary, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE (dependent accounts), SYSADMIN-GUIDE §6.5, CODE-GUIDE, RELATED-PROJECTS, README Tier 11 (new: the Idira / 2026 Magic Quadrant Leaders pass). |
 | 2026-11-22 | Phase 291 (v0.0.81): every `Reflects:` header, both READMEs' ranges and the banner through 291; the release token above; README gains a TL;DR. |
 | 2026-11-22 | Phase 290 (the repository audit) documented: ADMIN-GUIDE (magic links, `PAM_TRUSTED_PROXY_HOPS`, the identity guard, purge), ARCHITECTURE-LOW-LEVEL, ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE; every `Reflects:` header and both READMEs' ranges to 290. |
 | 2026-11-21 | Phase 289 (v0.0.80): every `Reflects:` header, both READMEs' ranges and the banner through 289; the release token above. |

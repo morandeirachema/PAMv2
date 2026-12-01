@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#12-change-log) with each update.
 >
-> Last updated: 2026-11-22 · Reflects: Phases 0–227 and 229–291 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–292 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
 
 > ⚠️ **Educational / pre-production.** PAMv1 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -340,6 +340,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_LOG_FORMAT` | | `json` | `json` (for SIEM) \| `text` (for humans). |
 | `PAM_ROTATE_INTERVAL_MIN` | | `0` (off) | Credential-lifecycle worker interval (minutes). |
 | `PAM_ROTATE_MAX_AGE_HOURS` | | `0` (report) | Auto-rotate password credentials older than this. |
+| `PAM_ROTATE_PREVALIDATE` | | `false` | Before a rotation changes anything, check every declared dependent of the credential and refuse the rotation — `424`, nothing changed — if one is not ready (Phase 292; see *Dependent accounts*). |
 | `PAM_ROTATE_AFTER_SESSION` | | `false` | Rotate a credential **as soon as the proxied session that used it ends**, so a secret can never be reused in a second session (this is also what forces rotation after a break-glass session). Zero-standing-privilege `ssh_ca` credentials are skipped — there is no stored secret. See §6. |
 | `PAM_REQUIRE_APPROVAL` | | `false` | OT: gate every target behind an approved access request (4-eyes). |
 | `PAM_APPROVAL_WINDOW_MIN` | | `60` | How long an approved access request stays valid. |
@@ -2516,7 +2517,67 @@ re-vaults it, then runs the appropriate WinRM command on each consumer's host
 (`sc.exe config` / `schtasks /Change /RP` / `appcmd …processModel.password`) with
 the new secret. A propagation failure is audited (`credential.dependency_failed`)
 but does **not** fail the rotation — the new secret is already vaulted, so the
-fix is to update the stale consumer, not to roll back.
+fix is to update the stale consumer, not to roll back. "Failure" includes a
+command the host ran and refused: `sc.exe config` answering 1060 for a service
+that no longer exists is `credential.dependency_failed reason:command-exit
+exit:1060` (before Phase 292 the exit code was discarded and that update was
+audited as done).
+
+**Check the consumers first (Phase 292).** Finding out after the rotation is
+finding out too late: the consumer is already holding a dead password, and its
+next restart is an outage. Set
+
+```bash
+PAM_ROTATE_PREVALIDATE=true      # default false
+```
+
+and every rotation — manual, scheduled, after a session, at check-in, from
+reconciliation or from an AI agent — first checks each declared consumer while
+the **old** secret is still the valid one:
+
+1. the host and the name are usable;
+2. command control would not refuse the update (a dry run — it writes no
+   `command.blocked` row);
+3. the account that will make the change resolves (the management credential,
+   if you declared one);
+4. a **read-only query** run over WinRM as that account connects, logs on and
+   finds the consumer: `sc.exe qc`, `schtasks /Query /TN`, or
+   `appcmd list apppool`.
+
+If any consumer fails any step, the rotation is refused with **`424 Failed
+Dependency`** and nothing has changed — not the target, not the vault, not the
+healthy consumers:
+
+```json
+{"error":"rotation pre-validation failed: 1 of 2 dependent(s) not ready, nothing was changed: scheduled_task:\"Nightly\"@\"app-02\" reason:unreachable-or-login-refused"}
+```
+
+| Reason | What to fix |
+|---|---|
+| `unreachable-or-login-refused` | the host is down, WinRM is not listening, or the managing account cannot log on (the transport error is in the server log, not the audit trail) |
+| `consumer-not-found exit:<n>` | the service, task or app pool was renamed or removed — correct or delete the dependency |
+| `update-blocked-by-command-control` | `PAM_COMMAND_DENY_FILE` matches the update command, or `PAM_COMMAND_ALLOW_FILE` omits it |
+| `probe-blocked-by-command-control` | the same, for the read-only query (this one is a real attempt and is audited as `command.blocked`) |
+| `management-credential-…` | the declared management credential is missing, holds no password, or cannot be decrypted |
+| `winrm-not-configured` · `invalid-host` · `unusable-kind-or-name` | configuration |
+| `dependency-list-unavailable` | the store could not be read; the rotation is refused rather than run unchecked |
+
+The refusal is audited once as `credential.rotate_prevalidation_failed`
+(`checked:2 failed:1 …`), and a pass as `credential.rotate_prevalidated`. A
+refused rotation writes no `credential.rotate_started` and no
+`credential.rotate_failed`, because nothing was attempted — alert on the
+pre-validation action, not only on the failure one. A scheduled rotation that
+keeps being refused leaves the password ageing: that is the cost of the
+setting, and the reason to fix or delete a stale dependency rather than leave
+it.
+
+Two things it does not promise. It is a check, not a lock — a host can fail
+between the query and the update, which is why each consumer is still audited
+on its own afterwards. And a consumer **without** a management credential is
+queried with the account's *current* password (the new one does not exist yet):
+that proves the account can manage the host, not that the host will accept the
+next password. Leave it off until `credential.dependency_failed` is quiet; one
+stale dependency row would otherwise stop that credential's rotations.
 
 **Which account does the updating (Phase 61).** `management_credential_id` names
 the credential PAMv1 **logs into that host as** to make the change. Set it.
@@ -5509,6 +5570,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **Phase 292 (rotation pre-validation).** Dependent accounts: `PAM_ROTATE_PREVALIDATE` checks every consumer before a rotation and refuses it with `424` if one is not ready, with a table of reasons; a consumer's update that the host refused is `credential.dependency_failed reason:command-exit`, no longer audited as done. |
 | 2026-11-22 | **Phase 290 (the repository audit).** Approvals: a magic link counts as its creator's approval. §4: `PAM_TRUSTED_PROXY_HOPS` reads every `X-Forwarded-For` line and also feeds the IP allowlist. §7: update, lock, unlock and delete take the guard rotation had. §9.3: purge verifies the whole archive and refuses a failed export; recording transfers run under a two-hour deadline. |
 | 2026-10-17 | The dependent-account and restriction-rule sections name their list and delete routes (`GET`/`DELETE /api/credentials/{id}/dependencies`, `GET`/`DELETE /api/restriction-rules`), which only the generated diagrams doc listed. |
 | 2026-10-17 | §4 gains the four variables it never mentioned: `PAM_SECRETS_PROVIDER`, `PAM_ANALYTICS_BASELINE_DAYS`, `PAM_ANALYTICS_AUTO_STEPUP` and `PAM_REQUIRE_TARGET_GRANT`. The `.env.example` it points to for full descriptions now lists every variable, as it claims (53 had been missing), and the Kubernetes ConfigMap/Secret pair matches it (about 90 had been missing). |

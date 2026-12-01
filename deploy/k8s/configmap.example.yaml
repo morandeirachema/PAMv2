@@ -167,6 +167,7 @@ data:
   # PAM_ROTATE_INTERVAL_MIN: "0"         # 0 = worker off
   # PAM_ROTATE_MAX_AGE_HOURS: "0"        # 0 = report only, never auto-rotate
   # PAM_ROTATE_AFTER_SESSION: "false"
+  # PAM_ROTATE_PREVALIDATE: "false"      # check every dependent before a rotation; one not ready refuses it
   # PAM_REVEAL_DISABLED: "false"         # make reveal break-glass-only
 
   # --- Threat analytics ----------------------------------------------------
