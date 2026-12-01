@@ -711,7 +711,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 243 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 252 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -803,6 +803,8 @@ The 243 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/me` | authenticated |
 | GET | `/api/me/login-sessions` | authenticated |
 | DELETE | `/api/me/login-sessions/{id}` | authenticated |
+| GET | `/api/me/recording-collections` | authenticated |
+| GET | `/api/me/recording-collections/{id}/recordings/{name}` | authenticated |
 | DELETE | `/api/mfa` | authenticated |
 | GET | `/api/mfa` | authenticated |
 | POST | `/api/mfa/enroll` | authenticated |
@@ -819,6 +821,13 @@ The 243 routes registered on the API mux, with the capability or guard each enfo
 | DELETE | `/api/profiles/{id}` | CapManageUsers |
 | POST | `/api/rdp-token` | CapConnect |
 | GET | `/api/reconcile` | CapManageCredentials |
+| GET | `/api/recording-collections` | CapReadAudit |
+| POST | `/api/recording-collections` | CapManageUsers |
+| DELETE | `/api/recording-collections/{id}` | CapManageUsers |
+| POST | `/api/recording-collections/{id}/members` | CapManageUsers |
+| DELETE | `/api/recording-collections/{id}/members/{username}` | CapManageUsers |
+| POST | `/api/recording-collections/{id}/recordings` | CapManageUsers |
+| DELETE | `/api/recording-collections/{id}/recordings/{name}` | CapManageUsers |
 | GET | `/api/recordings` | CapReadAudit |
 | GET | `/api/recordings/archive` | CapReadAudit |
 | POST | `/api/recordings/archive` | CapManageUsers |
