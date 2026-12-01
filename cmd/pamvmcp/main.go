@@ -361,6 +361,13 @@ func run() error {
 					} else if n > 0 {
 						log.Info("idle modern runs ended", "count", n)
 					}
+					// Budget windows and run taints nothing can read any more
+					// (Phase 64).
+					if n, err := api.SweepAcross(ctx, st, now); err != nil {
+						log.Error("policy state sweep failed", "err", err)
+					} else if n > 0 {
+						log.Info("old budget windows and run taints forgotten", "count", n)
+					}
 				}
 			}
 		}()

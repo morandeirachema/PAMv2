@@ -42,6 +42,8 @@ type Memstore struct {
 	signins      map[string]store.SignInState   // Phase 52, keyed by state hash
 	modernRuns   map[string]modernRun           // Phase 55, keyed by run key
 	stoppedRuns  map[string]store.StoppedRun    // Phase 57
+	budgets      map[budgetKey]int              // Phase 64
+	taints       map[string]store.RunTaint      // Phase 64
 	signals      map[signalKey]store.SubjectSignal
 	spentSETs    map[signalKey]time.Time
 	plans        map[string]store.Plan       // Phase 58, by the request_plan call
@@ -73,6 +75,8 @@ func New() *Memstore {
 		signins:     map[string]store.SignInState{},
 		modernRuns:  map[string]modernRun{},
 		stoppedRuns: map[string]store.StoppedRun{},
+		budgets:     map[budgetKey]int{},
+		taints:      map[string]store.RunTaint{},
 		signals:     map[signalKey]store.SubjectSignal{},
 		spentSETs:   map[signalKey]time.Time{},
 		plans:       map[string]store.Plan{},

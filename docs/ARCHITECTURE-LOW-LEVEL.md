@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–63 shipped (v0.1.64). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -2058,6 +2058,63 @@ Issuer: c.AuthIssuer}` for `Minter.TokenAs`, which `Token` now calls with a Basi
 start). No route and no action; two request fields (`auth`, `issuer`), one response field
 (`client_auth`), three row fields.
 
+### 2.42 Policy across calls (`policy/across.go`, `broker/across.go`, `api/across.go`) ✅
+
+Phase 64. The engine judged one call; four things reach past it, and none widens a rule.
+
+**The language** (`policy`). `Rule.After{Tool, Same, WithinMinutes}`, `Rule.Monitor`,
+`Rule.Budget{Calls, PerMinutes, Of}`, and the file's `taint:` section
+(`Taint{Approvers, Untrusted, Trusted, Privileged}`). `Load` refuses: `after` on an `allow`, a
+tool that is not a tool or is reserved, a scope other than `run`/`user`, a window outside
+1..`MaxAfterMinutes`; a budget on anything but an `allow`, on a monitor rule, out of bounds, or
+`of: tool` on a rule naming none; a taint section with no approvers, a name that is not a
+tool, one listed both trusted and untrusted, a native tool under `trusted`. `caller.run_tainted`
+joins `callerFields` (always present, `"true"`/`"false"`).
+
+`Engine.Decide(caller, tool, args, Facts)` replaces the body of `Evaluate`, which is `Decide`
+with no facts. Per rule, after the caller and argument match:
+- `After`: with no `Facts.Happened`, or an error from it, the decision is a **deny under that
+  rule** (`ReasonRecordUnread`); when the earlier call did not happen the rule is passed over;
+- `Monitor`: the match is appended to `Decision.Monitored` and the loop goes on;
+- the deciding rule: an `allow` carries its `Budget` (and `BudgetTool` for `of: tool`), and when
+  `caller.RunTainted && Privileged(tool)` becomes `require_approval` with the taint section's
+  approvers, `ReasonTainted` and `Decision.Tainted`.
+
+`MayEverAllow` passes over monitor rules and treats a rule with `After` as conditional.
+`UntrustedOutput(tool)` is a listed tool or an upstream one (`__`) not listed as trusted;
+`Privileged(tool)` is `delegate` or a listed tool; both false without a taint section.
+
+**The broker.** `WithAcross(AcrossStore)` and `WithOnPolicyEvent`. `decide(ctx, id, run, tool,
+args)` is `DecideAt` at now: it reads the run's taint (`GetRunTaint`, only when the policy has a
+taint section; an unreadable state is `ErrPolicyState`) and gives the engine `Happened`, which
+is `happened`: `FindChain` over `broker.tool_call.requested` rows since the window's start,
+narrowed by `tool:"…"` and by the run (`SessionID`), the person (` user:"…"`) or, for an agent
+on its own, the actor; each row is then parsed (`ParseFields`) and held to the tool and the
+user exactly. `ProcessCall`, `processPlan`, `judgePlan` and `refusedNow` all decide through it.
+In `ProcessCall`: an error is `failed` (`policy state unavailable; call refused`);
+`reportMonitored` hands each match on; an `allow` runs `spendBudget` first (`SpendBudget` with
+the key `rule|tool` NUL agent NUL id and the window `now.Truncate(window)`; exhausted is
+`denied`, an error `failed`). `execute` calls `taint` before the `requested` row: an untrusted
+tool marks its run (`TaintRun`), and a mark that cannot be written refuses the call.
+`DecideAt(…, at)` judges as of a moment: rows before `at`, and a taint no later than it.
+
+**The api.** `onPolicyEvent` writes `policy.monitor_matched` (alerted),
+`policy.budget_exhausted` (alerted) and `run.tainted` (not alerted) under the agent.
+`evaluatePolicy` takes `session` and answers `monitored`, `tainted`, `budget`; `rehearse`
+judges each row with `DecideAt(…, ev.TS)` in the row's own run, and an unreadable state ends
+the replay. `getRun` adds `tainted`. `SweepAcross` forgets budget windows past the longest
+window plus a day and taints past ninety days. `activity.Propose` keeps a monitor rule as it
+is, carries `after` and `budget`, never splits a budget over every tool, and the proposal's
+YAML carries the taint section (`Proposal.Taint`).
+
+**The store.** `AcrossStore`: `FindChain(ChainQuery)` (newest first; `strpos` on the detail in
+pgstore, so a fragment is never a pattern), `SpendBudget` (one `INSERT … ON CONFLICT DO UPDATE
+… WHERE used < limit RETURNING`), `SweepBudgets`, `TaintRun` (insert-if-absent), `GetRunTaint`,
+`SweepRunTaints`. Migration `0048_across_calls` (`rule_budgets`, `tainted_runs`); storetest
+`across`; `Reset` truncates both.
+
+Three actions, no route, no env var.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2202,6 +2259,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `oauth.client_key_rotated` | 56 | actor is the administrator; `from:` and `to:` name the keys (their RFC 7638 thumbprints) PAMvMCP signs its client assertions with; through `mustAudit`, the key list put back when the trail is down |
 | `oauth.scope_challenged` | 56 | actor is the agent; an upstream reached through an oauth_login answered `insufficient_scope`: `target:`, `cred:`, whom the login is for, `scope:` (what the challenge named, quoted, bounded). Alerted. An OCSF finding |
 | `run.stopped` | 57 | actor is the approver or administrator; `run:`, `agent:`, `by:`, `reason:` (quoted, bounded); through `mustAudit`, the stop taken back when the trail is down; alerted |
+| `policy.monitor_matched` / `policy.budget_exhausted` / `run.tainted` | 64 | actor is the agent. A rule marked `monitor` matched and decided nothing: `rule:`, `would:` (the effect it would have had), `tool:`, `call:`, `session:`, `owner:`, `reason:`; alerted. A rule's budget refused a call: `rule:`, `of:` (`rule` or `tool`), `tool:`, `call:`, `session:`, `owner:`, `calls:`, `per_minutes:`, `used:`, `until:`; alerted, and the call's own row is `broker.tool_call.denied`. A run executed a tool whose output is untrusted, once per run: `tool:`, `call:`, `session:`, `owner:`; not alerted. The first two are OCSF findings |
 | `signal.received` | 57 | actor `system`; an identity provider's Security Event Token acted on: `issuer:`, `jti:`, `events:` (e.g. `caep:session-revoked`), `subject:`, `format:`, `effects:` (what was done: tokens refused before a time, a subject refused or accepted again, parked calls withdrawn, delegations revoked, an agent suspended); through `mustAudit`, the jti given back when the trail is down; alerted when anything was done |
 | `signal.refused` | 57 | actor `anonymous`; a SET that was not accepted (`ip:`, `reason:`), at most once a minute per address. An OCSF finding |
 | `oauth.token_rotated` | 48 | actor `system`; the authorization server rotated the refresh token and the vault was updated to match (`target:`, `cred:`, whom it is for). A swap that failed is `upstream.token_failed`, which is also what a refresh the server refuses writes, under the agent |
@@ -2500,6 +2558,13 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     own private network), and connected to by the address that was checked. Nothing is sent
     for a refused fetch. A consent is asked over https. A scope that grows is on the record
     as growing. A client that can sign holds no secret.
+56. What policy reads across calls is never guessed, and never widens (Phase 64). A rule that
+    reads the record denies the call when the record cannot be read; a budget that cannot be
+    counted, and a run whose taint cannot be read or written, refuse the call. An earlier call
+    may refuse or park a call and never allow one; a monitor rule lets through only what the
+    rules after it do; a budget is counted and bounded in one step on every replica; a run is
+    tainted before the untrusted tool runs, once, and its privileged calls then wait for a
+    human whatever rule allowed them.
 
 ## 7. Testing
 
@@ -2537,6 +2602,18 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 64:
+  - `policy.TestSeparationOfDuties`, `TestMonitorRules`, `TestBudgetAndTaintOnTheDecision`,
+    `TestAcrossCallsRefusedAtLoad`.
+  - `broker.TestAcrossCallsFailClosed` (the record, the budget, the taint and the run's state
+    each unreadable; a broker given no state), `TestAcrossCallsInTheLoop`.
+  - `api.TestSeparationOfDutiesAcrossCalls` (refused for the person who created and allowed
+    for another; a refused creation counts for nothing; a rule about the run; the approval
+    asked again of the same record; the rehearsal as of each row; the what-if),
+    `TestMonitorRuleRecordsAndLetsThrough`, `TestRuleBudgets`, `TestBudgetUnderARace`,
+    `TestTaintedRunNeedsAHuman` (both protocol eras).
+  - `activity.TestProposeCarriesPolicyAcrossCalls`; storetest `across` (a hundred racing uses
+    of ten). Forty-seven mutation probes, each failing a named test.
 - Phase 63:
   - `netguard.TestClass`, `TestCheck` (what each kind of target may be told to reach),
     `TestNormalizeHost`, `TestNothingIsSentWhenRefused` (a live server sees no connection),
@@ -2615,6 +2692,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§2.42, §5 `policy.monitor_matched`, `policy.budget_exhausted`, `run.tainted`, §6 invariant 56). `policy`: `After`, `Budget`, `Taint`, `Monitored`, `Facts`, `Engine.Decide`, `Taint()`, `UntrustedOutput`, `Privileged`, `Caller.RunTainted`, `Decision.Monitored`/`Budget`/`BudgetTool`/`Tainted`. `broker`: `AcrossStore`, `WithAcross`, `WithOnPolicyEvent`, `PolicyEvent`, `DecideAt`, `decide`, `happened`, `spendBudget`, `taint`, `ErrPolicyState`. `api/across.go` (`onPolicyEvent`, `SweepAcross`); `verdict.Monitored`/`Tainted`/`Budget`. `store.AcrossStore`, `ChainQuery`, `RunTaint` (migration `0048_across_calls`). `activity.ProposedRule.After`/`Monitor`/`Budget`, `Proposal.Taint`. |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward (§2.41, §4 `PAM_OAUTH_PRIVATE_HOSTS`, §5 `scope_had:`/`scope_added:` and `auth:`/`issuer:`, §6 invariant 55). New package `netguard` (`Class`, `Guard`, `Check`, `Transport`, `WithHome`, `NormalizeHost`, `Refused`); `oauthcc.Config.Guard`, `NewNamedHTTPClient`, `Minter.named`, `TokenAs`; `oauthlogin.Finder.guard`, `consentURL`, the early endpoint check; `api.Options.NetGuard`, `scopesBeyond`, `loginSecret.StepUpOf`/`Had`; `store.Credential.ClientAuth` (migration `0047_client_auth`); `config.OAuthPrivateHosts`. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§2.40, §2.2, §5 `actors:` and `actor_issuer:`, §6 invariant 54). `jwtid`: `types.go` (`mediaType`, `bearerType`, `present`, `Printable`), `actors.go` (`Actor`, `actorsOf`, `renderActors`, `MaxActors`, `MaxActorsBytes`, `ValidActorIssuer`), `spiffe.go` (`SPIFFE`, `refreshHint`, `validTrustDomain`, `trustDomainOf`, `spiffeIDIn`, `Verifier.SPIFFE`, `SPIFFEID`); `header.Crit`, `payload.Act`, `signedRaw(…, frontDoor)` (`signedTyped` gone), `Claims.ActorIssuer`/`Actors`, `Claims.Issuer` from the configuration, `parseJWKS(raw, bundle)`, `issuerState.maxAge`/`keyAge`. `agentid.Identity.Actors`, binding and signals by actor issuer, `ResolveDelegation`'s one-list check. `broker.userField` writes `actors:` (`MaxActorsRunes`). `store.AgentKey.ActorIssuer`, `ParkedCall.Actors`, `Delegation.Actors`, `GetAgentKeyByBinding(issuer, actorIssuer, subject)`, migration `0046_actors`. `api`: `agentBinding.ActorIssuer`, `agentsNamedAt`. Before it, gap G74 (§2.15): keys from a URL age out after five minutes. |
 | 2026-12-01 | **Phase 61 (v0.1.62).** The seventh review, G69–G73 (§6 invariant 50 extended; §5 `.resumed` and `db.role_drop_failed`). `broker.VersionedTool`, `toolVersion`, `ReasonToolChanged`, `ParkedCall.ToolVersion`, `PlanStep.ToolVersion`, `StepMatch.ToolVersion` (migration `0045_tool_version`); `upstreamTool.ToolVersion`; `sealedOutcome.ArgsHash` and `Call.argsHash`; reserved tools name their run first; `dropMinted`, `pendingDropSay`. |

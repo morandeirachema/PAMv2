@@ -38,6 +38,9 @@ var findingExact = map[string]bool{
 	store.ActionAgentSuspended:    true,
 	// Phase 33: a request outside an http target's allow list.
 	store.ActionHTTPBlocked: true,
+	// Phase 64: a rule's budget refused a call; a rule on trial matched one.
+	store.ActionRuleBudgetExhausted: true,
+	store.ActionPolicyMonitored:     true,
 	// Phase 40: a k8s_* call into a namespace its grant does not name.
 	store.ActionK8sBlocked: true,
 	// Phase 35: a login minted for one call outlived it.

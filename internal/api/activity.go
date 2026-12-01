@@ -299,6 +299,7 @@ func (s *Server) getLeastPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := activity.Propose(m, live.Rules())
+	p.Taint = live.Taint() // carried as it is: a proposal without it would be wider (Phase 64)
 	header := fmt.Sprintf("The narrowest policy that would have allowed what was done from %s to %s,\n"+
 		"proposed by PAMvMCP from the record and never applied by it: rehearse it, read it,\n"+
 		"and adopt it only by editing the policy file. %d executed call(s); %d rule(s) narrowed, %d refused.",

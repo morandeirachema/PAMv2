@@ -101,9 +101,15 @@ const (
 	// Phase 57: a human stopped one run; an identity provider's Security
 	// Event Token was acted on, or refused (a forged, misaddressed, stale or
 	// unparseable one).
-	ActionRunStopped     = "run.stopped"
-	ActionSignalReceived = "signal.received"
-	ActionSignalRefused  = "signal.refused"
+	ActionRunStopped = "run.stopped"
+	// Policy across calls (Phase 64): a rule marked monitor matched a call
+	// and decided nothing; a rule's budget refused a call; a run executed a
+	// tool whose output is untrusted.
+	ActionPolicyMonitored     = "policy.monitor_matched"
+	ActionRuleBudgetExhausted = "policy.budget_exhausted"
+	ActionRunTainted          = "run.tainted"
+	ActionSignalReceived      = "signal.received"
+	ActionSignalRefused       = "signal.refused"
 	// Phase 50: an administrator bound a human to a subject they sign in
 	// with at a `delegation: user` issuer, or removed such a binding.
 	ActionUserSubjectBound   = "user.subject_bound"

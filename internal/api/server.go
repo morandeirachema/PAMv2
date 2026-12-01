@@ -274,6 +274,8 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		opts.Broker.WithRunStop(s.runStopped)                    // Phase 57
 		opts.Broker.WithPlans(st)                                // Phase 58
 		opts.Broker.WithOnUsed(s.onUsed)                         // Phase 59: what each agent uses
+		opts.Broker.WithAcross(st)                               // Phase 64: policy across calls
+		opts.Broker.WithOnPolicyEvent(s.onPolicyEvent)
 		if opts.ResultRetention > 0 {
 			opts.Broker.WithOnExecuted(s.recordResult) // Phase 32: session recording
 		}

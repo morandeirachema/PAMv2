@@ -169,11 +169,16 @@ type Caller struct {
 	// since Phase 58: what an administrator wrote the agent is for, never
 	// what the agent declares. Absent when none was recorded.
 	Purpose string
+	// RunTainted says the call's run has executed a tool whose output is
+	// untrusted (Phase 64). It is the broker's reading of the run's state,
+	// never anything the agent says. Always present, "true" or "false", so a
+	// rule can name either.
+	RunTainted bool
 }
 
 // callerFields are the `caller.*` attributes a condition may read, listed once
 // so Load can refuse a rule naming one that does not exist.
-var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer", "purpose"}
+var callerFields = []string{"agent", "on_behalf_of", "identity_kind", "agent_kind", "environment", "delegator", "actor_chain", "user", "user_issuer", "purpose", "run_tainted"}
 
 func (c Caller) attr(field string) (string, bool) {
 	switch field {
@@ -200,6 +205,8 @@ func (c Caller) attr(field string) (string, bool) {
 		return c.UserIssuer, c.User != "" && c.UserIssuer != ""
 	case "purpose":
 		return c.Purpose, c.Purpose != ""
+	case "run_tainted":
+		return strconv.FormatBool(c.RunTainted), true
 	}
 	return "", false
 }
@@ -223,6 +230,10 @@ type Rule struct {
 	Scope      string               `yaml:"scope"`
 	TTLSeconds int                  `yaml:"ttl_seconds"`
 	Reason     string               `yaml:"reason"`
+	// After, Monitor and Budget are policy across calls (Phase 64, across.go).
+	After   *After  `yaml:"after"`
+	Monitor bool    `yaml:"monitor"`
+	Budget  *Budget `yaml:"budget"`
 }
 
 // matchesCaller reports whether the rule's principal side admits the caller.
@@ -250,15 +261,28 @@ type Decision struct {
 	TTL       time.Duration // the rule's ttl_seconds, zero when unset
 	Approvers []string
 	Reason    string
+	// Monitored are the rules marked monitor that matched before the rule
+	// that decided, in order (Phase 64): each is recorded, none decided.
+	Monitored []Monitored
+	// Budget is the deciding allow rule's budget, nil when it has none; the
+	// caller spends it before the call runs. BudgetTool is the rule's tool
+	// when the budget counts the tool.
+	Budget     *Budget
+	BudgetTool string
+	// Tainted says the verdict was an allow that a tainted run's privileged
+	// call turned into an approval: Approvers are then the taint section's.
+	Tainted bool
 }
 
 // Engine holds an ordered, validated rule set.
 type Engine struct {
 	rules []Rule
+	taint *Taint
 }
 
 type policyFile struct {
 	Rules []Rule `yaml:"rules"`
+	Taint *Taint `yaml:"taint"`
 }
 
 // LoadFile loads a policy from disk.
@@ -336,15 +360,34 @@ func Load(r io.Reader) (*Engine, error) {
 		if _, err := renderScope(r.Scope, nil, true); err != nil {
 			return nil, fmt.Errorf("policy: rule %q: %w", r.ID, err)
 		}
+		if err := validateAfter(r.ID, r); err != nil {
+			return nil, err
+		}
+		if err := validateBudget(r.ID, r); err != nil {
+			return nil, err
+		}
 	}
-	return &Engine{rules: f.Rules}, nil
+	if err := validateTaint(f.Taint); err != nil {
+		return nil, err
+	}
+	return &Engine{rules: f.Rules, taint: f.Taint}, nil
 }
 
 // Rules returns a copy of the rule set, for display.
 func (e *Engine) Rules() []Rule { return append([]Rule(nil), e.rules...) }
 
-// Evaluate returns the first matching rule's decision, or an implicit deny.
+// Evaluate is Decide with no record to read: for a caller that has none. A
+// rule that reads the record refuses the call there.
 func (e *Engine) Evaluate(c Caller, tool string, args map[string]any) Decision {
+	return e.Decide(c, tool, args, Facts{})
+}
+
+// Decide returns the first matching rule's decision, or an implicit deny.
+// facts is the record a rule's `after` reads (Phase 64): a rule that asks and
+// cannot be answered denies the call, since the rule that would have refused
+// or parked it cannot be told apart from one that would not.
+func (e *Engine) Decide(c Caller, tool string, args map[string]any, facts Facts) Decision {
+	var monitored []Monitored
 	for _, r := range e.rules {
 		if r.Tool != "" && r.Tool != tool {
 			continue
@@ -352,30 +395,62 @@ func (e *Engine) Evaluate(c Caller, tool string, args map[string]any) Decision {
 		if !r.matchesCaller(c) || !r.matchesArgs(c, args) {
 			continue
 		}
-		d := Decision{RuleID: r.ID, Effect: r.Effect, Approvers: r.Approvers, Reason: r.Reason, TTL: time.Duration(r.TTLSeconds) * time.Second}
+		if a := r.After; a != nil {
+			if facts.Happened == nil {
+				return Decision{RuleID: r.ID, Effect: EffectDeny, Reason: ReasonRecordUnread, Monitored: monitored}
+			}
+			happened, err := facts.Happened(a.Tool, a.Same, facts.now().Add(-time.Duration(a.WithinMinutes)*time.Minute))
+			if err != nil {
+				return Decision{RuleID: r.ID, Effect: EffectDeny, Reason: ReasonRecordUnread, Monitored: monitored}
+			}
+			if !happened {
+				continue
+			}
+		}
+		if r.Monitor {
+			// Recorded, and the call goes on to the rules after it.
+			monitored = append(monitored, Monitored{RuleID: r.ID, Effect: r.Effect, Reason: r.Reason})
+			continue
+		}
+		d := Decision{RuleID: r.ID, Effect: r.Effect, Approvers: r.Approvers, Reason: r.Reason, TTL: time.Duration(r.TTLSeconds) * time.Second, Monitored: monitored}
 		if r.Effect != EffectDeny && r.Scope != "" {
 			scope, err := renderScope(r.Scope, args, false)
 			if err != nil {
 				// The rule asserts an argument the call did not carry: fail closed.
-				return Decision{RuleID: r.ID, Effect: EffectDeny, Reason: err.Error()}
+				return Decision{RuleID: r.ID, Effect: EffectDeny, Reason: err.Error(), Monitored: monitored}
 			}
 			d.Scope = scope
 		}
+		if r.Effect == EffectAllow {
+			if r.Budget != nil {
+				b := *r.Budget
+				d.Budget = &b
+				if b.Of == OfTool {
+					d.BudgetTool = r.Tool
+				}
+			}
+			// A run that has read untrusted content does not make a privileged
+			// call on a rule's word alone.
+			if c.RunTainted && e.Privileged(tool) {
+				d.Effect, d.Approvers, d.Reason, d.Tainted = EffectRequireApproval, slices.Clone(e.taint.Approvers), ReasonTainted, true
+			}
+		}
 		return d
 	}
-	return Decision{Effect: EffectDeny, Reason: "no matching policy rule"}
+	return Decision{Effect: EffectDeny, Reason: "no matching policy rule", Monitored: monitored}
 }
 
 // MayEverAllow reports whether some rule could, for some arguments, admit this
 // caller to this tool. It narrows a LISTING, never a call: tools/call still
 // evaluates policy in full. A rule with no conditions is decisive in order; a
-// conditional non-deny rule means "possibly".
+// conditional non-deny rule means "possibly". A monitor rule decides nothing
+// and is passed over; a rule that reads the record is conditional.
 func (e *Engine) MayEverAllow(c Caller, tool string) bool {
 	for _, r := range e.rules {
-		if (r.Tool != "" && r.Tool != tool) || !r.matchesCaller(c) {
+		if (r.Tool != "" && r.Tool != tool) || !r.matchesCaller(c) || r.Monitor {
 			continue
 		}
-		if len(r.When) == 0 {
+		if len(r.When) == 0 && r.After == nil {
 			return r.Effect != EffectDeny
 		}
 		if r.Effect != EffectDeny {

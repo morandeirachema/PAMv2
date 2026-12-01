@@ -180,6 +180,11 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	// A run that has read untrusted content says so, and what tainted it
+	// (Phase 64).
+	if t, err := s.store.GetRunTaint(r.Context(), sess); err == nil {
+		run["tainted"] = t
+	}
 	writeJSON(w, http.StatusOK, run)
 }
 

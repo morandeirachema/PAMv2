@@ -269,3 +269,47 @@ rules:
   #   tool: list_targets
   #   when: { caller.delegator: sre-copilot }
   #   effect: allow
+
+  # Policy across calls (Phase 64). Each of these narrows; none widens a rule.
+  # (Commented out: adapt the tool names to yours. An `after` rule goes BEFORE
+  # the rule that allows its tool.)
+  #
+  # Separation of duties: whoever created an order does not approve one, and
+  # what a run approved it does not pay without a second human. `same: user` is
+  # the person behind the session (for an agent on its own, the agent);
+  # `same: run` is the MCP session or run.
+  # - id: no-self-approval
+  #   tool: erp__approve_po
+  #   after: { tool: erp__create_po, same: user, within_minutes: 1440 }
+  #   effect: deny
+  #   reason: "whoever created an order does not approve one"
+  # - id: second-look
+  #   tool: erp__pay_po
+  #   after: { tool: erp__approve_po, same: run, within_minutes: 60 }
+  #   effect: require_approval
+  #   approvers: [finance]
+  #
+  # A rule on trial: recorded and alerted as policy.monitor_matched, decides
+  # nothing. Remove `monitor` to enforce it.
+  # - id: freeze-on-trial
+  #   tool: ssh_exec
+  #   when: { args.target: { in: [prd-db-01, prd-web-01] } }
+  #   monitor: true
+  #   effect: deny
+  #
+  # A budget for a rule (`of: rule`, the default) or a tool (`of: tool`, on
+  # every rule that allows the tool), per agent.
+  # - id: restarts
+  #   tool: k8s_rollout_restart
+  #   effect: allow
+  #   budget: { calls: 5, per_minutes: 60 }
+
+# A run that has executed a tool whose output nobody vouches for makes its
+# privileged calls only with a human (Phase 64). Every upstream tool
+# (<target>__<tool>) is untrusted unless listed under `trusted`; `delegate` is
+# always privileged. A rule can also read caller.run_tainted ("true"/"false").
+# taint:
+#   approvers: [sre-oncall]
+#   untrusted: [http_call, k8s_logs]
+#   trusted: [wiki__search]
+#   privileged: [ssh_exec, db_query, k8s_rollout_restart]

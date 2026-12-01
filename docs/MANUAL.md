@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–63 (v0.1.64). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–64 (v0.1.65). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -1997,6 +1997,106 @@ call as a key-authenticated agent, which every agent is today.
 **In CI**, `pamvmcp -checkpolicy deploy/policy.yaml` loads a file with the same loader, prints
 `ok: N rules`, and otherwise exits 1 with the rule id and the problem.
 
+### 7.2 Policy across calls
+
+A rule judges one call. Four things it can say about more than one (Phase 64); none of them
+widens a rule.
+
+**An earlier call that must not have happened: `after`.** Separation of duties: whoever created
+a purchase order does not approve one; what a run approved it does not pay on its own.
+
+```yaml
+  - id: no-self-approval
+    tool: erp__approve_po
+    after: { tool: erp__create_po, same: user, within_minutes: 1440 }
+    effect: deny
+    reason: "whoever created an order does not approve one"
+  - id: second-look
+    tool: erp__pay_po
+    after: { tool: erp__approve_po, same: run, within_minutes: 60 }
+    effect: require_approval
+    approvers: [finance]
+```
+
+The rule matches only when a call of `after.tool` **ran, or was committed to run**, within the
+window: in the same run (`same: run`: the MCP session, or a modern client's run), or for the
+same person (`same: user`: the human behind the session, in any run and through any agent; for
+an agent acting on its own, the agent itself, whatever it ran for anyone). A call that was
+denied, or parked and never approved, did not run and counts for nothing. When nothing of the
+kind happened the rule does not match and the call goes on to the rules after it, so put the
+`after` rule **before** the rule that allows the tool. `after` is for `deny` and
+`require_approval` only: an earlier call may refuse or park a call, never allow one. The record
+is the audit chain; if it cannot be read the call is **denied**, under that rule, with
+`a rule reads the record of earlier calls, and it could not be read`. `within_minutes` is 1 to
+43200 (thirty days).
+
+**A rule on trial: `monitor: true`.** The rule is matched as written and decides nothing: the
+call meets the verdict of the rules after it. Each match is recorded under the agent as
+`policy.monitor_matched` (`rule:`, `would:` the effect it would have had, the tool, the call
+and the run) and alerted. Write the rule you are thinking of enforcing, leave it on `monitor`
+for a week, read what it would have stopped, then remove the word. A monitor rule hides no tool
+from `tools/list` and, with nothing after it, lets nothing through.
+
+**A budget for a rule or a tool: `budget`.** Beside the per-agent limits (§3), an `allow` rule
+may bound how many calls it lets one agent make in a window:
+
+```yaml
+  - id: restarts
+    tool: k8s_rollout_restart
+    effect: allow
+    budget: { calls: 5, per_minutes: 60 }             # of: rule (the default)
+  - id: prod-queries
+    tool: db_query
+    when: { args.target: prd-db-01 }
+    effect: allow
+    budget: { calls: 200, per_minutes: 1440, of: tool }
+```
+
+`of: rule` counts the calls that ran under this rule; `of: tool` counts the calls of the tool
+under every rule that carries the same budget, so put it on each rule that allows the tool.
+The count is per agent. The call past the budget is `denied` with
+`the budget of rule restarts is spent: 5 calls per 60 minutes, until …`, recorded as
+`policy.budget_exhausted` and alerted. Windows are fixed: they start on a multiple of
+`per_minutes`, the same on every replica, and the count and the bound are one step in the
+database, so twenty calls racing for five let five through. A budget is spent when the rule
+lets the call run, whether or not the target then answers; a denied or parked call spends
+nothing, and neither does a what-if.
+
+**A run that has read untrusted content: `taint`.** A tool's output can carry instructions
+(a web page, a ticket, another server's answer). After a run has executed such a tool, its
+privileged calls should not rest on a rule alone:
+
+```yaml
+taint:
+  approvers: [sre-oncall]                 # who decides a privileged call of a tainted run
+  untrusted: [http_call, k8s_logs]        # beside every upstream tool (<target>__<tool>)
+  trusted: [wiki__search]                 # upstream tools whose output you vouch for
+  privileged: [ssh_exec, db_query, k8s_rollout_restart]
+```
+
+A run becomes tainted when it is about to execute an untrusted tool (before the tool runs, so
+a taint that cannot be recorded is a call that is not made). From then on, for the rest of
+that run, a call to a `privileged` tool that a rule would **allow** is parked for the taint
+section's approvers instead, with the reason `the run has read untrusted content: a privileged
+call needs a human`; a deny stays a deny and a rule that already asks for a human keeps its own
+approvers. `delegate` is always privileged: a tainted run does not hand its authority to
+another agent, and another run, without a human. Another run of the same agent is clean. The
+first tainting call is recorded as `run.tainted`, and `GET /api/runs/{session}` shows
+`tainted: {tool, call_id, tainted_at}`. A rule can read it too: `caller.run_tainted` is
+`"true"` or `"false"`, always present. Without a `taint:` section nothing taints a run and
+nothing is privileged.
+
+What to know:
+- A what-if (`POST /api/policy/evaluate`) takes `session` to judge a call in a run: its taint
+  and what ran in it. Its answer names `monitored` rules, `tainted`, and the rule's `budget`.
+- The rehearsal (§7.1) judges each recorded call against the record **as it stood when the call
+  was made**, so adding an `after` rule shows exactly the calls it would have refused.
+- The proposed least policy (§6.18) carries all of this unchanged: dropping any of it would
+  widen.
+- A plan's steps (§10.5) are judged with the record as it is when the plan is asked for, and
+  again when each step is called; the later verdict governs.
+- A taint is kept ninety days, far longer than a run lives.
+
 ## 8. Audit
 
 Every sensitive action — creating or deleting a target, credential, agent, grant or user;
@@ -3204,6 +3304,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `404 unknown session` after signing in as someone else | A session belongs to the agent and the person together (§6.3.4): initialize again |
 | `403 Origin not allowed` on `/mcp` or `/admin/mcp` | The request carried an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list: a browser-based MCP client. List its page's origin (`https://host[:port]`), or use a client that is not a browser (§9) |
 | `502` starting a login: `netguard: … a private (or loopback, link-local) address and a server named it: refused` | The upstream, its resource metadata or its authorization server named a URL inside your network (§11.1). If that host is yours, an authorization server on a private network for instance, list it in `PAM_OAUTH_PRIVATE_HOSTS` and restart. If it is not, the upstream is misconfigured or hostile: nothing was sent to the address, and the refusal is in the trail (`oauth.login_failed stage:discovery`) |
+| A call is `denied` with `the budget of rule … is spent`, or parked with `the run has read untrusted content`, or denied with `a rule reads the record of earlier calls, and it could not be read` | Policy across calls (§7.2). A budget: wait for the window to end (the reason says when), or raise it in the policy file. A tainted run: a human of the `taint:` section decides, or the agent starts a new run. An unreadable record: the audit chain could not be read, which refuses the call a rule with `after` would have judged; check the database |
 | `400` with `-32020` (`Header mismatch`) | A client of MCP 2026-07-28 sent a `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` or `Mcp-Param-…` header that is missing or says something else than the body (§9) |
 | `404` with `-32601` for `ping` | A client of MCP 2026-07-28 sent a method that revision removed; it is served only inside an `initialize` session |
 | `denied: run stopped: stopped by <human>: <reason>` | A human stopped this run (§10.4). Open another session; the agent itself is not stopped |
@@ -3245,6 +3346,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 64 (v0.1.65): §7.2 policy across calls: `after` (separation of duties over the record), `monitor: true` (a rule on trial), `budget` (per rule or tool), the `taint:` section and `caller.run_tainted`; §13 the refusals they give. |
 | 2026-12-01 | Phase 63 (v0.1.64): §11.1 the fetches a login's servers name stay outside your network (`PAM_OAUTH_PRIVATE_HOSTS`, §3), the consent is https only, a step-up says which scopes it adds; §11 an `oauth_client` with a key and no secret (`auth: private_key_jwt`); §13 a start refused by the guard. |
 | 2026-12-01 | Phase 62 (v0.1.63): §6.3.1 only an access token is a bearer (`typ`, `crit`, `act` under an agents' issuer) and a SPIFFE trust domain by its bundle (`spiffe:`); §6.3.4 an agent named at another issuer (`identity.actor_issuer`) and the actors before the agent (`actors:`); §6.3.5 signals about an agent at its actor's issuer. Before it, gap G74: keys are fetched again once five minutes old. |
 | 2026-12-01 | Phase 61 (v0.1.62): §10 an approval refused when the upstream tool was re-pinned while the call waited; §10.5 a step re-pinned since waits, and polling keeps a run alive; §6.17 the sweep says a login it cannot drop; §3 the deny list's credential-harvesting section. |
