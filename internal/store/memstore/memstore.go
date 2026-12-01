@@ -2944,6 +2944,10 @@ func (m *Memstore) CreateAppKey(_ context.Context, k *store.AppKey) error {
 		if existing.TokenHash == k.TokenHash {
 			return store.ErrConflict
 		}
+		// One application per workload subject (pgstore: a partial unique index).
+		if k.OIDCSubject != "" && existing.OIDCSubject == k.OIDCSubject {
+			return store.ErrConflict
+		}
 	}
 	k.ID = m.id()
 	k.CreatedAt = time.Now().UTC()

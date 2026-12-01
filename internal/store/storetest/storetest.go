@@ -4152,6 +4152,33 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if got, err := st.GetAppKeyByTokenHash(ctx, "apphash1"); err != nil || got.Name != "ci-runner" {
 		t.Fatalf("GetAppKeyByTokenHash: %+v err %v", got, err)
 	}
+	// A workload-bound application (Phase 303): the subject round-trips, and
+	// a second application cannot take the same one.
+	akOIDC := &store.AppKey{Name: "ci-deploy", Owner: "team", TokenHash: "apphash-oidc", OIDCSubject: "repo:acme/billing:ref:refs/heads/main"}
+	if err := st.CreateAppKey(ctx, akOIDC); err != nil {
+		t.Fatalf("CreateAppKey(oidc): %v", err)
+	}
+	if err := st.CreateAppKey(ctx, &store.AppKey{Name: "impostor", TokenHash: "apphash-oidc-2", OIDCSubject: "repo:acme/billing:ref:refs/heads/main"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second application with the same OIDC subject = %v, want ErrConflict", err)
+	}
+	if apps, err := st.ListAppKeys(ctx); err != nil {
+		t.Fatalf("ListAppKeys: %v", err)
+	} else {
+		found := false
+		for _, a := range apps {
+			if a.ID == akOIDC.ID {
+				found = a.OIDCSubject == "repo:acme/billing:ref:refs/heads/main"
+			} else if a.OIDCSubject != "" {
+				t.Fatalf("an application without a subject reads back with one: %+v", a)
+			}
+		}
+		if !found {
+			t.Fatalf("ListAppKeys did not return the OIDC subject: %+v", apps)
+		}
+	}
+	if err := st.DeleteAppKey(ctx, akOIDC.ID); err != nil {
+		t.Fatalf("DeleteAppKey(oidc): %v", err)
+	}
 	akOff := &store.AppKey{Name: "off", TokenHash: "apphash2", Disabled: true}
 	if err := st.CreateAppKey(ctx, akOff); err != nil {
 		t.Fatalf("CreateAppKey(disabled): %v", err)

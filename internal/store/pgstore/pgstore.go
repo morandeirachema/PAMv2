@@ -2448,9 +2448,12 @@ func (s *PGStore) VendorSessionAllowed(ctx context.Context, username, targetName
 // scanAppKey scans one app_keys row into a store.AppKey.
 func scanAppKey(row pgx.CollectableRow) (store.AppKey, error) {
 	var k store.AppKey
-	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.CreatedAt)
+	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.CreatedAt, &k.OIDCSubject)
 	return k, err
 }
+
+// appKeyCols is the column list scanAppKey reads, in its order.
+const appKeyCols = `id, name, owner, token_hash, disabled, created_at, oidc_subject`
 
 // scanAppSecretGrant scans one app_secret_grants row into a store.AppSecretGrant.
 func scanAppSecretGrant(row pgx.CollectableRow) (store.AppSecretGrant, error) {
@@ -2462,9 +2465,9 @@ func scanAppSecretGrant(row pgx.CollectableRow) (store.AppSecretGrant, error) {
 // CreateAppKey inserts an application identity key, populating ID and CreatedAt.
 func (s *PGStore) CreateAppKey(ctx context.Context, k *store.AppKey) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO app_keys (name, owner, token_hash, disabled)
-		 VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
-		k.Name, k.Owner, k.TokenHash, k.Disabled,
+		`INSERT INTO app_keys (name, owner, token_hash, disabled, oidc_subject)
+		 VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.OIDCSubject,
 	).Scan(&k.ID, &k.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -2476,14 +2479,14 @@ func (s *PGStore) CreateAppKey(ctx context.Context, k *store.AppKey) error {
 // ErrNotFound (a disabled key is treated as not found).
 func (s *PGStore) GetAppKeyByTokenHash(ctx context.Context, tokenHashHex string) (*store.AppKey, error) {
 	return getOne(ctx, s.pool, scanAppKey,
-		`SELECT id, name, owner, token_hash, disabled, created_at
+		`SELECT `+appKeyCols+`
 		 FROM app_keys WHERE token_hash = $1 AND disabled = FALSE`, tokenHashHex)
 }
 
 // ListAppKeys returns all application keys ordered by ID.
 func (s *PGStore) ListAppKeys(ctx context.Context) ([]store.AppKey, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, name, owner, token_hash, disabled, created_at FROM app_keys ORDER BY id`)
+		`SELECT `+appKeyCols+` FROM app_keys ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
