@@ -330,6 +330,14 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 		s.refuseSessionMFA(r.Context(), w, target, proto.refusedAction, why, false)
 		return
 	}
+	// A typed justification where the target requires one (Phase 301). The
+	// browser opens this WebSocket itself and cannot set a header, so the
+	// reason rides in the query string; before the approval gate, as on
+	// every other door.
+	connectReason, ok := s.connectReasonGate(w, r.WithContext(withPrincipal(r.Context(), principal)), target, proto.refusedAction, r.URL.Query().Get("reason"))
+	if !ok {
+		return
+	}
 	if factor != "" {
 		s.audit(r.Context(), "session.mfa_verified", "target:"+target.Name+" factor:"+factor+" path:"+proto.name)
 	}
@@ -393,6 +401,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 	// under the same id.
 	ctx, cancel := context.WithCancel(session.WithID(withPrincipal(r.Context(), principal), session.NewID()))
 	defer cancel()
+	s.noteConnectReason(ctx, target, proto.name, connectReason)
 	port := target.Port
 	if port == 0 {
 		port = proto.defaultPort

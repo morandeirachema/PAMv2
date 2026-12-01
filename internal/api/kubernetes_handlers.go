@@ -107,6 +107,10 @@ func (s *Server) runKubectl(w http.ResponseWriter, r *http.Request) {
 	if !s.sessionMFAGate(w, r, target, "k8s.denied", "kubectl") {
 		return
 	}
+	connectReason, ok := s.connectReasonGate(w, r, target, "k8s.denied", r.Header.Get(connectReasonHeader))
+	if !ok {
+		return
+	}
 	if ok, err := s.enforceApproval(r.Context(), target); err != nil {
 		storeError(w, err)
 		return
@@ -128,6 +132,7 @@ func (s *Server) runKubectl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	s.noteConnectReason(ctx, target, "kubernetes", connectReason)
 
 	res, err := s.execKubectl(ctx, target, cred, req, command, actor, sid)
 	switch {

@@ -9,8 +9,8 @@ import (
 func TestRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	rows := [][]string{
-		{"web-01", "10.0.0.5", "22", "linux", "ssh", "", "true", "false", "true", "env=prod", "", "", "", "", "expect $\nsend id"},
-		{"=evil", "10.0.0.6", "", "linux", "ssh", "", "", "", "", "", "", "", "", "", ""},
+		{"web-01", "10.0.0.5", "22", "linux", "ssh", "", "true", "false", "true", "env=prod", "", "", "", "", "expect $\nsend id", "true"},
+		{"=evil", "10.0.0.6", "", "linux", "ssh", "", "", "", "", "", "", "", "", "", "", ""},
 	}
 	if err := Write(&buf, Targets, rows); err != nil {
 		t.Fatal(err)
@@ -22,7 +22,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Get("name") != "web-01" || got[0].Get("critical") != "true" || got[1].Get("name") != "=evil" {
+	if len(got) != 2 || got[0].Get("name") != "web-01" || got[0].Get("critical") != "true" || got[0].Get("require_reason") != "true" || got[1].Get("name") != "=evil" {
 		t.Fatalf("round trip = %+v", got)
 	}
 	// The first row's scenario spans two lines, so the second row starts on
@@ -96,5 +96,20 @@ func TestEveryClassRequiresKnownColumns(t *testing.T) {
 				t.Errorf("%s requires unknown column %q", c.Name, r)
 			}
 		}
+	}
+}
+
+// TestAnOlderExportStillImports: a targets file written before Phase 301 has
+// no require_reason column. It must still read, with the flag absent — an
+// upgrade must not strand the exports people already hold.
+func TestAnOlderExportStillImports(t *testing.T) {
+	old := "name,host,port,os_type,protocol,safe,require_approval,require_session_mfa,critical,labels,approval_tiers,rights,rdp_clipboard,rdp_clipboard_audit,scenario\n" +
+		"web-01,10.0.0.5,22,linux,ssh,,true,false,true,env=prod,,,,,\n"
+	got, err := Read(Targets, strings.NewReader(old))
+	if err != nil {
+		t.Fatalf("an export without the new column was refused: %v", err)
+	}
+	if len(got) != 1 || got[0].Get("name") != "web-01" || got[0].Get("require_reason") != "" {
+		t.Fatalf("read = %+v", got)
 	}
 }

@@ -346,6 +346,12 @@ func (s *Server) runWinRM(w http.ResponseWriter, r *http.Request) {
 	if !s.sessionMFAGate(w, r, target, "winrm.denied", "winrm") {
 		return
 	}
+	// …and a typed justification where the target requires one (Phase 301) —
+	// also before the approval gate, so a missing reason spends no approval.
+	connectReason, ok := s.connectReasonGate(w, r, target, "winrm.denied", r.Header.Get(connectReasonHeader))
+	if !ok {
+		return
+	}
 	if ok, err := s.enforceApproval(r.Context(), target); err != nil {
 		storeError(w, err)
 		return
@@ -369,6 +375,7 @@ func (s *Server) runWinRM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	s.noteConnectReason(ctx, target, "winrm", connectReason)
 
 	res, err := s.execWinRM(ctx, target, &cred, in.Command, actor, sid)
 	if errors.Is(err, errCommandBlocked) {

@@ -267,6 +267,10 @@ type Options struct {
 	// server; it selects the real client IP from X-Forwarded-For for rate limiting
 	// (0 = use RemoteAddr directly).
 	TrustedProxyHops int
+	// RequireConnectReason (PAM_REQUIRE_CONNECT_REASON, Phase 301) makes every
+	// session the API server opens or hosts begin with a typed justification;
+	// a target's own require_reason flag does the same for that target.
+	RequireConnectReason bool
 	// RevealDisabled makes credential reveal break-glass-only (proxy is the norm).
 	RevealDisabled bool
 	// RequireTargetGrant refuses a connection to a target that has NO grants at
@@ -576,6 +580,7 @@ type Server struct {
 	passwordPolicy                             rotate.PasswordPolicy
 	passwordHistoryCount                       int
 	rotatePrevalidate                          bool
+	requireConnectReason                       bool
 	credentialFileMaxKB                        int
 	extensionTokenTTL                          time.Duration
 	checkoutMaxExtend                          time.Duration
@@ -913,6 +918,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		passwordPolicy:       opts.PasswordPolicy,
 		passwordHistoryCount: opts.PasswordHistoryCount,
 		rotatePrevalidate:    opts.RotatePrevalidate,
+		requireConnectReason: opts.RequireConnectReason,
 		credentialFileMaxKB:  opts.CredentialFileMaxKB,
 		extensionTokenTTL:    opts.ExtensionTokenTTL,
 		checkoutMaxExtend:    opts.CheckoutMaxExtend,
