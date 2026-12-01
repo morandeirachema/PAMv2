@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–306, and **every phase has shipped**, and the current
+runs 0–227 and 229–307, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–306, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–307, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -743,7 +743,9 @@ checked against the analytics maps, the report package and the store.
 | ~~**Persistence: minting standing access**~~ **✅ shipped (Phase 304)** — *detection after the fact; hand onboarding in bulk trips it* | 26.10.1 alerts when an admin creates an API token, links the org to another, or adds a hook that sends identity data out — the moves that keep access after the first compromise | an `access_minting` risk signal: the **distinct** identities an actor issued a credential to in a window — created users, rotated tokens, agent keys, workload identities, applications, SCIM keys — past `PAM_ANALYTICS_MINT_LIMIT` (default 3) score ten points each and may drive the automated response. SCIM provisioning, a caller's own short-lived tokens and grants to existing identities are excluded by design |
 | ~~**A signal says what it is and what to do**~~ **✅ shipped (Phase 305)** — *three of the six themes; one technique per signal; guidance, not automation* | 26.10.1 gives every detection one theme (Hygiene, Misconfiguration, Risky Behavior, Excessive Access, IoA, IoC), a MITRE ATT&CK technique, a NIST 800-53 control and numbered remediation steps ending in a verification | a catalog of the ten signals: theme, ATT&CK technique and tactic, NIST SP 800-53 controls, meaning, and numbered steps naming the console menu or setting, the last always a verification. On each finding (`theme`, `attack`), at `GET /api/analytics/signals`, in the console (Risk Analytics → F6) and as OCSF `finding_info.attacks` on exported risk findings. Tests hold it to the engine's own signal list and to menus and settings that exist |
 | ~~**Hygiene of the privileged accounts themselves**~~ **✅ shipped (Phase 306)** — *stored accounts only; a report, not an alert* | 26.10.1: Super Admins who are dormant, suspended or too many; an admin console that does not require MFA; 26.04.1's "stale accounts with privileged access" | `GET /api/reports/hygiene` (Reports → F6): eight findings about the accounts that can administer PAMv1 — dormant, disabled but still privileged, no second factor, a console that does not require one, too many, non-expiring tokens, the bootstrap key in daily use, idle agent keys — each with its subjects and steps ending in a verification. It names every check it ran and counts what it left out. An administrator is whoever holds `manage_users`, by role or profile |
-| **A finding has a status** | 26.10.1's Status tab records who changed a finding's status, when and why | a risk finding is recomputed on every read and cannot be marked reviewed: the same expected spike is re-read by every operator, and nobody's judgment of it is on the record |
+| ~~**A finding has a status**~~ **✅ shipped (Phase 307)** — *a record only: it changes no score and stops no response* | 26.10.1's Status tab records who changed a finding's status, when and why | `POST /api/analytics/reviews` (Risk Analytics, option 7): who reviewed an actor's finding, as `expected`, `investigating` or `confirmed`, why, and until when (a day by default, a week at most). Shown on the finding, marked **stale** when the score has risen since; nobody reviews a finding about themselves. It is an `analytics.review` row in the hash-chained audit trail, not a table |
+
+**Every row of Tier 12 has shipped** (Phases 304–307).
 
 ### Deliberate non-goal
 
