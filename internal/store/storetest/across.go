@@ -114,8 +114,13 @@ func testAcross(t *testing.T, st store.Store) {
 		{"bot", requested, `call:c5 tool:"create_po" args_sha256:x session:"run-c"`, "run-c"},
 		{"bot", requested, `call:c6 tool:"note" args:{"text"="\"tool:\\\"create_po\\\" user:\\\"alice\\\"\""} session:"run-a"`, "run-a"},
 	} {
-		ev, err := st.AppendChainLinked(ctx, func(_ *store.ChainEvent) store.ChainEvent {
-			return store.ChainEvent{Actor: r.actor, OnBehalfOf: "olivia", Action: r.action, Detail: r.detail, SessionID: r.session}
+		ev, err := st.AppendChainLinked(ctx, func(h *store.ChainEvent) store.ChainEvent {
+			// Linked as a chain row is: the store keeps no row without both.
+			prev := []byte{}
+			if h != nil {
+				prev = h.HMAC
+			}
+			return store.ChainEvent{Actor: r.actor, OnBehalfOf: "olivia", Action: r.action, Detail: r.detail, SessionID: r.session, PrevHash: prev, HMAC: []byte{7}}
 		})
 		must(t, err)
 		rows = append(rows, ev)
