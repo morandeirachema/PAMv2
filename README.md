@@ -668,7 +668,7 @@ workflow, `.github/workflows/vendor-watch.yml` (Phase 299), checks whether
 these vendors have published release notes since the date above and opens
 an issue when they have, when the next Magic Quadrant is due, or when the
 last pass is more than 90 days old. It reads nothing itself; what it finds
-becomes Tier 12. See [CONTRIBUTING](CONTRIBUTING.md#keeping-up-with-the-market). Idira's pages are product
+becomes the next tier — as it did, the same day, for Tier 12. See [CONTRIBUTING](CONTRIBUTING.md#keeping-up-with-the-market). Idira's pages are product
 marketing: they name capabilities and seldom mechanisms, so a row cites Idira
 only where the mechanism is stated.
 
@@ -705,6 +705,45 @@ struck as phases ship.
 | ~~**Workload identity for the application-secrets API**~~ **✅ shipped (Phase 303)** — *one issuer, exact subjects, not verified against a live GitHub or Entra tenant* | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | `PAM_APP_OIDC_ISSUER` + `PAM_APP_OIDC_AUDIENCE`: an application bound to an `oidc_subject` (migration `0073`) authenticates with a short-lived RS256 token from the one trusted issuer and **has no key**. The issuer's keys come from configuration or its discovery document, never from the token; `iss`, `aud`, expiry and an exact `sub` are all required; every bad token is the same throttled `401`. Grants and the retrieval audit are unchanged |
 
 **Every row of Tier 11 has shipped** (Phases 292–303).
+
+### Tier 12 — BeyondTrust Identity Security Insights, 2026 (2026-12-01)
+
+A seventh pass, and the first one **started by the watch** rather than by a
+person: the weekly workflow of Phase 299 opened
+[issue #508](https://github.com/morandeirachema/PAMv1/issues/508) for three
+release notes nobody had read. Tier 11 read BeyondTrust's Pathfinder,
+Privileged Remote Access and Password Safe notes and not its
+threat-detection line, Identity Security Insights —
+[26.04.1](https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-04-1),
+[26.08.1](https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-08-1) and
+[26.10.1](https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-10-1),
+all three read in full. The pages carry no release dates, and 26.10.1 names
+only some of its "20 new recommendations and 3 new detections", so the rows
+below rest on what it describes, not on a list of names.
+
+Insights is a detection product over *other* systems — Okta, Entra ID, AWS —
+and most of these three releases is graph coverage of those tenants: Okta
+admin roles, API tokens and federation trust, Amazon Bedrock AgentCore
+gateways and runtimes, cross-cloud escalation chains. That is
+[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) territory: PAMv1's
+blast-radius engine (Phase 31) evaluates AWS IAM from a supplied graph and
+holds no connector to anybody's tenant. *PathfinderAI* (early access, US
+only), a natural-language assistant over the findings, is the same scope
+decision as Tier 11's: PAMv1 ships no language model. Its *Entitlements
+List* is what `GET /api/access/reach` and the access review already answer,
+and its *Take Action* webhook and Forcepoint export are what the alert
+webhook and the OCSF export already are.
+
+What is left is what those releases say about the detection product
+**itself**, turned on PAMv1's own trail and its own accounts. Each was
+checked against the analytics maps, the report package and the store.
+
+| Gap | BeyondTrust Insights | PAMv1 today |
+|---|---|---|
+| **Persistence: minting standing access** | 26.10.1 alerts when an admin creates an API token, links the org to another, or adds a hook that sends identity data out — the moves that keep access after the first compromise | an account can mint user tokens, agent keys, application keys and SCIM keys all afternoon and score zero: none of `user.create`, `user.token_rotate`, `agent.create`, `app.create`, `scim.key_create` is in any analytics map |
+| **A signal says what it is and what to do** | 26.10.1 gives every detection one theme (Hygiene, Misconfiguration, Risky Behavior, Excessive Access, IoA, IoC), a MITRE ATT&CK technique, a NIST 800-53 control and numbered remediation steps ending in a verification | a signal is a bare name and a number (`vault_sweep=45`); what it means, which technique it is evidence of and what to do next live only in the docs |
+| **Hygiene of the privileged accounts themselves** | 26.10.1: Super Admins who are dormant, suspended or too many; an admin console that does not require MFA; 26.04.1's "stale accounts with privileged access" | `GET /api/reports/unused` lists users with no sign-in, privileged or not, and nothing asks how many accounts can administer PAMv1, which of them have no second factor, or which agent keys have never been used |
+| **A finding has a status** | 26.10.1's Status tab records who changed a finding's status, when and why | a risk finding is recomputed on every read and cannot be marked reviewed: the same expected spike is re-read by every operator, and nobody's judgment of it is on the record |
 
 ### Deliberate non-goal
 

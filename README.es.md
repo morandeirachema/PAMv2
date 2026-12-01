@@ -589,7 +589,12 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   y la **identidad de carga de trabajo** para la API de secretos de
   aplicación (303: una aplicación se autentica con un token OIDC de corta
   duración de un emisor de confianza y no guarda ninguna clave). **Todas las
-  filas del Nivel 11 están entregadas** (fases 292–303). Un
+  filas del Nivel 11 están entregadas** (fases 292–303). El
+  **[Nivel 12](README.md#tier-12--beyondtrust-identity-security-insights-2026-2026-12-01)**
+  es la primera pasada que abre la propia vigilancia semanal (incidencia
+  #508): tres versiones de BeyondTrust Identity Security Insights sin leer,
+  de las que salen cuatro filas sobre el motor de riesgo y las cuentas
+  privilegiadas del propio PAMv1. Un
   flujo semanal (`vendor-watch`, fase 299) avisa con una incidencia cuando
   estos fabricantes publican notas de versión nuevas.
 
