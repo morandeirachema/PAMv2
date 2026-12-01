@@ -1,5 +1,5 @@
 {
-  "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages that were NOT published when the last research pass was recorded: each answered 404, or answered 200 with only its vendor's coming-soon banner (`placeholder`, a phrase that page carries until the notes are real). The check reports each one that is now published. `reminders` fire on or after a date. After a pass: record it in README (the next Tier), remove the pages you read, add the next expected ones, and set last_pass.",
+  "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages no research pass has read: either they did not exist when the last pass was recorded (they answered 404, or 200 with only their vendor's coming-soon banner — `placeholder`, a phrase that page carries until the notes are real), or they belong to a product line a pass has not covered yet. The check reports each one that is published. `reminders` fire on or after a date. After a pass: record it in README (the next Tier), remove the pages you read, add the next expected ones, and set last_pass.",
   "last_pass": "2026-12-01",
   "remind_after_days": 90,
   "sources": [
@@ -41,6 +41,36 @@
       "vendor": "BeyondTrust",
       "name": "Privileged Remote Access 27.1.1 release notes",
       "url": "https://docs.beyondtrust.com/pra/changelog/privileged-remote-access-27-1-1-release-notes",
+      "placeholder": "is coming later"
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Identity Security Insights 26.04.1 changelog (its threat-detection line; not covered by the Tier 11 pass)",
+      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-04-1",
+      "placeholder": "is coming later"
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Identity Security Insights 26.08.1 changelog (its threat-detection line; not covered by the Tier 11 pass)",
+      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-08-1",
+      "placeholder": "is coming later"
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Identity Security Insights 26.10.1 changelog (its threat-detection line; not covered by the Tier 11 pass)",
+      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-10-1",
+      "placeholder": "is coming later"
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Identity Security Insights 26.12.1 changelog",
+      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-12-1",
+      "placeholder": "is coming later"
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Identity Security Insights 27.02.1 changelog",
+      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-27-02-1",
       "placeholder": "is coming later"
     }
   ],
