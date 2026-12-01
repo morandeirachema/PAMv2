@@ -13760,6 +13760,15 @@ last to hold, and now does:
 
 Buildable without external infrastructure, each deferred by the phase named.
 
+- **A session id on the audit rows a session writes** (296) — open. A
+  proxied session has an id in the live registry and none in the trail: its
+  `session.start`, exec commands, file transfers, step-ups, kill and
+  recording stamp are tied together only by actor, target and time, which
+  two concurrent sessions on one target share. Until the proxies stamp it,
+  the recording summary (Phase 296) stays a summary of a recording, and
+  "everything this session did" is a filter an auditor applies by eye. It
+  touches every session-scoped audit call in `internal/proxy` and the tests
+  that pin their details, which is why it is its own phase.
 - ~~**Cross-replica live monitoring** (34)~~ — ✅ closed 2026-07-29 (Phase 55).
   `GET /api/sessions` now lists the whole cluster from any replica (a shared,
   heartbeat-refreshed inventory whose stale rows age out) and the SSE watch
