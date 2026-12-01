@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–294 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–295 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,85 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 295 — Recording collections (Tier 11, row 4) ✅
+
+*Tier 11's fourth row: Delinea's Fall 2026 release groups recordings into
+collections with their own permissions, so an auditor is given specific
+recordings. In PAMv1 a recording had one audience — everyone holding
+`read_audit`, who can replay every session ever recorded — and nobody else.
+Giving an investigator or an external auditor the evidence for one case
+meant giving them all of it, or exporting copies (Phase 283) that then live
+outside the audit trail.*
+
+- [x] **The object.** A recording collection is a name, a description, an
+  optional expiry, the recordings it names and the usernames who may read
+  it (migration `0070`: `recording_collections`, `_items`, `_members`;
+  `RecordingCollectionStore`, 8 methods, store surface 245 → **253**).
+  Recordings are named, not copied, and deliberately without a foreign key:
+  a recording is a file, and pruning one must neither be blocked by a
+  collection nor silently edit the record of what was once evidence.
+- [x] **One rule for every reader**: `RecordingCollection.Admits(username,
+  recording, now)` — a member, an unexpired collection, a recording it
+  names. The list route and the replay route both go through it.
+- [x] **Managing takes two capabilities.** The routes require `manage_users`
+  (it is an access grant) and the handlers also require `read_audit`
+  (`collectionManager`): nobody delegates what they cannot themselves see.
+  Without the second, `manage_users` alone could build a collection, join
+  it and read recordings that capability never conferred. An auditor may
+  list collections — how recording access was handed out is audit data —
+  and change nothing.
+- [x] **Reading takes none**: membership is the authorization.
+  `GET /api/me/recording-collections` lists the caller's unexpired
+  collections and their recordings — no member list — and
+  `GET /api/me/recording-collections/{id}/recordings/{name}` replays one
+  through `playRecording` unchanged: the same hash check, the same
+  fail-closed `session.playback` row, the same decryption of a sealed file,
+  preceded by `recording.collection.view`, which says under which authority
+  it was read.
+- [x] **One refusal.** No such collection, not a member, expired, not in the
+  collection, pruned since: all `404 no such recording`, byte for byte, so
+  the read route cannot be used to learn which collections exist, what one
+  holds, or which recordings are on disk. The reason is on the trail
+  (`recording.collection.denied reason:…`), which the SIEM export
+  classifies as a finding by its suffix.
+- [x] **Only real recordings.** A name is accepted only while the file
+  exists. A collection may outlive a recording — the member is shown it as
+  *no longer stored* rather than a shorter list — but it cannot be seeded
+  with a name that never was one, which a later file could then fall into.
+- [x] **Console.** Menu **39**, *Work with Recording Collections* (F6 creates;
+  5 opens one to add and remove recordings and members; changing options
+  show only with both capabilities). Menu **40**, *My Recording
+  Collections*, is the member's side and replays in the ordinary players.
+- [x] **Proven**: a plain `user` on a case of two recordings out of three
+  replays those two, hash-verified, and is refused the third, the
+  estate-wide listing, the ordinary replay route and the audit trail; five
+  different refusals are indistinguishable and each is audited with its
+  reason; expiry, removing the member, removing the recording and deleting
+  the collection each end access at once; `manage_users` alone and
+  `read_audit` alone are refused all six changes; traversal names and
+  never-recorded names are refused. The store contract covers both stores,
+  and the built server was driven end to end as an administrator and as a
+  member.
+- [x] **Living docs**: low-level (§5 vocabulary, change log, store count),
+  high-level, ADMIN-GUIDE §9.3d, USER-GUIDE (menus 39–40), CODE-GUIDE,
+  BACKUP-AND-RESTORE (`0070`), README Tier 11 row.
+
+Left out, on purpose. Delinea's per-collection *comment*, *download* and
+*delete* permissions: there is one permission here, replay, and a replay is
+already a download of what was recorded; deleting evidence is not something
+a reader of it should hold. Members are usernames, not groups or roles — a
+role already has `read_audit` or does not. And a collection selects
+recordings by name: "every session on db-01 last week" is the archive
+export's query (Phase 283), which can feed names in one at a time but is not
+yet a way to fill a collection in one step.
+
+Still open in Tier 11: a structured summary of a session. It needs a
+session id on the audit rows a session writes, which no row carries today —
+joining by actor, target and time would misattribute two concurrent
+sessions, and a summary that can do that is not evidence.
 
 ---
 

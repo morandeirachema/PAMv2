@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–294, and **every phase has shipped**, and the current
+runs 0–227 and 229–295, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–294, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–295, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -678,7 +678,7 @@ struck as phases ship.
 | ~~**Rotation pre-validation**~~ **✅ shipped (Phase 292)** | Delinea *Remote Password Pre-Validation* (Winter 2026): every dependent system is checked before a rotation, and one failure stops it with nothing changed | `PAM_ROTATE_PREVALIDATE`: each declared consumer is checked while the old secret is still valid — host and name usable, the update not refused by command control, the managing account resolvable, and a read-only query over WinRM as that account connects, logs on and finds it. One consumer not ready refuses the rotation with `424` and `credential.rotate_prevalidation_failed`; target, vault and consumers are untouched. Found on the way: propagation discarded the WinRM exit code, so an update the host refused was audited as done |
 | ~~**Vault-sweep detection**~~ **✅ shipped (Phase 293)** | Idira ITDR ends a session or raises authentication on "vault sweeping" | a `vault_sweep` risk signal: the **distinct** credentials revealed to or checked out by one actor in a window, past `PAM_ANALYTICS_SWEEP_LIMIT` (default 5), fifteen points each — the eleventh is critical — and it may drive `PAM_ANALYTICS_AUTO_STEPUP` and `PAM_ANALYTICS_AUTO_KILL`. Before it, revealing every secret in the vault scored zero: neither action was in any signal map. Application retrievals and JIT injection are deliberately not deliveries. Detection on the worker's schedule, not a rate limit |
 | **A structured summary of a session** | Idira *Session Intelligence* (AI-generated summaries); Delinea *Iris Auditing* (structured, searchable session summaries) | a recording, content search over it, and the audit rows — nothing that says what a session did in one answer |
-| **Collections of recordings** with their own access | Delinea *Collections of Session Recordings* (Fall 2026, public preview): view, comment, download and delete per collection, so an auditor is given specific recordings | every recording is readable with `read_audit`, and none without it; an archive export hands over copies |
+| ~~**Collections of recordings** with their own access~~ **✅ shipped (Phase 295)** — *one permission, replay; comment and delete deliberately not* | Delinea *Collections of Session Recordings* (Fall 2026, public preview): view, comment, download and delete per collection, so an auditor is given specific recordings | a **recording collection** names recordings and the usernames who may replay them, with an optional expiry (migration `0070`). Managing one needs `manage_users` **and** `read_audit` — nobody delegates what they cannot see; reading needs neither: a member replays exactly those recordings through the ordinary audited, hash-checked playback, preceded by `recording.collection.view`. Every refusal on the member route is one `404`, with the reason on the audit trail. Console menus **39** and **40** |
 | ~~**Revoke one portal login**, and a user's view of their own~~ **✅ shipped (Phase 294)** | Delinea *Manage Active User Sessions* (Summer 2026) | every login records the address and client it was made from (migration `0069`); `DELETE /api/login-sessions/{id}` ends one and leaves the user's others and their target sessions; `GET` / `DELETE /api/me/login-sessions` and console menu **38** give a signed-in person their own, the one in use marked. "Mine" rests on the login row presented, not on the caller's name, so an API token — even one of the same name — gets `409` and cannot list or end a person's logins; someone else's id answers exactly as a missing one |
 
 ### Deliberate non-goal

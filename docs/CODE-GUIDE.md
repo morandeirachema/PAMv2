@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–294 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–295 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -380,7 +380,7 @@ Sentinel errors `ErrNotFound` / `ErrConflict` map to HTTP/SSH errors upstream.
     `hashtext` collision with either of the others is not possible.
 
 The shared conformance suite `storetest.RunStoreContract` exercises the whole
-interface — every one of its methods (245 today), which
+interface — every one of its methods (253 today), which
 `store.TestContractCallsEveryStoreMethod` keeps true — against both
 implementations (and, in CI, against a live PostgreSQL via
 `PAM_TEST_DATABASE_URL`), so the pgstore SQL is verified, not just assumed. Its
@@ -1270,6 +1270,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 295 (recording collections): §3.3 store surface 245 → 253 (`RecordingCollectionStore`); `store.RecordingCollection.Admits`; `api/recording_collections.go` (`collectionManager`, `collectionReader`, `playCollectionRecording`, `recordingOnDisk`). |
 | 2026-12-01 | Phase 294 (one login at a time): §3.3 store surface 244 → 245 (`LoginSessionStore.DeleteSessionByID`); `api.revokeLoginSession`, `callerLogin`, `myLoginSessions`, `revokeMyLoginSession`, `loginOrigin`, `cleanUserAgent`; `pgstore.sessionCols`. |
 | 2026-12-01 | Phase 293 (vault-sweep detection): `analytics.secretDeliveryActions`, `credentialOf`, `perActor.secrets`, `Weights.VaultSweep`, `Config.SweepLimit`. |
 | 2026-12-01 | Phase 292 (rotation pre-validation): `api.prevalidateDependencies`, `prevalidateDependency`, `dependencyProbeCommand`, `ErrPrevalidation`; `propagateDependencies` reads the WinRM exit code. |

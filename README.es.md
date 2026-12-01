@@ -54,7 +54,7 @@ de fósforo verde** sin concesiones, porque tocar un PAM debe *sentirse* serio.
 
 Construido fase a fase con una regla: **cada fase es funcional de principio a fin** — arranca,
 pasa los tests y se despliega como Infraestructura-como-Código. El **[roadmap](ROADMAP.md)**
-abarca de la 0 a la 227 y de la 229 a la 294, **se han entregado todas las fases**, y la release etiquetada y
+abarca de la 0 a la 227 y de la 229 a la 295, **se han entregado todas las fases**, y la release etiquetada y
 firmada con cosign vigente es la
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 la primera fue la v0.10.0, el 2026-07-28). Lo que eso suma:
@@ -167,7 +167,7 @@ resultado.
 
 ## Qué funciona hoy
 
-Fases 0–227 y 229–294, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
+Fases 0–227 y 229–295, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
 
 ### Identidad y acceso
 
@@ -571,8 +571,10 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   (293, señal `vault_sweep`: las credenciales distintas reveladas o
   retiradas por un mismo actor en una ventana) y **un inicio de sesión cada
   vez** (294: revocar un único inicio de sesión del portal, y que cada
-  persona vea y cierre los suyos, menú 38). Abiertos: el resumen
-  estructurado de una sesión y las colecciones de grabaciones.
+  persona vea y cierre los suyos, menú 38) y las **colecciones de
+  grabaciones** (295: las grabaciones de un caso y las personas que pueden
+  reproducirlas, sin la capacidad `read_audit`; menús 39 y 40). Abierto: el
+  resumen estructurado de una sesión.
 
 ### No-objetivo deliberado
 
