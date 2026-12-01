@@ -20,6 +20,14 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Recording summary** (Phase 296). `GET /api/recordings/{name}/summary`
+  (`read_audit`) says what a recording holds without replaying it: the hash
+  verdict, target and actor, duration, volume, the longest quiet gap, and
+  the lines of its output that the command deny list
+  (`PAM_COMMAND_DENY_FILE`) matches, each with the time to seek to. It
+  reports how many patterns were applied, so an empty result with no deny
+  list configured is not mistaken for a clean session. Audited as
+  `session.summary`. Console: *Session Recordings*, option 6.
 - **Recording collections** (Phase 295). A named set of recordings with its
   own readers: the usernames in a collection replay exactly the recordings
   it names — through the ordinary audited, hash-checked playback — without

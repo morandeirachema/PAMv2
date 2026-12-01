@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–295 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–296 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -149,6 +149,65 @@ the headline deferrals are:
 
 ---
 
+## Phase 296 — The summary of a recording (Tier 11, row 3) ✅
+
+*Tier 11's third row: Idira's Session Intelligence generates summaries of
+sessions that surface anomalous commands, and Delinea's Iris Auditing
+produces structured, searchable ones. PAMv1 had a recording, a content
+search over it, and the audit rows — and nothing that said what a session
+held without watching it. Both vendors use a language model. This is the
+part of that which can be computed and checked.*
+
+- [x] **From the recording itself.** `recording.SummarizeASCIICast` and
+  `SummarizeLines` report duration, terminal size, writes, bytes, lines and
+  the longest quiet gap (and where it began) — and the **notable** lines:
+  the lines of recorded output that the deployment's command deny patterns
+  match, each with the time it began.
+- [x] **Why the deny list.** Command control refuses a discrete command on
+  the exec, WinRM and SQL paths and is never applied inside an interactive
+  PTY — a deliberate limit (§6 below). A recording of that PTY is where the
+  same patterns can be run afterwards: a terminal echoes what is typed.
+- [x] **A line is what ran, not what was typed.** Lines are rebuilt across
+  writes (typing arrives a byte at a time), Backspace is applied, colour and
+  cursor sequences are stripped. `rm -rf /` typed and erased back to
+  `rm -ri x` does not match; `shutdown` split by a colour code does.
+- [x] **It says what it did not do.** `patterns` is how many deny patterns
+  were applied — zero means nothing was looked for, and the console says
+  so rather than showing a clean result. `truncated` says matching stopped
+  at the byte bound (the counts still cover everything), and
+  `notable_truncated` that more than fifty lines matched.
+- [x] **The route.** `GET /api/recordings/{name}/summary` (`read_audit`): the
+  trail's facts — hash verdict computed as playback computes it, target,
+  actor — then the content summary for the two kinds that are text
+  (asciicast, transcripts). A desktop recording or a captured file gets the
+  facts and no content block. Audited fail-closed as `session.summary`
+  before anything is disclosed: the notable lines are session content.
+- [x] **Console.** *Session Recordings* → **6=Summary**; **5** on a notable
+  line replays from where it began, and F12 returns to the summary.
+- [x] **Proven**: a command typed across five writes is matched whole and
+  timed from its prompt; an erased command is not matched; a torn tail is
+  summarized as far as it got and a failed read is an error, never an empty
+  summary; both bounds are reported; the route returns the facts, the line
+  and the audit row for an auditor and `403` for a user; with no deny list
+  it reports zero patterns; a desktop recording gets no content block. The
+  built server was run with a real deny file and returned the same.
+- [x] **Living docs**: low-level (§5 vocabulary, change log), high-level,
+  ADMIN-GUIDE §9.3e, USER-GUIDE, CODE-GUIDE, README Tier 11 row.
+
+What it is not, and why the row is not fully struck. It is a summary of **a
+recording**, not of a session: the other rows a session wrote — the exec
+commands, the file transfers, a step-up, the kill — are not joined in,
+because no audit row carries a session id, and matching by actor, target and
+time would misattribute two concurrent sessions. Plumbing that id through
+the proxies is its own phase. And a notable line is a place to look, not a
+verdict: the same text appears when a script is printed with `cat`, an
+anchored pattern (`^shutdown`) does not match behind a prompt, and an
+operator who turns echo off or pastes something encoded leaves nothing to
+match. There is no model here, so there is no prose summary — and nothing a
+reviewer has to take on trust.
+
+---
+
 ## Phase 295 — Recording collections (Tier 11, row 4) ✅
 
 *Tier 11's fourth row: Delinea's Fall 2026 release groups recordings into
@@ -221,10 +280,9 @@ recordings by name: "every session on db-01 last week" is the archive
 export's query (Phase 283), which can feed names in one at a time but is not
 yet a way to fill a collection in one step.
 
-Still open in Tier 11: a structured summary of a session. It needs a
-session id on the audit rows a session writes, which no row carries today —
-joining by actor, target and time would misattribute two concurrent
-sessions, and a summary that can do that is not evidence.
+Still open in Tier 11 when this shipped: a structured summary of a session.
+Phase 296 then shipped the part that needs no session id — the summary of a
+recording — and says what remains.
 
 ---
 

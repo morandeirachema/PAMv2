@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#12-change-log) with each update.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–295 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–296 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
 
 > ⚠️ **Educational / pre-production.** PAMv1 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -4491,6 +4491,65 @@ Things to know:
 - There is one permission, replay; a replay hands over what was recorded, so
   treat membership as you would a download.
 
+### 9.3e What is in a recording, without replaying it (Phase 296)
+
+An hour-long session is an hour to review. The summary answers the first
+questions in one call:
+
+```bash
+curl -s -H "X-API-Key: $PAM_API_KEY" \
+  https://pam.example/api/recordings/1764583200_db-01_alice.cast/summary
+```
+
+```json
+{"name":"1764583200_db-01_alice.cast","kind":"asciicast","size":18234,
+ "sha256":"a77a…","audited":true,"target":"db-01","actor":"alice","patterns":12,
+ "content":{"width":132,"height":43,"duration_seconds":3611.4,"events":4120,
+   "output_bytes":17012,"lines":388,
+   "longest_idle_seconds":1260.2,"longest_idle_at_seconds":904.0,
+   "notable":[{"pattern":"rm\\s+-rf","at_seconds":2210.7,"line":"$ rm -rf /var/lib/app/cache"}],
+   "notable_truncated":false,"truncated":false}}
+```
+
+- **`audited`** is playback's verdict: an audit row stamped this file with
+  this hash. `false` means look harder, exactly as it does on replay.
+- **`longest_idle_…`** is the longest stretch with no *output*. A recording
+  holds no keystrokes, so it means nothing appeared — a session left open,
+  or a long silent command.
+- **`notable`** is the reason to use this. Your command deny list
+  (`PAM_COMMAND_DENY_FILE`, §9.4) refuses a discrete command on the exec,
+  WinRM and SQL paths and is **never applied inside an interactive shell** —
+  a PTY is not parsed. A recording is where the same patterns can be run
+  afterwards, because a terminal echoes what is typed. Each hit carries the
+  time the line began; in the console (*Session Recordings* → **6**, then
+  **5** on a line) the player opens there.
+
+Read the result for what it is:
+
+- **`patterns: 0` means nothing was looked for.** With no deny list an empty
+  `notable` says nothing about the session. The console states this rather
+  than showing a clean result.
+- **A hit is a place to look, not a verdict.** The same text appears when a
+  script is printed with `cat` or scrolls past in a log. A line is matched
+  as it stood when Enter was pressed — a command typed and erased is not
+  matched — but an operator who turns echo off, or pastes something
+  encoded, leaves nothing to match. An anchored pattern (`^shutdown`) does
+  not match behind a shell prompt; a pattern written for the exec path may
+  need the anchor relaxed to be useful here.
+- **`truncated: true`** means matching stopped after 8 MiB of output (the
+  counts still cover the whole recording); `notable_truncated` that more
+  than fifty lines matched.
+- It is a summary of **one recording**. The other things a session did — a
+  file transfer, a step-up, being killed — are in the audit trail and are
+  not joined in here; the trail has no session id to join them on.
+- Only text has a content summary: SSH and telnet recordings, and WinRM,
+  exec and Kubernetes transcripts. A desktop recording or a captured file
+  returns the facts and no `content`.
+
+Reading a summary discloses session content, so it needs `read_audit` and is
+audited as `session.summary` (with the file, its hash and how many lines were
+notable) before anything is returned.
+
 ### 9.4 Supervising live sessions & command control (Phase 16)
 
 Beyond after-the-fact recordings, a supervisor can **watch a session as it
@@ -5701,6 +5760,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **Phase 296 (the summary of a recording).** New §9.3e: `GET /api/recordings/{name}/summary`, what each field means, and how to read `notable` — the command deny list run over a recording after the fact. |
 | 2026-12-01 | **Phase 295 (recording collections).** New §9.3d: giving named people the recordings of one case without `read_audit` — managing (both capabilities), what a member gets, the single refusal, expiry and pruning. |
 | 2026-12-01 | **Phase 294 (one login at a time).** §7: end a single login by id (`DELETE /api/login-sessions/{id}`), what the new `remote` / `user_agent` columns are worth, and the self-service view (menu 38). |
 | 2026-12-01 | **Phase 293 (vault-sweep detection).** §9.7: the `vault_sweep` signal, its score table, what it excludes and why it may drive the automated response; §4: `PAM_ANALYTICS_SWEEP_LIMIT`. |
