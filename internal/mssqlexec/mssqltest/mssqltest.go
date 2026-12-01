@@ -114,8 +114,8 @@ type Server struct {
 	// Phase 60: logins the administrative login created (name → password),
 	// the role each joined, what was created and dropped, and how many drops
 	// are still to fail.
-	logins    map[string]string
-	roles     map[string]string
+	logins      map[string]string
+	roles       map[string]string
 	created     []string
 	dropped     []string
 	failDrops   int
