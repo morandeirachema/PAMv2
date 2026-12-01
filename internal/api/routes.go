@@ -275,6 +275,21 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/recordings/purge", s.authz(auth.CapManageUsers, s.purgeRecordingArchive))
 	s.mux.Handle("GET /api/recordings/{name}", s.authz(auth.CapReadAudit, s.playRecording))
 
+	// Recording collections (Phase 295): a named set of recordings with its
+	// own readers. Managing one hands out access to recordings, so it takes
+	// manage_users here AND read_audit inside the handler (collectionManager);
+	// reading through one takes no capability — membership is the
+	// authorization, checked by the two /api/me routes themselves.
+	s.mux.Handle("GET /api/recording-collections", s.authz(auth.CapReadAudit, s.listRecordingCollections))
+	s.mux.Handle("POST /api/recording-collections", s.authz(auth.CapManageUsers, s.createRecordingCollection))
+	s.mux.Handle("DELETE /api/recording-collections/{id}", s.authz(auth.CapManageUsers, s.deleteRecordingCollection))
+	s.mux.Handle("POST /api/recording-collections/{id}/recordings", s.authz(auth.CapManageUsers, s.addRecordingCollectionItem))
+	s.mux.Handle("DELETE /api/recording-collections/{id}/recordings/{name}", s.authz(auth.CapManageUsers, s.removeRecordingCollectionItem))
+	s.mux.Handle("POST /api/recording-collections/{id}/members", s.authz(auth.CapManageUsers, s.addRecordingCollectionMember))
+	s.mux.Handle("DELETE /api/recording-collections/{id}/members/{username}", s.authz(auth.CapManageUsers, s.removeRecordingCollectionMember))
+	s.mux.Handle("GET /api/me/recording-collections", s.authenticated(s.myRecordingCollections))
+	s.mux.Handle("GET /api/me/recording-collections/{id}/recordings/{name}", s.authenticated(s.playCollectionRecording))
+
 	// Privileged threat analytics (Phase 23): behavioral risk scores over the
 	// audit trail. Read-only, so an auditor may review risk without changing state.
 	if s.analytics != nil {
