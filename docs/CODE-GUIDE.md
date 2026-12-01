@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–303 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–304 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -949,7 +949,9 @@ opaque model, so every point of a score traces to a named signal.
   events by actor and accumulates **signals** — `break_glass`, `command_blocked`,
   `auth_failure`, `off_hours`, `decrypt_failure`, `high_velocity`, `new_target`,
   `peer_outlier`, `vault_sweep` (Phase 293: distinct credentials delivered as
-  data, a set keyed by `credentialOf`) — each with a
+  data, a set keyed by `credentialOf`), `access_minting` (Phase 304: distinct
+  identities keyed, a set of `kind/name` from `mintingActions` and
+  `leadingName`) — each with a
   configurable weight and a per-signal cap. The total maps to a level
   (low/medium/high/critical) via thresholds. `Config` carries the weights,
   thresholds, business hours + their `Location` (off-hours is evaluated in
@@ -1270,6 +1272,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 304 (access minting): `analytics.mintingActions`, `perActor.minted`, `leadingName`, `Config.MintLimit`. |
 | 2026-12-01 | Phase 303 (workload identity): `api/app_oidc.go` (`AppOIDC`, `jwksCache`, `appFromOIDC`); `store.AppKey.OIDCSubject`; `appAuth` tries a JWT-shaped bearer. |
 | 2026-12-01 | Phase 302 (secret history): §3.3 store surface 253 → 257 (`CredentialSecretVersionStore`); `api/secret_versions.go` (`keepSecretVersion`, `restoreSecretVersion`); `maint.RotateVaultKEK`'s fifth kind. |
 | 2026-12-01 | Phase 301 (a justification before connecting): `store/connectreason.go`; `proxy` gate step 12b and `afterFactors`/`promptReason`/`answerReason`; `api/connect_reason.go` (`connectReasonGate`, `noteConnectReason`). |

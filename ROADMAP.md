@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–303 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–304 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,50 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 304 — Minting standing access is a risk signal (Tier 12, row 1) ✅
+
+*Tier 12's first row, from BeyondTrust Identity Security Insights 26.10.1,
+which alerts when an administrator creates an API token — the move that
+keeps access after the first compromise is cleaned up. PAMv1's risk engine
+scored what an actor did with their access and nothing about the access
+they made for later: none of the actions that key a new identity was in any
+analytics map, so a dozen spare users and agent keys minted from a stolen
+administrator session scored zero.*
+
+- [x] **`access_minting`.** The DISTINCT identities an actor issued a
+  credential to in one scoring window, past `PAM_ANALYTICS_MINT_LIMIT`
+  (default 3, `0` = off), score ten points each: the sixth reaches medium,
+  the eighth high, the eleventh critical.
+- [x] **What counts**: `user.create`, `user.token_rotate`, `agent.create`,
+  `agent.identity_register`, `app.create`, `scim.key_create` — each leaves a
+  credential that authenticates without the actor. Creating an account and
+  rotating its token is one identity; a user and an agent of the same name
+  are two.
+- [x] **What does not, on purpose**: `scim.user_create` (the directory
+  provisioning people, in bulk, daily), a caller's own short-lived tokens
+  (`extension.token_issued`, `broker.token.exchanged`), and grants to
+  identities that already exist (`grant.create`, `safe.member.add`,
+  `user.update`) — excess access, which the access review answers.
+- [x] **Response-eligible**, like `vault_sweep`: every such row is written
+  after the actor authenticated and passed the route's capability check, so
+  it cannot be pinned on somebody else's name.
+- [x] **Proven** in the engine (breadth not repetition, the limit itself is
+  silent, the exclusions, the limit's three settings, the quote-aware name
+  parser) and end to end: five accounts created and one token rotated
+  through the real routes score exactly two identities past the limit, so
+  the audit details the handlers write are the ones the engine reads.
+- [x] **Living docs**: low-level (§3, §4, change log), ADMIN-GUIDE §9.7 and
+  §4, CODE-GUIDE, deploy examples, README Tier 12 row.
+
+Limits, stated. It is detection after the fact: the identities exist by the
+time a pass scores them, so the finding is a list to revoke, not a refusal.
+An onboarding morning done by hand trips it — raise the limit, or provision
+through SCIM, before turning an automated response on. And it reads the
+audit detail's first field as the identity's name; a new minting route must
+write the name first or be added to the parser's tests.
 
 ---
 

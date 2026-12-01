@@ -20,6 +20,14 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Minting standing access is a risk signal** (Phase 304). An actor who
+  issues credentials to more than `PAM_ANALYTICS_MINT_LIMIT` distinct
+  identities in one scoring window (default 3, `0` = off) scores
+  `access_minting`: created users, rotated user tokens, agent keys,
+  registered workload identities, applications and SCIM keys. **On by
+  default**, and it may drive `PAM_ANALYTICS_AUTO_STEPUP` /
+  `PAM_ANALYTICS_AUTO_KILL`; raise the limit first if bulk onboarding by
+  hand is routine.
 - **Workload identity for the application-secrets API** (Phase 303). With
   `PAM_APP_OIDC_ISSUER` and `PAM_APP_OIDC_AUDIENCE` (and optionally
   `PAM_APP_OIDC_JWKS_URL`), an application can authenticate with a
