@@ -413,7 +413,7 @@ func (s *Server) log(w http.ResponseWriter, r *http.Request, ns, pod string) {
 		text = text[:n]
 	}
 	w.Header().Set("Content-Type", "text/plain")
-	_, _ = io.WriteString(w, text)
+	_, _ = io.WriteString(w, text) // #nosec G705 -- a test API server's text/plain log, which echoes the reader's own bearer on purpose (Phase 60: the scrubbing proof)
 }
 
 // dig returns the map at a path in obj, creating it.
