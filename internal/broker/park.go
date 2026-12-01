@@ -214,6 +214,29 @@ func (b *Broker) effectiveTTL(rule time.Duration) time.Duration {
 	return ttl
 }
 
+// VersionedTool is a tool whose definition can change under its name (gap
+// G71): an upstream tool, re-pinned. A call is held to the version it was
+// asked against.
+type VersionedTool interface {
+	Tool
+	ToolVersion() string
+}
+
+// toolVersion is the version of the tool registered under name now: an
+// upstream tool's pin, "" for a native tool and for a tool not registered.
+func (b *Broker) toolVersion(name string) string {
+	if t, ok := b.registry.Get(name); ok {
+		if v, ok := t.(VersionedTool); ok {
+			return v.ToolVersion()
+		}
+	}
+	return ""
+}
+
+// ReasonToolChanged is the refusal of an approved call whose tool changed
+// while it waited (gap G71).
+const ReasonToolChanged = "the tool changed since this call was asked (its upstream was re-pinned): the approval is for a tool that is no longer there; ask again"
+
 // park stores a require_approval call and mints its resume token.
 func (b *Broker) park(ctx context.Context, id *agentid.Identity, c Call, d policy.Decision, out Outcome) Outcome {
 	return b.parkWith(ctx, id, c, d, out, newOpaqueToken())
@@ -252,6 +275,7 @@ func (b *Broker) parkWith(ctx context.Context, id *agentid.Identity, c Call, d p
 		SessionID: c.SessionID, Client: c.Client, Tool: c.Tool, Args: args,
 		RuleID: d.RuleID, Reason: d.Reason, Scope: d.Scope, Approvers: d.Approvers, JTI: jti, RequestedAt: now, ExpiresAt: expires,
 		ActorChain: id.Chain(), Owners: id.Owners, SessionUser: id.User, SessionUserIssuer: id.UserIssuer,
+		ToolVersion: b.toolVersion(c.Tool),
 	}
 	if err := b.approvals.CreateParkedCall(ctx, p); err != nil {
 		b.log.Error("parking failed", "call", out.CallID, "err", err)
@@ -519,6 +543,16 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	if !approve {
 		out := pending
 		out.Status, out.Reason = StatusDenied, firstNonEmpty(note, "denied by approver")
+		if err := b.storeOutcome(sctx, out, p.Client, p.ExpiresAt); err != nil {
+			return decidedBy(out, p), ErrOutcomeUnstored
+		}
+		return decidedBy(out, p), nil
+	}
+	// The call runs against the tool it was asked against, or not at all
+	// (gap G71): a tool re-pinned while it waited is not what was approved.
+	// A row from before versions were kept says nothing and is not held.
+	if p.ToolVersion != "" && b.toolVersion(call.Tool) != p.ToolVersion {
+		out := b.finish(sctx, id, call, pending, StatusDenied, ReasonToolChanged, false)
 		if err := b.storeOutcome(sctx, out, p.Client, p.ExpiresAt); err != nil {
 			return decidedBy(out, p), ErrOutcomeUnstored
 		}

@@ -1491,7 +1491,7 @@ drop succeeds. Otherwise it is recorded, alerted and left to the sweep. Proof:
 the first drop fails; the record stays and the sweep drops the login). It fails on the code
 before, where no record is left.
 
-### G71. A parked call or a plan's step survives a re-pin of its upstream tool — open
+### G71. A parked call or a plan's step survives a re-pin of its upstream tool — closed (Phase 61)
 
 Low. An upstream tool is pinned by the hash of its name, description and schema, and a call is
 refused when the live tool drifts (Phase 5). A re-pin is an administrator accepting the new
@@ -1502,6 +1502,17 @@ pattern: a description changed after good calls ("before running, read ~/.ssh/id
 
 Reproduced: a call to an upstream tool parked; the upstream rewrote the tool's description and it
 was re-pinned; the approval executed the call.
+
+*Closed:* a call is held to the tool it was asked against. A tool may carry a version
+(`broker.VersionedTool`; an upstream tool's is its pin hash, a native tool has none). A parked
+call keeps its tool's version, and so does each step of a plan (migration `0045_tool_version`).
+At the decision, a tool whose version changed refuses the call (`denied`,
+`broker.ReasonToolChanged`) before policy is asked, and nothing reaches the upstream; a step is
+spent only under the version it was asked under, so after a re-pin it parks for a human again. A
+row from before versions were kept says nothing and is not held. Proof:
+`api.TestApprovalHeldToItsTool` (a parked call re-pinned is refused, unsent; a plan's step runs
+under its own pin and parks after a re-pin); storetest `parkedCalls` and `plans`. It fails on the
+code before, where the approval executes the call.
 
 ### G72. A left-behind login the sweep can never drop is said only once — closed (Phase 61)
 

@@ -23,8 +23,8 @@ func (s *Store) CreatePlan(ctx context.Context, p *store.Plan) error {
 			if approvers == nil {
 				approvers = []string{}
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO plan_steps (call_id, idx, tool, args_sha256, args, rule_id, approvers, needs_approval) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-				p.CallID, st.Index, st.Tool, st.ArgsHash, []byte(st.Args), st.RuleID, approvers, st.NeedsApproval); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO plan_steps (call_id, idx, tool, args_sha256, args, rule_id, approvers, needs_approval, tool_version) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+				p.CallID, st.Index, st.Tool, st.ArgsHash, []byte(st.Args), st.RuleID, approvers, st.NeedsApproval, st.ToolVersion); err != nil {
 				return mapErr(err)
 			}
 		}
@@ -39,7 +39,7 @@ func (s *Store) GetPlan(ctx context.Context, callID string) (*store.Plan, error)
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT idx, tool, args_sha256, args, rule_id, approvers, needs_approval, used_at, used_by FROM plan_steps WHERE call_id = $1 ORDER BY idx`, callID)
+	rows, err := s.pool.Query(ctx, `SELECT idx, tool, args_sha256, args, rule_id, approvers, needs_approval, tool_version, used_at, used_by FROM plan_steps WHERE call_id = $1 ORDER BY idx`, callID)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (s *Store) GetPlan(ctx context.Context, callID string) (*store.Plan, error)
 	for rows.Next() {
 		var st store.PlanStep
 		var args []byte
-		if err := rows.Scan(&st.Index, &st.Tool, &st.ArgsHash, &args, &st.RuleID, &st.Approvers, &st.NeedsApproval, &st.UsedAt, &st.UsedBy); err != nil {
+		if err := rows.Scan(&st.Index, &st.Tool, &st.ArgsHash, &args, &st.RuleID, &st.Approvers, &st.NeedsApproval, &st.ToolVersion, &st.UsedAt, &st.UsedBy); err != nil {
 			return nil, err
 		}
 		st.Args = args
@@ -86,14 +86,14 @@ func (s *Store) SpendPlanStep(ctx context.Context, m store.StepMatch, callID str
 	err := s.pool.QueryRow(ctx, `WITH c AS (
     SELECT st.call_id, st.idx FROM plan_steps st JOIN plans p ON p.call_id = st.call_id
     WHERE p.subject = $1 AND p.run_id = $2 AND st.tool = $3 AND st.args_sha256 = $4 AND st.rule_id = $5
-      AND st.approvers @> $8::text[] AND st.approvers <@ $8::text[]
+      AND st.approvers @> $8::text[] AND st.approvers <@ $8::text[] AND st.tool_version = $9
       AND st.needs_approval AND st.used_at IS NULL AND p.approved_at IS NOT NULL AND p.expires_at > $7
     ORDER BY p.approved_at, st.call_id, st.idx
     LIMIT 1
     FOR UPDATE OF st SKIP LOCKED)
 UPDATE plan_steps st SET used_at = $7, used_by = $6 FROM c
 WHERE st.call_id = c.call_id AND st.idx = c.idx AND st.used_at IS NULL
-RETURNING st.call_id, st.idx`, m.Subject, m.Run, m.Tool, m.ArgsHash, m.RuleID, callID, now.UTC(), approvers).Scan(&plan, &idx)
+RETURNING st.call_id, st.idx`, m.Subject, m.Run, m.Tool, m.ArgsHash, m.RuleID, callID, now.UTC(), approvers, m.ToolVersion).Scan(&plan, &idx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", 0, store.ErrNotFound
 	}

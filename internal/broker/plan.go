@@ -147,7 +147,7 @@ func (b *Broker) processPlan(ctx context.Context, id *agentid.Identity, c Call, 
 	rec := make([]store.PlanStep, 0, len(judged))
 	for i, st := range judged {
 		canon, hash := canonicalArgs(st.Args)
-		ps := store.PlanStep{Index: i, Tool: st.Tool, ArgsHash: hash, Args: canon, RuleID: st.decision.RuleID, Approvers: []string{}}
+		ps := store.PlanStep{Index: i, Tool: st.Tool, ArgsHash: hash, Args: canon, RuleID: st.decision.RuleID, Approvers: []string{}, ToolVersion: b.toolVersion(st.Tool)}
 		if st.decision.Effect == policy.EffectRequireApproval {
 			ps.NeedsApproval, ps.Approvers = true, sortedSet(st.decision.Approvers)
 		}
@@ -274,7 +274,8 @@ func (b *Broker) spendPlanStep(ctx context.Context, id *agentid.Identity, c Call
 	if b.plans == nil {
 		return "", ""
 	}
-	m := store.StepMatch{Subject: id.Subject(), Run: c.SessionID, Tool: c.Tool, ArgsHash: argsHash, RuleID: d.RuleID, Approvers: sortedSet(d.Approvers)}
+	m := store.StepMatch{Subject: id.Subject(), Run: c.SessionID, Tool: c.Tool, ArgsHash: argsHash, RuleID: d.RuleID, Approvers: sortedSet(d.Approvers),
+		ToolVersion: b.toolVersion(c.Tool)}
 	planID, idx, err := b.plans.SpendPlanStep(ctx, m, callID, time.Now().UTC())
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {

@@ -606,12 +606,12 @@ func (s *Store) SweepResumeTokens(ctx context.Context, now time.Time) (int, erro
 
 // --- parked calls ---
 
-const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at, actor_chain, owners, for_user, for_user_issuer"
+const parkedCols = "call_id, agent, owner, key_id, subject, session_id, client, tool, args, rule_id, reason, scope, approvers, jti, requested_at, expires_at, actor_chain, owners, for_user, for_user_issuer, tool_version"
 
 func scanParked(r pgx.Row) (store.ParkedCall, error) {
 	var p store.ParkedCall
 	var args []byte
-	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt, &p.ActorChain, &p.Owners, &p.SessionUser, &p.SessionUserIssuer)
+	err := r.Scan(&p.CallID, &p.Agent, &p.Owner, &p.KeyID, &p.Subject, &p.SessionID, &p.Client, &p.Tool, &args, &p.RuleID, &p.Reason, &p.Scope, &p.Approvers, &p.JTI, &p.RequestedAt, &p.ExpiresAt, &p.ActorChain, &p.Owners, &p.SessionUser, &p.SessionUserIssuer, &p.ToolVersion)
 	p.Args = args
 	if p.Approvers == nil {
 		p.Approvers = []string{}
@@ -635,8 +635,8 @@ func (s *Store) CreateParkedCall(ctx context.Context, p *store.ParkedCall) error
 	if owners == nil {
 		owners = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC(), p.ActorChain, owners, p.SessionUser, p.SessionUserIssuer)
+	_, err := s.pool.Exec(ctx, `INSERT INTO parked_calls (`+parkedCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		p.CallID, p.Agent, p.Owner, p.KeyID, p.Subject, p.SessionID, p.Client, p.Tool, args, p.RuleID, p.Reason, p.Scope, approvers, p.JTI, p.RequestedAt.UTC(), p.ExpiresAt.UTC(), p.ActorChain, owners, p.SessionUser, p.SessionUserIssuer, p.ToolVersion)
 	return mapErr(err)
 }
 

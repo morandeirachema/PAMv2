@@ -522,6 +522,10 @@ type upstreamTool struct {
 }
 
 func (t *upstreamTool) Name() string { return t.target.Name + "__" + t.pin.ToolName }
+
+// ToolVersion is the tool's pin (gap G71): a call parked, or a plan's step
+// asked, against one pin is not run against another.
+func (t *upstreamTool) ToolVersion() string { return t.pin.Hash }
 func (t *upstreamTool) Description() string {
 	return fmt.Sprintf("[upstream %s] %s", t.target.Name, t.pin.Description)
 }

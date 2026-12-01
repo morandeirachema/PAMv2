@@ -63,6 +63,10 @@ func testPlans(t *testing.T, st store.Store) {
 	if _, _, err := spend("agent-key:7", "run.a", "h-web1", "prod", "late", now.Add(31*time.Minute)); err != store.ErrNotFound {
 		t.Fatalf("a step after the window: %v", err)
 	}
+	// Not under another version of the tool (gap G71).
+	if _, _, err := st.SpendPlanStep(ctx, store.StepMatch{Subject: "agent-key:7", Run: "run.a", Tool: "ssh_exec", ArgsHash: "h-web1", RuleID: "prod", Approvers: []string{"sre"}, ToolVersion: "pin-2"}, "c-repinned", now.Add(time.Minute)); err != store.ErrNotFound {
+		t.Fatalf("a step spent under another tool version: %v", err)
+	}
 	// Not when the rule now names other approvers, more or fewer.
 	for name, groups := range map[string][]string{"other approvers": {"dba"}, "more approvers": {"sre", "dba"}, "no approvers": nil} {
 		m := store.StepMatch{Subject: "agent-key:7", Run: "run.a", Tool: "ssh_exec", ArgsHash: "h-web1", RuleID: "prod", Approvers: groups}

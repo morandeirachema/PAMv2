@@ -529,7 +529,8 @@ func testParkedCalls(t *testing.T, st store.Store) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	p := &store.ParkedCall{CallID: "c1", Agent: "bot", Owner: "alice", KeyID: 7, Subject: "agent-key:7", SessionID: "s", Client: "cc/1", Tool: "ssh_exec",
-		Args: []byte(`{"target":"prd","command":"uptime"}`), RuleID: "r", Reason: "why", Scope: "ssh:prd", Approvers: []string{"sre"}, JTI: "j", RequestedAt: now, ExpiresAt: now.Add(time.Minute)}
+		Args: []byte(`{"target":"prd","command":"uptime"}`), RuleID: "r", Reason: "why", Scope: "ssh:prd", Approvers: []string{"sre"}, JTI: "j", RequestedAt: now, ExpiresAt: now.Add(time.Minute),
+		ToolVersion: "pin-abc"}
 	must(t, st.CreateParkedCall(ctx, p))
 	wantErr(t, st.CreateParkedCall(ctx, p), store.ErrConflict)
 	got, err := st.GetParkedCall(ctx, "c1")
@@ -539,7 +540,7 @@ func testParkedCalls(t *testing.T, st store.Store) {
 	if err := json.Unmarshal(got.Args, &args); err != nil || args["target"] != "prd" || args["command"] != "uptime" {
 		t.Fatalf("args: %s %v", got.Args, err)
 	}
-	if got.Owner != "alice" || got.KeyID != 7 || got.Approvers[0] != "sre" || got.JTI != "j" || !got.ExpiresAt.Equal(now.Add(time.Minute)) {
+	if got.Owner != "alice" || got.KeyID != 7 || got.Approvers[0] != "sre" || got.JTI != "j" || !got.ExpiresAt.Equal(now.Add(time.Minute)) || got.ToolVersion != "pin-abc" {
 		t.Fatalf("%+v", got)
 	}
 	got.Approvers[0] = "mutated"
