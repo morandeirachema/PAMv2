@@ -1858,11 +1858,41 @@ Four things a rule can say about more than one call. Each narrows; none widens.
   - fifty-eight mutation probes, each failing a named test.
 - Migration `0052` is unused.
 
-### Phase 69 — Eighth review, one commit each ⬜
+### Phase 69 — Eighth review, one commit each (gaps G75–G78) ✅ (2026-12-01, v0.1.70)
 
-- A code review of Phases 62–68 by the method of Phases 49, 51, 54 and 61, closed one commit
-  each.
-- Migration `0053` is reserved for it.
+- A code review of Phases 62–68 (`v0.1.62..v0.1.69`) by the method of Phases 49, 51, 54 and 61,
+  recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md):
+  - it read again, each against its own claims, the proof-of-possession verifier and its half
+    of the front door, the fetch guard, the token type and actor rules, the task and
+    elicitation wrappers, the backchannel worker, and the decision point's client and the
+    broker's use of it; and, from there, the paths between phases: what a refused call does to
+    a risk score, which text reaches a call's reason, which address a check is held to. All of
+    it had been written in the sessions that reviewed it;
+  - it ran the toolchain for real;
+  - it compared the documents with the code by script: 85 variables, 99 routes, 90 actions,
+    five migrations, and the 62 tests the roadmap names;
+  - each finding was reproduced by a probe; one Medium, one Low and two Hardening.
+- Closed one commit each:
+  - G75: a call nobody could judge is an operator's stop, not the agent's failure, so an outage
+    of the decision point, or of the state policy reads, suspends nobody.
+  - G76: a missing per-user login is PAMvMCP's own finding (`broker.NeedsLogin`), never a
+    sentence read out of a call's reason, which an upstream could word itself.
+  - G77: the fetch guard classes site-local, local-use NAT64, IPv4-compatible, Teredo and
+    discard-only IPv6 addresses as reserved.
+  - G78: a proof of possession is held to an address PAMvMCP knows (`PAM_OAUTH_RESOURCE`, or
+    the new `PAM_MCP_URL`), never to the request's `Host` header.
+- **Not done, and said**: the review was by the author of the code, in the same sessions; an
+  independent reader has not been through Phases 62–68. Phases 66–68 were built from
+  specifications and proven against in-process servers, and none has been run against a real
+  MCP host that implements Tasks, a real CIBA provider or a real AuthZEN decision point.
+- **Proof**:
+  - `api.TestAnOutageIsNotTheAgentsRisk`, the forged-failure part of
+    `api.TestMissingLoginIsElicited`, `netguard.TestIPv6RangesThatAreNobodysInternet`,
+    `api.TestAProofIsHeldToTheServersOwnAddress`, each failing on the code before;
+  - `config.TestMCPURL`; `broker.TestAcrossCallsFailClosed` for the stops.
+- Migration `0053` is unused. One new variable, `PAM_MCP_URL`; no new action or route.
+
+The research run (Phases 62–69) is complete. Nothing is planned after it.
 
 ## Sources for the plan (read 2026-10-22)
 

@@ -2,6 +2,27 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.70 — 2026-12-01
+
+- Phase 69: the eighth review, of Phases 62–68. Four findings, one commit each
+  ([docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md)).
+- G75: a call nobody could judge (the external decision point gave no answer; policy's state
+  across calls was unavailable) is recorded as `broker.tool_call.stopped`, not as the agent's
+  failure. An outage on the operator's side no longer raises agents' risk scores, so it no
+  longer suspends them.
+- G76: a missing per-user login is recognised by PAMvMCP's own finding, not by the text of a
+  call's reason, which an upstream's error message could imitate.
+- G77: the fetch guard treats five IPv6 ranges as reserved: site-local, local-use NAT64,
+  IPv4-compatible, Teredo and discard-only.
+- G78: a proof of possession is held to an address PAMvMCP knows, never to the request's
+  `Host` header. New setting `PAM_MCP_URL`, the MCP endpoint as agents reach it.
+- **Behaviour change (G78):** a deployment that binds agents to a key (`dpop`), is reached by
+  a name, and sets neither `PAM_OAUTH_RESOURCE` nor `PAM_MCP_URL` must set `PAM_MCP_URL`;
+  until then its bound agents are refused, and the trail says so.
+- **Behaviour change (G75):** an approved call that cannot be judged when it comes to run ends
+  `failed`, not `denied`.
+- No migration (`0053` unused).
+
 ## v0.1.69 — 2026-12-01
 
 - Phase 68: an external decision point.

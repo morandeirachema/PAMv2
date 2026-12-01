@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–68 (v0.1.69). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–69 (v0.1.70). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -3612,6 +3612,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 69 (v0.1.70), the review of Phases 62–68: `PAM_MCP_URL` (§3, §6.3.6: the address a proof of possession is held to, never the `Host` header, gap G78); §7.3 a call the decision point gave no answer about is recorded as stopped and no risk score counts it (G75); §11.1 the IPv6 ranges the fetch guard refuses (G77). |
 | 2026-12-01 | Phase 68 (v0.1.69): §7.3 an external decision point (AuthZEN): `PAM_AUTHZEN_URL` and its four settings, what is asked, what a permit, a denial and a silence do. |
 | 2026-12-01 | Phase 67 (v0.1.68): §10.6 asking an approver on their authenticator (CIBA, poll mode): `signin.backchannel` on the issuer (§5.2), who is asked, what decides and what does not; `asked` in the queue. |
 | 2026-12-01 | Phase 66 (v0.1.67): §9.3 a parked call as an MCP task (`tasks/get`, `tasks/cancel`, the result delivered once) and a missing per-user login as a URL elicitation to the console. |
