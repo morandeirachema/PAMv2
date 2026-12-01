@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–301 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–302 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,77 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 302 — Secret history, with revert (Tier 11, row 8) ✅
+
+*Tier 11's eighth row, from BeyondTrust Secrets Safe 26.2: previous versions
+of a secret are kept and one can be restored. In PAMv1 a rotation
+overwrote. The old secret was gone the moment the new one was persisted —
+right when the rotation worked, and the worst possible moment when it did
+not: a target restored from last night's snapshot, a directory that
+replicated the change to only some controllers, a device that accepted the
+command and kept its old password. The vault then held a secret the account
+did not have, and the one that still worked existed nowhere.*
+
+- [x] **A rotation keeps what it replaces.** `PAM_SECRET_VERSIONS` (default
+  0 = off, max 20). After the new secret is persisted, `rotateCredential`
+  keeps the replaced ciphertext as a version and prunes to the newest N —
+  for every caller: the manual route, the age worker, rotate-after-session,
+  check-in, reconciliation and the broker's tool.
+- [x] **A version is the ciphertext as it sat in the row** — the same KEK
+  envelope, the same AAD (`credential_secret_versions`, migration `0072`;
+  `CredentialSecretVersionStore`, store surface 253 → **257**). So it is
+  readable by exactly whoever the credential's own secret is readable by,
+  and restoring one moves a ciphertext back with no plaintext written
+  anywhere.
+- [x] **Listed without the secrets** (`GET /api/credentials/{id}/versions`,
+  `manage_credentials`): when each stopped being current, who replaced it,
+  and how. A version is never revealed directly — restore it, and the
+  credential's ordinary reveal, with its grants, approvals and audit, is the
+  way to read it.
+- [x] **Restore** (`POST /api/credentials/{id}/versions/{vid}/restore`,
+  `manage_credentials`, then the gates rotation passes). It changes the
+  vault, not the target: it is for when the two disagree and the target is
+  right. The version is decrypted *before* anything changes, so one this
+  vault cannot open never becomes the current secret. What it displaces is
+  kept as a version in turn — even with the setting since turned off — so a
+  restore can itself be undone. Taking a version consumes it, so two
+  restores of one version cannot both succeed.
+- [x] **It says whether it worked.** Where a verifier exists for the target's
+  protocol the restored secret is tried against the target, and the response
+  and the `credential.version_restore` row carry `verified: yes | no |
+  untested`.
+- [x] **DoubleLock is not weakened.** A DoubleLocked secret is never kept:
+  rotation clears the lock, and a kept version would be restorable and
+  revealable by exactly the administrator the lock existed to stop. Nothing
+  is restored onto a DoubleLocked credential either.
+- [x] **Key rotation covers it.** `-rotate-kek` re-wraps versions as its fifth
+  kind, added with the table that holds them — the lesson of the fourth,
+  which was added a phase late and broke startup.
+- [x] **Console.** *Work with Vaulted Credentials* → **12=Previous secrets**,
+  with 5=Restore.
+- [x] **Proven**: a credential is rotated, the target is put back to its old
+  password, and restoring the kept version makes the vault reveal the secret
+  the target has, reported `verified: yes`; the displaced secret is kept and
+  restoring it back is reported `verified: no`; a version is consumed by its
+  restore; only the newest N are kept and none with the setting off; another
+  credential's version id is `404`; an auditor is refused; a DoubleLocked
+  credential keeps no version and refuses a restore; and a KEK rotation
+  leaves every version readable under the new key and unreadable under the
+  old.
+- [x] **Living docs**: low-level (§4 env, §5, change log, store count),
+  high-level, ADMIN-GUIDE (*Undoing a rotation*), CODE-GUIDE,
+  BACKUP-AND-RESTORE (`0072`), deploy examples, README Tier 11 row.
+
+The cost, stated: every kept version is a secret that once worked and may
+still work somewhere it was reused. That is why it is off by default, capped
+at twenty, encrypted like the current one, and why a handful is the right
+number — an undo, not an archive. Secrets replaced by a manual edit of a
+credential are not kept (there is no such edit: a secret changes by rotation
+or by restore), and a `totp` or `file` credential, which is never rotated,
+has no versions.
 
 ---
 

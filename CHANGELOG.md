@@ -20,6 +20,15 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Secret history, with revert** (Phase 302, `PAM_SECRET_VERSIONS`, default
+  0 = off, max 20). A rotation keeps the secret it replaces, encrypted
+  exactly as it was. `GET /api/credentials/{id}/versions` lists what is kept
+  without the secrets; `POST /api/credentials/{id}/versions/{vid}/restore`
+  puts one back in the vault — the target is not changed — keeps what it
+  displaces, and reports whether the restored secret logged in. A
+  DoubleLocked secret is never kept. `-rotate-kek` re-wraps versions.
+  Console: *Work with Vaulted Credentials*, option 12. **Migration `0072`**
+  adds `credential_secret_versions`.
 - **A justification before connecting** (Phase 301). A target with
   `require_reason`, or every target under `PAM_REQUIRE_CONNECT_REASON`,
   cannot be reached without a typed reason of 8 to 500 characters, recorded
