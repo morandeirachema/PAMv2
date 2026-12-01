@@ -484,6 +484,7 @@
   let deps = [], depsCred = null, blastResult = null, auditHead = null, nis2Report = null;
   let nis2Since = "", nis2Until = "";
   let campaigns = [], campView = null, risk = null, riskMin = "", riskWin = "";
+  let riskSignals = [], riskSignal = null, riskAttackVersion = ""; // Phase 305: what each signal means
   // Reports (Phase 277): the unused-objects window in days and the
   // connection-statistics window, both kept across F5.
   let reports = null, repDays = "30", repSince = "", repUntil = "";
@@ -923,6 +924,15 @@
     const conns = await api("GET", "/api/reports/connections" + (repQuery() ? "?" + repQuery() : ""));
     reports = { unused, conns };
     go("reports");
+  }
+  // The signal reference (Phase 305): theme, ATT&CK technique, NIST controls
+  // and remediation steps for every signal the engine can raise.
+  async function openRiskSignals() {
+    try {
+      const r = await api("GET", "/api/analytics/signals");
+      riskSignals = r.signals || []; riskAttackVersion = r.attack_version || "";
+    } catch (e) { riskSignals = []; say(e.status === 404 ? "THREAT ANALYTICS IS NOT ENABLED." : "CPF9999: " + e.message, e.status !== 404); }
+    go("risksignals");
   }
   async function openRisk() {
     risk = null;
@@ -5234,6 +5244,7 @@ ${fkeys("F3=Exit   F5=Refresh   F9=Download connections CSV   F12=Cancel")}`;
         term.innerHTML = `${head("PAMRISK", "Risk Analytics")}
 Behavioral risk over the recent audit window — every point traces to a named
 signal (break-glass, blocked commands, auth failures, off-hours, velocity).
+<span class="cyan">F6 explains each signal: what it is evidence of, and what to do about it.</span>
 
 <form id="f-filter" class="indent">
 <label>Minimum level . . . :  <select name="min">${["", "medium", "high", "critical"].map((l) => `<option value="${l}"${riskMin === l ? " selected" : ""}>${l || "(all)"}</option>`).join("")}</select>   Window (min) . . :  <input name="win" size="6" inputmode="numeric" value="${esc(riskWin)}" placeholder="default">   <span class="cyan">Enter=Rescore</span></label>
@@ -5244,13 +5255,57 @@ ${r ? `<div class="white">Window: ${esc(r.window_minutes)} min   Events scored: 
 <tr><th>Actor</th><th>Score</th><th>Level</th><th>Signals</th><th>Events</th><th>Last activity</th></tr>
 ${(r.findings || []).map((f) => `<tr><td>${pad(f.actor, 16)}</td><td>${esc(f.score)}</td><td class="${lcls[f.level] || "green"}">${esc(f.level)}</td><td class="detail cyan">${esc(sigs(f))}</td><td>${esc(f.events)}</td><td class="cyan">${fmtTime(f.last_ts)}</td></tr>`).join("")}
 </table>${(r.findings || []).length ? "" : `<div class="cyan indent">(No actors at or above the selected level in this window.)</div>`}` : `<div class="cyan indent">(No data — threat analytics may be disabled.)</div>`}
-${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+${fkeys("F3=Exit   F5=Refresh   F6=Signal reference   F12=Cancel")}`;
         document.getElementById("f-filter").onsubmit = async (ev) => {
           ev.preventDefault();
           riskMin = ev.target.min.value;
           riskWin = ev.target.win.value.trim();
           try { await openRisk(); } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
+      },
+
+      // Risk analytics → F6 (Phase 305): the catalog of signals. Read-only.
+      risksignals() {
+        back = "risk";
+        const themes = { risky_behavior: "risky behavior", indicator_of_attack: "indicator of attack", indicator_of_compromise: "indicator of compromise" };
+        const tcls = { indicator_of_attack: "amber", indicator_of_compromise: "red" };
+        term.innerHTML = `${head("PAMDSPSIG", "Risk Signal Reference")}
+Every signal the risk engine can raise. A technique is what the signal is EVIDENCE of,
+not proof that it happened.  MITRE ATT&CK v${esc(riskAttackVersion)}, NIST SP 800-53 Rev. 5.
+Type options, press Enter.  <span class="cyan">5=Display (what it means and what to do)</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Signal</th><th>Theme</th><th>ATT&amp;CK</th><th>Technique</th><th>NIST 800-53</th><th>Drives response</th></tr>
+${riskSignals.map((s) => `<tr><td>${opt(s.name)}</td><td class="white">${esc(s.name)}</td><td class="${tcls[s.theme] || "green"}">${esc(themes[s.theme] || s.theme)}</td><td>${esc(s.attack.id)}</td><td class="cyan">${esc(s.attack.name)} (${esc(s.attack.tactic)})</td><td>${esc((s.nist_800_53 || []).join(", "))}</td><td>${s.response_eligible ? "yes" : `<span class="amber">no</span>`}</td></tr>`).join("")}
+</table>${riskSignals.length ? "" : `<div class="cyan indent">(No data — threat analytics may be disabled.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Back")}`;
+        document.getElementById("f-list").onsubmit = (ev) => {
+          ev.preventDefault();
+          for (const s of riskSignals) {
+            const o = optVal(ev.target, s.name);
+            if (o === "5") { riskSignal = s; go("risksignal"); return; }
+            else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+          }
+          render();
+        };
+      },
+
+      risksignal() {
+        back = "risksignals";
+        const s = riskSignal || { attack: {}, remediation: [], nist_800_53: [] };
+        term.innerHTML = `${head("PAMDSPSIG", "Display Risk Signal")}
+<div class="indent">Signal . . . . . . :  <span class="white">${esc(s.name)}</span>   ${esc(s.title)}
+Theme  . . . . . . :  ${esc(String(s.theme || "").replace(/_/g, " "))}
+MITRE ATT&amp;CK . . . :  ${esc(s.attack.id)} ${esc(s.attack.name)} — ${esc(s.attack.tactic)} (${esc(s.attack.tactic_id)})
+NIST SP 800-53 . . :  ${esc((s.nist_800_53 || []).join(", "))}
+Drives response  . :  ${s.response_eligible ? "yes" : "no — it can be pinned on a name by someone who never signed in"}</div>
+
+<div class="white">What it means</div><div class="indent">${esc(s.meaning)}</div>
+
+<div class="white">What to do</div>
+${(s.remediation || []).map((step, i) => `<div class="indent">${i + 1}. ${esc(step)}</div>`).join("")}
+${fkeys("F3=Exit   F12=Back")}`;
       },
 
       recordings() {
@@ -5594,7 +5649,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -5607,7 +5662,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase
