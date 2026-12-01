@@ -371,6 +371,12 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// session-start audit — and decrypts just-in-time only if all pass. refuse()
 	// maps whatever it returns to PostgreSQL's own refusal wording.
 	credUser, targetName := splitLogin(login)
+	// One id for everything this connection writes to the trail from here on
+	// (Phase 297): minted BEFORE admission, so the row that admits the session
+	// — or refuses it — carries the same id as every row after it, and passed
+	// to the registry so the id a supervisor watches and kills by is the id in
+	// the trail.
+	ctx = session.WithID(ctx, session.NewID())
 	res := d.gate.admit(ctx, admitRequest{
 		principal:      principal,
 		targetName:     targetName,
@@ -450,6 +456,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	var sid string
 	if d.sessions != nil {
 		sid = d.sessions.Register(session.Info{
+			ID:    session.IDFrom(ctx),
 			Actor: actor, Target: target.Name, Protocol: "postgres", Remote: remote, Started: time.Now(),
 			Deadline: res.bounds.deadline, DeadlineReason: res.bounds.reason,
 		}, func() { conn.Close(); up.conn.Close() })
@@ -981,7 +988,9 @@ func appendAudit(ctx context.Context, st store.Store, log *slog.Logger, actor, a
 // appendAuditErr is appendAudit that returns the store error, so a session that
 // must be audited before a secret is injected upstream can fail closed on it.
 func appendAuditErr(ctx context.Context, st store.Store, log *slog.Logger, actor, action, detail string) error {
-	e := store.AuditEvent{Actor: actor, Action: action, Detail: detail}
+	// The one place every proxy writes the trail, so the one place the
+	// connection's session id is stamped on it (Phase 297; session.AuditDetail).
+	e := store.AuditEvent{Actor: actor, Action: action, Detail: session.AuditDetail(ctx, detail)}
 	err := st.AppendAudit(ctx, &e)
 	if err != nil {
 		log.Error("audit append failed", "action", action, "err", err)
