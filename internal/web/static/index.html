@@ -486,6 +486,7 @@
   let campaigns = [], campView = null, risk = null, riskMin = "", riskWin = "";
   let riskSignals = [], riskSignal = null, riskAttackVersion = ""; // Phase 305: what each signal means
   let hygiene = null, hygieneFinding = null, hygieneMax = ""; // Phase 306: findings about PAMv1's own privileged accounts
+  let riskReviewOf = null; // Phase 307: the finding being reviewed
   // Reports (Phase 277): the unused-objects window in days and the
   // connection-statistics window, both kept across F5.
   let reports = null, repDays = "30", repSince = "", repUntil = "";
@@ -5251,26 +5252,77 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Hygiene report   F9=Download connections CSV 
         const r = risk;
         const lcls = { critical: "red", high: "amber", medium: "white" };
         const sigs = (f) => (f.signals || []).map((s) => `${s.name}=${s.points}`).join(" ");
+        // The judgment standing for a finding (Phase 307). STALE: the score
+        // has risen since it was made.
+        const reviewed = (f) => {
+          const v = f.review;
+          if (!v) return `<span class="cyan">-</span>`;
+          return `<span class="${v.stale ? "amber" : "green"}">${esc(v.status)}${v.stale ? ` STALE (was ${esc(v.score)})` : ""}</span> by ${esc(v.by)} until ${fmtTime(v.until)}`;
+        };
         term.innerHTML = `${head("PAMRISK", "Risk Analytics")}
 Behavioral risk over the recent audit window — every point traces to a named
 signal (break-glass, blocked commands, auth failures, off-hours, velocity).
 <span class="cyan">F6 explains each signal: what it is evidence of, and what to do about it.</span>
+Type options, press Enter.  <span class="cyan">7=Review (record your judgment of a finding: it changes no score and stops no response)</span>
 
 <form id="f-filter" class="indent">
 <label>Minimum level . . . :  <select name="min">${["", "medium", "high", "critical"].map((l) => `<option value="${l}"${riskMin === l ? " selected" : ""}>${l || "(all)"}</option>`).join("")}</select>   Window (min) . . :  <input name="win" size="6" inputmode="numeric" value="${esc(riskWin)}" placeholder="default">   <span class="cyan">Enter=Rescore</span></label>
 <input type="submit" hidden>
 </form>
 ${r ? `<div class="white">Window: ${esc(r.window_minutes)} min   Events scored: ${esc(r.scored_events)}   Actors flagged: ${(r.findings || []).length}</div>
-<table>
-<tr><th>Actor</th><th>Score</th><th>Level</th><th>Signals</th><th>Events</th><th>Last activity</th></tr>
-${(r.findings || []).map((f) => `<tr><td>${pad(f.actor, 16)}</td><td>${esc(f.score)}</td><td class="${lcls[f.level] || "green"}">${esc(f.level)}</td><td class="detail cyan">${esc(sigs(f))}</td><td>${esc(f.events)}</td><td class="cyan">${fmtTime(f.last_ts)}</td></tr>`).join("")}
-</table>${(r.findings || []).length ? "" : `<div class="cyan indent">(No actors at or above the selected level in this window.)</div>`}` : `<div class="cyan indent">(No data — threat analytics may be disabled.)</div>`}
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Actor</th><th>Score</th><th>Level</th><th>Signals</th><th>Events</th><th>Last activity</th><th>Reviewed</th></tr>
+${(r.findings || []).map((f, i) => `<tr><td>${opt("f" + i)}</td><td>${pad(f.actor, 16)}</td><td>${esc(f.score)}</td><td class="${lcls[f.level] || "green"}">${esc(f.level)}</td><td class="detail cyan">${esc(sigs(f))}</td><td>${esc(f.events)}</td><td class="cyan">${fmtTime(f.last_ts)}</td><td class="detail">${reviewed(f)}</td></tr>`).join("")}
+</table><input type="submit" hidden></form>${(r.findings || []).length ? "" : `<div class="cyan indent">(No actors at or above the selected level in this window.)</div>`}` : `<div class="cyan indent">(No data — threat analytics may be disabled.)</div>`}
 ${fkeys("F3=Exit   F5=Refresh   F6=Signal reference   F12=Cancel")}`;
+        const fl = document.getElementById("f-list");
+        if (fl) fl.onsubmit = (ev) => {
+          ev.preventDefault();
+          for (const [i, f] of (r.findings || []).entries()) {
+            const o = optVal(ev.target, "f" + i);
+            if (o === "7") { riskReviewOf = f; go("riskreview"); return; }
+            else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+          }
+          render();
+        };
         document.getElementById("f-filter").onsubmit = async (ev) => {
           ev.preventDefault();
           riskMin = ev.target.min.value;
           riskWin = ev.target.win.value.trim();
           try { await openRisk(); } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Risk analytics → 7 (Phase 307): record a judgment of one finding.
+      riskreview() {
+        back = "risk";
+        const f = riskReviewOf || { signals: [] };
+        const v = f.review;
+        term.innerHTML = `${head("PAMRISKRVW", "Review Risk Finding")}
+<div class="indent">Actor  . . . . . . :  <span class="white">${esc(f.actor)}</span>
+Score / level  . . :  ${esc(f.score)} / ${esc(f.level)}
+Signals  . . . . . :  <span class="cyan">${esc((f.signals || []).map((s) => `${s.name}=${s.points}`).join(" "))}</span>
+Standing review  . :  ${v ? `${esc(v.status)}${v.stale ? ` — STALE, made at score ${esc(v.score)}` : ""}, by ${esc(v.by)} on ${fmtTime(v.at)}, until ${fmtTime(v.until)}` : "(none)"}${v ? `
+Its reason . . . . :  <span class="cyan">${esc(v.reason)}</span>` : ""}</div>
+
+A review is a record of your judgment. It changes no score, silences no alert and stops
+no automated response; it expires, and it is marked stale if the score rises.
+
+<form id="f-review" class="indent">
+<label>Status . . . . . . :  <select name="status">${[["expected", "expected (known, legitimate work)"], ["investigating", "investigating (somebody is on it)"], ["confirmed", "confirmed (real, being handled)"], ["open", "open (withdraw the standing review)"]].map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
+<label>Stands for (hours) :  <input name="hours" size="4" inputmode="numeric" value="24">   <span class="cyan">1-168</span></label>
+<label>Reason . . . . . . :  <input name="reason" size="60" maxlength="500" placeholder="what you looked at, a ticket (8-500 characters)"></label>
+<input type="submit" hidden>
+</form>
+${fkeys("Enter=Record   F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-review").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const body = { actor: f.actor, status: ev.target.status.value, reason: ev.target.reason.value.trim(), hours: parseInt(ev.target.hours.value, 10) || 0 };
+          try {
+            await api("POST", "/api/analytics/reviews", body);
+            say(`REVIEW RECORDED: ${String(f.actor).toUpperCase()} IS ${body.status.toUpperCase()}.`);
+            await openRisk();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
 
