@@ -1,0 +1,21 @@
+title: "PAMvMCP agent unused past the idle threshold"
+id: ddf942ec-e073-4ff7-b209-93ad3867dbef
+status: experimental
+description: "An agent nobody has used for the notice period still holds its identity and grants: a dormant identity is one an attacker can borrow unnoticed. Retire it or let the disable threshold take it."
+references:
+  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+author: PAMvMCP
+date: 2026-12-01
+tags:
+  - attack.persistence
+  - attack.t1078
+logsource:
+  product: pamvmcp
+  service: ocsf
+detection:
+  selection:
+    api.operation: "agent.idle"
+  condition: selection
+falsepositives:
+  - "An agent used only for rare tasks"
+level: low

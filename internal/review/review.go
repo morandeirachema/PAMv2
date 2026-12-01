@@ -29,10 +29,15 @@ const (
 	// target (ssh, postgres) whose secret is older than the rotation period.
 	KindCredentialUnrotated = "credential_unrotated"
 	KindTargetUnreachable   = "target_unreachable" // a target no agent holds a live grant to
+	// Phase 59, least privilege from the record: a rule of the policy in
+	// force no call matched in the review period, and an agent with tools
+	// it may call and did not. Both are the policy file's to fix.
+	KindRuleUnmatched = "rule_unmatched"
+	KindToolUnused    = "tool_unused"
 )
 
 // Kinds lists every kind in listing order.
-var Kinds = []string{KindAgentIdle, KindAgentOrphaned, KindKeyNoExpiry, KindGrantUnused, KindGrantStanding, KindCredentialOld, KindCredentialUnrotated, KindTargetUnreachable}
+var Kinds = []string{KindAgentIdle, KindAgentOrphaned, KindKeyNoExpiry, KindGrantUnused, KindGrantStanding, KindCredentialOld, KindCredentialUnrotated, KindTargetUnreachable, KindRuleUnmatched, KindToolUnused}
 
 // Known reports whether kind is one of Kinds.
 func Known(kind string) bool {

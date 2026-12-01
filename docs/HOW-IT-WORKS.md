@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -1069,6 +1069,9 @@ down stops the cursor, not the broker.
 - **Failure** backs off (doubling, capped at five minutes, with jitter), writes
   `siem.export_failed` at most once a minute, and alerts when the backlog passes a threshold.
 
+Sigma rules for the stream live in `deploy/detections/` (Phase 59), keyed on `api.operation`,
+PAMvMCP's action name; a test holds every name they use to the audit vocabulary.
+
 Separately, `internal/alert` posts security events to a webhook (JSON, Slack or Teams), signed
 with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
 an event that cannot be queued is counted and dropped rather than allowed to block an action.
@@ -1126,6 +1129,7 @@ to the agent over a rolling window (24 hours), so every point traces to rows.
 | `agent.rate_limited` | trail | 3 |
 | `agent.budget_exhausted` | trail | 5 |
 | `broker.result.redacted` | trail | 4 |
+| `agent.first_use` | trail | 2 |
 
 A score of 10 is `elevated`, 30 is `high`. The score is always readable (`GET /api/risk`).
 Acting on it is the operator's choice: with `PAM_RISK_SUSPEND_AT` set, an agent whose score
@@ -1184,12 +1188,38 @@ agent, narrowed to tools it may call itself. The rules:
 
 ### 14.4 Access reviews (`internal/review`)
 
-Eight rules computed from the inventory on every read, so nothing is scheduled and nothing goes
-stale: an idle agent, an orphaned agent (its owner is gone), a key with no expiry, an unused
+Ten rules computed on every read, so nothing is scheduled and nothing goes stale. Eight read the
+inventory: an idle agent, an orphaned agent (its owner is gone), a key with no expiry, an unused
 grant, a standing grant, an old credential, an unrotated password, a target no agent can reach.
+Two read the record (Phase 59): a policy rule no call matched, and an agent with tools it may
+call and did not; both are fixed in the policy file.
 A reviewer **certifies** a finding (it is hidden for one period, then returns) or **revokes** it,
 which applies the suggestion through the same code path the inventory uses, so the trail reads
 the same either way.
+
+### 14.4.1 What each agent uses (`internal/activity`, `api/activity.go`, `api/idle.go`)
+
+**The activity map** groups the period's chain rows by call, so each call counts once, by the
+last outcome its rows give it, under its person, target, tool and rule. It lists every live
+agent, with what policy could ever let it call, what it did not call, and a privilege class
+from what it can reach: commands and delegation are `highest`, a bounded tool on a granted
+target `high`, an upstream tool `undetermined`, the inventory `low`.
+
+**The least policy** is written from the policy in force, never beside it. Deny rules stay. A
+rule that let calls run is narrowed to the agents and targets it served, and followed by a
+refusal of what it matched beyond them, so no call can fall from it to a wider rule below. A
+rule that let nothing run is refused. Every call is then decided as the policy in force decides
+it, or refused. PAMvMCP rehearses the proposal on the same record and stops there: adopting it
+is editing the file.
+
+**First use.** Every executed call notes its (agent, tool, target) in `agent_usage`, through a
+broker hook that sees every executed call, approved and plan steps included. The first ever,
+past a seven-day learning period, is `agent.first_use`: a risk signal of weight 2 and an OCSF
+finding.
+
+**Idle agents** are swept hourly: past the notice threshold an agent is recorded and alerted,
+past the disable threshold disabled. A setting per agent, swapped compare-and-swap, makes each
+stretch of idleness act once across replicas, and keeps a human's enable from being overruled.
 
 ### 14.5 Credential rotation on the target (`api/rotate.go`)
 
@@ -1400,6 +1430,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 59 (v0.1.60): §14.4.1 what each agent uses (the activity map, the least policy, first use, idle agents); §14.4 two findings from the record; §13 the first-use weight; §12.5 the detection rules. |
 | 2026-12-01 | Phase 58 (v0.1.59): §9.7 a plan approved once, and policy asked again at the approval. |
 | 2026-11-30 | Phase 57 (v0.1.58): §9.7 signals from the identity provider and a stop for one run. |
 | 2026-11-30 | Phase 56 (v0.1.57): §9.7 how PAMvMCP becomes a server's client (its metadata document, a signed assertion), which server answered (RFC 9207), scope challenges and the step-up. |

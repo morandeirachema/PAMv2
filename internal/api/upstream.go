@@ -194,6 +194,7 @@ func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user us
 			red.mintKey, red.loginID = mintKey(c.ID), c.ID
 			broker.MarkOpened(ctx, tok)
 			hdr.Set("Authorization", "Bearer "+tok)
+			red.used = append(red.used, c.ID)
 			continue
 		}
 		if c.Kind != store.CredBearer && c.Kind != store.CredHeader && c.Kind != store.CredOAuthClient {
@@ -221,6 +222,7 @@ func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user us
 			broker.MarkOpened(ctx, tok)
 			hdr.Set("Authorization", "Bearer "+tok)
 		}
+		red.used = append(red.used, c.ID)
 	}
 	if t.UserLogin && len(hdr) == 0 {
 		return nil, red, errNoLogin(t)
@@ -238,6 +240,22 @@ type redactor struct {
 	// loginID is the oauth_login credential the header came from, 0 for any
 	// other: where a scope an upstream says is lacking is recorded (Phase 56).
 	loginID int64
+	// used are the credentials injected into the call, in order (Phase 59:
+	// the upstream.call row names them).
+	used []int64
+}
+
+// credentialsField is the ` credentials:3,7` an upstream.call row carries:
+// which vaulted credentials served the call.
+func (r *redactor) credentialsField() string {
+	if r == nil || len(r.used) == 0 {
+		return ""
+	}
+	ids := make([]string, len(r.used))
+	for i, id := range r.used {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	return " credentials:" + strings.Join(ids, ",")
 }
 
 func (r *redactor) add(s string) {
@@ -586,7 +604,7 @@ func (t *upstreamTool) forward(ctx context.Context, p *auth.Principal, target *s
 	if err != nil {
 		return broker.Result{}, key, t.s.challenged(ctx, p, target, red, fmt.Errorf("upstream %s: %w", t.target.Name, red.err(err)))
 	}
-	t.s.audit(ctx, p.Name, "upstream.call", fmt.Sprintf("target:%s tool:%s is_error:%t", t.target.Name, broker.Field(t.pin.ToolName, 64), res.IsError))
+	t.s.audit(ctx, p.Name, "upstream.call", fmt.Sprintf("target:%s tool:%s is_error:%t", t.target.Name, broker.Field(t.pin.ToolName, 64), res.IsError)+red.credentialsField())
 	data := map[string]any{"upstream": t.target.Name, "tool": t.pin.ToolName, "is_error": res.IsError, "content": red.content(res.Content)}
 	if res.StructuredContent != nil {
 		data["structured_content"] = red.value(res.StructuredContent)

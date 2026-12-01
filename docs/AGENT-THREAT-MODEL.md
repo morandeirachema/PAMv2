@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–58 shipped (v0.1.59); controls below name the phase that
+> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -95,6 +95,9 @@ shaped the way it is.
 | **Approval fatigue** | A task of many privileged calls becomes many approvals; the human approving the tenth reads none of them, and an injected call slips in among the expected ones | A plan (58): the agent states its exact calls and why, every step is judged at once (one refused step refuses all), the human approves the steps that need one together, seeing each in full and which the approval covers, and each then runs once, only as written, by that agent in that run inside a window; anything else waits for a human as before. Every row names the step and the approver |
 | **Approval outliving the policy** | A rule is tightened (a freeze, a deny, other approvers) or the agent is moved to quarantine while a call waits, and the old approval still runs it | Policy is asked again when an approved call or plan runs, of the agent as the registry now describes it; a deny or other approvers win over the approval (58). A plan step is spent only under the same rule naming the same approvers |
 | **Persuasion of the approver** | The agent's own text ("routine maintenance, approved yesterday") makes a human approve what they would not | The approver sees the purpose an administrator registered for the agent beside every call, and a plan's purpose quoted as the agent's words; policy reads only the registered one (`caller.purpose`, 58). The steps are what is approved, not the story |
+| **Over-privilege nobody sees** | An agent holds tools and grants far beyond what its task uses; a hijacked agent inherits all of it | The activity map shows what each agent may call against what it did, with a privilege class by reach; the review flags unused tools and unmatched rules; PAMvMCP proposes the narrowest policy that keeps what was done, never wider than the one in force (59) |
+| **Behavioural drift** | A compromised or steered agent starts touching tools and targets it never used | An agent's first use of a tool on a target, past its learning period, is recorded, alerted through the SIEM and counted by the risk score (59) |
+| **Dormant agent identities** | An agent nobody uses keeps its key and grants; whoever finds the key uses an identity nobody watches | Idle agents are recorded and alerted past a threshold and disabled past a second (59), beside the `agent_idle` review finding (25) |
 
 ## Known gaps
 
@@ -169,6 +172,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 59 (v0.1.60).** Three rows: over-privilege nobody sees (the activity map and the least policy), behavioural drift (the first-use signal), and dormant agent identities (idle agents noticed and disabled). |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Three rows: approval fatigue (a plan approved once, each step once and only as written), an approval outliving the policy (policy asked again when an approved call runs), and persuasion of the approver (the registered purpose beside the agent's words). |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Two rows: one conversation gone wrong (a stop for one run) and a session revoked at the identity provider but still used here (OpenID Shared Signals). |
 | 2026-11-30 | **Phase 56 (v0.1.57).** Two rows: authorization-server mix-up (RFC 9207 on every login and sign-in callback) and a client secret worth stealing or reused elsewhere (Client ID Metadata Documents with signed assertions, clients bound to their server). |

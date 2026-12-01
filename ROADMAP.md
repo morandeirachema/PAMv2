@@ -1390,35 +1390,61 @@ and the plan's calls run.
   action (`broker.plan.ended`), one row field (`plan:`), no env var. `request_plan` is not a
   reserved name: it is answered by the broker, under a rule.
 
-### Phase 59 — What each agent uses, and the least that would do ⬜
+### Phase 59 — What each agent uses, and the least that would do ✅ (2026-12-01, v0.1.60)
 
 Idira maps agent activity over ninety days; BeyondTrust and Saviynt govern towards least privilege
 and surface over-privileged access. PAMvMCP records every call and reviews unused grants, but
-nobody can see at a glance what an agent actually touches, nor what it holds and never uses.
+nobody could see at a glance what an agent actually touches, nor what it holds and never uses.
 
-- **The activity map.** `GET /api/activity?since=` (`read_audit`) answers, per agent and per
-  person behind its sessions, the targets, tools, rules and outcomes of the period, with counts
-  and the last use. It is built from the chain and the record of plans (Phase 58). There is a
-  console screen, and an admin MCP tool.
-- **Least privilege, proposed.** New access-review findings:
-  - `rule_unmatched`: a policy rule no call matched in the period;
-  - `tool_unused`: a tool an agent may call and never called.
+- **The activity map** (`internal/activity`, `api/activity.go`). `GET /api/activity?since=&until=`
+  (`read_audit`; the review period by default, at most 366 days) is computed from the chain on
+  every read.
+  - Each call is counted once, by the last outcome its rows give it, per person behind its
+    session, target, tool, rule and outcome, with `approved`, `plan_steps` and the last use.
+  - Every live agent is listed, idle ones included, with `may_call` (what policy could ever
+    allow it), `unused_tools`, and a **privilege class** from what it can reach:
+    - `highest`: commands, restarts, delegation, asking for grants;
+    - `high`: a bounded tool on a granted target;
+    - `undetermined`: an upstream tool;
+    - `low`: the inventory.
 
-  And `GET /api/activity/policy`: the narrowest policy that would have allowed what was done.
-  It is handed to the policy rehearsal (Phase 20), so its effect on the record is shown before
-  anyone adopts it. It is never applied by PAMvMCP.
-- **Added by the second reading of 2026-11-30:**
-  - a privilege class per agent, from the tools it may reach (BeyondTrust's High, Highest and
-    Undetermined);
-  - a first-seen signal for an (agent, tool, target) never used before, which raises the risk
-    score (Saviynt's drift; ATLAS M0038);
-  - idle thresholds as Entra's lifecycle has them, notify at 60 days and disable at 90;
-  - the credential that served each upstream call, named on `upstream.call`;
-  - a set of detection rules for the OCSF stream, kept beside it, as Delinea ships for Sentinel.
-- **Proof** (planned): over a recorded period the map counts exactly what the chain holds. The
-  findings name the rule and the tool that were idle. The proposed policy, rehearsed on the same
-  record, changes no recorded allow into a deny, and denies what was never asked.
-- Migration `0043`, if the map needs an index.
+  There is a console screen (menu 16) and an admin MCP tool (`pam___activity`).
+- **Least privilege, proposed.** `GET /api/activity/policy` writes the narrowest policy that
+  would have allowed what the period recorded, and rehearses it on the same record. It is the
+  live policy, in order:
+  - deny rules kept;
+  - each rule that let calls run narrowed, tool by tool, to the agents and targets it served,
+    with a refusal after it of what it matched beyond them;
+  - each rule that let nothing run refused.
+
+  It never allows what the policy in force would not, and is never applied by PAMvMCP. The
+  access review gains `rule_unmatched` and `tool_unused`, fixed in the file (revoke is 409).
+- **Signals and lifecycle** (from the second reading of 2026-11-30):
+  - an agent's first call of a tool on a target, past a seven-day learning period, is
+    `agent.first_use`, a risk signal (weight 2) and an OCSF finding (Saviynt's drift; ATLAS
+    M0038). What each agent ever used is kept in `agent_usage`;
+  - idle agents as Entra's lifecycle has them: `agent.idle` past
+    `PAM_AGENT_IDLE_NOTICE_DAYS` (60), disabled past `PAM_AGENT_IDLE_DISABLE_DAYS` (off; 90 is
+    usual). Each stretch is acted on once across replicas, never against a human's enable;
+  - the credentials that served each upstream call, named on `upstream.call` (`credentials:`);
+  - Sigma detection rules for the OCSF stream in `deploy/detections/`, held to the audit
+    vocabulary by `repodocs.TestDetectionRules`, as Delinea ships rules for Sentinel.
+
+  Not done: several owners per agent, a read-only admin MCP under the human's role, and other
+  items of that reading, which belong to later phases.
+- **Proof**:
+  - `api.TestActivityMap`: the map counts exactly what the chain holds, by target, tool, rule and
+    outcome; privilege by reach; `pam___activity`.
+  - `TestLeastPolicy`: rehearsed on its own record nothing changes; what was never asked is
+    denied; the policy in force is untouched.
+  - `TestUsageFindings`, `TestFirstUse`, `TestIdleAgents` (four sweepers reading together act
+    once), `TestUpstreamGateway`.
+  - `activity.TestBuild` and `activity.TestPropose`: a grid of calls, none allowed beyond the
+    policy in force, the recorded ones as they were.
+  - storetest `activity` and `usage`.
+
+  Seventeen mutation probes each fail at least one of them.
+- Migration `0043_activity` (an index on the chain by time, and `agent_usage`).
 
 ### Phase 60 — No standing credential for Kubernetes or SQL Server ⬜
 

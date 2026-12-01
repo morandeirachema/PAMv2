@@ -82,6 +82,9 @@ var weights = []Weight{
 	{store.ActionRateLimited, Trail, 3},
 	{store.ActionBudgetExhausted, Trail, 5},
 	{store.ActionResultRedacted, Trail, 4},
+	// Phase 59: a tool used on a target for the first time, past the
+	// agent's learning period. Drift, not misbehaviour: worth a little.
+	{store.ActionAgentFirstUse, Trail, 2},
 }
 
 // Weights returns a copy of the weight table (for documentation and tests).

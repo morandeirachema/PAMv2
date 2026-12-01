@@ -62,6 +62,16 @@ func (s *Server) reviewFindings(ctx context.Context, now time.Time) (open, certi
 	if err != nil {
 		return nil, nil, err
 	}
+	// Least privilege from the record (Phase 59). A period too large to read
+	// leaves those two out rather than the whole review.
+	usage, err := s.usageFindings(ctx, now)
+	switch {
+	case errors.Is(err, errActivityTooLarge):
+		s.log.Warn("review: the period's chain is too large to read; no rule_unmatched or tool_unused findings", "err", err)
+	case err != nil:
+		return nil, nil, err
+	}
+	all = append(all, usage...)
 	certs, err := s.store.ListCertifications(ctx, now)
 	if err != nil {
 		return nil, nil, err

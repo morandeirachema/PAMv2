@@ -57,6 +57,9 @@ var findingExact = map[string]bool{
 	store.ActionOAuthLoginRefused: true,
 	// Phase 56: an upstream refused a call for a scope its login lacks.
 	store.ActionOAuthScopeChallenged: true,
+	// Phase 59: an agent's first use of a tool on a target past its
+	// learning period, drift from what it has done.
+	store.ActionAgentFirstUse: true,
 }
 
 // activityExact names the API Activity of actions the suffix rules below

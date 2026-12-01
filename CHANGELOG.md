@@ -2,6 +2,28 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.60 — 2026-12-01
+
+- Phase 59: what each agent uses, and the least that would do.
+- The activity map, `GET /api/activity?since=&until=` (`read_audit`), from the chain on every
+  read:
+  - each call once, per person, target, tool, rule and outcome, with approvals, plan steps and
+    the last use;
+  - every live agent with what it may call, what it did not, and a privilege class (`highest`,
+    `high`, `undetermined`, `low`) from what it can reach.
+
+  Console menu 16; admin MCP `pam___activity`.
+- `GET /api/activity/policy`: the narrowest policy that would have allowed what the period
+  recorded, written from the policy in force and never wider than it, rehearsed on the same
+  record and never applied. Access reviews gain `rule_unmatched` and `tool_unused`.
+- `agent.first_use`: an agent's first call of a tool on a target, past a seven-day learning
+  period, recorded, scored (weight 2) and an OCSF finding; usage kept in `agent_usage`.
+- Idle agents: `agent.idle` past `PAM_AGENT_IDLE_NOTICE_DAYS` (default 60), disabled past
+  `PAM_AGENT_IDLE_DISABLE_DAYS` (default off), once per stretch, never against a human's enable.
+- `upstream.call` names the credentials that served it (`credentials:`).
+- `deploy/detections/`: Sigma rules for the OCSF stream, held to the audit vocabulary by a test.
+- Migration `0043_activity`.
+
 ## v0.1.59 — 2026-12-01
 
 - Phase 58: approve the plan, not each call.

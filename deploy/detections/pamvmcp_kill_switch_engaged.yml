@@ -1,0 +1,20 @@
+title: "PAMvMCP kill switch engaged"
+id: 70b88d89-7ab7-41aa-9748-f3abf853c05a
+status: experimental
+description: "A human stopped every agent call on every replica. It is an incident action: whatever made someone pull it is what to investigate."
+references:
+  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+author: PAMvMCP
+date: 2026-12-01
+tags:
+  - attack.impact
+logsource:
+  product: pamvmcp
+  service: ocsf
+detection:
+  selection:
+    api.operation: "killswitch.engaged"
+  condition: selection
+falsepositives:
+  - "A drill"
+level: high

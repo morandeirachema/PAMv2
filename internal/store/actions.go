@@ -22,7 +22,13 @@ const (
 	// ActionPlanEnded is an approved plan its agent ended before its window
 	// did (Phase 58, withdraw_call with the plan's token): no unspent step
 	// runs after it.
-	ActionPlanEnded       = "broker.plan.ended"
+	ActionPlanEnded = "broker.plan.ended"
+	// ActionAgentFirstUse is an agent's first call of a tool on a target,
+	// past its learning period (Phase 59): drift from what it has done.
+	ActionAgentFirstUse = "agent.first_use"
+	// ActionAgentIdle is an agent left unused past the notice threshold
+	// (Phase 59); a disable for idleness is agent.disable with reason:idle.
+	ActionAgentIdle       = "agent.idle"
 	ActionApprovalGranted = "broker.approval.granted"
 	ActionApprovalDenied  = "broker.approval.denied"
 	ActionApprovalRefused = "broker.approval.refused"

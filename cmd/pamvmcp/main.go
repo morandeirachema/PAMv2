@@ -560,6 +560,29 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Agents left unused (Phase 59): recorded idle and alerted past the first
+	// threshold, disabled past the second, by an hourly sweep. Started here,
+	// once the alert sink is set.
+	if cfg.AgentIdleNoticeDays > 0 || cfg.AgentIdleDisableDays > 0 {
+		notice, disable, alerts := time.Duration(cfg.AgentIdleNoticeDays)*24*time.Hour, time.Duration(cfg.AgentIdleDisableDays)*24*time.Hour, opts.Alerts
+		go func() {
+			tick := time.NewTicker(time.Hour)
+			defer tick.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-tick.C:
+					if res, err := api.SweepIdleAgents(ctx, st, alerts, notice, disable, now); err != nil {
+						log.Error("idle agent sweep failed", "err", err)
+					} else if res.Noticed+res.Disabled > 0 {
+						log.Info("idle agents", "noticed", res.Noticed, "disabled", res.Disabled)
+					}
+				}
+			}
+		}()
+		log.Info("idle agent lifecycle on", "notice_days", cfg.AgentIdleNoticeDays, "disable_days", cfg.AgentIdleDisableDays)
+	}
 	if opts.SIEM != nil {
 		go opts.SIEM.Run(ctx)
 		if cfg.SIEMURL != "" && cfg.SIEMTokenFile == "" && cfg.SIEMSecret == "" {

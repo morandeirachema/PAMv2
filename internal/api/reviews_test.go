@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/morandeirachema/pamvmcp/internal/api"
 	"github.com/morandeirachema/pamvmcp/internal/review"
 )
 
@@ -66,9 +67,17 @@ func TestAccessReviews(t *testing.T) {
 
 	// A fresh inventory: two keys that never expire, one standing grant, one
 	// target nobody reaches. Nothing is idle yet and no credential is old.
+	// And, from the record (Phase 59): the policy's one rule has matched
+	// nothing yet, and bot may call ssh_exec and has not.
 	rl := list(adminKey)
-	if rl.IdleDays != 30 || rl.Certified != 0 || len(rl.Findings) != 4 {
+	if rl.IdleDays != 30 || rl.Certified != 0 || len(rl.Findings) != 6 {
 		t.Fatalf("fresh: %+v", rl)
+	}
+	if ru := findingNamed(rl.Findings, "rule_unmatched", "rule prod-needs-a-human"); ru == nil || ru.ID != api.RuleFindingID("prod-needs-a-human") {
+		t.Fatalf("the unmatched rule: %+v", rl.Findings)
+	}
+	if tu := findingOf(rl.Findings, "tool_unused", botID); tu == nil || !strings.Contains(tu.Evidence, "may call ssh_exec") {
+		t.Fatalf("bot's unused tool: %+v", rl.Findings)
 	}
 	if findingOf(rl.Findings, "key_no_expiry", botID) == nil || findingOf(rl.Findings, "key_no_expiry", rogueID) == nil {
 		t.Fatalf("keys without expiry missing: %+v", rl.Findings)

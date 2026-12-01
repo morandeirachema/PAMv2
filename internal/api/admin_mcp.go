@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -592,8 +593,32 @@ var adminTools = []adminTool{
 		},
 	},
 	{
+		name: adminToolPrefix + "activity",
+		description: "What each agent did in a period (default: the review period up to now), from the record: per person behind its sessions, target, tool, rule and outcome, with counts and the last use; " +
+			"the tools it may call and did not, and its privilege class (highest, high, undetermined, low). Same as GET /api/activity.",
+		schema: argsOf(map[string]any{
+			"since": map[string]any{"type": "string", "description": "RFC 3339 start; default the review period before until"},
+			"until": map[string]any{"type": "string", "description": "RFC 3339 end; default now"},
+		}),
+		cap: auth.CapReadAudit,
+		run: func(ctx context.Context, s *Server, _ *auth.Principal, args map[string]any) (any, error) {
+			since, until, err := s.periodOf(argString(args, "since"), argString(args, "until"))
+			if err != nil {
+				return nil, err
+			}
+			m, err := s.activityMap(ctx, since, until)
+			if errors.Is(err, errActivityTooLarge) {
+				return nil, err
+			}
+			if err != nil {
+				return nil, fmt.Errorf("audit log unavailable")
+			}
+			return s.activityView(ctx, m)
+		},
+	},
+	{
 		name:        adminToolPrefix + "reviews",
-		description: "The open access-review findings (idle agents, orphans, keys without expiry, unused and standing grants, old credentials, unreachable targets) with evidence and the suggested action. Same as GET /api/reviews.",
+		description: "The open access-review findings (idle agents, orphans, keys without expiry, unused and standing grants, old credentials, unreachable targets, policy rules nothing matched, tools an agent may call and did not) with evidence and the suggested action. Same as GET /api/reviews.",
 		schema:      noArgs(),
 		cap:         auth.CapReadAudit,
 		run: func(ctx context.Context, s *Server, _ *auth.Principal, _ map[string]any) (any, error) {

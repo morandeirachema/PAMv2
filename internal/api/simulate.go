@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -240,6 +241,22 @@ func (s *Server) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 		limit = simulateMaxLimit
 	}
 
+	sim, err := s.rehearse(r.Context(), live, cand, since, time.Time{}, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	p := principalFrom(r.Context())
+	s.audit(r.Context(), p.Name, ActionPolicySimulated, fmt.Sprintf("rows:%d skipped:%d changed:%d candidate_rules:%d unmatched:%d", sim.Rows, sim.Skipped, sim.Changed, len(cand.Rules()), len(sim.UnmatchedRules)))
+	writeJSON(w, http.StatusOK, sim)
+}
+
+// rehearse replays the recorded verdict rows from since (all when zero) up to
+// until (to the end when zero) through the policy in force and a candidate,
+// and reports where they differ and which candidate rules nothing matched. It
+// is the rehearsal of POST /api/policy/simulate and of the least policy
+// (Phase 59).
+func (s *Server) rehearse(ctx context.Context, live, cand *policy.Engine, since, until time.Time, limit int) (simulation, error) {
 	sim := simulation{Changes: []simulationChange{}, UnmatchedRules: []string{}}
 	matched := map[string]bool{}
 	registry := map[string][4]string{} // agent name -> {agent kind, environment, identity kind, purpose}, one lookup each
@@ -247,16 +264,18 @@ func (s *Server) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 	var after int64
 walk:
 	for {
-		evs, err := s.store.ListChainAfter(r.Context(), after, simulatePage)
+		evs, err := s.store.ListChainAfter(ctx, after, simulatePage)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "store error")
-			return
+			return simulation{}, err
 		}
 		if len(evs) == 0 {
 			break
 		}
 		for _, ev := range evs {
 			after = ev.ID
+			if !until.IsZero() && !ev.TS.Before(until) {
+				break walk
+			}
 			if !verdictActions[ev.Action] || (!since.IsZero() && ev.TS.Before(since)) {
 				continue
 			}
@@ -272,7 +291,7 @@ walk:
 			}
 			sim.Rows++
 			var args map[string]any
-			raw, err := s.store.GetCallArgs(r.Context(), f["args_sha256"])
+			raw, err := s.store.GetCallArgs(ctx, f["args_sha256"])
 			if err != nil || json.Unmarshal(raw, &args) != nil {
 				sim.Skipped++
 				continue
@@ -286,7 +305,7 @@ walk:
 			c, ok := registry[ev.Actor]
 			if !ok {
 				c = [4]string{"", "", agentid.KindKey, ""}
-				if k, err := s.store.GetAgentKeyByName(r.Context(), ev.Actor); err == nil {
+				if k, err := s.store.GetAgentKeyByName(ctx, ev.Actor); err == nil {
 					c = [4]string{k.Kind, k.Environment, agentid.KindOf(k), k.Purpose}
 				}
 				registry[ev.Actor] = c
@@ -310,7 +329,7 @@ walk:
 				}
 				issuer, seen := issuers[root]
 				if !seen {
-					if k, err := s.store.GetAgentKeyByName(r.Context(), root); err == nil {
+					if k, err := s.store.GetAgentKeyByName(ctx, root); err == nil {
 						issuer = s.userIssuerOf(k)
 					}
 					issuers[root] = issuer
@@ -336,9 +355,7 @@ walk:
 			sim.UnmatchedRules = append(sim.UnmatchedRules, rule.ID)
 		}
 	}
-	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, ActionPolicySimulated, fmt.Sprintf("rows:%d skipped:%d changed:%d candidate_rules:%d unmatched:%d", sim.Rows, sim.Skipped, sim.Changed, len(cand.Rules()), len(sim.UnmatchedRules)))
-	writeJSON(w, http.StatusOK, sim)
+	return sim, nil
 }
 
 // userIssuerOf is the issuer that vouches for the users of k's sessions: the

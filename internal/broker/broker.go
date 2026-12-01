@@ -237,6 +237,10 @@ type Broker struct {
 	// onExecuted receives every executed result as the agent received it, for
 	// session recording (Phase 32); nil records nothing.
 	onExecuted func(ctx context.Context, e Executed)
+	// onUsed runs after every call that executed, sensitive or not, whatever
+	// path ran it: directly, approved, or a plan's step (Phase 59: what each
+	// agent uses).
+	onUsed func(ctx context.Context, id *agentid.Identity, c Call, callID string)
 	// killSwitch reports whether the cluster-wide stop is engaged (Phase 22);
 	// nil means never.
 	killSwitch func(ctx context.Context) (bool, string)
@@ -438,6 +442,12 @@ type Executed struct {
 // call has already happened.
 func (b *Broker) WithOnExecuted(fn func(ctx context.Context, e Executed)) *Broker {
 	b.onExecuted = fn
+	return b
+}
+
+// WithOnUsed sets the hook run after every executed call (Phase 59).
+func (b *Broker) WithOnUsed(fn func(ctx context.Context, id *agentid.Identity, c Call, callID string)) *Broker {
+	b.onUsed = fn
 	return b
 }
 
@@ -663,6 +673,9 @@ func (b *Broker) finish(ctx context.Context, id *agentid.Identity, c Call, out O
 	if st == StatusExecuted && out.Result != nil && !sensitive && b.onExecuted != nil {
 		raw, sum := resultBytes(out.Result)
 		b.onExecuted(ctx, Executed{CallID: out.CallID, SessionID: c.SessionID, Agent: id.AgentName, Tool: c.Tool, Result: raw, SHA256: sum})
+	}
+	if st == StatusExecuted && b.onUsed != nil {
+		b.onUsed(ctx, id, c, out.CallID)
 	}
 	b.remember(stored)
 	return out
