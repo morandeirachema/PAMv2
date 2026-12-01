@@ -45,7 +45,7 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "username "+validName(in.Username).Error())
 		return
 	case !validSecret[in.SecretType]:
-		writeError(w, http.StatusUnprocessableEntity, `secret_type must be "password", "ssh_key", "ssh_ca", "db_zsp" or "file"`)
+		writeError(w, http.StatusUnprocessableEntity, `secret_type must be "password", "ssh_key", "ssh_ca", "db_zsp", "file", "k8s_token" or "totp"`)
 		return
 	case !zsp && in.Secret == "":
 		writeError(w, http.StatusUnprocessableEntity, "secret is required")
@@ -62,6 +62,17 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	case in.SecretType == store.SecretTypeFile && len(in.Secret) > s.credentialFileMaxKB*1024:
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("file secret exceeds the %d KB limit (PAM_CREDENTIAL_FILE_MAX_KB)", s.credentialFileMaxKB))
 		return
+	}
+	// A TOTP seed is checked, and stored in one canonical form, before it is
+	// vaulted (Phase 298): a seed that cannot produce a code would be found
+	// out only when somebody needed one.
+	if in.SecretType == store.SecretTypeTOTP {
+		seed, serr := totpSeed(in.Secret)
+		if serr != nil {
+			writeError(w, http.StatusUnprocessableEntity, serr.Error())
+			return
+		}
+		in.Secret = seed
 	}
 	target, err := s.store.GetTarget(r.Context(), in.TargetID)
 	if err != nil {
@@ -212,6 +223,15 @@ func (s *Server) revealCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "this credential has no stored secret (zero standing privilege); connect through the proxy")
 		return
 	}
+	// A TOTP seed is never revealed (Phase 298): whoever holds it can mint
+	// codes forever, which is the opposite of what storing it here is for.
+	// Not even to break-glass — an emergency needs a code, and the code route
+	// is right there.
+	if c.YieldsCodes() {
+		s.audit(r.Context(), "credential.reveal_denied", fmt.Sprintf("credential:%d reason:totp-seed-is-never-revealed", c.ID))
+		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed; POST /api/credentials/{id}/totp")
+		return
+	}
 	secret, err := s.doubleLockReveal(r, c, "reveal")
 	if err != nil {
 		writeDoubleLockError(w, err)
@@ -307,6 +327,7 @@ func (s *Server) runWinRM(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	creds = store.LoginCredentials(creds) // never a vaulted file or a TOTP seed (Phase 298)
 	if len(creds) == 0 {
 		writeError(w, http.StatusUnprocessableEntity, "target has no credential")
 		return

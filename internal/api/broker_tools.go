@@ -148,6 +148,7 @@ func (s *Server) firstUsableCredential(ctx context.Context, p *auth.Principal, t
 	if err != nil {
 		return nil, err
 	}
+	creds = store.LoginCredentials(creds) // never a vaulted file or a TOTP seed (Phase 298)
 	if len(creds) == 0 {
 		return nil, fmt.Errorf("target %q has no credential", target.Name)
 	}
@@ -622,6 +623,10 @@ func (t *revealCredentialTool) Execute(ctx context.Context, p *auth.Principal, a
 	}
 	if cred.IsZSP() {
 		return broker.Result{}, fmt.Errorf("this credential has no stored secret (zero standing privilege)")
+	}
+	if cred.YieldsCodes() {
+		// A TOTP seed is never delivered as data, to an agent either (Phase 298).
+		return broker.Result{}, fmt.Errorf("a TOTP credential yields codes, never its seed")
 	}
 	secret, err := t.s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {

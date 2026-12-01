@@ -295,6 +295,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 		storeError(w, err)
 		return
 	}
+	creds = store.LoginCredentials(creds) // never a vaulted file or a TOTP seed (Phase 298)
 	if len(creds) == 0 {
 		writeError(w, http.StatusUnprocessableEntity, "target has no credential")
 		return

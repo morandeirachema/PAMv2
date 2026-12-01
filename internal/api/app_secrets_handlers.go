@@ -138,6 +138,12 @@ func (s *Server) deliverAppSecret(w http.ResponseWriter, r *http.Request, app *s
 		writeError(w, http.StatusUnprocessableEntity, "this credential has no stored secret (zero standing privilege)")
 		return
 	}
+	// A TOTP seed is never delivered as data, to an application either (Phase 298).
+	if cred.YieldsCodes() {
+		s.auditAs(r.Context(), "app:"+app.Name, "app.secret_denied", fmt.Sprintf("credential:%d reason:totp-seed-is-never-delivered", cred.ID))
+		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed")
+		return
+	}
 	target, err := s.store.GetTarget(r.Context(), cred.TargetID)
 	if err != nil {
 		storeError(w, err)

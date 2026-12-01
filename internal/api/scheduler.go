@@ -51,8 +51,8 @@ func (s *Server) RotateCredentialByID(ctx context.Context, credentialID int64) {
 	}
 	// A Zero Standing Privilege credential has no stored secret to rotate: the
 	// certificate used in the session was ephemeral and has already expired.
-	if cred.IsZSP() {
-		s.log.Debug("post-session rotation skipped for zero-standing-privilege credential", "credential", credentialID)
+	if cred.IsZSP() || !cred.OpensSessions() {
+		s.log.Debug("post-session rotation skipped: nothing to rotate for this credential type", "credential", credentialID)
 		return
 	}
 	if _, err := s.rotateCredential(ctx, cred, target); err != nil {

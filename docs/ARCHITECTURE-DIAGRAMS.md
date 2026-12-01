@@ -711,7 +711,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 253 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 254 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -776,6 +776,7 @@ The 253 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/credentials/{id}/reconcile` | CapManageCredentials |
 | POST | `/api/credentials/{id}/reveal` | CapRevealSecret |
 | POST | `/api/credentials/{id}/rotate` | CapManageCredentials |
+| POST | `/api/credentials/{id}/totp` | CapRevealSecret |
 | POST | `/api/discovery/scan` | CapManageTargets |
 | GET | `/api/endpoint-agents` | CapReadInventory |
 | POST | `/api/endpoint-agents` | CapManageTargets |
