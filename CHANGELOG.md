@@ -2,6 +2,30 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.64 — 2026-12-01
+
+- Phase 63: fetches that cannot be turned inward.
+- An OAuth login's server-named fetches (the resource metadata an upstream's 401 names, the
+  authorization server the resource names, that server's token, registration and revocation
+  endpoints) no longer reach inside the operator's network on a server's word. Each host is
+  resolved; a loopback, private, link-local, unique-local, shared or reserved address (or an
+  IPv4 one written as IPv6) is refused before any connection, and a name with one such answer
+  is refused whole; the connection is made to the address that was checked. Reached all the
+  same: the target's own host, the target's own private network, and hosts listed in the new
+  `PAM_OAUTH_PRIVATE_HOSTS`.
+- **Behaviour change.** A login whose authorization server is on another private network than
+  its target, or behind a name that resolves to loopback or link-local, now needs that host in
+  `PAM_OAUTH_PRIVATE_HOSTS`; the start says so (`502`, `netguard: …`).
+- **Behaviour change.** The authorization endpoint must be https (http only on a loopback
+  host), also with `PAM_UPSTREAM_ALLOW_HTTP`.
+- A step-up's rows say which scopes it adds: `scope_had:` and `scope_added:` on
+  `oauth.login_started`, and what the consent granted beyond the old login on
+  `oauth.login_completed`.
+- `oauth_client` credentials may authenticate with a key instead of a secret:
+  `{"auth":"private_key_jwt","issuer":…}` and no `secret`. Each mint presents an assertion
+  signed with the client key in custody; the vault holds no client secret for the row.
+  Migration `0047_client_auth`.
+
 ## v0.1.63 — 2026-12-01
 
 - Phase 62: tokens read exactly.

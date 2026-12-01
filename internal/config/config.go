@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 )
 
 // Config is the flat, fully-parsed runtime configuration. The table of every
@@ -221,6 +222,13 @@ type Config struct {
 	// as every revision of the protocol requires against DNS rebinding; an
 	// agent sends none. Empty lists none.
 	MCPAllowedOrigins []string
+	// OAuthPrivateHosts are the hosts on a private network that a URL named by
+	// an upstream or by its authorization server may reach (Phase 63): each a
+	// DNS name or an IP address, no scheme, port, path or wildcard. Such a
+	// URL otherwise reaches a private address only on the target's own
+	// network, and never a loopback or link-local one it does not share.
+	// Empty lists none.
+	OAuthPrivateHosts []string
 	// K8sDiscovery turns the Kubernetes discovery connector on (Phase 37):
 	// "off" (default), "in-cluster" (the pod's own service account), or the
 	// https URL of an API server read with K8sCAFile and K8sTokenFile (an
@@ -306,6 +314,7 @@ func Load() (*Config, error) {
 	}
 	cfg.K8sNamespaces = listEnv("PAM_K8S_NAMESPACES")
 	cfg.MCPAllowedOrigins = listEnv("PAM_MCP_ALLOWED_ORIGINS")
+	cfg.OAuthPrivateHosts = listEnv("PAM_OAUTH_PRIVATE_HOSTS")
 	cfg.OAuthAuthorizationServers = listEnv("PAM_OAUTH_AUTHORIZATION_SERVERS")
 	cfg.RequireHTTPS = boolEnv("PAM_REQUIRE_HTTPS", false, &errs)
 	cfg.UpstreamAllowHTTP = boolEnv("PAM_UPSTREAM_ALLOW_HTTP", false, &errs)
@@ -512,6 +521,14 @@ func validate(cfg *Config) []error {
 			continue
 		}
 		cfg.MCPAllowedOrigins[i] = norm
+	}
+	for i, h := range cfg.OAuthPrivateHosts {
+		norm, err := netguard.NormalizeHost(h)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("PAM_OAUTH_PRIVATE_HOSTS: %w", err))
+			continue
+		}
+		cfg.OAuthPrivateHosts[i] = norm
 	}
 	errs = append(errs, validateSIEM(cfg)...)
 	return errs

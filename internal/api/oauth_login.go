@@ -21,6 +21,7 @@ import (
 
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
 	"github.com/morandeirachema/pamvmcp/internal/store"
@@ -91,6 +92,25 @@ type loginSecret struct {
 	Refresh      string `json:"refresh_token"`
 	ClientSecret string `json:"client_secret,omitempty"`
 	Auth         string `json:"auth"`
+	// StepUpOf and Had are kept only while a step-up is pending (Phase 63):
+	// the login it replaces and the scopes that one had been granted, so the
+	// completion can say what the new consent added. Neither is a secret;
+	// they ride here because the pending row has nowhere else to keep them.
+	StepUpOf int64  `json:"step_up_of,omitempty"`
+	Had      string `json:"had,omitempty"`
+}
+
+// scopesBeyond is the scopes of now that before does not hold, in order: what
+// a step-up adds to a login.
+func scopesBeyond(now, before string) string {
+	had := strings.Fields(before)
+	var out []string
+	for _, sc := range strings.Fields(now) {
+		if !slices.Contains(had, sc) && !slices.Contains(out, sc) {
+			out = append(out, sc)
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 func (s *Server) oauthLoginRoutes() {
@@ -443,6 +463,9 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 			}
 		}
 	}
+	// Everything fetched from here on is where the target, or the server it
+	// names, says to fetch: held to the target's own network (Phase 63).
+	ctx = netguard.WithHome(ctx, t.URL)
 	srv, err := s.finder.Discover(ctx, t.URL, t.Kind == store.TargetKindMCP, strings.TrimSpace(in.AuthorizationServer))
 	if err != nil {
 		s.audit(ctx, startedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:discovery reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(err.Error(), 200)))
@@ -524,7 +547,11 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 		writeError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	enc, err := s.sealLogin(ctx, t.ID, credID, loginSecret{ClientSecret: client.Secret, Auth: client.Method})
+	pending := loginSecret{ClientSecret: client.Secret, Auth: client.Method}
+	if stepUp != nil {
+		pending.StepUpOf, pending.Had = stepUp.ID, stepUp.Scope
+	}
+	enc, err := s.sealLogin(ctx, t.ID, credID, pending)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "vault error")
 		return
@@ -549,7 +576,9 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 	detail := fmt.Sprintf("target:%s cred:%d%s issuer:%s token_url:%s client_id:%s registered:%s scope:%s iss_required:%t expires_at:%s", t.Name, c.ID, loginFor(whose.Issuer, whose.Sub),
 		broker.Field(srv.Issuer, 160), broker.Field(srv.TokenURL, 160), broker.Field(client.ID, 160), how, broker.Field(scope, 160), srv.IssParameter, expires.Format(time.RFC3339))
 	if stepUp != nil {
-		detail += fmt.Sprintf(" step_up_of:%d", stepUp.ID)
+		// A login that asks for more than the one it replaces says so, and
+		// what (Phase 63): a scope that grows is a privilege that grows.
+		detail += fmt.Sprintf(" step_up_of:%d scope_had:%s scope_added:%s", stepUp.ID, broker.Field(stepUp.Scope, 160), broker.Field(scopesBeyond(scope, stepUp.Scope), 160))
 	}
 	if err := s.mustAudit(ctx, startedBy, store.ActionOAuthLoginStarted, detail); err != nil {
 		_ = s.store.DeleteCredential(ctx, c.ID)
@@ -756,7 +785,7 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		fail("exchange", err.Error(), "The login could not be completed. Nothing was connected.")
 		return
 	}
-	tokens, err := s.minter.Exchange(ctx, mintKey(c.ID), c.TokenURL, s.loginClient(ctx, c, sec), code, s.loginVerifier(nonce), s.loginRedirectURI(), c.Resource)
+	tokens, err := s.minter.Exchange(netguard.WithHome(ctx, t.URL), mintKey(c.ID), c.TokenURL, s.loginClient(ctx, c, sec), code, s.loginVerifier(nonce), s.loginRedirectURI(), c.Resource)
 	if err != nil {
 		fail("exchange", err.Error(), "The authorization server refused the code. Nothing was connected; start the login again.")
 		return
@@ -768,6 +797,10 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sec.Refresh = tokens.Refresh
+	// What a pending step-up carried is for the row below, not for the
+	// connected login to keep.
+	stepUpOf, had := sec.StepUpOf, sec.Had
+	sec.StepUpOf, sec.Had = 0, ""
 	enc, err := s.sealLogin(ctx, c.TargetID, c.ID, sec)
 	if err != nil {
 		fail("store", "vault error", "The login could not be stored. Nothing was connected.")
@@ -785,6 +818,11 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 	// A connection nobody can account for must not exist: audit, or undo it
 	// here and at the server.
 	detail := fmt.Sprintf("target:%s cred:%d%s client_id:%s scope:%s via:callback", t.Name, c.ID, loginFor(c.ForUserIssuer, c.ForUser), broker.Field(c.ClientID, 64), broker.Field(scope, 160))
+	if stepUpOf != 0 {
+		// What the consent granted beyond the login it replaced (Phase 63):
+		// the server's word for it, which may be less than was asked.
+		detail += fmt.Sprintf(" step_up_of:%d scope_added:%s", stepUpOf, broker.Field(scopesBeyond(scope, had), 160))
+	}
 	if err := s.mustAudit(ctx, l.StartedBy, store.ActionOAuthLoginCompleted, detail); err != nil {
 		s.revokeAtServer(ctx, c, sec)
 		_ = s.store.DeleteCredential(ctx, c.ID)
@@ -824,7 +862,13 @@ func (s *Server) revokeAtServer(ctx context.Context, c *store.Credential, sec lo
 	if sec.Refresh == "" || c.RevokeURL == "" {
 		return "none"
 	}
-	if err := s.minter.Revoke(ctx, c.RevokeURL, s.loginClient(ctx, c, sec), sec.Refresh); err != nil {
+	// The revocation endpoint is one the authorization server named: it is
+	// reached for the login's target, like its token endpoint (Phase 63).
+	named := ctx
+	if t, err := s.store.GetTarget(ctx, c.TargetID); err == nil {
+		named = netguard.WithHome(ctx, t.URL)
+	}
+	if err := s.minter.Revoke(named, c.RevokeURL, s.loginClient(ctx, c, sec), sec.Refresh); err != nil {
 		s.log.Warn("oauth login: revocation at the authorization server failed; the token is deleted here", "cred", c.ID, "err", err)
 		return "false"
 	}
@@ -947,7 +991,7 @@ func (s *Server) loginToken(ctx context.Context, t *store.Target, c *store.Crede
 		red.add(v)
 		broker.MarkOpened(ctx, v)
 	}
-	tokens, err := s.minter.Refresh(ctx, key, cur.TokenURL, s.loginClient(ctx, cur, sec), sec.Refresh, "", cur.Resource)
+	tokens, err := s.minter.Refresh(netguard.WithHome(ctx, t.URL), key, cur.TokenURL, s.loginClient(ctx, cur, sec), sec.Refresh, "", cur.Resource)
 	if err != nil {
 		if errors.Is(err, oauthcc.ErrInvalidGrant) {
 			return "", fmt.Errorf("the login on %s is no longer valid at its authorization server; an administrator must connect it again: %w", t.Name, err)

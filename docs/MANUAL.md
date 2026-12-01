@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–62 (v0.1.63). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–63 (v0.1.64). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -131,6 +131,7 @@ message naming the variable.
 | `PAM_ROTATE_SSH_COMMAND` | `chpasswd` | The command that changes an ssh account's password; it reads `user:password` on standard input (e.g. `sudo -n chpasswd`) (§6.14) |
 | `PAM_ADMIN_MCP` | `false` | Serve `/admin/mcp`, the read-only MCP surface for humans' own assistants, on the administration listener (§9.1). Needs the MCP front door |
 | `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Comma-separated browser origins (`scheme://host[:port]`) whose pages may speak to `/mcp` and `/admin/mcp`; a request whose `Origin` header is present and not listed is `403`, before authentication, in either protocol era (§9). Agents send no `Origin`. A value that is not an origin refuses to start |
+| `PAM_OAUTH_PRIVATE_HOSTS` | *(empty)* | Comma-separated hosts on a private network (DNS names or IP addresses; no scheme, port, path or wildcard) that an upstream or its authorization server may name for an OAuth login's fetches: its metadata, registration, token and revocation endpoints (§11.1). Not listed, such a URL reaches a private address only on the target's own network, and never a loopback or link-local one the target does not share. A bad entry refuses to start |
 | `PAM_RESULT_RETENTION_DAYS` | `0` | Session recording (§8.1): keep every executed call's result, as the agent received it, vault-sealed for auditors this many days (0 = off, up to 3650). Needs the MCP front door |
 | `PAM_ALERT_WEBHOOK_URL` | *(empty)* | Receives a JSON POST per security event (parked call, denial, blocked command, drifted tool, rate/budget refusal) |
 | `PAM_ALERT_WEBHOOK_SECRET` | *(empty)* | Signs each delivery: `X-PAMvMCP-Signature: sha256=<hex HMAC-SHA256(secret, body)>`. Set it, or anyone can POST a fake alert to your receiver |
@@ -2818,6 +2819,24 @@ minted …`, audited `upstream.token_failed` under the agent); the reason names 
 `client_id` is required, `scope` optional, and both are listed as metadata; the secret never is.
 The token endpoint must issue a `bearer` token type; anything else is refused and not cached.
 
+**An `oauth_client` with a key, not a secret** (Phase 63). Where the authorization server takes
+`private_key_jwt`, the client can hold no secret at all: PAMvMCP signs a one-minute, single-use
+assertion with the client key it keeps in custody (§11.1) and presents that. Register a client
+at the server with the key set PAMvMCP publishes, `<PAM_PUBLIC_URL>/oauth/jwks.json`, as its
+`jwks_uri` (ES256), then:
+
+```bash
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials \
+  -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw",
+       "auth":"private_key_jwt","issuer":"https://idp.internal","scope":"mcp:tools"}'
+```
+
+`issuer` is the authorization server's issuer identifier, which every assertion is addressed
+to; PAMvMCP does not guess it from the token URL. No `secret` is given (one is refused), the
+vault holds none for the row, and a listing shows `client_auth: private_key_jwt`. Everything
+else is as above: the cache, the retry on 401, the trail. Rotating the client key
+(`POST /api/oauth/client-key/rotate`) needs nothing at the server, which reads the key set.
+
 **Pinning is the rug-pull defence.** A tool description is text your model reads and obeys.
 Before every forwarded call PAMvMCP re-reads the upstream's tool list and compares the tool to
 its pin; if the name, description or schema changed, the call is refused, the tool vanishes
@@ -2885,7 +2904,34 @@ its `401`, where the resource's metadata is (RFC 9728; or tries the well-known p
 that the document is about *this* target; reads the authorization server's own metadata (RFC
 8414, or OpenID Connect discovery) and checks it is that server's; refuses a server that does
 not offer PKCE `S256`; becomes its client in the order MCP 2026-07-28 prescribes (below); and
-builds an authorization-code request with PKCE, naming the target as the `resource` (RFC 8707). **Read `authorization_server` in the answer before you consent**: the
+builds an authorization-code request with PKCE, naming the target as the `resource` (RFC 8707).
+
+**None of those fetches goes inside your network on the upstream's word** (Phase 63). The
+metadata URL the `401` names, the authorization server the resource names, and the token,
+registration and revocation endpoints that server names are all places PAMvMCP is *told* to
+fetch, from inside your network, by a server that may be hostile or compromised. Each host is
+resolved first, and an address that is not public is refused before a connection is attempted:
+loopback, a private range, the link-local range where cloud metadata lives (`169.254.169.254`),
+unique-local, carrier-grade NAT, the reserved ranges, and an IPv4 address dressed as IPv6. A
+name that resolves to a public address *and* a private one is refused whole. The connection is
+then made to the address that was checked, so a name that answers differently a moment later
+changes nothing. What you vouch for is reached:
+- the target's own host, which you registered;
+- an address on the same private network as the target (the same RFC 1918 block, the same
+  unique-local /48, loopback with loopback): an upstream that lives inside usually has its
+  authorization server beside it. Link-local and reserved addresses are never reached this way;
+- a host you list in `PAM_OAUTH_PRIVATE_HOSTS` (§3).
+
+A refused start is `502` and says which host, what it resolved to, and how to allow it; nothing
+was sent there. The token endpoint is checked when the login starts and again, pinned, at every
+exchange, refresh and revocation. Through an egress proxy (`HTTPS_PROXY`) the host is still
+resolved and checked, but the proxy makes the connection and resolves the name itself. This
+guard is for URLs a server named: a target's own URL, an `oauth_client`'s `token_url` and an
+issuer's `jwks_url` are yours and are not held to it.
+
+**The consent is asked over https.** The authorization endpoint is where your browser is sent:
+it must be `https`, whatever `PAM_UPSTREAM_ALLOW_HTTP` says (plain `http` only on a loopback
+host, for a development server). **Read `authorization_server` in the answer before you consent**: the
 upstream chose it, and it is who you are about to sign in to. If the resource lists several,
 the start is `502` naming them, and you choose with `{"authorization_server": …}`. `scope`
 defaults to what the resource says it wants.
@@ -2948,7 +2994,10 @@ call. So:
 
 The next start of that login is a **step-up**. It asks for the union of what the login had and
 what it lacked, and replaces the old login, which is revoked at its server
-(`credential.delete … via:step-up`); the `oauth.login_started` row says `step_up_of:<id>`. Until
+(`credential.delete … via:step-up`); the `oauth.login_started` row says `step_up_of:<id>`, and since Phase 63 which scopes the login
+had and which this start adds (`scope_had:`, `scope_added:`); the `oauth.login_completed` row
+then says what the consent actually granted beyond the old login (`scope_added:`), by the
+server's own word. Until
 the new consent completes, calls made for that login have none. A login with no challenge is
 still not started over while it is connected (`409`).
 
@@ -3154,6 +3203,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | A rule on `caller.user` never matches | The agent authenticated with a key, a workload token or its client's own token, so nobody is behind the session; or the token's `sub` is not the string the rule names: the row's `user:` shows what it was |
 | `404 unknown session` after signing in as someone else | A session belongs to the agent and the person together (§6.3.4): initialize again |
 | `403 Origin not allowed` on `/mcp` or `/admin/mcp` | The request carried an `Origin` header that `PAM_MCP_ALLOWED_ORIGINS` does not list: a browser-based MCP client. List its page's origin (`https://host[:port]`), or use a client that is not a browser (§9) |
+| `502` starting a login: `netguard: … a private (or loopback, link-local) address and a server named it: refused` | The upstream, its resource metadata or its authorization server named a URL inside your network (§11.1). If that host is yours, an authorization server on a private network for instance, list it in `PAM_OAUTH_PRIVATE_HOSTS` and restart. If it is not, the upstream is misconfigured or hostile: nothing was sent to the address, and the refusal is in the trail (`oauth.login_failed stage:discovery`) |
 | `400` with `-32020` (`Header mismatch`) | A client of MCP 2026-07-28 sent a `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` or `Mcp-Param-…` header that is missing or says something else than the body (§9) |
 | `404` with `-32601` for `ping` | A client of MCP 2026-07-28 sent a method that revision removed; it is served only inside an `initialize` session |
 | `denied: run stopped: stopped by <human>: <reason>` | A human stopped this run (§10.4). Open another session; the agent itself is not stopped |
@@ -3195,6 +3245,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 63 (v0.1.64): §11.1 the fetches a login's servers name stay outside your network (`PAM_OAUTH_PRIVATE_HOSTS`, §3), the consent is https only, a step-up says which scopes it adds; §11 an `oauth_client` with a key and no secret (`auth: private_key_jwt`); §13 a start refused by the guard. |
 | 2026-12-01 | Phase 62 (v0.1.63): §6.3.1 only an access token is a bearer (`typ`, `crit`, `act` under an agents' issuer) and a SPIFFE trust domain by its bundle (`spiffe:`); §6.3.4 an agent named at another issuer (`identity.actor_issuer`) and the actors before the agent (`actors:`); §6.3.5 signals about an agent at its actor's issuer. Before it, gap G74: keys are fetched again once five minutes old. |
 | 2026-12-01 | Phase 61 (v0.1.62): §10 an approval refused when the upstream tool was re-pinned while the call waited; §10.5 a step re-pinned since waits, and polling keeps a run alive; §6.17 the sweep says a login it cannot drop; §3 the deny list's credential-harvesting section. |
 | 2026-12-01 | Phase 59 (v0.1.60): §6.18 what each agent uses (the activity map, privilege classes, the least policy proposed and rehearsed, first use, idle agents, the credentials on `upstream.call`, the detection rules); §6.10 `rule_unmatched` and `tool_unused`; §6.9 the first-use signal; §3 `PAM_AGENT_IDLE_NOTICE_DAYS` and `PAM_AGENT_IDLE_DISABLE_DAYS`; §4.1 menu 16; `pam___activity`. |

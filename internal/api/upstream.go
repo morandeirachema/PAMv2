@@ -16,6 +16,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/auth"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/store"
 )
 
@@ -213,7 +214,13 @@ func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user us
 			hdr.Set(c.HeaderName, secret)
 		case store.CredOAuthClient:
 			key := mintKey(c.ID)
-			tok, err := s.minter.Token(ctx, key, c.TokenURL, c.ClientID, secret, c.Scope)
+			// The client presents its secret, or, holding none, an assertion
+			// signed for its authorization server alone (Phase 63).
+			client := oauthcc.Client{ID: c.ClientID, Secret: secret, Method: oauthcc.AuthBasic}
+			if c.ClientAuth == oauthcc.AuthPrivateKeyJWT {
+				client = oauthcc.Client{ID: c.ClientID, Method: oauthcc.AuthPrivateKeyJWT, Assert: s.clientAsserter(ctx, c.ClientID), Issuer: c.AuthIssuer}
+			}
+			tok, err := s.minter.TokenAs(ctx, key, c.TokenURL, client, c.Scope)
 			if err != nil {
 				return nil, red, fmt.Errorf("%w: %s", errTokenMint, red.text(err.Error()))
 			}

@@ -2,6 +2,7 @@ package oauthlogin_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/morandeirachema/pamvmcp/internal/netguard"
 	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
 	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
 	"github.com/morandeirachema/pamvmcp/internal/oauthlogin/oauthtest"
@@ -52,7 +54,9 @@ var loopback = oauthcc.Config{AllowHTTP: true}
 // what its 401 names, or from the well-known paths when it names nothing; and
 // every document is held to what was asked: the resource, the issuer, PKCE.
 func TestDiscover(t *testing.T) {
-	ctx := context.Background()
+	// Every server here is on loopback: the fetches are made for a target
+	// that is too, so the guard lets them be reached (Phase 63).
+	ctx := netguard.WithHome(context.Background(), "http://127.0.0.1/")
 	as := oauthtest.Start(t)
 	f := oauthlogin.New(loopback)
 
@@ -158,7 +162,9 @@ func TestDiscover(t *testing.T) {
 // revocation ends it too; and no error carries a code, a verifier, a token or
 // a secret.
 func TestRegisterAndTokens(t *testing.T) {
-	ctx := context.Background()
+	// Every server here is on loopback: the fetches are made for a target
+	// that is too, so the guard lets them be reached (Phase 63).
+	ctx := netguard.WithHome(context.Background(), "http://127.0.0.1/")
 	const redirect = "https://pam.example.test/api/oauth/callback"
 	as := oauthtest.Start(t)
 	res := newResource(t)
@@ -333,6 +339,57 @@ func TestRegisterAndTokens(t *testing.T) {
 	for _, want := range []string{"authorization_code basic", "refresh_token basic", "authorization_code none"} {
 		if !seen[want] {
 			t.Fatalf("no request %q reached the token endpoint: %v", want, seen)
+		}
+	}
+}
+
+// TestConsentGoesToHTTPSOnly (Phase 63): the authorization endpoint is where
+// a human's browser is sent to consent. Plaintext upstreams allowed on
+// purpose do not make a plaintext consent acceptable; a development server
+// on loopback is the one exception.
+func TestConsentGoesToHTTPSOnly(t *testing.T) {
+	serve := func(authorize string) string {
+		var self string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/.well-known/oauth-protected-resource/mcp":
+				_ = json.NewEncoder(w).Encode(map[string]any{"resource": self + "/mcp", "authorization_servers": []string{self}})
+			case "/.well-known/oauth-authorization-server":
+				_ = json.NewEncoder(w).Encode(map[string]any{"issuer": self, "authorization_endpoint": authorize, "token_endpoint": self + "/token",
+					"code_challenge_methods_supported": []string{"S256"}})
+			default:
+				w.WriteHeader(http.StatusUnauthorized)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		self = srv.URL
+		return srv.URL + "/mcp"
+	}
+	ctx := netguard.WithHome(context.Background(), "http://127.0.0.1/")
+	f := oauthlogin.New(oauthcc.Config{AllowHTTP: true})
+	for authorize, ok := range map[string]bool{
+		"https://login.example.com/authorize":         true,
+		"https://login.example.com:8443/authorize":    true,
+		"http://127.0.0.1:9999/authorize":             true,
+		"http://localhost:9999/authorize":             true,
+		"http://[::1]:9999/authorize":                 true,
+		"http://login.example.com/authorize":          false,
+		"http://10.0.0.5/authorize":                   false,
+		"http://localhost.example.com/authorize":      false,
+		"ftp://login.example.com/authorize":           false,
+		"javascript:alert(1)":                         false,
+		"//login.example.com/authorize":               false,
+		"https://user:pw@login.example.com/authorize": false,
+		"https://login.example.com/authorize#frag":    false,
+		"": false,
+	} {
+		srv, err := f.Discover(ctx, serve(authorize), true, "")
+		switch {
+		case ok && (err != nil || srv.AuthorizeURL != authorize):
+			t.Errorf("authorization endpoint %q: %v, want it accepted", authorize, err)
+		case !ok && (err == nil || !strings.Contains(err.Error(), "authorization_endpoint")):
+			t.Errorf("authorization endpoint %q: %v, want it refused", authorize, err)
 		}
 	}
 }

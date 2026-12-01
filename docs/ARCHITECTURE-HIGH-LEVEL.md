@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–62 shipped (v0.1.63) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–63 shipped (v0.1.64) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -468,6 +468,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward. No new zone, and one flow narrowed: the requests an OAuth login makes on an upstream's word (its metadata, its authorization server, that server's endpoints) no longer reach an address inside the operator's network that the operator did not vouch for, and connect only to the address they checked. An upstream's client-credentials client may sign with PAMvMCP's client key instead of holding a secret. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§4). No new zone or flow: the same verifier now holds a bearer to an access token's type, binds an actor by its own issuer, records the actors before it, and reads a SPIFFE trust domain's bundle where it read a key set. |
 | 2026-12-01 | **Phase 61 (v0.1.62).** The seventh review (G69–G73). No new zone or flow: an approval is now held to the version of the tool it was asked against, a poll renews its run, and the sweep of per-call logins says what it cannot drop. |
 | 2026-12-01 | **Phase 60 (v0.1.61).** No standing credential for Kubernetes or SQL Server. No new zone or flow: per call, PAMvMCP asks the cluster's API server for a token (TokenRequest) before the call it already makes there, and creates and drops a login on the SQL Server it already reaches; a minute sweep retries drops that failed. |

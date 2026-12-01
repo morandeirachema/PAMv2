@@ -1627,24 +1627,47 @@ ephemeral credentials for databases and Kubernetes.
   - forty-one mutation probes, each failing a named test.
 - Migration `0046_actors`.
 
-### Phase 63 — Fetches that cannot be turned inward ⬜
+### Phase 63 — Fetches that cannot be turned inward ✅ (2026-12-01, v0.1.64)
 
-- **SSRF.** Every URL PAMvMCP fetches because an upstream or its authorization server named it is
-  resolved first: the resource metadata, the server metadata, registration, token, revocation
-  and JWKS endpoints. Then:
-  - a private, loopback, link-local or unique-local address is refused, unless the operator
-    lists the host (`PAM_OAUTH_PRIVATE_HOSTS`) or the target's own URL is on that same private
-    network;
-  - the connection is pinned to the address checked.
+- **SSRF.** New package `internal/netguard`. Every URL PAMvMCP fetches because an upstream or
+  its authorization server named it (the resource metadata, the server metadata, the
+  registration, token and revocation endpoints) is resolved first. Then:
+  - an address that is not public is refused before any connection: loopback, RFC 1918,
+    link-local (the cloud metadata range), unique-local, shared (RFC 6598), unspecified,
+    multicast and reserved ranges, and an IPv4 address written as IPv6 (mapped, NAT64, 6to4);
+  - a name with one such answer among several is refused whole;
+  - unless the operator vouched for it: a host in `PAM_OAUTH_PRIVATE_HOSTS`, the target's own
+    host, or an address on the target's own private network (the same RFC 1918 block, the same
+    unique-local /48, loopback with loopback; never link-local or reserved);
+  - the connection is made to the address checked, by a transport that lives for one request.
+- The endpoints a server names for later are asked about when the login starts, and checked
+  again, pinned, at every exchange, refresh and revocation. A start that is refused is a `502`
+  naming the host, what it resolved to and how to allow it.
+- **No server-named JWKS exists to guard**: PAMvMCP fetches key sets only from an issuer's
+  `jwks_url`, which the operator configures. That URL, a target's own and an `oauth_client`'s
+  `token_url` are the operator's and are not held to the guard. Through an egress proxy an
+  address is checked and not pinned; both are stated in the manual.
 - **The rest of the 2026 checklist:**
-  - consent URLs are https only;
-  - a scope that grows on a step-up is recorded as such;
+  - consent URLs are https only (http on a loopback host), whatever `PAM_UPSTREAM_ALLOW_HTTP`
+    permits for PAMvMCP's own fetches;
+  - a scope that grows on a step-up is recorded as such: `scope_had:` and `scope_added:` on
+    the start, and what the consent granted beyond the old login on the completion;
   - `oauth_client` upstreams may authenticate with `private_key_jwt`, by the key of Phase 56,
-    instead of a secret.
-- **Proof** (planned): metadata naming 127.0.0.1, a link-local address, or a name that resolves to
-  one, is refused before anything is sent; a listed host passes; an `oauth_client` credential
-  mints with an assertion and holds no secret. Mutation probes.
-- Migration `0047`, if a host list needs one.
+    instead of a secret (`auth`, `issuer`; `credentials.client_auth`), and the vault then holds
+    no client secret for them.
+- **Two behaviour changes**, both in the changelog: an authorization server on another private
+  network than its target needs listing, and a plaintext consent URL is refused.
+- **Proof**:
+  - `netguard.TestClass`, `TestCheck`, `TestNormalizeHost`, `TestNothingIsSentWhenRefused`,
+    `TestTheConnectionIsPinned`;
+  - `oauthcc.TestNamedEndpointsAreGuarded`, `TestTokenAsAKeyedClient`;
+    `oauthlogin.TestConsentGoesToHTTPSOnly`; `config.TestOAuthPrivateHosts`;
+  - `api.TestServerNamedFetchesStayOutside` (metadata naming 127.0.0.1, a link-local address,
+    a private one, or a name that resolves to one, is refused before anything is dialed; a
+    listed host passes), `TestOAuthClientWithAKeyHoldsNoSecret` (mints with an assertion and
+    holds no secret), `TestScopeStepUp`;
+  - forty-two mutation probes, each failing a named test.
+- Migration `0047_client_auth`.
 
 ### Phase 64 — Policy across calls ⬜
 

@@ -352,6 +352,12 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		TokenURL string `json:"token_url"`
 		ClientID string `json:"client_id"`
 		Scope    string `json:"scope"`
+		// Auth and Issuer: an oauth_client that authenticates with a key
+		// instead of a secret (Phase 63). Auth is then private_key_jwt and
+		// Issuer the authorization server's issuer identifier, which each
+		// assertion is addressed to; no secret is given, and none is held.
+		Auth   string `json:"auth"`
+		Issuer string `json:"issuer"`
 		// Template: kind ephemeral_role (Phase 35), the role a per-call login
 		// joins; the secret is then the administrative role's password. On an
 		// mssql target (Phase 42), the read-only user a password credential's
@@ -385,7 +391,20 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("this target takes each user's own login (user_login): POST /api/targets/%d/oauth/start with the user", t.ID))
 		return
 	}
-	if in.Secret == "" {
+	// A client that signs its assertions holds no secret (Phase 63); every
+	// other credential is one.
+	keyed := in.Kind == store.CredOAuthClient && in.Auth == oauthcc.AuthPrivateKeyJWT
+	switch {
+	case in.Auth != "" && !keyed:
+		writeError(w, http.StatusBadRequest, "auth applies to an oauth_client credential and takes private_key_jwt (leave it out for a client secret)")
+		return
+	case in.Issuer != "" && !keyed:
+		writeError(w, http.StatusBadRequest, "issuer applies to an oauth_client credential with auth private_key_jwt")
+		return
+	case keyed && in.Secret != "":
+		writeError(w, http.StatusBadRequest, "a private_key_jwt client holds no secret: leave secret out")
+		return
+	case !keyed && in.Secret == "":
 		writeError(w, http.StatusBadRequest, "secret is required")
 		return
 	}
@@ -524,6 +543,22 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if keyed {
+			// The assertion is addressed to the authorization server by its
+			// issuer identifier, which the operator states: PAMvMCP does not
+			// guess it from the token endpoint. And it is signed with the
+			// client key in custody (Phase 56), which must exist to be
+			// registered there: made now if this is its first use.
+			in.Issuer = strings.TrimSpace(in.Issuer)
+			if len(in.Issuer) > 512 || oauthcc.ValidateTokenURL(in.Issuer, s.opts.Upstream.AllowHTTP) != nil {
+				writeError(w, http.StatusBadRequest, "issuer (the authorization server's issuer identifier, an https URL of at most 512 characters, which each assertion is addressed to) is required for auth private_key_jwt")
+				return
+			}
+			if _, err := s.clientKeys(r.Context()); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "the client key could not be opened; the credential was not created")
+				return
+			}
+		}
 		// One injected credential per upstream: a second would silently win or lose.
 		existing, _ := s.store.ListCredentials(r.Context(), t.ID)
 		if len(existing) > 0 {
@@ -545,6 +580,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := store.Credential{ID: id, TargetID: t.ID, Username: in.Username, Kind: in.Kind, HeaderName: in.HeaderName, TokenURL: in.TokenURL, ClientID: in.ClientID, Scope: in.Scope, PublicKey: publicKey, Template: in.Template, SecretEnc: enc}
+	if keyed {
+		c.ClientAuth, c.AuthIssuer = oauthcc.AuthPrivateKeyJWT, in.Issuer
+	}
 	if err := s.store.CreateCredential(r.Context(), &c); err != nil {
 		writeError(w, storeStatus(err), "cannot create credential")
 		return
@@ -553,6 +591,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	detail := fmt.Sprintf("target:%s cred:%d user:%s kind:%s", t.Name, c.ID, c.Username, c.Kind)
 	if c.Kind == store.CredOAuthClient {
 		detail += fmt.Sprintf(" token_url:%s client_id:%s", broker.Field(c.TokenURL, 160), broker.Field(c.ClientID, 64))
+	}
+	if c.ClientAuth != "" {
+		detail += fmt.Sprintf(" auth:%s issuer:%s", c.ClientAuth, broker.Field(c.AuthIssuer, 160))
 	}
 	if c.Kind == store.CredSSHCA {
 		detail += " ca:" + caFingerprint
