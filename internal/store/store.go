@@ -1252,6 +1252,14 @@ type AppKey struct {
 	TokenHash string    `json:"-"`
 	Disabled  bool      `json:"disabled"`
 	CreatedAt time.Time `json:"created_at"`
+	// OIDCSubject, when set, binds this application to a WORKLOAD identity
+	// (Phase 303): it authenticates by presenting a short-lived OIDC token
+	// from the deployment's trusted issuer whose `sub` is exactly this value
+	// — a CI job, a cloud workload — and holds no credential of its own to
+	// store, leak or rotate. Such an application has no usable bearer token.
+	// At most one application may carry a given subject (ErrConflict), so a
+	// token never resolves to two identities.
+	OIDCSubject string `json:"oidc_subject,omitempty"`
 }
 
 // Vendor is a third-party (external) identity whose access is governed by
