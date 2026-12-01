@@ -1302,8 +1302,14 @@ func (p *Proxy) dialUpstream(ctx context.Context, target *store.Target, cred *st
 			return nil, fmt.Errorf("parse ssh key: %w", err)
 		}
 		authMethod = ssh.PublicKeys(signer)
-	default:
+	case store.SecretTypePassword, "":
 		authMethod = ssh.Password(secret)
+	default:
+		// Never "anything else is a password" (Phase 298). The picker already
+		// excludes non-login secrets; this is the last point before the value
+		// leaves PAMv1, so it refuses on its own account rather than trusting
+		// that every future caller came through the picker.
+		return nil, fmt.Errorf("a %q credential cannot open an SSH session", cred.SecretType)
 	}
 	cfg := &ssh.ClientConfig{
 		User:            cred.Username,
