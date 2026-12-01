@@ -1245,6 +1245,25 @@
 
   // openRecordings loads the stored-recordings listing (auditor view of what
   // the proxies recorded to disk).
+  // Recording collections (Phase 295). recCollections is the managing side's
+  // list; recCollectionID is the one open in the detail screen; myCollections
+  // is what the signed-on person may replay as a MEMBER of a collection.
+  let recCollections = [], recCollectionID = 0, myCollections = [];
+  // recURL is where a recording is fetched from: the ordinary route, which
+  // needs read_audit, or — for something reached through a collection (rec.via
+  // is its id) — the member route, where membership is the authorization.
+  // Both are the same audited, hash-checked playback.
+  function recURL(rec) {
+    const name = encodeURIComponent(rec.name);
+    return rec.via ? `/api/me/recording-collections/${rec.via}/recordings/${name}` : `/api/recordings/${name}`;
+  }
+  async function openRecCollections() { try { recCollections = await api("GET", "/api/recording-collections"); } catch (e) { recCollections = []; } go("reccollections"); }
+  async function openRecCollection(id) {
+    recCollectionID = id;
+    try { recCollections = await api("GET", "/api/recording-collections"); } catch (e) { recCollections = []; }
+    go(recCollections.some((c) => c.id === id) ? "reccollection" : "reccollections");
+  }
+  async function openMyCollections() { try { myCollections = await api("GET", "/api/me/recording-collections"); } catch (e) { myCollections = []; } go("mycollections"); }
   async function openRecordings() { try { recordings = await api("GET", "/api/recordings"); } catch (e) { recordings = []; } go("recordings"); }
 
   // openReplay fetches one recording (raw asciicast or transcript — api() JSON
@@ -1258,7 +1277,7 @@
   // of starting playback from the beginning.
   async function openReplay(rec, seekSeconds) {
     if (rec.kind === "file") return downloadCaptured(rec);
-    const res = await fetch(`/api/recordings/${encodeURIComponent(rec.name)}`, { headers: { "X-API-Key": apiKey } });
+    const res = await fetch(recURL(rec), { headers: { "X-API-Key": apiKey } });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error((d.error || res.statusText).toUpperCase()); }
     const body = await res.text();
     const frames = [];
@@ -1284,7 +1303,7 @@
       imported: res.headers.get("X-PAM-Recording-Imported") === "true",
       i: 0, pos: 0, speed: 1, playing: false, timer: null, text: "",
     };
-    replaySource = seekSeconds != null ? "recsearch" : "recordings";
+    replaySource = seekSeconds != null ? "recsearch" : rec.via ? "mycollections" : "recordings";
     go("recplay");
     if (seekSeconds != null) replaySeekTo(seekSeconds); else replayPlay();
   }
@@ -1310,7 +1329,7 @@
   // the verdict away — leaving captured content the one artifact type whose
   // "hash not found in the audit trail" went unsaid.
   async function downloadCaptured(rec) {
-    const res = await fetch(`/api/recordings/${encodeURIComponent(rec.name)}`, { headers: { "X-API-Key": apiKey } });
+    const res = await fetch(recURL(rec), { headers: { "X-API-Key": apiKey } });
     if (!res.ok) { const d = await res.json().catch(() => ({})); say("CPF9999: " + (d.error || res.statusText).toUpperCase(), true); render(); return; }
     const sha = res.headers.get("X-PAM-Recording-SHA256") || "";
     const audited = res.headers.get("X-PAM-Recording-Audited") === "true";
@@ -1789,7 +1808,7 @@
     let Guac, res, blob;
     try {
       Guac = await loadGuac();
-      res = await fetch(`/api/recordings/${encodeURIComponent(rec.name)}`, { headers: { "X-API-Key": apiKey } });
+      res = await fetch(recURL(rec), { headers: { "X-API-Key": apiKey } });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
       blob = await res.blob();
     } catch (e) { say("CPF9999: " + String(e.message || "REPLAY UNAVAILABLE").toUpperCase(), true); render(); return; }
@@ -1944,6 +1963,8 @@ ${fkeys("")}
           line(36, can("read_audit"), "Reports (unused users/targets, connection statistics)") +
           line(37, can("read_inventory"), "Inventory import/export (CSV)") +
           line(38, true, "My logins (where you are signed on)") +
+          line(39, can("read_audit"), "Work with recording collections (evidence for a case)") +
+          line(40, true, "My recording collections (recordings shared with you)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV1 Main Menu")}
 Select one of the following:
@@ -1973,6 +1994,8 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "36": openReports,
             "37": () => { invResult = null; go("inventory"); },
             "38": openMyLogins,
+            "39": openRecCollections,
+            "40": openMyCollections,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -5220,6 +5243,154 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         };
       },
 
+      // Menu 39 — recording collections (Phase 295): a named set of recordings
+      // with its own readers. Anyone with read_audit sees how recording access
+      // was handed out; changing it takes manage_users as well, so the options
+      // and F6 are offered only then (the server refuses either way).
+      reccollections() {
+        back = "main";
+        const canManage = can("manage_users") && can("read_audit");
+        term.innerHTML = `${head("PAMWRKRCL", "Work with Recording Collections")}
+A collection gives the people in it exactly the recordings it names — replayed, audited
+and hash-checked as usual — without the read_audit capability. Use one per case.
+Type options, press Enter.  <span class="cyan">5=Open (recordings and members)${canManage ? "   4=Delete (ends every member's access)" : ""}</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Recs</th><th>Members</th><th>Expires</th><th>Created by</th><th>Description</th></tr>
+${recCollections.map((c) => `<tr><td>${opt(c.id)}</td><td>${esc(c.id)}</td><td class="white">${cell(c.name, 22)}</td><td>${pad((c.recordings || []).length, 4)}</td><td>${pad((c.members || []).length, 7)}</td><td class="${c.expired ? "red" : "amber"}">${c.expired ? "EXPIRED " : ""}${c.expires_at ? fmtTime(c.expires_at) : "never"}</td><td>${cell(c.created_by || "-", 14)}</td><td class="detail">${esc(c.description || "")}</td></tr>`).join("")}
+</table>${recCollections.length ? "" : `<div class="cyan indent">(No collections.${canManage ? " F6 creates one." : ""})</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const c of recCollections) {
+              const o = optVal(ev.target, c.id);
+              if (o === "5") { return openRecCollection(c.id); }
+              else if (o === "4" && canManage) {
+                if (!window.confirm(`Delete collection ${c.name}? Its ${(c.members || []).length} member(s) lose access to its ${(c.recordings || []).length} recording(s). The recordings themselves are not touched.`)) continue;
+                await api("DELETE", `/api/recording-collections/${c.id}`); say(`COLLECTION ${String(c.name).toUpperCase()} DELETED.`);
+              }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openRecCollections();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      reccollectionadd() {
+        back = "reccollections";
+        term.innerHTML = `${head("PAMADDRCL", "Create Recording Collection")}
+<form id="f-add" class="indent">
+<label>Name  . . . . . . . :  <input name="name" size="32" required autofocus>   <span class="cyan">e.g. case-2026-041</span></label>
+<label>Description . . . . :  <input name="description" size="60" maxlength="500"></label>
+<label>Expires in (days) . :  <input name="days" size="5" inputmode="numeric">   <span class="cyan">blank = never; members lose access when it expires</span></label>
+<input type="submit" hidden>
+</form>
+<div class="cyan indent">It starts empty. Open it to add recordings and the people who may replay them.</div>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-add").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          const body = { name: f.name.trim(), description: f.description.trim() };
+          const days = Number(f.days);
+          if (String(f.days).trim() !== "") {
+            if (!(days > 0)) { say("CPF9898: EXPIRES IN (DAYS) MUST BE A POSITIVE NUMBER, OR BLANK.", true); render(); return; }
+            body.expires_at = new Date(Date.now() + days * 86400000).toISOString();
+          }
+          try { const c = await api("POST", "/api/recording-collections", body); say("COLLECTION CREATED. ADD RECORDINGS AND MEMBERS."); await openRecCollection(c.id); }
+          catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+      },
+
+      reccollection() {
+        back = "reccollections";
+        const c = recCollections.find((x) => x.id === recCollectionID) || { recordings: [], members: [] };
+        const canManage = can("manage_users") && can("read_audit");
+        term.innerHTML = `${head("PAMDSPRCL", "Recording Collection")}
+<div class="indent">Name  . . . . . . . :  <span class="white">${esc(c.name)}</span>
+Description . . . . :  ${esc(c.description || "-")}
+Expires . . . . . . :  <span class="${c.expired ? "red" : "amber"}">${c.expired ? "EXPIRED " : ""}${c.expires_at ? fmtTime(c.expires_at) : "never"}</span>
+Created by  . . . . :  ${esc(c.created_by || "-")}</div>
+${canManage ? `Type options, press Enter.  <span class="cyan">4=Remove from the collection</span>` : `<span class="cyan">Changing a collection needs manage_users as well as read_audit.</span>`}
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Recording</th><th>Kind</th></tr>
+${c.recordings.map((n) => `<tr><td>${opt("r:" + n)}</td><td class="detail">${esc(n)}</td><td>${esc(n.endsWith(".cast") ? "asciicast" : n.endsWith(".guac") ? "guacamole" : n.endsWith(".sftp") ? "file" : "transcript")}</td></tr>`).join("")}
+</table>${c.recordings.length ? "" : `<div class="cyan indent">(No recordings in this collection.)</div>`}
+<table>
+<tr><th>Opt</th><th>Member</th></tr>
+${c.members.map((u) => `<tr><td>${opt("m:" + u)}</td><td class="white">${esc(u)}</td></tr>`).join("")}
+</table>${c.members.length ? "" : `<div class="cyan indent">(No members — nobody reads through this collection yet.)</div>`}
+<input type="submit" hidden></form>
+${canManage ? `<form id="f-add" class="indent">
+<label>Add recording . . . :  <input name="recording" size="48" autofocus>   <span class="cyan">its file name, as Session recordings (19) lists it</span></label>
+<label>Add member  . . . . :  <input name="username" size="24">   <span class="cyan">a username; they need no other capability</span></label>
+<input type="submit" hidden>
+</form>` : ""}
+${fkeys("F3=Exit   F5=Refresh   F12=Back")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          if (!canManage) { render(); return; }
+          try {
+            for (const n of c.recordings) {
+              const o = optVal(ev.target, "r:" + n);
+              if (o === "4") { await api("DELETE", `/api/recording-collections/${c.id}/recordings/${encodeURIComponent(n)}`); say("RECORDING REMOVED FROM THE COLLECTION."); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            for (const u of c.members) {
+              const o = optVal(ev.target, "m:" + u);
+              if (o === "4") { await api("DELETE", `/api/recording-collections/${c.id}/members/${encodeURIComponent(u)}`); say(`MEMBER ${String(u).toUpperCase()} REMOVED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openRecCollection(c.id);
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+        const add = document.getElementById("f-add");
+        if (add) add.onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = Object.fromEntries(new FormData(ev.target));
+          try {
+            if (f.recording.trim()) { await api("POST", `/api/recording-collections/${c.id}/recordings`, { recording: f.recording.trim() }); say("RECORDING ADDED."); }
+            if (f.username.trim()) { await api("POST", `/api/recording-collections/${c.id}/members`, { username: f.username.trim() }); say(`MEMBER ${f.username.trim().toUpperCase()} ADDED.`); }
+            await openRecCollection(c.id);
+          } catch (e) { say("CPF9898: " + e.message, true); render(); }
+        };
+      },
+
+      // Menu 40 — what the signed-on person may replay as a MEMBER of a
+      // collection. No capability gates it: membership is the authorization,
+      // and the server answers an empty list to anyone who is in none.
+      mycollections() {
+        back = "main";
+        const kb = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + "M" : n >= 1024 ? Math.round(n / 1024) + "K" : n + "B";
+        const rows = [];
+        for (const c of myCollections) for (const r of (c.recordings || [])) rows.push({ c, r, key: c.id + ":" + r.name });
+        term.innerHTML = `${head("PAMWRKMYC", "My Recording Collections")}
+Recordings shared with you for a case. You may replay these and no others; every replay is
+audited under your name and hash-checked against the audit trail.
+Type options, press Enter.  <span class="cyan">5=Replay</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Collection</th><th>Recording</th><th>Kind</th><th>Size</th><th>Recorded</th><th>Access until</th></tr>
+${rows.map(({ c, r, key }) => `<tr><td>${r.available ? opt(key) : ""}</td><td class="white">${cell(c.name, 20)}</td><td class="detail">${esc(r.name)}</td><td>${pad(r.kind, 10)}</td><td>${r.available ? pad(kb(r.size), 7) : pad("-", 7)}</td><td class="cyan">${r.available ? fmtTime(r.modified) : '<span class="red">NO LONGER STORED</span>'}</td><td class="amber">${c.expires_at ? fmtTime(c.expires_at) : "no end set"}</td></tr>`).join("")}
+</table>${rows.length ? "" : `<div class="cyan indent">(${myCollections.length ? "Your collections hold no recordings yet." : "Nothing has been shared with you."})</div>`}
+<input type="submit" hidden></form>
+${myCollections.filter((c) => c.description).map((c) => `<div class="cyan indent">${esc(c.name)}: ${esc(c.description)}</div>`).join("")}
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const { c, r, key } of rows) {
+              const o = optVal(ev.target, key);
+              if (o === "5") { const rec = { name: r.name, kind: r.kind, via: c.id }; return r.kind === "guacamole" ? openDesktopReplay(rec) : openReplay(rec); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            render();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
       recplay() {
         back = replaySource;
         const rp = replay || { name: "", kind: "", sha: "", audited: false, text: "" };
@@ -5263,7 +5434,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -5276,7 +5447,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase
