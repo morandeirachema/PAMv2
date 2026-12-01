@@ -40,7 +40,10 @@ type Issuer struct {
 	fetches  atomic.Int64
 	disabled atomic.Bool
 	delay    atomic.Int64 // nanoseconds the JWKS endpoint waits before answering
-	op       openID       // the OpenID provider (oidc.go), off until OpenID is called
+	// withdrawn are the key ids the issuer no longer publishes (Withdraw):
+	// it can still sign with them, as whoever stole one can.
+	withdrawn map[string]bool
+	op        openID // the OpenID provider (oidc.go), off until OpenID is called
 }
 
 // New starts an issuer serving its JWKS at <URL>/jwks.
@@ -110,6 +113,18 @@ func (is *Issuer) rotate(t *testing.T) {
 	}
 }
 
+// Withdraw stops publishing the key kid names, as an issuer does with a key
+// it believes compromised. Token still signs with it: a stolen key does not
+// stop working for the thief.
+func (is *Issuer) Withdraw(kid string) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	if is.withdrawn == nil {
+		is.withdrawn = map[string]bool{}
+	}
+	is.withdrawn[kid] = true
+}
+
 // JWKS renders the current key set.
 func (is *Issuer) JWKS() []byte {
 	is.mu.Lock()
@@ -129,7 +144,13 @@ func (is *Issuer) jwks() []byte {
 		{"kty": "OKP", "kid": is.edKid, "use": "sig", "alg": "EdDSA", "crv": "Ed25519", "x": b(is.edKey.Public().(ed25519.PublicKey))},
 		{"kty": "RSA", "kid": "enc-1", "use": "enc", "n": b(is.rsaKey.N.Bytes()), "e": b(big.NewInt(int64(is.rsaKey.E)).Bytes())},
 	}
-	out, _ := json.Marshal(map[string]any{"keys": keys})
+	published := keys[:0]
+	for _, k := range keys {
+		if !is.withdrawn[k["kid"]] {
+			published = append(published, k)
+		}
+	}
+	out, _ := json.Marshal(map[string]any{"keys": published})
 	return out
 }
 

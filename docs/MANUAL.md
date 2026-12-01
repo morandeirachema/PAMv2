@@ -585,7 +585,10 @@ pins the roots used to fetch the keys. Signatures may be RS256, ES256 or EdDSA; 
 and everything else is refused; `exp` is required and `nbf`/`iat` are honoured with a minute of
 skew. A key the JWKS does not name triggers one refresh (at most once a minute), which is how
 an issuer's key rotation is picked up; an issuer whose keys have not loaded yet is retried at
-most every ten seconds, and a slow or unreachable JWKS delays only that issuer's tokens.
+most every ten seconds, and a slow or unreachable JWKS delays only that issuer's tokens. Keys
+are also fetched again once they are five minutes old, so a key the issuer withdraws stops
+verifying within five minutes, and an issuer that publishes no key at all is refused. While an
+issuer's JWKS cannot be read, the keys it published last stay in force.
 
 Then bind the agent. It gets no key; the response carries none:
 

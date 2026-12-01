@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–61 (v0.1.62); every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-01 · Reflects: Phases 0–61 (v0.1.62), and G74, found while building Phase 62; every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1548,10 +1548,41 @@ sealed before carries none and is written as before. Proof:
 `api.TestIncidentApprovalBoundToItsArguments` (every row of an approved, collected call names its
 digest; the host ran exactly its command). It fails on the code before.
 
+## Found while building Phase 62 (2026-12-01)
+
+### G74. A key its issuer withdrew keeps verifying — closed (Phase 62)
+
+Medium. Found reading the key loader for Phase 62's SPIFFE bundles, which revoke a key by
+publishing a bundle without it. An issuer whose signing key is stolen withdraws it from its key
+set; that is the whole of the remedy. PAMvMCP fetched an issuer's key set (`jwks_url`) when a
+token named a key id it did not hold, and at no other time. So a withdrawn key went on verifying
+for as long as every honest token named a key PAMvMCP already held: whoever had stolen the key
+kept authenticating as any agent bound to that issuer, until PAMvMCP restarted or its issuers file
+changed. An issuer that published an empty key set did not stop anything either: such a set was
+an error, and the keys held before stayed in force.
+
+Reproduced: an issuer's ES256 key verified a token, the issuer withdrew it, and honest tokens
+signed with its RSA key went on arriving. Eighteen minutes later, a token signed with the
+withdrawn key still verified.
+
+*Closed:* keys fetched from an issuer serve for five minutes (`keyMaxAge`). After that the next
+token refreshes them. That token alone pays for the fetch (`TryLock`): the others go on with the
+keys held meanwhile, so a slow key set still stalls no one (gap G42). A key set the issuer
+publishes replaces the keys whole, an empty one included, which then refuses every token
+("the issuer publishes no key PAMvMCP can use"). A key set that cannot be read (unreachable, not
+`200`, not JSON) leaves the keys published last in force, retried at most once a minute: an
+outage of an issuer's key endpoint is not an outage of every agent it vouches for. A `jwks_file`
+still has to hold a usable key when it is loaded. Proof: `jwtid.TestWithdrawnKeyStopsVerifying`
+(the withdrawn key is refused once its keys have aged; ten tokens during an outage verify and
+cause one fetch; an issuer that withdraws every key refuses every token) and
+`TestStaleKeysRefreshWithoutHoldingOthers` (a token is not held by another's slow refresh). The
+first fails on the code before.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | G74 found while building Phase 62, and closed. |
 | 2026-12-01 | Phase 61 (v0.1.62) closes G69, G70, G71, G72 and G73, one commit each. |
 | 2026-12-01 | G73 found replaying the incidents, and closed. |
 | 2026-12-01 | Review of Phases 55–60 recorded: G69–G72, all open. |

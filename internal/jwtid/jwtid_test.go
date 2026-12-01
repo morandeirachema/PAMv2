@@ -108,6 +108,91 @@ func TestRefreshOnUnknownKidIsRateLimited(t *testing.T) {
 	}
 }
 
+// Gap G74: a key the issuer withdrew from its key set stops verifying within
+// the keys' age, even when every other token names a key PAMvMCP holds, so no
+// unknown kid ever forces a fetch; and an issuer that cannot be reached keeps
+// the keys it last published, so an outage of its key set is not an outage of
+// every agent.
+func TestWithdrawnKeyStopsVerifying(t *testing.T) {
+	is := jwtidtest.New(t, "pamvmcp")
+	v := newVerifier(t, is)
+	ctx := context.Background()
+	later := time.Now().Add(time.Hour)
+	stolen := is.Token(t, "ES256", jwtidtest.Claims{Sub: "a", Exp: later})
+	if _, err := v.Verify(ctx, stolen); err != nil {
+		t.Fatal(err)
+	}
+	is.Withdraw("ec-1")
+	// Every honest token names a key PAMvMCP holds: nothing ever looks again.
+	honest := func() string { return is.Token(t, "RS256", jwtidtest.Claims{Sub: "a", Exp: later}) }
+	jwtid.AdvanceClockForTest(v, 6*time.Minute)
+	if _, err := v.Verify(ctx, honest()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Verify(ctx, stolen); !errors.Is(err, jwtid.ErrInvalid) {
+		t.Fatalf("a key its issuer withdrew still verifies: %v", err)
+	}
+	// The issuer's key set goes down: what it published last stays in force,
+	// and the attempts are spaced, not one per token.
+	is.SetDown(true)
+	jwtid.AdvanceClockForTest(v, 12*time.Minute)
+	before := is.Fetches()
+	for i := 0; i < 10; i++ {
+		if _, err := v.Verify(ctx, honest()); err != nil {
+			t.Fatalf("an unreachable key set refused a key it had published: %v", err)
+		}
+	}
+	if n := is.Fetches() - before; n > 1 {
+		t.Fatalf("%d fetches for ten tokens while the key set is down", n)
+	}
+	// Back up, the issuer withdraws every key: an empty key set is what it
+	// says, and every token is refused, not served by the keys held before.
+	is.SetDown(false)
+	for _, kid := range []string{"rsa-1", "ec-1", "ed-1", "enc-1"} {
+		is.Withdraw(kid)
+	}
+	jwtid.AdvanceClockForTest(v, 2*time.Minute)
+	if _, err := v.Verify(ctx, honest()); err == nil || !strings.Contains(err.Error(), "publishes no key") {
+		t.Fatalf("an issuer that withdrew every key: %v", err)
+	}
+}
+
+// While one token refreshes stale keys from a slow issuer, the others are
+// verified with the keys PAMvMCP holds: nobody waits on that fetch (gap G74
+// must not undo G42).
+func TestStaleKeysRefreshWithoutHoldingOthers(t *testing.T) {
+	is := jwtidtest.New(t, "pamvmcp")
+	v := newVerifier(t, is)
+	ctx := context.Background()
+	tok := is.Token(t, "RS256", jwtidtest.Claims{Sub: "a", Exp: time.Now().Add(time.Hour)})
+	if _, err := v.Verify(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	jwtid.AdvanceClockForTest(v, 6*time.Minute)
+	is.SetDelay(3 * time.Second)
+	done := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(ctx, tok)
+		done <- err
+	}()
+	for deadline := time.Now().Add(2 * time.Second); is.Fetches() < 2 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if is.Fetches() < 2 {
+		t.Fatal("the stale keys were not refreshed")
+	}
+	start := time.Now()
+	if _, err := v.Verify(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("a token waited %v for another token's refresh", d)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A JWKS file works like a URL without the refresh; the loader is strict.
 func TestIssuersFileAndJWKSFile(t *testing.T) {
 	is := jwtidtest.New(t, "pamvmcp")
