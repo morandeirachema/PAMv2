@@ -1,0 +1,53 @@
+name: Vendor watch
+
+# The standing half of the README's competitive tiers (Tier 11 and after).
+# Once a week it asks whether the vendors PAMv1 compares itself against —
+# Idira (Palo Alto Networks), BeyondTrust, Delinea — have published release
+# notes since the last research pass, and opens (or refreshes) one issue when
+# there is something to read. It reads nothing itself: deciding what is a gap
+# is a pass, done by a person, recorded as a README tier.
+#
+# What it checks lives in .github/vendor-watch.json; how, in
+# .github/scripts/vendor-watch.sh. Nothing here builds, tests or deploys
+# PAMv1, and nothing about the repository is sent anywhere: the requests are
+# plain GETs of public documentation pages.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # to open or refresh the one issue; nothing else is written
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check for releases since the last research pass
+        id: watch
+        run: .github/scripts/vendor-watch.sh .github/vendor-watch.json | tee report.md
+
+      - name: Job summary
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      # One issue, refreshed in place: a finding that is still true next week
+      # must not open a second issue, or the signal becomes a list to ignore.
+      - name: Open or refresh the issue
+        if: steps.watch.outputs.findings == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Vendor watch: there is something new to read"
+        run: |
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file report.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+          fi
