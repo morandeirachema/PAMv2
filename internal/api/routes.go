@@ -304,6 +304,10 @@ func (s *Server) routes() {
 		s.mux.Handle("GET /api/analytics/risk", s.authz(auth.CapReadAudit, s.analyticsRisk))
 		// What each signal means and what to do about it (Phase 305).
 		s.mux.Handle("GET /api/analytics/signals", s.authz(auth.CapReadAudit, s.analyticsSignals))
+		// Record a judgment of one actor's finding (Phase 307). It takes the
+		// capability that reads findings because it changes nothing but the
+		// record: a review silences no alert and stops no response.
+		s.mux.Handle("POST /api/analytics/reviews", s.authz(auth.CapReadAudit, s.reviewRisk))
 	}
 
 	// Application-secrets API (Phase 24, Tier-4): Conjur-style secret delivery for
