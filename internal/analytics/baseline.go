@@ -127,6 +127,34 @@ func targetOf(ev store.AuditEvent) string {
 	return rest
 }
 
+// credentialOf extracts the credential id from an audit detail — the token
+// after `credential:` — or "" when there is none or it is not a number.
+//
+// Both delivery actions write the id themselves (`credential:12 target:…`,
+// `checkout:5 credential:12 …`), and insisting on digits means a value that
+// merely CONTAINS the key — a username, say — cannot be mistaken for one: the
+// id is always the first occurrence, and it is always numeric.
+func credentialOf(ev store.AuditEvent) string {
+	const key = "credential:"
+	i := strings.Index(ev.Detail, key)
+	if i < 0 {
+		return ""
+	}
+	rest := ev.Detail[i+len(key):]
+	if j := strings.IndexAny(rest, " \t"); j >= 0 {
+		rest = rest[:j]
+	}
+	if rest == "" {
+		return ""
+	}
+	for _, r := range rest {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return rest
+}
+
 // peerVolumes computes the outlier threshold for ONE peer pool in a scoring
 // window. Since Phase 161 the caller runs it once per actor class (agents and
 // people are pooled separately, see perActor.class), so `activity` holds only

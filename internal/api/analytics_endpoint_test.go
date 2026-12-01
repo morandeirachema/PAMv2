@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -59,4 +60,50 @@ func TestAnalyticsWindowCapped(t *testing.T) {
 	if wm := int(jsonMap(t, data)["window_minutes"].(float64)); wm > maxMinutes {
 		t.Fatalf("window_minutes not capped: got %d, want <= %d", wm, maxMinutes)
 	}
+}
+
+// TestAnalyticsSeesAVaultSweep proves the coupling Phase 293 rests on: the
+// audit rows the REAL reveal and checkout routes write are the rows the engine
+// reads. Seven different secrets leave the vault through the API — six
+// revealed, one checked out — and the risk endpoint names it.
+func TestAnalyticsSeesAVaultSweep(t *testing.T) {
+	srv, _ := newTestServerOpts(t, nil, api.Options{Analytics: analytics.New(analytics.Config{})})
+	var creds []int64
+	for i := 0; i < 7; i++ {
+		creds = append(creds, seedTargetCred(t, srv, "ssh", "", fmt.Sprintf("secret-%d", i)))
+	}
+	for _, id := range creds[:6] {
+		if code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/reveal", id), testAPIKey, nil); code != http.StatusOK {
+			t.Fatalf("reveal %d: status %d body %s", id, code, body)
+		}
+	}
+	// Reading one of them again must not widen the sweep.
+	if code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/reveal", creds[0]), testAPIKey, nil); code != http.StatusOK {
+		t.Fatalf("repeat reveal: status %d body %s", code, body)
+	}
+	if code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkout", creds[6]), testAPIKey, map[string]any{"reason": "maintenance"}); code != http.StatusOK && code != http.StatusCreated {
+		t.Fatalf("checkout: status %d body %s", code, body)
+	}
+
+	status, data := do(t, srv, http.MethodGet, "/api/analytics/risk", testAPIKey, nil)
+	if status != http.StatusOK {
+		t.Fatalf("risk endpoint: %d %s", status, data)
+	}
+	findings, _ := jsonMap(t, data)["findings"].([]any)
+	for _, raw := range findings {
+		f := raw.(map[string]any)
+		signals, _ := f["signals"].([]any)
+		for _, rs := range signals {
+			s := rs.(map[string]any)
+			if s["name"] != "vault_sweep" {
+				continue
+			}
+			// Seven distinct, limit five: two past it.
+			if s["count"].(float64) != 2 || s["points"].(float64) != 30 {
+				t.Fatalf("vault_sweep = %v, want count 2 points 30", s)
+			}
+			return
+		}
+	}
+	t.Fatalf("no vault_sweep signal after seven distinct secrets left the vault: %s", data)
 }
