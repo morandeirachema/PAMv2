@@ -55,6 +55,9 @@ type targetIn struct {
 	// RequireSessionMFA demands a fresh second factor for every session to the
 	// target (Phase 244), strictest-wins with PAM_SESSION_MFA and its safe.
 	RequireSessionMFA bool `json:"require_session_mfa"`
+	// RequireReason makes every session to the target begin with a typed
+	// justification (Phase 301).
+	RequireReason bool `json:"require_reason"`
 	// Critical makes every connection to the target alert (Phase 277).
 	Critical bool `json:"critical"`
 	// Scenario is the SEND/EXPECT startup scenario (Phase 279), validated
@@ -115,6 +118,12 @@ func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
 		writeError(w, http.StatusUnprocessableEntity, `protocol must be "ssh", "winrm", "rdp", "vnc", "postgres", "mssql", "kubernetes" or "telnet"`)
 	case in.Protocol == "telnet" && !s.telnetEnabled:
 		writeError(w, http.StatusUnprocessableEntity, "telnet targets are disabled: telnet carries the credential in cleartext; set PAM_TELNET_ENABLED=true to accept that")
+	case in.RequireReason && (in.Protocol == "postgres" || in.Protocol == "mssql"):
+		// A database client has no channel to be asked through, so the
+		// database proxies refuse a target that requires a justification.
+		// Setting the flag on one would only make it unreachable, later and
+		// more confusingly than saying so now.
+		writeError(w, http.StatusUnprocessableEntity, "a database target cannot require a justification: a database client has no way to give one")
 	case in.Scenario != "" && in.Protocol != "ssh" && in.Protocol != "telnet":
 		writeError(w, http.StatusUnprocessableEntity, "a scenario runs on ssh and telnet targets only")
 	case !s.protocolAllowed(in.Protocol):
@@ -157,7 +166,8 @@ func (s *Server) validateTargetIn(w http.ResponseWriter, in *targetIn) bool {
 func targetFromIn(in targetIn) store.Target {
 	return store.Target{Name: in.Name, Host: in.Host, Port: in.Port, OSType: in.OSType, Protocol: in.Protocol,
 		RequireApproval: in.RequireApproval, RequireSessionMFA: in.RequireSessionMFA, Critical: in.Critical,
-		RDPClipboard: in.RDPClipboard, RDPClipboardAudit: in.RDPClipboardAudit, Labels: in.labels, ApprovalTiers: in.approvalTiers, Rights: in.rights,
+		RequireReason: in.RequireReason,
+		RDPClipboard:  in.RDPClipboard, RDPClipboardAudit: in.RDPClipboardAudit, Labels: in.labels, ApprovalTiers: in.approvalTiers, Rights: in.rights,
 		Scenario: in.scenario}
 }
 
@@ -206,7 +216,7 @@ func clipDetail(t store.Target) string {
 		sum := sha256.Sum256([]byte(t.Scenario))
 		scenario = hex.EncodeToString(sum[:])[:16]
 	}
-	return fmt.Sprintf("clipboard:%s clip_audit:%s require_session_mfa:%t critical:%t scenario:%s", orDash(t.RDPClipboard), orDash(t.RDPClipboardAudit), t.RequireSessionMFA, t.Critical, scenario)
+	return fmt.Sprintf("clipboard:%s clip_audit:%s require_session_mfa:%t critical:%t scenario:%s require_reason:%t", orDash(t.RDPClipboard), orDash(t.RDPClipboardAudit), t.RequireSessionMFA, t.Critical, scenario, t.RequireReason)
 }
 
 // mayTypePassword guards a startup scenario that types ${password} (review

@@ -287,7 +287,7 @@ func (imp *inventoryImport) target(row inventorycsv.Row) importRow {
 	if _, ok := imp.targets[name]; ok {
 		return importRow{Line: row.Line, Name: name, Status: "exists"}
 	}
-	b, bad := bools(row, "require_approval", "require_session_mfa", "critical")
+	b, bad := bools(row, "require_approval", "require_session_mfa", "critical", "require_reason")
 	if bad != "" {
 		return failed(row.Line, name, bad)
 	}
@@ -314,7 +314,7 @@ func (imp *inventoryImport) target(row inventorycsv.Row) importRow {
 		"require_approval": b["require_approval"], "require_session_mfa": b["require_session_mfa"], "critical": b["critical"],
 		"labels": labels, "approval_tiers": row.Get("approval_tiers"), "rights": row.Get("rights"),
 		"rdp_clipboard": row.Get("rdp_clipboard"), "rdp_clipboard_audit": row.Get("rdp_clipboard_audit"),
-		"scenario": row.Get("scenario"),
+		"scenario": row.Get("scenario"), "require_reason": b["require_reason"],
 	})
 	out := created(row.Line, name, code, body, msg)
 	if out.Status != "created" {

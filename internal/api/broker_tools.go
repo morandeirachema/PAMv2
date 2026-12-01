@@ -133,6 +133,15 @@ func (s *Server) authorizeAgentTarget(ctx context.Context, p *auth.Principal, na
 		} else if !ok {
 			return nil, fmt.Errorf("target %q requires an approved access request", name)
 		}
+		// A target that requires a typed justification (Phase 301): a tool
+		// call has nobody to type one. The one thing that stands in for it
+		// is a person having approved THIS call with its arguments in view —
+		// the branch above — so an unapproved call is refused, by the same
+		// rule that refuses a database client.
+		if store.EffectiveConnectReason(target, s.requireConnectReason) {
+			s.auditAs(ctx, p.Name, "session.denied", "target:"+target.Name+" reason:"+reasonJustificationRequired+" via:agent-broker")
+			return nil, fmt.Errorf("target %q requires a typed justification, which an agent's tool call cannot give; it needs a human-approved call", name)
+		}
 	}
 	return target, nil
 }

@@ -94,6 +94,13 @@ func (s *Server) sshTerminalToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "not authorized for this target")
 		return
 	}
+	// A typed justification where the target requires one (Phase 301).
+	// Checked here so the refusal is answerable in the portal; the proxy's
+	// gate is where it is ENFORCED, when the terminal's connection is dialed
+	// and answers the proxy's prompt with what the operator typed.
+	if _, ok := s.connectReasonGate(w, r, target, "terminal.denied", r.Header.Get(connectReasonHeader)); !ok {
+		return
+	}
 	mfaRequired := false
 	if !p.BreakGlass {
 		mfaRequired, err = store.EffectiveSessionMFA(r.Context(), s.store, target, s.sessionMFA)
@@ -229,8 +236,20 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	client, err := ssh.Dial("tcp", s.sshProxyAddr, &ssh.ClientConfig{
-		User:            credUser + "@" + target.Name,
-		Auth:            []ssh.AuthMethod{ssh.Password(password)},
+		User: credUser + "@" + target.Name,
+		Auth: []ssh.AuthMethod{ssh.Password(password),
+			// The proxy asks for a justification in-band where the target
+			// requires one (Phase 301); the browser sent the operator's as
+			// the `reason` query parameter, and this answers the prompt with
+			// it. An empty answer is refused by the proxy's gate, which is
+			// the single place the rule is enforced.
+			ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				for i := range answers {
+					answers[i] = r.URL.Query().Get("reason")
+				}
+				return answers, nil
+			})},
 		HostKeyCallback: ssh.FixedHostKey(s.sshProxyHostKey),
 		ClientVersion:   auth.TerminalClientVersion(clientIP),
 		Timeout:         15 * time.Second,

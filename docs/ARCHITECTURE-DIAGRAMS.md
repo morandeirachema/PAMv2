@@ -606,6 +606,7 @@ erDiagram
     string Protocol
     bool RequireApproval
     bool RequireSessionMFA
+    bool RequireReason
     ptr_int64 SafeID
     string RDPClipboard
     string RDPClipboardAudit

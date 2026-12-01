@@ -181,6 +181,10 @@ type Config struct {
 	// opens and every secret or operator certificate handed to one (Phase
 	// 244) — not only the one at login. Targets and safes can also require it.
 	SessionMFA bool
+	// RequireConnectReason — PAM_REQUIRE_CONNECT_REASON (Phase 301, default
+	// false) — makes every session begin with a typed justification. A
+	// target's own require_reason flag does the same for that target alone.
+	RequireConnectReason bool
 
 	// WebAuthnRPID/WebAuthnRPOrigin configure FIDO2/WebAuthn as an alternate
 	// second factor to TOTP. Presence enables it, the same idiom OIDC uses —
@@ -915,6 +919,7 @@ func Load() (*Config, error) {
 		AlertEmailPass:          os.Getenv("PAM_ALERT_EMAIL_PASS"),
 		MFARequired:             boolean("PAM_MFA_REQUIRED", false),
 		SessionMFA:              boolean("PAM_SESSION_MFA", false),
+		RequireConnectReason:    boolean("PAM_REQUIRE_CONNECT_REASON", false),
 		WebAuthnRPID:            os.Getenv("PAM_WEBAUTHN_RP_ID"),
 		WebAuthnRPOrigin:        os.Getenv("PAM_WEBAUTHN_RP_ORIGIN"),
 		RotateInterval:          time.Duration(integer("PAM_ROTATE_INTERVAL_MIN", 0)) * time.Minute,
