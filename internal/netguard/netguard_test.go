@@ -331,3 +331,54 @@ func TestTheConnectionIsPinned(t *testing.T) {
 		t.Fatalf("the server was asked as %q, the name resolved %d times, %d requests", got, asked.Load(), hits.Load())
 	}
 }
+
+// TestIPv6RangesThatAreNobodysInternet (gap G77): the IPv6 ranges that are
+// inward, translated to an IPv4 address the name does not show, or routed
+// nowhere on the Internet are classed, so a server cannot name one and be
+// taken for a public host. A public address stays one.
+func TestIPv6RangesThatAreNobodysInternet(t *testing.T) {
+	for addr, want := range map[string]string{
+		"fec0::1":              netguard.Reserved, // site-local, deprecated and still routed inside some networks
+		"feff::1":              netguard.Reserved,
+		"64:ff9b:1::a00:1":     netguard.Reserved, // local-use NAT64: the IPv4 address behind it is the network's own
+		"::10.0.0.1":           netguard.Reserved, // IPv4-compatible
+		"::169.254.169.254":    netguard.Reserved,
+		"2001::1":              netguard.Reserved, // Teredo
+		"100::1":               netguard.Reserved, // discard-only
+		"::1":                  netguard.Loopback,
+		"::":                   netguard.Unspecified,
+		"fe80::1":              netguard.LinkLocal,
+		"fd00::1":              netguard.UniqueLocal,
+		"64:ff9b::a00:1":       netguard.Private, // the well-known NAT64 prefix carries 10.0.0.1
+		"64:ff9b::808:808":     "",               // and 8.8.8.8
+		"2606:4700:4700::1111": "",
+		"2001:4860:4860::8888": "",
+		"2a00:1450:4001::1":    "",
+		"8.8.8.8":              "",
+		"203.0.114.1":          "",
+	} {
+		if got := netguard.Class(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s is classed %q, want %q", addr, got, want)
+		}
+	}
+	// Named by a server, such an address is refused; it is never anyone's
+	// neighbour, and is reached only by being listed.
+	g := netguard.New([]string{"fec0::53"})
+	g.Lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return nil, errors.New("no resolver in this test")
+	}
+	ctx := netguard.WithHome(context.Background(), "http://[fec0::10]/mcp")
+	var refused *netguard.Refused
+	if _, err := g.Check(ctx, "fec0::99"); !errors.As(err, &refused) || refused.Class != netguard.Reserved {
+		t.Fatalf("a site-local address beside a site-local target: %v", err)
+	}
+	if _, err := g.Check(context.Background(), "64:ff9b:1::a00:1"); !errors.As(err, &refused) {
+		t.Fatalf("a local-use NAT64 address: %v", err)
+	}
+	if _, err := g.Check(ctx, "fec0::53"); err != nil {
+		t.Fatalf("a listed host: %v", err)
+	}
+	if _, err := g.Check(ctx, "fec0::10"); err != nil {
+		t.Fatalf("the target's own host: %v", err)
+	}
+}
