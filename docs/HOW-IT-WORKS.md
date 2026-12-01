@@ -352,7 +352,10 @@ together.
   2048 bits are refused.
 - The issuer must be one in `PAM_AGENT_ISSUERS_FILE`. Its keys come from a JWKS file or URL; a
   URL is fetched without following redirects, bounded at 1 MiB, and refreshed on an unknown key
-  id at most once a minute, outside the verifier lock.
+  id at most once a minute, outside the verifier lock. Keys from a URL are fetched again once
+  they are five minutes old (gap G74), so a key the issuer withdrew stops verifying. One token
+  pays for that fetch while the others use the keys held. A key set the issuer publishes replaces
+  them whole, even an empty one, and one that cannot be read leaves them in force.
 - The signature is checked first. Then: a subject, the issuer's configured audience in `aud`
   (and, with `PAM_OAUTH_RESOURCE`, the resource itself, RFC 8707), an expiry, `nbf` and `iat`,
   with 60 seconds of skew.

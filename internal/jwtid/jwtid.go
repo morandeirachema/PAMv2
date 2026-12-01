@@ -171,6 +171,10 @@ const (
 	maxJWKSBytes  = 1 << 20
 	fetchTimeout  = 10 * time.Second
 	refreshEvery  = time.Minute
+	// keyMaxAge is how long keys fetched from an issuer serve before they
+	// are fetched again (gap G74): a key the issuer withdrew stops verifying
+	// within it, even when no token ever names a key PAMvMCP does not hold.
+	keyMaxAge = 5 * time.Minute
 	// retryEmpty spaces the attempts at an issuer whose keys have never
 	// loaded: sooner than a refresh, but never once per token (gap G42).
 	retryEmpty = 10 * time.Second
@@ -213,6 +217,7 @@ type issuerState struct {
 	signin      *SignInClient
 	keys        map[string]crypto.PublicKey // by kid; "" when the JWKS names none
 	lastRefresh time.Time                   // the last fetch attempt, successful or not
+	fetchedAt   time.Time                   // the last fetch that succeeded (gap G74)
 	// fetchMu lets one fetch per issuer run at a time, outside the verifier
 	// lock, so a slow or unreachable JWKS stalls only that issuer's tokens
 	// and only once per window (gap G42).
@@ -264,6 +269,11 @@ func New(issuers []Issuer) (*Verifier, error) {
 				return nil, fmt.Errorf("jwtid: issuer %q: %w", is.Issuer, err)
 			}
 			keys, err := parseJWKS(raw)
+			if err == nil && len(keys) == 0 {
+				// A verifier with no keys accepts nothing, and would do so
+				// silently: a file is checked now, where it is loud.
+				err = errors.New("jwks: no usable signing key")
+			}
 			if err != nil {
 				return nil, fmt.Errorf("jwtid: issuer %q: jwks_file: %w", is.Issuer, err)
 			}
@@ -736,56 +746,85 @@ func validUser(sub string) error {
 	return nil
 }
 
-// keyFor returns the issuer's key for kid, fetching the JWKS on first use and
-// refreshing it once per minute at most when the kid is unknown (a rotated
-// signer is picked up on its first token; a flood of bogus kids is not a
-// flood of fetches).
 // keyFor returns the issuer's key for kid, fetching the JWKS when the kid is
-// unknown. The verifier lock guards the key maps only and is never held across
-// the network (gap G42): one fetch per issuer runs at a time under that
-// issuer's fetchMu, callers for the same issuer wait for it and look again,
-// and every attempt, failed ones and the first included, opens a window
-// (refreshEvery, or retryEmpty while no keys have loaded) in which an unknown
-// kid is refused without another fetch. The key is found before the signature
-// is checked, so this path is reachable unauthenticated and must stay cheap.
+// unknown or the keys held are older than keyMaxAge (gap G74). The verifier
+// lock guards the key maps only and is never held across the network (gap
+// G42): one fetch per issuer runs at a time under that issuer's fetchMu.
+// Callers with an unknown kid wait for it and look again; callers whose kid is
+// held but stale do not wait, and are served the held key. Every attempt,
+// failed ones and the first included, opens a window (refreshEvery, or
+// retryEmpty while no keys are held) in which nothing is fetched again. The
+// key is found before the signature is checked, so this path is reachable
+// unauthenticated and must stay cheap.
 func (v *Verifier) keyFor(ctx context.Context, st *issuerState, kid string) (crypto.PublicKey, error) {
 	v.mu.Lock()
 	k, ok := lookup(st.keys, kid)
+	stale := st.client != nil && v.now().Sub(st.fetchedAt) >= keyMaxAge
 	v.mu.Unlock()
-	if ok {
+	if ok && !stale {
 		return k, nil
 	}
 	if st.client == nil { // a file: nothing to refresh
-		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
+		return nil, unknownKey(st, kid)
 	}
-	st.fetchMu.Lock()
+	if ok {
+		// Known, but fetched longer ago than keyMaxAge (gap G74): one token
+		// refreshes the keys, and the others are not held for it; the key
+		// PAMvMCP holds serves them meanwhile.
+		if !st.fetchMu.TryLock() {
+			return k, nil
+		}
+	} else {
+		st.fetchMu.Lock()
+	}
 	defer st.fetchMu.Unlock()
 	v.mu.Lock()
-	if k, ok := lookup(st.keys, kid); ok { // fetched while this caller waited
+	now := v.now()
+	k, ok = lookup(st.keys, kid)
+	if ok && now.Sub(st.fetchedAt) < keyMaxAge { // fetched while this caller waited
 		v.mu.Unlock()
 		return k, nil
 	}
 	gap := refreshEvery
-	if st.keys == nil {
+	if len(st.keys) == 0 {
 		gap = retryEmpty
 	}
-	if !st.lastRefresh.IsZero() && v.now().Sub(st.lastRefresh) < gap {
+	if !st.lastRefresh.IsZero() && now.Sub(st.lastRefresh) < gap {
 		v.mu.Unlock()
-		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
+		if ok { // the last attempt, a moment ago, failed: keep what was published
+			return k, nil
+		}
+		return nil, unknownKey(st, kid)
 	}
-	st.lastRefresh = v.now()
+	st.lastRefresh = now
 	v.mu.Unlock()
 	keys, err := fetchJWKS(ctx, st.client, st.cfg.JWKSURL)
 	if err != nil {
+		if ok {
+			// The issuer's key set cannot be read: the keys it published last
+			// stay in force, or an outage of its key set would be an outage of
+			// every agent it vouches for. A key set it did publish replaces
+			// them whole, even an empty one.
+			return k, nil
+		}
 		return nil, fmt.Errorf("%w: jwks fetch: %v", ErrInvalid, err)
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	st.keys = keys
+	st.keys, st.fetchedAt = keys, v.now()
 	if k, ok := lookup(st.keys, kid); ok {
 		return k, nil
 	}
-	return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
+	return nil, unknownKey(st, kid)
+}
+
+// unknownKey is the refusal of a token whose key the issuer does not (or no
+// longer) publish; called with the keys as they stand.
+func unknownKey(st *issuerState, kid string) error {
+	if st.keys != nil && len(st.keys) == 0 {
+		return fmt.Errorf("%w: the issuer publishes no key PAMvMCP can use", ErrInvalid)
+	}
+	return fmt.Errorf("%w: unknown key id %q", ErrInvalid, kid)
 }
 
 // lookup finds the key by kid; a token with no kid matches only a JWKS that
@@ -916,9 +955,10 @@ func fetchJWKS(ctx context.Context, c *http.Client, rawURL string) (map[string]c
 }
 
 // parseJWKS turns a JWK Set into public keys by kid. Keys of an unsupported
-// type or marked for encryption are skipped; a set that yields nothing usable
-// is an error, because a verifier with no keys accepts nothing and would do
-// so silently.
+// type or marked for encryption are skipped. A set that yields nothing usable
+// is returned empty, not as an error: published by an issuer, it says that no
+// key of the issuer's verifies anything any more (a JWKS file must hold one,
+// which New checks).
 func parseJWKS(raw []byte) (map[string]crypto.PublicKey, error) {
 	var set struct {
 		Keys []jwk `json:"keys"`
@@ -942,9 +982,6 @@ func parseJWKS(raw []byte) (map[string]crypto.PublicKey, error) {
 			return nil, fmt.Errorf("jwks: key id %q listed twice", k.Kid)
 		}
 		out[k.Kid] = pub
-	}
-	if len(out) == 0 {
-		return nil, errors.New("jwks: no usable signing key")
 	}
 	return out, nil
 }
