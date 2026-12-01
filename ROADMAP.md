@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–296 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–297 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,71 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 297 — A session id on the trail (Tier 11, row 3, the rest) ✅
+
+*Phase 296 summarized a recording and stopped there, because nothing tied a
+recording to the other rows of its session: a proxied session had an id in
+the live registry — what a supervisor watches and kills by — and none in the
+audit trail. Its start, its commands, its transfers, its recording stamp and
+its end were related only by actor, target and time, which two concurrent
+sessions on one target share. This closes that, and with it the row.*
+
+- [x] **One id, minted before admission.** Each connection to a session
+  proxy gets an id (`session.NewID`) just before the admission gate runs, so
+  the row that admits it — or refuses it — carries the same id as every row
+  after. It is passed to `Registry.Register` (`Info.ID`), so the id in the
+  trail is the id `GET /api/sessions` lists and `DELETE /api/sessions/{id}`
+  kills.
+- [x] **Stamped in one place.** The id travels in the connection's context
+  (`session.WithID`) and `appendAuditErr` — the single function the SSH,
+  PostgreSQL and SQL Server proxies write the trail through, from more than
+  a hundred call sites — appends it as the row's **last field**,
+  `session:<id>` (`session.AuditDetail`). No call site changed, and a row
+  added next year is stamped without anyone remembering to. Telnet and the
+  proxied WinRM shell ride the SSH gateway and are covered with it.
+- [x] **Read quote-aware.** `session.AuditIDOf` walks a detail as it is
+  written — `key:value` fields, a value possibly a quoted string — and reads
+  only a top-level `session:` field. An operator-typed value is always
+  written quoted, so a session id typed inside a command is part of that
+  command, not a field: a row cannot be made to look as if it belonged to
+  somebody else's session. The supervisory rows that already named a session
+  (`session.monitor`, `.suspended`, `.resumed`, `.stepup_decided`,
+  `session.kill`, the share invites) quote the id and read the same.
+- [x] **The summary joins on it.** `GET /api/recordings/{name}/summary` gains
+  a `session` block: the id from the row that stamped the recording, and
+  that session's rows oldest first — the proxy's own and the supervisory
+  ones — with a count per action. It reads the trail from the session's
+  start row to a few minutes past the stamp (at most 24 hours back, 500 rows
+  shown, both reported as `truncated`). A recording whose stamp carries no
+  id gets **no** block: it does not fall back to guessing.
+- [x] **Console.** The Recording Summary screen lists the rows.
+- [x] **Proven** with two concurrent sessions by one administrator on one
+  target through the real SSH proxy: the trail falls into exactly two
+  groups — a start, an exec, a recording stamp and an end each — whose ids
+  are the two the registry listed while they were live, and no row is left
+  without one. A refused connection's row is stamped and nothing is
+  registered. On the reading side, a summary lists its session's six rows
+  including a supervisor's kill, none of a concurrent session's, and not the
+  row whose command merely types its id.
+- [x] **Living docs**: low-level (§5, change log), high-level, ADMIN-GUIDE
+  §9.2 and §9.3e, CODE-GUIDE, README Tier 11 row 3.
+
+**A behaviour change to know about.** Every audit row written by a session
+proxy now ends with ` session:<16 hex>`. Nothing in PAMv1 reads the end of a
+detail, and two tests that pinned it were updated; a SIEM rule that anchors
+on the end of a detail (`…protocol:winrm$`) needs the same edit. Rows
+written before the upgrade have no id and are not rewritten — a hash-chained
+trail cannot be, and should not be.
+
+Not stamped yet: sessions the **API server** hosts rather than a proxy — the
+in-portal RDP/VNC viewer, the REST WinRM run, the broker's exec tools and
+Kubernetes operations. Their rows go through the API's audit path, which has
+no connection context to carry an id; a desktop recording's summary
+therefore has no session block. That is the remaining piece, and it is
+small.
 
 ---
 
@@ -13760,15 +13825,13 @@ last to hold, and now does:
 
 Buildable without external infrastructure, each deferred by the phase named.
 
-- **A session id on the audit rows a session writes** (296) — open. A
-  proxied session has an id in the live registry and none in the trail: its
-  `session.start`, exec commands, file transfers, step-ups, kill and
-  recording stamp are tied together only by actor, target and time, which
-  two concurrent sessions on one target share. Until the proxies stamp it,
-  the recording summary (Phase 296) stays a summary of a recording, and
-  "everything this session did" is a filter an auditor applies by eye. It
-  touches every session-scoped audit call in `internal/proxy` and the tests
-  that pin their details, which is why it is its own phase.
+- ~~**A session id on the audit rows a session writes** (296)~~ — ✅ closed
+  2026-12-01 (Phase 297) for the session proxies: every row of a proxied
+  connection ends with `session:<id>`, the registry's id, and a recording's
+  summary lists its session's rows by it. **Still open, the smaller half**:
+  sessions the API server hosts — the in-portal RDP/VNC viewer, the REST
+  WinRM run, the broker's exec tools, Kubernetes operations — write through
+  the API's audit path and are not stamped yet.
 - ~~**Cross-replica live monitoring** (34)~~ — ✅ closed 2026-07-29 (Phase 55).
   `GET /api/sessions` now lists the whole cluster from any replica (a shared,
   heartbeat-refreshed inventory whose stale rows age out) and the SSE watch

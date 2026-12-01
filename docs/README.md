@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–296, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–297, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 297 (a session id on the trail) documented: ARCHITECTURE-LOW-LEVEL (§5 the session field, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.2 and §9.3e, CODE-GUIDE, README Tier 11 row 3. |
 | 2026-12-01 | Phase 296 (the summary of a recording) documented: ARCHITECTURE-LOW-LEVEL (audit vocabulary, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.3e, USER-GUIDE, CODE-GUIDE, README Tier 11 row 3. |
 | 2026-12-01 | Phase 295 (recording collections) documented: ARCHITECTURE-LOW-LEVEL (audit vocabulary, change log, store count), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.3d, USER-GUIDE (menus 39–40), CODE-GUIDE, BACKUP-AND-RESTORE (`0070`), README Tier 11 row 4. |
 | 2026-12-01 | Phase 294 (one login at a time) documented: ARCHITECTURE-LOW-LEVEL (change log, store count), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §7, SYSADMIN-GUIDE §6.7, USER-GUIDE (menu 38), CODE-GUIDE, BACKUP-AND-RESTORE (`0069`), README Tier 11 row 5. |
