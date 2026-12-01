@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–299 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–300 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,42 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 300 — The session id, for the sessions the API server hosts ✅
+
+*Phase 297 stamped a session id on every row a session proxy writes and
+named what it left: the sessions the API server hosts itself — a desktop in
+the portal, a REST WinRM run, the broker's exec tools, a Kubernetes
+operation — which write through a different audit path. This is that
+remainder.*
+
+- [x] **The same field, the same reader.** `Server.auditAs`, the one function
+  every API audit row goes through, appends `session.AuditDetail(ctx,
+  detail)` — nothing, unless the context carries a session id.
+- [x] **Two places put one there.** `superviseSession` — which every brokered
+  execution passes (REST WinRM, the broker's `winrm_exec` and `ssh_exec`,
+  Kubernetes) — mints the id, returns it in the context it already returned
+  and registers the session under it. The RDP/VNC viewer mints it with the
+  context its connect row, recording stamp, transfer and clipboard rows and
+  end row are all written under.
+- [x] **Nothing else changes.** A request that is not a session has no id in
+  its context, and its rows are byte for byte what they were — pinned by a
+  test, and by the whole existing suite passing untouched.
+- [x] **The summary follows.** A desktop recording's summary and a WinRM
+  transcript's now carry the `session` block.
+- [x] **Proven**: a REST WinRM run's `winrm.run` row carries an id and the
+  summary of the transcript it recorded lists the session by it, while the
+  row that created the target carries none; a desktop opened in the portal
+  against a scripted guacd is listed in the registry under an id that its
+  `rdp.connect`, `rdp.record` and `rdp.end` rows all carry.
+
+With this, "everything this session did" is one filter on the trail for
+every kind of session PAMv1 brokers. What a session id still does not reach
+is what happens *after* a session on its behalf with a fresh context —
+post-session rotation, post-session forensic reconstruction — whose rows
+name the credential or the recording instead.
 
 ---
 
@@ -13946,10 +13982,10 @@ Buildable without external infrastructure, each deferred by the phase named.
 - ~~**A session id on the audit rows a session writes** (296)~~ — ✅ closed
   2026-12-01 (Phase 297) for the session proxies: every row of a proxied
   connection ends with `session:<id>`, the registry's id, and a recording's
-  summary lists its session's rows by it. **Still open, the smaller half**:
-  sessions the API server hosts — the in-portal RDP/VNC viewer, the REST
-  WinRM run, the broker's exec tools, Kubernetes operations — write through
-  the API's audit path and are not stamped yet.
+  summary lists its session's rows by it. ~~The smaller half — sessions the
+  API server hosts: the in-portal RDP/VNC viewer, the REST WinRM run, the
+  broker's exec tools, Kubernetes operations~~ — ✅ closed the same day
+  (Phase 300).
 - ~~**Cross-replica live monitoring** (34)~~ — ✅ closed 2026-07-29 (Phase 55).
   `GET /api/sessions` now lists the whole cluster from any replica (a shared,
   heartbeat-refreshed inventory whose stale rows age out) and the SSE watch

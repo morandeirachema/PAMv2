@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–299 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–300 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1270,6 +1270,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 300: `api.auditAs` stamps `session.AuditDetail`; `superviseSession` and the viewer mint the id into their session context. Phase 299 added `.github/scripts/vendor-watch.sh` (no Go). |
 | 2026-12-01 | Phase 298 (TOTP credentials): `store.SecretTypeTOTP`, `Credential.YieldsCodes`/`OpensSessions`, `store.LoginCredentials`; `api/totp_credential.go` (`totpSeed`, `totpCode`). |
 | 2026-12-01 | Phase 297 (a session id on the trail): `internal/session/auditid.go` (`WithID`, `AuditDetail`, `AuditIDOf`); `proxy.appendAuditErr` stamps it; `api.sessionTrail`, `recordingStampEvent`. |
 | 2026-12-01 | Phase 296 (the summary of a recording): `internal/recording/summary.go` (`SummarizeASCIICast`, `SummarizeLines`, `lineScanner`, `Matcher`); `api.recordingSummary`. |

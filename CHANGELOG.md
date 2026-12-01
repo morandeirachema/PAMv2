@@ -26,15 +26,15 @@ file records **releases**: the tagged, signed points you can actually deploy.
   reveal) returns the current code and until when it is good; the seed is
   never revealed, checked out or delivered to an application or agent.
   Console: *Work with Vaulted Credentials*, option 11.
-- **A session id on the audit trail** (Phase 297). Every audit row a session
-  proxy writes (SSH, telnet, proxied WinRM, PostgreSQL, SQL Server) now ends
-  with `session:<id>` — the id `GET /api/sessions` lists — so the rows of
-  one session can be told from a concurrent one by the same person on the
-  same target. A recording's summary gains a `session` block listing them.
-  **If a SIEM rule anchors on the end of an audit detail, update it.** Rows
-  written before the upgrade are not changed, and sessions the API server
-  hosts (RDP/VNC viewer, REST WinRM, broker tools, Kubernetes) are not
-  stamped yet.
+- **A session id on the audit trail** (Phases 297 and 300). Every audit row
+  written by a session — through a proxy (SSH, telnet, proxied WinRM,
+  PostgreSQL, SQL Server) or hosted by the API server (the RDP/VNC viewer,
+  REST WinRM, the broker's exec tools, Kubernetes) — now ends with
+  `session:<id>`, the id `GET /api/sessions` lists, so the rows of one
+  session can be told from a concurrent one by the same person on the same
+  target. A recording's summary gains a `session` block listing them. **If
+  a SIEM rule anchors on the end of an audit detail, update it.** Rows
+  written before the upgrade are not changed.
 - **Recording summary** (Phase 296). `GET /api/recordings/{name}/summary`
   (`read_audit`) says what a recording holds without replaying it: the hash
   verdict, target and actor, duration, volume, the longest quiet gap, and
