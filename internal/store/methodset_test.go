@@ -98,9 +98,10 @@ import (
 // LoginSessionStore.DeleteSessionByID (1) — revoke one login, by the id an
 // administrator or its owner sees in a list. Phase 295 added
 // RecordingCollectionStore (8) — named sets of recordings with their own
-// readers.
+// readers. Phase 302 added CredentialSecretVersionStore (4) — the last few
+// secrets a credential held, kept encrypted for a restore.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 253
+	const want = 257
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

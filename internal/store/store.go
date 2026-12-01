@@ -1843,6 +1843,51 @@ type CheckoutStore interface {
 	ExtendCheckout(ctx context.Context, id int64, newExpiresAt, now time.Time) error
 }
 
+// CredentialSecretVersion is a secret a credential USED to hold (Phase 302),
+// kept — still encrypted — so that a rotation which went wrong can be undone
+// from the vault instead of from somebody's memory.
+//
+// SecretEnc is the ciphertext exactly as it sat in the credential row: the
+// same KEK envelope, the same AAD (CredentialAAD of TargetID and
+// CredentialID). Restoring a version is therefore moving a ciphertext back,
+// with no plaintext in between, and a version is unreadable by exactly the
+// people the credential's own secret is unreadable by. It is never
+// serialized.
+type CredentialSecretVersion struct {
+	ID           int64  `json:"id"`
+	CredentialID int64  `json:"credential_id"`
+	TargetID     int64  `json:"target_id"`
+	SecretEnc    string `json:"-"`
+	// ReplacedAt is when this secret stopped being the current one, and
+	// ReplacedBy who or what replaced it. Reason says how: "rotate" (a
+	// rotation set a new one) or "restore" (an older version was put back,
+	// and this is what it displaced).
+	ReplacedAt time.Time `json:"replaced_at"`
+	ReplacedBy string    `json:"replaced_by"`
+	Reason     string    `json:"reason"`
+}
+
+// CredentialSecretVersionStore keeps the last few secrets a credential held
+// (Phase 302, PAM_SECRET_VERSIONS).
+type CredentialSecretVersionStore interface {
+	// AddCredentialSecretVersion records v as the newest version of its
+	// credential, populating ID and ReplacedAt, and prunes that credential's
+	// versions to the newest keep in the same call. ErrNotFound if the
+	// credential is gone.
+	AddCredentialSecretVersion(ctx context.Context, v *CredentialSecretVersion, keep int) error
+	// ListCredentialSecretVersions returns a credential's versions, newest
+	// first. credentialID 0 returns EVERY version of every credential, by ID
+	// — the read a KEK rotation needs to re-wrap them all.
+	ListCredentialSecretVersions(ctx context.Context, credentialID int64) ([]CredentialSecretVersion, error)
+	// TakeCredentialSecretVersion removes one version and returns it, or
+	// ErrNotFound: restoring a version consumes it, and two concurrent
+	// restores of one version cannot both succeed.
+	TakeCredentialSecretVersion(ctx context.Context, id int64) (*CredentialSecretVersion, error)
+	// UpdateCredentialSecretVersionEnc replaces a version's ciphertext (KEK
+	// rotation), or ErrNotFound.
+	UpdateCredentialSecretVersionEnc(ctx context.Context, id int64, secretEnc string) error
+}
+
 // PasswordHistoryStore is a credential's rotation history — SHA-256 hashes of
 // its past secrets, never the secrets themselves — checked at rotation time
 // to enforce PAM_PASSWORD_HISTORY_COUNT reuse prevention (Phase 120). A bare
@@ -2784,6 +2829,7 @@ type Store interface {
 	TargetHostKeyStore
 	RestrictionStore
 	RecordingCollectionStore
+	CredentialSecretVersionStore
 	VendorStore
 	ShareInviteStore
 	ApprovalInviteStore
