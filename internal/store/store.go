@@ -459,7 +459,50 @@ const (
 	// CLUSTER's own RBAC; PAMv1 brokers and audits the call, it does not
 	// re-implement Kubernetes authorization.
 	SecretTypeK8sToken = "k8s_token"
+	// SecretTypeTOTP (Phase 298) holds the seed of a time-based one-time
+	// password — the second factor of a shared account on a console PAMv1
+	// does not broker. It is the one secret PAMv1 never hands out, to anyone:
+	// what leaves is the current six-digit CODE (POST
+	// /api/credentials/{id}/totp), which is worthless thirty seconds later.
+	// Every path that delivers a stored secret as data — reveal, checkout, the
+	// application-secrets API, an agent's reveal_credential — refuses this
+	// type (Credential.YieldsCodes), and no path that opens a session will
+	// pick it (Credential.OpensSessions).
+	SecretTypeTOTP = "totp"
 )
+
+// YieldsCodes reports whether this credential's stored secret is a TOTP seed,
+// which is used to compute codes and never delivered itself.
+func (c Credential) YieldsCodes() bool { return c.SecretType == SecretTypeTOTP }
+
+// OpensSessions reports whether this credential is a way to LOG IN to its
+// target — as opposed to data held in the vault for people: a file (a licence,
+// a certificate bundle) or a TOTP seed.
+//
+// Until Phase 298 nothing asked. Every session path took "the first
+// credential of the target" (or the one whose username was named) and the SSH
+// proxy presented anything that was not a key or a certificate AS A PASSWORD
+// — so a file credential listed first on a target was sent, whole, to that
+// target's sshd as a login attempt. The target is the genuine one and sshd
+// does not log passwords, but a vaulted document has no business crossing
+// that wire, and a TOTP seed would have followed it.
+func (c Credential) OpensSessions() bool {
+	return c.SecretType != SecretTypeFile && c.SecretType != SecretTypeTOTP
+}
+
+// LoginCredentials returns the credentials in creds that can open a session,
+// in their original order. Every path that picks a credential to connect WITH
+// filters through it first, so "the first credential" always means the first
+// login.
+func LoginCredentials(creds []Credential) []Credential {
+	out := make([]Credential, 0, len(creds))
+	for _, c := range creds {
+		if c.OpensSessions() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 
 // IsZSP reports whether this is a Zero Standing Privilege credential
 // (SecretTypeSSHCA or SecretTypeDBZSP), which carries no stored secret to

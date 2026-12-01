@@ -957,6 +957,10 @@ func lookupTargetCred(ctx context.Context, st store.Store, targetName, credUser 
 	if err != nil {
 		return nil, nil, errors.New("credential lookup failed")
 	}
+	// Only a credential that is a way to log in (Phase 298): a vaulted file or
+	// a TOTP seed on the same target is never a candidate, by position or by
+	// name, so it can never be presented upstream as a password.
+	creds = store.LoginCredentials(creds)
 	var cred *store.Credential
 	for i := range creds {
 		if credUser == "" || creds[i].Username == credUser {
