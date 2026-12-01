@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–297 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–298 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,67 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 298 — TOTP credentials: the code, never the seed (Tier 11, row 6) ✅
+
+*Tier 11 could not cite BeyondTrust when it was written — its press pages
+refuse automated readers. Its documentation does not, and its 2026 release
+notes (Pathfinder 26.2, Privileged Remote Access 26.2.1, Password Safe 26.2
+and 26.3) add four rows. This is the first: Password Safe 26.3 stores a
+time-based one-time-password secret on a credential and gives out the
+current code. PAMv1 could vault the password of a cloud root account and
+could do nothing about the second factor on somebody's phone.*
+
+- [x] **A `totp` secret type.** The stored secret is the seed, vaulted
+  through the ordinary path. It is accepted as a site shows it (grouped,
+  lower case, padded) or as the `otpauth://totp/…` URI a QR code holds, and
+  checked before it is stored: too short or not base32 is refused, and so is
+  a URI asking for anything but SHA-1, six digits and thirty seconds — the
+  parameters `mfa.Code` computes with — rather than vaulted to produce codes
+  a site would reject.
+- [x] **The code route.** `POST /api/credentials/{id}/totp` (`reveal_secret`,
+  then `gateSecretDelivery` — the grants, approval window, vendor contract
+  and per-session MFA that reveal passes) returns the current code,
+  `valid_until` and `seconds_left`. Audited fail-closed as `credential.totp`
+  before the code leaves, without the code. Not subject to
+  `PAM_REVEAL_DISABLED`: that policy keeps stored secrets from leaving as
+  data, and none does.
+- [x] **The seed never leaves.** Reveal, checkout, the application-secrets
+  API and an agent's `reveal_credential` each refuse a `totp` credential —
+  break-glass included, because an emergency needs a code and the code
+  route is there. Nothing returns it, logs it or audits it.
+- [x] **Found on the way, and fixed for every type: only a login credential
+  opens a session.** Each session path took "the target's first credential"
+  and the SSH proxy presented anything that was not a key or a certificate
+  **as a password** — so a `file` credential (Phase 145) listed first on a
+  target was sent, whole, to that target's sshd as a login attempt, and the
+  session then failed. `Credential.OpensSessions` / `store.LoginCredentials`
+  now filter the picker in the proxies (`lookupTargetCred`) and in the API's
+  own picks (the RDP/VNC viewer, REST WinRM, the browser terminal, account
+  scan, the broker's exec tools), and `dialUpstream` refuses an unknown type
+  instead of defaulting to a password.
+- [x] **Console.** *Work with Vaulted Credentials*: `totp` in the secret-type
+  list and **11=One-time code**.
+- [x] **Proven**: the route returns the code an authenticator would for the
+  RFC 6238 test key, with the end of the step; the seed appears in no
+  response and no audit row; reveal (as administrator and as break-glass),
+  checkout and an application fetch are refused; the code works under
+  reveal-disabled and is refused to a plain user; eight bad seeds and URIs
+  are refused. Through the real SSH proxy, a target whose first credential
+  is a file and second a TOTP seed is reached with its third, the password —
+  a test that fails with the old picker restored — and naming either
+  data-only account opens nothing.
+- [x] **Living docs**: low-level (§5, change log), high-level, ADMIN-GUIDE
+  (*One-time-code secrets*), USER-GUIDE, CODE-GUIDE, README Tier 11.
+
+Left out: autofilling the code from the browser extension (BeyondTrust does),
+algorithms and periods other than the default, HOTP, and using a vaulted
+code as the proxy's own answer to a target's keyboard-interactive prompt —
+which would make a `totp` credential a login credential after all, and is a
+different design. A `totp` credential is attached to a target like any
+other, for grants and approvals; the target is never dialed for it.
 
 ---
 

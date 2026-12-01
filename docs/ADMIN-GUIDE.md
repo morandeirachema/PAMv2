@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#12-change-log) with each update.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–297 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–298 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
 
 > ⚠️ **Educational / pre-production.** PAMv1 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -617,6 +617,56 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   update-secret route for any secret type (only `rotate`, which generates a
   fresh random value — meaningless for an uploaded file); replacing a file
   attachment means deleting the credential and creating a new one.
+
+### One-time-code secrets (Phase 298)
+
+The password of a cloud root account, a registrar or a vendor portal can live
+in the vault; its second factor usually lives on one person's phone. A
+`totp` credential holds that second factor's **seed** instead, and hands out
+the current code to whoever is authorized — audited, behind the same grants
+and approvals as the password.
+
+```bash
+# Enrol: paste the seed the site shows under its QR code (spaces and case do
+# not matter), or the whole otpauth:// URI the QR code contains
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials \
+  -d '{"target_id":4,"username":"root-mfa","secret_type":"totp","secret":"JBSW Y3DP EHPK 3PXP JBSW Y3DP"}'
+
+# Use: the current code, and how long it is good for
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/9/totp
+# → {"id":9,"target_id":4,"username":"root-mfa","code":"492039",
+#    "valid_until":"2026-12-01T10:15:30Z","seconds_left":17}
+```
+
+- **The seed never comes back out.** Reveal, checkout, the application-secrets
+  API and an AI agent's `reveal_credential` all refuse a `totp` credential —
+  for an administrator and for break-glass alike. Whoever holds a seed can
+  mint codes forever; the point of putting it here is that nobody does. Keep
+  the site's own recovery codes somewhere else (a `file` credential under
+  DoubleLock is a reasonable place), because PAMv1 will not give the seed
+  back to re-enrol a phone.
+- **Who may ask for a code**: `reveal_secret`, then everything reveal passes —
+  a grant on the credential's target, an approved request if the target needs
+  one, an in-contract grant for a vendor, a fresh second factor under
+  `PAM_SESSION_MFA`. Each code is audited as `credential.totp` (never the
+  code itself); a refusal as `credential.totp_denied`.
+- **`PAM_REVEAL_DISABLED` does not turn this off.** That setting keeps stored
+  secrets from leaving as data, and a code is not the seed. If nobody should
+  get codes, do not grant the target.
+- **Only the common kind**: SHA-1, six digits, thirty seconds — what nearly
+  every site issues. An `otpauth://` URI asking for anything else, or for
+  HOTP, is refused when you enrol it, rather than stored to produce codes the
+  site will reject.
+- **`seconds_left`** is there so a script can wait for the next code instead
+  of submitting one with two seconds to live.
+- A `totp` credential is attached to a target like any other — that is what
+  its grants and approvals hang on — but it is **never used to connect**. The
+  same now holds for `file` credentials: before Phase 298 a session to a
+  target took its *first* credential whatever its type, and the SSH proxy
+  offered a non-key credential to the target as a password.
+
+Console: *Work with Vaulted Credentials* — choose `totp` when adding, and
+option **11** shows the code.
 
 ### Browser-extension password autofill (Phase 147)
 
@@ -5772,6 +5822,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **Phase 298 (TOTP credentials).** New *One-time-code secrets* section: the `totp` secret type, `POST /api/credentials/{id}/totp`, why the seed is never returned, and that data-only credentials (`file`, `totp`) are never used to connect. |
 | 2026-12-01 | **Phase 297 (a session id on the trail).** §9.2: proxy rows end with `session:<id>` (check SIEM rules anchored on the end of a detail); §9.3e: the summary's `session` block. |
 | 2026-12-01 | **Phase 296 (the summary of a recording).** New §9.3e: `GET /api/recordings/{name}/summary`, what each field means, and how to read `notable` — the command deny list run over a recording after the fact. |
 | 2026-12-01 | **Phase 295 (recording collections).** New §9.3d: giving named people the recordings of one case without `read_audit` — managing (both capabilities), what a member gets, the single refusal, expiry and pruning. |

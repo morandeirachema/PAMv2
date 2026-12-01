@@ -20,6 +20,12 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **TOTP credentials** (Phase 298). `secret_type: "totp"` vaults the seed of
+  a one-time-password second factor (a bare seed or an `otpauth://totp` URI).
+  `POST /api/credentials/{id}/totp` (`reveal_secret`, the same gates as
+  reveal) returns the current code and until when it is good; the seed is
+  never revealed, checked out or delivered to an application or agent.
+  Console: *Work with Vaulted Credentials*, option 11.
 - **A session id on the audit trail** (Phase 297). Every audit row a session
   proxy writes (SSH, telnet, proxied WinRM, PostgreSQL, SQL Server) now ends
   with `session:<id>` — the id `GET /api/sessions` lists — so the rows of
@@ -86,6 +92,15 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Fixed
 
+- **A vaulted file could be sent to a target as a password.** Every session
+  path used a target's first credential, and the SSH proxy presented any
+  credential that was not a key or a certificate as a password — so a
+  `file` credential listed first on an SSH target was offered to that
+  target's sshd as a login attempt (and the session then failed). Only
+  login credentials are candidates now, in the proxies and in the API's own
+  session paths, and an unknown type is refused rather than treated as a
+  password. If a `file` credential sits first on a target, rotate whatever
+  it holds if that target is not one you would trust with it.
 - **A dependent's refused update was audited as done.** Propagation after a
   rotation discarded the WinRM exit code, so `sc.exe config` answering 1060
   (no such service) wrote `credential.dependency_updated`. It now writes
