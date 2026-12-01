@@ -59,11 +59,19 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 		}
 		findings = filtered
 	}
+	// Each finding carries the review standing for its actor, if any (Phase
+	// 307). A review is an annotation: it was not consulted above, so it
+	// filters nothing and changes no score.
+	reviews, err := s.riskReviews(r.Context(), time.Now())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"window_minutes": int(window.Minutes()),
 		"since":          since,
 		"scored_events":  len(events),
-		"findings":       findings,
+		"findings":       withReviews(findings, reviews),
 	})
 }
 
