@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–300 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–301 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,76 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 301 — A justification before connecting (Tier 11, row 7) ✅
+
+*Tier 11's seventh row, from BeyondTrust Privileged Remote Access 26.2.1: a
+per-asset policy that will not start a session without a typed reason,
+written to the audit log. PAMv1 took a reason on an access request and at
+checkout. A session to a target that needed no approval started with none —
+the trail said who connected to what and when, and nothing about why, which
+is the one field a reviewer cannot reconstruct afterwards.*
+
+- [x] **The rule, in one place.** `store.EffectiveConnectReason` — the
+  deployment requires one everywhere (`PAM_REQUIRE_CONNECT_REASON`) or the
+  target does (`require_reason`, migration `0071`) — and
+  `store.CleanConnectReason`: 8 to 500 characters once control characters
+  are dropped and whitespace is collapsed. Every door uses both.
+- [x] **Enforced in the gate.** `admit()` refuses the session
+  (`session.denied reason:justification-required`) after authorization and
+  per-session MFA, so nobody who may not reach a target is asked to explain
+  themselves, and before the approval gate, so a missing reason burns no
+  single-use approval. What was typed goes on the row that opens the
+  session: `session.start … reason:"…"`.
+- [x] **The SSH gateway asks.** One more keyboard-interactive step after the
+  password and any second factor — *Reason for access:* — which an OpenSSH
+  client shows as a prompt. It covers SSH, telnet and the proxied WinRM
+  shell. A client that cannot answer a prompt (`BatchMode`, most `scp` and
+  automation) is refused: that is the control working, and the reason to
+  set the flag on the targets where a person should be present.
+- [x] **Every other door, or it would be a way round.** REST WinRM and
+  Kubernetes take it in `X-PAM-Reason`. The desktop viewer and the browser
+  terminal — opened by a browser, which cannot set a header on a WebSocket —
+  take a `reason` query parameter; the terminal's dial answers the proxy's
+  prompt with it, so the proxy's gate stays the single place the rule is
+  enforced. API-hosted sessions record it as `session.reason`, written
+  under the session's id.
+- [x] **Doors that cannot ask refuse.** A database client has no channel to
+  be asked through: the PostgreSQL and SQL Server proxies refuse a target
+  that requires a reason, and the API refuses to set the flag on one. An AI
+  agent's tool call has nobody to type: it is refused unless a person
+  approved that call.
+- [x] **Break-glass is not held to it**, as it is held to no gate that could
+  keep an emergency out; it is audited loudly on its own account.
+- [x] **Console.** *Add* and *Change Target* gain **Require reason**; opening
+  a terminal, a desktop or running `kubectl` against such a target prompts
+  first, and cancelling opens nothing. The inventory CSV carries the column;
+  an export from before it still imports.
+- [x] **Proven** through the real SSH proxy: a prompted client's cleaned
+  reason is on its `session.start`; a password-only client and a
+  three-letter answer get no session; an ordinary target neither prompts nor
+  records; the deployment-wide setting prompts; break-glass passes. On the
+  API: a REST WinRM run is refused twice (none, too short) with nothing
+  executed, then runs with its reason on the trail under the run's own
+  session id; a desktop is refused with `403` before the WebSocket is
+  accepted and opens with a reason; an agent's call is refused; a database
+  target cannot carry the flag. The database proxies' refusal is pinned in
+  the SQL refusal contract. The target form and the prompt were driven in a
+  real browser.
+- [x] **Living docs**: low-level (§4 env, §5, change log), high-level,
+  ADMIN-GUIDE (*A justification before connecting*), USER-GUIDE, CODE-GUIDE,
+  BACKUP-AND-RESTORE (`0071`), deploy examples, README Tier 11 row.
+
+What it does not do. It does not judge the reason — nothing can; it makes
+the operator say something and makes it legible. It does not cover
+revealing or checking out a credential: those hand over a secret rather
+than open a session, and checkout takes a reason of its own. And
+`PAM_REQUIRE_CONNECT_REASON` makes database targets unreachable through the
+proxies, because they cannot be asked — set the per-target flag instead if
+you broker databases. A safe-level flag, like the one per-session MFA has,
+is not there yet.
 
 ---
 
