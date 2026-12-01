@@ -24,6 +24,9 @@ import (
 //  4. key custody          (store.KeyMaterialAAD) — SSH host key, ZSP CA key,
 //     and the broker audit-chain HMAC key + signing seed when they are
 //     custody-held rather than set in the environment
+//  5. credential secret versions (store.CredentialAAD) — the previous secrets
+//     PAM_SECRET_VERSIONS keeps for a restore (Phase 302). Left out, a
+//     restore after a rotation would put back a ciphertext nothing can open.
 //
 // Each step is idempotent: if a secret already decrypts under `to`, a previous
 // interrupted run rotated it, so it is skipped rather than failed on. That makes
@@ -59,6 +62,10 @@ type VaultRotationStore interface {
 	// kind that was missed.
 	ListKeyMaterial(ctx context.Context) ([]store.KeyMaterial, error)
 	UpdateKeyMaterial(ctx context.Context, name, value string) error
+	// Credential secret versions (Phase 302) — the fifth kind, added WITH the
+	// table that holds it, which is the lesson of the fourth.
+	ListCredentialSecretVersions(ctx context.Context, credentialID int64) ([]store.CredentialSecretVersion, error)
+	UpdateCredentialSecretVersionEnc(ctx context.Context, id int64, secretEnc string) error
 }
 
 // RotateVaultKEK re-encrypts every KEK-wrapped secret in the store — vaulted
@@ -188,5 +195,30 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		n++
 	}
 
+	// Credential secret versions (Phase 302): previous secrets kept for a
+	// restore, each under its credential's own AAD. Read unscoped (credential
+	// 0), so every version of every credential is re-wrapped.
+	versions, err := st.ListCredentialSecretVersions(ctx, 0)
+	if err != nil {
+		return n, fmt.Errorf("list secret versions: %w", err)
+	}
+	for _, v := range versions {
+		aad := store.CredentialAAD(v.TargetID, v.CredentialID)
+		if _, err := to.Decrypt(ctx, v.SecretEnc, aad); err == nil {
+			continue // already rotated under the new KEK
+		}
+		plain, err := from.Decrypt(ctx, v.SecretEnc, aad)
+		if err != nil {
+			return n, fmt.Errorf("secret version %d decrypt: %w", v.ID, err)
+		}
+		enc, err := to.Encrypt(ctx, plain, aad)
+		if err != nil {
+			return n, fmt.Errorf("secret version %d encrypt: %w", v.ID, err)
+		}
+		if err := st.UpdateCredentialSecretVersionEnc(ctx, v.ID, enc); err != nil {
+			return n, fmt.Errorf("secret version %d update: %w", v.ID, err)
+		}
+		n++
+	}
 	return n, nil
 }

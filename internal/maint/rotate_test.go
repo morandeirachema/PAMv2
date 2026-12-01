@@ -299,3 +299,63 @@ func TestRotateVaultKEKCoversEveryCredentialPastOnePage(t *testing.T) {
 		}
 	}
 }
+
+// TestRotateVaultKEKSecretVersions covers the fifth kind (Phase 302): the
+// previous secrets kept for a restore are re-wrapped with everything else.
+// Left out, -rotate-kek would report success and a later restore would put
+// back a ciphertext the new KEK cannot open — found only when the account is
+// already locked out and the old secret is the thing needed.
+func TestRotateVaultKEKSecretVersions(t *testing.T) {
+	ctx := context.Background()
+	st := memstore.New()
+	from, to := newVault(t), newVault(t)
+
+	target := &store.Target{Name: "web-01", Host: "10.0.0.5", Port: 22, OSType: "linux", Protocol: "ssh"}
+	if err := st.CreateTarget(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	cred := &store.Credential{TargetID: target.ID, Username: "root", SecretType: "password"}
+	if err := st.CreateCredential(ctx, cred); err != nil {
+		t.Fatal(err)
+	}
+	aad := store.CredentialAAD(target.ID, cred.ID)
+	cur, err := from.Encrypt(ctx, "current-secret", aad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateCredentialSecretEnc(ctx, cred.ID, cur); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []string{"old-secret-1", "old-secret-2"} {
+		enc, err := from.Encrypt(ctx, old, aad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.AddCredentialSecretVersion(ctx, &store.CredentialSecretVersion{
+			CredentialID: cred.ID, TargetID: target.ID, SecretEnc: enc, Reason: "rotate"}, 5); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := RotateVaultKEK(ctx, st, from, to)
+	if err != nil || n != 3 {
+		t.Fatalf("rotate: n=%d err=%v, want the credential and its two versions", n, err)
+	}
+	versions, err := st.ListCredentialSecretVersions(ctx, cred.ID)
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("versions after rotation: %+v err %v", versions, err)
+	}
+	want := map[string]bool{"old-secret-1": true, "old-secret-2": true}
+	for _, v := range versions {
+		got, err := to.Decrypt(ctx, v.SecretEnc, aad)
+		if err != nil || !want[got] {
+			t.Fatalf("version %d does not open under the new KEK: %q, %v", v.ID, got, err)
+		}
+		if _, err := from.Decrypt(ctx, v.SecretEnc, aad); err == nil {
+			t.Fatalf("version %d still opens under the OLD KEK; it was not re-wrapped", v.ID)
+		}
+	}
+	if n, err := RotateVaultKEK(ctx, st, from, to); err != nil || n != 0 {
+		t.Fatalf("second run rotated %d with err %v; want 0, nil (idempotent)", n, err)
+	}
+}
