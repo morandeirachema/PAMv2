@@ -115,6 +115,17 @@ const (
 	// Phase 66: a call that failed for a missing per-user login was answered
 	// with a URL to connect it (URL-mode elicitation).
 	ActionOAuthLoginElicited = "oauth.login_elicited"
+	// Phase 67, approvals on the approver's phone (CIBA), actor `system`: a
+	// provider acknowledged a question put to one approver about one parked
+	// call; a question ended without an answer (the human refused or let it
+	// lapse, the provider refused or failed it, the approver may no longer
+	// decide the call); an answer came and was not taken as the approver's
+	// (an ID token that is not the provider's for this request, or that
+	// names another subject). A decision taken this way is the approver's
+	// own row, `via:backchannel`.
+	ActionBackchannelAsked   = "approval.backchannel_asked"
+	ActionBackchannelEnded   = "approval.backchannel_ended"
+	ActionBackchannelRefused = "approval.backchannel_refused"
 	ActionSignalReceived     = "signal.received"
 	ActionSignalRefused      = "signal.refused"
 	// Phase 50: an administrator bound a human to a subject they sign in

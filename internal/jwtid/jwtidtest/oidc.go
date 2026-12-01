@@ -36,6 +36,8 @@ type openID struct {
 	// iss: the provider says every authorization response names its issuer
 	// (RFC 9207) and does name it (Phase 56).
 	iss bool
+	// bc is the provider's backchannel authentication (ciba.go, Phase 67).
+	bc backchannel
 }
 
 type grant struct {
@@ -149,7 +151,7 @@ func (is *Issuer) authorize(t *testing.T, raw string) (url.Values, string) {
 func (is *Issuer) serveOpenID(mux *http.ServeMux) {
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		is.op.mu.Lock()
-		on, secret, tweak, iss := is.op.on, is.op.secret, is.op.docTweak, is.op.iss
+		on, secret, tweak, iss, bc := is.op.on, is.op.secret, is.op.docTweak, is.op.iss, is.op.bc.on
 		is.op.mu.Unlock()
 		if !on {
 			http.NotFound(w, nil)
@@ -168,6 +170,11 @@ func (is *Issuer) serveOpenID(mux *http.ServeMux) {
 		if iss {
 			doc["authorization_response_iss_parameter_supported"] = true
 		}
+		if bc {
+			doc["backchannel_authentication_endpoint"] = is.URL + "/bc-authorize"
+			doc["backchannel_token_delivery_modes_supported"] = []string{"poll"}
+			doc["grant_types_supported"] = []string{"authorization_code", cibaGrant}
+		}
 		if tweak != nil {
 			tweak(doc)
 		}
@@ -175,6 +182,7 @@ func (is *Issuer) serveOpenID(mux *http.ServeMux) {
 		_ = json.NewEncoder(w).Encode(doc)
 	})
 	mux.HandleFunc("POST /token", is.token)
+	mux.HandleFunc("POST /bc-authorize", is.backchannelAuth)
 }
 
 func (is *Issuer) token(w http.ResponseWriter, r *http.Request) {
@@ -205,6 +213,10 @@ func (is *Issuer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	if id != is.op.client || subtle.ConstantTimeCompare([]byte(secret), []byte(is.op.secret)) != 1 {
 		fail(http.StatusUnauthorized, "invalid_client")
+		return
+	}
+	if f.Get("grant_type") == cibaGrant {
+		is.backchannelToken(w, f)
 		return
 	}
 	g, ok := is.op.codes[f.Get("code")]

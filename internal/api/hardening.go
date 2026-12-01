@@ -92,6 +92,9 @@ func (s *Server) alert(ctx context.Context, typ, actor, detail string) {
 func (s *Server) alertOutcome(ctx context.Context, id *agentid.Identity, out broker.Outcome) {
 	switch out.Status {
 	case broker.StatusPendingApproval:
+		// The humans who can be asked on their authenticator are queued to
+		// be (Phase 67), whether or not anything is alerted.
+		s.queueQuestions(ctx, out.CallID)
 		// The card and the decision links ride on this one event (Phase 38).
 		if s.opts.Alerts != nil {
 			s.opts.Alerts.Notify(ctx, s.pendingEvent(ctx, id, out))

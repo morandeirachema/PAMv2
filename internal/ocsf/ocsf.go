@@ -52,6 +52,10 @@ var findingExact = map[string]bool{
 	// Phase 38: a decision link presented that was forged, spent, expired or
 	// for a call no longer waiting.
 	store.ActionApprovalLinkRefused: true,
+	// Phase 67: an answer to a question put to an approver's authenticator
+	// that was not the approver's (an ID token that is not the provider's
+	// for the request, or that names another subject).
+	store.ActionBackchannelRefused: true,
 	// Phase 39: the export to the SIEM stopped; detection was blind meanwhile.
 	store.ActionSIEMExportFailed: true,
 	// Phase 48: an OAuth login toward an upstream that did not complete (a
@@ -76,6 +80,10 @@ var activityExact = map[string]int{
 	store.ActionDelegationExpired: 4, // Delete
 	// Phase 38: decision links minted for a parked call's approvers.
 	store.ActionApprovalLinksIssued: 1, // Create
+	// Phase 67: a question put to an approver's authenticator, and one that
+	// ended without an answer.
+	store.ActionBackchannelAsked: 1, // Create
+	store.ActionBackchannelEnded: 4, // Delete
 	// Phase 43: an evidence pack reads the record.
 	store.ActionAuditExport: 2, // Read
 	// Phase 48: a login opens a connection to an upstream and its expiry

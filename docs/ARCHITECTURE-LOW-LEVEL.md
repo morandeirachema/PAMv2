@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–66 shipped (v0.1.67). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–67 shipped (v0.1.68). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -2200,6 +2200,74 @@ judged and recorded whole. `oauth.login_elicited` is written under the agent.
 
 No migration (`0050` unused), no route, no env var; one action.
 
+### 2.45 Approvals on the approver's phone (`internal/ciba`, `api/backchannel.go`) ✅
+
+Phase 67. OpenID Client-Initiated Backchannel Authentication (CIBA Core 1.0, Final), poll mode
+only, with the sign-in client of an issuer that declares `signin: {backchannel: {hint,
+expiry_seconds}}` (`jwtid.Backchannel`; a confidential client is required at load;
+`SignInClient.Backchannel/BackchannelHint/BackchannelExpiry`, `Verifier.BackchannelIssuers`).
+
+**`ciba`.** `Discover` reads `<issuer>/.well-known/openid-configuration` over the issuer's own
+web client and refuses a document for another issuer, without a usable
+`backchannel_authentication_endpoint` and `token_endpoint`, or whose
+`backchannel_token_delivery_modes_supported` lacks `poll`. `Ask` posts `scope=openid`, one
+`login_hint` (`Hint`: the subject, or the `iss_sub` object), `binding_message`
+(`BindingMessage`: letters, digits and `+-_.,:#`, at most 64, the narrowest alphabet a provider
+read documents) and `requested_expiry`, the client authenticated as the provider lists; the
+acknowledgement must carry an `auth_req_id` of the specification's alphabet and a positive
+`expires_in`; `interval` defaults to 5 s and is held to `[1 s, 5 min]` (`Bound`). `Poll` posts
+the grant `urn:openid:params:grant-type:ciba` and answers a `Status`: `Pending`, `SlowDown`
+(with the interval it states, if any), `Answered` (the ID token), `Declined` (`access_denied`)
+or `Over` (everything else the provider says of the request, and a 200 with no ID token). A
+provider's own refusal of a request is `*Refused{Code, Status}`; the transport, a 5xx and an
+answer that is no JSON are plain errors and may mend.
+
+**`jwtid.VerifyBackchannelIDToken(token, issuer, clientID, authReqID, since)`** shares
+`idToken` with `VerifyIDToken` (signature by the issuer's keys, `iss`, `aud`/`azp`, `exp`,
+`iat`, `nbf`, a subject) and replaces the nonce, of which CIBA has none, by two checks: `iat`
+not before `since`, and the `urn:openid:params:jwt:claim:auth_req_id` claim, when present,
+equal to `authReqID`.
+
+**Store.** `backchannel_requests` (migration `0051_backchannel`): one row per (call, approver)
+with the issuer, the proven subject, `auth_req_enc` (the `auth_req_id` sealed under
+`store.BackchannelAAD(call, approver)`, `''` until acknowledged), `asking`, `interval_secs`,
+`next_at`, `asked_at`, `expires_at`. `BackchannelStore`: `Create`, `Claim` (due and unexpired
+rows, `FOR UPDATE SKIP LOCKED`, `next_at` pushed by the lease, so a row goes to one replica),
+`BeginBackchannelAsk` (a partial unique index over `(approver) WHERE asking`: one question per
+approver, whichever replica races), `Save`, `Take` (`DELETE … RETURNING`, one winner),
+`DeleteBackchannelRequests(call)`, `List`, `Sweep`. `storetest/backchannel.go`.
+
+**`api`.**
+- `queueQuestions`, called from `alertOutcome` when a call parks, whether or not anything is
+  alerted: `eligibleNow` (the one definition decision links also use: `eligibleApprovers` over
+  the users, `SessionAccount`, `Unproven`), then for each name the first backchannel issuer at
+  which that user holds a **proven** binding (`provenSubject`); at most `maxQuestions` (5) rows,
+  due at once. A plan (`broker.PlanTool`) queues none. Nothing is asked in the request path.
+- `TickBackchannel(now)` (main, every 2 s while `BackchannelDeclared`): claims up to 16 due
+  rows for a 60 s lease and runs `backchannelStep` on each, concurrently. A step, in order:
+  the call no longer parked or past its window drops the call's rows and stops; the kill
+  switch engaged reschedules; the issuer no longer declaring it ends the question
+  (`issuer-gone`); `mayBeAsked` (a live user who may approve, in the rule's groups, not
+  excluded, not unproven, still holding that subject as proven) ends it with its reason, or
+  reschedules when the store cannot say; then `ask` or one `Poll`.
+- `ask`: `BeginBackchannelAsk` (a conflict reschedules), `requested_expiry =
+  min(BackchannelExpiry, time left of the call)`, `ciba.Ask`; a `Refused` ends the question
+  (`provider:<code>`), a transport error retries in 15 s. The row then holds the sealed id, the
+  interval, `asked_at` (a second before the request) and `expires_at = min(call, now +
+  expires_in)`, and `approval.backchannel_asked` is written through `mustAudit`: a question the
+  trail cannot record is taken out again.
+- `Poll`: `Pending` reschedules by the interval; `SlowDown` adds at least 5 s for good;
+  `Declined` and `Over` end the question; `Answered` goes to `answered`:
+  `VerifyBackchannelIDToken`, the subject equal to the row's, then `TakeBackchannelRequest`
+  (the claim), `linkPrincipal`, and `Broker.Decide(call, approver, true, noteBackchannel)`
+  followed by `decisionAnswer(… " via:backchannel issuer:…")`. A token that fails either check
+  is `approval.backchannel_refused`, alerted.
+- `forgetLinks` also drops a call's questions; `withPurposes` fills `PendingApproval.Asked`;
+  `SweepBackchannel` on the minute ticker.
+
+No route, no env var; three actions; `ocsf` classifies them (`asked` Create, `ended` Delete,
+`refused` a finding).
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2373,6 +2441,9 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `approval.links_issued` | 38 | actor `system`; decision links were minted for a parked call: `call:`, `approvers:` (quoted, the humans who hold one), `more:` (eligible humans past the 25 on the card), `expires_at:`; written fail-closed before the card goes out (the links are deleted when it cannot be); never a link or its hash. OCSF API Activity *Create* |
 | `siem.export_failed` / `siem.export_recovered` | 39 | actor `system`; the SIEM export failed (`sink:`, `target:`, `failures:` consecutive, `since:`, `cursor:`, `reason:` bounded, never the token), written and alerted at most once a minute while it keeps failing, an OCSF Detection Finding; it recovered (`sink:`, `failures:`, `since:`, `cursor:`). A clean stop is neither. `siem.lagging` is an alert type only (`behind:N+`, `cursor:`, `head:`), at most every five minutes |
 | `approval.link_refused` | 38 | actor `anonymous`; a decision link was refused before any decision: `call:` (from the path, quoted), `ip:`, `reason:bad-signature\|unknown-expired-or-spent\|call-not-pending\|spent-concurrently`; at most once a minute per address; an OCSF Detection Finding. A decision taken through a link is the usual `broker.approval.granted`/`.denied`/`.refused` under the human with `via:link` and `reason:` appended (`reason:approver-invalid` when the link's human no longer exists or may not approve) |
+| `approval.backchannel_asked` | 67 | actor `system`; a provider acknowledged a question put to one approver's authenticator about one parked call: `call:`, `approver:`, `issuer:`, `expires_at:`. Written before the answer can count; a question it cannot record is withdrawn |
+| `approval.backchannel_ended` | 67 | actor `system`; a question ended without an answer and decided nothing: `call:`, `approver:`, `issuer:`, `reason:` (`declined`; `provider:<code>`; `issuer-gone`; `approver-gone`, `approver-not-eligible`, `approver-unproven`, `binding-gone`; `no-time-left`; `request-unreadable`, `request-unsealed`) |
+| `approval.backchannel_refused` | 67 | actor `system`, alerted; an answer came and was not taken as the approver's: `call:`, `approver:`, `issuer:`, `reason:` (`id-token: …`, `answered-by-another-subject`, `never-asked`). A decision taken from an answer is the approver's own `broker.approval.granted` row with `via:backchannel issuer:` |
 
 ## 6. Security-relevant invariants (do not regress)
 
@@ -2665,6 +2736,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     about an approval. An elicitation is sent only in a mode the client declared, only for a
     missing login of the session's own user, and only to PAMvMCP's own console, in a URL
     that names no user and carries no state.
+59. A question put to an authenticator can only add an approval a human could have given in
+    the console (Phase 67). It goes only to a human a decision link would go to, by the subject
+    that human proved at the issuer, never by anything the session carried. Only the
+    provider's ID token for that request, naming that subject, decides; it decides through
+    `Broker.Decide`, with every gate asked again, at most once. A refusal, a lapse or a
+    failure ends the question and decides nothing; a call that left the queue takes its
+    questions with it. An approver's authenticator holds one question at a time. No question
+    stands that the trail does not record.
 
 ## 7. Testing
 
@@ -2702,6 +2781,22 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 67:
+  - `ciba.TestBackchannelRoundTrip`, `TestHintForms`, `TestAskRefusals`,
+    `TestDiscoveryRefusals`, `TestBackchannelIDTokenRefusals`, `TestBackchannelDeclaration`,
+    `TestBindingMessage`, over `jwtidtest`'s provider (`Backchannel`, `Answer`, `AnswerAs`,
+    `Decline`, `Lapse`, `SlowDown`, `RefuseNextQuestion`).
+  - `storetest.testBackchannel` (a claim won by one of twenty, the lease, one question per
+    approver under a race, a take won by one of twenty).
+  - `api.TestApprovalOnThePhone` (only the proven, never the owner or the session's user;
+    polled by the interval; the answer runs the call under the approver's name),
+    `TestAPhoneAnswerThatIsNotTheirs`, `TestAPhoneQuestionEndsWithoutDeciding`,
+    `TestAPhoneAnswerOutOfTime`, `TestOneQuestionAtATime`, `TestTheStopHoldsThePhone`,
+    `TestAQuestionTheTrailCannotRecord`, `TestAnIssuerThatNoLongerOffersIt`,
+    `TestPhoneAcrossReplicas`, `TestWhoIsNeverAsked`.
+  - Seventy-four mutation probes, each failing a named test. One more was equivalent (the
+    row's take before `Decide`, behind `Decide`'s own claim) and was dropped.
+  - Not covered by a test: main's two-second ticker.
 - Phase 66:
   - `mcp.TestTasksExtensionOnTheWire`, `TestElicitsURL`.
   - `api.TestParkedCallAsATask` (parks, polls, is decided and completes; the result once; a
@@ -2811,6 +2906,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 67 (v0.1.68).** Approvals on the approver's phone (§2.45, §5 `approval.backchannel_asked`/`_ended`/`_refused`, `via:backchannel`, §6 invariant 59). New `internal/ciba` (`Discover`, `Ask`, `Poll`, `Hint`, `BindingMessage`, `Refused`); `jwtid.Backchannel`, `VerifyBackchannelIDToken`, `BackchannelIssuers`; `api/backchannel.go` (`queueQuestions`, `TickBackchannel`, `backchannelStep`, `mayBeAsked`, `ask`, `answered`), `eligibleNow` shared with the links; `store.BackchannelStore`, migration `0051_backchannel`; `PendingApproval.Asked`. |
 | 2026-12-01 | **Phase 66 (v0.1.67).** Parked calls as tasks, a missing login as a URL (§2.44, §5 `oauth.login_elicited`, §6 invariant 58). `mcp/tasks.go` (`ExtensionTasks`, `ResultTask`, `ResultInputRequired`, `DeclaresExtension`, `ElicitsURL`, `MissingExtension`), `mirroredName` for the task methods; `api/tasks.go` (`taskMethods`, `asTask`, `taskID`, `parseTaskID`), `api/elicit.go` (`elicitMethods`, `consoleURL`, `loginTargetOf`); `modernDispatcher` takes what the request declared; `broker.ReasonWithdrawn`. No migration. |
 | 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§2.43, §5 `auth.dpop_refused`, `proof:dpop`, `dpop:` on `agent.create`/`agent.updated`, §6 invariant 57). New package `dpop` (`Verify`, `Proof`, `Hash`, `Window`, `Skew`) and `dpoptest`; `jwtid/jwk.go` (`PublicJWK`, `Thumbprint`, `ValidThumbprint`, `CheckSignature`, `confirmation`), `Claims.JKT`; `agentid.Identity.ProofRequired`/`ProofJKT`/`Proven`; `api/dpop.go` (`credentialOf`, `doorURL`, `proven`, `proofRefused`, `agentDPoP`, `setAgentDPoP`, `SweepProofs`); `policy.Caller.Proven`; `store.AgentKey.DPoPRequired`/`DPoPJKT`, `ParkedCall.Proven`, `ProofStore` (migration `0049_dpop`). |
 | 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§2.42, §5 `policy.monitor_matched`, `policy.budget_exhausted`, `run.tainted`, §6 invariant 56). `policy`: `After`, `Budget`, `Taint`, `Monitored`, `Facts`, `Engine.Decide`, `Taint()`, `UntrustedOutput`, `Privileged`, `Caller.RunTainted`, `Decision.Monitored`/`Budget`/`BudgetTool`/`Tainted`. `broker`: `AcrossStore`, `WithAcross`, `WithOnPolicyEvent`, `PolicyEvent`, `DecideAt`, `decide`, `happened`, `spendBudget`, `taint`, `ErrPolicyState`. `api/across.go` (`onPolicyEvent`, `SweepAcross`); `verdict.Monitored`/`Tainted`/`Budget`. `store.AcrossStore`, `ChainQuery`, `RunTaint` (migration `0048_across_calls`). `activity.ProposedRule.After`/`Monitor`/`Budget`, `Proposal.Taint`. |

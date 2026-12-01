@@ -48,14 +48,21 @@ type signinRig struct {
 
 func newSigninRig(t *testing.T, approvers string, tweak func(*api.Options)) *signinRig {
 	t.Helper()
+	return newSigninRigOf(t, userPolicy, &jwtid.SignIn{Approvers: approvers}, tweak)
+}
+
+// newSigninRigOf is newSigninRig under a policy and a sign-in declaration of
+// the caller's (its client and secret are filled in).
+func newSigninRigOf(t *testing.T, policyYAML string, si *jwtid.SignIn, tweak func(*api.Options)) *signinRig {
+	t.Helper()
 	idp := jwtidtest.New(t, "pamvmcp")
 	idp.OpenID(signinClient, signinSecret, signinPublicURL+"/api/signin/callback")
 	secretFile := t.TempDir() + "/signin-secret"
 	if err := os.WriteFile(secretFile, []byte(signinSecret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	jv, err := jwtid.New([]jwtid.Issuer{{Issuer: idp.URL, JWKSURL: idp.JWKSURL(), Audience: "pamvmcp", Delegation: jwtid.DelegationUser,
-		SignIn: &jwtid.SignIn{ClientID: signinClient, ClientSecretFile: secretFile, Approvers: approvers}}})
+	si.ClientID, si.ClientSecretFile = signinClient, secretFile
+	jv, err := jwtid.New([]jwtid.Issuer{{Issuer: idp.URL, JWKSURL: idp.JWKSURL(), Audience: "pamvmcp", Delegation: jwtid.DelegationUser, SignIn: si}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +70,7 @@ func newSigninRig(t *testing.T, approvers string, tweak func(*api.Options)) *sig
 	late := &lateStore{}
 	ssh := sshtest.Start(t, "root", "vaulted-pw")
 	rec := alert.NewRecorder()
-	h := newMCPHarnessWith(t, userPolicy, func(o *api.Options) {
+	h := newMCPHarnessWith(t, policyYAML, func(o *api.Options) {
 		o.Issuers = get
 		o.Agents = agentid.Chain(o.Agents, agentid.NewJWTVerifier(get, late))
 		o.SSH = sshexec.Config{Timeout: 5 * time.Second}

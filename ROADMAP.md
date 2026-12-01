@@ -1775,15 +1775,51 @@ Four things a rule can say about more than one call. Each narrows; none widens.
   - twenty-eight mutation probes, each failing a named test.
 - Migration `0050` is unused: a task needs no row.
 
-### Phase 67 — Approvals on the approver's phone ⬜
+### Phase 67 — Approvals on the approver's phone ✅ (2026-12-01, v0.1.68)
 
-- **CIBA.** An approver bound to an issuer that offers Client-Initiated Backchannel Authentication
-  can be asked through it. PAMvMCP starts a backchannel request naming the approver, never the
-  session's own user, and the approver's authenticator shows the call. A completed
-  authentication is the approver's decision, recorded as it is from the console.
-- **Proof** (planned): an in-process CIBA provider; the owner and the session's user are never
-  asked; an approval completed out of time decides nothing. Mutation probes.
-- Migration `0051` (backchannel requests).
+- **CIBA** (OpenID Client-Initiated Backchannel Authentication Core 1.0, Final; read on
+  2026-12-01, with one provider's documentation of it). An issuer that declares
+  `signin: {backchannel: {hint, expiry_seconds}}` is asked, in poll mode, to have each human
+  who may decide a parked call authenticate on their own device. A completed authentication is
+  that human's decision, taken through `Broker.Decide` and recorded as from the console, with
+  `via:backchannel`.
+  - **Who is asked** is who a decision link would go to: a human the rule names, who may
+    approve, never an owner of the call and never the session's user. Of those, only one who
+    has *proven* a subject at the issuer by signing in (Phase 52). That subject is the hint.
+    The roadmap said "bound"; an administrator's statement is not enough here, because the
+    answer speaks for whoever holds the subject.
+  - **What decides** is the provider's ID token for that request, verified by the issuer's
+    keys, issued after the question, naming that same subject. Every gate of a decision is
+    asked again when it arrives, and the question's row is taken once across replicas.
+  - **What does not**: a refusal on the device, a lapse, a provider that fails or will not
+    ask. Each ends that one question, on the record, and the call waits on for the console.
+    A refusal is not a denial: a provider read does not tell it from a lapse, and a denial
+    needs a reason the agent can read.
+  - **Out of time**: a call decided, withdrawn or expired takes its questions with it, and an
+    authentication completed after that is never fetched. A question is never asked to
+    outlive its call. The kill switch holds the channel.
+  - **One question at a time** per approver, decided in the store between replicas, so an
+    agent cannot make a phone ask until somebody taps yes. A plan is never asked this way.
+- **Not built, and said**: the ping and push delivery modes (they need an inbound endpoint);
+  signed authentication requests and `user_code`; anything richer than the binding message on
+  the device (the arguments are read on the card or in the queue); a denial from the device;
+  marking a binding proven by an answer. The research note asked first for an identity
+  provider that lets a third-party client push to an arbitrary approver's authenticator: this
+  was built from the specification and proven against an in-process provider, and has not
+  been run against a real one. No test covers main's two-second ticker.
+- **Proof**:
+  - `ciba` tests over an in-process CIBA provider (`jwtidtest`): the round trip, the hint
+    forms, a provider's refusals, discovery, the ID token's refusals, the binding message;
+  - `storetest.testBackchannel` on both stores (the claim, the lease, one question per
+    approver under a race, the take);
+  - `api.TestApprovalOnThePhone` (the owner, the session's user and an unproven human are
+    never asked; the answer runs the call under the approver's name),
+    `TestAPhoneAnswerThatIsNotTheirs`, `TestAPhoneQuestionEndsWithoutDeciding`,
+    `TestAPhoneAnswerOutOfTime` (an approval completed out of time decides nothing),
+    `TestOneQuestionAtATime`, `TestTheStopHoldsThePhone`, `TestAQuestionTheTrailCannotRecord`,
+    `TestAnIssuerThatNoLongerOffersIt`, `TestPhoneAcrossReplicas`, `TestWhoIsNeverAsked`;
+  - seventy-four mutation probes, each failing a named test.
+- Migration `0051_backchannel` (`backchannel_requests`).
 
 ### Phase 68 — An external decision point ⬜
 

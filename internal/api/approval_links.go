@@ -135,6 +135,36 @@ func eligibleApprovers(users []store.User, p *store.ParkedCall, account string) 
 	return out
 }
 
+// eligibleNow names the humans a parked call may be put to, by a decision
+// link (Phase 38) or on their authenticator (Phase 67): eligibleApprovers as
+// the store stands now. Who the call was made for decides who is left out
+// (Phase 50), and an issuer that requires proven approvers leaves out whoever
+// has proven no subject at it (Phase 52), through the Unproven that Decide
+// asks. A lookup that fails names nobody and is an error: the call is still
+// decided from the queue, through a Decide that checks again.
+func (s *Server) eligibleNow(ctx context.Context, p *store.ParkedCall) ([]string, error) {
+	users, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing users: %w", err)
+	}
+	account, err := s.opts.Broker.SessionAccount(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("the session user's binding: %w", err)
+	}
+	names := eligibleApprovers(users, p, account)
+	kept := names[:0]
+	for _, n := range names {
+		unproven, err := s.opts.Broker.Unproven(ctx, p, n)
+		if err != nil {
+			return nil, fmt.Errorf("whether an approver has proven a subject: %w", err)
+		}
+		if !unproven {
+			kept = append(kept, n)
+		}
+	}
+	return kept, nil
+}
+
 // argsSummary is a parked call's arguments as a card and the page show them:
 // compact JSON, scrubbed by the redaction set in force, bounded.
 func (s *Server) argsSummary(raw json.RawMessage) string {
@@ -215,35 +245,11 @@ func (s *Server) pendingEvent(ctx context.Context, id *agentid.Identity, out bro
 // deleted again and the card goes out without them, so every decision link in
 // existence has an approval.links_issued row naming who holds it.
 func (s *Server) mintLinks(ctx context.Context, p *store.ParkedCall) ([]alert.ApproverLink, int) {
-	users, err := s.store.ListUsers(ctx)
+	names, err := s.eligibleNow(ctx, p)
 	if err != nil {
-		s.log.Error("approval links: listing users failed; card sent without links", "call", p.CallID, "err", err)
+		s.log.Error("approval links: who may decide the call could not be read; card sent without links", "call", p.CallID, "err", err)
 		return nil, 0
 	}
-	// Who the call was made for decides who gets no link (Phase 50). If that
-	// cannot be resolved no link is minted at all: the card still goes out
-	// and the queue still decides, through a Decide that checks again.
-	account, err := s.opts.Broker.SessionAccount(ctx, p)
-	if err != nil {
-		s.log.Error("approval links: the session user's binding could not be read; card sent without links", "call", p.CallID, "err", err)
-		return nil, 0
-	}
-	names := eligibleApprovers(users, p, account)
-	// An issuer that requires proven approvers gets links only to humans who
-	// have proven a subject at it (Phase 52), through the Unproven that
-	// Decide asks; a lookup that fails mints none.
-	kept := names[:0]
-	for _, n := range names {
-		unproven, err := s.opts.Broker.Unproven(ctx, p, n)
-		if err != nil {
-			s.log.Error("approval links: whether an approver has proven a subject could not be read; card sent without links", "call", p.CallID, "err", err)
-			return nil, 0
-		}
-		if !unproven {
-			kept = append(kept, n)
-		}
-	}
-	names = kept
 	more := 0
 	if len(names) > alert.MaxLinks {
 		more, names = len(names)-alert.MaxLinks, names[:alert.MaxLinks]
@@ -274,6 +280,8 @@ func (s *Server) mintLinks(ctx context.Context, p *store.ParkedCall) ([]alert.Ap
 // forgetLinks drops a call's remaining links once it left the queue; best
 // effort, as a link for a call that is not parked is refused anyway.
 func (s *Server) forgetLinks(ctx context.Context, callID string) {
+	// And the questions put to approvers' authenticators (Phase 67).
+	s.forgetQuestions(ctx, callID)
 	if !s.opts.ApprovalLinks {
 		return
 	}

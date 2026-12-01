@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–66 (v0.1.67). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–67 (v0.1.68). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -318,6 +318,7 @@ issuers:
       client_id: pamvmcp-console          # the client you registered
       client_secret_file: /run/secrets/pamvmcp-signin   # leave out for a public client
       approvers: proven                   # optional: see below
+      backchannel: {}                     # optional: ask approvers on their authenticator (§10.6)
 ```
 
 `signin:` is for an issuer declared `delegation: user` whose `issuer` is an https URL (http only
@@ -3004,6 +3005,69 @@ by polling `collect_result`, so a plan approved late is still its run's.
 
 Plans never approved, or past their window, are swept a day after they were asked for.
 
+### 10.6 Asking an approver on their authenticator
+
+An identity provider that offers **OpenID Client-Initiated Backchannel Authentication** (CIBA)
+can ask a named human to authenticate on their own device, without that human starting
+anything. Declare it on the issuer and a parked call is also put to the humans who may decide
+it, each on their phone (Phase 67):
+
+```yaml
+issuers:
+  - issuer: https://login.example.com
+    jwks_url: https://login.example.com/.well-known/jwks.json
+    audience: pamvmcp
+    delegation: user
+    signin:
+      client_id: pamvmcp-console
+      client_secret_file: /run/secrets/pamvmcp-signin   # required: a provider asks nobody for a client it cannot authenticate
+      backchannel:
+        hint: sub              # or iss_sub: {"format":"iss_sub","iss":…,"sub":…} as login_hint
+        expiry_seconds: 300    # the longest one question is asked to stay open (default 300)
+```
+
+At the provider, the sign-in client must be allowed the CIBA grant in the **poll** delivery
+mode. Nothing else is configured: there is no environment variable and no inbound endpoint.
+
+**Who is asked.** Exactly who a decision link would go to (§10.2): a human the rule names, who
+may approve, who owns no agent in the call and is not the person it was made for. Of those,
+only one who has **proven** a subject at that issuer by signing in (§5.2). The subject they
+proved is the hint the provider is given, never anything the session carried; an
+administrator's statement of a subject is not enough. At most five humans are asked about one
+call. `GET /api/approvals` shows them as `asked`.
+
+**What the human sees.** Their authenticator shows the provider's prompt with the binding
+message `PAMvMCP:<first 8 of the call id>:<agent>:<tool>`. It does not show the arguments: read
+them on the card or in the queue, where the same call id is. Authenticating **is the approval**:
+the call runs at once, under their name, as from the console.
+
+**What decides, and what does not.**
+
+| On the device | PAMvMCP |
+|---|---|
+| The human authenticates | The ID token must be the provider's, for this client and this request, and name the subject that human proved. Then every gate of §10 is asked again and the call is decided through the same path as the console: `broker.approval.granted … via:backchannel issuer:"…"` under their name |
+| Somebody else's account answers, or the token does not verify | Nothing is decided: `approval.backchannel_refused`, alerted; the call still waits |
+| The human refuses, or lets it lapse | That question ends (`approval.backchannel_ended reason:"declined"`); the **call is not denied** and still waits in the queue. Providers do not tell a refusal from a lapse, and a denial needs a reason the agent can read: deny in the console |
+| The provider will not ask (`unknown_user_id`, `invalid_binding_message`, …) | `approval.backchannel_ended reason:"provider:<code>"` |
+| The call was decided, withdrawn or expired meanwhile | Its questions are dropped; an authentication completed after that is never read |
+
+What to know:
+- **One question at a time.** An approver's authenticator holds one question from PAMvMCP,
+  whatever an agent parks; the next call's is asked when that one is over. An agent cannot
+  flood a phone until somebody taps yes.
+- A question is never asked to outlive its call, and is polled no oftener than the provider
+  allows (its `interval`, five seconds by default, more after a `slow_down`).
+- While the **kill switch** is engaged nobody is asked and no answer is redeemed; an answer
+  given meanwhile is read once it is released.
+- A **plan** (§10.5) is never asked this way: its steps are read in the queue.
+- If the approver stops being eligible while the question waits (removed from the group, became
+  the person the call is for, the binding removed or no longer proven, the user deleted, the
+  issuer no longer declares `backchannel`), the question ends and its answer is not redeemed.
+- Every question is on the trail (`approval.backchannel_asked`, with the approver, the issuer
+  and when it expires) before its answer can count: one the trail cannot record is withdrawn.
+- The provider learns the call id's first characters, the agent's name and the tool's name,
+  from the binding message. It learns no argument.
+
 ## 11. Fronting an upstream MCP server
 
 Many privileged capabilities already arrive as MCP servers: a database server, a cloud
@@ -3477,6 +3541,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 67 (v0.1.68): §10.6 asking an approver on their authenticator (CIBA, poll mode): `signin.backchannel` on the issuer (§5.2), who is asked, what decides and what does not; `asked` in the queue. |
 | 2026-12-01 | Phase 66 (v0.1.67): §9.3 a parked call as an MCP task (`tasks/get`, `tasks/cancel`, the result delivered once) and a missing per-user login as a URL elicitation to the console. |
 | 2026-12-01 | Phase 65 (v0.1.66): §6.3.6 credentials that are not bearers (DPoP: `dpop` on an agent, `POST /api/agents/{id}/dpop`, a token's `cnf.jkt`, `caller.proof`, `auth.dpop_refused`); §13 a bound agent answered 401. |
 | 2026-12-01 | Phase 64 (v0.1.65): §7.2 policy across calls: `after` (separation of duties over the record), `monitor: true` (a rule on trial), `budget` (per rule or tool), the `taint:` section and `caller.run_tainted`; §13 the refusals they give. |

@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–66 (v0.1.67); G74, found while building Phase 62, shipped with it; every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-01 · Reflects: Phases 0–67 (v0.1.68); G74, found while building Phase 62, shipped with it; every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1582,6 +1582,7 @@ first fails on the code before.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Phase 67 (v0.1.68) records no gap; Phases 62–67 have had no review, which is Phase 69's. |
 | 2026-12-01 | Phase 66 (v0.1.67) records no gap; Phases 62–66 have had no review, which is Phase 69's. |
 | 2026-12-01 | Phase 65 (v0.1.66) records no gap; Phases 62–65 have had no review, which is Phase 69's. |
 | 2026-12-01 | Phase 64 (v0.1.65) records no gap; Phases 62–64 have had no review, which is Phase 69's. |

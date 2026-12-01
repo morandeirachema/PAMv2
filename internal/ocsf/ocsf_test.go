@@ -58,6 +58,16 @@ func TestMap(t *testing.T) {
 	if r := Map([]store.AuditEvent{{ID: 10, TS: time.Now(), Actor: "system", Action: store.ActionApprovalLinksIssued, Detail: "call:x"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 1 {
 		t.Fatalf("%v", r)
 	}
+	// Phase 67: an answer that is not the approver's is a finding; a question
+	// asked is Create, and one that ended is Delete.
+	if !IsFinding(store.ActionBackchannelRefused) || IsFinding(store.ActionBackchannelAsked) || IsFinding(store.ActionBackchannelEnded) {
+		t.Fatal("backchannel classification")
+	}
+	for action, want := range map[string]int{store.ActionBackchannelAsked: 1, store.ActionBackchannelEnded: 4} {
+		if r := Map([]store.AuditEvent{{ID: 12, TS: time.Now(), Actor: "system", Action: action, Detail: "call:x"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != want {
+			t.Fatalf("%s: %v", action, r)
+		}
+	}
 	// Phase 43: an evidence pack taken reads the record.
 	if r := Map([]store.AuditEvent{{ID: 11, TS: time.Now(), Actor: "carol", Action: store.ActionAuditExport, Detail: "from:x"}}, "pamvmcp")[0]; r["class_uid"] != ClassAPIActivity || r["activity_id"] != 2 || IsFinding(store.ActionAuditExport) {
 		t.Fatalf("audit.export: %v", r)
