@@ -540,6 +540,10 @@ type Options struct {
 	// AppSecretsEnabled turns on the application-secrets API (Phase 24): the app
 	// identity + secret-grant admin routes and the /v1/app-secrets fetch path.
 	AppSecretsEnabled bool
+	// AppOIDC (Phase 303) lets an application authenticate with a short-lived
+	// OIDC token from one trusted issuer instead of a stored key. nil leaves
+	// keys as the only way in.
+	AppOIDC *AppOIDC
 	// ScimEnabled turns on the SCIM 2.0 provisioning API (Phase 149): the SCIM
 	// key admin routes and the /scim/v2/Users surface.
 	ScimEnabled bool
@@ -674,6 +678,7 @@ type Server struct {
 	analyticsMu         sync.Mutex
 	analyticsAlerted    map[string]analyticsAlert // actor → last alert (score + time)
 	appSecretsEnabled   bool
+	appOIDC             *appOIDCState
 	scimEnabled         bool
 	endpointAgents      *session.EndpointAgents
 	probeHub            *probe.Hub
@@ -995,6 +1000,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		analyticsAutoStepUp: opts.AnalyticsAutoStepUp,
 		analyticsAlerted:    make(map[string]analyticsAlert),
 		appSecretsEnabled:   opts.AppSecretsEnabled,
+		appOIDC:             newAppOIDC(opts.AppOIDC),
 		scimEnabled:         opts.ScimEnabled,
 		endpointAgents:      opts.EndpointAgents,
 		probeHub:            opts.ProbeHub,

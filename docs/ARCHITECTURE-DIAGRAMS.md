@@ -334,6 +334,7 @@ erDiagram
     string Owner
     bool Disabled
     time_Time CreatedAt
+    string OIDCSubject
   }
   AppSecretGrant {
     int64 ID
