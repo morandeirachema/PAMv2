@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -522,6 +523,156 @@ func (s *Server) revokeLoginSessions(w http.ResponseWriter, r *http.Request) {
 	killed := s.killUserSessions(r.Context(), in.Username, "login-revoked")
 	s.audit(r.Context(), "session.revoked", fmt.Sprintf("user:%s sessions:%d killed:%d", in.Username, n, killed))
 	writeJSON(w, http.StatusOK, map[string]any{"username": in.Username, "revoked": n, "killed": killed})
+}
+
+// loginScopeName is a login session's scope as an audit detail shows it: the
+// empty scope of a full login is spelled out, because an empty value in a
+// `key:value` trail reads as a field that was lost.
+func loginScopeName(scope string) string {
+	if scope == "" {
+		return "full"
+	}
+	return scope
+}
+
+// revokeLoginSession ends ONE login session, by the id an administrator sees
+// in GET /api/login-sessions (Phase 294).
+//
+// The route beside it revokes every login of a username and cuts their live
+// target sessions too: it is the "this account is compromised" control. This
+// one is the smaller thing that was missing — one stolen laptop, one browser
+// extension token, one login from an address nobody recognises — and it
+// deliberately does NOT kill the user's proxied sessions: those authenticate
+// at the proxy on their own and are not tied to a portal login, so ending
+// them here would punish the logins that were left alone. Use the username
+// route when the person, not the login, is the problem.
+func (s *Server) revokeLoginSession(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	sess, err := s.store.DeleteSessionByID(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	s.audit(r.Context(), "session.revoked",
+		fmt.Sprintf("user:%s login:%d scope:%s", sess.Username, sess.ID, loginScopeName(sess.Scope)))
+	writeJSON(w, http.StatusOK, map[string]any{"id": sess.ID, "username": sess.Username, "revoked": 1})
+}
+
+// callerLogin returns the login session the caller is presenting, refusing a
+// caller that is not using one.
+//
+// The self-service routes below rest on THIS ROW rather than on the
+// principal's name. Names are not one namespace — an AI-agent key, an
+// application key and a person can all be called "alice" — but a login
+// session can only have been minted for the identity that proved itself at
+// login. So "the logins of the username on the row you are presenting" is a
+// set nobody else can ask for, whatever they are named. The cost is that a
+// bare API token sees nothing here, which is right: it has no logins.
+func (s *Server) callerLogin(w http.ResponseWriter, r *http.Request) (*store.Session, bool) {
+	// An enrollment-only session exists to finish MFA setup and nothing else;
+	// it does not get to inspect or end the account's real logins.
+	if principalFrom(r.Context()).EnrollOnly {
+		s.audit(r.Context(), "authz.denied", r.Method+" "+r.URL.Path+" reason:enroll-only-session")
+		writeError(w, http.StatusForbidden, "finish MFA enrollment first")
+		return nil, false
+	}
+	cur, err := s.store.GetSessionByTokenHash(r.Context(), hashHex(r.Header.Get("X-API-Key")))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusConflict, "this identity is not using a portal login; an API token has no login sessions")
+		return nil, false
+	}
+	if err != nil {
+		storeError(w, err)
+		return nil, false
+	}
+	return cur, true
+}
+
+// myLoginSession is one of the caller's own logins, as they see it. No
+// username or role: they are the caller's, and are already on /api/me.
+type myLoginSession struct {
+	ID        int64     `json:"id"`
+	Scope     string    `json:"scope"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Remote    string    `json:"remote,omitempty"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	// Current marks the login this very request was made with.
+	Current bool `json:"current"`
+}
+
+// myLoginSessions lists the caller's own live logins (Phase 294), newest
+// first, with the one they are using marked — the view that lets a person
+// notice a login they did not make. Until now only an administrator could see
+// a login at all, and nobody could see their own.
+func (s *Server) myLoginSessions(w http.ResponseWriter, r *http.Request) {
+	cur, ok := s.callerLogin(w, r)
+	if !ok {
+		return
+	}
+	all, err := s.store.ListSessions(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	out := make([]myLoginSession, 0, 4)
+	for _, x := range all {
+		if x.Username != cur.Username {
+			continue
+		}
+		out = append(out, myLoginSession{
+			ID: x.ID, Scope: loginScopeName(x.Scope), CreatedAt: x.CreatedAt, ExpiresAt: x.ExpiresAt,
+			Remote: x.Remote, UserAgent: x.UserAgent, Current: x.ID == cur.ID,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// revokeMyLoginSession ends one of the caller's OWN logins (Phase 294).
+//
+// An id that is not theirs answers exactly as an id that does not exist —
+// 404, no audit row naming the other user — so the route cannot be used to
+// learn which ids are live or whose they are. Ending the login being used is
+// allowed (it is theirs); it is a logout by another name, and the response
+// says so, so a client knows its own token just stopped working.
+func (s *Server) revokeMyLoginSession(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	cur, ok := s.callerLogin(w, r)
+	if !ok {
+		return
+	}
+	all, err := s.store.ListSessions(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	mine := false
+	for _, x := range all {
+		if x.ID == id && x.Username == cur.Username {
+			mine = true
+			break
+		}
+	}
+	if !mine {
+		storeError(w, store.ErrNotFound)
+		return
+	}
+	// Ids are never reused, so the row deleted is the row just judged to be
+	// the caller's; a concurrent revocation of it simply makes this a 404.
+	sess, err := s.store.DeleteSessionByID(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	s.audit(r.Context(), "session.revoked",
+		fmt.Sprintf("user:%s login:%d scope:%s by:self", sess.Username, sess.ID, loginScopeName(sess.Scope)))
+	writeJSON(w, http.StatusOK, map[string]any{"id": sess.ID, "revoked": 1, "current": sess.ID == cur.ID})
 }
 
 // cutUserAccess ends every way a username can still act once its account has

@@ -248,6 +248,9 @@ func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope
 		ExpiresAt: time.Now().Add(ttl).UTC(),
 		TargetID:  targetID,
 	}
+	// Where this login came from (Phase 294), so its owner can tell it from
+	// their other ones in a list. Informational only.
+	sess.Remote, sess.UserAgent = loginOrigin(ctx)
 	if err := s.store.CreateSession(ctx, &sess); err != nil {
 		return "", store.Session{}, err
 	}

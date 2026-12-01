@@ -75,7 +75,47 @@ func actorFrom(ctx context.Context) string {
 
 // reqInfo is a per-request holder the access-log middleware places in the
 // context and the authz middleware fills with the resolved actor.
-type reqInfo struct{ actor string }
+type reqInfo struct {
+	actor string
+	// remote and userAgent are where the request came from, captured once by
+	// the access-log middleware so a login minted during it can record its
+	// origin (Phase 294) without every mint site being handed the request.
+	remote, userAgent string
+}
+
+// loginOrigin returns where the request behind ctx came from, for stamping on
+// a login session minted during it: the client address as clientIP resolved
+// it, and the User-Agent made safe to store and show. Both are empty when ctx
+// is not a request's (a background mint has no origin).
+func loginOrigin(ctx context.Context) (remote, userAgent string) {
+	if ri, ok := ctx.Value(reqInfoKey).(*reqInfo); ok {
+		return ri.remote, ri.userAgent
+	}
+	return "", ""
+}
+
+// maxUserAgentLen bounds a stored User-Agent. Real ones run to a couple of
+// hundred characters; the header itself is bounded only by the server's
+// header limit, and this value is written to a row on every login.
+const maxUserAgentLen = 200
+
+// cleanUserAgent makes a client-supplied User-Agent safe to keep: printable
+// ASCII only, bounded. It is shown to people in a list, on a terminal-style
+// console, so a control character or an escape sequence must not survive —
+// and it is evidence of nothing, so nothing is lost by dropping what does not
+// fit.
+func cleanUserAgent(ua string) string {
+	var b strings.Builder
+	for _, r := range ua {
+		if b.Len() >= maxUserAgentLen {
+			break
+		}
+		if r >= 0x20 && r <= 0x7e {
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
 
 // setActor records the resolved actor on the per-request reqInfo (if present),
 // so the access-log middleware can log who made the request.
@@ -1074,7 +1114,7 @@ func (s *Server) withAccessLog(next http.Handler) http.Handler {
 			return
 		}
 		start := time.Now()
-		ri := &reqInfo{}
+		ri := &reqInfo{remote: s.clientIP(r), userAgent: cleanUserAgent(r.UserAgent())}
 		ctx := context.WithValue(r.Context(), reqInfoKey, ri)
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r.WithContext(ctx))

@@ -34,6 +34,9 @@ func (s *Server) routes() {
 
 	// Identity of the caller (drives the portal's role-aware menu).
 	s.mux.Handle("GET /api/me", s.authenticated(s.me))
+	// A signed-in person's own logins (Phase 294): see them, end one.
+	s.mux.Handle("GET /api/me/login-sessions", s.authenticated(s.myLoginSessions))
+	s.mux.Handle("DELETE /api/me/login-sessions/{id}", s.authenticated(s.revokeMyLoginSession))
 
 	// Self-service MFA (any authenticated identity manages its own second factor).
 	s.mux.Handle("GET /api/mfa", s.authenticated(s.mfaStatus))
@@ -364,6 +367,7 @@ func (s *Server) routes() {
 	// live proxied target sessions.
 	s.mux.Handle("GET /api/login-sessions", s.authz(auth.CapManageUsers, listAll(s.store.ListSessions)))
 	s.mux.Handle("POST /api/login-sessions/revoke", s.authz(auth.CapManageUsers, s.revokeLoginSessions))
+	s.mux.Handle("DELETE /api/login-sessions/{id}", s.authz(auth.CapManageUsers, s.revokeLoginSession)) // Phase 294: one login, not all of a user's
 	s.mux.Handle("POST /api/identity/reconcile", s.authz(auth.CapManageUsers, s.reconcileIdentities))
 
 	// Third-party vendor access gate (Phase 29).
