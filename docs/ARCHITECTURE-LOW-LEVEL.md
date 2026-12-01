@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -1872,6 +1872,55 @@ Migration `0043_activity`: the index and `agent_usage`. `ActivityStore` (`ListCh
 truncates `agent_usage`. Two routes, one admin tool, one console screen, two actions, two env
 vars.
 
+### 2.39 No standing credential for Kubernetes or SQL Server (`k8s/tokenrequest.go`, `mssqlexec/ephemeral.go`, `api/pending_drops.go`) ✅
+
+Phase 60.
+
+**Kubernetes.** `store.CredK8sTokenRequest`: `Username` the minting service account, the vaulted
+secret its token, `Template` the service account each call runs as, `namespace/name`
+(`validServiceAccountRef`). `k8sCredential` picks it by `Template`, as `db_query` picks an
+ephemeral role, and `checkK8sCommon` takes `username` as a name or `namespace/name`. In
+`k8sOpen`, after the grant's namespaces, `mintK8sToken`:
+- builds a client on the minting token for the target's API server alone;
+- calls `Client.RequestToken(ns, sa, MinTokenSeconds)`, which POSTs an
+  `authentication.k8s.io/v1` TokenRequest to `/api/v1/namespaces/<ns>/serviceaccounts/<sa>/token`
+  and reads `status.token`, `status.expirationTimestamp`, and the JWT's `jti` unverified, as a
+  label;
+- `MarkOpened`s the token;
+- `mustAudit`s `k8s.token_issued`, refusing to present a token it cannot record.
+
+The tools' client then runs on the minted token. `k8stest` mints: `AllowMinting(bearer,
+"ns/name"…)` gives a bearer `create` on those tokens and nothing else (403), issued tokens are
+accepted until they expire by `SetNow`'s clock, `Minted()` lists them, and a log may echo the
+bearer that read it (`{{bearer}}`).
+
+**SQL Server.** `ephemeral_role` is admitted on `mssql` targets, with `Template` validated by
+`mssqlexec.ValidTemplate` (an identifier, never `dbo`, `guest`, `sys` or an administering fixed
+role) and different from the login. `db_query`'s `runMSSQLEphemeral`:
+- `AddPendingDrop` first, refusing the call when the login cannot be recorded;
+- `Config.CreateLogin` runs `Ephemeral.CreateBatch` on the administrative login (`CREATE LOGIN …
+  CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF; CREATE USER … FOR LOGIN …; ALTER ROLE [template]
+  ADD MEMBER …`, undone on failure);
+- the statement runs as the minted login with `Leg.Minted`, so `read_only` skips `EXECUTE AS`;
+- deferred, `Config.DropLogin` runs `DropBatch` (each half only if present, so a retry finishes a
+  half-done drop); on success `forgetPending`, on failure `db.role_drop_failed`, an alert and
+  `NotePendingDropFailed`.
+
+`SweepPendingDrops` runs every minute from a goroutine started after `api.New`. It skips rows
+with no failure younger than `pendingDropGrace` (15 minutes), `ClaimPendingDrop`s each other row
+(at most once per `pendingDropRetry`, 5 minutes, one replica), opens the credential, drops, then
+forgets and writes `db.login_dropped`, or notes the failure. `mssqltest` keeps logins:
+- the administrative login's create batch makes a login it accepts, in that role
+  (`Logins`, `Created`);
+- the drop batch removes it (`Dropped`), or fails `FailDrops(n)` times;
+- `parseLogin` checks each user's own password.
+
+The live fixture gains a minting login and a template role.
+
+Migration `0044_pending_drops`; `PendingDropStore` (`AddPendingDrop`, `ListPendingDrops`,
+`ClaimPendingDrop`, `NotePendingDropFailed`, `DeletePendingDrop`); storetest `pendingDrops`;
+pgstore `Reset` truncates it. Two actions, no route, no env var.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -1995,6 +2044,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `command.blocked` | 3 | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent. For `tool:winrm_exec` (Phase 41) `pattern:` is the deny-list pattern that matched the command or its lower-cased form, or `builtin:<construct>` for a Windows evasion PAMvMCP refuses itself |
 | `http.blocked` | 33 | `http_call` refused a request the target's allow list does not name, before any connection; `target:`, `tool:http_call`, `method:`, `path:` (quoted, bounded), `reason:`; actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A malformed path never gets here: it is `failed` before policy |
 | `k8s.blocked` | 40 | a `k8s_*` call into a namespace the agent's grant on the k8s target does not name (for a delegated call: one some agent in its chain lacks), refused before the token is opened; `target:`, `tool:`, `namespace:` (quoted, bounded), `granted:` (the namespaces it may reach); actor is the agent; alerted; a risk signal (×5) and an OCSF Detection Finding. A bad kind or name never gets here: it is `failed` before policy |
+| `k8s.token_issued` | 60 | actor is the agent; written through `mustAudit` before a token minted through TokenRequest for a `k8s_token_request` credential is presented (none is presented if it cannot be): `target:`, `call:`, `tool:`, `service_account:` (`namespace/name`), `minted_by:` (the minting service account), `expires_at:`, and `jti:` (quoted, bounded) when the token is a JWT naming one, the credential id the cluster's audit log records. Never the token |
+| `db.login_dropped` | 60 | actor `system`; the sweep dropped a per-call SQL Server login a call left behind (its drop failed, or the call never came back): `target:`, `login:`, `call:`, `attempts:` |
 | `ssh.cert_issued` | 34 | actor is the agent; written through `mustAudit` before an SSH user certificate is presented (none is presented if it cannot be): `target:`, `call:`, `principal:` (quoted), `serial:`, `key_id:` (quoted; `pamvmcp:<agent>:<call>`, what the host logs), `valid_before:`, `ca:` (fingerprint) |
 | `upstream.tool_skipped` | 17 | a discovered tool not pinned: bad name, or `reason:unsupported-schema-keyword keyword:` |
 | `upstream.pinned` / `upstream.pin_failed` / `upstream.tools_drifted` / `upstream.call` | 5 | gateway: pins (`tools:`, `skipped:`, `names:`), a failed discovery, a hash mismatch (`pinned:` prefix), each forwarded call (`is_error:`, and since Phase 59 `credentials:` the ids of the vaulted credentials injected into it, comma-separated) |
@@ -2035,7 +2086,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `run.result_unrecorded` | 32 | actor `system`; an executed result could not be retained (`call:`, `session:`, `agent:`, `tool:`, `reason:` quoted and bounded); the call had already run and its outcome is untouched; alerted under the same type |
 | `run.results_expired` | 32 | actor `system`; one row per minute sweep that removed retained results: `count:`, `before:` (RFC 3339) |
 | `credential.rotation_started` / `credential.rotated` / `credential.rotation_failed` | 36 | actor is the human; `target:`, `cred:`, `user:` (quoted), `kind:` (the target's); `started` is written through `mustAudit` before the target is touched; `rotated` adds `verified:true rotated_at:`; `rotation_failed` adds `stage:` (`open`/`seal`/`login`/`change`/`verify`/`vault`), `state:` (`unchanged`/`rolled_back`/`unknown`) and `reason:` (quoted, bounded, both passwords redacted), is alerted and is an OCSF Detection Finding. No row ever carries a password |
-| `db.role_drop_failed` | 35 | actor `system`; a role minted for one `db_query` call could not be dropped after it: `target:`, `role:` (`pam_<call id>`), `template:`, `call:`, `agent:`, `valid_until:`, `reason:` (bounded); alerted under the same type; an OCSF Detection Finding. The call's outcome is unchanged. `credential.create` carries `template:` for an `ephemeral_role` row |
+| `db.role_drop_failed` | 35 | actor `system`; a role minted for one `db_query` call could not be dropped after it: `target:`, `role:` (`pam_<call id>`), `template:`, `call:`, `agent:`, `valid_until:`, `reason:` (bounded); alerted under the same type; an OCSF Detection Finding. The call's outcome is unchanged. `credential.create` carries `template:` for an `ephemeral_role` row, and `service_account:` for a `k8s_token_request` one. Since Phase 60 also a SQL Server login minted for a call: `login:` in place of `role:` and `valid_until:`, retried by a sweep until `db.login_dropped`. |
 | `approval.links_issued` | 38 | actor `system`; decision links were minted for a parked call: `call:`, `approvers:` (quoted, the humans who hold one), `more:` (eligible humans past the 25 on the card), `expires_at:`; written fail-closed before the card goes out (the links are deleted when it cannot be); never a link or its hash. OCSF API Activity *Create* |
 | `siem.export_failed` / `siem.export_recovered` | 39 | actor `system`; the SIEM export failed (`sink:`, `target:`, `failures:` consecutive, `since:`, `cursor:`, `reason:` bounded, never the token), written and alerted at most once a minute while it keeps failing, an OCSF Detection Finding; it recovered (`sink:`, `failures:`, `since:`, `cursor:`). A clean stop is neither. `siem.lagging` is an alert type only (`behind:N+`, `cursor:`, `head:`), at most every five minutes |
 | `approval.link_refused` | 38 | actor `anonymous`; a decision link was refused before any decision: `call:` (from the path, quoted), `ip:`, `reason:bad-signature\|unknown-expired-or-spent\|call-not-pending\|spent-concurrently`; at most once a minute per address; an OCSF Detection Finding. A decision taken through a link is the usual `broker.approval.granted`/`.denied`/`.refused` under the human with `via:link` and `reason:` appended (`reason:approver-invalid` when the link's human no longer exists or may not approve) |
@@ -2290,6 +2341,11 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 52. A signal from use counts once, and never a baseline (Phase 59). An agent's first use of a
     tool on a target is recorded once, even when racing, and only past its learning period; a
     stretch of idleness is acted on once across replicas, and never against a human's enable.
+53. A per-call credential is the call's alone, and no login outlives the record of it (Phase 60).
+    A minted service-account token is recorded before it is presented, lives the API's
+    shortest life and is stored nowhere; the minting token reaches no call. A per-call SQL
+    Server login is recorded before it is created and its record is forgotten only once it is
+    dropped, so a failed drop or a crash leaves a row a sweep drops it by.
 
 ## 7. Testing
 
@@ -2327,6 +2383,17 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 60:
+  - `api.TestKubernetesTokenPerCall` (the minting token only mints and reads nothing; a token
+    per call, ten minutes, recorded with its call, scrubbed from a log that echoes it, refused
+    after its life) and `TestKubernetesTokenUnrecordedNotUsed`.
+  - `TestMSSQLLoginPerCall` (created in the template and nothing else, used, dropped, cannot
+    log in after) and `TestMSSQLLoginDropRetried` (a failed drop swept; a crashed call's login
+    left alone, then swept once by two racing replicas).
+  - `mssqlexec.TestMSSQLLiveEphemeral` (CI `mssql` job, a real SQL Server); storetest
+    `pendingDrops`.
+
+  Fourteen mutation probes.
 - Phase 59:
   - `api.TestActivityMap`: each call once, by target, tool, rule and outcome, as the chain
     holds them; privilege by reach; unused tools; `pam___activity`; bad periods.
@@ -2365,6 +2432,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 60 (v0.1.61).** No standing credential for Kubernetes or SQL Server (§2.39, §5 `k8s.token_issued`, `db.login_dropped`, `db.role_drop_failed` for logins, §6 invariant 53). `k8s.Client.RequestToken`, `store.CredK8sTokenRequest`, `mintK8sToken`; `mssqlexec.Ephemeral` (`CreateLogin`, `DropLogin`, `Leg.Minted`), `runMSSQLEphemeral`, `SweepPendingDrops`; `k8stest` mints, `mssqltest` keeps logins; migration `0044_pending_drops`. |
 | 2026-12-01 | **Phase 59 (v0.1.60).** What each agent uses (§2.38, §5 `agent.first_use`, `agent.idle`, `agent.disable reason:idle`, `upstream.call credentials:`, §6 invariants 51–52). New package `activity` (`Build`, `Propose`); `broker.SummaryArgs`, `WithOnUsed`; `api/activity.go` (`activityMap`, `activityView`, `reachOf`, `getLeastPolicy`, `onUsed`, `usageFindings`), `api/idle.go`; `rehearse` out of `simulatePolicy`; `review.KindRuleUnmatched`/`KindToolUnused`; risk weight `agent.first_use`; OCSF finding; migration `0043_activity`; `deploy/detections/`. Also, in v0.1.59's release: the SIEM exporter frees a lease its cancelled renewal wrote. |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call (§2.37, §5 `broker.plan.ended` and `plan:`, §6 invariants 49–50). `broker/plan.go` (`processPlan`, `judgePlan`, `planGroups`, `spendPlanStep`, `refusedNow`, `EndPlanByToken`, `PlanOf`), `park.go` (`parkWith`, `PendingApproval.Plan`/`AgentPurpose`, `refusedNow` in `Decide`), `api/tool_plan.go`, `revalidateAgent` refreshes the registry context, `withPurposes`, `planCard`, the link page and the cards; `policy.Caller.Purpose`; `store/plan.go` (`StepMatch`), migration `0042_plans`. |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Ending a session from outside (§2.36, §6 invariants 47–48). `api/run_stop.go` (`stopRun`, `runStopped`, `revokeDelegationsMintedIn`, `stoppedRuns`); `broker.WithRunStop`, `RunStopReason`, the run check in `ProcessCall` and `Resume`; `runViews` lists stops. `api/signals.go` (`receiveSignal`, `actOnSignal`, `revokeDelegationsOfUser`, `SweepSpentSETs`, the five event types). `jwtid`: `Issuer.Signals`, `Verifier.Signals`, `VerifySET`, `SET`, `SETType`, `SETMaxAge`, `Claims.IssuedAt`, `signedTyped`, and `signed` refusing a SET. `agentid.JWTVerifier` checks `GetSubjectSignal`. `store`: `RunStopStore`, `SignalStore`, `SubjectSignal.Refuses`, migration `0041`; three actions; two routes; no env var. Also a test-only fix: `siem.TestTwoExportersOneLeader` counts batches at the exporters' sinks. |

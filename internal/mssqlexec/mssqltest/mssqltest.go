@@ -6,6 +6,11 @@
 // driver db_query uses; it proves the order of what PAMvMCP sends and with
 // which login, not SQL Server's semantics (the live suite, PAM_TEST_MSSQL_URL,
 // does that).
+//
+// Since Phase 60 it also keeps logins: the administrative login's batch that
+// creates a per-call login (CREATE LOGIN, CREATE USER, ALTER ROLE … ADD
+// MEMBER, as mssqlexec.Ephemeral writes it) makes that login one it accepts,
+// in that role, until the batch that drops it; a drop can be told to fail.
 package mssqltest
 
 import (
@@ -24,6 +29,7 @@ import (
 	"math/big"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,6 +111,116 @@ type Server struct {
 	conns     []*Conn
 	strict    bool
 	noEncrypt bool
+	// Phase 60: logins the administrative login created (name → password),
+	// the role each joined, what was created and dropped, and how many drops
+	// are still to fail.
+	logins    map[string]string
+	roles     map[string]string
+	created   []string
+	dropped   []string
+	failDrops int
+}
+
+// LoginRole is a login the server holds and the role it joined.
+type LoginRole struct{ Login, Role string }
+
+// Logins returns the per-call logins that exist now, by name.
+func (s *Server) Logins() []LoginRole {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]LoginRole, 0, len(s.logins))
+	for l := range s.logins {
+		out = append(out, LoginRole{Login: l, Role: s.roles[l]})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Login < out[j].Login })
+	return out
+}
+
+// Created and Dropped return the per-call logins created and dropped, in order.
+func (s *Server) Created() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.created...)
+}
+
+func (s *Server) Dropped() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.dropped...)
+}
+
+// FailDrops makes the next n drop batches fail, as a login still connected does.
+func (s *Server) FailDrops(n int) { s.mu.Lock(); s.failDrops = n; s.mu.Unlock() }
+
+// expected is the password a user logs in with, "" for a user the server
+// does not know.
+func (s *Server) expected(user string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if user == s.user {
+		return s.password
+	}
+	return s.logins[user]
+}
+
+var (
+	createLoginRE = regexp.MustCompile(`^CREATE LOGIN \[(pam_[0-9a-f]+)\] WITH PASSWORD = N'([0-9a-f]+)', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF; CREATE USER \[(pam_[0-9a-f]+)\] FOR LOGIN \[(pam_[0-9a-f]+)\]; ALTER ROLE \[([^\]]+)\] ADD MEMBER \[(pam_[0-9a-f]+)\];$`)
+	dropLoginRE   = regexp.MustCompile(`^IF DATABASE_PRINCIPAL_ID\(N'(pam_[0-9a-f]+)'\) IS NOT NULL DROP USER \[(pam_[0-9a-f]+)\]; IF SUSER_ID\(N'(pam_[0-9a-f]+)'\) IS NOT NULL DROP LOGIN \[(pam_[0-9a-f]+)\];$`)
+)
+
+// logins answers the batches that create and drop a per-call login; false
+// when the batch is neither.
+func (s *Server) loginBatch(rec *Conn, m *msg, t string) bool {
+	create, drop := createLoginRE.FindStringSubmatch(t), dropLoginRE.FindStringSubmatch(t)
+	if create == nil && drop == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rec.Login.User != s.user {
+		m.errorToken(15247, 16, "User does not have permission to perform this action.")
+		m.done(2, 0)
+		return true
+	}
+	if create != nil {
+		login := create[1]
+		if create[3] != login || create[4] != login || create[6] != login {
+			m.errorToken(15151, 16, "mssqltest: the batch names more than one login")
+			m.done(2, 0)
+			return true
+		}
+		if _, ok := s.logins[login]; ok {
+			m.errorToken(15025, 16, fmt.Sprintf("The server principal '%s' already exists.", login))
+			m.done(2, 0)
+			return true
+		}
+		if s.logins == nil {
+			s.logins, s.roles = map[string]string{}, map[string]string{}
+		}
+		s.logins[login], s.roles[login] = create[2], create[5]
+		s.created = append(s.created, login)
+		m.done(0, 0)
+		return true
+	}
+	login := drop[1]
+	if drop[2] != login || drop[3] != login || drop[4] != login {
+		m.errorToken(15151, 16, "mssqltest: the batch names more than one login")
+		m.done(2, 0)
+		return true
+	}
+	if s.failDrops > 0 {
+		s.failDrops--
+		m.errorToken(15434, 16, fmt.Sprintf("Could not drop login '%s' as the user is currently logged in.", login))
+		m.done(2, 0)
+		return true
+	}
+	if _, ok := s.logins[login]; ok {
+		delete(s.logins, login)
+		delete(s.roles, login)
+		s.dropped = append(s.dropped, login)
+	}
+	m.done(0, 0)
+	return true
 }
 
 // New starts a server accepting user/password, closed when the test ends.
@@ -233,7 +349,7 @@ func (s *Server) serve(c net.Conn) {
 			// A client that requires encryption hangs up here; one that
 			// does not would send its login in the clear, and is recorded.
 			if typ, p, err := readMessage(rw); err == nil && typ == pktLogin7 {
-				l, _ := parseLogin(p, s.password)
+				l, _ := parseLogin(p, s.expected)
 				s.update(rec, func(r *Conn) { r.LoggedIn, r.Login = true, l })
 			}
 			return
@@ -257,12 +373,12 @@ func (s *Server) serve(c net.Conn) {
 	if err != nil || typ != pktLogin7 {
 		return
 	}
-	login, err := parseLogin(p, s.password)
+	login, err := parseLogin(p, s.expected)
 	if err != nil {
 		return
 	}
 	s.update(rec, func(r *Conn) { r.LoggedIn, r.Login = true, login })
-	if login.User != s.user || !login.PasswordOK {
+	if !login.PasswordOK {
 		var m msg
 		m.errorToken(18456, 14, fmt.Sprintf("Login failed for user '%s'.", login.User))
 		m.done(2, 0)
@@ -312,6 +428,9 @@ var executeAsRE = regexp.MustCompile(`EXECUTE AS USER = N'([^']*)' WITH NO REVER
 func (s *Server) batch(rec *Conn, m *msg, text string, showplan *bool) bool {
 	t := strings.TrimSpace(text)
 	up := strings.ToUpper(t)
+	if s.loginBatch(rec, m, t) {
+		return true
+	}
 	switch {
 	case up == "SET SHOWPLAN_XML ON":
 		*showplan = true
@@ -530,7 +649,9 @@ func prelogin(enc byte) []byte {
 }
 
 // parseLogin reads a LOGIN7 record (MS-TDS 2.2.6.4).
-func parseLogin(p []byte, password string) (Login, error) {
+// parseLogin reads a LOGIN7; expected is the password its user logs in with,
+// "" for a user the server does not know.
+func parseLogin(p []byte, expected func(user string) string) (Login, error) {
 	if len(p) < 94 {
 		return Login{}, errors.New("mssqltest: short login")
 	}
@@ -554,13 +675,15 @@ func parseLogin(p []byte, password string) (Login, error) {
 		b ^= 0xA5
 		clear[i] = b<<4 | b>>4
 	}
+	user := str(40)
+	want := expected(user)
 	return Login{
-		User:           str(40),
+		User:           user,
 		App:            str(48),
 		Database:       str(68),
 		ReadOnlyIntent: p[26]&0x20 != 0,
 		TDS80:          binary.LittleEndian.Uint32(p[4:]) == ver80,
-		PasswordOK:     ucs2(clear) == password,
+		PasswordOK:     want != "" && ucs2(clear) == want,
 	}, nil
 }
 

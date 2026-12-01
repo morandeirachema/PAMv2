@@ -72,3 +72,44 @@ subjects:
   - kind: ServiceAccount
     name: pamvmcp-tools
     namespace: pamvmcp-tools
+---
+# Phase 60 — no standing token. Instead of vaulting pamvmcp-tools' token, vault
+# the token of a minting service account whose only right is to create tokens
+# for pamvmcp-tools; PAMvMCP then mints pamvmcp-tools' token per call, for ten
+# minutes, and never stores it:
+#   kubectl -n pamvmcp-tools create token pamvmcp-minter --duration=720h
+#   POST /api/targets/<id>/credentials {"kind":"k8s_token_request","username":"pamvmcp-minter",
+#     "template":"pamvmcp-tools/pamvmcp-tools","secret":"<token>"}
+# The minter's token reads nothing: a leak of it is a leak of the right to ask
+# for tokens of this one account, which the cluster's audit log shows.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pamvmcp-minter
+  namespace: pamvmcp-tools
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pamvmcp-minter
+  namespace: pamvmcp-tools
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [pamvmcp-tools]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pamvmcp-minter
+  namespace: pamvmcp-tools
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pamvmcp-minter
+subjects:
+  - kind: ServiceAccount
+    name: pamvmcp-minter
+    namespace: pamvmcp-tools

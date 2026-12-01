@@ -93,7 +93,15 @@ func (s *Server) k8sOpen(ctx context.Context, p *auth.Principal, tool string, ar
 		return nil, nil, errors.New("credential cannot be opened")
 	}
 	broker.MarkOpened(ctx, secret) // scrubbed from the result, whatever the cluster echoes (Phase 21)
-	c, err := k8s.New(k8s.Config{URL: target.URL, CA: []byte(target.CA), Token: k8s.StaticToken(secret),
+	token := secret
+	if cred.Kind == store.CredK8sTokenRequest {
+		// Phase 60: the vaulted token only mints; the call runs on a token
+		// minted for it.
+		if token, err = s.mintK8sToken(ctx, p, tool, target, cred, secret); err != nil {
+			return nil, nil, err
+		}
+	}
+	c, err := k8s.New(k8s.Config{URL: target.URL, CA: []byte(target.CA), Token: k8s.StaticToken(token),
 		Timeout: s.opts.K8sTools.Timeout, MaxBytes: s.opts.K8sTools.MaxBytes})
 	if err != nil {
 		return nil, nil, fmt.Errorf("target %s: %w", target.Name, err)
@@ -111,8 +119,17 @@ func (s *Server) k8sCredential(ctx context.Context, targetID int64, username str
 	}
 	var out []store.Credential
 	for _, c := range creds {
-		if c.Kind == store.CredBearer && (username == "" || c.Username == username) {
-			out = append(out, c)
+		switch c.Kind {
+		case store.CredBearer:
+			if username == "" || c.Username == username {
+				out = append(out, c)
+			}
+		case store.CredK8sTokenRequest:
+			// Named by the service account the call runs as, as db_query
+			// names an ephemeral login by its template (Phase 60).
+			if username == "" || c.Template == username {
+				out = append(out, c)
+			}
 		}
 	}
 	switch {
@@ -127,13 +144,14 @@ func (s *Server) k8sCredential(ctx context.Context, targetID int64, username str
 }
 
 // checkK8sCommon is the shape every k8s tool shares: a namespace name and, when
-// given, a service-account name.
+// given, a service account: a name (a token vaulted for it), or namespace/name
+// (a token minted for it per call, Phase 60).
 func checkK8sCommon(args broker.Args) error {
 	if ns, _ := args["namespace"].(string); !k8s.ValidNamespace(ns) {
 		return errors.New("namespace must be a namespace name (an RFC 1123 label)")
 	}
-	if u, ok := args["username"].(string); ok && !k8s.ValidServiceAccount(u) {
-		return errors.New("username must be a service-account name")
+	if u, ok := args["username"].(string); ok && !k8s.ValidServiceAccount(u) && !validServiceAccountRef(u) {
+		return errors.New("username must be a service account: a name, or namespace/name")
 	}
 	return nil
 }
@@ -348,4 +366,31 @@ func (t *k8sRolloutRestartTool) Execute(ctx context.Context, p *auth.Principal, 
 	}
 	return broker.Result{Data: map[string]any{"target": target.Name, "namespace": namespace, "kind": kind, "name": name,
 		"restarted_at": r.RestartedAt, "generation": r.Generation, "call": call}}, nil
+}
+
+// mintK8sToken asks the API server, as the minting service account, for a
+// token of the credential's service account for this call alone (Phase 60):
+// the shortest life the API allows, recorded (k8s.token_issued, fail closed)
+// before it is used, and kept nowhere but the call's client.
+func (s *Server) mintK8sToken(ctx context.Context, p *auth.Principal, tool string, target *store.Target, cred *store.Credential, minter string) (string, error) {
+	ns, sa, _ := strings.Cut(cred.Template, "/")
+	mc, err := k8s.New(k8s.Config{URL: target.URL, CA: []byte(target.CA), Token: k8s.StaticToken(minter),
+		Timeout: s.opts.K8sTools.Timeout, MaxBytes: s.opts.K8sTools.MaxBytes})
+	if err != nil {
+		return "", fmt.Errorf("target %s: %w", target.Name, err)
+	}
+	m, err := mc.RequestToken(ctx, ns, sa, k8s.MinTokenSeconds)
+	if err != nil {
+		return "", fmt.Errorf("target %s: %w", target.Name, err)
+	}
+	broker.MarkOpened(ctx, m.Token)
+	detail := fmt.Sprintf("target:%s call:%s tool:%s service_account:%s minted_by:%s expires_at:%s",
+		broker.Field(target.Name, 64), broker.CallIDOf(ctx), tool, cred.Template, cred.Username, m.ExpiresAt.UTC().Format(time.RFC3339))
+	if m.ID != "" {
+		detail += " jti:" + broker.Field(m.ID, 128)
+	}
+	if err := s.mustAudit(ctx, p.Name, store.ActionK8sTokenIssued, detail); err != nil {
+		return "", errors.New("audit log unavailable; token not presented")
+	}
+	return m.Token, nil
 }

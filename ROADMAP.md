@@ -1446,28 +1446,51 @@ nobody could see at a glance what an agent actually touches, nor what it holds a
   Seventeen mutation probes each fail at least one of them.
 - Migration `0043_activity` (an index on the chain by time, and `agent_usage`).
 
-### Phase 60 — No standing credential for Kubernetes or SQL Server ⬜
+### Phase 60 — No standing credential for Kubernetes or SQL Server ✅ (2026-12-01, v0.1.61)
 
 Phase 35 mints a database role per call on PostgreSQL, and Phase 34 an SSH certificate per call.
-Kubernetes still uses a vaulted, long-lived service-account token, and SQL Server a vaulted
-read-only user. Idira states zero standing privilege for databases, SQL Server included, and
-Delinea ephemeral credentials for databases and Kubernetes.
+Kubernetes still used a vaulted, long-lived service-account token, and SQL Server a vaulted
+login. Idira states zero standing privilege for databases, SQL Server included, and Delinea
+ephemeral credentials for databases and Kubernetes.
 
-- **Kubernetes.** A credential kind `k8s_token_request`. The vault holds the token of a minting
-  service account whose only right is to create tokens for named service accounts. Per call,
-  PAMvMCP asks the API server's TokenRequest for a token of the target service account, valid for
-  the API's minimum, bound to the call and never stored. It is recorded (`k8s.token_issued`)
-  before it is used.
-- **SQL Server.** `ephemeral_role` on an `mssql` target, as Phase 35 on PostgreSQL. Per call: a
-  login and a user with a random password, made a member of the credential's template role, used
-  for that call, then dropped. A drop that fails is recorded and swept.
-- **Proof** (planned):
-  - Kubernetes against the in-process API server: the vaulted token never reaches a call, and the
-    per-call token is refused after its life;
-  - SQL Server in `mssqltest`, and in CI's `mssql` job: the login exists only for its call, a
-    failed drop is retried, and the template's rights are all it has.
-- Migration `0044`. A live cluster check is added to [MAC-MINI.md](MAC-MINI.md); CI has no
-  cluster.
+- **Kubernetes** (`k8s/tokenrequest.go`, `api/tool_k8s.go`). A credential kind
+  `k8s_token_request`: the vault holds the token of a minting service account (`username`) whose
+  only right is to create tokens for the service account the calls run as (`template`,
+  `namespace/name`, which the tools' `username` argument names). Per call:
+  - PAMvMCP asks the API server's TokenRequest for that account's token, for ten minutes, the
+    API's minimum;
+  - it records the token (`k8s.token_issued`, with the `jti` the cluster's audit log keys on)
+    before it is used, and a token the trail cannot record is not presented;
+  - the call runs on it; it is scrubbed from what comes back and stored nowhere.
+
+  The minting token never reaches a call. `deploy/k8s/target-rbac.example.yaml` gains the
+  minter's Role (`create` on `serviceaccounts/token` for one account).
+- **SQL Server** (`mssqlexec/ephemeral.go`, `api/tool_db.go`, `api/pending_drops.go`).
+  `ephemeral_role` on an `mssql` target, as Phase 35 on PostgreSQL: an administrative login
+  mints, per call, a login and a user with a random password in the credential's template role,
+  the statement runs as it, and both are dropped. `read_only` on a minted login runs with its own
+  rights, without `EXECUTE AS`.
+
+  SQL Server logins never expire, so each is recorded as a pending drop **before** it is made
+  and forgotten once dropped. A drop that fails is recorded (`db.role_drop_failed`) and alerted,
+  and a sweep drops what is left (a failed drop, a call that never came back) every five minutes,
+  one replica at a time, until it is gone (`db.login_dropped`).
+- **Proof**:
+  - Kubernetes, against the in-process API server, which now mints (`k8stest.AllowMinting`,
+    `SetNow`): `api.TestKubernetesTokenPerCall` (the minting token only mints and reads
+    nothing; each call runs on its own ten-minute token, recorded with its call, scrubbed from a
+    log that echoes it, refused after its life) and `TestKubernetesTokenUnrecordedNotUsed`.
+  - SQL Server, in `mssqltest`, which now keeps logins: `TestMSSQLLoginPerCall` (created in the
+    template and nothing else, used, dropped; it cannot log in afterwards) and
+    `TestMSSQLLoginDropRetried` (a failed drop recorded and swept; a crashed call's login left
+    alone while it may run, then swept once by two racing replicas). In CI's `mssql` job,
+    `mssqlexec.TestMSSQLLiveEphemeral` against a real SQL Server: the minted login reads what its
+    template reads, cannot write, and cannot log in once dropped.
+  - Storetest `pendingDrops`.
+
+  Fourteen mutation probes each fail at least one of them.
+- Migration `0044_pending_drops`. A live cluster check is in [MAC-MINI.md](MAC-MINI.md) §4; CI
+  has no cluster.
 
 ### Phase 61 — Seventh review, one commit each ⬜
 

@@ -137,3 +137,53 @@ func TestMSSQLLiveQuery(t *testing.T) {
 		t.Fatalf("took %v", d)
 	}
 }
+
+// TestMSSQLLiveEphemeral (Phase 60) mints a call's login on a real SQL Server
+// as an administrative login holding only what minting needs: the login reads
+// what its template role reads and nothing more, runs read_only with its own
+// rights, cannot log in once dropped, and a second drop finds nothing to do.
+func TestMSSQLLiveEphemeral(t *testing.T) {
+	fx := mssqltest.NewLive(t)
+	c := mssqlexec.Config{Timeout: 10 * time.Second, TLS: fx.TLS}
+	ctx := context.Background()
+	admin := mssqlexec.Leg{Host: fx.Host, Port: fx.Port, Database: fx.Database, User: fx.Minter, Secret: fx.MinterPassword, CA: fx.CA}
+	e := mssqlexec.Ephemeral{Admin: admin, Template: fx.Template, Login: mssqlexec.LoginName("c0ffee00c0ffee00c0ffee00"), Password: mssqlexec.NewLoginPassword()}
+	if err := c.CreateLogin(ctx, e); err != nil {
+		t.Fatalf("minting: %v", err)
+	}
+	leg := admin
+	leg.User, leg.Secret, leg.Minted = e.Login, e.Password, true
+	res, err := c.Query(ctx, leg, "SELECT COUNT(*) AS n, USER_NAME() AS u FROM dbo.pam_invoices", true)
+	if err != nil || res.Rows[0][0] != int64(3) || res.Rows[0][1] != e.Login {
+		t.Fatalf("a read as the minted login: %v %v", res.Rows, err)
+	}
+	// The template's rights and no more: no write, even asked for one.
+	if _, err := c.Query(ctx, leg, "UPDATE dbo.pam_invoices SET name = N'minted' WHERE id = 3", false); err == nil {
+		t.Fatal("the minted login wrote")
+	}
+	if fx.Count(t, "name = N'minted'") != 0 {
+		t.Fatal("a write by the minted login landed")
+	}
+	// Dropped once its session is gone (the server may take a moment to
+	// close it), it cannot log in; a second drop is a no-op.
+	var drop error
+	for i := 0; i < 20; i++ {
+		if drop = c.DropLogin(ctx, e); drop == nil {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if drop != nil {
+		t.Fatalf("dropping: %v", drop)
+	}
+	if _, err := c.Query(ctx, leg, "SELECT 1 AS one", true); err == nil || !strings.Contains(err.Error(), "db auth failed") {
+		t.Fatalf("the dropped login: %v", err)
+	}
+	if err := c.DropLogin(ctx, e); err != nil {
+		t.Fatalf("a second drop: %v", err)
+	}
+	var gone bool
+	if err := fx.Admin.QueryRowContext(ctx, "SELECT CASE WHEN SUSER_ID(N'"+e.Login+"') IS NULL AND DATABASE_PRINCIPAL_ID(N'"+e.Login+"') IS NULL THEN 1 ELSE 0 END").Scan(&gone); err != nil || !gone {
+		t.Fatalf("the login and user are still there (%v)", err)
+	}
+}

@@ -28,7 +28,13 @@ const (
 	ActionAgentFirstUse = "agent.first_use"
 	// ActionAgentIdle is an agent left unused past the notice threshold
 	// (Phase 59); a disable for idleness is agent.disable with reason:idle.
-	ActionAgentIdle       = "agent.idle"
+	ActionAgentIdle = "agent.idle"
+	// ActionK8sTokenIssued records a per-call service-account token minted
+	// through TokenRequest (Phase 60), before it is used.
+	ActionK8sTokenIssued = "k8s.token_issued"
+	// ActionDBLoginDropped is a per-call SQL Server login a sweep dropped
+	// after its call's own drop failed (Phase 60).
+	ActionDBLoginDropped  = "db.login_dropped"
 	ActionApprovalGranted = "broker.approval.granted"
 	ActionApprovalDenied  = "broker.approval.denied"
 	ActionApprovalRefused = "broker.approval.refused"

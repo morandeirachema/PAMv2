@@ -4,20 +4,30 @@
 // record of every request it saw. It is enough of the API for discovery
 // (Phase 37) and the k8s_* tools (Phase 40), and answers 404 or 405 to
 // everything else — exec, attach, port-forward and proxy included.
+//
+// Since Phase 60 it also mints: a minting bearer (AllowMinting) may ask the
+// TokenRequest subresource for tokens of the service accounts it names, and
+// nothing else (403, as RBAC granting only serviceaccounts/token answers);
+// each token it issues is accepted until it expires, by the server's clock
+// (SetNow).
 package k8stest
 
 import (
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamvmcp/internal/k8s"
 )
@@ -43,6 +53,54 @@ type Server struct {
 	logs     map[string]string
 	pageSize int
 	reqs     []Request
+	// minting: a minting bearer and the service accounts it may mint for
+	// ("namespace/name"); issued: every token minted, by token.
+	minters map[string][]string
+	issued  map[string]Minted
+	now     func() time.Time
+}
+
+// Minted is one token the server issued through TokenRequest.
+type Minted struct {
+	Token          string
+	ServiceAccount string // namespace/name
+	Seconds        int
+	ExpiresAt      time.Time
+}
+
+// AllowMinting lets bearer ask TokenRequest for the named service accounts
+// ("namespace/name"), and nothing else.
+func (s *Server) AllowMinting(bearer string, serviceAccounts ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.minters == nil {
+		s.minters = map[string][]string{}
+	}
+	s.minters[bearer] = append(s.minters[bearer], serviceAccounts...)
+}
+
+// Minted returns every token issued, in order.
+func (s *Server) Minted() []Minted {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Minted, 0, len(s.issued))
+	for _, m := range s.issued {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ExpiresAt.Before(out[j].ExpiresAt) || (out[i].ExpiresAt.Equal(out[j].ExpiresAt) && out[i].Token < out[j].Token)
+	})
+	return out
+}
+
+// SetNow sets the clock issued tokens expire by.
+func (s *Server) SetNow(now func() time.Time) { s.mu.Lock(); s.now = now; s.mu.Unlock() }
+
+func (s *Server) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // New starts a server that accepts only `Bearer <token>`.
@@ -160,13 +218,40 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.reqs = append(s.reqs, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Auth: r.Header.Get("Authorization"),
 		ContentType: r.Header.Get("Content-Type"), Body: string(body)})
 	token := s.token
+	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	mints, minter := s.minters[bearer]
+	issued, isIssued := s.issued[bearer]
+	now := s.clock()
 	s.mu.Unlock()
 
-	if r.Header.Get("Authorization") != "Bearer "+token {
+	prefix, segs, ok := route(r.URL.EscapedPath())
+	switch {
+	case bearer == "" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "):
+		status(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized")
+		return
+	case minter:
+		// A minting bearer may create tokens for its service accounts, and do
+		// nothing else.
+		if ok && r.Method == http.MethodPost && prefix == "/api/v1" && len(segs) == 5 && segs[0] == "namespaces" && segs[2] == "serviceaccounts" && segs[4] == "token" {
+			sa := segs[1] + "/" + segs[3]
+			for _, allowed := range mints {
+				if allowed == sa {
+					s.tokenRequest(w, sa, body, now)
+					return
+				}
+			}
+		}
+		status(w, http.StatusForbidden, "Forbidden", "the minting service account may only create tokens for its service accounts")
+		return
+	case isIssued:
+		if !now.Before(issued.ExpiresAt) {
+			status(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized: the token has expired")
+			return
+		}
+	case bearer != token:
 		status(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized")
 		return
 	}
-	prefix, segs, ok := route(r.URL.EscapedPath())
 	if !ok {
 		notFound(w)
 		return
@@ -311,6 +396,9 @@ func (s *Server) log(w http.ResponseWriter, r *http.Request, ns, pod string) {
 		notFound(w)
 		return
 	}
+	// A log may echo the bearer that read it ({{bearer}}): an application
+	// that logs its credential, whatever token the reader presented.
+	text = strings.ReplaceAll(text, "{{bearer}}", strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	if n, err := strconv.Atoi(r.URL.Query().Get("tailLines")); err == nil && n >= 0 {
 		lines := strings.SplitAfter(text, "\n")
 		if lines[len(lines)-1] == "" {
@@ -398,6 +486,42 @@ func selects(sel string, labels map[string]string) bool {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// tokenRequest answers POST …/serviceaccounts/<name>/token: a fresh token for
+// the service account, valid for spec.expirationSeconds (at least ten minutes,
+// as the API server requires).
+func (s *Server) tokenRequest(w http.ResponseWriter, sa string, body []byte, now time.Time) {
+	var in struct {
+		APIVersion string `json:"apiVersion"`
+		Kind       string `json:"kind"`
+		Spec       struct {
+			ExpirationSeconds int `json:"expirationSeconds"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil || in.Kind != "TokenRequest" || in.APIVersion != "authentication.k8s.io/v1" {
+		status(w, http.StatusBadRequest, "BadRequest", "a TokenRequest of authentication.k8s.io/v1 is required")
+		return
+	}
+	if in.Spec.ExpirationSeconds < 600 {
+		status(w, http.StatusUnprocessableEntity, "Invalid", "spec.expirationSeconds: Invalid value: may not specify a duration less than 10 minutes")
+		return
+	}
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	m := Minted{Token: "minted-" + hex.EncodeToString(b), ServiceAccount: sa, Seconds: in.Spec.ExpirationSeconds,
+		ExpiresAt: now.Add(time.Duration(in.Spec.ExpirationSeconds) * time.Second).UTC().Truncate(time.Second)}
+	s.mu.Lock()
+	if s.issued == nil {
+		s.issued = map[string]Minted{}
+	}
+	s.issued[m.Token] = m
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest",
+		"spec":   map[string]any{"expirationSeconds": in.Spec.ExpirationSeconds},
+		"status": map[string]any{"token": m.Token, "expirationTimestamp": m.ExpiresAt.Format(time.RFC3339)}})
 }
 
 func notFound(w http.ResponseWriter) {

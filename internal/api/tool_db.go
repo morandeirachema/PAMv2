@@ -88,7 +88,10 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		App: dbexec.AppName(p.Name, broker.CallIDOf(ctx))}
 	data := map[string]any{"target": target.Name, "database": target.Database, "username": cred.Username, "mode": modeName(readOnly)}
 	var res dbexec.Result
-	if target.Kind == store.TargetKindMSSQL {
+	if target.Kind == store.TargetKindMSSQL && cred.Kind == store.CredEphemeralRole {
+		res, err = t.runMSSQLEphemeral(ctx, p.Name, target, cred, mssqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
+			User: cred.Username, Secret: secret, CA: []byte(target.CA), App: leg.App}, sql, readOnly, data)
+	} else if target.Kind == store.TargetKindMSSQL {
 		res, err = t.s.opts.MSSQL.Query(ctx, mssqlexec.Leg{Host: target.Host, Port: target.Port, Database: target.Database,
 			User: cred.Username, Secret: secret, ReadAs: cred.Template, CA: []byte(target.CA), App: leg.App}, sql, readOnly)
 		if readOnly {
@@ -144,6 +147,48 @@ func (t *dbQueryTool) runEphemeral(ctx context.Context, agent string, target *st
 	leg := admin
 	leg.User, leg.Secret = e.Role, e.Password
 	return db.QueryLeg(ctx, leg, sql, readOnly)
+}
+
+// newLoginPassword makes a minted SQL Server login's password; a variable
+// only so a test can know it and prove it never leaves the call.
+var newLoginPassword = mssqlexec.NewLoginPassword
+
+// runMSSQLEphemeral runs the statement as a SQL Server login minted for this
+// call alone (Phase 60), in the credential's template role. The login is
+// recorded as a pending drop before it is created, so neither a failed drop
+// nor a crash can leave it unrecorded; the row is deleted once the login is
+// dropped, and a drop that fails is recorded, alerted, and retried by
+// SweepPendingDrops. A login that cannot be recorded is not created.
+func (t *dbQueryTool) runMSSQLEphemeral(ctx context.Context, agent string, target *store.Target, cred *store.Credential, admin mssqlexec.Leg, sql string, readOnly bool, data map[string]any) (dbexec.Result, error) {
+	call := broker.CallIDOf(ctx)
+	e := mssqlexec.Ephemeral{Admin: admin, Template: cred.Template, Login: mssqlexec.LoginName(call), Password: newLoginPassword()}
+	broker.MarkOpened(ctx, e.Password)
+	pending := &store.PendingDrop{TargetID: target.ID, CredentialID: cred.ID, Login: e.Login, CallID: call}
+	if err := t.s.store.AddPendingDrop(ctx, pending); err != nil {
+		return dbexec.Result{}, errors.New("the login this call would mint cannot be recorded; call refused")
+	}
+	if err := t.s.opts.MSSQL.CreateLogin(ctx, e); err != nil {
+		t.s.forgetPending(context.WithoutCancel(ctx), pending)
+		return dbexec.Result{}, err
+	}
+	defer func() {
+		dctx := context.WithoutCancel(ctx)
+		if err := t.s.opts.MSSQL.DropLogin(dctx, e); err != nil {
+			detail := fmt.Sprintf("target:%s login:%s template:%s call:%s agent:%s reason:%s",
+				broker.Field(target.Name, 64), e.Login, broker.Field(cred.Template, 64), call, broker.Field(agent, 64), broker.Field(err.Error(), 200))
+			t.s.audit(dctx, "system", store.ActionDBRoleDropFailed, detail)
+			t.s.alert(dctx, store.ActionDBRoleDropFailed, "system", detail+"; a sweep drops it again")
+			if err := t.s.store.NotePendingDropFailed(dctx, pending.ID, err.Error()); err != nil {
+				t.s.log.Error("pending drop not updated; the sweep still finds it", "login", e.Login, "err", err)
+			}
+			return
+		}
+		t.s.forgetPending(dctx, pending)
+	}()
+	data["username"], data["template"] = e.Login, cred.Template
+	leg := admin
+	leg.User, leg.Secret, leg.Minted = e.Login, e.Password, true
+	return t.s.opts.MSSQL.Query(ctx, leg, sql, readOnly)
 }
 
 func modeName(readOnly bool) string {

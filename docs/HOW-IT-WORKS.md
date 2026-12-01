@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -639,6 +639,13 @@ rolled back whatever the statement did. TLS on every byte: `verify` (default), `
 8.0) or `require`; there is no plaintext mode. SQL authentication only: a login containing a
 backslash, which would make the driver attempt NTLM, is refused.
 
+With an `ephemeral_role` credential (Phase 60) no standing login runs the statement. The
+vaulted administrative login creates `pam_<call id>` with a random password in the template
+role, the statement runs as it (`read_only` with its own rights, so no impersonation), and the
+login is dropped. SQL Server logins never expire, so each is written down as a pending drop
+before it is created and crossed off after it is dropped; a sweep drops whatever a failed drop
+or a crash left, one replica at a time, until it is gone.
+
 ### 9.4 `http_call` (`api/tool_http.go`, `httpexec`)
 
 The administrator registers a base URL and an allow list of `METHOD /path/pattern` entries
@@ -659,7 +666,11 @@ cannot travel anywhere else. A non-2xx status is a result. A request outside the
 
 ### 9.5 The Kubernetes tools (`api/tool_k8s.go`, `k8s/tools.go`)
 
-Three operations with a vaulted service-account token:
+Three operations with a vaulted service-account token, or, with a `k8s_token_request` credential
+(Phase 60), a token minted for each call: the vaulted token belongs to a service account that
+may only create tokens for the one the calls run as, and TokenRequest gives each call that
+account's token for ten minutes, recorded (`k8s.token_issued`) before it is used and kept
+nowhere:
 
 - `k8s_get`: one object, or one page (at most 500) of a kind from a fixed table of 18 namespaced
   kinds. **Secrets are not in the table.**
@@ -1430,6 +1441,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 60 (v0.1.61): §9.3 a login per call on SQL Server; §9.5 a token per call on Kubernetes. |
 | 2026-12-01 | Phase 59 (v0.1.60): §14.4.1 what each agent uses (the activity map, the least policy, first use, idle agents); §14.4 two findings from the record; §13 the first-use weight; §12.5 the detection rules. |
 | 2026-12-01 | Phase 58 (v0.1.59): §9.7 a plan approved once, and policy asked again at the approval. |
 | 2026-11-30 | Phase 57 (v0.1.58): §9.7 signals from the identity provider and a stop for one run. |

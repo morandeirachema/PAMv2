@@ -175,6 +175,10 @@ type Leg struct {
 	// App is the application name the server shows in sys.dm_exec_sessions;
 	// empty means "pamvmcp db_query".
 	App string
+	// Minted is a login made for this call alone (Phase 60): it holds only
+	// its template role's rights, so read_only runs with them, without
+	// EXECUTE AS; the plan check and the rollback hold as always.
+	Minted bool
 }
 
 // hostRE is a DNS name: no instance (`host\instance`), port, path or space.
@@ -303,7 +307,7 @@ func (c Config) Query(ctx context.Context, leg Leg, query string, readOnly bool)
 	if err := Precheck(query); err != nil {
 		return dbexec.Result{}, err
 	}
-	if readOnly && !ValidReadAs(leg.ReadAs) {
+	if readOnly && !leg.Minted && !ValidReadAs(leg.ReadAs) {
 		return dbexec.Result{}, errors.New("this credential names no read-only user, so read_only cannot run on it")
 	}
 	cfg, err := c.dsn(leg, readOnly)
@@ -327,7 +331,7 @@ func (c Config) Query(ctx context.Context, leg Leg, query string, readOnly bool)
 	// victim, never the application's. SQL Server has no server-side
 	// statement timeout; the driver cancels at the deadline with an attention.
 	setup := fmt.Sprintf("SET XACT_ABORT ON; SET NOCOUNT OFF; SET IMPLICIT_TRANSACTIONS OFF; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT %d;", c.timeout().Milliseconds())
-	if readOnly {
+	if readOnly && !leg.Minted {
 		// Before the plan is asked for, so even compiling the statement is
 		// done with the reader's privileges; NO REVERT, so nothing on this
 		// connection can step back to the login's.

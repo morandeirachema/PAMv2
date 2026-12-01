@@ -16,36 +16,37 @@ import (
 
 // Memstore implements store.Store behind one mutex.
 type Memstore struct {
-	mu          sync.Mutex
-	nextID      int64
-	targets     map[int64]store.Target
-	creds       map[int64]store.Credential
-	agentKeys   map[int64]store.AgentKey
-	grants      map[int64]store.TargetGrant
-	users       map[int64]store.User
-	audit       []store.AuditEvent
-	chain       []store.ChainEvent
-	tokens      map[string]store.ResumeToken
-	pins        map[int64][]store.UpstreamPin
-	pinsGen     int64 // bumped on every pin mutation so PinsVersion moves even within one nanosecond
-	parked      map[string]store.ParkedCall
-	outcomes    map[string]outcomeRow
-	callArgs    map[string]json.RawMessage
-	keyMaterial map[string]string
-	settings    map[string]string
-	certs       map[string]store.Certification // Phase 25, keyed kind:id
-	delegations map[int64]store.Delegation     // Phase 31
-	results     map[string]store.CallResult    // Phase 32, keyed by call id
-	links       map[string]store.ApprovalLink  // Phase 38, keyed by jti
-	logins      map[string]store.OAuthLogin    // Phase 48, keyed by state hash
-	subjects    map[int64]store.UserSubject    // Phase 50
-	signins     map[string]store.SignInState   // Phase 52, keyed by state hash
-	modernRuns  map[string]modernRun           // Phase 55, keyed by run key
-	stoppedRuns map[string]store.StoppedRun    // Phase 57
-	signals     map[signalKey]store.SubjectSignal
-	spentSETs   map[signalKey]time.Time
-	plans       map[string]store.Plan     // Phase 58, by the request_plan call
-	usage       map[usageKey]*store.Usage // Phase 59, made on first use
+	mu           sync.Mutex
+	nextID       int64
+	targets      map[int64]store.Target
+	creds        map[int64]store.Credential
+	agentKeys    map[int64]store.AgentKey
+	grants       map[int64]store.TargetGrant
+	users        map[int64]store.User
+	audit        []store.AuditEvent
+	chain        []store.ChainEvent
+	tokens       map[string]store.ResumeToken
+	pins         map[int64][]store.UpstreamPin
+	pinsGen      int64 // bumped on every pin mutation so PinsVersion moves even within one nanosecond
+	parked       map[string]store.ParkedCall
+	outcomes     map[string]outcomeRow
+	callArgs     map[string]json.RawMessage
+	keyMaterial  map[string]string
+	settings     map[string]string
+	certs        map[string]store.Certification // Phase 25, keyed kind:id
+	delegations  map[int64]store.Delegation     // Phase 31
+	results      map[string]store.CallResult    // Phase 32, keyed by call id
+	links        map[string]store.ApprovalLink  // Phase 38, keyed by jti
+	logins       map[string]store.OAuthLogin    // Phase 48, keyed by state hash
+	subjects     map[int64]store.UserSubject    // Phase 50
+	signins      map[string]store.SignInState   // Phase 52, keyed by state hash
+	modernRuns   map[string]modernRun           // Phase 55, keyed by run key
+	stoppedRuns  map[string]store.StoppedRun    // Phase 57
+	signals      map[signalKey]store.SubjectSignal
+	spentSETs    map[signalKey]time.Time
+	plans        map[string]store.Plan       // Phase 58, by the request_plan call
+	usage        map[usageKey]*store.Usage   // Phase 59, made on first use
+	pendingDrops map[int64]store.PendingDrop // Phase 60, made on first use
 }
 
 // New returns an empty store.

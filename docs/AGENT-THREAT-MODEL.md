@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–59 shipped (v0.1.60); controls below name the phase that
+> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -45,6 +45,7 @@ by *what policy allows*.
 | Persistence after refusals | an agent (or whoever drives it) keeps probing after denials and blocked commands | the record scores every agent by actor (denials, failures, blocked commands, refusals, redactions); at an operator's threshold it is suspended at the signal that crossed it, parked calls withdrawn, the trail and the operator told (24) |
 | Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25); a password past `PAM_ROTATE_AFTER_DAYS` is a finding whose revoke rotates it on the target (36) |
 | Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing. Where a password must remain, it is rotated on the host or database (36): set over a session the old one opened, proven by a fresh login before the vault follows, never seen by anyone; a copy harvested before a rotation dies with it |
+| Standing cluster and database credentials | a vaulted service-account token or SQL login works for whoever holds it until someone replaces it; a stolen copy, or a leak of the vault's key, opens the cluster or the database | `k8s_token_request` (60): the vault holds a token that only mints, and each call runs on its own token for ten minutes, recorded before use and stored nowhere; `ephemeral_role` on SQL Server (60), as on PostgreSQL (35): a login per call in a template role, dropped after, recorded so that no login outlives the record of it |
 
 ## MCP-specific threats → controls
 
@@ -172,6 +173,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 60 (v0.1.61).** One row: standing cluster and database credentials (a token minted per call; a SQL Server login per call). |
 | 2026-12-01 | **Phase 59 (v0.1.60).** Three rows: over-privilege nobody sees (the activity map and the least policy), behavioural drift (the first-use signal), and dormant agent identities (idle agents noticed and disabled). |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Three rows: approval fatigue (a plan approved once, each step once and only as written), an approval outliving the policy (policy asked again when an approved call runs), and persuasion of the approver (the registered purpose beside the agent's words). |
 | 2026-11-30 | **Phase 57 (v0.1.58).** Two rows: one conversation gone wrong (a stop for one run) and a session revoked at the identity provider but still used here (OpenID Shared Signals). |
