@@ -70,6 +70,10 @@ with:
 .github/scripts/vendor-watch.sh .github/vendor-watch.json   # needs curl and jq
 ```
 
+A pull request that changes the baseline, the script or the workflow runs the
+check too (without opening an issue), so a mistake in any of them shows up in
+that pull request.
+
 The workflow reads nothing; a pass is a person's work:
 
 1. Read each release, feature by feature. Prefer release notes and
