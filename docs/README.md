@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–302, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–303, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 303 (workload identity for applications) documented: ARCHITECTURE-LOW-LEVEL (§4, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §4 and §7, CODE-GUIDE, BACKUP-AND-RESTORE (`0073`), deploy examples, README Tier 11 row 9 — the tier's last. |
 | 2026-12-01 | Phase 302 (secret history, with revert) documented: ARCHITECTURE-LOW-LEVEL (§4, §5, change log, store count), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §4 and §7, CODE-GUIDE, BACKUP-AND-RESTORE (`0072`), deploy examples, README Tier 11 row 8. |
 | 2026-12-01 | Phase 301 (a justification before connecting) documented: ARCHITECTURE-LOW-LEVEL (§4, §5, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §4 and §7, USER-GUIDE, CODE-GUIDE, BACKUP-AND-RESTORE (`0071`), deploy examples, README Tier 11 row 7. |
 | 2026-12-01 | Phase 300 (session ids for API-hosted sessions) documented: ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.2 and §9.3e, CODE-GUIDE, README Tier 11 row 3. |

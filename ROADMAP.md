@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–302 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–303 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,74 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 303 — Workload identity for the application-secrets API (Tier 11, row 9) ✅
+
+*Tier 11's ninth and last row, from BeyondTrust Pathfinder 26.2: a service
+presents an OIDC token from a trusted issuer — GitHub Actions, Entra, Okta —
+instead of holding a platform credential. PAMv1's application-secrets API
+(Phase 24) was careful about everything except how the application proves
+who it is: a long-lived bearer key, written into a pipeline's settings,
+whose only job is to fetch other secrets. An AI agent could present a
+SPIFFE identity; an application could present nothing short-lived.*
+
+- [x] **One trusted issuer, from configuration.** `PAM_APP_OIDC_ISSUER`,
+  `PAM_APP_OIDC_AUDIENCE` (required) and optionally `PAM_APP_OIDC_JWKS_URL`.
+  The issuer and the key address must be `https://`, and the setting needs
+  `PAM_APP_SECRETS_ENABLED`.
+- [x] **The keys are never taken from the token.** They are fetched from the
+  configured address, or from the configured issuer's own discovery
+  document — so a token cannot name its own verifier. Cached for five
+  minutes; an unknown key id forces one fresh fetch, at most once a minute,
+  so an issuer's key rotation is followed and a stream of forged tokens
+  cannot turn PAMv1 into a request generator aimed at the issuer.
+- [x] **What a token must be**: RS256, signed by one of those keys; `iss`
+  exactly the trusted issuer; `aud` containing the configured audience —
+  not optional, or a token the same issuer minted for any other service
+  would be a token for PAMv1; an `exp` (60 s leeway) and, if present, an
+  `nbf`; and a `sub`.
+- [x] **Which application**: the one whose `oidc_subject` equals `sub`,
+  exactly (`app_keys.oidc_subject`, migration `0073`, unique where set). No
+  patterns: `repo:acme/billing*` also matches `repo:acme/billing-evil`.
+- [x] **A workload-bound application has no key.** `POST /v1/apps` with
+  `oidc_subject` returns no token; nothing is left in the pipeline to
+  steal, rotate or forget. Keyed applications work exactly as before, side
+  by side.
+- [x] **Everything after authentication is unchanged**: default-deny grants,
+  the fail-closed retrieval audit — which now says `auth:oidc` — and the
+  refusal to deliver a TOTP seed or a secret-less credential.
+- [x] **One refusal.** Every bad token is the same `401 invalid application
+  credential`, throttled and audited like a guessed key; the reason is in
+  the server log.
+- [x] **Console.** *Create Application* gains **OIDC subject**; the list shows
+  what each application authenticates with.
+- [x] **Proven** against an in-process issuer that serves a real JWKS and
+  signs real RS256 tokens: a workload fetches its granted secret and four
+  fetches cost one JWKS request; twelve bad tokens are each refused — wrong
+  or missing audience, another issuer's name, expired, no expiry, not yet
+  valid, an unbound subject, a subject that only starts the same, no
+  subject, another key, `alg: none`, a tampered payload; a subject cannot be
+  bound twice; the keys are discovered when no address is configured; and a
+  token signed by the issuer's new key is accepted after exactly one
+  refetch. The console form was driven in a real browser, which found that
+  the list was not refreshed after a create — fixed, for keyed applications
+  too.
+- [x] **Living docs**: low-level (§4 env, change log), high-level,
+  ADMIN-GUIDE (*Workload identity instead of a key*), CODE-GUIDE,
+  BACKUP-AND-RESTORE (`0073`), deploy examples, README Tier 11 row.
+
+Limits, stated. One issuer and one audience per deployment. RS256 only —
+what GitHub Actions, Entra and Okta sign with. No token replay cache: a
+token is good until it expires, which is minutes for the issuers this is
+for, and the secret it fetches is the same on every use. Subjects match
+exactly, so an application is one branch, one environment or one service
+account; a second gets a second application. And **interop with a live
+issuer is not verified here** — the tests use an issuer in the same
+process; GitHub's and Entra's are documented to behave as it does.
+
+**With this, every row of Tier 11 has shipped.**
 
 ---
 

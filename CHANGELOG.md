@@ -20,6 +20,14 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Workload identity for the application-secrets API** (Phase 303). With
+  `PAM_APP_OIDC_ISSUER` and `PAM_APP_OIDC_AUDIENCE` (and optionally
+  `PAM_APP_OIDC_JWKS_URL`), an application can authenticate with a
+  short-lived OIDC token from one trusted issuer — a GitHub Actions job, a
+  cloud workload — instead of a stored bearer key. `POST /v1/apps` takes
+  `oidc_subject`, the exact `sub` such tokens carry, and returns no key for
+  that application. Keyed applications are unaffected. **Migration `0073`**
+  adds `app_keys.oidc_subject`.
 - **Secret history, with revert** (Phase 302, `PAM_SECRET_VERSIONS`, default
   0 = off, max 20). A rotation keeps the secret it replaces, encrypted
   exactly as it was. `GET /api/credentials/{id}/versions` lists what is kept
