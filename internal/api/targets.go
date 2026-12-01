@@ -26,7 +26,7 @@ var (
 	// extended to databases in Phase 129): neither stores a secret — the proxy
 	// mints a short-lived certificate, or provisions-and-drops an ephemeral
 	// database role, just-in-time instead.
-	validSecret = map[string]bool{store.SecretTypePassword: true, store.SecretTypeSSHKey: true, store.SecretTypeSSHCA: true, store.SecretTypeDBZSP: true, store.SecretTypeFile: true, store.SecretTypeK8sToken: true}
+	validSecret = map[string]bool{store.SecretTypePassword: true, store.SecretTypeSSHKey: true, store.SecretTypeSSHCA: true, store.SecretTypeDBZSP: true, store.SecretTypeFile: true, store.SecretTypeK8sToken: true, store.SecretTypeTOTP: true}
 )
 
 // validOverride reports whether v is "" (inherit) or a mode the rank map knows.

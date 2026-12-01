@@ -76,7 +76,14 @@ func (s *Server) discoverAccounts(w http.ResponseWriter, r *http.Request) {
 	for _, c := range creds {
 		managed[c.Username] = true
 	}
-	cred := creds[0]
+	// The scan logs in with a LOGIN credential (Phase 298); every vaulted
+	// account, whatever its kind, still counts as managed above.
+	login := store.LoginCredentials(creds)
+	if len(login) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "target has no credential")
+		return
+	}
+	cred := login[0]
 	actor := actorFrom(r.Context())
 
 	accounts, partial, err := s.runAccountScan(r.Context(), target, &cred, actor)

@@ -529,6 +529,12 @@ func (s *Server) checkoutCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "this credential has no stored secret (zero standing privilege); connect through the proxy")
 		return
 	}
+	// A checkout hands the secret to its holder and rotates it at check-in.
+	// A TOTP seed is never handed out and cannot be rotated from here (Phase 298).
+	if cred.YieldsCodes() {
+		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed; POST /api/credentials/{id}/totp")
+		return
+	}
 	var in checkoutIn
 	if r.ContentLength != 0 {
 		if !readJSON(w, r, &in) {

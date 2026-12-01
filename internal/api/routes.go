@@ -127,6 +127,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/credentials", s.authz(auth.CapManageCredentials, s.createCredential))
 	s.mux.Handle("GET /api/credentials", s.authz(auth.CapReadInventory, s.listCredentials))
 	s.mux.Handle("POST /api/credentials/{id}/reveal", s.authzExtOK(auth.CapRevealSecret, s.revealCredential)) // browser-extension tokens (Phase 147) reach only this route
+	s.mux.Handle("POST /api/credentials/{id}/totp", s.authz(auth.CapRevealSecret, s.totpCode))                // Phase 298: the current code of a TOTP credential; the seed never leaves
 	s.mux.Handle("POST /api/credentials/{id}/doublelock", s.authz(auth.CapRevealSecret, s.setDoubleLock))
 	s.mux.Handle("DELETE /api/credentials/{id}/doublelock", s.authz(auth.CapRevealSecret, s.clearDoubleLock))
 	s.mux.Handle("POST /api/credentials/{id}/rotate", s.authz(auth.CapManageCredentials, s.rotateCredentialHandler))
