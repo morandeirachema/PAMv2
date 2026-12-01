@@ -3,7 +3,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–60 (v0.1.61); G69–G72 are open, every other finding is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-01 · Reflects: Phases 0–60 (v0.1.61); every finding below is closed or being closed by Phase 61. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -31,7 +31,7 @@
 > method (G64–G68).
 >
 > **Review of 2026-12-01:** a code review of Phases 55–60 (`v0.1.55..v0.1.61`) by the same
-> method, with the 2026 incidents replayed as probes (G69–G72).
+> method, with the 2026 incidents replayed as probes (G69–G73).
 
 ## How to read this
 
@@ -1411,7 +1411,7 @@ roadmap names for Phases 55–60 (53). The phases introduced no difference. The 
 **Replayed** (the 2026 incidents the deep reading of 2026-11-30 named, each a test now):
 - a delayed rug pull;
 - a result that tells the agent to read an SSH key;
-- an approval bound to its contents, which found G71;
+- an approval bound to its contents, which found G71 and, once replayed, G73;
 - a kill that cascades through delegations;
 - a delegated child that tries to reach beyond its subset.
 
@@ -1429,7 +1429,7 @@ Each finding was reproduced by a probe before it was recorded, as described unde
 | Critical | 0 | — |
 | High | 0 | — |
 | Medium | 0 | — |
-| Low | 3 | a modern client's plan stranded while it waits; a half-made SQL Server login loses its record; a parked call or a plan's step survives a re-pin of its upstream tool |
+| Low | 4 | a modern client's plan stranded while it waits; a half-made SQL Server login loses its record; a parked call or a plan's step survives a re-pin of its upstream tool; a collection's row names the digest of no arguments |
 | Hardening | 1 | a left-behind login the sweep can never drop is said only once |
 
 Verified sound (not findings):
@@ -1530,10 +1530,29 @@ drop the login by hand`) and alerts it, once; it goes on trying. Proof:
 `api.TestMSSQLLoginTheSweepCannotDropIsSaid` (five sweeps, exactly one more row, at the third
 attempt). It fails on the code before, where only the call's row says it.
 
+### G73. A collection's row names the digest of no arguments — closed (Phase 61)
+
+Low. Found replaying the incidents, after the review was recorded. Every chain row of a call
+carries `args_sha256`, the digest of its arguments, so a reviewer joins the rows of one call and
+fetches what was asked. The row an agent's collection writes (`broker.tool_call.resumed`, since
+Phase 4) was chained with no arguments, because the sealed outcome does not keep them: it carried
+the digest of `{}` and an empty summary. Nothing leaked, but the record said the approved call
+had been collected with other arguments than it ran with.
+
+Reproduced: a parked call approved and collected. Its pending, requested and executed rows
+carried one digest, its resumed row another, that of `{}`.
+
+*Closed:* the sealed outcome keeps the call's digest (`sealedOutcome.ArgsHash`, from the parked
+row), and the collection's row names it, with no summary, which it does not have. An outcome
+sealed before carries none and is written as before. Proof:
+`api.TestIncidentApprovalBoundToItsArguments` (every row of an approved, collected call names its
+digest; the host ran exactly its command). It fails on the code before.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | G73 found replaying the incidents, and closed. |
 | 2026-12-01 | Review of Phases 55–60 recorded: G69–G72, all open. |
 | 2026-11-30 | Phase 54 (v0.1.55) closes G64, G65, G66, G67 and G68, one commit each. |
 | 2026-11-30 | Review of Phases 52–53 recorded: G64–G68, all open. |
