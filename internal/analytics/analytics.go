@@ -145,6 +145,12 @@ type Signal struct {
 	Name   string `json:"name"`
 	Count  int    `json:"count"`
 	Points int    `json:"points"`
+	// Theme and Attack classify the signal (Phase 305): the kind of problem it
+	// is, and the id of the MITRE ATT&CK technique it is evidence of. They
+	// are copied from the catalog so a reader of one finding needs no second
+	// request; the full entry, with its remediation steps, is Describe(Name).
+	Theme  Theme  `json:"theme,omitempty"`
+	Attack string `json:"attack,omitempty"`
 }
 
 // Finding is the aggregate risk assessment for one actor over the scored window.
@@ -627,7 +633,11 @@ func (e *Engine) finding(actor string, pa *perActor) Finding {
 		if pts > e.cfg.PerSignalCap {
 			pts = e.cfg.PerSignalCap
 		}
-		f.Signals = append(f.Signals, Signal{Name: name, Count: count, Points: pts})
+		sig := Signal{Name: name, Count: count, Points: pts}
+		if info, ok := Describe(name); ok {
+			sig.Theme, sig.Attack = info.Theme, info.Attack.ID
+		}
+		f.Signals = append(f.Signals, sig)
 		f.Score += pts
 	}
 	add("break_glass", pa.counts["break_glass"], w.BreakGlass)

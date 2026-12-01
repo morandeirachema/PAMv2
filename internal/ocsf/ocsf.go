@@ -12,6 +12,7 @@ package ocsf
 import (
 	"strings"
 
+	"github.com/morandeirachema/pamv1/internal/analytics"
 	"github.com/morandeirachema/pamv1/internal/store"
 )
 
@@ -242,7 +243,16 @@ func FromAudit(e store.AuditEvent) map[string]any {
 		},
 	}
 	if finding {
-		ev["finding_info"] = map[string]any{"title": e.Action, "uid": e.ID}
+		info := map[string]any{"title": e.Action, "uid": e.ID}
+		// A risk finding names the signals that raised it, and each signal is
+		// evidence of one MITRE ATT&CK technique (Phase 305) — so the SIEM
+		// can file the finding under a technique instead of under a string.
+		// Only a risk finding gets this: for any other event the technique
+		// would be a guess, and this mapping does not guess.
+		if attacks := attacksOf(e); len(attacks) > 0 {
+			info["attacks"] = attacks
+		}
+		ev["finding_info"] = info
 	} else {
 		ev["api"] = map[string]any{
 			"operation": e.Action,
@@ -250,6 +260,33 @@ func FromAudit(e store.AuditEvent) map[string]any {
 		}
 	}
 	return ev
+}
+
+// attacksOf builds the OCSF `attacks` array for a risk finding from the
+// `signals:` field of its audit detail. Empty for every other event.
+func attacksOf(e store.AuditEvent) []map[string]any {
+	if e.Action != "analytics.risk_flagged" {
+		return nil
+	}
+	// The LAST ` signals:` in the detail, not the first. The detail begins
+	// with the actor's name, and a failed login records whatever name was
+	// presented — so a name like "x signals:vault_sweep=1" would otherwise
+	// let a stranger choose the technique a SIEM files the finding under.
+	// Nothing an actor controls comes after the real field.
+	i := strings.LastIndex(e.Detail, " signals:")
+	if i < 0 {
+		return nil
+	}
+	summary, _, _ := strings.Cut(e.Detail[i+len(" signals:"):], " ")
+	var out []map[string]any
+	for _, t := range analytics.TechniquesOf(summary) {
+		out = append(out, map[string]any{
+			"version":   analytics.AttackVersion,
+			"tactic":    map[string]any{"uid": t.TacticID, "name": t.Tactic},
+			"technique": map[string]any{"uid": t.ID, "name": t.Name, "src_url": t.Reference},
+		})
+	}
+	return out
 }
 
 // userTypeID classifies the actor: 1 System (machine identities), 2 User.

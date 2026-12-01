@@ -300,6 +300,8 @@ func (s *Server) routes() {
 	// audit trail. Read-only, so an auditor may review risk without changing state.
 	if s.analytics != nil {
 		s.mux.Handle("GET /api/analytics/risk", s.authz(auth.CapReadAudit, s.analyticsRisk))
+		// What each signal means and what to do about it (Phase 305).
+		s.mux.Handle("GET /api/analytics/signals", s.authz(auth.CapReadAudit, s.analyticsSignals))
 	}
 
 	// Application-secrets API (Phase 24, Tier-4): Conjur-style secret delivery for
