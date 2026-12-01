@@ -96,9 +96,11 @@ import (
 // AuditStore.FindAuditEvents (1) — FindAuditDetail for a caller that must
 // read the matching row rather than trust that one exists. Phase 294 added
 // LoginSessionStore.DeleteSessionByID (1) — revoke one login, by the id an
-// administrator or its owner sees in a list.
+// administrator or its owner sees in a list. Phase 295 added
+// RecordingCollectionStore (8) — named sets of recordings with their own
+// readers.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 245
+	const want = 253
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

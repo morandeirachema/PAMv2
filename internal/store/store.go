@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/morandeirachema/pamv1/internal/auditfmt"
 	"github.com/morandeirachema/pamv1/internal/timeframe"
+	"slices"
 	"strings"
 	"time"
 
@@ -2375,6 +2376,73 @@ type RestrictionRule struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// RecordingCollection is a named set of session recordings with its own
+// readers (Phase 295): the people in Members may replay exactly the
+// recordings in Recordings, and nothing else, without holding the estate-wide
+// `read_audit` capability. It is how an investigator or an external auditor
+// is given the evidence for one case instead of every session ever recorded.
+//
+// A collection grants nothing by existing: only a member reads through it,
+// only while it has not expired, and only the files it names. Recordings are
+// named, not copied — a recording later pruned or purged simply stops being
+// replayable, and the collection keeps the name as a record that it was once
+// evidence.
+type RecordingCollection struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	CreatedBy   string `json:"created_by"`
+	// ExpiresAt, when set, ends every member's access at that instant. The
+	// row is kept — who could read what, until when, is itself the record.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	// Recordings and Members are the collection's contents, sorted. Both are
+	// read with the row and never nil, so a caller cannot mistake "not
+	// loaded" for "empty".
+	Recordings []string `json:"recordings"`
+	Members    []string `json:"members"`
+}
+
+// Expired reports whether the collection's access has ended at now.
+func (c *RecordingCollection) Expired(now time.Time) bool {
+	return c.ExpiresAt != nil && !now.Before(*c.ExpiresAt)
+}
+
+// Admits reports whether username may replay recording through this
+// collection at now: a member, an unexpired collection, and a recording the
+// collection names. All three, in one place, so the list route and the replay
+// route cannot come to different answers.
+func (c *RecordingCollection) Admits(username, recording string, now time.Time) bool {
+	return !c.Expired(now) && slices.Contains(c.Members, username) && slices.Contains(c.Recordings, recording)
+}
+
+// RecordingCollectionStore holds recording collections, their recordings and
+// their members (Phase 295).
+type RecordingCollectionStore interface {
+	// CreateRecordingCollection inserts an empty collection, populating ID
+	// and CreatedAt; ErrConflict if the name is taken.
+	CreateRecordingCollection(ctx context.Context, c *RecordingCollection) error
+	// ListRecordingCollections returns every collection with its contents,
+	// ordered by ID.
+	ListRecordingCollections(ctx context.Context) ([]RecordingCollection, error)
+	// GetRecordingCollection returns one collection with its contents, or
+	// ErrNotFound.
+	GetRecordingCollection(ctx context.Context, id int64) (*RecordingCollection, error)
+	// DeleteRecordingCollection removes a collection with its contents, or
+	// ErrNotFound.
+	DeleteRecordingCollection(ctx context.Context, id int64) error
+	// AddRecordingCollectionItem names a recording in a collection:
+	// ErrNotFound if the collection is gone, ErrConflict if already named.
+	AddRecordingCollectionItem(ctx context.Context, id int64, recording, addedBy string) error
+	// RemoveRecordingCollectionItem takes a recording out, or ErrNotFound.
+	RemoveRecordingCollectionItem(ctx context.Context, id int64, recording string) error
+	// AddRecordingCollectionMember lets a username read the collection:
+	// ErrNotFound if the collection is gone, ErrConflict if already a member.
+	AddRecordingCollectionMember(ctx context.Context, id int64, username, addedBy string) error
+	// RemoveRecordingCollectionMember ends a username's access, or ErrNotFound.
+	RemoveRecordingCollectionMember(ctx context.Context, id int64, username string) error
+}
+
 // RestrictionStore holds the per-subject restriction rules (Phase 275).
 type RestrictionStore interface {
 	// CreateRestrictionRule inserts a rule, populating ID and CreatedAt.
@@ -2666,6 +2734,7 @@ type Store interface {
 	ProbeRuleStore
 	TargetHostKeyStore
 	RestrictionStore
+	RecordingCollectionStore
 	VendorStore
 	ShareInviteStore
 	ApprovalInviteStore

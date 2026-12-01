@@ -488,6 +488,16 @@ erDiagram
     arr_string Capabilities
     time_Time CreatedAt
   }
+  RecordingCollection {
+    int64 ID
+    string Name
+    string Description
+    string CreatedBy
+    ptr_time_Time ExpiresAt
+    time_Time CreatedAt
+    arr_string Recordings
+    arr_string Members
+  }
   RestrictionRule {
     int64 ID
     string SubjectType
