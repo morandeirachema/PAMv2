@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type Memstore struct {
 	probeRules       map[int64]store.ProbeRule
 	hostKeys         map[int64]store.TargetHostKey
 	restrictions     map[int64]store.RestrictionRule
+	recCollections   map[int64]store.RecordingCollection
 	brokerLog        []store.BrokerAuditEvent
 	brokerTok        map[string]store.BrokerToken
 	settings         map[string]store.Setting
@@ -106,6 +108,7 @@ func New() *Memstore {
 		probeRules:       make(map[int64]store.ProbeRule),
 		hostKeys:         make(map[int64]store.TargetHostKey),
 		restrictions:     make(map[int64]store.RestrictionRule),
+		recCollections:   make(map[int64]store.RecordingCollection),
 		brokerTok:        make(map[string]store.BrokerToken),
 		settings:         make(map[string]store.Setting),
 		keyMaterial:      make(map[string]string),
@@ -3077,6 +3080,118 @@ func (m *Memstore) ListRestrictionRules(_ context.Context) ([]store.RestrictionR
 // DeleteRestrictionRule removes a rule; ErrNotFound if absent.
 func (m *Memstore) DeleteRestrictionRule(_ context.Context, id int64) error {
 	return deleteRow(m, m.restrictions, id)
+}
+
+// cloneRecordingCollection copies a collection so a caller cannot reach the
+// stored slices; both come back non-nil, as pgstore's arrays do.
+func cloneRecordingCollection(c store.RecordingCollection) store.RecordingCollection {
+	c.Recordings = append([]string{}, c.Recordings...)
+	c.Members = append([]string{}, c.Members...)
+	if c.ExpiresAt != nil {
+		t := *c.ExpiresAt
+		c.ExpiresAt = &t
+	}
+	return c
+}
+
+// CreateRecordingCollection inserts an empty collection; ErrConflict if the
+// name is taken.
+func (m *Memstore) CreateRecordingCollection(_ context.Context, c *store.RecordingCollection) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, x := range m.recCollections {
+		if x.Name == c.Name {
+			return store.ErrConflict
+		}
+	}
+	c.ID = m.id()
+	c.CreatedAt = time.Now().UTC()
+	c.Recordings, c.Members = []string{}, []string{}
+	m.recCollections[c.ID] = cloneRecordingCollection(*c)
+	return nil
+}
+
+// ListRecordingCollections returns every collection with its contents, by ID.
+func (m *Memstore) ListRecordingCollections(_ context.Context) ([]store.RecordingCollection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]store.RecordingCollection, 0, len(m.recCollections))
+	for _, c := range m.recCollections {
+		out = append(out, cloneRecordingCollection(c))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// GetRecordingCollection returns one collection with its contents, or ErrNotFound.
+func (m *Memstore) GetRecordingCollection(_ context.Context, id int64) (*store.RecordingCollection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.recCollections[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	out := cloneRecordingCollection(c)
+	return &out, nil
+}
+
+// DeleteRecordingCollection removes a collection with its contents, or ErrNotFound.
+func (m *Memstore) DeleteRecordingCollection(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.recCollections[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.recCollections, id)
+	return nil
+}
+
+// editRecordingCollection applies one change to a collection's item or member
+// list — the four mutators differ only in which list and which direction.
+// add: ErrConflict if value is already there; remove: ErrNotFound if it is not.
+func (m *Memstore) editRecordingCollection(id int64, value string, add bool, list func(*store.RecordingCollection) *[]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.recCollections[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	c = cloneRecordingCollection(c)
+	l := list(&c)
+	i := slices.Index(*l, value)
+	switch {
+	case add && i >= 0:
+		return store.ErrConflict
+	case add:
+		*l = append(*l, value)
+		sort.Strings(*l) // pgstore reads them ORDER BY name
+	case i < 0:
+		return store.ErrNotFound
+	default:
+		*l = slices.Delete(*l, i, i+1)
+	}
+	m.recCollections[id] = c
+	return nil
+}
+
+// AddRecordingCollectionItem names a recording in a collection.
+func (m *Memstore) AddRecordingCollectionItem(_ context.Context, id int64, recording, _ string) error {
+	return m.editRecordingCollection(id, recording, true, func(c *store.RecordingCollection) *[]string { return &c.Recordings })
+}
+
+// RemoveRecordingCollectionItem takes a recording out of a collection.
+func (m *Memstore) RemoveRecordingCollectionItem(_ context.Context, id int64, recording string) error {
+	return m.editRecordingCollection(id, recording, false, func(c *store.RecordingCollection) *[]string { return &c.Recordings })
+}
+
+// AddRecordingCollectionMember lets a username read a collection.
+func (m *Memstore) AddRecordingCollectionMember(_ context.Context, id int64, username, _ string) error {
+	return m.editRecordingCollection(id, username, true, func(c *store.RecordingCollection) *[]string { return &c.Members })
+}
+
+// RemoveRecordingCollectionMember ends a username's access to a collection.
+func (m *Memstore) RemoveRecordingCollectionMember(_ context.Context, id int64, username string) error {
+	return m.editRecordingCollection(id, username, false, func(c *store.RecordingCollection) *[]string { return &c.Members })
 }
 
 // GetTargetHostKey returns the target's host-key pin, or ErrNotFound.

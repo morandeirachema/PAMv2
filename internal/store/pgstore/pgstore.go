@@ -2589,6 +2589,100 @@ func (s *PGStore) DeleteRestrictionRule(ctx context.Context, id int64) error {
 	return execExpectingRow(ctx, s.pool, `DELETE FROM restriction_rules WHERE id = $1`, id)
 }
 
+// recordingCollectionSelect reads a collection with its contents in one
+// statement. ARRAY(subquery) is an empty array, never NULL, for a collection
+// with nothing in it, and both lists come back sorted — the order memstore
+// keeps them in.
+const recordingCollectionSelect = `SELECT c.id, c.name, c.description, c.created_by, c.expires_at, c.created_at,
+	ARRAY(SELECT i.recording FROM recording_collection_items i WHERE i.collection_id = c.id ORDER BY i.recording),
+	ARRAY(SELECT m.username FROM recording_collection_members m WHERE m.collection_id = c.id ORDER BY m.username)
+	FROM recording_collections c`
+
+// scanRecordingCollection scans one recordingCollectionSelect row.
+func scanRecordingCollection(row pgx.CollectableRow) (store.RecordingCollection, error) {
+	var c store.RecordingCollection
+	err := row.Scan(&c.ID, &c.Name, &c.Description, &c.CreatedBy, &c.ExpiresAt, &c.CreatedAt, &c.Recordings, &c.Members)
+	if c.Recordings == nil {
+		c.Recordings = []string{}
+	}
+	if c.Members == nil {
+		c.Members = []string{}
+	}
+	return c, err
+}
+
+// CreateRecordingCollection inserts an empty collection; ErrConflict if the
+// name is taken.
+func (s *PGStore) CreateRecordingCollection(ctx context.Context, c *store.RecordingCollection) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO recording_collections (name, description, created_by, expires_at)
+		 VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
+		c.Name, c.Description, c.CreatedBy, c.ExpiresAt,
+	).Scan(&c.ID, &c.CreatedAt)
+	if pgCode(err) == pgUniqueViolation {
+		return store.ErrConflict
+	}
+	c.Recordings, c.Members = []string{}, []string{}
+	return err
+}
+
+// ListRecordingCollections returns every collection with its contents, by ID.
+func (s *PGStore) ListRecordingCollections(ctx context.Context) ([]store.RecordingCollection, error) {
+	rows, err := s.pool.Query(ctx, recordingCollectionSelect+` ORDER BY c.id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanRecordingCollection)
+}
+
+// GetRecordingCollection returns one collection with its contents, or ErrNotFound.
+func (s *PGStore) GetRecordingCollection(ctx context.Context, id int64) (*store.RecordingCollection, error) {
+	return getOne(ctx, s.pool, scanRecordingCollection, recordingCollectionSelect+` WHERE c.id = $1`, id)
+}
+
+// DeleteRecordingCollection removes a collection (its items and members
+// cascade), or ErrNotFound.
+func (s *PGStore) DeleteRecordingCollection(ctx context.Context, id int64) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM recording_collections WHERE id = $1`, id)
+}
+
+// addToRecordingCollection inserts one item or member row, mapping a missing
+// collection to ErrNotFound and a duplicate to ErrConflict.
+func (s *PGStore) addToRecordingCollection(ctx context.Context, sql string, id int64, value, addedBy string) error {
+	_, err := s.pool.Exec(ctx, sql, id, value, addedBy)
+	switch pgCode(err) {
+	case pgUniqueViolation:
+		return store.ErrConflict
+	case pgForeignKeyViolation:
+		return store.ErrNotFound
+	}
+	return err
+}
+
+// AddRecordingCollectionItem names a recording in a collection.
+func (s *PGStore) AddRecordingCollectionItem(ctx context.Context, id int64, recording, addedBy string) error {
+	return s.addToRecordingCollection(ctx,
+		`INSERT INTO recording_collection_items (collection_id, recording, added_by) VALUES ($1, $2, $3)`, id, recording, addedBy)
+}
+
+// RemoveRecordingCollectionItem takes a recording out of a collection, or ErrNotFound.
+func (s *PGStore) RemoveRecordingCollectionItem(ctx context.Context, id int64, recording string) error {
+	return execExpectingRow(ctx, s.pool,
+		`DELETE FROM recording_collection_items WHERE collection_id = $1 AND recording = $2`, id, recording)
+}
+
+// AddRecordingCollectionMember lets a username read a collection.
+func (s *PGStore) AddRecordingCollectionMember(ctx context.Context, id int64, username, addedBy string) error {
+	return s.addToRecordingCollection(ctx,
+		`INSERT INTO recording_collection_members (collection_id, username, added_by) VALUES ($1, $2, $3)`, id, username, addedBy)
+}
+
+// RemoveRecordingCollectionMember ends a username's access, or ErrNotFound.
+func (s *PGStore) RemoveRecordingCollectionMember(ctx context.Context, id int64, username string) error {
+	return execExpectingRow(ctx, s.pool,
+		`DELETE FROM recording_collection_members WHERE collection_id = $1 AND username = $2`, id, username)
+}
+
 // GetTargetHostKey returns the target's host-key pin, or ErrNotFound.
 func (s *PGStore) GetTargetHostKey(ctx context.Context, targetID int64) (*store.TargetHostKey, error) {
 	return getOne(ctx, s.pool, func(row pgx.CollectableRow) (store.TargetHostKey, error) {

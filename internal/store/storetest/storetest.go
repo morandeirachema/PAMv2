@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -2277,6 +2278,100 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	}
 	if _, err := st.GetScimKeyByTokenHash(ctx, "scimhash-disabled"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("disabled scim key must resolve as not found, got %v", err)
+	}
+
+	// --- recording collections (Phase 295) ---
+	rcExpiry := future.Truncate(time.Microsecond)
+	rc := &store.RecordingCollection{Name: "case-2026-041", Description: "the db-01 incident", CreatedBy: "admin", ExpiresAt: &rcExpiry}
+	if err := st.CreateRecordingCollection(ctx, rc); err != nil || rc.ID == 0 || rc.CreatedAt.IsZero() {
+		t.Fatalf("CreateRecordingCollection: %+v err %v", rc, err)
+	}
+	if err := st.CreateRecordingCollection(ctx, &store.RecordingCollection{Name: "case-2026-041"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second collection with the same name = %v, want ErrConflict", err)
+	}
+	rc2 := &store.RecordingCollection{Name: "empty-case", CreatedBy: "admin"}
+	if err := st.CreateRecordingCollection(ctx, rc2); err != nil {
+		t.Fatalf("CreateRecordingCollection(empty-case): %v", err)
+	}
+	// Contents: added out of order, read back sorted; duplicates conflict;
+	// a collection that does not exist is ErrNotFound, not a silent orphan.
+	for _, rec := range []string{"zeta.cast", "alpha.cast"} {
+		if err := st.AddRecordingCollectionItem(ctx, rc.ID, rec, "admin"); err != nil {
+			t.Fatalf("AddRecordingCollectionItem(%s): %v", rec, err)
+		}
+	}
+	for _, who := range []string{"vera", "ana"} {
+		if err := st.AddRecordingCollectionMember(ctx, rc.ID, who, "admin"); err != nil {
+			t.Fatalf("AddRecordingCollectionMember(%s): %v", who, err)
+		}
+	}
+	if err := st.AddRecordingCollectionItem(ctx, rc.ID, "alpha.cast", "admin"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("adding a recording twice = %v, want ErrConflict", err)
+	}
+	if err := st.AddRecordingCollectionMember(ctx, rc.ID, "ana", "admin"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("adding a member twice = %v, want ErrConflict", err)
+	}
+	if err := st.AddRecordingCollectionItem(ctx, 1<<40, "alpha.cast", "admin"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("adding a recording to a missing collection = %v, want ErrNotFound", err)
+	}
+	if err := st.AddRecordingCollectionMember(ctx, 1<<40, "ana", "admin"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("adding a member to a missing collection = %v, want ErrNotFound", err)
+	}
+	gotRC, err := st.GetRecordingCollection(ctx, rc.ID)
+	if err != nil || gotRC.Name != "case-2026-041" || gotRC.Description != "the db-01 incident" || gotRC.CreatedBy != "admin" ||
+		gotRC.ExpiresAt == nil || !gotRC.ExpiresAt.Equal(rcExpiry) ||
+		!slices.Equal(gotRC.Recordings, []string{"alpha.cast", "zeta.cast"}) || !slices.Equal(gotRC.Members, []string{"ana", "vera"}) {
+		t.Fatalf("GetRecordingCollection: %+v err %v", gotRC, err)
+	}
+	// The one rule every reader goes through.
+	if !gotRC.Admits("ana", "alpha.cast", now) || gotRC.Admits("ana", "other.cast", now) || gotRC.Admits("mallory", "alpha.cast", now) ||
+		gotRC.Admits("ana", "alpha.cast", rcExpiry) {
+		t.Fatalf("Admits: a member reads a named recording until expiry, and nothing else: %+v", gotRC)
+	}
+	// An empty collection reads back with EMPTY lists, never nil — in a list too.
+	rcList, err := st.ListRecordingCollections(ctx)
+	if err != nil || len(rcList) != 2 || rcList[0].ID != rc.ID || len(rcList[0].Recordings) != 2 ||
+		rcList[1].ID != rc2.ID || rcList[1].Recordings == nil || rcList[1].Members == nil ||
+		len(rcList[1].Recordings) != 0 || len(rcList[1].Members) != 0 || rcList[1].ExpiresAt != nil {
+		t.Fatalf("ListRecordingCollections: %+v err %v", rcList, err)
+	}
+	if err := st.RemoveRecordingCollectionItem(ctx, rc.ID, "zeta.cast"); err != nil {
+		t.Fatalf("RemoveRecordingCollectionItem: %v", err)
+	}
+	if err := st.RemoveRecordingCollectionItem(ctx, rc.ID, "zeta.cast"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("removing a recording twice = %v, want ErrNotFound", err)
+	}
+	if err := st.RemoveRecordingCollectionMember(ctx, rc.ID, "vera"); err != nil {
+		t.Fatalf("RemoveRecordingCollectionMember: %v", err)
+	}
+	if err := st.RemoveRecordingCollectionMember(ctx, rc.ID, "vera"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("removing a member twice = %v, want ErrNotFound", err)
+	}
+	if gotRC, err = st.GetRecordingCollection(ctx, rc.ID); err != nil ||
+		!slices.Equal(gotRC.Recordings, []string{"alpha.cast"}) || !slices.Equal(gotRC.Members, []string{"ana"}) {
+		t.Fatalf("after removals: %+v err %v", gotRC, err)
+	}
+	// Deleting a collection takes its contents; the name is free again.
+	if err := st.DeleteRecordingCollection(ctx, rc.ID); err != nil {
+		t.Fatalf("DeleteRecordingCollection: %v", err)
+	}
+	if err := st.DeleteRecordingCollection(ctx, rc.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleting a collection twice = %v, want ErrNotFound", err)
+	}
+	if _, err := st.GetRecordingCollection(ctx, rc.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a deleted collection still reads: %v", err)
+	}
+	rc3 := &store.RecordingCollection{Name: "case-2026-041", CreatedBy: "admin"}
+	if err := st.CreateRecordingCollection(ctx, rc3); err != nil {
+		t.Fatalf("re-creating a deleted collection's name: %v", err)
+	}
+	if again, err := st.GetRecordingCollection(ctx, rc3.ID); err != nil || len(again.Recordings) != 0 || len(again.Members) != 0 {
+		t.Fatalf("a re-created collection inherited contents: %+v err %v", again, err)
+	}
+	for _, id := range []int64{rc2.ID, rc3.ID} {
+		if err := st.DeleteRecordingCollection(ctx, id); err != nil {
+			t.Fatalf("cleanup DeleteRecordingCollection(%d): %v", id, err)
+		}
 	}
 
 	// --- restriction rules (Phase 275) ---
