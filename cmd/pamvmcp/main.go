@@ -361,6 +361,11 @@ func run() error {
 					} else if n > 0 {
 						log.Info("idle modern runs ended", "count", n)
 					}
+					// Questions to approvers' authenticators past their
+					// expiry (Phase 67).
+					if _, err := api.SweepBackchannel(ctx, st, now); err != nil {
+						log.Error("backchannel sweep failed", "err", err)
+					}
 					// Proofs of possession too old to be presented again
 					// (Phase 65).
 					if _, err := api.SweepProofs(ctx, st, now); err != nil {
@@ -580,6 +585,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Approvals on the approver's phone (Phase 67): the questions due are
+	// asked or polled every other second, while an issuer in force declares
+	// the channel. A question is polled no oftener than its provider allows:
+	// the tick only finds what is due.
+	go func() {
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				if !srv.BackchannelDeclared() {
+					continue
+				}
+				if _, err := srv.TickBackchannel(ctx, now); err != nil {
+					log.Error("backchannel tick failed", "err", err)
+				}
+			}
+		}
+	}()
 	// Per-call SQL Server logins left behind (Phase 60): a drop that failed,
 	// or a call that never came back, dropped again every minute.
 	go func() {

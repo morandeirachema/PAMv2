@@ -138,6 +138,9 @@ type PendingApproval struct {
 	// (Phase 19), beside what the agent says it is doing (filled by the api,
 	// which holds the registry).
 	AgentPurpose string `json:"agent_purpose,omitempty"`
+	// Asked names the approvers the call is being put to on their own
+	// authenticator (Phase 67; filled by the api).
+	Asked []string `json:"asked,omitempty"`
 }
 
 // WithApproval wires the approval flow: the store that holds tokens, parked

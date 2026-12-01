@@ -33,18 +33,19 @@ type Memstore struct {
 	callArgs     map[string]json.RawMessage
 	keyMaterial  map[string]string
 	settings     map[string]string
-	certs        map[string]store.Certification // Phase 25, keyed kind:id
-	delegations  map[int64]store.Delegation     // Phase 31
-	results      map[string]store.CallResult    // Phase 32, keyed by call id
-	links        map[string]store.ApprovalLink  // Phase 38, keyed by jti
-	logins       map[string]store.OAuthLogin    // Phase 48, keyed by state hash
-	subjects     map[int64]store.UserSubject    // Phase 50
-	signins      map[string]store.SignInState   // Phase 52, keyed by state hash
-	modernRuns   map[string]modernRun           // Phase 55, keyed by run key
-	stoppedRuns  map[string]store.StoppedRun    // Phase 57
-	budgets      map[budgetKey]int              // Phase 64
-	taints       map[string]store.RunTaint      // Phase 64
-	proofs       map[proofKey]time.Time         // Phase 65
+	certs        map[string]store.Certification     // Phase 25, keyed kind:id
+	delegations  map[int64]store.Delegation         // Phase 31
+	results      map[string]store.CallResult        // Phase 32, keyed by call id
+	links        map[string]store.ApprovalLink      // Phase 38, keyed by jti
+	backchannel  map[int64]store.BackchannelRequest // Phase 67
+	logins       map[string]store.OAuthLogin        // Phase 48, keyed by state hash
+	subjects     map[int64]store.UserSubject        // Phase 50
+	signins      map[string]store.SignInState       // Phase 52, keyed by state hash
+	modernRuns   map[string]modernRun               // Phase 55, keyed by run key
+	stoppedRuns  map[string]store.StoppedRun        // Phase 57
+	budgets      map[budgetKey]int                  // Phase 64
+	taints       map[string]store.RunTaint          // Phase 64
+	proofs       map[proofKey]time.Time             // Phase 65
 	signals      map[signalKey]store.SubjectSignal
 	spentSETs    map[signalKey]time.Time
 	plans        map[string]store.Plan       // Phase 58, by the request_plan call
@@ -71,6 +72,7 @@ func New() *Memstore {
 		callArgs:    map[string]json.RawMessage{},
 		results:     map[string]store.CallResult{},
 		links:       map[string]store.ApprovalLink{},
+		backchannel: map[int64]store.BackchannelRequest{},
 		logins:      map[string]store.OAuthLogin{},
 		subjects:    map[int64]store.UserSubject{},
 		signins:     map[string]store.SignInState{},

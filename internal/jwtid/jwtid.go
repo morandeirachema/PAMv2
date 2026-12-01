@@ -101,11 +101,45 @@ type Signals struct {
 // for a public one, which PKCE alone binds. Approvers set to ApproversProven
 // makes four-eyes require the proof: a call made for one of this issuer's
 // users is decided only by a human with a proven binding at it.
+//
+// Backchannel lets PAMvMCP ask this issuer's proven humans to decide a parked
+// call on their authenticator (Phase 67).
 type SignIn struct {
-	ClientID         string `yaml:"client_id"`
-	ClientSecretFile string `yaml:"client_secret_file"`
-	Approvers        string `yaml:"approvers"`
+	ClientID         string       `yaml:"client_id"`
+	ClientSecretFile string       `yaml:"client_secret_file"`
+	Approvers        string       `yaml:"approvers"`
+	Backchannel      *Backchannel `yaml:"backchannel"`
 }
+
+// Backchannel declares that the issuer offers OpenID Client-Initiated
+// Backchannel Authentication to the sign-in client, registered there for the
+// poll delivery mode (Phase 67). The client must be a confidential one: the
+// backchannel endpoint takes no request from a client it cannot authenticate.
+// Hint is how the provider is told whom to ask: HintSubject (the default)
+// sends the subject the human proved as `login_hint`; HintIssSub sends the
+// JSON object {"format":"iss_sub","iss":…,"sub":…}, for a provider that
+// takes that form.
+//
+// ExpirySeconds is the longest PAMvMCP asks the provider to keep one
+// question open (`requested_expiry`); left out, DefaultBackchannelExpiry. A
+// question is never asked to outlive the call it is about.
+type Backchannel struct {
+	Hint          string `yaml:"hint"`
+	ExpirySeconds int    `yaml:"expiry_seconds"`
+}
+
+// DefaultBackchannelExpiry is how long a question is asked to stay open when
+// the issuer does not say, and MaxBackchannelExpiry the most it may say.
+const (
+	DefaultBackchannelExpiry = 5 * time.Minute
+	MaxBackchannelExpiry     = 72 * time.Hour
+)
+
+// The forms of Backchannel.Hint.
+const (
+	HintSubject = "sub"
+	HintIssSub  = "iss_sub"
+)
 
 // ApproversProven is the one value of SignIn.Approvers besides leaving it out.
 const ApproversProven = "proven"
@@ -118,7 +152,12 @@ type SignInClient struct {
 	ClientID        string
 	ClientSecret    string
 	ApproversProven bool
-	HTTP            *http.Client
+	// Backchannel is set when the issuer declares `backchannel:` (Phase 67),
+	// and BackchannelHint is then HintSubject or HintIssSub.
+	Backchannel       bool
+	BackchannelHint   string
+	BackchannelExpiry time.Duration
+	HTTP              *http.Client
 }
 
 // Scope policies an issuer may declare.
@@ -293,6 +332,15 @@ func New(issuers []Issuer) (*Verifier, error) {
 					return nil, fmt.Errorf("jwtid: issuer %q: signin.client_secret_file is empty", is.Issuer)
 				}
 			}
+			if bc := is.SignIn.Backchannel; bc != nil {
+				sc.Backchannel, sc.BackchannelHint, sc.BackchannelExpiry = true, bc.Hint, time.Duration(bc.ExpirySeconds)*time.Second
+				if sc.BackchannelHint == "" {
+					sc.BackchannelHint = HintSubject
+				}
+				if sc.BackchannelExpiry == 0 {
+					sc.BackchannelExpiry = DefaultBackchannelExpiry
+				}
+			}
 			st.signin = sc
 		}
 		if is.JWKSFile != "" {
@@ -391,6 +439,18 @@ func validate(is Issuer) error {
 		case !WebURL(is.Issuer):
 			// Discovery is at <issuer>/.well-known/openid-configuration.
 			return fmt.Errorf("jwtid: issuer %q: signin needs an issuer that is an https URL (http only on loopback): its discovery document is read from there", is.Issuer)
+		}
+		if bc := si.Backchannel; bc != nil {
+			switch {
+			case si.ClientSecretFile == "":
+				// CIBA Core §7.1: the client MUST authenticate to the
+				// backchannel authentication endpoint.
+				return fmt.Errorf("jwtid: issuer %q: signin.backchannel needs client_secret_file: a provider asks nobody for a client it cannot authenticate", is.Issuer)
+			case bc.Hint != "" && bc.Hint != HintSubject && bc.Hint != HintIssSub:
+				return fmt.Errorf("jwtid: issuer %q: signin.backchannel.hint must be %s or %s, got %q", is.Issuer, HintSubject, HintIssSub, bc.Hint)
+			case bc.ExpirySeconds < 0 || time.Duration(bc.ExpirySeconds)*time.Second > MaxBackchannelExpiry:
+				return fmt.Errorf("jwtid: issuer %q: signin.backchannel.expiry_seconds must be between 1 and %d, or left out", is.Issuer, int(MaxBackchannelExpiry/time.Second))
+			}
 		}
 	}
 	return nil
@@ -733,6 +793,22 @@ func (v *Verifier) SignInIssuers() []string {
 	return out
 }
 
+// BackchannelIssuers lists the issuers whose proven humans can be asked on
+// their authenticator (Phase 67), sorted.
+func (v *Verifier) BackchannelIssuers() []string {
+	if v == nil {
+		return nil
+	}
+	var out []string
+	for name, st := range v.issuers {
+		if st.signin != nil && st.signin.Backchannel {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ApproversProven reports whether the issuer requires that whoever decides a
 // call made for one of its users has proven a subject at it (Phase 52).
 func (v *Verifier) ApproversProven(issuer string) bool {
@@ -750,6 +826,51 @@ func (v *Verifier) ApproversProven(issuer string) bool {
 // user's is. The resource indicator of Phase 28 does not apply: an ID token
 // is for this client, not for the MCP resource.
 func (v *Verifier) VerifyIDToken(ctx context.Context, token, issuer, clientID, nonce string) (string, error) {
+	return v.idToken(ctx, token, issuer, clientID, func(d idTokenClaims, _ time.Time) error {
+		if nonce == "" || d.Nonce == nil || subtle.ConstantTimeCompare([]byte(*d.Nonce), []byte(nonce)) != 1 {
+			return fmt.Errorf("%w: the ID token's nonce is not this sign-in's", ErrInvalid)
+		}
+		return nil
+	})
+}
+
+// AuthReqIDClaim is the ID token claim that names the backchannel request
+// the token answers (CIBA Core §10.3.1): required of a provider only in push
+// mode, held to the request whenever it is there.
+const AuthReqIDClaim = "urn:openid:params:jwt:claim:auth_req_id"
+
+// VerifyBackchannelIDToken checks the ID token a provider's token endpoint
+// answered a backchannel request with (Phase 67, CIBA in poll mode) and
+// returns its subject: everything VerifyIDToken checks except the nonce, of
+// which such a request has none. In its place the token must have been
+// issued no earlier than since, when the provider acknowledged the request,
+// so one from before the question was put answers nothing; and when it
+// names the request it answers (AuthReqIDClaim) that must be authReqID.
+// Whether the subject is the human who was asked is the caller's to check.
+func (v *Verifier) VerifyBackchannelIDToken(ctx context.Context, token, issuer, clientID, authReqID string, since time.Time) (string, error) {
+	return v.idToken(ctx, token, issuer, clientID, func(d idTokenClaims, iat time.Time) error {
+		if since.IsZero() || iat.Add(skew).Before(since) {
+			return fmt.Errorf("%w: the ID token was issued before the question was put", ErrInvalid)
+		}
+		if d.AuthReqID != nil && (authReqID == "" || subtle.ConstantTimeCompare([]byte(*d.AuthReqID), []byte(authReqID)) != 1) {
+			return fmt.Errorf("%w: the ID token answers another backchannel request", ErrInvalid)
+		}
+		return nil
+	})
+}
+
+// idTokenClaims are the ID token claims the flows read beyond the registered
+// ones.
+type idTokenClaims struct {
+	Azp       *string `json:"azp"`
+	Nonce     *string `json:"nonce"`
+	AuthReqID *string `json:"urn:openid:params:jwt:claim:auth_req_id"`
+}
+
+// idToken is what every ID token is held to, whichever flow answered it;
+// bound checks what binds the token to the request of that flow, given the
+// claims and the token's issue time.
+func (v *Verifier) idToken(ctx context.Context, token, issuer, clientID string, bound func(d idTokenClaims, iat time.Time) error) (string, error) {
 	st, p, rawPayload, err := v.signed(ctx, token)
 	if err != nil {
 		return "", err
@@ -757,10 +878,7 @@ func (v *Verifier) VerifyIDToken(ctx context.Context, token, issuer, clientID, n
 	if p.Iss != issuer || st.cfg.Issuer != issuer {
 		return "", fmt.Errorf("%w: issued by %q, not %q", ErrInvalid, p.Iss, issuer)
 	}
-	var d struct {
-		Azp   *string `json:"azp"`
-		Nonce *string `json:"nonce"`
-	}
+	var d idTokenClaims
 	if err := json.Unmarshal(rawPayload, &d); err != nil {
 		return "", fmt.Errorf("%w: payload", ErrInvalid)
 	}
@@ -774,9 +892,6 @@ func (v *Verifier) VerifyIDToken(ctx context.Context, token, issuer, clientID, n
 	if d.Azp != nil && *d.Azp != clientID {
 		return "", fmt.Errorf("%w: the ID token was issued to %q (azp)", ErrInvalid, *d.Azp)
 	}
-	if nonce == "" || d.Nonce == nil || subtle.ConstantTimeCompare([]byte(*d.Nonce), []byte(nonce)) != 1 {
-		return "", fmt.Errorf("%w: the ID token's nonce is not this sign-in's", ErrInvalid)
-	}
 	now := v.now()
 	if p.Exp == nil || !now.Before(time.Unix(*p.Exp, 0).Add(skew)) {
 		return "", fmt.Errorf("%w: the ID token has expired or has no expiry", ErrInvalid)
@@ -786,6 +901,9 @@ func (v *Verifier) VerifyIDToken(ctx context.Context, token, issuer, clientID, n
 	}
 	if p.Nbf != nil && now.Add(skew).Before(time.Unix(*p.Nbf, 0)) {
 		return "", fmt.Errorf("%w: the ID token is not yet valid", ErrInvalid)
+	}
+	if err := bound(d, time.Unix(*p.Iat, 0)); err != nil {
+		return "", err
 	}
 	if p.Sub == "" {
 		return "", fmt.Errorf("%w: the ID token names no subject", ErrInvalid)

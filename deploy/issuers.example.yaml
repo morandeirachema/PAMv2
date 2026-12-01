@@ -68,4 +68,7 @@ issuers:
   #     client_id: pamvmcp-console
   #     client_secret_file: /run/secrets/pamvmcp-signin   # leave out for a public client
   #     approvers: proven
+  #     backchannel:                            # optional (Phase 67): ask approvers who have
+  #       hint: sub                             # proven a subject here on their own
+  #       expiry_seconds: 300                   # authenticator (OpenID CIBA, poll mode)
   #   signals: {}                               # optional (Phase 57): receive Shared Signals

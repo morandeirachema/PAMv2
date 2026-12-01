@@ -2,6 +2,28 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.68 — 2026-12-01
+
+- Phase 67: approvals on the approver's phone.
+- An issuer that declares `signin: {backchannel: {…}}` offers OpenID Client-Initiated
+  Backchannel Authentication (CIBA Core 1.0, poll mode) to PAMvMCP's sign-in client. A parked
+  call is then also put to the humans who may decide it, each on their own authenticator, and
+  a completed authentication is that human's approval, taken through the same decision path as
+  the console and recorded `via:backchannel`.
+- Who is asked is who a decision link would go to, and only a human who has proven a subject
+  at that issuer by signing in. That subject is the hint; the answer counts only if the
+  provider's ID token names it.
+- A refusal on the device, a lapse or a provider failure ends that one question and decides
+  nothing: the call waits on for the console. It is not a denial.
+- One question at a time per approver; never a plan; never longer than the call; nothing asked
+  or redeemed under the kill switch; an authentication completed after the call left the queue
+  is never read.
+- New actions `approval.backchannel_asked`, `approval.backchannel_ended`,
+  `approval.backchannel_refused`. `GET /api/approvals` shows `asked`.
+- Migration `0051_backchannel`. No environment variable.
+- Built from the specification and one provider's documentation; not yet run against a real
+  identity provider.
+
 ## v0.1.67 — 2026-12-01
 
 - Phase 66: parked calls as MCP Tasks, and a missing login as a URL.

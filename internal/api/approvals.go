@@ -37,7 +37,17 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 // it.
 func (s *Server) withPurposes(ctx context.Context, q []broker.PendingApproval) []broker.PendingApproval {
 	seen := map[string]string{}
+	// And who is being asked on their authenticator (Phase 67); a list that
+	// cannot be read shows nobody, and is logged.
+	var questions []store.BackchannelRequest
+	if s.opts.Issuers != nil && len(q) > 0 {
+		var err error
+		if questions, err = s.store.ListBackchannelRequests(ctx); err != nil {
+			s.log.Error("approvals: the questions put to authenticators could not be read; shown without them", "err", err)
+		}
+	}
 	for i := range q {
+		q[i].Asked = questionsOf(questions, q[i].CallID)
 		purpose, ok := seen[q[i].Agent]
 		if !ok {
 			purpose = s.agentPurpose(ctx, q[i].Agent)

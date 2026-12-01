@@ -219,6 +219,9 @@ type Server struct {
 	loginMemo loginRefusalMemo
 	// signinMemo throttles signin.refused rows per address (Phase 52).
 	signinMemo linkRefusalMemo
+	// bcProviders keeps the discovery documents of the issuers that offer
+	// backchannel authentication (Phase 67).
+	bcProviders providerCache
 	// signalMemo throttles signal.refused rows per address (Phase 57).
 	signalMemo linkRefusalMemo
 	// proofMemo throttles auth.dpop_refused rows per agent (Phase 65).
