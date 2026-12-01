@@ -430,8 +430,12 @@ func (s *Server) superviseSession(ctx context.Context, actor, target, protocol, 
 		s.auditAs(ctx, actor, "session.denied", "target:"+target+" reason:session-limit")
 		return ctx, func() {}, "", errSessionLimit
 	}
-	cctx, cancel := context.WithCancel(ctx)
+	// The id is minted here and rides the returned context, so everything the
+	// execution writes to the trail from now on carries it (Phase 300) — the
+	// same id the registry lists and the kill switch takes.
+	cctx, cancel := context.WithCancel(session.WithID(ctx, session.NewID()))
 	sid := s.sessions.Register(session.Info{
+		ID:    session.IDFrom(cctx),
 		Actor: actor, Target: target, Protocol: protocol, Remote: remote, Started: time.Now(),
 	}, cancel)
 	// The session id is returned so the execution can also tee what it does to
