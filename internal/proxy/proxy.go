@@ -65,6 +65,10 @@ type Config struct {
 	// RequireApproval gates every session behind an approved access request
 	// (global OT policy); per-target Target.RequireApproval also applies.
 	RequireApproval bool
+	// RequireReason (PAM_REQUIRE_CONNECT_REASON, Phase 301) makes every
+	// session begin with a typed justification; a target's own
+	// require_reason flag does the same for that target.
+	RequireReason bool
 	// SessionMFA (PAM_SESSION_MFA, Phase 244) requires a fresh second factor
 	// for every session; per-target and per-safe flags also apply.
 	SessionMFA bool
@@ -412,18 +416,19 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		p.probeHub.Artifacts = &probeArtifacts{p: p}
 	}
 	p.gate = &gates{
-		store:        st,
-		vault:        v,
-		log:          p.log,
-		allowedProto: p.allowedProto,
-		requireApprv: p.requireApprv,
-		ungated:      p.ungated,
-		ticketCheck:  p.ticketCheck,
-		sessions:     p.sessions,
-		posture:      p.posture,
-		oncall:       p.oncall,
-		sessionMFA:   cfg.SessionMFA,
-		alerter:      cfg.Alerter,
+		store:         st,
+		vault:         v,
+		log:           p.log,
+		allowedProto:  p.allowedProto,
+		requireApprv:  p.requireApprv,
+		ungated:       p.ungated,
+		ticketCheck:   p.ticketCheck,
+		sessions:      p.sessions,
+		posture:       p.posture,
+		oncall:        p.oncall,
+		sessionMFA:    cfg.SessionMFA,
+		requireReason: cfg.RequireReason,
+		alerter:       cfg.Alerter,
 	}
 	if p.certTTL <= 0 {
 		p.certTTL = 2 * time.Minute
@@ -675,6 +680,63 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 			},
 		}}
 	}
+	return p.afterFactors(principal, ext)
+}
+
+// afterFactors is what follows the password and, when one was asked for, the
+// second factor: a typed justification if this session's target requires one
+// (Phase 301), then the principal is handed to handleConn. One more
+// keyboard-interactive step, which an OpenSSH client shows as a prompt.
+func (p *Proxy) afterFactors(principal *auth.Principal, ext map[string]string) (*ssh.Permissions, error) {
+	if p.promptReason(principal, ext["target"]) {
+		return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{
+			KeyboardInteractiveCallback: func(c ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+				return p.answerReason(c, client, principal, ext)
+			},
+		}}
+	}
+	return p.stashPrincipal(principal, ext), nil
+}
+
+// promptReason reports whether authenticate should ask for a justification
+// in-band: the target requires one and this caller is one the gate will hold
+// to it. Break-glass is not asked (the gate does not hold it to one). A
+// browser-terminal token IS asked: the API server dials on the operator's
+// behalf and answers with what the operator typed in the portal. Every other
+// narrow-scoped token is refused by admit() anyway. An unknown target is not
+// asked about either — a prompt would confirm to the caller that it exists.
+func (p *Proxy) promptReason(principal *auth.Principal, targetName string) bool {
+	if principal.BreakGlass || targetName == "" {
+		return false
+	}
+	if scope := principal.NarrowScope(); scope != auth.ScopeNone && scope != auth.ScopeTerminal {
+		return false
+	}
+	target, err := targetNamed(context.Background(), p.store, targetName)
+	if err != nil {
+		return false
+	}
+	return store.EffectiveConnectReason(target, p.gate.requireReason)
+}
+
+// answerReason is the keyboard-interactive step promptReason asks for: one
+// prompt, echoed, one line. What is typed is cleaned and bounded by the same
+// function the gate uses (store.CleanConnectReason); an answer that is not a
+// justification fails this step only, and the client may answer again within
+// MaxAuthTries. The gate checks it again — this step is how a reason is
+// ASKED for, not where it is enforced.
+func (p *Proxy) answerReason(c ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge, principal *auth.Principal, ext map[string]string) (*ssh.Permissions, error) {
+	answers, err := client("", "PAMv1: this target requires a justification, which is recorded with the session.",
+		[]string{"Reason for access: "}, []bool{true})
+	if err != nil || len(answers) != 1 {
+		return nil, fmt.Errorf("PAMv1: a justification is required")
+	}
+	reason, rerr := store.CleanConnectReason(answers[0])
+	if rerr != nil {
+		p.log.Info("justification refused", "actor", principal.Name, "remote", c.RemoteAddr().String(), "why", rerr.Error())
+		return nil, fmt.Errorf("PAMv1: %v", rerr)
+	}
+	ext["reason"] = reason
 	return p.stashPrincipal(principal, ext), nil
 }
 
@@ -735,7 +797,7 @@ func (p *Proxy) answerSessionMFA(c ssh.ConnMetadata, client ssh.KeyboardInteract
 		p.audit(ctx, principal.Name, "mfa.recovery_used", "user:"+principal.Name)
 	}
 	principal.SessionMFAFactor = factor
-	return p.stashPrincipal(principal, ext), nil
+	return p.afterFactors(principal, ext)
 }
 
 // stashPrincipal hands an authenticated principal to handleConn through the
@@ -923,6 +985,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 		principal:  principal,
 		targetName: ext["target"],
 		credUser:   ext["cred_user"],
+		reason:     ext["reason"],
 		remoteAddr: remote,
 		serving:    serving,
 		// The SSH gateway brokers ssh always and winrm only with a runner
@@ -1232,6 +1295,10 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 		p.log.Warn("session denied: per-session MFA", "actor", actor, "target", res.target.Name, "reason", res.reason, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:"+res.reason)
 		rejectAll(chans, ssh.Prohibited, sessionMFARefusal(res.reason, true))
+	case gateConnectReason:
+		p.log.Warn("session denied: justification required", "actor", actor, "target", res.target.Name, "remote", remote)
+		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:"+res.reason)
+		rejectAll(chans, ssh.Prohibited, "PAMv1: this target requires a justification; connect with an interactive client and answer the prompt")
 	case gateApprovalPolicy, gateApprovalClaim:
 		// admit logged the specific approval error; fail closed on the wire.
 		rejectAll(chans, ssh.Prohibited, "PAMv1: approval check failed")

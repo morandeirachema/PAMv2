@@ -57,6 +57,7 @@ type DBConfig struct {
 	Sessions        *session.Registry // live-session registry (optional)
 	RequireApproval bool              // global 4-eyes/OT gate (per-target also applies)
 	SessionMFA      bool              // PAM_SESSION_MFA (Phase 244; per-target/safe flags also apply)
+	RequireReason   bool              // PAM_REQUIRE_CONNECT_REASON (Phase 301): a database client cannot give one, so such a target is refused here
 	// RequireTargetGrant refuses a session to a target with NO grants at all
 	// (PAM_REQUIRE_TARGET_GRANT, Phase 203).
 	RequireTargetGrant bool
@@ -201,18 +202,19 @@ func NewDB(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg DBConfig
 		d.stepupTTL = 2 * time.Minute
 	}
 	d.gate = &gates{
-		store:        st,
-		vault:        v,
-		log:          d.log,
-		allowedProto: d.allowedProto,
-		requireApprv: d.requireApprv,
-		ungated:      d.ungated,
-		ticketCheck:  d.ticketCheck,
-		sessions:     d.sessions,
-		posture:      d.posture,
-		oncall:       d.oncall,
-		sessionMFA:   cfg.SessionMFA,
-		alerter:      cfg.Alerter,
+		store:         st,
+		vault:         v,
+		log:           d.log,
+		allowedProto:  d.allowedProto,
+		requireApprv:  d.requireApprv,
+		ungated:       d.ungated,
+		ticketCheck:   d.ticketCheck,
+		sessions:      d.sessions,
+		posture:       d.posture,
+		oncall:        d.oncall,
+		sessionMFA:    cfg.SessionMFA,
+		requireReason: cfg.RequireReason,
+		alerter:       cfg.Alerter,
 	}
 	d.pol = sqlPolicy{
 		guard:       d.guard,

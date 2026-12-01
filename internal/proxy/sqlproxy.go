@@ -299,6 +299,11 @@ func sqlRefuse(ctx context.Context, l *listener, res admitResult, actor, login, 
 		fail(sqlFailCheck, "PAMv1: authorization check failed")
 	case gateSessionMFA:
 		audited("target:"+res.target.Name+" reason:"+res.reason, sqlFailAuth, sessionMFARefusal(res.reason, false))
+	case gateConnectReason:
+		// A database client has no channel to be asked through, so a target
+		// that requires a justification is simply not reachable from here.
+		audited("target:"+res.target.Name+" reason:"+res.reason, sqlFailAuth,
+			"PAMv1: this target requires a typed justification, which a database client cannot give")
 	case gateApprovalPolicy, gateApprovalClaim:
 		// admit logged the specific approval error; fail closed on the wire.
 		fail(sqlFailCheck, "PAMv1: approval check failed")
