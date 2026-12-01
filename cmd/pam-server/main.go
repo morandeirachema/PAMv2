@@ -1389,6 +1389,7 @@ func run() error {
 			MinUpper: cfg.PasswordMinUpper, MinDigit: cfg.PasswordMinDigit, MinSymbol: cfg.PasswordMinSymbol,
 		},
 		PasswordHistoryCount:      cfg.PasswordHistoryCount,
+		RotatePrevalidate:         cfg.RotatePrevalidate,
 		CredentialFileMaxKB:       cfg.CredentialFileMaxKB,
 		ExtensionTokenTTL:         time.Duration(cfg.ExtensionTokenTTLHours) * time.Hour,
 		BrokerMaxDelegation:       cfg.BrokerMaxDelegation,

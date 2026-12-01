@@ -128,6 +128,12 @@ type Options struct {
 	// entirely, including the write, so an unconfigured deployment pays no
 	// extra query on every rotation.
 	PasswordHistoryCount int
+	// RotatePrevalidate (Phase 292, PAM_ROTATE_PREVALIDATE) makes every
+	// rotation check its declared dependents BEFORE changing the target, and
+	// refuse — with nothing changed — if any of them is not ready. Off by
+	// default: a deployment with a stale dependency row would otherwise find
+	// its rotations stopped by an upgrade.
+	RotatePrevalidate bool
 	// CredentialFileMaxKB (Phase 145, PAM_CREDENTIAL_FILE_MAX_KB) caps a
 	// SecretTypeFile credential's content at creation — refused over the cap,
 	// not truncated.
@@ -529,6 +535,7 @@ type Server struct {
 	certRemindDays                             int
 	passwordPolicy                             rotate.PasswordPolicy
 	passwordHistoryCount                       int
+	rotatePrevalidate                          bool
 	credentialFileMaxKB                        int
 	extensionTokenTTL                          time.Duration
 	checkoutMaxExtend                          time.Duration
@@ -865,6 +872,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		certRemindDays:       opts.CertRemindDays,
 		passwordPolicy:       opts.PasswordPolicy,
 		passwordHistoryCount: opts.PasswordHistoryCount,
+		rotatePrevalidate:    opts.RotatePrevalidate,
 		credentialFileMaxKB:  opts.CredentialFileMaxKB,
 		extensionTokenTTL:    opts.ExtensionTokenTTL,
 		checkoutMaxExtend:    opts.CheckoutMaxExtend,

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv1/internal/auth"
+	"github.com/morandeirachema/pamv1/internal/cmdguard"
 	"github.com/morandeirachema/pamv1/internal/rotate"
 	"github.com/morandeirachema/pamv1/internal/store"
 )
@@ -16,6 +18,13 @@ import (
 // ErrUnsupported marks a rotation that cannot be attempted (wrong secret type or
 // a protocol with no rotator) — a client precondition, not a target failure.
 var ErrUnsupported = errors.New("rotation unsupported")
+
+// ErrPrevalidation marks a rotation refused BEFORE anything was changed,
+// because a declared consumer of the account could not be validated (Phase
+// 292, PAM_ROTATE_PREVALIDATE). It is neither a client precondition nor a
+// target failure: the target was never touched and the vaulted secret is
+// still the valid one.
+var ErrPrevalidation = errors.New("rotation pre-validation failed")
 
 // --- credential rotation ---
 
@@ -45,6 +54,14 @@ func (s *Server) rotateCredentialHandler(w http.ResponseWriter, r *http.Request)
 	rotatedAt, err := s.rotateCredential(r.Context(), cred, target)
 	if errors.Is(err, ErrUnsupported) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if errors.Is(err, ErrPrevalidation) {
+		// Nothing was attempted, so this is not a credential.rotate_failed:
+		// prevalidateDependencies already wrote the row that says which
+		// consumer stopped it. 424 rather than 502 — the target is fine, a
+		// thing the rotation depends on is not.
+		writeError(w, http.StatusFailedDependency, err.Error())
 		return
 	}
 	if err != nil {
@@ -103,6 +120,17 @@ func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, t
 	oldSecret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		return time.Time{}, fmt.Errorf("vault decrypt failed")
+	}
+
+	// Pre-validation (Phase 292): every declared consumer is checked while the
+	// old secret is still the valid one. A consumer that cannot be reached, is
+	// not there, or could not be updated stops the rotation here — before the
+	// target is touched — instead of being discovered after the password has
+	// already changed underneath it.
+	if s.rotatePrevalidate {
+		if err := s.prevalidateDependencies(ctx, cred, target, oldSecret); err != nil {
+			return time.Time{}, err
+		}
 	}
 
 	// Record the attempt before the external password change, so a crash between
@@ -227,14 +255,163 @@ func (s *Server) propagateDependencies(ctx context.Context, cred *store.Credenti
 				fmt.Sprintf("credential:%d %s:%s@%s reason:%v", cred.ID, d.Kind, d.Name, d.Host, cerr))
 			continue
 		}
-		if _, err := s.winrm.Run(ctx, d.Host, port, user, secret, cmd); err != nil {
+		res, err := s.winrm.Run(ctx, d.Host, port, user, secret, cmd)
+		if err != nil {
 			s.audit(ctx, "credential.dependency_failed",
 				fmt.Sprintf("credential:%d %s:%s@%s managed_via:%s error:%v", cred.ID, d.Kind, d.Name, d.Host, via, err))
+			continue
+		}
+		// The runner reports only transport and authentication failures as an
+		// error; a command that ran and REFUSED comes back as an exit code.
+		// Until Phase 292 that code was discarded, so `sc.exe config` answering
+		// 1060 (no such service) was audited as credential.dependency_updated —
+		// the trail said the consumer had the new password when it did not.
+		// The output is not recorded: sc.exe and schtasks echo their arguments
+		// on some failures, and the argument is the new secret.
+		if res.ExitCode != 0 {
+			s.audit(ctx, "credential.dependency_failed",
+				fmt.Sprintf("credential:%d %s:%s@%s managed_via:%s reason:command-exit exit:%d", cred.ID, d.Kind, d.Name, d.Host, via, res.ExitCode))
 			continue
 		}
 		s.audit(ctx, "credential.dependency_updated",
 			fmt.Sprintf("credential:%d %s:%s@%s managed_via:%s", cred.ID, d.Kind, d.Name, d.Host, via))
 	}
+}
+
+// prevalidationPlaceholder stands in for the not-yet-generated secret when the
+// update command is dry-checked against command control. It is a fixed,
+// harmless token, so a deny or allow pattern is matched against the command's
+// real shape without a real secret having to exist yet.
+const prevalidationPlaceholder = "PAMv1-prevalidation-placeholder"
+
+// prevalidateDependencies checks every declared consumer of cred BEFORE the
+// rotation changes anything (Phase 292, PAM_ROTATE_PREVALIDATE), and returns
+// an ErrPrevalidation naming each consumer that failed. Nil means every
+// consumer passed, or there are none.
+//
+// The gap it closes: propagation (Phase 17) runs AFTER the target's password
+// has changed and the new secret is vaulted, and by design never fails the
+// rotation. So an unreachable host, a renamed service or a management
+// credential that no longer logs on was discovered at the one moment it could
+// no longer be acted on — the consumer was already holding a dead password,
+// and the next service restart or task run was an outage.
+//
+// What "validated" means, per consumer, in the order propagation would hit it:
+// the host and name are usable; the update command would not be refused by
+// command control; the account that will make the change can be resolved; and a
+// READ-ONLY query for the consumer, run over WinRM as that account, connects,
+// authenticates and finds it.
+//
+// Two things it deliberately does not claim. It is a check, not a lock: a host
+// can still fail between this and the update, which is why propagation keeps
+// auditing each consumer on its own. And for a consumer managed by the rotated
+// account itself, the probe logs on with the CURRENT secret — the new one does
+// not exist yet — so it proves the account can manage that host, not that the
+// host will accept the password about to be set.
+//
+// Fails CLOSED: if the dependency list cannot be read, the rotation is refused,
+// because "could not check" is not "checked".
+func (s *Server) prevalidateDependencies(ctx context.Context, cred *store.Credential, target *store.Target, oldSecret string) error {
+	deps, err := s.store.ListCredentialDependencies(ctx, cred.ID)
+	if err != nil {
+		s.audit(ctx, "credential.rotate_prevalidation_failed",
+			fmt.Sprintf("credential:%d target:%s reason:dependency-list-unavailable", cred.ID, target.Name))
+		return fmt.Errorf("%w: the dependency list could not be read", ErrPrevalidation)
+	}
+	if len(deps) == 0 {
+		return nil
+	}
+	var failed []string
+	for _, d := range deps {
+		if reason := s.prevalidateDependency(ctx, cred, oldSecret, d); reason != "" {
+			// %q on the two operator-supplied values: a failure here may be
+			// precisely that one of them is malformed, and a malformed value
+			// must not be able to forge a second field in the audit row.
+			failed = append(failed, fmt.Sprintf("%s:%q@%q reason:%s", d.Kind, d.Name, d.Host, reason))
+		}
+	}
+	if len(failed) > 0 {
+		s.audit(ctx, "credential.rotate_prevalidation_failed",
+			fmt.Sprintf("credential:%d target:%s checked:%d failed:%d %s",
+				cred.ID, target.Name, len(deps), len(failed), strings.Join(failed, " ")))
+		s.log.Warn("rotation refused by pre-validation", "credential", cred.ID, "target", target.Name, "failed", len(failed), "checked", len(deps))
+		return fmt.Errorf("%w: %d of %d dependent(s) not ready, nothing was changed: %s",
+			ErrPrevalidation, len(failed), len(deps), strings.Join(failed, "; "))
+	}
+	s.audit(ctx, "credential.rotate_prevalidated",
+		fmt.Sprintf("credential:%d target:%s checked:%d", cred.ID, target.Name, len(deps)))
+	return nil
+}
+
+// prevalidateDependency checks one consumer and returns "" when it is ready, or
+// a short reason token otherwise. The reason never contains a secret or the
+// command's output.
+func (s *Server) prevalidateDependency(ctx context.Context, cred *store.Credential, oldSecret string, d store.CredentialDependency) string {
+	if s.winrm == nil {
+		return "winrm-not-configured"
+	}
+	if !validDependencyHost.MatchString(d.Host) {
+		return "invalid-host"
+	}
+	update, ok := dependencyCommand(d, prevalidationPlaceholder)
+	if !ok {
+		return "unusable-kind-or-name"
+	}
+	probe, ok := dependencyProbeCommand(d)
+	if !ok {
+		return "unusable-kind-or-name"
+	}
+	// Dry-run the UPDATE against the deployment's command control, without the
+	// audit row a real refusal writes: nothing was attempted. A deny pattern
+	// that matches `sc.exe config`, or an allow list that omits it, would
+	// otherwise refuse every propagation after every rotation.
+	if _, blocked := cmdguard.Check(s.cmdGuard, s.cmdAllowGuard, update); blocked {
+		return "update-blocked-by-command-control"
+	}
+	// The probe is a real command on a real host, so it goes through the real
+	// gate — audited if refused, like any other.
+	if err := s.guardCommand(ctx, actorFrom(ctx), d.Host, "dependency", probe); err != nil {
+		return "probe-blocked-by-command-control"
+	}
+	user, secret, _, err := s.dependencyLogin(ctx, cred, oldSecret, d)
+	if err != nil {
+		return err.Error()
+	}
+	port := d.Port
+	if port == 0 {
+		port = 5985
+	}
+	res, err := s.winrm.Run(ctx, d.Host, port, user, secret, probe)
+	if err != nil {
+		// The transport error is logged, not audited verbatim: it can carry
+		// whatever the remote end chose to say.
+		s.log.Warn("dependency pre-validation probe failed", "credential", cred.ID, "kind", d.Kind, "host", d.Host, "err", err)
+		return "unreachable-or-login-refused"
+	}
+	if res.ExitCode != 0 {
+		return fmt.Sprintf("consumer-not-found exit:%d", res.ExitCode)
+	}
+	return ""
+}
+
+// dependencyProbeCommand builds the read-only query that proves a consumer
+// exists and is manageable by the account asking: each tool exits non-zero for
+// a name it does not know. It changes nothing on the host and carries no
+// secret. The name is validated exactly as dependencyCommand validates it, for
+// the same reason — it reaches a command line.
+func dependencyProbeCommand(d store.CredentialDependency) (string, bool) {
+	if !validDependencyName.MatchString(d.Name) {
+		return "", false
+	}
+	switch d.Kind {
+	case "windows_service":
+		return fmt.Sprintf(`sc.exe qc "%s"`, d.Name), true
+	case "scheduled_task":
+		return fmt.Sprintf(`schtasks /Query /TN "%s"`, d.Name), true
+	case "iis_apppool":
+		return fmt.Sprintf(`%%windir%%\system32\inetsrv\appcmd.exe list apppool "%s"`, d.Name), true
+	}
+	return "", false
 }
 
 // errManagementCredential describes why a declared management credential could
