@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–293 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–294 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,66 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 294 — One login at a time (Tier 11, row 5) ✅
+
+*Tier 11's fifth row: Delinea's Summer 2026 release lets an administrator see
+every active login of a user and revoke one or all. PAMv1 could list every
+login and revoke all of one user's — the "this account is compromised"
+control, which also cuts their live target sessions. Nothing sat between
+that and doing nothing: one stolen laptop, one browser-extension token, one
+login from an address nobody recognised could not be ended on its own. And
+only an administrator could see a login at all; nobody could see theirs.*
+
+- [x] **A login says where it came from.** Migration `0069` adds `remote` and
+  `user_agent` to `sessions`; `issueSessionBound` — the single place a login
+  row is minted — stamps them from the request (`loginOrigin`): the address
+  as `clientIP` resolved it, and the User-Agent reduced to printable ASCII
+  and 200 bytes (`cleanUserAgent`), because it is client-supplied text that
+  people will read on a terminal-style screen. Nothing authorizes on either.
+- [x] **End one** (`DELETE /api/login-sessions/{id}`, `manage_users`).
+  `LoginSessionStore.DeleteSessionByID` removes one non-expired row and
+  returns it, so the audit row says whose it was
+  (`session.revoked user:alice login:17 scope:full`). The user's other
+  logins and their target sessions are deliberately untouched: those
+  authenticate at the proxy on their own, and the username route is still
+  there for when the person, not the login, is the problem.
+- [x] **See and end your own** (`GET` and `DELETE /api/me/login-sessions`,
+  any signed-in person). The list marks the login in use (`current`) and
+  carries no username. Ending the one in use is a logout, and the answer
+  says so.
+- [x] **Whose logins "mine" are** rests on the login row being presented, not
+  on the caller's name. Names are not one namespace — an agent key, an
+  application key and a person can share one — but a login row was minted
+  only for the identity that proved itself at login. An API token or the
+  bootstrap key therefore gets `409`: it has no logins. An MFA-enrollment
+  session gets `403`.
+- [x] **No oracle.** Someone else's login id answers byte for byte as an id
+  that does not exist, and writes no row naming them. An expired row is
+  `404` to revoke, as invisible as it is to list.
+- [x] **Console.** Menu **38**, *Work with My Logins* (4=End this login; ending
+  the one in use signs off). *Work with Login Sessions* (25) gains **From**
+  and **Client** columns and 5=Revoke this one login only.
+- [x] **Proven** with real password logins from two clients: a person sees
+  exactly their own, newest first, with address and client; ends their
+  phone from their laptop and only that; cannot end or distinguish another
+  user's; an administrator ends one and the rest survive; a same-named API
+  token sees nothing and ends nothing; an enrollment session is refused; a
+  hostile User-Agent is stored safe and bounded. The store contract covers
+  `DeleteSessionByID` and the origin fields on both stores (store surface
+  244 → **245**).
+- [x] **Living docs**: low-level (schema, routes, change log), high-level,
+  ADMIN-GUIDE §7, SYSADMIN-GUIDE §6.7, USER-GUIDE (menu 38), CODE-GUIDE,
+  BACKUP-AND-RESTORE (`0069`), README Tier 11 row.
+
+What it is not. **From** is as trustworthy as `PAM_TRUSTED_PROXY_HOPS` makes
+it, and **Client** is the client's own claim — they help a person recognise
+their logins, they prove nothing. A login made before `0069` shows neither.
+And ending a login does not end a desktop or terminal already opened from
+it: those hold their own short tokens and are ended from *Work with active
+sessions*.
 
 ---
 

@@ -20,6 +20,15 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **End one login; see your own** (Phase 294). `DELETE
+  /api/login-sessions/{id}` (`manage_users`) ends a single portal login and
+  leaves the user's others. `GET` and `DELETE /api/me/login-sessions` show a
+  signed-in person their own logins, with the address and client each was
+  made from, and let them end one. Console: menu 38 *Work with My Logins*,
+  and a revoke-one option with From and Client columns on menu 25.
+  **Migration `0069`** adds `sessions.remote` and `sessions.user_agent`
+  (additive, empty for existing rows); the client address and a sanitised
+  User-Agent are now stored with every login session.
 - **Vault-sweep detection** (Phase 293). The risk engine gains a
   `vault_sweep` signal: the distinct credentials revealed to or checked out
   by one actor in a scoring window, past `PAM_ANALYTICS_SWEEP_LIMIT`
