@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–300, and **every phase has shipped**, and the current
+runs 0–227 and 229–301, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–300, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–301, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -700,7 +700,7 @@ struck as phases ship.
 | ~~**Revoke one portal login**, and a user's view of their own~~ **✅ shipped (Phase 294)** | Delinea *Manage Active User Sessions* (Summer 2026) | every login records the address and client it was made from (migration `0069`); `DELETE /api/login-sessions/{id}` ends one and leaves the user's others and their target sessions; `GET` / `DELETE /api/me/login-sessions` and console menu **38** give a signed-in person their own, the one in use marked. "Mine" rests on the login row presented, not on the caller's name, so an API token — even one of the same name — gets `409` and cannot list or end a person's logins; someone else's id answers exactly as a missing one |
 
 | ~~**TOTP secrets on a credential**~~ **✅ shipped (Phase 298)** | BeyondTrust Password Safe 26.3: a time-based one-time-password secret stored on a credential, its current code viewed or retrieved | `secret_type: "totp"` vaults the seed (or an `otpauth://` URI) and `POST /api/credentials/{id}/totp` returns the current code and until when it is good, behind the same gates as reveal. The seed is never revealed, checked out or delivered — break-glass included. Found on the way and fixed for every type: a data-only credential (a vaulted `file`) could be picked to open a session, and the SSH proxy offered it to the target as a password |
-| **A justification before connecting** | BeyondTrust PRA 26.2.1: a per-asset policy that will not start a session without a typed reason, written to the audit log | a reason can be required on an access *request* (`PAM_REQUIRE_REASON`) and may be given at checkout; a session to a target that needs no approval starts with none |
+| ~~**A justification before connecting**~~ **✅ shipped (Phase 301)** — *no safe-level flag yet* | BeyondTrust PRA 26.2.1: a per-asset policy that will not start a session without a typed reason, written to the audit log | `require_reason` on a target (migration `0071`) or `PAM_REQUIRE_CONNECT_REASON` everywhere: a session does not start without a typed reason of 8–500 characters, enforced in the shared admission gate and at every API door and recorded with the session. The SSH gateway asks in-band after the password; REST doors take `X-PAM-Reason`; the console prompts. A door that cannot ask refuses — database clients, and an AI agent's call unless a person approved it — so there is no way round. Break-glass is exempt |
 | **Secret history, with revert** | BeyondTrust Secrets Safe 26.2: previous versions of a secret are kept and can be restored | rotation overwrites the secret; only hashes of past passwords are kept, to refuse reuse (Phase 120). A rotation that locked an account out cannot be undone from the vault |
 | **Workload identity for the application-secrets API** | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | an application authenticates with a bearer key it must store; AI agents can present a SPIFFE SVID, applications cannot present anything short-lived |
 

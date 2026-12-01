@@ -312,6 +312,7 @@ data:
 
   # --- Session controls (Phases 112-244) -----------------------------------
   # PAM_SESSION_MFA: "false"
+  # PAM_REQUIRE_CONNECT_REASON: "false"   # a typed justification before every session; database proxies cannot ask and refuse
   # PAM_REQUIRE_LIVE_SUPERVISION: "false"
   # PAM_LIVE_SUPERVISION_TIMEOUT_SEC: "120"
   # PAM_SESSION_MAX_MIN: "0"

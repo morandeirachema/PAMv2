@@ -20,6 +20,16 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **A justification before connecting** (Phase 301). A target with
+  `require_reason`, or every target under `PAM_REQUIRE_CONNECT_REASON`,
+  cannot be reached without a typed reason of 8 to 500 characters, recorded
+  with the session. The SSH gateway asks in-band after the password; REST
+  WinRM and Kubernetes take `X-PAM-Reason`; the desktop viewer and the
+  browser terminal take a `reason` query parameter. Database proxies and
+  unapproved AI-agent calls cannot give one and are refused, and a database
+  target cannot set the flag. **Migration `0071`** adds
+  `targets.require_reason`; the inventory CSV gains a `require_reason`
+  column (older exports still import).
 - **TOTP credentials** (Phase 298). `secret_type: "totp"` vaults the seed of
   a one-time-password second factor (a bare seed or an `otpauth://totp` URI).
   `POST /api/credentials/{id}/totp` (`reveal_secret`, the same gates as
