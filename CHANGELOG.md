@@ -20,6 +20,15 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Recording collections** (Phase 295). A named set of recordings with its
+  own readers: the usernames in a collection replay exactly the recordings
+  it names — through the ordinary audited, hash-checked playback — without
+  the `read_audit` capability, and only until the collection expires.
+  Managing one needs `manage_users` **and** `read_audit`
+  (`/api/recording-collections`); reading is by membership
+  (`/api/me/recording-collections`). Console menus 39 and 40.
+  **Migration `0070`** adds `recording_collections`,
+  `recording_collection_items` and `recording_collection_members`.
 - **End one login; see your own** (Phase 294). `DELETE
   /api/login-sessions/{id}` (`manage_users`) ends a single portal login and
   leaves the user's others. `GET` and `DELETE /api/me/login-sessions` show a

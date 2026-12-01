@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#12-change-log) with each update.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–294 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–295 + the 2026-07 hardening passes — through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](../ROADMAP.md).
 
 > ⚠️ **Educational / pre-production.** PAMv1 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -4418,6 +4418,79 @@ browser clipboard into the target; text copied in the target lands in the
 browser clipboard) and upload a file with **Ctrl+Alt+U**. A file the target
 places in the drive's Download folder is saved by the browser.
 
+### 9.3d Recording collections: the evidence for one case (Phase 295)
+
+`read_audit` is all or nothing: its holder can replay every session ever
+recorded. That is right for your auditors and wrong for an incident
+investigator, an external assessor or a system owner who should see the three
+sessions that matter and no others. A **recording collection** names those
+recordings and the people who may replay them.
+
+```bash
+# Create one (optionally with an end date — members lose access when it passes)
+curl -H "X-API-Key: $PAM_API_KEY" -X POST https://pam.example/api/recording-collections \
+  -d '{"name":"case-2026-041","description":"the db-01 incident","expires_at":"2027-01-15T00:00:00Z"}'
+# → {"id":7,"name":"case-2026-041",…,"recordings":[],"members":[],"expired":false}
+
+# Name the recordings (file names, as GET /api/recordings lists them) and the readers
+curl -H "X-API-Key: $PAM_API_KEY" -X POST https://pam.example/api/recording-collections/7/recordings \
+  -d '{"recording":"1764583200_db-01_alice.cast"}'
+curl -H "X-API-Key: $PAM_API_KEY" -X POST https://pam.example/api/recording-collections/7/members \
+  -d '{"username":"vera"}'
+
+# Take either out again, or end the whole thing
+curl -H "X-API-Key: $PAM_API_KEY" -X DELETE https://pam.example/api/recording-collections/7/members/vera
+curl -H "X-API-Key: $PAM_API_KEY" -X DELETE https://pam.example/api/recording-collections/7
+```
+
+**Who may manage one.** Every changing call needs `manage_users` **and**
+`read_audit` — the built-in `admin` role has both. It is an access grant, and
+nobody may hand out recordings they cannot themselves see; a custom profile
+with `manage_users` alone is refused (`authz.denied reason:needs-read-audit`).
+`GET /api/recording-collections` needs only `read_audit`, so an auditor can see
+how recording access was handed out and change none of it.
+
+**What a member gets.** Nothing but replay of the named recordings:
+
+```bash
+# As vera, who holds the plain `user` role
+curl -H "X-API-Key: $VERA_TOKEN" https://pam.example/api/me/recording-collections
+# → [{"id":7,"name":"case-2026-041","expires_at":"2027-01-15T00:00:00Z",
+#     "recordings":[{"name":"1764583200_db-01_alice.cast","kind":"asciicast","available":true,…}]}]
+curl -H "X-API-Key: $VERA_TOKEN" \
+  https://pam.example/api/me/recording-collections/7/recordings/1764583200_db-01_alice.cast
+```
+
+The replay is the ordinary one — hash-checked against the audit trail,
+decrypted if sealed, and audited fail-closed as `session.playback` — preceded
+by `recording.collection.view collection:7 name:case-2026-041 file:…`, which is
+how you tell a member's replay from an auditor's. The estate-wide listing,
+`GET /api/recordings/{name}`, recording search and the audit trail all stay
+closed to a member. In the console a member uses **My recording collections**
+(menu 40); you manage them under menu **39**.
+
+Things to know:
+
+- **Every refusal on the member route is the same `404 no such recording`** —
+  no such collection, not a member, expired, not in the collection, or since
+  pruned. A non-member learns nothing by probing. The reason is in the audit
+  trail as `recording.collection.denied reason:…`, exported to the SIEM as a
+  finding; a run of them under one name is somebody looking for evidence they
+  were not given.
+- **An expired collection is kept**, listed as `"expired":true`, and admits
+  nobody. Delete it when the record of who could read what is no longer
+  needed.
+- **A recording must exist when you add it**, and may disappear later:
+  retention pruning (`PAM_RECORDING_RETENTION_DAYS`) and an archive purge do
+  not consult collections. The member then sees it as *no longer stored*. If a
+  case must outlive retention, export its recordings (§9.3) before they age
+  out.
+- **Members are usernames.** A name need not exist yet — a directory user has
+  no local row before their first login — and membership is inert until
+  somebody proves they are that name.
+- There is one permission, replay; a replay hands over what was recorded, so
+  treat membership as you would a download.
+
 ### 9.4 Supervising live sessions & command control (Phase 16)
 
 Beyond after-the-fact recordings, a supervisor can **watch a session as it
@@ -5628,6 +5701,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **Phase 295 (recording collections).** New §9.3d: giving named people the recordings of one case without `read_audit` — managing (both capabilities), what a member gets, the single refusal, expiry and pruning. |
 | 2026-12-01 | **Phase 294 (one login at a time).** §7: end a single login by id (`DELETE /api/login-sessions/{id}`), what the new `remote` / `user_agent` columns are worth, and the self-service view (menu 38). |
 | 2026-12-01 | **Phase 293 (vault-sweep detection).** §9.7: the `vault_sweep` signal, its score table, what it excludes and why it may drive the automated response; §4: `PAM_ANALYTICS_SWEEP_LIMIT`. |
 | 2026-12-01 | **Phase 292 (rotation pre-validation).** Dependent accounts: `PAM_ROTATE_PREVALIDATE` checks every consumer before a rotation and refuses it with `424` if one is not ready, with a table of reasons; a consumer's update that the host refused is `credential.dependency_failed reason:command-exit`, no longer audited as done. |
