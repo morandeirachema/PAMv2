@@ -4335,7 +4335,14 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
           f.oidc_subject = (f.oidc_subject || "").trim();
-          try { newApp = await api("POST", "/v1/apps", f); go("appcreated"); }
+          try {
+            newApp = await api("POST", "/v1/apps", f);
+            // Refresh the list now, so going back from the confirmation shows
+            // the application just created instead of the list as it was
+            // (found by driving the screen in a browser, Phase 303).
+            try { apps = await api("GET", "/v1/apps"); } catch (e) { /* the confirmation still shows */ }
+            go("appcreated");
+          }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
         };
       },
