@@ -67,6 +67,18 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// analyticsSignals is GET /api/analytics/signals (Phase 305): the catalog of
+// every signal the engine can raise — its theme, the MITRE ATT&CK technique
+// it is evidence of, the NIST 800-53 controls it supports, what it means and
+// what to do about it. Reference data, the same for every caller and every
+// deployment, so reading it is not audited.
+func (s *Server) analyticsSignals(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"attack_version": analytics.AttackVersion,
+		"signals":        analytics.Catalog(),
+	})
+}
+
 // RunAnalyticsWorker runs the background threat-analytics scorer until ctx is
 // cancelled: each tick it scores the recent audit window and, for any actor at
 // high or critical risk it has not already alerted on at that score, appends an

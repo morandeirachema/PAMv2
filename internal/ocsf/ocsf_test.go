@@ -180,3 +180,54 @@ func TestViewerRefusalsAndEnforcementsAreFindings(t *testing.T) {
 		t.Errorf("restriction.notified: class_uid = %v, want API Activity", ev["class_uid"])
 	}
 }
+
+// TestARiskFindingCarriesItsTechniques is Phase 305 on the SIEM side: the
+// signals named in a risk finding's detail become the OCSF `attacks` array,
+// one entry per distinct technique, and no other event gets one.
+func TestARiskFindingCarriesItsTechniques(t *testing.T) {
+	ev := FromAudit(store.AuditEvent{ID: 9, Actor: "system-analytics", Action: "analytics.risk_flagged",
+		Detail: "actor:mallory score:140 level:critical response_level:critical signals:vault_sweep=90,break_glass=50,off_hours=5,no_such_signal=3 events:31"})
+	info, _ := ev["finding_info"].(map[string]any)
+	attacks, _ := info["attacks"].([]map[string]any)
+	// vault_sweep → T1555; break_glass and off_hours are both T1078, once; the
+	// unknown name invents nothing.
+	if len(attacks) != 2 {
+		t.Fatalf("attacks = %v, want two techniques", attacks)
+	}
+	first, second := attacks[0], attacks[1]
+	if first["technique"].(map[string]any)["uid"] != "T1555" || first["tactic"].(map[string]any)["uid"] != "TA0006" {
+		t.Fatalf("first attack = %v, want T1555 under TA0006", first)
+	}
+	if second["technique"].(map[string]any)["uid"] != "T1078" {
+		t.Fatalf("second attack = %v, want T1078", second)
+	}
+	if first["version"] == "" || first["version"] == nil {
+		t.Fatalf("no ATT&CK version on %v", first)
+	}
+
+	// Any other finding, and any API activity, carries none.
+	for _, e := range []store.AuditEvent{
+		{Action: "command.blocked", Actor: "bob", Detail: "rm -rf / signals:vault_sweep=90"},
+		{Action: "analytics.auto_response", Actor: "system-analytics", Detail: "actor:mallory signals:vault_sweep=90"},
+		{Action: "target.create", Actor: "admin", Detail: "web-01"},
+	} {
+		out := FromAudit(e)
+		if info, ok := out["finding_info"].(map[string]any); ok {
+			if _, has := info["attacks"]; has {
+				t.Errorf("%s carries an attacks array: %v", e.Action, info)
+			}
+		}
+	}
+}
+
+// TestAnActorNameCannotChooseTheTechnique: the detail starts with the actor,
+// and a failed login records whatever name was presented. A name shaped like
+// the signals field must not decide what the SIEM files the finding under.
+func TestAnActorNameCannotChooseTheTechnique(t *testing.T) {
+	ev := FromAudit(store.AuditEvent{Action: "analytics.risk_flagged", Actor: "system-analytics",
+		Detail: "actor:x signals:vault_sweep=90 score:32 level:medium response_level:low signals:auth_failure=32 events:4"})
+	attacks, _ := ev["finding_info"].(map[string]any)["attacks"].([]map[string]any)
+	if len(attacks) != 1 || attacks[0]["technique"].(map[string]any)["uid"] != "T1110" {
+		t.Fatalf("attacks = %v, want only T1110 from the real signals field", attacks)
+	}
+}

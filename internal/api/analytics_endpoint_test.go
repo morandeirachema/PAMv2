@@ -157,3 +157,58 @@ func TestMintingIdentitiesThroughTheAPIIsScored(t *testing.T) {
 		t.Fatalf("access_minting = %v, want count 2 points 20", got)
 	}
 }
+
+// TestTheSignalReferenceIsServedAndGuarded is Phase 305 over the API: the
+// catalog comes back whole, every signal a finding can carry is in it with
+// steps that end in a verification, and it takes read_audit like the scores.
+func TestTheSignalReferenceIsServedAndGuarded(t *testing.T) {
+	srv, st := newTestServerOpts(t, nil, api.Options{Analytics: analytics.New(analytics.Config{})})
+	status, data := do(t, srv, http.MethodGet, "/api/analytics/signals", testAPIKey, nil)
+	if status != http.StatusOK {
+		t.Fatalf("signal reference: %d %s", status, data)
+	}
+	m := jsonMap(t, data)
+	if m["attack_version"] == "" || m["attack_version"] == nil {
+		t.Fatalf("no attack_version: %s", data)
+	}
+	byName := map[string]map[string]any{}
+	for _, raw := range m["signals"].([]any) {
+		s := raw.(map[string]any)
+		byName[s["name"].(string)] = s
+	}
+	sweep := byName["vault_sweep"]
+	if sweep == nil {
+		t.Fatalf("vault_sweep is not in the reference: %s", data)
+	}
+	if sweep["theme"] != "indicator_of_attack" || sweep["attack"].(map[string]any)["id"] != "T1555" {
+		t.Fatalf("vault_sweep = %v", sweep)
+	}
+	steps := sweep["remediation"].([]any)
+	if last, _ := steps[len(steps)-1].(string); len(steps) < 3 || last[:8] != "Verify: " {
+		t.Fatalf("vault_sweep steps do not end in a verification: %v", steps)
+	}
+
+	// A finding's own signals carry the short form, and name an entry here.
+	for i := 0; i < 2; i++ {
+		if err := st.AppendAudit(context.Background(), &store.AuditEvent{Actor: "mallory", Action: "breakglass.access"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, data = do(t, srv, http.MethodGet, "/api/analytics/risk", testAPIKey, nil)
+	sig := jsonMap(t, data)["findings"].([]any)[0].(map[string]any)["signals"].([]any)[0].(map[string]any)
+	if sig["theme"] != "risky_behavior" || sig["attack"] != "T1078" {
+		t.Fatalf("finding signal = %v, want risky_behavior / T1078", sig)
+	}
+	if byName[sig["name"].(string)] == nil {
+		t.Fatalf("finding signal %v has no reference entry", sig["name"])
+	}
+
+	userTok := seedUser(t, srv, "uma", "user")
+	if s, _ := do(t, srv, http.MethodGet, "/api/analytics/signals", userTok, nil); s != http.StatusForbidden {
+		t.Fatalf("a plain user must not read the signal reference, got %d", s)
+	}
+	auditorTok := seedUser(t, srv, "theo", "auditor")
+	if s, _ := do(t, srv, http.MethodGet, "/api/analytics/signals", auditorTok, nil); s != http.StatusOK {
+		t.Fatalf("an auditor should read the signal reference, got %d", s)
+	}
+}

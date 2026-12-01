@@ -184,6 +184,7 @@ flowchart LR
   n_maint --> n_vault
   n_memstore --> n_session
   n_memstore --> n_store
+  n_ocsf --> n_analytics
   n_ocsf --> n_store
   n_oidc --> n_jwtutil
   n_pam_agent --> n_endpointagent
@@ -723,7 +724,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 256 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 257 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -738,6 +739,7 @@ The 256 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/access-requests/{id}/stop-recurrence` | CapApprove |
 | GET | `/api/access/reach` | CapReadAudit |
 | GET | `/api/analytics/risk` | CapReadAudit |
+| GET | `/api/analytics/signals` | CapReadAudit |
 | POST | `/api/approval-invites/{id}/revoke` | CapApprove |
 | GET | `/api/approval/preview/{token}` | token (single-use link) |
 | POST | `/api/approval/redeem/{token}` | token (single-use link) |
