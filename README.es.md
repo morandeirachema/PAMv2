@@ -54,7 +54,7 @@ de fósforo verde** sin concesiones, porque tocar un PAM debe *sentirse* serio.
 
 Construido fase a fase con una regla: **cada fase es funcional de principio a fin** — arranca,
 pasa los tests y se despliega como Infraestructura-como-Código. El **[roadmap](ROADMAP.md)**
-abarca de la 0 a la 227 y de la 229 a la 302, **se han entregado todas las fases**, y la release etiquetada y
+abarca de la 0 a la 227 y de la 229 a la 303, **se han entregado todas las fases**, y la release etiquetada y
 firmada con cosign vigente es la
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 la primera fue la v0.10.0, el 2026-07-28). Lo que eso suma:
@@ -167,7 +167,7 @@ resultado.
 
 ## Qué funciona hoy
 
-Fases 0–227 y 229–302, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
+Fases 0–227 y 229–303, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
 
 ### Identidad y acceso
 
@@ -585,9 +585,11 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   entrega el código vigente, nunca la semilla) y la **justificación antes
   de conectar** (301: un objetivo puede exigir un motivo escrito, que queda
   registrado con la sesión) y el **historial de versiones de un secreto**
-  (302: una rotación conserva el secreto que reemplaza y puede restaurarse);
-  abierta la identidad de carga de trabajo (OIDC) para la API de secretos de
-  aplicación. Un
+  (302: una rotación conserva el secreto que reemplaza y puede restaurarse)
+  y la **identidad de carga de trabajo** para la API de secretos de
+  aplicación (303: una aplicación se autentica con un token OIDC de corta
+  duración de un emisor de confianza y no guarda ninguna clave). **Todas las
+  filas del Nivel 11 están entregadas** (fases 292–303). Un
   flujo semanal (`vendor-watch`, fase 299) avisa con una incidencia cuando
   estos fabricantes publican notas de versión nuevas.
 

@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–302 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–303 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1270,6 +1270,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 303 (workload identity): `api/app_oidc.go` (`AppOIDC`, `jwksCache`, `appFromOIDC`); `store.AppKey.OIDCSubject`; `appAuth` tries a JWT-shaped bearer. |
 | 2026-12-01 | Phase 302 (secret history): §3.3 store surface 253 → 257 (`CredentialSecretVersionStore`); `api/secret_versions.go` (`keepSecretVersion`, `restoreSecretVersion`); `maint.RotateVaultKEK`'s fifth kind. |
 | 2026-12-01 | Phase 301 (a justification before connecting): `store/connectreason.go`; `proxy` gate step 12b and `afterFactors`/`promptReason`/`answerReason`; `api/connect_reason.go` (`connectReasonGate`, `noteConnectReason`). |
 | 2026-12-01 | Phase 300: `api.auditAs` stamps `session.AuditDetail`; `superviseSession` and the viewer mint the id into their session context. Phase 299 added `.github/scripts/vendor-watch.sh` (no Go). |
