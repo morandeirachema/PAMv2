@@ -548,6 +548,8 @@ erDiagram
     time_Time CreatedAt
     time_Time ExpiresAt
     ptr_int64 TargetID
+    string Remote
+    string UserAgent
   }
   SessionShareInvite {
     int64 ID

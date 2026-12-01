@@ -3482,6 +3482,20 @@ func (m *Memstore) ListSessions(_ context.Context) ([]store.Session, error) {
 	return out, nil
 }
 
+// DeleteSessionByID removes one session by id and returns it; ErrNotFound if
+// absent. An EXPIRED row is ErrNotFound too, matching pgstore: it is invisible
+// to ListSessions, so an id nobody can see must not be revocable by guessing.
+func (m *Memstore) DeleteSessionByID(_ context.Context, id int64) (*store.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok || time.Now().After(s.ExpiresAt) {
+		return nil, store.ErrNotFound
+	}
+	delete(m.sessions, id)
+	return &s, nil
+}
+
 // DeleteSessionsByUsername revokes every session for a username, returning the count.
 func (m *Memstore) DeleteSessionsByUsername(_ context.Context, username string) (int, error) {
 	m.mu.Lock()
