@@ -1257,6 +1257,15 @@
     const name = encodeURIComponent(rec.name);
     return rec.via ? `/api/me/recording-collections/${rec.via}/recordings/${name}` : `/api/recordings/${name}`;
   }
+  // Recording summary (Phase 296): what a recording holds, without replaying
+  // it. recSummary is the server's answer; recSummaryRec the row it is about,
+  // kept so a notable line can be replayed from the time it began.
+  let recSummary = null, recSummaryRec = null;
+  async function openRecSummary(rec) {
+    recSummaryRec = rec;
+    recSummary = await api("GET", `/api/recordings/${encodeURIComponent(rec.name)}/summary`);
+    go("recsummary");
+  }
   async function openRecCollections() { try { recCollections = await api("GET", "/api/recording-collections"); } catch (e) { recCollections = []; } go("reccollections"); }
   async function openRecCollection(id) {
     recCollectionID = id;
@@ -1275,7 +1284,7 @@
   // seekSeconds (Phase 110, from a content-search hit) lands the player
   // paused at that time with everything up to it already on screen, instead
   // of starting playback from the beginning.
-  async function openReplay(rec, seekSeconds) {
+  async function openReplay(rec, seekSeconds, from) {
     if (rec.kind === "file") return downloadCaptured(rec);
     const res = await fetch(recURL(rec), { headers: { "X-API-Key": apiKey } });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error((d.error || res.statusText).toUpperCase()); }
@@ -1303,7 +1312,9 @@
       imported: res.headers.get("X-PAM-Recording-Imported") === "true",
       i: 0, pos: 0, speed: 1, playing: false, timer: null, text: "",
     };
-    replaySource = seekSeconds != null ? "recsearch" : rec.via ? "mycollections" : "recordings";
+    // F12 returns to wherever the replay was opened from: a summary line, a
+    // search hit, a collection, or the plain list.
+    replaySource = from || (seekSeconds != null ? "recsearch" : rec.via ? "mycollections" : "recordings");
     go("recplay");
     if (seekSeconds != null) replaySeekTo(seekSeconds); else replayPlay();
   }
@@ -5187,6 +5198,7 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
         const kb = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + "M" : n >= 1024 ? Math.round(n / 1024) + "K" : n + "B";
         term.innerHTML = `${head("PAMWRKREC", "Session Recordings (replay)")}
 Stored recordings, newest first. Type options, press Enter.
+  <span class="cyan">6=Summary (what it holds, and the lines the command deny list matches — without replaying it)</span>
   <span class="cyan">5=Replay (a "file" entry is captured SFTP content: 5 downloads the transferred bytes;</span>
   <span class="cyan">          a "guacamole" entry is an RDP/VNC desktop: 5 opens the desktop player)</span>
   <span class="cyan">Every replay is audited (session.playback) and hash-checked against the audit trail.</span>
@@ -5205,6 +5217,55 @@ ${fkeys("F3=Exit   F4=Search   F5=Refresh   F7=Archive   F12=Cancel")}`;
             for (const c of recordings) {
               const o = optVal(ev.target, c.name);
               if (o === "5") { return c.kind === "guacamole" ? openDesktopReplay(c) : openReplay(c); }
+              else if (o === "6") { return openRecSummary(c); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            render();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // Recordings → 6 — the summary of one recording (Phase 296). The facts
+      // come from the audit trail and the file; "notable" is where its output
+      // matches the command deny list, which is never applied inside a PTY
+      // while a session runs. Asking is audited (session.summary).
+      recsummary() {
+        back = "recordings";
+        const sm = recSummary || {};
+        const c = sm.content;
+        const dur = (t) => { t = Math.round(Number(t) || 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+        const kb = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + "M" : n >= 1024 ? Math.round(n / 1024) + "K" : n + "B";
+        const verdict = sm.audited ? `<span class="green">HASH VERIFIED IN AUDIT TRAIL</span>` : sm.imported ? `<span class="cyan">IMPORTED FROM AN ARCHIVE</span>` : `<span class="amber">HASH NOT FOUND IN AUDIT TRAIL</span>`;
+        const timed = sm.kind === "asciicast";
+        const notable = (c && c.notable) || [];
+        let found;
+        if (!c) found = `<div class="cyan indent">(A ${esc(sm.kind)} recording has no text to read. Replay it to see what it holds.)</div>`;
+        else if (!sm.patterns) found = `<div class="amber indent">NOTHING WAS LOOKED FOR: no command deny list is configured (PAM_COMMAND_DENY_FILE), so no line can be notable.</div>`;
+        else if (!notable.length) found = `<div class="white indent">No line of this recording matches any of the ${esc(sm.patterns)} deny pattern(s).${c.truncated ? ' <span class="amber">Only the first part was examined.</span>' : ""}</div>`;
+        else found = "";
+        term.innerHTML = `${head("PAMDSPSUM", "Recording Summary")}
+<div class="indent">Recording . . . . . :  <span class="white">${esc(sm.name)}</span>  (${esc(sm.kind)}, ${kb(sm.size || 0)})
+Target / actor  . . :  <span class="white">${esc(sm.target || "-")}</span> / ${esc(sm.actor || "-")}
+Integrity . . . . . :  ${verdict}
+${c ? `${timed ? `Duration  . . . . . :  <span class="white">${dur(c.duration_seconds)}</span>   terminal ${esc(c.width || "?")}x${esc(c.height || "?")}
+Output  . . . . . . :  ${esc(c.events)} writes, ${kb(c.output_bytes || 0)}, ${esc(c.lines)} lines
+Longest quiet gap . :  ${dur(c.longest_idle_seconds)}, starting at ${dur(c.longest_idle_at_seconds)}   <span class="cyan">(no output — a recording holds no keystrokes)</span>` : `Output  . . . . . . :  ${kb(c.output_bytes || 0)}, ${esc(c.lines)} lines   <span class="cyan">(a transcript has no timing)</span>`}` : ""}</div>
+${notable.length ? `Lines the command deny list matches${timed ? `.  Type options, press Enter.  <span class="cyan">5=Replay from where the line began</span>` : ""}
+<span class="cyan">A place to look, not a verdict: a terminal echoes what is typed, but the same text appears when a file is printed.</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>At</th><th>Pattern</th><th>Line</th></tr>
+${notable.map((n, i) => `<tr><td>${timed ? opt("n" + i) : ""}</td><td class="cyan">${timed ? dur(n.at_seconds) : "-"}</td><td class="amber">${esc(n.pattern)}</td><td class="detail">${esc(n.line)}</td></tr>`).join("")}
+</table>${c.notable_truncated ? `<div class="amber indent">More lines matched than are shown.</div>` : ""}${c.truncated ? `<div class="amber indent">Only the first part of the recording was examined for matches.</div>` : ""}
+<input type="submit" hidden></form>` : found}
+${fkeys("F3=Exit   F12=Back")}`;
+        const list = document.getElementById("f-list");
+        if (list) list.onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (let i = 0; i < notable.length; i++) {
+              const o = optVal(ev.target, "n" + i);
+              if (o === "5" && timed) { return openReplay(recSummaryRec, notable[i].at_seconds, "recsummary"); }
               else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
             }
             render();
