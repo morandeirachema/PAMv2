@@ -1421,6 +1421,13 @@ func (s *Server) audit(ctx context.Context, action, detail string) {
 // so secret-use paths can fail closed (see mustAudit); non-secret callers ignore
 // it and remain best-effort.
 func (s *Server) auditAs(ctx context.Context, actor, action, detail string) error {
+	// A session the API server hosts itself — a desktop in the portal, a
+	// brokered WinRM or exec run, a Kubernetes operation — carries its id in
+	// the context from the moment it is supervised, and every row written
+	// under that context is stamped with it (Phase 300), exactly as the
+	// session proxies stamp theirs (Phase 297). Any other request's context
+	// carries none and its rows are unchanged.
+	detail = session.AuditDetail(ctx, detail)
 	e := store.AuditEvent{Actor: actor, Action: action, Detail: detail}
 	err := s.store.AppendAudit(ctx, &e)
 	if err != nil {

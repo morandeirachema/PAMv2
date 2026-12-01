@@ -387,7 +387,11 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 	// Cancelable so a kill (or the handler returning) unblocks both bridge pumps:
 	// they read/write the WebSocket with this ctx, and closing gconn alone does not
 	// unblock a pump parked in ws.Read/ws.Write on a stalled browser.
-	ctx, cancel := context.WithCancel(withPrincipal(r.Context(), principal))
+	// The session's id is minted with its context (Phase 300): the connect
+	// row, the recording stamp, every transfer and clipboard row and the end
+	// are written under ctx and carry it, and the registry lists the desktop
+	// under the same id.
+	ctx, cancel := context.WithCancel(session.WithID(withPrincipal(r.Context(), principal), session.NewID()))
 	defer cancel()
 	port := target.Port
 	if port == 0 {
@@ -517,6 +521,7 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 			deadline, why = &dl, reason
 		}
 		sid = s.sessions.Register(session.Info{
+			ID:    session.IDFrom(ctx),
 			Actor: principal.Name, Target: target.Name, Protocol: proto.name, Remote: r.RemoteAddr, Started: time.Now(),
 			CredUser: cred.Username, Deadline: deadline, DeadlineReason: why,
 		}, func() { cancel(); gconn.Close() })
