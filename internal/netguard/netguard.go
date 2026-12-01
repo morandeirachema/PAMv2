@@ -60,6 +60,14 @@ var (
 	// the IETF protocol block, the benchmarking block, and the old class E
 	// with the broadcast address.
 	reserved = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4")}
+	// The IPv6 ranges that are no public host either (gap G77): site-local
+	// addresses, deprecated and still routed inside some networks; the
+	// local-use NAT64 prefix (RFC 8215) and the IPv4-compatible form, behind
+	// which is an IPv4 address the name does not show; Teredo, a tunnel to
+	// one; and the discard-only block. The documentation blocks, of either
+	// family, are routed nowhere and are left as they were.
+	reserved6 = []netip.Prefix{netip.MustParsePrefix("fec0::/10"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("::/96"),
+		netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("100::/64")}
 	// IPv6 prefixes that carry an IPv4 address inside: NAT64 (RFC 6052) and
 	// 6to4 (RFC 3056). The address reached is the one inside.
 	nat64  = netip.MustParsePrefix("64:ff9b::/96")
@@ -90,6 +98,9 @@ func Class(a netip.Addr) string {
 		return Reserved
 	case a.Is6() && ula.Contains(a):
 		return UniqueLocal
+	case a.Is6() && within(a, reserved6...):
+		// After the unspecified and loopback addresses, which ::/96 holds.
+		return Reserved
 	}
 	return ""
 }

@@ -1667,6 +1667,33 @@ one worked out from the call's arguments. Proof: `api.TestMissingLoginIsElicited
 upstream that words its failure as a missing login is answered as any failed call and leaves no
 row; that part fails on the code before.
 
+### G77. IPv6 ranges that are nobody's Internet are read as public — closed (Phase 69)
+
+Hardening. Found reading the fetch guard's classes against the IANA special-purpose registry.
+Phase 63 refuses a URL a login's servers name when it resolves to an address that is not
+public, and classes those addresses itself. It classed loopback, link-local, unique-local and
+the IPv4 ranges, and read an IPv4 address inside the well-known NAT64 prefix or a 6to4 address
+as that IPv4 address. Five IPv6 ranges it read as public hosts:
+- site-local addresses (`fec0::/10`), deprecated in 2004 and still routed inside some networks;
+- the local-use NAT64 prefix (`64:ff9b:1::/48`, RFC 8215), behind which a network's own
+  translator puts whatever IPv4 address it is told, a private one included;
+- IPv4-compatible addresses (`::/96`), another way to write an IPv4 address;
+- Teredo (`2001::/32`), a tunnel to an IPv4 host;
+- the discard-only block (`100::/64`).
+
+A server that named one of these was fetched as if it were a host on the Internet. Whether the
+fetch arrives anywhere depends on the network PAMvMCP runs in: where site-local addressing or
+a local NAT64 is in use, it does, and inward.
+
+Reproduced: `Class` answered public for an address in each range, and `Check` let a
+site-local address through for a target that was site-local itself.
+
+*Closed:* the five ranges are `reserved`: refused when a server names them, never reached as
+a target's neighbour, and reached only as the target's own host or when the operator lists
+them in `PAM_OAUTH_PRIVATE_HOSTS`. The documentation blocks of either family are routed
+nowhere and stay as they were. Proof: `netguard.TestIPv6RangesThatAreNobodysInternet`, which
+fails on the code before.
+
 ## Change log
 
 | Date | Change |

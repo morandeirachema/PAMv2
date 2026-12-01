@@ -2001,7 +2001,9 @@ network unless the operator vouched for the host.
 `netguard.Class(addr)` names an address that is not public: `loopback`, `private` (RFC 1918),
 `shared` (RFC 6598), `link-local` (both families, and the link-local multicast ranges),
 `unique-local`, `unspecified`, `multicast`, `reserved` (`0.0.0.0/8`, `192.0.0.0/24`,
-`198.18.0.0/15`, `240.0.0.0/4`). An IPv4 address written as IPv6 is the IPv4 address: mapped
+`198.18.0.0/15`, `240.0.0.0/4`, and, since gap G77, the IPv6 ranges that are no public host:
+site-local `fec0::/10`, local-use NAT64 `64:ff9b:1::/48`, IPv4-compatible `::/96`, Teredo
+`2001::/32`, discard-only `100::/64`). An IPv4 address written as IPv6 is the IPv4 address: mapped
 (`Unmap`), NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) by `embedded`.
 
 `Guard.Check(ctx, host)` resolves the host (itself when it is an address; else `Guard.Lookup`,

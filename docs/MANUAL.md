@@ -3271,7 +3271,8 @@ registration and revocation endpoints that server names are all places PAMvMCP i
 fetch, from inside your network, by a server that may be hostile or compromised. Each host is
 resolved first, and an address that is not public is refused before a connection is attempted:
 loopback, a private range, the link-local range where cloud metadata lives (`169.254.169.254`),
-unique-local, carrier-grade NAT, the reserved ranges, and an IPv4 address dressed as IPv6. A
+unique-local, carrier-grade NAT, the reserved ranges (the IPv6 ones too: site-local, local-use
+NAT64, IPv4-compatible, Teredo), and an IPv4 address dressed as IPv6. A
 name that resolves to a public address *and* a private one is refused whole. The connection is
 then made to the address that was checked, so a name that answers differently a moment later
 changes nothing. What you vouch for is reached:
