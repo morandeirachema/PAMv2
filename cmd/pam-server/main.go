@@ -1290,6 +1290,13 @@ func run() error {
 	if cfg.AppSecretsEnabled {
 		log.Warn("application-secrets API enabled (Conjur-style secret delivery to apps); front it with TLS")
 	}
+	// Workload identity for applications (Phase 303): config.Load has already
+	// required https, an audience and the app-secrets API itself.
+	var appOIDC *api.AppOIDC
+	if cfg.AppOIDCIssuer != "" {
+		appOIDC = &api.AppOIDC{Issuer: cfg.AppOIDCIssuer, Audience: cfg.AppOIDCAudience, JWKSURL: cfg.AppOIDCJWKSURL}
+		log.Info("applications may authenticate with OIDC workload tokens", "issuer", cfg.AppOIDCIssuer, "audience", cfg.AppOIDCAudience)
+	}
 
 	handler, err := api.New(st, v, resolver, authn, api.Options{
 		Sessions:                  sessions,
@@ -1414,6 +1421,7 @@ func run() error {
 		AnalyticsBaseline:         time.Duration(cfg.AnalyticsBaselineDays) * 24 * time.Hour,
 		AnalyticsAutoStepUp:       cfg.AnalyticsAutoStepUp,
 		AppSecretsEnabled:         cfg.AppSecretsEnabled,
+		AppOIDC:                   appOIDC,
 		ScimEnabled:               cfg.ScimEnabled,
 		EndpointAgents:            endpointAgents,
 		ProbeHub:                  probeHub,

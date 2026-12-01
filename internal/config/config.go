@@ -451,6 +451,13 @@ type Config struct {
 	// secrets it has been granted with a bearer key. Opt-in (default off) because
 	// it delivers plaintext secrets to machines — front it with TLS.
 	AppSecretsEnabled bool
+	// AppOIDCIssuer, AppOIDCAudience and AppOIDCJWKSURL (Phase 303) let an
+	// application authenticate to the application-secrets API with a
+	// short-lived OIDC token instead of a stored key: PAM_APP_OIDC_ISSUER is
+	// the one issuer trusted, PAM_APP_OIDC_AUDIENCE the `aud` its tokens must
+	// carry (required), PAM_APP_OIDC_JWKS_URL where its keys are fetched
+	// (empty = the issuer's discovery document).
+	AppOIDCIssuer, AppOIDCAudience, AppOIDCJWKSURL string
 
 	// ScimEnabled turns on the SCIM 2.0 provisioning API (Phase 149):
 	// /scim/v2/Users, authenticated by a narrowly-scoped bearer key (never a
@@ -1010,6 +1017,9 @@ func Load() (*Config, error) {
 		AnalyticsBusinessEnd:       integer("PAM_ANALYTICS_BUSINESS_END", 20),
 		AnalyticsTimezone:          os.Getenv("PAM_ANALYTICS_TIMEZONE"),
 		AppSecretsEnabled:          boolean("PAM_APP_SECRETS_ENABLED", false),
+		AppOIDCIssuer:              os.Getenv("PAM_APP_OIDC_ISSUER"),
+		AppOIDCAudience:            os.Getenv("PAM_APP_OIDC_AUDIENCE"),
+		AppOIDCJWKSURL:             os.Getenv("PAM_APP_OIDC_JWKS_URL"),
 		ScimEnabled:                boolean("PAM_SCIM_ENABLED", false),
 		EndpointAgentsEnabled:      boolean("PAM_ENDPOINT_AGENTS_ENABLED", false),
 		SessionForensics:           boolean("PAM_SESSION_FORENSICS", false),
@@ -1328,6 +1338,24 @@ func validate(cfg *Config) []string {
 	// every pass; negative is a fat-finger.
 	if cfg.AnalyticsBaselineDays < 0 || cfg.AnalyticsBaselineDays > 366 {
 		errs = append(errs, "PAM_ANALYTICS_BASELINE_DAYS must be between 0 (off) and 366")
+	}
+	// Workload identity for applications (Phase 303). The issuer and the key
+	// address are the root of trust for a path that hands out secrets, so
+	// both must be https; the audience is not optional, or a token the same
+	// issuer minted for any other service would be a token for PAMv1.
+	if cfg.AppOIDCIssuer != "" {
+		switch {
+		case !cfg.AppSecretsEnabled:
+			errs = append(errs, "PAM_APP_OIDC_ISSUER requires PAM_APP_SECRETS_ENABLED=true")
+		case !strings.HasPrefix(cfg.AppOIDCIssuer, "https://"):
+			errs = append(errs, "PAM_APP_OIDC_ISSUER must be an https:// URL")
+		case cfg.AppOIDCAudience == "":
+			errs = append(errs, "PAM_APP_OIDC_AUDIENCE is required with PAM_APP_OIDC_ISSUER")
+		case cfg.AppOIDCJWKSURL != "" && !strings.HasPrefix(cfg.AppOIDCJWKSURL, "https://"):
+			errs = append(errs, "PAM_APP_OIDC_JWKS_URL must be an https:// URL")
+		}
+	} else if cfg.AppOIDCAudience != "" || cfg.AppOIDCJWKSURL != "" {
+		errs = append(errs, "PAM_APP_OIDC_AUDIENCE and PAM_APP_OIDC_JWKS_URL need PAM_APP_OIDC_ISSUER")
 	}
 	// Every kept version is a secret that once worked and may work elsewhere;
 	// a handful is an undo, a long tail is a liability.

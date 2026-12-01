@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,6 +25,21 @@ func (s *Server) appAuth(next appHandler) http.HandlerFunc {
 		tok := bearerToken(r)
 		if tok == "" {
 			writeError(w, http.StatusUnauthorized, "missing application credential")
+			return
+		}
+		// A workload identity (Phase 303): a JWT from the trusted issuer, in
+		// place of a stored key. Tried only when workload identity is
+		// configured and the credential is JWT-shaped, which a key never is.
+		if s.appOIDC != nil && looksLikeJWT(tok) {
+			app, err := s.appFromOIDC(r.Context(), tok)
+			if err != nil {
+				// Why, for the operator; "invalid", for the caller.
+				s.log.Warn("application workload token refused", "remote", s.clientIP(r), "why", err.Error())
+				s.authFailed(w, r, "app", "invalid application credential")
+				return
+			}
+			setActor(r.Context(), "app:"+app.Name)
+			next(w, r.WithContext(context.WithValue(r.Context(), appAuthOIDCKey{}, true)), app)
 			return
 		}
 		app, err := s.store.GetAppKeyByTokenHash(r.Context(), hashHex(tok))
@@ -160,6 +176,9 @@ func (s *Server) deliverAppSecret(w http.ResponseWriter, r *http.Request, app *s
 	if alias != "" {
 		detail += " alias:" + auditField(alias, maxAliasLen)
 	}
+	if appAuthedByOIDC(r.Context()) {
+		detail += " auth:oidc" // a workload token, not a stored key (Phase 303)
+	}
 	if !s.mustAuditAs(w, r.Context(), "app:"+app.Name, "app.secret_retrieved", detail) {
 		return
 	}
@@ -179,6 +198,10 @@ func (s *Server) deliverAppSecret(w http.ResponseWriter, r *http.Request, app *s
 type appKeyIn struct {
 	Name  string `json:"name"`
 	Owner string `json:"owner"`
+	// OIDCSubject binds the application to a workload identity (Phase 303):
+	// the exact `sub` of the OIDC tokens it will present. Such an application
+	// is given no key.
+	OIDCSubject string `json:"oidc_subject"`
 }
 
 // createAppKey mints a new application identity for an admin; the token is shown
@@ -197,14 +220,35 @@ func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 	if !checkOptionalName(w, "owner", in.Owner) {
 		return
 	}
+	if in.OIDCSubject != "" {
+		switch {
+		case s.appOIDC == nil:
+			writeError(w, http.StatusUnprocessableEntity, "workload identity is not configured: set PAM_APP_OIDC_ISSUER and PAM_APP_OIDC_AUDIENCE to bind an application to an OIDC subject")
+			return
+		case !validOIDCSubject(in.OIDCSubject):
+			writeError(w, http.StatusUnprocessableEntity, "oidc_subject must be 1 to 512 characters with no whitespace or control characters")
+			return
+		}
+	}
 	token, err := generateToken()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "token generation failed")
 		return
 	}
-	k := store.AppKey{Name: in.Name, Owner: in.Owner, TokenHash: hashHex(token)}
+	k := store.AppKey{Name: in.Name, Owner: in.Owner, TokenHash: hashHex(token), OIDCSubject: in.OIDCSubject}
 	if err := s.store.CreateAppKey(r.Context(), &k); err != nil {
 		storeError(w, err)
+		return
+	}
+	if k.OIDCSubject != "" {
+		// A workload-bound application has no key: the token generated above
+		// was only ever a unique, unguessable value for the hash column, and
+		// is discarded here without being shown to anyone.
+		s.audit(r.Context(), "app.create", fmt.Sprintf("%s owner:%s oidc_subject:%s", k.Name, k.Owner, auditField(k.OIDCSubject, 512)))
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"id": k.ID, "name": k.Name, "owner": k.Owner, "oidc_subject": k.OIDCSubject,
+			"note": "This application has no key. It authenticates by presenting an OIDC token from the trusted issuer whose subject is exactly oidc_subject.",
+		})
 		return
 	}
 	s.audit(r.Context(), "app.create", fmt.Sprintf("%s owner:%s", k.Name, k.Owner))
