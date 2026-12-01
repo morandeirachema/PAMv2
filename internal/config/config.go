@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/morandeirachema/pamvmcp/internal/authzen"
 	"github.com/morandeirachema/pamvmcp/internal/mcp"
 	"github.com/morandeirachema/pamvmcp/internal/netguard"
 )
@@ -256,6 +257,17 @@ type Config struct {
 	SIEMInterval  time.Duration
 	SIEMTimeout   time.Duration
 	SIEMLagAlert  int
+	// An external decision point (Phase 68; off unless AuthZENURL is set):
+	// an AuthZEN policy decision point every call policy does not deny is
+	// put to as well, both having to permit. AuthZENTokenFile holds the
+	// bearer PAMvMCP presents, read for every question; AuthZENCA verifies
+	// the decision point's certificate; AuthZENTimeout bounds one question;
+	// AuthZENSendArgs puts the call's arguments in it.
+	AuthZENURL       string
+	AuthZENTokenFile string
+	AuthZENCA        string
+	AuthZENTimeout   time.Duration
+	AuthZENSendArgs  bool
 }
 
 // SIEMOn reports whether the trail is streamed to a SIEM.
@@ -302,7 +314,16 @@ func Load() (*Config, error) {
 		SIEMTokenFile:      strings.TrimSpace(os.Getenv("PAM_SIEM_TOKEN_FILE")),
 		SIEMSecret:         strings.TrimSpace(os.Getenv("PAM_SIEM_SECRET")),
 		SIEMCA:             strings.TrimSpace(os.Getenv("PAM_SIEM_CA")),
+		AuthZENURL:         strings.TrimSpace(os.Getenv("PAM_AUTHZEN_URL")),
+		AuthZENTokenFile:   strings.TrimSpace(os.Getenv("PAM_AUTHZEN_TOKEN_FILE")),
+		AuthZENCA:          strings.TrimSpace(os.Getenv("PAM_AUTHZEN_CA")),
 	}
+	// Bounded in milliseconds before the multiplication: every call waits
+	// for the decision point, so the bound is a call's added latency.
+	if ms := intEnv("PAM_AUTHZEN_TIMEOUT_MS", int(authzen.DefaultTimeout/time.Millisecond), &errs); ms >= 100 && ms <= 30000 {
+		cfg.AuthZENTimeout = time.Duration(ms) * time.Millisecond
+	}
+	cfg.AuthZENSendArgs = boolEnv("PAM_AUTHZEN_SEND_ARGS", false, &errs)
 	cfg.SIEMBatch = intEnv("PAM_SIEM_BATCH", 500, &errs)
 	cfg.SIEMLagAlert = intEnv("PAM_SIEM_LAG_ALERT", 10000, &errs)
 	// Bounded in seconds before the multiplication, as for http_call.
@@ -531,12 +552,33 @@ func validate(cfg *Config) []error {
 		cfg.OAuthPrivateHosts[i] = norm
 	}
 	errs = append(errs, validateSIEM(cfg)...)
+	errs = append(errs, validateAuthZEN(cfg)...)
 	return errs
 }
 
 // validateSIEM checks the SIEM streaming (Phase 39): one sink, each named
 // exactly, the knobs inside their bounds, and nothing set that a sink would
 // not use.
+// validateAuthZEN holds the external decision point's settings to what they
+// can be: a URL a bearer may be sent to, a bound that bounds, and nothing
+// set for a decision point that is not.
+func validateAuthZEN(cfg *Config) []error {
+	var errs []error
+	if cfg.AuthZENTimeout <= 0 {
+		errs = append(errs, errors.New("PAM_AUTHZEN_TIMEOUT_MS must be 100 to 30000 milliseconds"))
+	}
+	if cfg.AuthZENURL == "" {
+		if cfg.AuthZENTokenFile != "" || cfg.AuthZENCA != "" || cfg.AuthZENSendArgs {
+			errs = append(errs, errors.New("PAM_AUTHZEN_TOKEN_FILE, PAM_AUTHZEN_CA and PAM_AUTHZEN_SEND_ARGS need PAM_AUTHZEN_URL"))
+		}
+		return errs
+	}
+	if err := authzen.ValidURL(cfg.AuthZENURL); err != nil {
+		errs = append(errs, fmt.Errorf("PAM_AUTHZEN_URL: %w", err))
+	}
+	return errs
+}
+
 func validateSIEM(cfg *Config) []error {
 	var errs []error
 	if cfg.SIEMBatch < 1 || cfg.SIEMBatch > 5000 {

@@ -2,6 +2,24 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.69 — 2026-12-01
+
+- Phase 68: an external decision point.
+- `PAM_AUTHZEN_URL` names a policy decision point of the OpenID AuthZEN Authorization API 1.0.
+  Every call PAMvMCP's own policy does not deny is evaluated there as well, shaped as the
+  AuthZEN MCP binding shapes a `tools/call`, and both must permit.
+- It can only refuse: it is never asked about a call policy denies, its permit never replaces
+  an approval, and anything that is not a `200` with a boolean decision for that request
+  refuses the call. There is no fail-open setting.
+- It is asked at the first judgement, for a plan and each of its steps, and again when an
+  approved call is about to run. A what-if asks nobody.
+- The call's chain rows carry `pdp:permit` or `pdp:deny` and the question's id. New actions
+  `policy.pdp_denied` (with the decision point's reason for an administrator, which the agent
+  never reads) and `policy.pdp_unreachable` (alerted once a minute).
+- New settings: `PAM_AUTHZEN_URL`, `PAM_AUTHZEN_TOKEN_FILE`, `PAM_AUTHZEN_CA`,
+  `PAM_AUTHZEN_TIMEOUT_MS`, `PAM_AUTHZEN_SEND_ARGS` (arguments are not sent by default).
+- No migration (`0052` unused). Off unless the URL is set.
+
 ## v0.1.68 — 2026-12-01
 
 - Phase 67: approvals on the approver's phone.

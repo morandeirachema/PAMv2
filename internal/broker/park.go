@@ -569,7 +569,9 @@ func (b *Broker) Decide(ctx context.Context, callID string, a Approver, approve 
 	// Policy is asked again before an approved call runs (Phase 58): a rule
 	// changed while it waited, to deny it, wins over the approval. The
 	// decision stays on record; the call does not run.
-	if why := b.refusedNow(sctx, id, call, a); why != "" {
+	why, external := b.refusedNow(withJudgedCall(sctx, callID), id, call, a)
+	pending.external = external
+	if why != "" {
 		out := b.finish(sctx, id, call, pending, StatusDenied, why, false)
 		if err := b.storeOutcome(sctx, out, p.Client, p.ExpiresAt); err != nil {
 			return decidedBy(out, p), ErrOutcomeUnstored

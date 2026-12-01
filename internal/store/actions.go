@@ -108,6 +108,11 @@ const (
 	ActionPolicyMonitored     = "policy.monitor_matched"
 	ActionRuleBudgetExhausted = "policy.budget_exhausted"
 	ActionRunTainted          = "run.tainted"
+	// Phase 68, an external decision point, actor the agent: it denied a
+	// call PAMvMCP's own policy did not; it gave no answer about one, which
+	// was refused for that.
+	ActionDecisionPointDenied      = "policy.pdp_denied"
+	ActionDecisionPointUnreachable = "policy.pdp_unreachable"
 	// Phase 65: a credential bound to a key arrived without a good proof of
 	// possession of it: the wrong scheme, no proof, another key's, one made
 	// for another request, a stale one or one used before.

@@ -1821,14 +1821,42 @@ Four things a rule can say about more than one call. Each narrows; none widens.
   - seventy-four mutation probes, each failing a named test.
 - Migration `0051_backchannel` (`backchannel_requests`).
 
-### Phase 68 — An external decision point ⬜
+### Phase 68 — An external decision point ✅ (2026-12-01, v0.1.69)
 
-- **AuthZEN 1.0.** `PAM_AUTHZEN_URL` names a policy decision point. Each call is evaluated there
-  as well, after PAMvMCP's own policy allows it (`subject`, `action`, `resource` and `context` by
-  the AuthZEN MCP binding). Both must permit. A PDP that cannot be reached denies.
-- **Proof** (planned): an in-process PDP; its deny refuses a call policy allows; it can never
-  allow what policy denies; an unreachable PDP denies. Mutation probes.
-- Migration `0052` is reserved.
+- **AuthZEN 1.0** (OpenID Authorization API 1.0, Final, 2026-01-11, and the MCP binding,
+  Draft 1, 2026-02-13; both read on 2026-12-01). `PAM_AUTHZEN_URL` names a policy decision
+  point. Each call is evaluated there as well, after PAMvMCP's own policy does not deny it:
+  subject `identity` (the session's user, or the agent on its own), action `tools/call`,
+  resource `tool:<name>`, `context.agent`, and what PAMvMCP knows beyond the binding under
+  `context.pamvmcp`. Both must permit.
+  - **It can only refuse.** It is never asked about a call policy denies. Its permit leaves
+    the verdict as it was, an approval still to be had included. Its denial denies.
+  - **No answer refuses**: unreachable, slower than the bound, any status but `200`, a body
+    with no boolean `decision`, an answer naming another request, a redirect, a bearer that
+    cannot be read. The call ends `failed`, as a call whose policy state cannot be read does,
+    and a human is alerted once a minute. There is no fail-open setting.
+  - **Where it is asked**: the first judgement; a plan and each of its steps; and again when
+    an approved call is about to run. A what-if and the rehearsal ask nobody.
+  - **On the record**: `pdp:permit` or `pdp:deny` and the question's `X-Request-ID` on the
+    call's chain rows, before anything runs; `policy.pdp_denied` with the decision point's
+    reason for an administrator, which the agent never reads; `policy.pdp_unreachable`.
+  - **What it is told**: no argument unless `PAM_AUTHZEN_SEND_ARGS=true`.
+  - Metadata (`/.well-known/authzen-configuration`) is used when published and held to the
+    specification's rule and to the decision point's own host; else the default path.
+- **Not built, and said**: the batch and search APIs; the binding's per-tool CEL mappings
+  (`x-authzen-mapping`), so a decision point sees the tool and, if asked, the raw arguments,
+  not a resource derived from them; the Access Request and Approval Profile; mutual TLS or
+  OAuth client credentials toward the decision point (a bearer file only); caching of
+  decisions. Not run against a real decision point: proven against an in-process one. No test
+  covers the lines of main that build the client.
+- **Proof**:
+  - `authzen` tests over an in-process decision point (`authzentest`);
+  - `config.TestAuthZENConfig`;
+  - `api.TestTheDecisionPointIsAskedToo` (its deny refuses a call policy allows; it can never
+    allow what policy denies), `TestTheDecisionPointAndApprovals`, `TestNoAnswerRefuses` (an
+    unreachable decision point refuses), `TestArgumentsToTheDecisionPoint`;
+  - fifty-eight mutation probes, each failing a named test.
+- Migration `0052` is unused.
 
 ### Phase 69 — Eighth review, one commit each ⬜
 

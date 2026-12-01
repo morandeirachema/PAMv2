@@ -33,6 +33,7 @@ import (
 	"github.com/morandeirachema/pamvmcp/internal/api"
 	"github.com/morandeirachema/pamvmcp/internal/auditchain"
 	"github.com/morandeirachema/pamvmcp/internal/auth"
+	"github.com/morandeirachema/pamvmcp/internal/authzen"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
 	"github.com/morandeirachema/pamvmcp/internal/cmdguard"
 	"github.com/morandeirachema/pamvmcp/internal/config"
@@ -436,6 +437,20 @@ func run() error {
 			log.Info("administration MCP on: /admin/mcp serves read-only tools to human tokens on the administration listener")
 		}
 		opts.Broker.WithApprovalGrace(cfg.ApprovalGrace)
+		// An external decision point (Phase 68): every call policy does not
+		// deny is put to it as well, and what it does not permit does not run.
+		if cfg.AuthZENURL != "" {
+			pdp, err := authzen.New(authzen.Config{URL: cfg.AuthZENURL, TokenFile: cfg.AuthZENTokenFile, CAFile: cfg.AuthZENCA, Timeout: cfg.AuthZENTimeout})
+			if err != nil {
+				return err
+			}
+			opts.Broker.WithDecisionPoint(pdp, cfg.AuthZENSendArgs)
+			log.Info("external decision point on: every call policy does not deny is evaluated there too, and no answer refuses the call",
+				"timeout", cfg.AuthZENTimeout.String(), "arguments_sent", cfg.AuthZENSendArgs)
+			if cfg.AuthZENTokenFile == "" {
+				log.Warn("PAM_AUTHZEN_URL set without PAM_AUTHZEN_TOKEN_FILE: the decision point cannot tell PAMvMCP's questions from anyone else's")
+			}
+		}
 		if cfg.AlertWebhookURL != "" {
 			format, err := alert.ParseFormat(cfg.AlertFormat)
 			if err != nil {

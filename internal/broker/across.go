@@ -52,6 +52,10 @@ type PolicyEvent struct {
 	Budget    *policy.Budget
 	Used      int
 	WindowEnd time.Time
+	// Request is the identifier of the question put to the external
+	// decision point (Phase 68); Reason is then what it said for an
+	// administrator, or why it gave no answer.
+	Request string
 }
 
 // WithOnPolicyEvent receives every PolicyEvent, after the fact: for the trail
@@ -79,8 +83,16 @@ const maxHistoryRows = 256
 
 // decide asks the engine about a call with what the broker knows beyond it:
 // whether the run is tainted, and the record of earlier calls as of now.
+//
+// A call the engine does not deny is then put to the external decision
+// point, when there is one (Phase 68): it can turn the verdict into a
+// denial, and its silence into a refusal, and nothing else.
 func (b *Broker) decide(ctx context.Context, id *agentid.Identity, run, tool string, args Args) (policy.Decision, error) {
-	return b.DecideAt(ctx, b.Engine(), id, run, tool, args, time.Time{})
+	d, err := b.DecideAt(ctx, b.Engine(), id, run, tool, args, time.Time{})
+	if err != nil {
+		return d, err
+	}
+	return b.external(ctx, id, run, tool, args, d)
 }
 
 // DecideAt is decide for an engine and a moment a caller names: a what-if

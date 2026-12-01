@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–67 shipped (v0.1.68) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–68 shipped (v0.1.69) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -483,6 +483,7 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 68 (v0.1.69).** An external decision point. An optional new dependency in the path of every call: with `PAM_AUTHZEN_URL` set, each call PAMvMCP's own policy does not deny is also evaluated by an AuthZEN policy decision point, and both must permit. It can only refuse, and its silence refuses; so its availability becomes the front door's. Nothing about the trust zones changes: it receives who, which tool and under which rule, and the arguments only if the operator says so. |
 | 2026-12-01 | **Phase 67 (v0.1.68).** Approvals on the approver's phone. One more outbound flow from the control plane to an identity provider it is already a client of: a parked call is put to the humans who may decide it on their own authenticator (CIBA, poll mode), by the subject each proved, and a completed authentication is taken as their approval through the same decision path as the console (§6.2). The requester's side is untouched: the question never travels toward the agent or its client. |
 | 2026-12-01 | **Phase 66 (v0.1.67).** Parked calls as MCP tasks. No new zone or flow: a client that declares the Tasks extension is given the same parked call under the protocol's own name for waiting, polls and cancels it with the protocol's methods, and collects the same outcome once; the human's decision stays out of band (§6.2). A client that can open a URL is sent to the console when the session's user has no login on a per-user upstream. |
 | 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§4). No new zone or flow: the front door checks a proof of possession beside the credential it already verified, and remembers each proof, across replicas, for the minute it could be replayed in. |

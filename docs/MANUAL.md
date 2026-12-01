@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–67 (v0.1.68). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–68 (v0.1.69). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -146,6 +146,11 @@ message naming the variable.
 | `PAM_SIEM_INTERVAL_SEC` | `10` | Wait between polls once caught up, and the first backoff after a failure (1–3600) |
 | `PAM_SIEM_TIMEOUT_SEC` | `30` | One batch's delivery, connect to acknowledgement (1–300) |
 | `PAM_SIEM_LAG_ALERT` | `10000` | Rows waiting past which `siem.lagging` is alerted, at most every five minutes (0 = off; up to 1000000) |
+| `PAM_AUTHZEN_URL` | *(empty)* | An external decision point (§7.3): every call policy does not deny is also evaluated there (AuthZEN 1.0), and both must permit. `https://…` (plain `http://` only on a loopback host), no query or fragment. No answer refuses the call |
+| `PAM_AUTHZEN_TOKEN_FILE` | *(empty)* | File holding the bearer PAMvMCP presents to the decision point, read for every question |
+| `PAM_AUTHZEN_CA` | *(empty)* | PEM bundle that replaces the system roots for the decision point |
+| `PAM_AUTHZEN_TIMEOUT_MS` | `2000` | One question's bound (100–30000): what a call may wait for the decision point |
+| `PAM_AUTHZEN_SEND_ARGS` | `false` | Put the call's arguments in the question (`context.arguments`) |
 | `PAM_PUBLIC_URL` | *(empty)* | The administration listener's address as humans' browsers reach it: `https://…` (plain `http://` only on a loopback host). It may carry a path when a reverse proxy serves PAMvMCP under one (`https://tools.example.com/pam`, the proxy stripping `/pam`): the console, the decision links, and the sign-in and login callbacks and their cookies all follow it. Decision links are built on it (§10.2), and it is where an upstream's authorization server sends a browser back after an OAuth login (§11.1), so it may be set with `PAM_APPROVAL_LINKS` off. Unset, a login cannot be started |
 | `PAM_SSH_KNOWN_HOSTS` | *(empty)* | OpenSSH `known_hosts` file pinning target host keys. Empty trusts any key and is logged loudly at startup |
 | `PAM_SSH_TIMEOUT_SEC` | `15` | One brokered SSH dial + command |
@@ -2165,6 +2170,66 @@ What to know:
   again when each step is called; the later verdict governs.
 - A taint is kept ninety days, far longer than a run lives.
 
+### 7.3 An external decision point
+
+An organisation that already decides access in one place (a policy decision point: Cedar, OPA,
+Cerbos, a vendor's) can have PAMvMCP ask it too. Set `PAM_AUTHZEN_URL` and every call that
+PAMvMCP's own policy does not deny is also put to that decision point, as an access evaluation
+of the OpenID **AuthZEN Authorization API 1.0**. **Both must permit.**
+
+```bash
+PAM_AUTHZEN_URL=https://pdp.example.com          # the decision point's identifier
+PAM_AUTHZEN_TOKEN_FILE=/run/secrets/pdp-token    # the bearer PAMvMCP presents, re-read per question
+PAM_AUTHZEN_CA=/etc/pamvmcp/pdp-ca.pem           # optional: instead of the system roots
+PAM_AUTHZEN_TIMEOUT_MS=2000                      # one question's bound (100–30000)
+PAM_AUTHZEN_SEND_ARGS=false                      # true: the call's arguments ride in the question
+```
+
+**What it is asked.** One `POST` per call, shaped as the AuthZEN MCP binding (Draft 1) shapes
+a `tools/call`:
+
+```json
+{ "subject":  { "type": "identity", "id": "dana", "properties": { "kind": "user", "issuer": "https://login.example.com" } },
+  "action":   { "name": "tools/call" },
+  "resource": { "type": "tool", "id": "ssh_exec" },
+  "context":  { "agent": "copilot",
+                "pamvmcp": { "owner": "olivia", "rule": "named-users-read", "effect": "allow", "run": "…" } } }
+```
+
+The subject is the person the session is for, or the agent when it acts on its own (`"kind":
+"agent"`). `context.pamvmcp` says which rule would let the call through and with what effect
+(`allow` or `require_approval`), the agent's owner, kind and environment, the run, and
+`"proof": "dpop"` for a request that proved its key. The arguments are **not** sent unless
+`PAM_AUTHZEN_SEND_ARGS=true`, which adds `context.arguments`. The request carries
+`X-Request-ID`, which the record keeps.
+
+**What its answer does.**
+
+| The decision point | The call |
+|---|---|
+| `{"decision": true}` | Goes on as PAMvMCP's policy had it: it runs, or it still waits for its human. A permit never replaces an approval |
+| `{"decision": false}` | Denied: `denied by the external decision point`. Its `context.reason_admin` goes to the trail (`policy.pdp_denied`), never to the agent |
+| No answer to act on: unreachable, slower than the bound, any status but 200, a body with no boolean `decision`, an answer naming another request, a bearer that cannot be read | **Refused** (`failed`: `the external decision point could not be asked; call refused`), `policy.pdp_unreachable`, alerted once a minute |
+
+What to know:
+- **It can only refuse.** It is never asked about a call policy denies, so nothing it says can
+  allow one. Leaving `PAM_AUTHZEN_URL` unset is the only way to run without it: there is no
+  fail-open setting.
+- **Where it is asked.** At the first judgement of a call; for a plan and each of its steps
+  (§10.5); and again when an approved call is about to run, where its denial then wins over
+  the approval. A what-if and the rehearsal (§7.1) judge by PAMvMCP's own policy and ask
+  nobody.
+- **On the record.** The call's chain rows carry `pdp:permit` or `pdp:deny` and
+  `pdp_request:"<id>"`, written before anything runs.
+- **Where it lives.** If the decision point publishes metadata
+  (`/.well-known/authzen-configuration`, read hourly) PAMvMCP posts to the
+  `access_evaluation_endpoint` it names, which must be on the decision point's own host and
+  whose `policy_decision_point` must be exactly `PAM_AUTHZEN_URL`. If it publishes none (a
+  `404`), to `<PAM_AUTHZEN_URL>/access/v1/evaluation`. A redirect is not followed.
+- **It is now in the path of every call.** Each call waits for it, up to the bound, and none
+  runs while it is down. Run it as you run PAMvMCP.
+- The URL is `https` (plain `http` only on a loopback host, for a sidecar).
+
 ## 8. Audit
 
 Every sensitive action — creating or deleting a target, credential, agent, grant or user;
@@ -3541,6 +3606,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 68 (v0.1.69): §7.3 an external decision point (AuthZEN): `PAM_AUTHZEN_URL` and its four settings, what is asked, what a permit, a denial and a silence do. |
 | 2026-12-01 | Phase 67 (v0.1.68): §10.6 asking an approver on their authenticator (CIBA, poll mode): `signin.backchannel` on the issuer (§5.2), who is asked, what decides and what does not; `asked` in the queue. |
 | 2026-12-01 | Phase 66 (v0.1.67): §9.3 a parked call as an MCP task (`tasks/get`, `tasks/cancel`, the result delivered once) and a missing per-user login as a URL elicitation to the console. |
 | 2026-12-01 | Phase 65 (v0.1.66): §6.3.6 credentials that are not bearers (DPoP: `dpop` on an agent, `POST /api/agents/{id}/dpop`, a token's `cnf.jkt`, `caller.proof`, `auth.dpop_refused`); §13 a bound agent answered 401. |
