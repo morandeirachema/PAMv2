@@ -2239,7 +2239,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         const tn = Object.fromEntries(targets.map((t) => [t.id, t.name]));
         const credTarget = (c) => ({ id: c.target_id, name: tn[c.target_id] || String(c.target_id) });
         const canManage = can("manage_credentials"), canReveal = can("reveal_secret");
-        const optsHelp = [canReveal && "5=Display secret   6=Check-out", canManage && "7=Rotate   8=Reconcile", canManage && "4=Delete", "9=Dependents",
+        const optsHelp = [canReveal && "5=Display secret   6=Check-out   11=One-time code (totp)", canManage && "7=Rotate   8=Reconcile", canManage && "4=Delete", "9=Dependents",
           canReveal && "10=DoubleLock on/off"].filter(Boolean).join("   ");
         // DoubleLock (Phase 135) shipped with routes and no screen, so the only
         // way to put a second password on a credential — or take it off — was
@@ -2265,6 +2265,13 @@ ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add credential" : ""}   F12=Ca
               const o = optVal(ev.target, c.id);
               if (o === "4") { await api("DELETE", `/api/credentials/${c.id}`); say(`CREDENTIAL ${c.id} DELETED.`); }
               else if (o === "5") { viewCred = await withSessionMFA(credTarget(c), "POST", `/api/credentials/${c.id}/reveal`); return go("credview"); }
+              else if (o === "11") {
+                // A TOTP credential (Phase 298) gives the current code and never
+                // its seed. Shown in the message line, with how long it is good
+                // for; the seed has no screen at all.
+                const r = await withSessionMFA(credTarget(c), "POST", `/api/credentials/${c.id}/totp`);
+                say(`ONE-TIME CODE FOR ${String(r.username).toUpperCase()}: ${r.code}   (GOOD FOR ${r.seconds_left}S MORE)`);
+              }
               else if (o === "6") { const r = await withSessionMFA(credTarget(c), "POST", `/api/credentials/${c.id}/checkout`, {}); viewCred = { id: r.credential_id, target_id: r.target, username: r.username, secret_type: "check-out", secret: r.secret, expires_at: r.expires_at }; return go("credview"); }
               else if (o === "7") { await api("POST", `/api/credentials/${c.id}/rotate`, {}); say(`CREDENTIAL ${c.id} ROTATED.`); }
               else if (o === "8") { const r = await api("POST", `/api/credentials/${c.id}/reconcile`, {}); say(`CREDENTIAL ${c.id}: ${String(r.status || "checked").toUpperCase()}${r.detail ? " — " + r.detail : ""}.`); }
@@ -2292,7 +2299,7 @@ Type choices, press Enter.  <span class="cyan">Secret is encrypted (AES-256-GCM)
 <label>Target ID . . . . . :  <input name="target_id" type="number" min="1" size="6" required autofocus>   <span class="cyan">${targets.map((t) => `${t.id}=${esc(t.name)}`).join("  ") || "no targets defined"}</span></label>
 <label>Username  . . . . . :  <input name="username" size="16" required></label>
 <label>Secret  . . . . . . :  <input name="secret" type="password" size="28" required autocomplete="new-password"></label>
-<label>Secret type . . . . :  <select name="secret_type"><option>password</option><option>ssh_key</option><option>k8s_token</option></select>   <span class="cyan">password, ssh_key, k8s_token (kubernetes targets)</span></label>
+<label>Secret type . . . . :  <select name="secret_type"><option>password</option><option>ssh_key</option><option>k8s_token</option><option>totp</option></select>   <span class="cyan">password, ssh_key, k8s_token (kubernetes targets), totp (a one-time-code seed or otpauth:// URI: gives codes, never opens a session, is never displayed)</span></label>
 <input type="submit" hidden>
 </form>
 ${fkeys("F3=Exit   F12=Cancel")}`;
