@@ -107,3 +107,53 @@ func TestAnalyticsSeesAVaultSweep(t *testing.T) {
 	}
 	t.Fatalf("no vault_sweep signal after seven distinct secrets left the vault: %s", data)
 }
+
+// TestMintingIdentitiesThroughTheAPIIsScored is Phase 304 end to end: the
+// identities are keyed through the real routes, so what the engine parses is
+// the audit detail those handlers actually write. An administrator creates
+// five accounts and rotates one of their tokens — five identities, two past
+// the limit of three — and the risk endpoint says so, naming the signal.
+func TestMintingIdentitiesThroughTheAPIIsScored(t *testing.T) {
+	srv, _ := newTestServerOpts(t, nil, api.Options{Analytics: analytics.New(analytics.Config{})})
+	adminTok := seedUser(t, srv, "mallory", "admin")
+
+	var firstID float64
+	for i := 0; i < 5; i++ {
+		status, data := do(t, srv, http.MethodPost, "/api/users", adminTok,
+			map[string]any{"username": fmt.Sprintf("spare%d", i), "role": "user"})
+		if status != http.StatusCreated {
+			t.Fatalf("create user %d: %d %s", i, status, data)
+		}
+		if i == 0 {
+			firstID, _ = jsonMap(t, data)["id"].(float64)
+		}
+	}
+	// Rotating the token of an account already counted adds no identity.
+	if status, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/users/%d/token", int64(firstID)), adminTok, nil); status != http.StatusOK {
+		t.Fatalf("rotate token: %d %s", status, data)
+	}
+
+	status, data := do(t, srv, http.MethodGet, "/api/analytics/risk", testAPIKey, nil)
+	if status != http.StatusOK {
+		t.Fatalf("risk endpoint: %d %s", status, data)
+	}
+	findings, _ := jsonMap(t, data)["findings"].([]any)
+	var got map[string]any
+	for _, raw := range findings {
+		f := raw.(map[string]any)
+		if f["actor"] != "mallory" {
+			continue
+		}
+		for _, rs := range f["signals"].([]any) {
+			if s := rs.(map[string]any); s["name"] == "access_minting" {
+				got = s
+			}
+		}
+	}
+	if got == nil {
+		t.Fatalf("mallory carries no access_minting signal: %s", data)
+	}
+	if got["count"] != float64(2) || got["points"] != float64(20) {
+		t.Fatalf("access_minting = %v, want count 2 points 20", got)
+	}
+}

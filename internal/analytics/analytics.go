@@ -11,6 +11,7 @@ package analytics
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,12 @@ type Weights struct {
 	// is the one signal about what left the vault rather than what was done
 	// through it.
 	VaultSweep int
+	// AccessMinting scores each DISTINCT identity, past the mint limit, that
+	// the actor gave a credential of its own in the window (Phase 304): a new
+	// user token, a rotated one, an agent key, an application, a SCIM key, a
+	// registered workload identity. It is the one signal about access that
+	// will still be there after the actor's own has been taken away.
+	AccessMinting int
 }
 
 // Config tunes the scorer: signal weights, per-signal caps, level thresholds,
@@ -66,6 +73,11 @@ type Config struct {
 	// turns the signal off, which zero cannot do without making "unset" and
 	// "off" the same thing.
 	SweepLimit int
+	// MintLimit is how many distinct identities an actor may issue a
+	// credential to in one window before each further one scores as
+	// access_minting. Zero means the default (3); a negative value turns the
+	// signal off, for the same reason SweepLimit's does.
+	MintLimit int
 	// PeerFactor is how many times the peer MEDIAN an actor's activity must
 	// exceed to count as an outlier. The median, not the mean: the mean is
 	// dragged up by the very outlier being looked for.
@@ -107,6 +119,12 @@ func DefaultConfig() Config {
 			// ninth high and the eleventh critical. One reveal too many is a
 			// busy afternoon; six too many is somebody emptying the vault.
 			VaultSweep: 15,
+			// Ten an identity past the limit: with the default limit of
+			// three, the sixth identity keyed in a window reaches medium,
+			// the eighth high and the eleventh critical. An onboarding
+			// morning trips it, and should be looked at once; SCIM
+			// provisioning does not (see mintingActions).
+			AccessMinting: 10,
 		},
 		PerSignalCap:  100,
 		MediumScore:   25,
@@ -118,6 +136,7 @@ func DefaultConfig() Config {
 		BusinessEnd:   20,
 		VelocityLimit: 8,
 		SweepLimit:    5,
+		MintLimit:     3,
 	}
 }
 
@@ -203,6 +222,9 @@ func New(cfg Config) *Engine {
 	// Zero is "unset"; negative is "off" and is left alone (see Config).
 	if cfg.SweepLimit == 0 {
 		cfg.SweepLimit = d.SweepLimit
+	}
+	if cfg.MintLimit == 0 {
+		cfg.MintLimit = d.MintLimit
 	}
 	// These two must be defaulted, not left zero. A zero PeerFactor makes the
 	// outlier threshold `median * 0` = 0, and a zero PeerMinActors removes the
@@ -338,6 +360,39 @@ var (
 		"credential.reveal":   true,
 		"credential.checkout": true,
 	}
+	// mintingActions are the ways an authenticated actor leaves behind a
+	// credential that authenticates WITHOUT them: the value is the kind of
+	// identity it belongs to. They feed access_minting and nothing else.
+	//
+	// Until Phase 304 none was in any map here, so by the rule at the top of
+	// this block they were invisible. That is the gap an intruder with an
+	// administrator's session uses first: the session will be revoked, the
+	// token rotated — and the three agent keys and the spare user minted in
+	// the first ten minutes will still work. Every other signal is about
+	// what an actor did with their access; this one is about the access they
+	// made for later.
+	//
+	// user.create and user.token_rotate share a kind on purpose: creating an
+	// account and then rotating its token is one identity keyed, not two.
+	//
+	// Deliberately NOT here:
+	//   - `scim.user_create`: the directory provisioning people is the system
+	//     working, in bulk, every morning; its actor is the SCIM key, and a
+	//     signal that fires on it is one nobody reads. Minting the SCIM key
+	//     itself IS here.
+	//   - `extension.token_issued` and `broker.token.exchanged`: short-lived
+	//     tokens for the caller's own identity. Nothing outlives the caller.
+	//   - `grant.create`, `safe.member.add`, `user.update`: they widen what an
+	//     existing identity can reach. That is excess access, a different
+	//     question, and one the access review answers.
+	mintingActions = map[string]string{
+		"user.create":             "user",
+		"user.token_rotate":       "user",
+		"agent.create":            "agent",
+		"agent.identity_register": "agent-identity",
+		"app.create":              "app",
+		"scim.key_create":         "scim",
+	}
 )
 
 // perActor accumulates raw signal counts for one actor while scanning events.
@@ -356,6 +411,10 @@ type perActor struct {
 	// actor in the window. A set, for the reason newTargets is one: reading
 	// the same password five times is one credential exposed, not five.
 	secrets map[string]struct{}
+	// minted is the SET of identities this actor issued a credential to in
+	// the window, as "kind/name". A set, like the two above: rotating one
+	// account's token four times is one identity keyed.
+	minted map[string]struct{}
 }
 
 // actorClass is the kind of actor a finding is about — a person or an AI agent.
@@ -449,6 +508,17 @@ func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline
 				pa.secrets[c] = struct{}{}
 			}
 		}
+		if kind, ok := mintingActions[ev.Action]; ok {
+			// A row that names nobody is skipped, as an unattributable
+			// delivery is: pooled under "" it would hide a spree as one
+			// identity, counted singly it would invent one.
+			if name := leadingName(ev.Detail); name != "" {
+				if pa.minted == nil {
+					pa.minted = map[string]struct{}{}
+				}
+				pa.minted[kind+"/"+name] = struct{}{}
+			}
+		}
 		if activityActions[ev.Action] {
 			pa.counts["activity"]++
 			if brokerAction(ev.Action) {
@@ -522,6 +592,11 @@ func (e *Engine) ScoreWithBaseline(events []store.AuditEvent, baseline *Baseline
 				pa.counts["vault_sweep"] = over
 			}
 		}
+		if e.cfg.MintLimit > 0 {
+			if over := len(pa.minted) - e.cfg.MintLimit; over > 0 {
+				pa.counts["access_minting"] = over
+			}
+		}
 	}
 
 	findings := make([]Finding, 0, len(byActor))
@@ -573,6 +648,10 @@ func (e *Engine) finding(actor string, pa *perActor) Finding {
 	// reveal or checkout is recorded only after the actor authenticated and
 	// passed every gate, so nobody can pin one on someone else's name.
 	add("vault_sweep", pa.counts["vault_sweep"], w.VaultSweep)
+	// Identities keyed past the limit (Phase 304). Response-eligible for the
+	// same reason: each of these rows is written after the actor authenticated
+	// and passed the route's capability check.
+	add("access_minting", pa.counts["access_minting"], w.AccessMinting)
 	f.Level = e.level(f.Score)
 	// The response-eligibility score drops the signals a stranger can attribute
 	// to this actor's name (see responseExcludedSignals). Everything left is
@@ -668,4 +747,25 @@ func LevelRank(level string) int {
 	default:
 		return 0
 	}
+}
+
+// leadingName is the identity an identity-minting audit row is about: the
+// first field of its detail, which every action in mintingActions writes
+// first — a bare name, a quoted one (auditField quotes whatever is not plain),
+// or a `spiffe_id:` pair. Quote-aware, so two applications named "billing a"
+// and "billing b" are two identities and not one called `"billing`.
+func leadingName(detail string) string {
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return ""
+	}
+	if detail[0] == '"' {
+		if q, err := strconv.QuotedPrefix(detail); err == nil {
+			return q
+		}
+	}
+	if i := strings.IndexByte(detail, ' '); i >= 0 {
+		return detail[:i]
+	}
+	return detail
 }
