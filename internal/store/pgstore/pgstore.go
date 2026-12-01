@@ -1517,6 +1517,73 @@ func (s *PGStore) RecordPasswordHistory(ctx context.Context, credentialID int64,
 	return tx.Commit(ctx)
 }
 
+const secretVersionCols = `id, credential_id, target_id, secret_enc, replaced_at, replaced_by, reason`
+
+// scanSecretVersion scans one credential_secret_versions row (secretVersionCols).
+func scanSecretVersion(row pgx.CollectableRow) (store.CredentialSecretVersion, error) {
+	var v store.CredentialSecretVersion
+	err := row.Scan(&v.ID, &v.CredentialID, &v.TargetID, &v.SecretEnc, &v.ReplacedAt, &v.ReplacedBy, &v.Reason)
+	return v, err
+}
+
+// AddCredentialSecretVersion records a version and prunes the credential's
+// versions to the newest keep, in one transaction; ErrNotFound if the
+// credential is gone.
+func (s *PGStore) AddCredentialSecretVersion(ctx context.Context, v *store.CredentialSecretVersion, keep int) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	err = tx.QueryRow(ctx,
+		`INSERT INTO credential_secret_versions (credential_id, target_id, secret_enc, replaced_by, reason)
+		 VALUES ($1, $2, $3, $4, $5) RETURNING id, replaced_at`,
+		v.CredentialID, v.TargetID, v.SecretEnc, v.ReplacedBy, v.Reason).Scan(&v.ID, &v.ReplacedAt)
+	if pgCode(err) == pgForeignKeyViolation {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if keep < 0 {
+		keep = 0
+	}
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM credential_secret_versions WHERE credential_id = $1 AND id NOT IN (
+			SELECT id FROM credential_secret_versions WHERE credential_id = $1 ORDER BY id DESC LIMIT $2)`,
+		v.CredentialID, keep); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// ListCredentialSecretVersions returns a credential's versions newest first,
+// or — for credentialID 0 — every version by ID.
+func (s *PGStore) ListCredentialSecretVersions(ctx context.Context, credentialID int64) ([]store.CredentialSecretVersion, error) {
+	q := `SELECT ` + secretVersionCols + ` FROM credential_secret_versions WHERE credential_id = $1 ORDER BY id DESC`
+	args := []any{credentialID}
+	if credentialID == 0 {
+		q, args = `SELECT `+secretVersionCols+` FROM credential_secret_versions ORDER BY id`, nil
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanSecretVersion)
+}
+
+// TakeCredentialSecretVersion removes one version and returns it, or
+// ErrNotFound. One statement, so two concurrent restores cannot both get it.
+func (s *PGStore) TakeCredentialSecretVersion(ctx context.Context, id int64) (*store.CredentialSecretVersion, error) {
+	return getOne(ctx, s.pool, scanSecretVersion,
+		`DELETE FROM credential_secret_versions WHERE id = $1 RETURNING `+secretVersionCols, id)
+}
+
+// UpdateCredentialSecretVersionEnc replaces a version's ciphertext, or ErrNotFound.
+func (s *PGStore) UpdateCredentialSecretVersionEnc(ctx context.Context, id int64, secretEnc string) error {
+	return execExpectingRow(ctx, s.pool, `UPDATE credential_secret_versions SET secret_enc = $1 WHERE id = $2`, secretEnc, id)
+}
+
 // RecentPasswordHashes returns up to limit of a credential's most recent
 // rotation hashes, newest first.
 func (s *PGStore) RecentPasswordHashes(ctx context.Context, credentialID int64, limit int) ([]string, error) {

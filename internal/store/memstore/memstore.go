@@ -63,6 +63,7 @@ type Memstore struct {
 	shareInvites     map[int64]store.SessionShareInvite
 	approvalInvites  map[int64]store.ApprovalInvite
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
+	secretVersions   map[int64]store.CredentialSecretVersion
 	webauthnCreds    map[int64]store.WebAuthnCredential
 	webauthnChal     map[webauthnChalKey]webauthnChallenge
 
@@ -121,6 +122,7 @@ func New() *Memstore {
 		shareInvites:     make(map[int64]store.SessionShareInvite),
 		approvalInvites:  make(map[int64]store.ApprovalInvite),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
+		secretVersions:   make(map[int64]store.CredentialSecretVersion),
 		killSubs:         make(map[chan session.KillSelector]struct{}),
 		liveSessions:     make(map[string]liveRow),
 		frameSubs:        make(map[chan session.LiveFrame]struct{}),
@@ -1368,6 +1370,78 @@ func (m *Memstore) RecordPasswordHistory(_ context.Context, credentialID int64, 
 	return nil
 }
 
+// AddCredentialSecretVersion records a version and prunes the credential's
+// versions to the newest keep; ErrNotFound if the credential is gone.
+func (m *Memstore) AddCredentialSecretVersion(_ context.Context, v *store.CredentialSecretVersion, keep int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.creds[v.CredentialID]; !ok {
+		return store.ErrNotFound
+	}
+	v.ID = m.id()
+	v.ReplacedAt = time.Now().UTC()
+	m.secretVersions[v.ID] = *v
+	var ids []int64
+	for id, x := range m.secretVersions {
+		if x.CredentialID == v.CredentialID {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] > ids[j] }) // newest first
+	if keep < 0 {
+		keep = 0
+	}
+	for i := keep; i < len(ids); i++ {
+		delete(m.secretVersions, ids[i])
+	}
+	return nil
+}
+
+// ListCredentialSecretVersions returns a credential's versions newest first,
+// or — for credentialID 0 — every version by ID.
+func (m *Memstore) ListCredentialSecretVersions(_ context.Context, credentialID int64) ([]store.CredentialSecretVersion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]store.CredentialSecretVersion, 0, 4)
+	for _, v := range m.secretVersions {
+		if credentialID == 0 || v.CredentialID == credentialID {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if credentialID == 0 {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+// TakeCredentialSecretVersion removes one version and returns it, or ErrNotFound.
+func (m *Memstore) TakeCredentialSecretVersion(_ context.Context, id int64) (*store.CredentialSecretVersion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.secretVersions[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	delete(m.secretVersions, id)
+	return &v, nil
+}
+
+// UpdateCredentialSecretVersionEnc replaces a version's ciphertext, or ErrNotFound.
+func (m *Memstore) UpdateCredentialSecretVersionEnc(_ context.Context, id int64, secretEnc string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.secretVersions[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	v.SecretEnc = secretEnc
+	m.secretVersions[id] = v
+	return nil
+}
+
 // RecentPasswordHashes returns up to limit of a credential's most recent
 // rotation hashes, newest first.
 func (m *Memstore) RecentPasswordHashes(_ context.Context, credentialID int64, limit int) ([]string, error) {
@@ -1521,6 +1595,12 @@ func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
 		return store.ErrNotFound
 	}
 	delete(m.creds, id)
+	// A deleted credential's kept secrets go with it (pgstore: ON DELETE CASCADE).
+	for vid, v := range m.secretVersions {
+		if v.CredentialID == id {
+			delete(m.secretVersions, vid)
+		}
+	}
 	// pgstore FKs cascade checkouts and dependencies on credential delete — match it.
 	for coid, co := range m.checkouts {
 		if co.CredentialID == id {

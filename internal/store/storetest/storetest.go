@@ -1950,6 +1950,54 @@ func RunStoreContract(t *testing.T, st store.Store) {
 		t.Fatalf("RecentPasswordHashes(other credential): %+v err %v", hashes, err)
 	}
 
+	// --- credential secret versions (Phase 302) ---
+	if vs, err := st.ListCredentialSecretVersions(ctx, cred.ID); err != nil || len(vs) != 0 {
+		t.Fatalf("ListCredentialSecretVersions(none): %+v err %v", vs, err)
+	}
+	var svIDs []int64
+	for i, enc := range []string{"v2:old-1", "v2:old-2", "v2:old-3"} {
+		v := &store.CredentialSecretVersion{CredentialID: cred.ID, TargetID: cred.TargetID, SecretEnc: enc, ReplacedBy: "rotation-worker", Reason: "rotate"}
+		if err := st.AddCredentialSecretVersion(ctx, v, 2); err != nil || v.ID == 0 || v.ReplacedAt.IsZero() {
+			t.Fatalf("AddCredentialSecretVersion(%d): %+v err %v", i, v, err)
+		}
+		svIDs = append(svIDs, v.ID)
+	}
+	// Pruned to the newest two, newest first, every field returned.
+	svs, err := st.ListCredentialSecretVersions(ctx, cred.ID)
+	if err != nil || len(svs) != 2 || svs[0].ID != svIDs[2] || svs[1].ID != svIDs[1] ||
+		svs[0].SecretEnc != "v2:old-3" || svs[0].TargetID != cred.TargetID || svs[0].ReplacedBy != "rotation-worker" || svs[0].Reason != "rotate" {
+		t.Fatalf("ListCredentialSecretVersions: %+v err %v, want the newest two", svs, err)
+	}
+	// The unscoped read a KEK rotation makes sees them all, oldest first.
+	if all, err := st.ListCredentialSecretVersions(ctx, 0); err != nil || len(all) != 2 || all[0].ID != svIDs[1] {
+		t.Fatalf("ListCredentialSecretVersions(0): %+v err %v", all, err)
+	}
+	if err := st.UpdateCredentialSecretVersionEnc(ctx, svIDs[1], "v2:rewrapped"); err != nil {
+		t.Fatalf("UpdateCredentialSecretVersionEnc: %v", err)
+	}
+	if err := st.UpdateCredentialSecretVersionEnc(ctx, 1<<40, "x"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("UpdateCredentialSecretVersionEnc(unknown) = %v, want ErrNotFound", err)
+	}
+	// Taking a version returns it and removes it: a second take finds nothing.
+	took, err := st.TakeCredentialSecretVersion(ctx, svIDs[1])
+	if err != nil || took.SecretEnc != "v2:rewrapped" || took.CredentialID != cred.ID {
+		t.Fatalf("TakeCredentialSecretVersion: %+v err %v", took, err)
+	}
+	if _, err := st.TakeCredentialSecretVersion(ctx, svIDs[1]); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("second TakeCredentialSecretVersion = %v, want ErrNotFound", err)
+	}
+	// A version of a credential that does not exist is refused, and a keep of
+	// zero keeps nothing.
+	if err := st.AddCredentialSecretVersion(ctx, &store.CredentialSecretVersion{CredentialID: 1 << 40, SecretEnc: "x", Reason: "rotate"}, 2); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("AddCredentialSecretVersion(unknown credential) = %v, want ErrNotFound", err)
+	}
+	if err := st.AddCredentialSecretVersion(ctx, &store.CredentialSecretVersion{CredentialID: cred.ID, TargetID: cred.TargetID, SecretEnc: "v2:gone", Reason: "restore"}, 0); err != nil {
+		t.Fatalf("AddCredentialSecretVersion(keep 0): %v", err)
+	}
+	if vs, err := st.ListCredentialSecretVersions(ctx, cred.ID); err != nil || len(vs) != 0 {
+		t.Fatalf("after a keep of zero: %+v err %v, want none", vs, err)
+	}
+
 	// --- audit + export ---
 	if err := st.AppendAudit(ctx, &store.AuditEvent{Actor: "tester", Action: "unit.test", Detail: "hello"}); err != nil {
 		t.Fatalf("AppendAudit: %v", err)
