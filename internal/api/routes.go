@@ -193,6 +193,8 @@ func (s *Server) routes() {
 	// statistics, both read back from the audit trail — review reads, so the
 	// same gate as the trail itself.
 	s.mux.Handle("GET /api/reports/unused", s.authz(auth.CapReadAudit, s.reportUnused))
+	// Findings about PAMv1's own privileged accounts (Phase 306).
+	s.mux.Handle("GET /api/reports/hygiene", s.authz(auth.CapReadAudit, s.reportHygiene))
 	s.mux.Handle("GET /api/reports/connections", s.authz(auth.CapReadAudit, s.reportConnections))
 	// Bulk inventory export (Phase 278): one CSV per class, each behind the
 	// capability its own list route already requires.

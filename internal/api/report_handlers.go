@@ -3,8 +3,10 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/morandeirachema/pamv1/internal/auth"
 	"github.com/morandeirachema/pamv1/internal/report"
 )
 
@@ -52,6 +54,112 @@ func (s *Server) reportUnused(w http.ResponseWriter, r *http.Request) {
 	out := report.FindUnused(users, targets, events, since, until)
 	s.audit(ctx, "report.view", "report:unused days:"+strconv.Itoa(days)+
 		" users:"+strconv.Itoa(len(out.Users))+" targets:"+strconv.Itoa(len(out.Targets)))
+	writeJSON(w, http.StatusOK, out)
+}
+
+// reportHygiene is GET /api/reports/hygiene?days=N&max_admins=M (Phase 306):
+// findings about PAMv1's own privileged accounts — administrators nobody
+// uses, without a second factor, with a token that never expires, too many
+// of them, the bootstrap key in daily use, agent keys left behind. Each
+// finding names its subjects and what to do. Read-only and audited.
+//
+// An administrator is an account whose role or permission profile holds
+// manage_users: whoever can mint another account can reach everything else.
+func (s *Server) reportHygiene(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	days := defaultUnusedDays
+	if v := q.Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 366 {
+			writeError(w, http.StatusUnprocessableEntity, "days must be 1-366")
+			return
+		}
+		days = n
+	}
+	maxAdmins := report.DefaultMaxAdmins
+	if v := q.Get("max_admins"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1000 {
+			writeError(w, http.StatusUnprocessableEntity, "max_admins must be 1-1000")
+			return
+		}
+		maxAdmins = n
+	}
+	until := time.Now().UTC()
+	since := until.AddDate(0, 0, -days)
+	ctx := r.Context()
+	// Two reads, neither of them the whole trail (the rule since Phase 281).
+	// The store counts each actor's rows itself, leaving out the ones a
+	// stranger can write under a name and every `login` row — because a login
+	// still waiting for its second factor is a password somebody had, not
+	// use, and only the detail tells the two apart. The completed sign-ins
+	// are then read back from the few actions the other reports count.
+	activity, err := s.store.AuditActivityByActor(ctx, since, until, report.NotOwnActivity())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	events, err := s.store.ExportAuditActions(ctx, since, until, report.Actions())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	users, err := s.store.ListUsers(ctx, 0, 0)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	enrollments, err := s.store.ListMFAEnrollments(ctx)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	totp := map[string]bool{}
+	for _, e := range enrollments {
+		if e.Confirmed {
+			totp[e.Username] = true
+		}
+	}
+	var admins []report.Administrator
+	capsOf := map[string]auth.CapSet{} // by role or profile name; nil = unresolvable
+	for _, u := range users {
+		caps, seen := capsOf[u.Role]
+		if !seen {
+			// A role that resolves to nothing confers nothing, exactly as at
+			// sign-in, so its holder is not an administrator.
+			caps, _ = s.capsForGrant(ctx, u.Role)
+			capsOf[u.Role] = caps
+		}
+		if !caps[auth.CapManageUsers] {
+			continue
+		}
+		a := report.Administrator{User: u, HasSecondFactor: totp[u.Username]}
+		if !a.HasSecondFactor {
+			keys, kerr := s.store.ListWebAuthnCredentials(ctx, u.Username)
+			if kerr != nil {
+				storeError(w, kerr)
+				return
+			}
+			a.HasSecondFactor = len(keys) > 0
+		}
+		admins = append(admins, a)
+	}
+	agentKeys, err := s.store.ListAgentKeys(ctx)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	out := report.FindHygiene(report.HygieneInput{
+		Admins: admins, AgentKeys: agentKeys, Activity: activity, Events: events,
+		Since: since, Until: until, MaxAdmins: maxAdmins, MFARequired: s.rt().mfaRequired,
+	})
+	ids := make([]string, 0, len(out.Findings))
+	for _, f := range out.Findings {
+		ids = append(ids, f.ID)
+	}
+	s.audit(ctx, "report.view", "report:hygiene days:"+strconv.Itoa(days)+
+		" administrators:"+strconv.Itoa(len(out.Administrators))+" findings:"+strconv.Itoa(len(ids))+
+		" ids:"+strings.Join(ids, ","))
 	writeJSON(w, http.StatusOK, out)
 }
 
