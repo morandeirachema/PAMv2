@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–60 (v0.1.61). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–61 (v0.1.62). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -99,7 +99,7 @@ message naming the variable.
 | `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose (Phase 29) |
 | `PAM_MASTER_KEY_OLD` | — | Read only by `pamvmcp -rewrap`: the key the tokens are sealed under today, while `PAM_MASTER_KEY` is the new one (§12) |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
-| `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`. A file with no patterns is a startup error |
+| `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`, which since v0.1.62 also refuses reading private keys and cloud and tool credential files. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
 | `PAM_AGENT_ISSUERS_FILE` | *(empty)* | Trusted token issuers for bound agents (§6.3.1): YAML `issuers: [{issuer, jwks_url \| jwks_file, audience, ca_file}]`; reloaded like the policy. With it set, an agent may be bound to an issuer and subject and authenticate with that issuer's tokens instead of a key |
 | `PAM_OAUTH_RESOURCE` | *(empty)* | OAuth 2.1 resource identifier of the agent listener (§6.3.2); needs `PAM_AGENT_ISSUERS_FILE`, https under `PAM_REQUIRE_HTTPS` |
@@ -1661,8 +1661,10 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/9/credentials" -d '{"kind
 SQL Server logins have no expiry, so nothing is left to chance. A drop that fails is recorded as
 `db.role_drop_failed` under `system` (with `login:`) and alerted. A sweep then drops it again,
 every five minutes, as the credential's administrative login, until it is gone
-(`db.login_dropped`, with `attempts:`). A login whose call never came back, a crash between its
-creation and its drop, is swept once its call is presumed over (15 minutes). The administrative
+(`db.login_dropped`, with `attempts:`). When the sweep cannot drop it either (its credential
+deleted, its target gone), its third failed attempt is recorded and alerted once more, with the
+reason, for a human to drop the login by hand. A login whose call never came back, a crash
+between its creation and its drop, is swept once its call is presumed over (15 minutes). The administrative
 login needs `ALTER ANY LOGIN` (granted in `master`), and in the database `ALTER ANY USER` and
 `ALTER` on the template role; the template needs `SHOWPLAN` and the rights the calls may use.
 
@@ -2411,7 +2413,9 @@ parked is refused with `409` and the call is dropped. Then **policy is asked aga
 agent as the registry now describes it (its kind, environment and purpose, how it authenticates):
 a rule changed while the call waited to deny it, or to want approvers you are not one of, wins
 over your approval. The call is then `denied` (recorded after your `approval.granted`), nothing
-runs, and the agent collects the reason. On approve, PAMvMCP runs the call itself,
+runs, and the agent collects the reason. So is a call to an upstream tool that was re-pinned
+while it waited (`the tool changed since this call was asked`): your approval was for the tool
+as it was, and the call never reaches the upstream. On approve, PAMvMCP runs the call itself,
 right then, with the just-in-time credential; the approver's response carries the status and
 the agent's name, never the result. On deny, the `reason` you give is what the agent reads.
 
@@ -2683,7 +2687,9 @@ at once, under your name, if all of these hold:
 Each step runs once. Its rows say `plan:"<plan call>#<step>"` beside `approver:`. Anything else
 (a changed argument, a second time, another run, another agent) waits for a human as always: a
 plan never widens what policy allows. Policy is asked again for each step, so a rule changed
-since to deny it or to name other approvers stops it.
+since to deny it or to name other approvers stops it, and a step whose upstream tool was
+re-pinned since waits for a human again. An agent waiting for your decision keeps its run alive
+by polling `collect_result`, so a plan approved late is still its run's.
 
 **Ending it.** A plan ends:
 - with its window;
@@ -3117,6 +3123,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 61 (v0.1.62): §10 an approval refused when the upstream tool was re-pinned while the call waited; §10.5 a step re-pinned since waits, and polling keeps a run alive; §6.17 the sweep says a login it cannot drop; §3 the deny list's credential-harvesting section. |
 | 2026-12-01 | Phase 59 (v0.1.60): §6.18 what each agent uses (the activity map, privilege classes, the least policy proposed and rehearsed, first use, idle agents, the credentials on `upstream.call`, the detection rules); §6.10 `rule_unmatched` and `tool_unused`; §6.9 the first-use signal; §3 `PAM_AGENT_IDLE_NOTICE_DAYS` and `PAM_AGENT_IDLE_DISABLE_DAYS`; §4.1 menu 16; `pam___activity`. |
 | 2026-12-01 | Phase 58 (v0.1.59): §10.5 approving a plan (`request_plan`: judged at once, one approval, each step once in its run, ended by its token, window or run); §10 policy asked again when an approved call runs; §7 `caller.purpose`; §9.2 `withdraw_call` ends an approved plan; the queue's `plan` and `agent_purpose`; troubleshooting. |
 | 2026-11-30 | Phase 57 (v0.1.58): §10.4 stopping one run; §6.3.5 signals from the identity provider (OpenID Shared Signals: the `signals:` block, what each event does, the refusals); §8 runs list their stop; §13 three rows. |

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61); controls below name the phase that
+> Last updated: 2026-12-01 · Reflects: Phases 0–61 shipped (v0.1.62); controls below name the phase that
 > implements them. Scope: the whole product, because in PAMvMCP the agent broker *is* the
 > product.
 
@@ -18,20 +18,23 @@ caller + tool + arguments, executes server-side with a just-in-time credential, 
 the result, and writes every step to a tamper-evident chain. The agent's compromise is bounded
 by *what policy allows*.
 
-## OWASP Top 10 for LLM Applications (2025) → controls
+## OWASP Top 10 for LLM Applications (2026) → controls
+
+The 2026 list (published 2026-08-04) replaced the 2025 one this table used to follow; Excessive
+Agency moved to third, and System Prompt Leakage gave way to Hidden Context Exposure.
 
 | # | Risk | How it reaches a privileged action | Control (phase) |
 |---|---|---|---|
-| **LLM01** | Prompt injection | A crafted prompt makes the agent call a dangerous tool / arguments | Policy evaluated on caller + tool + **arguments** server-side (2); the agent never holds a credential to misuse directly (1–3); `require_approval` for the dangerous class (4) |
+| **LLM01** | Prompt injection | A crafted prompt makes the agent call a dangerous tool / arguments | Policy evaluated on caller + tool + **arguments** server-side (2); the agent never holds a credential to misuse directly (1–3); `require_approval` for the dangerous class (4) Since 58: a plan states the calls it serves and is approved whole, each step running only as written, and policy is asked again at every approval; the 2026 incidents are replayed as probes (61). |
 | **LLM02** | Sensitive information disclosure | Agent coaxed into exfiltrating a secret | No tool returns a credential by default; `reveal_credential` does not exist in the toolset; results are capped (2); the upstream bearer is injected inside `Execute` and never appears in a result (5); the credential a tool opened and anything shaped like a secret (keys, cloud and SaaS tokens, password assignments, URL passwords) are scrubbed from every result before the agent sees it, counted in the chain and alerted, and the built-in patterns cannot be switched off (21); with an `oauth_client` credential the upstream never holds a static secret at all: a short-lived token minted per call stands in for it, both are scrubbed, and a token the endpoint will not issue stops the call before the upstream is reached (27); with an `ssh_ca` credential the host holds no password or key at all: the vaulted authority signs one certificate per call, valid for minutes, for one principal, recorded before it is presented, so a certificate lifted from a session is dead before it could be replayed (34) |
-| **LLM03** | Supply chain (poisoned model / tool) | A subverted model emits malicious calls; a poisoned upstream tool description steers the agent | Server-defined registry, unknown tools denied (2); upstream tools **pinned** — a changed description or schema hides the tool and audits the drift (5) |
-| **LLM04** | Data & model poisoning | — | Out of scope (actions, not training data) |
-| **LLM05** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2); a result is scrubbed of secrets before it becomes the agent's context, so a credential a target prints cannot be carried into the next prompt (21) |
-| **LLM06** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); an API token is used only for the method + path patterns its target's allow list names, never as a general credential (33); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19); a policy change is rehearsed against the recorded calls and a would-be call judged without running it, so a widening lands on purpose, never by a typo (20); access can be time-bound: an agent asks for a window with a justification, policy or a human sizes it, the grant expires on its own or is handed back, and from that instant the target is gone on every replica (23); what the inventory has let accumulate is reviewed from the record itself: idle agents, orphans, standing and unused grants, keys and credentials past their age, each certified for a period or revoked through the inventory's own path (25) |
-| **LLM07** | System prompt leakage | — | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side, and the bootstrap key itself stops working once an administrator exists; the master key and the head signer each rotate with no mixed state (29) |
-| **LLM08** | Vector/embedding weaknesses | — | Out of scope |
-| **LLM09** | Misinformation / overreliance | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8); with session recording on, an investigator also reads what each call returned to the agent, the input that may have steered its next step, checked against the chain's digest rather than taken on trust (32) |
-| **LLM10** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15); the declared client string and the tool name bounded before they are cached, chained or echoed (18) |
+| **LLM03** | Excessive agency | Broad standing capability | Zero standing access: no grant, no target (1); an API token is used only for the method + path patterns its target's allow list names, never as a general credential (33); `tools/list` narrowed to what policy could allow this agent (2); four-eyes with separation of duties (4); policy can bind an action to the agent's recorded kind and environment, and a decommissioned agent is retired, not merely switched off: key dead on every replica, grants gone, parked calls withdrawn, name never reused (19); a policy change is rehearsed against the recorded calls and a would-be call judged without running it, so a widening lands on purpose, never by a typo (20); access can be time-bound: an agent asks for a window with a justification, policy or a human sizes it, the grant expires on its own or is handed back, and from that instant the target is gone on every replica (23); what the inventory has let accumulate is reviewed from the record itself: idle agents, orphans, standing and unused grants, keys and credentials past their age, each certified for a period or revoked through the inventory's own path (25) Since 59 the record shows what each agent may call against what it did, and proposes the narrowest policy that keeps it; since 60 no standing credential remains for Kubernetes or SQL Server. |
+| **LLM04** | Supply chain | A subverted model emits malicious calls; a poisoned upstream tool description steers the agent | Server-defined registry, unknown tools denied (2); upstream tools **pinned** — a changed description or schema hides the tool and audits the drift (5) Since 61 a call or a plan's step is held to the version of the tool it was asked against, so a re-pin inherits no approval (G71). |
+| **LLM05** | Data and model poisoning | — | Out of scope (actions, not training data) |
+| **LLM06** | Unbounded consumption | Agent floods the broker | Argument cap on by default (2); chain-counted per-agent rate (120/min default) and daily budget (8, 15); per-agent and global parked caps, batch cap, byte-bounded results (15); failed-auth throttling per address (15); the declared client string and the tool name bounded before they are cached, chained or echoed (18) |
+| **LLM07** | Misinformation | Operator over-trusts the agent's narrative | The verifiable chain + signed head lets a human confirm what actually executed (2, 8); with session recording on, an investigator also reads what each call returned to the agent, the input that may have steered its next step, checked against the chain's digest rather than taken on trust (32) |
+| **LLM08** | Hidden context exposure | A credential in a prompt, or in a tool's schema, is read out of the agent's context | No PAMvMCP secret lives in a prompt; bootstrap secrets are server-side, and the bootstrap key itself stops working once an administrator exists; the master key and the head signer each rotate with no mixed state (29) The tool schemas PAMvMCP lists, which the 2026 list counts as hidden context, carry no credential: an upstream's pinned schema is listed as pinned, and every credential is injected server-side, inside `Execute`. |
+| **LLM09** | Vector and embedding weaknesses | — | Out of scope |
+| **LLM10** | Improper output handling | Downstream trusts agent output | The broker's output is a structured result of a policy-approved action; PAMvMCP never executes agent-authored code (2); a result is scrubbed of secrets before it becomes the agent's context, so a credential a target prints cannot be carried into the next prompt (21) |
 
 ## MITRE ATLAS → controls
 
@@ -46,6 +49,43 @@ by *what policy allows*.
 | Dormant and abandoned access | an agent nobody uses, a grant nobody needs, an owner who left, a credential never rotated: the standing access an attacker inherits | the review computes these from the inventory on every read (never a stale campaign) and a human certifies for one period or revokes; orphans appear the moment an owner is offboarded (25); a password past `PAM_ROTATE_AFTER_DAYS` is a finding whose revoke rotates it on the target (36) |
 | Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca` (34): hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to PAMvMCP's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing. Where a password must remain, it is rotated on the host or database (36): set over a session the old one opened, proven by a fresh login before the vault follows, never seen by anyone; a copy harvested before a rotation dies with it |
 | Standing cluster and database credentials | a vaulted service-account token or SQL login works for whoever holds it until someone replaces it; a stolen copy, or a leak of the vault's key, opens the cluster or the database | `k8s_token_request` (60): the vault holds a token that only mints, and each call runs on its own token for ten minutes, recorded before use and stored nowhere; `ephemeral_role` on SQL Server (60), as on PostgreSQL (35): a login per call in a template role, dropped after, recorded so that no login outlives the record of it |
+| AI agent context poisoning (AML.T0080) | a result or memory steers the agent's next calls | results scrubbed (21) and recorded (32); every next call judged on its own (2); no run taint yet (Phase 64, AML.M0030) |
+| Credentials from AI agent configuration (AML.T0083) | an agent's key or token copied from a developer's machine (the 2026 incidents) | the agent holds no target credential; its own is a hash in the store, stopped by a kill, a suspension or a signal (22, 24, 57); a copy works until then: proof of possession is Phase 65 |
+| Tool credential harvesting (AML.T0098) | a tool made to read keys and credential files | credentials opened only inside `Execute` and scrubbed from results (21); the shipped deny list refuses reading private keys and cloud and tool credential files (61) |
+| Publish poisoned AI agent tool (AML.T0104), tool poisoning (AML.T0110: definition, implementation, runtime response) | a tool whose description, behaviour or result is the attack | pinning and drift refusal (5); a call held to its tool's version (61); a delayed rug pull and a poisoned result replayed (61) |
+| Autonomous AI agent communication (AML.T0118), LLM prompt propagation (AML.T0143) | one agent steering another | a child's bearer narrowed to its parent's tools (31); each agent's calls judged under its own grants and policy |
+| Mitigations AML.M0026–M0028 (agent service access, user-delegated access, access controls for agent tools) | — | grants, policy and capability; a person's token (47); the tools listed per agent |
+| Mitigations AML.M0037 (authority expansion), AML.M0038 (scope drift) | — | delegation never widens (31); a plan never widens policy (58); first use and the activity map (59) |
+
+## OWASP Top 10 for Agentic Applications (2026) → controls
+
+| # | Risk | Control (phase) | Open |
+|---|---|---|---|
+| **ASI01** | Agent goal hijack | Bounded, not prevented: policy over caller, tool and arguments on every call (2); a plan states its calls and why, each step running only as written (58); the agent's registered purpose in policy (58) | A run that read untrusted content is not tainted (Phase 64) |
+| **ASI02** | Tool misuse and exploitation | Schemas held before policy (2); the deny list and `WindowsEvasion` (3, 41); one statement by the server's own parse (35, 42); an API token held to its allow list (33); a fixed table of Kubernetes kinds (40); credential harvesting refused by the shipped deny list (61) | — |
+| **ASI03** | Identity and privilege abuse | Keys or workload tokens (26); audience-bound tokens (28); grant, policy and capability, all required; time-bound grants (23); delegation narrowed (31); a credential per call for SSH, PostgreSQL, Kubernetes and SQL Server (34, 35, 60) | A copied agent credential works from anywhere (Phase 65, DPoP) |
+| **ASI04** | Agentic supply chain | Upstream tools pinned and refused on drift (5, 14); a call held to its tool's version (61, G71); a delayed rug pull replayed (61) | — |
+| **ASI05** | Unexpected code execution | PAMvMCP executes no agent-authored code; commands run on the targets, under policy and the deny list: the targets are the sandbox | — |
+| **ASI06** | Memory and context poisoning | Results scrubbed of secrets before they reach the context (21); what an agent was shown recorded (32); a poisoned result replayed (61) | No taint on a run that read untrusted content (Phase 64) |
+| **ASI07** | Insecure inter-agent communication | `delegate`: a separate short-lived bearer per child, narrowed to the parent's tools and targets (31); no agent-to-agent protocol is accepted in the call path | — |
+| **ASI08** | Cascading failures | The kill switch (22), an agent's kill, a target's stop (46), a run's stop (57); rates, budgets and the risk score's suspension (8, 15, 24) | — |
+| **ASI09** | Human-agent trust exploitation | Approvals in the console, on cards and by signed single-use links (38); four-eyes by who the human is (47, 50); a plan's purpose shown as the agent's words beside the registered one (58); policy asked again at the approval (58) | — |
+| **ASI10** | Rogue agents | The risk score and suspension (24); reviews (25); discovery of agent workloads (37); Shared Signals from the identity provider (57); first use and idle agents (59) | — |
+
+## OWASP MCP Top 10 (beta) → controls
+
+| # | Risk | Control (phase) |
+|---|---|---|
+| **MCP01** | Token mismanagement and secret exposure | The vault with AAD; secrets never serialized; the agent's own credential never forwarded upstream; per-call certificates, roles, logins and tokens (34, 35, 60); results scrubbed (21) |
+| **MCP02** | Privilege escalation via scope creep | Reviews (25); the activity map, `rule_unmatched`, `tool_unused` and the least policy (59); a scope an upstream says is lacking recorded for a step-up the human consents to (56) |
+| **MCP03** | Tool poisoning | Pinning and drift refusal (5); a call held to its tool's version (61) |
+| **MCP04** | Software supply chain and dependency tampering | `govulncheck` in CI; upstream tools only as pinned; registries and server cards never trusted at call time |
+| **MCP05** | Command injection and execution | The deny list and `WindowsEvasion`; the server's own parse of SQL; the Kubernetes table; the HTTP allow lists |
+| **MCP06** | Prompt injection via contextual payloads | The chokepoint (2); a poisoned result replayed (61) |
+| **MCP07** | Insufficient authentication and authorization | Every request authenticated; the `Origin` guard (55); the authorization response's `iss` checked (56); grant, policy and capability |
+| **MCP08** | Lack of audit and telemetry | A hash-chained record written before execution; OCSF to a SIEM (39); evidence packs (43); detection rules (59) |
+| **MCP09** | Shadow MCP servers | Upstreams only as registered `mcp` targets; workload discovery (37); targets reachable only from PAMvMCP, where the operator's network makes them so |
+| **MCP10** | Context injection and over-sharing | `tools/list` narrowed to what policy could allow (2); results bounded and scrubbed (15, 21) |
 
 ## MCP-specific threats → controls
 
@@ -106,6 +146,13 @@ The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md)
 Medium and Low finding is closed (Phases 13–17; the rotation remainder — bootstrap key, chain
 signer, KEK re-wrap — in Phase 29); the second audit of 2026-10-21 (G32–G39) is closed in Phase 18; the
 hardening items are still stated there.
+
+Open, and planned (the review of 2026-12-01 replayed the 2026 incidents):
+- **A copied agent credential works from anywhere** (AML.T0083, ASI03): a static key or a token
+  harvested from a developer's machine is accepted until the agent is killed, suspended, or its
+  identity provider signals the session's end. Proof of possession (DPoP) is Phase 65.
+- **A run that read untrusted content is not tainted** (ASI01, ASI06, AML.M0030): its next
+  privileged call is judged like any other. Phase 64.
 
 ## Known boundaries (stated, not hidden)
 
@@ -173,6 +220,7 @@ hardening items are still stated there.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 61 (v0.1.62).** Remapped to the OWASP LLM Top 10 for 2026; tables for the Agentic Top 10 and the MCP Top 10 (beta); MITRE ATLAS's agent techniques and mitigations (v2026.11); the two gaps still open named with their phases (a copied agent credential, a run's taint). |
 | 2026-12-01 | **Phase 60 (v0.1.61).** One row: standing cluster and database credentials (a token minted per call; a SQL Server login per call). |
 | 2026-12-01 | **Phase 59 (v0.1.60).** Three rows: over-privilege nobody sees (the activity map and the least policy), behavioural drift (the first-use signal), and dormant agent identities (idle agents noticed and disabled). |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Three rows: approval fatigue (a plan approved once, each step once and only as written), an approval outliving the policy (policy asked again when an approved call runs), and persuasion of the approver (the registered purpose beside the agent's words). |

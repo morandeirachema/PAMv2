@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–61 shipped (v0.1.62). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -928,7 +928,12 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
 5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's
    delete succeeds, so two humans cannot both execute;
 6. the agent still authenticates (its key is still active, or its delegation still resolves);
-7. the decision is appended to the chain. If that fails, the call is not executed.
+7. the decision is appended to the chain. If that fails, the call is not executed;
+8. the tool is still the one the call was asked against (gap G71): a parked call keeps its
+   tool's version, an upstream tool's pin, and a tool re-pinned since refuses the call, which
+   never reaches the upstream;
+9. policy, asked again of the agent as it now stands (Phase 58), does not deny the call or want
+   another approver. A refusal at 8 or 9 is recorded as `denied` after the decision.
 
 On approval the call executes now, on the replica that took the decision, through the same
 `execute` as an allowed call. The `requested` row names the approver. The outcome is **sealed by
@@ -941,7 +946,10 @@ and the chain says so, but the agent will not be able to collect it.
 parked the token is not spent and the answer is `pending_approval`, so the agent may poll. Once
 decided, one conditional `UPDATE` spends the token (the first caller wins), the sealed outcome is
 opened, deleted and delivered once. A decision taken late in the window leaves a grace period
-(`PAM_APPROVAL_GRACE_MIN`, 5 minutes) to collect.
+(`PAM_APPROVAL_GRACE_MIN`, 5 minutes) to collect. The sealed outcome keeps the call's argument
+digest, so the collection's chain row names the same digest as the call's other rows (gap G73).
+A poll is a call of its run: it renews a modern run, which would otherwise end after 30 idle
+minutes and strand a plan waiting in it (gap G69).
 
 The `withdraw_call` tool lets the agent cancel its own parked call (`WithdrawByToken`). A call
 nobody decides is swept at its expiry and recorded as `broker.approval.expired`.
@@ -1441,6 +1449,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 61 (v0.1.62): §11 the decision's gates 8 (the tool asked against, G71) and 9 (policy asked again, Phase 58); collecting names the call's digest (G73) and renews a modern run (G69). |
 | 2026-12-01 | Phase 60 (v0.1.61): §9.3 a login per call on SQL Server; §9.5 a token per call on Kubernetes. |
 | 2026-12-01 | Phase 59 (v0.1.60): §14.4.1 what each agent uses (the activity map, the least policy, first use, idle agents); §14.4 two findings from the record; §13 the first-use weight; §12.5 the detection rules. |
 | 2026-12-01 | Phase 58 (v0.1.59): §9.7 a plan approved once, and policy asked again at the approval. |

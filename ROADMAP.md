@@ -1492,21 +1492,45 @@ ephemeral credentials for databases and Kubernetes.
 - Migration `0044_pending_drops`. A live cluster check is in [MAC-MINI.md](MAC-MINI.md) §4; CI
   has no cluster.
 
-### Phase 61 — Seventh review, one commit each ⬜
+### Phase 61 — Seventh review, one commit each (gaps G69–G73) ✅ (2026-12-01, v0.1.62)
 
-- A code review of Phases 55–60 by the method of Phases 49, 51 and 54. The findings go in
-  [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) and are closed one commit each.
-- **Added by the second reading of 2026-11-30:**
-  - the threat model remapped to the OWASP LLM Top 10 2026, with tables for the Top 10 for
-    Agentic Applications, the MCP Top 10 and MITRE ATLAS's agent techniques (v2026.11);
-  - the 2026 incidents replayed as end-to-end probes:
-    - a rug pull after N good calls;
-    - a result that tells the agent to read an SSH key;
-    - an approved call that must run with exactly the argument digest it parked with, and not
-      after a re-pin;
-    - a delegated child steering its parent to a tool outside the child's subset;
-    - a parent's kill that must stop every live bearer below it, on every replica.
-- Migration `0045` is reserved for it.
+- A code review of Phases 55–60 (`v0.1.55..v0.1.61`) by the method of Phases 49, 51 and 54,
+  recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md):
+  - it read the 86 non-test sources the phases added or changed (about 6,700 lines), migrations
+    `0039` to `0044`, and the paths a call, a decision, a poll and a sweep take;
+  - it ran the toolchain for real;
+  - it compared the documents with the code by script: 76 variables, 82 routes, 102 actions,
+    six migrations, and the 53 tests the roadmap names;
+  - each finding was reproduced by a probe; four Low and one Hardening.
+- Closed one commit each:
+  - G69: a poll renews the run it is made in, so a modern client's plan is not stranded while it
+    waits for its approver.
+  - G70: a half-made SQL Server login keeps its record until it is dropped.
+  - G71: a call is held to the tool it was asked against. A parked call and a plan's step keep
+    their tool's version (an upstream tool's pin), and a re-pin inherits no approval (migration
+    `0045_tool_version`).
+  - G72: a left-behind login the sweep cannot drop is said again, at the third attempt.
+  - G73 (found replaying the incidents): a collection's row names its call's digest, not that of
+    no arguments.
+- **The 2026 incidents replayed** as end-to-end probes:
+  - a delayed rug pull;
+  - a poisoned result that tells the agent to read an SSH key, against which the shipped deny
+    lists gain a section refusing credential harvesting (ATLAS AML.T0083, AML.T0098);
+  - an approval bound to its contents (G71, G73);
+  - a kill that cascades through delegations, and a child held to its subset, both proven
+    before.
+
+  A static agent key replayed from elsewhere is still accepted until the agent is stopped:
+  Phase 65's to close, recorded as an open gap.
+- **The threat model remapped** to the OWASP LLM Top 10 for 2026, with tables for the Agentic
+  Top 10 and the MCP Top 10, and MITRE ATLAS's agent techniques and mitigations (v2026.11).
+- **Proof**:
+  - `api.TestPlanSurvivesWaitingInAModernRun`, `TestMSSQLLoginHalfMadeIsRecorded`,
+    `TestApprovalHeldToItsTool`, `TestMSSQLLoginTheSweepCannotDropIsSaid`,
+    `TestIncidentApprovalBoundToItsArguments`, each failing on the code before;
+  - `TestIncidentDelayedRugPull` and `TestIncidentPoisonedResult`;
+  - storetest `parkedCalls` and `plans` for the tool version.
+- Migration `0045_tool_version`. No new action, route or variable.
 
 ## The research run: Phases 62–69
 

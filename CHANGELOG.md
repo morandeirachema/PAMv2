@@ -2,6 +2,21 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.62 — 2026-12-01
+
+- Phase 61: the review of Phases 55–60, one commit each (G69–G73).
+- G69: `collect_result` and `withdraw_call` renew the run they are made in: a modern client's
+  plan is no longer stranded while it waits for its approver.
+- G70: a SQL Server login a failed creation half made keeps its record until it is dropped.
+- G71: a parked call and a plan's step are held to the version of the tool they were asked
+  against (an upstream tool's pin). A re-pin inherits no approval: the decision is refused, and
+  the step parks for a human again. Migration `0045_tool_version`.
+- G72: the sweep records and alerts a left-behind login it cannot drop, at the third attempt.
+- G73: the chain row of a collection names its call's argument digest.
+- The shipped deny lists refuse reading private keys and cloud and tool credential files.
+- The 2026 incidents replayed as tests; the threat model remapped to the OWASP LLM Top 10 for
+  2026, the Agentic Top 10, the MCP Top 10 and MITRE ATLAS's agent techniques.
+
 ## v0.1.61 — 2026-12-01
 
 - Phase 60: no standing credential for Kubernetes or SQL Server.
