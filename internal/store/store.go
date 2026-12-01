@@ -1959,6 +1959,13 @@ type AuditStore interface {
 	// unbounded read any auditor could trigger. An empty list returns
 	// nothing.
 	ExportAuditActions(ctx context.Context, since, until time.Time, actions []string) ([]AuditEvent, error)
+	// AuditActivityByActor counts, per actor, the audit rows in
+	// [since, until) whose action is NOT in exclude (Phase 306). It answers
+	// "which accounts did anything at all?" for the hygiene report without
+	// loading the window: the count is made where the rows are. Actors with
+	// no counted row are absent; an empty actor is never counted. A zero
+	// since means from the beginning, a zero until means now.
+	AuditActivityByActor(ctx context.Context, since, until time.Time, exclude []string) (map[string]int, error)
 	// LatestAuditByAction returns the most recent audit event with the given
 	// action, or (nil, nil) when there is none.
 	//
