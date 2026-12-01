@@ -80,6 +80,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Changed
 
+- **A weekly vendor watch** (Phase 299, `.github/workflows/vendor-watch.yml`).
+  It checks whether the vendors the README compares PAMv1 against have
+  published release notes since the last research pass and opens one issue
+  when they have. It needs `issues: write` and touches nothing else; delete
+  the workflow if you fork and do not want the issue.
 - **Go modules, 2026-12-01** (#491): `aws-sdk-go-v2/config` 1.33.20 →
   1.33.21, with the indirect `credentials` 1.21.3 and `service/sts`
   1.53.0. Only the AWS-KMS key-encryption-key provider uses them.

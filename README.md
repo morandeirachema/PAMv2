@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–298, and **every phase has shipped**, and the current
+runs 0–227 and 229–299, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–298, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–299, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -656,7 +656,19 @@ on the same day added its 2026 release notes —
 [Privileged Remote Access 26.2.1](https://docs.beyondtrust.com/pra/changelog/privileged-remote-access-26-2-1-release-notes),
 Password Safe [26.2](https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-2-release-notes)
 and [26.3](https://docs.beyondtrust.com/bips/changelog/beyondinsight-and-password-safe-26-3-release-notes) —
-which the last four rows below come from. Idira's pages are product
+which the last four rows below come from.
+[Privileged Remote Access 26.3.1](https://docs.beyondtrust.com/pra/changelog/privileged-remote-access-26-3-1-release-notes)
+was read too and adds no row: an Oracle database proxy and web-session
+improvements are infra-bound, its AI session summaries are still in beta
+(Phases 296–297 are PAMv1's answer), and Password Safe 26.4 is announced but
+not published.
+
+**How this tier is kept current.** A pass is a day's reading. A weekly
+workflow, `.github/workflows/vendor-watch.yml` (Phase 299), checks whether
+these vendors have published release notes since the date above and opens
+an issue when they have, when the next Magic Quadrant is due, or when the
+last pass is more than 90 days old. It reads nothing itself; what it finds
+becomes Tier 12. See [CONTRIBUTING](CONTRIBUTING.md#keeping-up-with-the-market). Idira's pages are product
 marketing: they name capabilities and seldom mechanisms, so a row cites Idira
 only where the mechanism is stated.
 

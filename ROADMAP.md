@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–298 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–299 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,63 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 299 — The standing watch ✅
+
+*Tier 11 was a pass, and a pass is a day: it says what the leaders had
+shipped by 1 December 2026 and nothing about the week after. Every earlier
+tier went stale the same way, silently, until somebody thought to look
+again. This is the part that looks.*
+
+- [x] **A weekly check** (`.github/workflows/vendor-watch.yml`, Mondays, and
+  on demand) that asks one question of each page in
+  `.github/vendor-watch.json`: is this published yet? Vendors publish
+  release notes at predictable addresses, and a page that answered 404 on
+  the day of the last pass and answers 200 today is a release nobody here
+  has read. That is a steadier signal than hashing a page, which changes
+  with every script tag.
+- [x] **One issue, refreshed in place**, when there is something to read:
+  the pages published since the last pass, any dated reminder that has come
+  due (the Magic Quadrant, every October), and a nudge when the last pass is
+  more than 90 days old — which is the only way Idira is ever caught, since
+  it publishes no dated release notes to watch.
+- [x] **It reads nothing itself.** Whether a feature is a mechanism or a
+  slogan, and whether PAMv1 already does it, is a pass: done by a person,
+  checked against the code, recorded as the next README tier. The issue
+  ends with those steps, the last of which is updating the baseline.
+- [x] **What the first run taught.** A vendor may put a release-notes page
+  up early holding only a coming-soon banner — BeyondTrust's Password Safe
+  26.4 page answers 200 and says the release "is coming later in Q4". A
+  source can name that phrase (`placeholder`), and a page still carrying it
+  is reported as *announced*, not as published. And a documentation site
+  answers a burst of requests with 429, so the check pauses between them
+  and treats any answer that is neither 200 nor 404 as *could not be
+  checked* — never as a finding, so a vendor's outage opens no issue.
+- [x] **The baseline**: Delinea's Winter and Spring 2027 Platform release
+  notes; BeyondTrust's Pathfinder 26.3 and 27.1, Password Safe 26.4 and
+  27.1, and Privileged Remote Access 27.1.1; the October 2027 Magic
+  Quadrant.
+- [x] **Read while building it**: Privileged Remote Access 26.3.1, which the
+  probe found already published. It adds no row — an Oracle database proxy
+  and web-session improvements (infra-bound, already in
+  EXTERNAL-INFRA-GAPS), AI session summaries still in beta (Phases 296–297
+  are PAMv1's answer), and its Configuration API through the MCP gateway
+  with read and write controlled separately. It also says RADIUS
+  authentication is removed in BeyondTrust 27.1.
+- [x] **Proven** by running the script against the real pages: nothing new
+  today, one page announced; with a published page added and the date moved
+  to October 2027 it reports the page, the reminder and the stale pass, and
+  sets `findings=true`; a file that is not a baseline exits 2. `shellcheck`
+  is clean. **The workflow itself has not run on GitHub** — a scheduled
+  workflow exists only once it is on the default branch — so its
+  issue-opening step is unexercised.
+- [x] **Docs**: CONTRIBUTING (*Keeping up with the market*), README Tier 11.
+
+GitHub disables a scheduled workflow after 60 days without repository
+activity, and the issue is opened by the Actions bot — an issue, not a
+commit, so the sole-authorship rule is untouched.
 
 ---
 
