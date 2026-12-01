@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–298, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–299, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 299 (the standing watch): a weekly workflow reports vendor release notes published since the last research pass; documented in CONTRIBUTING (*Keeping up with the market*) and README Tier 11. No product change, so the guides are untouched beyond their headers. |
 | 2026-12-01 | Phase 298 (TOTP credentials) documented: ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE (*One-time-code secrets*), USER-GUIDE, CODE-GUIDE, BACKUP-AND-RESTORE, README Tier 11 (BeyondTrust's release notes read; four rows added, one shipped). |
 | 2026-12-01 | Phase 297 (a session id on the trail) documented: ARCHITECTURE-LOW-LEVEL (§5 the session field, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.2 and §9.3e, CODE-GUIDE, README Tier 11 row 3. |
 | 2026-12-01 | Phase 296 (the summary of a recording) documented: ARCHITECTURE-LOW-LEVEL (audit vocabulary, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.3e, USER-GUIDE, CODE-GUIDE, README Tier 11 row 3. |

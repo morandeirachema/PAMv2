@@ -52,6 +52,39 @@ export PAM_DATABASE_URL=memory
 ./pam-server                  # portal on :8080, SSH proxy on :2222
 ```
 
+## Keeping up with the market
+
+The README's *Coverage vs. commercial PAM* section is a series of dated
+research passes ("tiers") against the products PAMv1 measures itself by —
+since Tier 11, Idira (Palo Alto Networks, formerly CyberArk), BeyondTrust and
+Delinea, the Leaders of the Gartner Magic Quadrant for PAM.
+
+A pass goes stale the day after it is written, so a weekly workflow
+(`.github/workflows/vendor-watch.yml`) checks whether those vendors have
+published release notes since the last one and opens an issue titled *Vendor
+watch: there is something new to read* when they have, when a dated reminder
+comes due, or when the last pass is more than 90 days old. Run it by hand
+with:
+
+```bash
+.github/scripts/vendor-watch.sh .github/vendor-watch.json   # needs curl and jq
+```
+
+The workflow reads nothing; a pass is a person's work:
+
+1. Read each release, feature by feature. Prefer release notes and
+   documentation to press pages: a row needs a mechanism, not a slogan.
+2. **Check every candidate against the code** — routes, env vars, store
+   types — before listing it. Most "gaps" a first reading finds are already
+   shipped under another name.
+3. Record the pass as the next tier in `README.md`: what was read, what was
+   not, one row per real gap. Ship rows as phases, striking each as it lands.
+   What needs infrastructure this repository cannot exercise honestly goes
+   in `docs/EXTERNAL-INFRA-GAPS.md`, not in a row.
+4. Update `.github/vendor-watch.json`: remove the pages you read, add the
+   next ones each vendor will publish (a `placeholder` phrase if the vendor
+   posts coming-soon pages early), and set `last_pass`. Close the issue.
+
 ## Style
 
 - Every Go function carries a doc comment. Write it for a developer who knows
