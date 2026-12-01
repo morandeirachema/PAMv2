@@ -1278,6 +1278,13 @@
     recSummary = await api("GET", `/api/recordings/${encodeURIComponent(rec.name)}/summary`);
     go("recsummary");
   }
+  // Secret history (Phase 302): the previous secrets kept for one credential.
+  let secretVersions = [], secretVersionsCred = null;
+  async function openSecretVersions(c) {
+    secretVersionsCred = c;
+    try { secretVersions = await api("GET", `/api/credentials/${c.id}/versions`); } catch (e) { secretVersions = []; say("CPF9999: " + e.message, true); }
+    go("secretversions");
+  }
   async function openRecCollections() { try { recCollections = await api("GET", "/api/recording-collections"); } catch (e) { recCollections = []; } go("reccollections"); }
   async function openRecCollection(id) {
     recCollectionID = id;
@@ -2259,7 +2266,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         const credTarget = (c) => ({ id: c.target_id, name: tn[c.target_id] || String(c.target_id) });
         const canManage = can("manage_credentials"), canReveal = can("reveal_secret");
         const optsHelp = [canReveal && "5=Display secret   6=Check-out   11=One-time code (totp)", canManage && "7=Rotate   8=Reconcile", canManage && "4=Delete", "9=Dependents",
-          canReveal && "10=DoubleLock on/off"].filter(Boolean).join("   ");
+          canReveal && "10=DoubleLock on/off", canManage && "12=Previous secrets"].filter(Boolean).join("   ");
         // DoubleLock (Phase 135) shipped with routes and no screen, so the only
         // way to put a second password on a credential — or take it off — was
         // curl. Phase 187 found it by diffing the route table against the
@@ -2295,6 +2302,7 @@ ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add credential" : ""}   F12=Ca
               else if (o === "7") { await api("POST", `/api/credentials/${c.id}/rotate`, {}); say(`CREDENTIAL ${c.id} ROTATED.`); }
               else if (o === "8") { const r = await api("POST", `/api/credentials/${c.id}/reconcile`, {}); say(`CREDENTIAL ${c.id}: ${String(r.status || "checked").toUpperCase()}${r.detail ? " — " + r.detail : ""}.`); }
               else if (o === "9") { return openDeps(c.id); }
+              else if (o === "12") { return openSecretVersions(c); }
               else if (o === "10") {
                 // Off is immediate (the lock is being removed, and the reveal
                 // route already proved this caller may hold the secret); on
@@ -5338,6 +5346,39 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         };
       },
 
+      // Credentials → 12 — the previous secrets kept for a credential (Phase
+      // 302). Never the secrets: when each stopped being current, and who
+      // replaced it. 5 puts one back in the VAULT; the target is not changed.
+      secretversions() {
+        back = "creds";
+        const c = secretVersionsCred || {};
+        term.innerHTML = `${head("PAMWRKVER", "Previous Secrets")}
+Credential <span class="white">${esc(c.id)}</span> (${esc(c.username)}). Secrets it held before, newest first — kept encrypted, never shown.
+Type options, press Enter.  <span class="cyan">5=Restore (puts it back in the vault; the target is NOT changed — use it when the target still has the old secret)</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Version</th><th>Replaced</th><th>By</th><th>How</th></tr>
+${secretVersions.map((v) => `<tr><td>${opt(v.id)}</td><td>${esc(v.id)}</td><td class="cyan">${fmtTime(v.replaced_at)}</td><td>${cell(v.replaced_by || "-", 18)}</td><td>${esc(v.reason)}</td></tr>`).join("")}
+</table>${secretVersions.length ? "" : `<div class="cyan indent">(None kept. PAM_SECRET_VERSIONS sets how many a rotation keeps; 0, the default, keeps none.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Back")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const v of secretVersions) {
+              const o = optVal(ev.target, v.id);
+              if (o === "5") {
+                if (!window.confirm(`Restore version ${v.id} as the current secret of credential ${c.id}? The secret it replaces is kept as a version.`)) continue;
+                const r = await api("POST", `/api/credentials/${c.id}/versions/${v.id}/restore`);
+                say(`VERSION ${v.id} RESTORED. LOGIN CHECK AGAINST THE TARGET: ${String(r.verified).toUpperCase()}.`, r.verified === "no");
+              }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openSecretVersions(c);
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
       // Menu 39 — recording collections (Phase 295): a named set of recordings
       // with its own readers. Anyone with read_audit sees how recording access
       // was handed out; changing it takes manage_users as well, so the options
@@ -5529,7 +5570,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {

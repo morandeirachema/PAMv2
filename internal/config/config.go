@@ -532,6 +532,10 @@ type Config struct {
 	// are checked to refuse reissuing a recently-used password
 	// (PAM_PASSWORD_HISTORY_COUNT, default 0 = off).
 	PasswordHistoryCount int
+	// SecretVersions — PAM_SECRET_VERSIONS (Phase 302, default 0 = off, max
+	// 20) — is how many of a credential's previous secrets are kept,
+	// encrypted, so a rotation can be undone from the vault.
+	SecretVersions int
 	// RotatePrevalidate — PAM_ROTATE_PREVALIDATE (Phase 292, default false) —
 	// checks every declared dependent of a credential before a rotation
 	// changes anything, and refuses the rotation if one is not ready.
@@ -1028,6 +1032,7 @@ func Load() (*Config, error) {
 		PasswordMinSymbol:          integer("PAM_PASSWORD_MIN_SYMBOL", 1),
 		PasswordHistoryCount:       integer("PAM_PASSWORD_HISTORY_COUNT", 0),
 		RotatePrevalidate:          boolean("PAM_ROTATE_PREVALIDATE", false),
+		SecretVersions:             integer("PAM_SECRET_VERSIONS", 0),
 		CredentialFileMaxKB:        integer("PAM_CREDENTIAL_FILE_MAX_KB", 1024),
 		ExtensionTokenTTLHours:     integer("PAM_EXTENSION_TOKEN_TTL_HOURS", 24),
 		ConjurRefreshMin:           integer("PAM_CONJUR_REFRESH_MIN", 0),
@@ -1323,6 +1328,11 @@ func validate(cfg *Config) []string {
 	// every pass; negative is a fat-finger.
 	if cfg.AnalyticsBaselineDays < 0 || cfg.AnalyticsBaselineDays > 366 {
 		errs = append(errs, "PAM_ANALYTICS_BASELINE_DAYS must be between 0 (off) and 366")
+	}
+	// Every kept version is a secret that once worked and may work elsewhere;
+	// a handful is an undo, a long tail is a liability.
+	if cfg.SecretVersions < 0 || cfg.SecretVersions > 20 {
+		errs = append(errs, "PAM_SECRET_VERSIONS must be between 0 (off) and 20")
 	}
 	// Negative is a fat-finger; the ceiling is far above any real estate's
 	// working window and only stops a typo from silently disabling the signal.

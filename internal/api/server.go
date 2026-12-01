@@ -267,6 +267,10 @@ type Options struct {
 	// server; it selects the real client IP from X-Forwarded-For for rate limiting
 	// (0 = use RemoteAddr directly).
 	TrustedProxyHops int
+	// SecretVersions (PAM_SECRET_VERSIONS, Phase 302) is how many of a
+	// credential's previous secrets are kept, encrypted, for a restore. 0
+	// (the default) keeps none.
+	SecretVersions int
 	// RequireConnectReason (PAM_REQUIRE_CONNECT_REASON, Phase 301) makes every
 	// session the API server opens or hosts begin with a typed justification;
 	// a target's own require_reason flag does the same for that target.
@@ -581,6 +585,7 @@ type Server struct {
 	passwordHistoryCount                       int
 	rotatePrevalidate                          bool
 	requireConnectReason                       bool
+	secretVersions                             int
 	credentialFileMaxKB                        int
 	extensionTokenTTL                          time.Duration
 	checkoutMaxExtend                          time.Duration
@@ -919,6 +924,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		passwordHistoryCount: opts.PasswordHistoryCount,
 		rotatePrevalidate:    opts.RotatePrevalidate,
 		requireConnectReason: opts.RequireConnectReason,
+		secretVersions:       opts.SecretVersions,
 		credentialFileMaxKB:  opts.CredentialFileMaxKB,
 		extensionTokenTTL:    opts.ExtensionTokenTTL,
 		checkoutMaxExtend:    opts.CheckoutMaxExtend,

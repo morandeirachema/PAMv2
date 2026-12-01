@@ -198,6 +198,10 @@ func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, t
 		orphan("persist-failed", err)
 		return time.Time{}, fmt.Errorf("persist rotated secret failed: %w", err)
 	}
+	// The secret just replaced is kept as a version (Phase 302,
+	// PAM_SECRET_VERSIONS), so this rotation can be undone from the vault if
+	// the target turns out not to have taken the new one.
+	s.keepSecretVersion(pctx, cred, cred.SecretEnc, "rotate")
 	// Propagate the new secret to declared consumers (Windows Services / Scheduled
 	// Tasks / IIS App Pools) so the rotation does not break production (Phase 17).
 	// A propagation failure does not fail the (already-persisted) rotation; each

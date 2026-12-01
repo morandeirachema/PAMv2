@@ -1398,6 +1398,7 @@ func run() error {
 		},
 		PasswordHistoryCount:      cfg.PasswordHistoryCount,
 		RotatePrevalidate:         cfg.RotatePrevalidate,
+		SecretVersions:            cfg.SecretVersions,
 		CredentialFileMaxKB:       cfg.CredentialFileMaxKB,
 		ExtensionTokenTTL:         time.Duration(cfg.ExtensionTokenTTLHours) * time.Hour,
 		BrokerMaxDelegation:       cfg.BrokerMaxDelegation,
