@@ -4299,8 +4299,8 @@ Non-agent applications that fetch the secrets they are granted with a bearer key
 Type options, press Enter.  <span class="cyan">4=Revoke   5=Work with secret grants</span>
 
 <form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>Name</th><th>Owner</th><th>Status</th><th>Created</th></tr>
-${apps.map((a) => `<tr><td>${opt(a.id)}</td><td>${esc(a.id)}</td><td>${pad(a.name, 18)}</td><td>${pad(a.owner || "-", 14)}</td><td>${a.disabled ? '<span class="amber">disabled</span>' : "active"}</td><td class="cyan">${fmtTime(a.created_at)}</td></tr>`).join("")}
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Owner</th><th>Status</th><th>Created</th><th>Authenticates with</th></tr>
+${apps.map((a) => `<tr><td>${opt(a.id)}</td><td>${esc(a.id)}</td><td>${pad(a.name, 18)}</td><td>${pad(a.owner || "-", 14)}</td><td>${a.disabled ? '<span class="amber">disabled</span>' : "active"}</td><td class="cyan">${fmtTime(a.created_at)}</td><td class="detail">${a.oidc_subject ? "OIDC " + esc(a.oidc_subject) : "bearer key"}</td></tr>`).join("")}
 </table>${apps.length ? "" : `<div class="cyan indent">(No applications. Press F6 to mint one — the API must be enabled with PAM_APP_SECRETS_ENABLED.)</div>`}
 <input type="submit" hidden></form>
 <div class="cyan">An app fetches: <span class="white">GET /v1/app-secrets/{credential_id}</span> with <span class="white">Authorization: Bearer</span> its token. Default-deny — grant credentials with option 5. Use HTTPS.</div>
@@ -4327,12 +4327,14 @@ A one-time bearer token is generated and shown once. Only its hash is stored.
 <form id="f-add" class="indent">
 <label>Name  . . . . . . . :  <input name="name" size="20" required autofocus></label>
 <label>Owner (team)  . . . :  <input name="owner" size="20"></label>
+<label>OIDC subject  . . . :  <input name="oidc_subject" size="56">   <span class="cyan">blank = a bearer key. Set it to bind the app to a workload identity instead: the exact "sub" of the tokens it will present (needs PAM_APP_OIDC_ISSUER)</span></label>
 <input type="submit" hidden>
 </form>
 ${fkeys("F3=Exit   F12=Cancel")}`;
         document.getElementById("f-add").onsubmit = async (ev) => {
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
+          f.oidc_subject = (f.oidc_subject || "").trim();
           try { newApp = await api("POST", "/v1/apps", f); go("appcreated"); }
           catch (e) { say("CPF9898: " + e.message, true); render(); }
         };
@@ -4341,6 +4343,21 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
       appcreated() {
         back = "apps";
         const a = newApp || {};
+        // A workload-bound application (Phase 303) has no key to show: say
+        // what it presents instead, rather than a blank where a token goes.
+        if (a.oidc_subject) {
+          term.innerHTML = `${head("PAMAPPOID", "Application Bound to a Workload Identity")}
+<div class="indent">
+Name  . . . . . . . :  <span class="white">${esc(a.name)}</span>
+Owner . . . . . . . :  <span class="white">${esc(a.owner || "-")}</span>
+OIDC subject  . . . :  <span class="white">${esc(a.oidc_subject)}</span>
+</div>
+<div class="cyan indent">This application has NO key. It authenticates by sending, as Authorization: Bearer,
+an OIDC token from the trusted issuer whose subject is exactly the one above.
+Grant it the credentials it may retrieve from Work with Application Secrets.</div>
+${fkeys("F3=Exit   F12=Back")}`;
+          return;
+        }
         term.innerHTML = `${head("PAMAPPTOK", "Application Bearer Token")}
 <span class="red blink">COPY THIS TOKEN NOW — IT IS SHOWN ONLY ONCE.</span>
 
