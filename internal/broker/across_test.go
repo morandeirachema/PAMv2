@@ -106,9 +106,15 @@ func TestAcrossCallsFailClosed(t *testing.T) {
 		if ran := tool.ran > 0; ran != (c.status == StatusExecuted) {
 			t.Errorf("%s: the tool ran %d times", name, tool.ran)
 		}
+		// The record is the outcome's own: a call nobody could judge is an
+		// operator's stop, not the agent's failure (gap G75), and a risk
+		// score reads the difference.
 		evs, _ := ms.ListChain(ctx, 0)
-		if len(evs) == 0 || evs[len(evs)-1].Action != ActionFor(c.status) {
+		if len(evs) == 0 || evs[len(evs)-1].Action != ActionOf(out) {
 			t.Errorf("%s: the chain ends with %+v", name, evs)
+		}
+		if unjudged := out.Reason == reasonPolicyState; unjudged != IsOperatorStop(out) || unjudged != (ActionOf(out) == ActionToolCallStopped) {
+			t.Errorf("%s: recorded as %s, an operator's stop: %v", name, ActionOf(out), IsOperatorStop(out))
 		}
 	}
 

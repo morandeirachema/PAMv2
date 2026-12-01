@@ -586,7 +586,7 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
 	if err != nil {
 		b.log.Error("the call could not be judged; refusing tool call", "call", out.CallID, "err", err)
-		return b.finish(ctx, id, c, out, StatusFailed, refusalOf(err), false)
+		return b.unjudged(ctx, id, c, out, err, "")
 	}
 	out.RuleID, out.Scope, out.Reason, out.external = d.RuleID, d.Scope, d.Reason, d.External
 	// A monitor rule that matched is on record whatever the verdict.
@@ -608,7 +608,7 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 		refusal, err := b.spendBudget(ctx, id, c, out.CallID, d)
 		if err != nil {
 			b.log.Error("budget unreadable; refusing tool call", "call", out.CallID, "rule", d.RuleID, "err", err)
-			return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+			return b.unjudged(ctx, id, c, out, err, "")
 		}
 		if refusal != "" {
 			return b.finish(ctx, id, c, out, StatusDenied, refusal, false)
@@ -633,7 +633,7 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// (Phase 64): a taint that cannot be written is a call that is not made.
 	if err := b.taint(ctx, id, c, out.CallID); err != nil {
 		b.log.Error("run taint not recorded; refusing tool call", "call", out.CallID, "err", err)
-		return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+		return b.unjudged(ctx, id, c, out, err, "")
 	}
 	// Intent goes to the tamper-evident chain BEFORE a side-effecting action, so
 	// an executed action can never be missing from the authoritative log. If the

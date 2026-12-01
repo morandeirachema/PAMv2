@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/morandeirachema/pamvmcp/internal/api"
 	"github.com/morandeirachema/pamvmcp/internal/authzen"
 	"github.com/morandeirachema/pamvmcp/internal/authzen/authzentest"
 	"github.com/morandeirachema/pamvmcp/internal/broker"
@@ -238,7 +239,7 @@ func TestNoAnswerRefuses(t *testing.T) {
 	refused("a decision point that is down")
 	var decided map[string]any
 	r.want(r.do("POST", "/api/approvals/"+parked["call_id"].(string)+"/approve", r.keys["bob"], nil, &decided), 200)
-	if decided["status"] != "denied" || !strings.Contains(fmt.Sprint(decided["reason"]), "the external decision point could not be asked") || len(r.ssh.Commands()) != 0 {
+	if decided["status"] != "failed" || !strings.Contains(fmt.Sprint(decided["reason"]), "the external decision point gave no answer") || len(r.ssh.Commands()) != 0 {
 		t.Fatalf("an approved call with the decision point down: %v", decided)
 	}
 	// Seven refusals within the minute: one alert.
@@ -284,5 +285,66 @@ func TestArgumentsToTheDecisionPoint(t *testing.T) {
 	}
 	if a, sent := r.pdp.Asked()[2].Context["arguments"].(map[string]any); !sent || len(a) != 0 {
 		t.Fatalf("no arguments are sent as an empty object: %+v", r.pdp.Asked()[2].Context)
+	}
+}
+
+// TestAnOutageIsNotTheAgentsRisk (gap G75): a call that could not be judged,
+// because the external decision point gave no answer, is an operator's stop
+// and not something the agent did. It is recorded as stopped, no risk score
+// counts it, and an outage of the decision point suspends nobody; the
+// decision point's own denials still count, as policy's do.
+func TestAnOutageIsNotTheAgentsRisk(t *testing.T) {
+	r := &pdpRig{signinRig: newSigninRigOf(t, phonePolicy, &jwtid.SignIn{}, func(o *api.Options) { o.RiskSuspendAt = 4 }), pdp: authzentest.Start(t, "")}
+	c, err := authzen.New(authzen.Config{URL: r.pdp.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.broker.WithDecisionPoint(c, false)
+	active := func() bool {
+		k, err := r.st.GetAgentKeyByName(t.Context(), "copilot")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !k.Disabled
+	}
+	// An approved call is waiting when the decision point goes away.
+	parked := r.run("dana", "systemctl restart nginx")
+	r.pdp.AnswerRaw(503, "down for maintenance")
+	for i := range 8 {
+		if res := r.run("dana", "uptime"); res["status"] != "failed" {
+			t.Fatalf("call %d with the decision point down: %v", i, res)
+		}
+	}
+	var decided map[string]any
+	r.want(r.do("POST", "/api/approvals/"+parked["call_id"].(string)+"/approve", r.keys["bob"], nil, &decided), 200)
+	// The human who approved reads what the record says; the agent, what an
+	// agent is told.
+	if decided["status"] != "failed" || !strings.Contains(fmt.Sprint(decided["reason"]), "the external decision point gave no answer") {
+		t.Fatalf("an approved call with the decision point down: %v", decided)
+	}
+	if res := call(r.mcpHarness, r.session("dana"), "collect_result", map[string]any{"resume_token": parked["resume_token"]}); res["status"] != "failed" ||
+		!strings.Contains(fmt.Sprint(res["reason"]), "asked again at the approval, could not be: the external decision point could not be asked") {
+		t.Fatalf("what the agent collects: %v", res)
+	}
+	if !active() {
+		t.Fatal("an outage of the decision point suspended the agent")
+	}
+	if n := countRows(t, r.mcpHarness, broker.ActionToolCallFailed, ""); n != 0 || countRows(t, r.mcpHarness, broker.ActionToolCallDenied, "") != 0 {
+		t.Fatalf("%d calls nobody could judge are recorded as the agent's failures", n)
+	}
+	if n := countRows(t, r.mcpHarness, broker.ActionToolCallStopped, `reason:"the external decision point gave no answer`); n != 9 {
+		t.Fatalf("%d rows say the calls were stopped for want of an answer, want 9", n)
+	}
+	// The decision point back, and denying: that is a verdict on the agent's
+	// calls, and two of them reach the threshold.
+	r.pdp.AnswerRaw(0, "")
+	r.pdp.Deny("no")
+	for range 2 {
+		if res := r.run("dana", "uptime"); res["status"] != "denied" {
+			t.Fatalf("a denied call: %v", res)
+		}
+	}
+	if active() {
+		t.Fatal("two denials by the decision point did not count")
 	}
 }

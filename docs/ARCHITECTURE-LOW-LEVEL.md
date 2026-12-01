@@ -2297,7 +2297,9 @@ run, agent kind, environment, actor chain, proof, and `context.arguments` when `
 pdp_request:…"`. A denial returns a `Decision` of effect deny, the same rule id, reason
 `ReasonDecisionPoint`, `External = "pdp:deny …"`, and a `PolicyPDPDenied` event. An error
 returns `ErrDecisionPoint` and a `PolicyPDPFailed` event; every evaluation site turns that
-into a refusal through `refusalOf`. `policy.Decision.External` is copied to `Outcome.external`
+into a refusal through `unjudged`, as it does state policy cannot read (`ErrPolicyState`): the
+agent is told `failed` and `refusalOf(err)`, and the outcome is marked stopped, so it is chained
+as `broker.tool_call.stopped` and no risk score counts it (gap G75). `policy.Decision.External` is copied to `Outcome.external`
 at the first judgement and at the approval's second asking (`refusedNow` returns it), and
 `chainEvent` appends it to every row of the call. `withJudgedCall` names the call for the
 events.

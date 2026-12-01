@@ -2209,7 +2209,7 @@ The subject is the person the session is for, or the agent when it acts on its o
 |---|---|
 | `{"decision": true}` | Goes on as PAMvMCP's policy had it: it runs, or it still waits for its human. A permit never replaces an approval |
 | `{"decision": false}` | Denied: `denied by the external decision point`. Its `context.reason_admin` goes to the trail (`policy.pdp_denied`), never to the agent |
-| No answer to act on: unreachable, slower than the bound, any status but 200, a body with no boolean `decision`, an answer naming another request, a bearer that cannot be read | **Refused** (`failed`: `the external decision point could not be asked; call refused`), `policy.pdp_unreachable`, alerted once a minute |
+| No answer to act on: unreachable, slower than the bound, any status but 200, a body with no boolean `decision`, an answer naming another request, a bearer that cannot be read | **Refused** (`failed`: `the external decision point could not be asked; call refused`), `policy.pdp_unreachable`, alerted once a minute. The record says `broker.tool_call.stopped`: an outage of the decision point is not the agent's doing, and no risk score counts it |
 
 What to know:
 - **It can only refuse.** It is never asked about a call policy denies, so nothing it says can
