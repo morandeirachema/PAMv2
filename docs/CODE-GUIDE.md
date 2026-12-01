@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–296 + the 2026-07 hardening passes.
+> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–297 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1270,6 +1270,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | Phase 297 (a session id on the trail): `internal/session/auditid.go` (`WithID`, `AuditDetail`, `AuditIDOf`); `proxy.appendAuditErr` stamps it; `api.sessionTrail`, `recordingStampEvent`. |
 | 2026-12-01 | Phase 296 (the summary of a recording): `internal/recording/summary.go` (`SummarizeASCIICast`, `SummarizeLines`, `lineScanner`, `Matcher`); `api.recordingSummary`. |
 | 2026-12-01 | Phase 295 (recording collections): §3.3 store surface 245 → 253 (`RecordingCollectionStore`); `store.RecordingCollection.Admits`; `api/recording_collections.go` (`collectionManager`, `collectionReader`, `playCollectionRecording`, `recordingOnDisk`). |
 | 2026-12-01 | Phase 294 (one login at a time): §3.3 store surface 244 → 245 (`LoginSessionStore.DeleteSessionByID`); `api.revokeLoginSession`, `callerLogin`, `myLoginSessions`, `revokeMyLoginSession`, `loginOrigin`, `cleanUserAgent`; `pgstore.sessionCols`. |
