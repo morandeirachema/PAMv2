@@ -659,6 +659,10 @@ type ParkedCall struct {
 	// decision resolves the PAMvMCP human bound to (issuer, subject), who may
 	// not approve the call either.
 	SessionUserIssuer string `json:"session_user_issuer,omitempty"`
+	// ToolVersion is the version of the tool the call was asked against
+	// (gap G71): an upstream tool's pin hash, "" for a native tool and for a
+	// row from before. A tool re-pinned since refuses the decision.
+	ToolVersion string `json:"tool_version,omitempty"`
 }
 
 // ParkedCallStore persists parked calls. DeleteParkedCall is the claim: the one

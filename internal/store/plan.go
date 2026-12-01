@@ -38,8 +38,11 @@ type PlanStep struct {
 	RuleID        string          `json:"rule_id,omitempty"`
 	Approvers     []string        `json:"approvers,omitempty"`
 	NeedsApproval bool            `json:"needs_approval"`
-	UsedAt        *time.Time      `json:"used_at,omitempty"`
-	UsedBy        string          `json:"used_by,omitempty"`
+	// ToolVersion is the version of the step's tool when the plan was asked
+	// (gap G71): a step is spent only under it.
+	ToolVersion string     `json:"tool_version,omitempty"`
+	UsedAt      *time.Time `json:"used_at,omitempty"`
+	UsedBy      string     `json:"used_by,omitempty"`
 }
 
 // StepMatch is what a call must be to spend a plan's step: the same subject,
@@ -54,6 +57,8 @@ type StepMatch struct {
 	ArgsHash  string
 	RuleID    string
 	Approvers []string // compared as a set
+	// ToolVersion is the version of the call's tool now (gap G71).
+	ToolVersion string
 }
 
 // PlanStore keeps plans and spends their steps.

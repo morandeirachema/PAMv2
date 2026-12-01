@@ -86,7 +86,7 @@ func (m *Memstore) SpendPlanStep(_ context.Context, sm store.StepMatch, callID s
 	for _, id := range ids {
 		p := m.plans[id]
 		for i, st := range p.Steps {
-			if st.Tool == sm.Tool && st.ArgsHash == sm.ArgsHash && st.RuleID == sm.RuleID && sameSet(st.Approvers, sm.Approvers) && st.NeedsApproval && st.UsedAt == nil {
+			if st.Tool == sm.Tool && st.ArgsHash == sm.ArgsHash && st.RuleID == sm.RuleID && sameSet(st.Approvers, sm.Approvers) && st.ToolVersion == sm.ToolVersion && st.NeedsApproval && st.UsedAt == nil {
 				used := now.UTC()
 				p.Steps[i].UsedAt, p.Steps[i].UsedBy = &used, callID
 				m.plans[id] = p
