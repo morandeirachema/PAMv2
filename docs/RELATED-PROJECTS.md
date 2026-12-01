@@ -9,7 +9,7 @@
 > comparison lives in the README's
 > [coverage section](../README.md#coverage-vs-commercial-pam-cyberark-wallix-).
 >
-> Last updated: 2026-10-17 · Reflects: the PAM landscape as of mid-2026.
+> Last updated: 2026-12-01 · Reflects: the PAM landscape as of late 2026.
 >
 > **Two caveats.** (1) *Licenses change* — several formerly-OSI-open projects moved
 > to *source-available* terms (HashiCorp **Vault**/**Boundary** → BUSL;
@@ -138,7 +138,7 @@ flowchart TB
 
 | Vendor / product | What it is | Notable pieces |
 |---|---|---|
-| [CyberArk](https://www.cyberark.com/products/privileged-access-manager/) — Privileged Access Manager (self-hosted / Privilege Cloud) | The market leader | Digital Vault, **PSM** (session manager), **CPM** (rotation), **PTA** (threat analytics), **Secrets Manager** + **Secrets Hub**, **Dynamic Privileged Access** (JIT/ZSP). Also owns **[Conjur](https://github.com/cyberark/conjur)** (OSS); part of Palo Alto Networks since 2026 and machine identity via Venafi |
+| [Idira](https://www.paloaltonetworks.com/idira) (Palo Alto Networks; **CyberArk** until 2026) — Privileged Access Manager (self-hosted / Privilege Cloud) | The market leader, relaunched under a new name on 2026-05-12 | Digital Vault, **PSM** (session manager), **CPM** (rotation), **PTA** (threat analytics), **Secrets Manager** + **Secrets Hub**, **Dynamic Privileged Access** (JIT/ZSP). Also owns **[Conjur](https://github.com/cyberark/conjur)** (OSS); part of Palo Alto Networks since 2026 and machine identity via Venafi |
 | [BeyondTrust](https://www.beyondtrust.com/products/privileged-remote-access) | Session/password + endpoint | **Privileged Remote Access**, **Password Safe**, **Endpoint Privilege Management (EPM)**; acquired **Entitle** for cloud JIT |
 | [Delinea](https://delinea.com/products/secret-server) | Secrets + session (ex-Thycotic + Centrify) | **Secret Server**, Privileged Access Service, **Privilege Manager** (EPM), DevOps Secrets Vault |
 | [Wallix](https://www.wallix.com/privileged-access-management/) | Session-centric bastion (EU) | **WALLIX Bastion** (session mgmt + recording), Access Manager, Password Manager, PEDM |
@@ -197,6 +197,7 @@ needs a real account or host to build.
 
 | Date | Change |
 |---|---|
+| 2026-12-01 | **CyberArk is Idira.** Palo Alto Networks relaunched the CyberArk line as Idira on 2026-05-12; the Part 2 row leads with the new name. The 2026 Gartner Magic Quadrant for PAM (21 October 2026) names Palo Alto Networks, BeyondTrust and Delinea as Leaders by their own announcements (the report is paywalled and was not read); Delinea completed its acquisition of StrongDM in March 2026. The feature comparison against all three is the README's Tier 11. |
 | 2026-10-17 | **Conjur.** Conjur Open Source is LGPL-3.0, not Apache-2.0; it is still released (v1.27.0, 2026-05) and community-supported. Its commercial edition is CyberArk Secrets Manager, Self-Hosted, owned by Palo Alto Networks since 2026. Links point to the GitHub project: conjur.org now redirects to Palo Alto's commercial page, and docs.conjur.org to a page that no longer exists. |
 | 2026-07-22 | Merged the commercial-product landscape (Part 2 — traditional leaders, cloud-native/CIEM, and commercial products built on open-source cores) into this doc alongside the open-source landscape (Part 1). |
 | 2026-07-21 | Initial landscape of related open-source PAM / bastion / secrets / SSH-CA / gateway projects and where PAMv1 fits. |

@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–291 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–292 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,70 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 292 — Rotation pre-validation (Tier 11, row 1) ✅
+
+*The first row of Tier 11 — the pass over Idira (CyberArk's line under Palo
+Alto Networks) and the 2026 Gartner Magic Quadrant Leaders, recorded in the
+[README](README.md#tier-11--idira-palo-alto-networks-and-the-2026-gartner-magic-quadrant-leaders-2026-12-01).
+Delinea's Winter 2026 release checks every dependent system before a
+rotation and stops the whole rotation if one check fails. PAMv1 changed the
+target's password, vaulted it, and only then found out — by which time the
+Windows service on the unreachable host was already holding a dead
+password.*
+
+- [x] **The check comes first.** `PAM_ROTATE_PREVALIDATE` (default off). With
+  it, `rotateCredential` calls `prevalidateDependencies` before
+  `credential.rotate_started`, while the old secret is still the valid one.
+  Every caller of `rotateCredential` gets it: the manual route, the age
+  worker, rotate-after-session, check-in, reconciliation remediation and the
+  broker's `rotate_credential` tool.
+- [x] **What "ready" means**, per consumer, in the order propagation would
+  meet it: the host and name are usable; the update command would not be
+  refused by command control (a dry run, so it writes no `command.blocked`
+  for a command that was never going to be sent); the account that will make
+  the change resolves — the management credential if one is declared; and a
+  **read-only query** run over WinRM as that account connects, logs on and
+  finds the consumer (`sc.exe qc`, `schtasks /Query /TN`, `appcmd list
+  apppool`), each of which exits non-zero for a name it does not know.
+- [x] **One failure refuses the rotation**, with nothing changed: `424 Failed
+  Dependency` naming each consumer and its reason, one
+  `credential.rotate_prevalidation_failed` row, and no
+  `credential.rotate_started` or `credential.rotate_failed` — nothing was
+  attempted. A pass writes `credential.rotate_prevalidated`.
+- [x] **Fails closed.** If the dependency list cannot be read, the rotation
+  is refused: "could not check" is not "checked".
+- [x] **Found on the way.** `winrm.Runner` reports only transport and login
+  failures as an error; a command that ran and refused comes back as an exit
+  code, and propagation discarded it. `sc.exe config` answering 1060 (no such
+  service) was audited as `credential.dependency_updated`. It is now
+  `credential.dependency_failed reason:command-exit exit:1060`, with
+  pre-validation on or off. The command's output is not recorded, because
+  these tools can echo their arguments and the argument is the new secret.
+- [x] **Proven** against a scripted WinRM runner that answers per host: a
+  refused rotation left the target's password unchanged, the vault still
+  revealing the original secret and no update sent to any consumer, healthy
+  ones included; a pass ran both probes with the current secret before the
+  target changed and both updates with the new one after; a missing service,
+  a deny pattern over `sc.exe config` and a management credential each behave
+  as described; the default is unchanged.
+- [x] **Living docs**: low-level (§4 env table, §5 vocabulary, change log),
+  high-level, ADMIN-GUIDE (dependent accounts), SYSADMIN-GUIDE §6.5,
+  CODE-GUIDE, RELATED-PROJECTS (CyberArk's line is now Idira), README Tier 11.
+
+Two limits, stated rather than hidden. It is a check, not a lock: a host can
+still fail between the probe and the update, so propagation keeps auditing
+each consumer on its own. And a consumer managed by the rotated account
+itself is probed with the *current* secret — the new one does not exist
+yet — which proves the account can manage that host, not that the host will
+accept the password about to be set. Off by default because a deployment
+carrying one stale dependency row would otherwise find its rotations stopped
+by an upgrade; turn it on once `credential.dependency_failed` is quiet.
+
+No console screen: the setting is an environment variable and the refusal
+reaches the console through the rotation it refuses.
 
 ---
 

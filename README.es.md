@@ -54,7 +54,7 @@ de fósforo verde** sin concesiones, porque tocar un PAM debe *sentirse* serio.
 
 Construido fase a fase con una regla: **cada fase es funcional de principio a fin** — arranca,
 pasa los tests y se despliega como Infraestructura-como-Código. El **[roadmap](ROADMAP.md)**
-abarca de la 0 a la 227 y de la 229 a la 291, **se han entregado todas las fases**, y la release etiquetada y
+abarca de la 0 a la 227 y de la 229 a la 292, **se han entregado todas las fases**, y la release etiquetada y
 firmada con cosign vigente es la
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 la primera fue la v0.10.0, el 2026-07-28). Lo que eso suma:
@@ -167,7 +167,7 @@ resultado.
 
 ## Qué funciona hoy
 
-Fases 0–227 y 229–291, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
+Fases 0–227 y 229–292, agrupadas por área. Cada capacidad está cubierta por tests y se despliega como código.
 
 ### Identidad y acceso
 
@@ -564,6 +564,12 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   paridad con WALLIX* más arriba). Abiertos: el **depósito cifrado de
   credenciales** (*credential escrow*), los **objetivos de túnel TCP** con
   captura, TACACS+ y rlogin; la captura de pulsaciones queda fuera a propósito.
+- **[Nivel 11](README.md#tier-11--idira-palo-alto-networks-and-the-2026-gartner-magic-quadrant-leaders-2026-12-01)** (Idira —la línea de CyberArk, ahora de Palo Alto Networks— y los Líderes del Cuadrante Mágico de Gartner 2026: Palo Alto Networks, BeyondTrust y Delinea):
+  entregada la **prevalidación de la rotación** (292, `PAM_ROTATE_PREVALIDATE`:
+  se comprueba cada cuenta dependiente antes de cambiar nada, y una que no
+  esté lista detiene la rotación). Abiertos: la detección de barridos de la
+  bóveda, el resumen estructurado de una sesión, las colecciones de
+  grabaciones y revocar un único inicio de sesión del portal.
 
 ### No-objetivo deliberado
 

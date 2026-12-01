@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–291, and **every phase has shipped**, and the current
+runs 0–227 and 229–292, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–291, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–292, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -618,6 +618,68 @@ audit data is not replicated across nodes. Rows are struck as phases ship.
 | ~~**Portable recording archives**~~ **✅ shipped (Phase 283)** | export by user/target/window/protocol with a manifest and purge; re-import for replay | `GET /api/recordings/archive?actor=&target=&protocol=&since=&until=` returns a tar of the recordings as stored, with a manifest naming each file's stamping audit row and whether it still matches; `POST /api/recordings/archive` re-imports, verified, never overwriting, replayed as imported; `POST /api/recordings/purge` deletes what an archive exported here holds; all audited; console Session Recordings → F7 |
 | **Credential escrow export** | a periodic encrypted dump of every secret to a recipient key, mailed or stored, so credentials survive a dead PAM | database backups carry the vault |
 | **Raw TCP tunnel targets** with capture | Universal Tunneling for appliances, recorded as `.pcap` | `ssh -L` to the target's own host only |
+
+### Tier 11 — Idira (Palo Alto Networks) and the 2026 Gartner Magic Quadrant Leaders (2026-12-01)
+
+A sixth pass, and the first aimed at what the market leaders shipped **this
+year** rather than at one product's manual. Two things changed the list of
+names this document compares itself against. CyberArk is now part of Palo
+Alto Networks, and its line was relaunched on 2026-05-12 as
+**[Idira](https://www.paloaltonetworks.com/idira)** — the Privileged Access
+Manager, Secrets Manager (Conjur), Endpoint Privilege Manager and the rest
+keep their functions under the new name. And the
+[2026 Gartner Magic Quadrant for Privileged Access Management](https://www.gartner.com/en/documents/8528809)
+(21 October 2026) names three Leaders, each by its own announcement:
+[Palo Alto Networks](https://www.paloaltonetworks.com/blog/2026/10/palo-alto-networks-named-a-leader-in-the-2026-gartner-magic-quadrant-for-privileged-access-management/),
+[BeyondTrust](https://www.beyondtrust.com/press/2026-gartner-magic-quadrant-privileged-access-management-leader)
+and [Delinea](https://delinea.com/resources/gartner-magic-quadrant-pam)
+(which completed its acquisition of StrongDM in March 2026). The report is
+paywalled and was **not read**: the placements are the vendors' own, and the
+only statement taken from Gartner is its public abstract — that the market
+is moving to privileged access for machines, AI agents included.
+
+Sources actually read: the Idira product, PAM and vendor-access pages and
+the [launch](https://www.paloaltonetworks.com/company/press/2026/palo-alto-networks-introduces-idira--the-next-generation-identity-security-platform-built-for-the-ai-enterprise)
+and [dynamic-privilege](https://www.paloaltonetworks.com/blog/identity-security/dynamic-privilege-control-moment-of-action/)
+posts; the Delinea Platform release notes for
+[Winter](https://docs.delinea.com/online-help/delinea-platform/release-notes/winter-2026.htm),
+[Spring](https://docs.delinea.com/online-help/delinea-platform/release-notes/spring-2026.htm),
+[Summer](https://docs.delinea.com/online-help/delinea-platform/release-notes/summer-2026.htm) and
+[Fall](https://docs.delinea.com/online-help/delinea-platform/release-notes/fall-2026.htm) 2026
+and its [runtime-authorization announcement](https://delinea.com/news/delinea-delivers-runtime-authorization-for-ai-agents);
+and BeyondTrust's [Pathfinder 26.1 changelog](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-26-1).
+BeyondTrust's press pages refuse automated readers, so its other 2026 modules
+(AI Agent Security on endpoints, NHI Governance, Workload Credentials) are
+known here by title only and no row rests on them. Idira's pages are product
+marketing: they name capabilities and seldom mechanisms, so a row cites Idira
+only where the mechanism is stated.
+
+Every candidate was checked against the routes, env vars, store types and
+analytics maps before being listed. What earlier tiers name is not repeated.
+What needs infrastructure this repository cannot exercise honestly — just-in-time
+cloud entitlements on AWS/Azure/GCP, external vaults governed in place
+(HashiCorp Vault, the cloud secret managers), endpoint agents that remove
+local administrator rights, discovery of AI agents across SaaS — stays in
+[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) or under the
+non-goal below. Delinea's AI approval agent (*IRIS Authorization*, private
+preview) is a scope decision: an approval PAMv1 cannot explain rule by rule
+is not one it will make.
+
+Three facts the pass established in PAMv1's favour, because the leaders
+announced them as new in 2026: SPIFFE/SVID identities for workloads and
+agents (Idira "added" them; here since Phase 13), policy evaluated on each
+agent tool call with a human hold before it runs (Delinea, July 2026; here
+since Phases 13 and 27), and an MCP surface that executes under policy
+(BeyondTrust's 26.1 gateway is read-only by its own changelog). Rows are
+struck as phases ship.
+
+| Gap | Leaders | PAMv1 today |
+|---|---|---|
+| ~~**Rotation pre-validation**~~ **✅ shipped (Phase 292)** | Delinea *Remote Password Pre-Validation* (Winter 2026): every dependent system is checked before a rotation, and one failure stops it with nothing changed | `PAM_ROTATE_PREVALIDATE`: each declared consumer is checked while the old secret is still valid — host and name usable, the update not refused by command control, the managing account resolvable, and a read-only query over WinRM as that account connects, logs on and finds it. One consumer not ready refuses the rotation with `424` and `credential.rotate_prevalidation_failed`; target, vault and consumers are untouched. Found on the way: propagation discarded the WinRM exit code, so an update the host refused was audited as done |
+| **Vault-sweep detection** | Idira ITDR ends a session or raises authentication on "vault sweeping" | risk scoring counts sessions, refusals and new targets; revealing or checking out credentials counts for nothing, however many |
+| **A structured summary of a session** | Idira *Session Intelligence* (AI-generated summaries); Delinea *Iris Auditing* (structured, searchable session summaries) | a recording, content search over it, and the audit rows — nothing that says what a session did in one answer |
+| **Collections of recordings** with their own access | Delinea *Collections of Session Recordings* (Fall 2026, public preview): view, comment, download and delete per collection, so an auditor is given specific recordings | every recording is readable with `read_audit`, and none without it; an archive export hands over copies |
+| **Revoke one portal login**, and a user's view of their own | Delinea *Manage Active User Sessions* (Summer 2026) | an administrator lists every login and revokes all of one user's; one login cannot be ended, and a user cannot see theirs |
 
 ### Deliberate non-goal
 
