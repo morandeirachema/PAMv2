@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–66 shipped (v0.1.67). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -1045,6 +1045,15 @@ link preview can never decide. The `POST` goes through the same `Decide`, with e
 applied at the moment of the click. A forged, spent or expired link is the same 404, counted
 like a failed authentication.
 
+**As a task** (Phase 66, `api/tasks.go`). A request of MCP 2026-07-28 that declares the Tasks
+extension gets the parked call as `resultType: "task"`: the `taskId` is the resume token with
+the two moments a task states, so `tasks/get` is the collection above and `tasks/cancel` the
+withdrawal, through the same functions and the same rows. While the call waits the task is
+`working`; decided, it is `completed` with the call's own result (a denial as `isError`), once,
+or `cancelled`. Nothing is asked through the task: the decision stays with the humans of the
+rule. The same phase answers a call that failed for a missing per-user login, to a client that
+can open a URL, with `input_required` and the console's address (`api/elicit.go`).
+
 ## 12. The record: two trails
 
 | | Primary trail | Audit chain |
@@ -1511,6 +1520,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 66 (v0.1.67): §11 a parked call as an MCP task; a missing login as a URL elicitation. |
 | 2026-12-01 | Phase 65 (v0.1.66): §5.2 a credential bound to a key and its proof of possession; §16 a proof that cannot be checked for replay. |
 | 2026-12-01 | Phase 64 (v0.1.65): §4.3 gate 7 reads the record and the run's taint, gates 7a (budget) and 7b (taint); §7 policy across calls; §16 what it refuses when it cannot read. |
 | 2026-12-01 | Phase 63 (v0.1.64): §9.7 a login's server-named fetches behind `netguard`, the consent over https, an `oauth_client` that signs instead of holding a secret; §19 the limit restated. |

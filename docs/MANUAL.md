@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–65 (v0.1.66). Every section is live.
+> Last updated: 2026-12-01 · Reflects: Phases 0–66 (v0.1.67). Every section is live.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -2624,6 +2624,69 @@ What a standard client **cannot** do:
 - **Send `broker/resume` or `broker/withdraw`.** The two JSON-RPC methods remain, for a client
   written against PAMvMCP that can send them; they do exactly what the tools do.
 
+### 9.3 A client that speaks Tasks, and one that can open a URL
+
+Two things a client of MCP 2026-07-28 can declare, on each request, that change what PAMvMCP
+answers (Phase 66). A client that declares neither is answered exactly as before.
+
+**A parked call as a task.** A client that declares the Tasks extension
+(`io.modelcontextprotocol/tasks`, SEP-2663) in its capabilities:
+
+```json
+"_meta": { "io.modelcontextprotocol/clientCapabilities": { "extensions": { "io.modelcontextprotocol/tasks": {} } } }
+```
+
+gets a call a rule sends to a human (or a plan, §10.5) as a **task** instead of
+`pending_approval`: `resultType: "task"` with a `taskId`, `status: "working"`, `createdAt`,
+`lastUpdatedAt`, `ttlMs` (the approval window) and `pollIntervalMs` (5000). Its SDK then polls,
+and the model has no tool to learn:
+
+| The client sends | PAMvMCP answers |
+|---|---|
+| `tasks/get {taskId}` while the call waits | the task, `working` |
+| `tasks/get` once a human approved and the call ran | `completed`, with `result`: what the call would have answered (`content`, `structuredContent`, `isError: false`) |
+| `tasks/get` once a human denied it, or the call failed | `completed`, with a `result` whose `isError` is `true` |
+| `tasks/cancel {taskId}` | `{}`; the call is withdrawn and nobody can approve it; the task then reads `cancelled` |
+| `tasks/update` | `{}`: PAMvMCP asks nothing through a task, so there is nothing to answer |
+
+What to know:
+- **A task is the parked call, and nothing new is kept.** The approvers' queue, the cards, the
+  decision links, four-eyes, the window and the record are the ones of §10. The `taskId` is the
+  call's resume token (with the two moments a task states): the bearer `collect_result` takes,
+  bound to the subject that parked the call. To anyone else it is `-32602 Task not found`.
+- **The result is delivered once.** The answer that carries it says `ttlMs: 0`; the next
+  `tasks/get` is `Task not found`. The outcome is sealed until then and is not kept after.
+- **The decision never travels through the task.** PAMvMCP never answers `input_required` on a
+  task: that would put the question to the requester's own client, whom four-eyes excludes.
+- A request that did not declare the extension and calls a task method is told what it needs
+  (`400`, `-32021`, naming the extension). A session of an earlier revision has no task
+  methods. `collect_result` and `withdraw_call` stay for every client.
+- The kill switch, and a stop on the run, hold a task as they hold a collection: `tasks/get`
+  answers `working` with the reason, and nothing is delivered or spent.
+- Over HTTP the task methods mirror the task's id in `Mcp-Name`, as the extension has it; a
+  request that does not is `400` (`-32020`). `server/discover` advertises the extension.
+
+**A missing login as a URL.** On a target that takes each user's own login (§11.1), a call made
+for a human who has connected none fails with `no login on <target> for this user`. A client
+that declared URL-mode elicitation (`"elicitation": {"url": {}}`) is answered instead with an
+input request:
+
+```json
+{ "resultType": "input_required",
+  "inputRequests": { "connect_login": { "method": "elicitation/create",
+    "params": { "mode": "url", "url": "https://pam.example.com/?connect=notes",
+                "message": "PAMvMCP holds no login of yours on notes. …" } } } }
+```
+
+The URL is PAMvMCP's own console (`PAM_PUBLIC_URL`, which must be https) and nothing else: it
+names no user, carries no state and opens nothing by itself. There the human signs on as
+themselves and connects a login only for an account they have proven by signing in (§5.2,
+§11.1), so whoever opens the link connects *their own* account and never somebody else's. When
+the client retries the call it is made again from the start: it runs if the login is there,
+and asks again if it is not; a human who declines gets the plain failure. The first attempt is
+on the record as the failure it was, and the request as `oauth.login_elicited`. Nothing else is
+ever elicited, and never an approval.
+
 ## 10. Approving a parked call
 
 ```bash
@@ -3414,6 +3477,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | Date | Change |
 | --- | --- |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
+| 2026-12-01 | Phase 66 (v0.1.67): §9.3 a parked call as an MCP task (`tasks/get`, `tasks/cancel`, the result delivered once) and a missing per-user login as a URL elicitation to the console. |
 | 2026-12-01 | Phase 65 (v0.1.66): §6.3.6 credentials that are not bearers (DPoP: `dpop` on an agent, `POST /api/agents/{id}/dpop`, a token's `cnf.jkt`, `caller.proof`, `auth.dpop_refused`); §13 a bound agent answered 401. |
 | 2026-12-01 | Phase 64 (v0.1.65): §7.2 policy across calls: `after` (separation of duties over the record), `monitor: true` (a rule on trial), `budget` (per rule or tool), the `taint:` section and `caller.run_tainted`; §13 the refusals they give. |
 | 2026-12-01 | Phase 63 (v0.1.64): §11.1 the fetches a login's servers name stay outside your network (`PAM_OAUTH_PRIVATE_HOSTS`, §3), the consent is https only, a step-up says which scopes it adds; §11 an `oauth_client` with a key and no secret (`auth: private_key_jwt`); §13 a start refused by the guard. |
