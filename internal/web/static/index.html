@@ -485,6 +485,7 @@
   let nis2Since = "", nis2Until = "";
   let campaigns = [], campView = null, risk = null, riskMin = "", riskWin = "";
   let riskSignals = [], riskSignal = null, riskAttackVersion = ""; // Phase 305: what each signal means
+  let hygiene = null, hygieneFinding = null, hygieneMax = ""; // Phase 306: findings about PAMv1's own privileged accounts
   // Reports (Phase 277): the unused-objects window in days and the
   // connection-statistics window, both kept across F5.
   let reports = null, repDays = "30", repSince = "", repUntil = "";
@@ -923,7 +924,15 @@
     const unused = await api("GET", "/api/reports/unused?days=" + encodeURIComponent(repDays || "30"));
     const conns = await api("GET", "/api/reports/connections" + (repQuery() ? "?" + repQuery() : ""));
     reports = { unused, conns };
+    // The hygiene summary line (Phase 306); the report itself is F6.
+    try { hygiene = await api("GET", "/api/reports/hygiene?" + hygieneQuery()); } catch (e) { hygiene = null; }
     go("reports");
+  }
+  const hygieneQuery = () => "days=" + encodeURIComponent(repDays || "30") + (hygieneMax ? "&max_admins=" + encodeURIComponent(hygieneMax) : "");
+  async function openHygiene() {
+    try { hygiene = await api("GET", "/api/reports/hygiene?" + hygieneQuery()); }
+    catch (e) { hygiene = null; say("CPF9999: " + e.message, true); }
+    go("hygiene");
   }
   // The signal reference (Phase 305): theme, ATT&CK technique, NIST controls
   // and remediation steps for every signal the engine can raise.
@@ -5216,6 +5225,7 @@ attempt is not one. Objects created inside the unused window are not judged.
 <label>Until (RFC3339) . . :  <input name="until" size="24" value="${esc(repUntil)}" placeholder="default: now"></label>
 <input type="submit" hidden>
 </form>
+<div class="white">HYGIENE OF THE PRIVILEGED ACCOUNTS: ${hygiene ? `${(hygiene.findings || []).length} finding(s), ${(hygiene.administrators || []).length} administrator(s)` : "(not available)"}   <span class="cyan">F6 opens the report</span></div>
 <div class="white">UNUSED IN THE LAST ${esc(repDays)} DAYS: ${(u.users || []).length} users, ${(u.targets || []).length} targets   <span class="cyan">(not judged: ${esc(u.too_new_users ?? 0)} users, ${esc(u.too_new_targets ?? 0)} targets)</span></div>
 <table>
 <tr><th>Kind</th><th>Name</th><th>Role / proto</th><th>Created</th></tr>
@@ -5226,7 +5236,7 @@ ${(u.targets || []).map((x) => `<tr><td>target</td><td>${pad(x.name, 20)}</td><t
 <table><tr>${cols.map(([t]) => `<th>${esc(t)}</th>`).join("")}</tr>
 <tr>${cols.map(([, rows]) => `<td>${counts(rows, 10)}</td>`).join("")}</tr></table>
 <div class="cyan">Per day: ${(c.by_day || []).map((d) => `${esc(d.key.slice(5))}=${esc(d.n)}`).join("  ")}</div>
-${fkeys("F3=Exit   F5=Refresh   F9=Download connections CSV   F12=Cancel")}`;
+${fkeys("F3=Exit   F5=Refresh   F6=Hygiene report   F9=Download connections CSV   F12=Cancel")}`;
         document.getElementById("f-rep").onsubmit = async (ev) => {
           ev.preventDefault();
           repDays = ev.target.days.value.trim() || "30";
@@ -5262,6 +5272,64 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Signal reference   F12=Cancel")}`;
           riskWin = ev.target.win.value.trim();
           try { await openRisk(); } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
+      },
+
+      // Reports → F6 (Phase 306): findings about PAMv1's own privileged
+      // accounts. Read-only; the server audits each run.
+      hygiene() {
+        back = "reports";
+        const h = hygiene || {};
+        const themes = { hygiene: "hygiene", misconfiguration: "misconfiguration", excessive_access: "excessive access" };
+        const nj = Object.entries(h.not_judged || {}).map(([k, n]) => `${esc(k)}: ${esc(n)}`).join("   ");
+        term.innerHTML = `${head("PAMRPTHYG", "Privileged Account Hygiene")}
+Who can administer PAMv1, and what is wrong with how those accounts are kept.
+An administrator is an account whose role or profile holds manage_users.
+Type options, press Enter.  <span class="cyan">5=Display (who it is about and what to do)</span>
+
+<form id="f-hyg" class="indent">
+<label>Window (days) . . . . :  <input name="days" size="4" inputmode="numeric" value="${esc(repDays)}">   <span class="cyan">1-366</span></label>
+<label>Administrator limit . :  <input name="max" size="4" inputmode="numeric" value="${esc(hygieneMax)}" placeholder="${esc(h.max_admins ?? 5)}">   <span class="cyan">how many is too many, for you</span></label>
+<input type="submit" hidden>
+</form>
+<div class="white">ADMINISTRATORS (${(h.administrators || []).length}, limit ${esc(h.max_admins ?? "-")}): <span class="cyan">${esc((h.administrators || []).join(", ") || "(none stored — only the bootstrap key)")}</span></div>
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Severity</th><th>Finding</th><th>Theme</th><th>About</th></tr>
+${(h.findings || []).map((f) => `<tr><td>${opt(f.id)}</td><td class="${f.severity === "high" ? "red" : "amber"}">${esc(f.severity)}</td><td class="white">${esc(f.title)}</td><td>${esc(themes[f.theme] || f.theme)}</td><td class="detail cyan">${esc((f.subjects || []).join(", "))}</td></tr>`).join("")}
+</table>${hygiene ? ((h.findings || []).length ? "" : `<div class="green indent">(No findings. Checks run: ${esc((h.checks || []).length)}.)</div>`) : `<div class="cyan indent">(No data.)</div>`}
+<input type="submit" hidden></form>
+${nj ? `<div class="cyan">Left out on purpose — ${nj}</div>` : ""}
+${fkeys("F3=Exit   F5=Refresh   F12=Back")}`;
+        document.getElementById("f-hyg").onsubmit = async (ev) => {
+          ev.preventDefault();
+          repDays = ev.target.days.value.trim() || "30";
+          hygieneMax = ev.target.max.value.trim();
+          await openHygiene();
+        };
+        document.getElementById("f-list").onsubmit = (ev) => {
+          ev.preventDefault();
+          for (const f of h.findings || []) {
+            const o = optVal(ev.target, f.id);
+            if (o === "5") { hygieneFinding = f; go("hygienefinding"); return; }
+            else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+          }
+          render();
+        };
+      },
+
+      hygienefinding() {
+        back = "hygiene";
+        const f = hygieneFinding || { subjects: [], remediation: [] };
+        term.innerHTML = `${head("PAMRPTHYG", "Display Hygiene Finding")}
+<div class="indent">Finding  . . . . . :  <span class="white">${esc(f.id)}</span>   ${esc(f.title)}
+Severity . . . . . :  <span class="${f.severity === "high" ? "red" : "amber"}">${esc(f.severity)}</span>
+Theme  . . . . . . :  ${esc(String(f.theme || "").replace(/_/g, " "))}
+About  . . . . . . :  <span class="cyan">${esc((f.subjects || []).join(", "))}</span></div>
+
+<div class="white">What is wrong</div><div class="indent">${esc(f.detail)}</div>
+
+<div class="white">What to do</div>
+${(f.remediation || []).map((step, i) => `<div class="indent">${i + 1}. ${esc(step)}</div>`).join("")}
+${fkeys("F3=Exit   F12=Back")}`;
       },
 
       // Risk analytics → F6 (Phase 305): the catalog of signals. Read-only.
@@ -5649,7 +5717,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -5662,7 +5730,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { risk: () => openRiskSignals(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase
