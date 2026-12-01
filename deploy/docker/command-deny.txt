@@ -12,3 +12,9 @@
 \bcurl\b.*\|\s*(ba)?sh\b
 \bwget\b.*\|\s*(ba)?sh\b
 \buserdel\b|\bpasswd\b
+# --- Credential harvesting (the 2026 incidents' payload; MITRE ATLAS AML.T0083
+# and AML.T0098): reading private keys and the credential files agents, clouds
+# and tools keep, whatever a poisoned result or description asks for ---
+\.ssh/(id_[A-Za-z0-9_]+|[A-Za-z0-9_]*_key)\b|/etc/ssh/ssh_host_[a-z0-9_]+_key\b
+\.aws/credentials\b|\.kube/config\b|\.config/gcloud/|\.azure/
+\.docker/config\.json\b|\.netrc\b|\.git-credentials\b
