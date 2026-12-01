@@ -168,27 +168,32 @@ func (t *dbQueryTool) runMSSQLEphemeral(ctx context.Context, agent string, targe
 		return dbexec.Result{}, errors.New("the login this call would mint cannot be recorded; call refused")
 	}
 	if err := t.s.opts.MSSQL.CreateLogin(ctx, e); err != nil {
-		t.s.forgetPending(context.WithoutCancel(ctx), pending)
+		// Half a creation may have made the login: drop whatever is there,
+		// and keep the record unless that succeeds (gap G70).
+		t.dropMinted(context.WithoutCancel(ctx), agent, target, cred, e, pending)
 		return dbexec.Result{}, err
 	}
-	defer func() {
-		dctx := context.WithoutCancel(ctx)
-		if err := t.s.opts.MSSQL.DropLogin(dctx, e); err != nil {
-			detail := fmt.Sprintf("target:%s login:%s template:%s call:%s agent:%s reason:%s",
-				broker.Field(target.Name, 64), e.Login, broker.Field(cred.Template, 64), call, broker.Field(agent, 64), broker.Field(err.Error(), 200))
-			t.s.audit(dctx, "system", store.ActionDBRoleDropFailed, detail)
-			t.s.alert(dctx, store.ActionDBRoleDropFailed, "system", detail+"; a sweep drops it again")
-			if err := t.s.store.NotePendingDropFailed(dctx, pending.ID, err.Error()); err != nil {
-				t.s.log.Error("pending drop not updated; the sweep still finds it", "login", e.Login, "err", err)
-			}
-			return
-		}
-		t.s.forgetPending(dctx, pending)
-	}()
+	defer t.dropMinted(context.WithoutCancel(ctx), agent, target, cred, e, pending)
 	data["username"], data["template"] = e.Login, cred.Template
 	leg := admin
 	leg.User, leg.Secret, leg.Minted = e.Login, e.Password, true
 	return t.s.opts.MSSQL.Query(ctx, leg, sql, readOnly)
+}
+
+// dropMinted drops a call's login and forgets its record; a drop that fails
+// is recorded, alerted, and left to the sweep with its record kept.
+func (t *dbQueryTool) dropMinted(ctx context.Context, agent string, target *store.Target, cred *store.Credential, e mssqlexec.Ephemeral, pending *store.PendingDrop) {
+	if err := t.s.opts.MSSQL.DropLogin(ctx, e); err != nil {
+		detail := fmt.Sprintf("target:%s login:%s template:%s call:%s agent:%s reason:%s",
+			broker.Field(target.Name, 64), e.Login, broker.Field(cred.Template, 64), pending.CallID, broker.Field(agent, 64), broker.Field(err.Error(), 200))
+		t.s.audit(ctx, "system", store.ActionDBRoleDropFailed, detail)
+		t.s.alert(ctx, store.ActionDBRoleDropFailed, "system", detail+"; a sweep drops it again")
+		if err := t.s.store.NotePendingDropFailed(ctx, pending.ID, err.Error()); err != nil {
+			t.s.log.Error("pending drop not updated; the sweep still finds it", "login", e.Login, "err", err)
+		}
+		return
+	}
+	t.s.forgetPending(ctx, pending)
 }
 
 func modeName(readOnly bool) string {

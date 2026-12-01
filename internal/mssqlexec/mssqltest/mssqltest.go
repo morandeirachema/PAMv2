@@ -116,10 +116,15 @@ type Server struct {
 	// are still to fail.
 	logins    map[string]string
 	roles     map[string]string
-	created   []string
-	dropped   []string
-	failDrops int
+	created     []string
+	dropped     []string
+	failDrops   int
+	failCreates int
 }
+
+// FailCreates makes the next n create batches fail half way: the login is
+// made and the batch then errs, as one whose CREATE USER is refused does.
+func (s *Server) FailCreates(n int) { s.mu.Lock(); s.failCreates = n; s.mu.Unlock() }
 
 // LoginRole is a login the server holds and the role it joined.
 type LoginRole struct{ Login, Role string }
@@ -199,6 +204,12 @@ func (s *Server) loginBatch(rec *Conn, m *msg, t string) bool {
 		}
 		s.logins[login], s.roles[login] = create[2], create[5]
 		s.created = append(s.created, login)
+		if s.failCreates > 0 {
+			s.failCreates--
+			m.errorToken(15247, 16, "User does not have permission to perform this action.")
+			m.done(2, 0)
+			return true
+		}
 		m.done(0, 0)
 		return true
 	}
