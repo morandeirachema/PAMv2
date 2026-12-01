@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–60 shipped (v0.1.61) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–61 shipped (v0.1.62) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -460,6 +460,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 61 (v0.1.62).** The seventh review (G69–G73). No new zone or flow: an approval is now held to the version of the tool it was asked against, a poll renews its run, and the sweep of per-call logins says what it cannot drop. |
 | 2026-12-01 | **Phase 60 (v0.1.61).** No standing credential for Kubernetes or SQL Server. No new zone or flow: per call, PAMvMCP asks the cluster's API server for a token (TokenRequest) before the call it already makes there, and creates and drops a login on the SQL Server it already reaches; a minute sweep retries drops that failed. |
 | 2026-12-01 | **Phase 59 (v0.1.60).** What each agent uses. No new zone or flow: the map and the least policy are read from the chain the broker already writes; an hourly sweep acts on idle agents; detection rules ship beside the deployment for the SIEM the stream already reaches. |
 | 2026-12-01 | **Phase 58 (v0.1.59).** Approve the plan, not each call. No new zone or flow: a plan is a tool call through the same front door and broker, parked through the same approval; its approved steps run as calls do, each named on the record. Policy is asked again at every approval, so a policy reload takes effect on calls already waiting. |
