@@ -63,6 +63,29 @@ func refusalOf(err error) string {
 	return reasonPolicyState
 }
 
+// What the record says of a call nobody could judge.
+const (
+	stoppedNoDecisionPoint = "the external decision point gave no answer; the call was not judged"
+	stoppedNoPolicyState   = "the state policy reads was unavailable; the call was not judged"
+)
+
+// unjudged ends a call that could not be judged: the state policy reads was
+// unavailable, or the external decision point gave no answer. The agent is
+// told it failed and why. The record says it was stopped (gap G75): an
+// outage on the operator's side is not something the agent did, so it is
+// chained as `broker.tool_call.stopped`, as a call the kill switch or a
+// disabled target stopped is, and no risk score counts it.
+func (b *Broker) unjudged(ctx context.Context, id *agentid.Identity, c Call, out Outcome, err error, why string) Outcome {
+	out.stopped, out.stopReason = true, stoppedNoPolicyState
+	if errors.Is(err, ErrDecisionPoint) {
+		out.stopReason = stoppedNoDecisionPoint
+	}
+	if why == "" {
+		why = refusalOf(err)
+	}
+	return b.finish(ctx, id, c, out, StatusFailed, why, false)
+}
+
 type judgedCallKey struct{}
 
 // withJudgedCall names the call being judged, for the record of what a

@@ -98,25 +98,25 @@ type judgedStep struct {
 // judgePlan holds every step to what its call would meet: a tool the caller
 // may use and that exists, arguments its schema and its own checks accept,
 // and a policy that does not deny it. The reason a step fails is returned.
-func (b *Broker) judgePlan(ctx context.Context, id *agentid.Identity, run string, steps []planStep) ([]judgedStep, string) {
+func (b *Broker) judgePlan(ctx context.Context, id *agentid.Identity, run string, steps []planStep) ([]judgedStep, string, error) {
 	out := make([]judgedStep, 0, len(steps))
 	for i, st := range steps {
 		if st.Tool == PlanTool || policy.ReservedTool(st.Tool) {
-			return nil, fmt.Sprintf("step %d: %s cannot be part of a plan", i, st.Tool)
+			return nil, fmt.Sprintf("step %d: %s cannot be part of a plan", i, st.Tool), nil
 		}
 		if !id.MayUse(st.Tool) {
-			return nil, fmt.Sprintf("step %d: %s", i, ReasonNotDelegated)
+			return nil, fmt.Sprintf("step %d: %s", i, ReasonNotDelegated), nil
 		}
 		tool, known := b.registry.Get(st.Tool)
 		if !known {
-			return nil, fmt.Sprintf("step %d: unknown tool %s", i, Field(st.Tool, 64))
+			return nil, fmt.Sprintf("step %d: unknown tool %s", i, Field(st.Tool, 64)), nil
 		}
 		if err := ValidateArgs(tool, st.Args); err != nil {
-			return nil, fmt.Sprintf("step %d: %v", i, err)
+			return nil, fmt.Sprintf("step %d: %v", i, err), nil
 		}
 		if ck, ok := tool.(ArgChecker); ok {
 			if err := ck.CheckArgs(st.Args); err != nil {
-				return nil, fmt.Sprintf("step %d: %v", i, err)
+				return nil, fmt.Sprintf("step %d: %v", i, err), nil
 			}
 		}
 		// Each step is judged as its call would be now, in this run (Phase
@@ -125,14 +125,14 @@ func (b *Broker) judgePlan(ctx context.Context, id *agentid.Identity, run string
 		// governs.
 		d, err := b.decide(ctx, id, run, st.Tool, st.Args)
 		if err != nil {
-			return nil, fmt.Sprintf("step %d (%s) could not be judged: %s", i, st.Tool, refusalOf(err))
+			return nil, fmt.Sprintf("step %d (%s) could not be judged: %s", i, st.Tool, refusalOf(err)), err
 		}
 		if d.Effect == policy.EffectDeny {
-			return nil, fmt.Sprintf("step %d (%s) is denied by policy: %s", i, st.Tool, d.Reason)
+			return nil, fmt.Sprintf("step %d (%s) is denied by policy: %s", i, st.Tool, d.Reason), nil
 		}
 		out = append(out, judgedStep{planStep: st, decision: d})
 	}
-	return out, ""
+	return out, "", nil
 }
 
 // processPlan is ProcessCall for request_plan.
@@ -140,7 +140,7 @@ func (b *Broker) processPlan(ctx context.Context, id *agentid.Identity, c Call, 
 	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
 	if err != nil {
 		b.log.Error("the plan could not be judged; refusing it", "call", out.CallID, "err", err)
-		return b.finish(ctx, id, c, out, StatusFailed, refusalOf(err), false)
+		return b.unjudged(ctx, id, c, out, err, "")
 	}
 	out.RuleID, out.Scope, out.Reason, out.external = d.RuleID, d.Scope, d.Reason, d.External
 	b.reportMonitored(ctx, id, c, out.CallID, d)
@@ -151,7 +151,10 @@ func (b *Broker) processPlan(ctx context.Context, id *agentid.Identity, c Call, 
 	if err != nil {
 		return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
 	}
-	judged, why := b.judgePlan(ctx, id, c.SessionID, steps)
+	judged, why, unjudged := b.judgePlan(ctx, id, c.SessionID, steps)
+	if unjudged != nil {
+		return b.unjudged(ctx, id, c, out, unjudged, why)
+	}
 	if why != "" {
 		return b.finish(ctx, id, c, out, StatusDenied, why, false)
 	}
@@ -311,33 +314,35 @@ func (b *Broker) spendPlanStep(ctx context.Context, id *agentid.Identity, c Call
 // must be one every step that needs a human still accepts.
 //
 // The second value is what the external decision point said of the call at
-// this asking (Phase 68), for the rows that follow.
-func (b *Broker) refusedNow(ctx context.Context, id *agentid.Identity, c Call, a Approver) (string, string) {
+// this asking (Phase 68), for the rows that follow. The error is a call that
+// could not be judged at all (gap G75): nobody's verdict on it, the agent's
+// least of all.
+func (b *Broker) refusedNow(ctx context.Context, id *agentid.Identity, c Call, a Approver) (string, string, error) {
 	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
 	if err != nil {
-		return "policy, asked again at the approval, could not be: " + refusalOf(err), ""
+		return "policy, asked again at the approval, could not be: " + refusalOf(err), "", err
 	}
 	if d.Effect == policy.EffectDeny {
-		return "policy, asked again at the approval, denies this call: " + d.Reason, d.External
+		return "policy, asked again at the approval, denies this call: " + d.Reason, d.External, nil
 	}
 	if c.Tool == PlanTool && b.plans != nil {
 		_, _, steps, err := parsePlan(c.Args)
 		if err != nil {
-			return "the plan, judged again at its approval, is refused: " + err.Error(), d.External
+			return "the plan, judged again at its approval, is refused: " + err.Error(), d.External, nil
 		}
-		judged, why := b.judgePlan(ctx, id, c.SessionID, steps)
+		judged, why, unjudged := b.judgePlan(ctx, id, c.SessionID, steps)
 		if why != "" {
-			return "the plan, judged again at its approval, is refused: " + why, d.External
+			return "the plan, judged again at its approval, is refused: " + why, d.External, unjudged
 		}
 		if groups, needs, _ := planGroups(d, judged); needs > 0 && !approverPermitted(a, groups) {
-			return fmt.Sprintf("policy, asked again at the approval, wants this plan approved by %s", strings.Join(groups, ", ")), d.External
+			return fmt.Sprintf("policy, asked again at the approval, wants this plan approved by %s", strings.Join(groups, ", ")), d.External, nil
 		}
-		return "", d.External
+		return "", d.External, nil
 	}
 	if d.Effect == policy.EffectRequireApproval && !approverPermitted(a, d.Approvers) {
-		return fmt.Sprintf("policy, asked again at the approval, wants this call approved by %s", strings.Join(d.Approvers, ", ")), d.External
+		return fmt.Sprintf("policy, asked again at the approval, wants this call approved by %s", strings.Join(d.Approvers, ", ")), d.External, nil
 	}
-	return "", d.External
+	return "", d.External, nil
 }
 
 // PlanView is a parked plan as a human reads it before deciding (Phase 58):

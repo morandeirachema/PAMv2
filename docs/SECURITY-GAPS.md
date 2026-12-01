@@ -1578,6 +1578,71 @@ cause one fetch; an issuer that withdraws every key refuses every token) and
 `TestStaleKeysRefreshWithoutHoldingOthers` (a token is not held by another's slow refresh). The
 first fails on the code before.
 
+## Review of Phases 62–68 (2026-12-01)
+
+Phases 62–68 are the run the deep reading of 2026-11-30 planned, and no audit had covered them:
+- tokens read exactly (62);
+- fetches that cannot be turned inward (63);
+- policy across calls (64);
+- credentials that are not bearers (65);
+- parked calls as MCP tasks, and a missing login as a URL (66);
+- approvals on the approver's phone (67);
+- an external decision point (68).
+
+**What was read.** `v0.1.62..v0.1.69` added or changed 80 non-test Go sources, about 7,000
+added lines with their in-process test servers, and migrations `0046` to `0049` and `0051`. All
+of it was written in the sessions that reviewed it. Read again in full for this review, each
+against its own claims: the proof-of-possession verifier and its half of the front door; the
+fetch guard; the token type and actor rules; the task and elicitation wrappers; the backchannel
+worker; the decision point's client and the broker's use of it. The rest was read where the
+paths between those led: what a refused call does to an agent's risk score, which text can
+reach a call's reason, and which address a check is held to. Every finding below was on such a
+path, between two phases or between a phase and something older.
+
+**What was run.** All clean but for the findings below: `go build`, `go vet`, `staticcheck`,
+`gosec` at high confidence as CI runs it, `govulncheck`, `go test -race ./...`, and CI's five
+jobs on every phase's commit, the PostgreSQL conformance suite and the live SQL Server suite
+among them.
+
+**What was compared by script.** Every `PAM_*` variable the code reads (85), every route (99)
+and every action (90) against the manual and the low-level document; the five migrations; and
+the 62 tests the roadmap names for Phases 62–68. The phases introduced no difference. What the
+script does not find word for word is from before them: two routes the manual shows with an
+example id, the routes of the in-process test servers, and four broker actions §5 names by
+pattern.
+
+Four findings: one Medium, one Low, two Hardening. Each was reproduced by a probe that fails on
+the code before its fix.
+
+### G75. An outage on the operator's side is counted against every agent — closed (Phase 69)
+
+Medium. Found following what a refused call does to an agent's risk score. A call that cannot
+be judged is refused: the external decision point gave no answer (Phase 68), or the state
+policy reads across calls could not be read or written (Phase 64: a run's taint, a rule's
+budget). That is right. But the refusal was recorded as the agent's own failed call
+(`broker.tool_call.failed`), which the risk score counts, and a score at
+`PAM_RISK_SUSPEND_AT` suspends the agent: disabled, its parked calls withdrawn, its delegations
+revoked. So a decision point that went down for a minute, or a database that hiccuped, suspended
+every agent that kept working through it, and somebody had to enable each one again by hand. An
+approved call that could not be judged when it came to run was recorded as denied, which
+counts double. Phase 46 and gap G41 had settled the principle for the kill switch and a
+disabled target: an operator's stop is not the agent's risk.
+
+Reproduced: with a threshold of 4 and the decision point answering `503`, an agent's fourth
+read was its last. It was disabled, and its fifth request got `401`.
+
+*Closed:* a call nobody could judge is an operator's stop. The agent is told what it was told
+before (`failed`, and why). The record says `broker.tool_call.stopped`, with
+`the external decision point gave no answer; the call was not judged` or
+`the state policy reads was unavailable; the call was not judged` as its reason, at every site
+that judges: the first judgement, a plan, a step of one, a rule's budget, a run's taint, and
+the second asking when an approved call is about to run. No risk score counts a stopped call.
+A denial by the decision point is still the agent's, as policy's is. Proof:
+`api.TestAnOutageIsNotTheAgentsRisk` (nine calls and an approved one with the decision point
+down suspend nobody and are nine stopped rows and no failed or denied one; two denials by the
+decision point then reach the threshold) and `broker.TestAcrossCallsFailClosed` (unreadable
+taint, budget and record are each an operator's stop). The first fails on the code before.
+
 ## Change log
 
 | Date | Change |
