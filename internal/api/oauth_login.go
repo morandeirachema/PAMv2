@@ -900,7 +900,7 @@ var (
 // errNoLogin tells a call made for a user who has not consented where a
 // connection is made.
 func errNoLogin(t *store.Target) error {
-	return fmt.Errorf("no login on %s for this user: the user connects their own from the PAMvMCP console (Prove Sign-in, then Connect Login on %s; POST /api/me/logins {\"target\": %q})", t.Name, t.Name, t.Name)
+	return broker.NeedsLogin(fmt.Errorf("no login on %s for this user: the user connects their own from the PAMvMCP console (Prove Sign-in, then Connect Login on %s; POST /api/me/logins {\"target\": %q})", t.Name, t.Name, t.Name), t.Name)
 }
 
 // defaultTokenTimeout is the minter's own bound on a token request when the

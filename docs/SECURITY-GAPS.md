@@ -1643,6 +1643,30 @@ down suspend nobody and are nine stopped rows and no failed or denied one; two d
 decision point then reach the threshold) and `broker.TestAcrossCallsFailClosed` (unreadable
 taint, budget and record are each an operator's stop). The first fails on the code before.
 
+### G76. An upstream's own words can have a user sent to connect a login — closed (Phase 69)
+
+Hardening. Found asking which text can reach a call's reason. Phase 66 answers a call that
+failed because the session's user has no login on a per-user target with a URL elicitation: the
+client is asked to open the PAMvMCP console and connect one. It recognised that failure by its
+text: a reason that ended with PAMvMCP's own sentence for a missing login. But a reason also
+carries what an upstream says when it fails a call (`upstream <name>: mcp: upstream error …:
+<its message>`), and an upstream chooses its message. A server that failed a call with that
+sentence had PAMvMCP tell the user's client, in PAMvMCP's name, that the user had no login
+there and should go and connect one, and had `oauth.login_elicited` written to the trail for
+something that had not happened. The URL was still PAMvMCP's own console and nothing was
+connected by it; what was wrong is a prompt and a trail row made on an untrusted server's word.
+
+Reproduced: alice, who had a login on `notes`, called a tool there; the upstream failed the
+call with the sentence, and her client was answered `input_required` with
+`https://…/?connect=notes`.
+
+*Closed:* a missing login is PAMvMCP's own finding and travels as one. The tool wraps the
+error (`broker.NeedsLogin`), the broker marks the outcome, and the elicitation asks
+`broker.LoginNeeded(out)`: no text is read for it, and the target is the one PAMvMCP found, not
+one worked out from the call's arguments. Proof: `api.TestMissingLoginIsElicited`, where an
+upstream that words its failure as a missing login is answered as any failed call and leaves no
+row; that part fails on the code before.
+
 ## Change log
 
 | Date | Change |

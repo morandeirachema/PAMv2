@@ -2189,9 +2189,10 @@ A request that did not declare the extension gets `MissingExtension` from the th
 `pam:tools`. `input_required` is never a task's status.
 
 **URL elicitation.** `elicitMethods`, only for a request whose client `ElicitsURL()`: a
-`tools/call` made for a user whose outcome is `failed` and whose reason ends with
-`errNoLogin(target)` (the target from `loginTargetOf`: an upstream tool's, or `http_call`'s
-argument) is answered `resultType: "input_required"` with one input request,
+`tools/call` made for a user whose outcome is `failed` and marked by PAMvMCP itself as wanting
+that user's login (`broker.LoginNeeded(out)`, set when the tool's error is
+`broker.NeedsLogin`: `errNoLogin` is; the reason's text is never read for it, gap G76) is
+answered `resultType: "input_required"` with one input request,
 `inputRequests.connect_login = {method: "elicitation/create", params: {mode: "url", url,
 message}}`, unless the retry carries `inputResponses.connect_login.action` `decline` or
 `cancel`, or `consoleURL` is empty (`PAM_PUBLIC_URL` not https). The URL is

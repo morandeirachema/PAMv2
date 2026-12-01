@@ -48,21 +48,6 @@ func (s *Server) consoleURL(target string) string {
 	return u.String()
 }
 
-// loginTargetOf is the name of the target a call needs a login on, by the
-// tool's own shape: an upstream tool's target, or http_call's argument.
-func (s *Server) loginTargetOf(tool string, args map[string]any) string {
-	if t, ok := s.opts.Broker.Registry().Get(tool); ok {
-		if up, isUp := t.(*upstreamTool); isUp {
-			return up.target.Name
-		}
-	}
-	if tool == "http_call" {
-		name, _ := args["target"].(string)
-		return name
-	}
-	return ""
-}
-
 // elicitMethods makes a modern tools/call answer a missing per-user login
 // with a URL to connect it, for a request that declared URL elicitation.
 func (s *Server) elicitMethods(d mcp.Dispatcher, id *agentid.Identity) {
@@ -78,8 +63,7 @@ func (s *Server) elicitMethods(d mcp.Dispatcher, id *agentid.Identity) {
 			return res, nil
 		}
 		var p struct {
-			Name      string         `json:"name"`
-			Arguments map[string]any `json:"arguments"`
+			Name      string `json:"name"`
 			Responses map[string]struct {
 				Action string `json:"action"`
 			} `json:"inputResponses"`
@@ -87,10 +71,11 @@ func (s *Server) elicitMethods(d mcp.Dispatcher, id *agentid.Identity) {
 		if json.Unmarshal(params, &p) != nil {
 			return res, nil
 		}
-		target := s.loginTargetOf(p.Name, p.Arguments)
-		// The reason is the tool's, which may say whose refusal it relays
-		// before it; what it ends with is the refusal itself.
-		if target == "" || !strings.HasSuffix(out.Reason, errNoLogin(&store.Target{Name: target}).Error()) {
+		// The missing login is PAMvMCP's own finding, carried beside the
+		// outcome (gap G76). The reason is text, and text is what a server
+		// that fails a call can send back: it is never read for this.
+		target := broker.LoginNeeded(out)
+		if target == "" {
 			return res, nil
 		}
 		// The human was asked and said no: the refusal stands as it is.
