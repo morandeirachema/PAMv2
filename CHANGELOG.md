@@ -2,6 +2,28 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.65 — 2026-12-01
+
+- Phase 64: policy across calls. Each addition narrows; none widens a rule.
+- `after: {tool, same: run|user, within_minutes}` on a `deny` or `require_approval` rule:
+  separation of duties. The rule matches only when a call of that tool ran in the same run, or
+  for the same person, within the window; the audit chain is read to decide, and a chain that
+  cannot be read denies the call.
+- `monitor: true`: a rule on trial. A match is recorded (`policy.monitor_matched`) and alerted
+  with what the rule would have done, and the call meets the verdict of the rules after it.
+- `budget: {calls, per_minutes, of: rule|tool}` on an `allow` rule, per agent, beside the
+  per-agent limits: counted and bounded in one step on every replica; the call past it is
+  denied (`policy.budget_exhausted`, alerted).
+- A `taint:` section in the policy file: `untrusted` tools (and every upstream tool not listed
+  as `trusted`) taint the run that executes them (`run.tainted`); from then on that run's
+  calls to `privileged` tools, and `delegate`, wait for the section's `approvers` whatever rule
+  allowed them. `caller.run_tainted` in policy; `tainted` on `GET /api/runs/{session}`.
+- `POST /api/policy/evaluate` takes `session` and answers `monitored`, `tainted` and `budget`;
+  the rehearsal judges each recorded call against the record as it stood when it was made;
+  the proposed least policy carries all of the above unchanged.
+- Without any of these in the policy file nothing changes.
+- Migration `0048_across_calls`.
+
 ## v0.1.64 — 2026-12-01
 
 - Phase 63: fetches that cannot be turned inward.

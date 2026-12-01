@@ -6,7 +6,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–63 shipped (v0.1.64). Every statement was read
+> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65). Every statement was read
 > out of the source at that release and names the file and symbol it comes from, so it can be
 > checked. Defaults are the ones `internal/config/config.go` sets.
 
@@ -268,7 +268,9 @@ Each gate ends the call. Every outcome is written to the chain by `finish`.
 | 4 | The full arguments are stored under the SHA-256 of their canonical JSON | `failed`: "audit log unavailable; call refused" |
 | 5 | A delegated identity names only tools it was handed | `denied` |
 | 6 | For a registered tool: the arguments match its declared schema, then its own bounds (`ArgChecker`) | `failed` |
-| 7 | `policy.Evaluate(caller, tool, args)` | `deny` → `denied`; `require_approval` → parked (§11); `allow` → continue |
+| 7 | `policy.Decide(caller, tool, args, facts)`: the rules, with the record of earlier calls and the run's taint in hand (Phase 64) | `deny` → `denied`; `require_approval` → parked (§11); `allow` → continue; state that cannot be read → `failed` |
+| 7a | The deciding rule's `budget`, counted and bounded in one step | `denied`: the budget is spent |
+| 7b | A tool whose output is untrusted marks its run tainted, before it runs | `failed` when the mark cannot be written |
 
 Gate 4 comes as early as it can: a refused call is the one a reviewer most wants in full, so the
 arguments are stored before every gate that can refuse it for what it asked. Only gates 1 to 3
@@ -536,6 +538,26 @@ into a deny.
 what the live policy would say to one would-be call, and `POST /api/policy/simulate` replays the
 recorded calls through a candidate file and reports which verdicts would change. Neither runs a
 tool or writes a chain row (`api/simulate.go`).
+
+**Across calls** (Phase 64, `policy/across.go`, `broker/across.go`). Four things a rule says
+about more than one call, each of which can only narrow:
+
+- `after: {tool, same: run|user, within_minutes}` on a `deny` or `require_approval` rule: the
+  rule matches only if a call of that tool was committed to run in the same run, or for the same
+  person, within the window. The broker answers from the chain's `requested` rows
+  (`store.FindChain`, then each row parsed field by field). No record, or one that cannot be
+  read: the call is denied under that rule.
+- `monitor: true`: a match is reported (`policy.monitor_matched`, alerted) and the loop goes on
+  to the next rule.
+- `budget: {calls, per_minutes, of: rule|tool}` on an `allow` rule: spent before the call runs
+  by one statement that counts and bounds (`store.SpendBudget`), per agent, in fixed windows.
+- The file's `taint:` section: `untrusted` tools (and every upstream tool not listed as
+  `trusted`) taint the run that executes them; an `allow` of a `privileged` tool (and of
+  `delegate`) in a tainted run becomes an approval by the section's `approvers`.
+  `caller.run_tainted` is a condition like any other.
+
+A what-if and the rehearsal use `Broker.DecideAt`, which judges against the record and the
+taint as they stood at a moment.
 
 ## 8. The vault: how a secret is held
 
@@ -1333,6 +1355,8 @@ The rule is in `CLAUDE.md`: *never execute what cannot be audited.* Where it is 
 | Read the pinned upstream tools | the server does not start; later, the request is answered 503 |
 | Store the call's full arguments | the call is refused |
 | Append `requested` to the chain | the call is refused; nothing runs |
+| Read the record a rule's `after` asks about (Phase 64) | the call is denied under that rule |
+| Count a rule's budget, or read or write a run's taint (Phase 64) | the call is refused: `policy state unavailable` |
 | Append `pending_approval` | the call is un-parked |
 | Append the human's decision | the approved call is not executed |
 | Record a verdict (a denial) | the agent is told the record is unavailable, not "denied" |
@@ -1476,6 +1500,7 @@ self-audits found.
 | Date | Change |
 | --- | --- |
 | 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
+| 2026-12-01 | Phase 64 (v0.1.65): §4.3 gate 7 reads the record and the run's taint, gates 7a (budget) and 7b (taint); §7 policy across calls; §16 what it refuses when it cannot read. |
 | 2026-12-01 | Phase 63 (v0.1.64): §9.7 a login's server-named fetches behind `netguard`, the consent over https, an `oauth_client` that signs instead of holding a secret; §19 the limit restated. |
 | 2026-12-01 | Phase 62 (v0.1.63): §5.2 a bearer is an access token by its type, `crit` refused, `act` refused from an agents' issuer, a SPIFFE trust domain by its bundle; §5.4 an actor bound by its own issuer, and the earlier actors on every row. |
 | 2026-12-01 | Phase 61 (v0.1.62): §11 the decision's gates 8 (the tool asked against, G71) and 9 (policy asked again, Phase 58); collecting names the call's digest (G73) and renews a modern run (G69). |

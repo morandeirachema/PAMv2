@@ -68,10 +68,21 @@ type verdict struct {
 	RuleID string `json:"rule_id"`
 	Scope  string `json:"scope,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Monitored are the monitor rules that matched and decided nothing,
+	// Tainted that the verdict is an allow a tainted run's privileged call
+	// turned into an approval, and Budget the deciding rule's (Phase 64). A
+	// what-if spends no budget.
+	Monitored []string       `json:"monitored,omitempty"`
+	Tainted   bool           `json:"tainted,omitempty"`
+	Budget    *policy.Budget `json:"budget,omitempty"`
 }
 
 func verdictOf(d policy.Decision) verdict {
-	return verdict{Effect: string(d.Effect), RuleID: d.RuleID, Scope: d.Scope, Reason: d.Reason}
+	v := verdict{Effect: string(d.Effect), RuleID: d.RuleID, Scope: d.Scope, Reason: d.Reason, Tainted: d.Tainted, Budget: d.Budget}
+	for _, m := range d.Monitored {
+		v.Monitored = append(v.Monitored, m.RuleID)
+	}
+	return v
 }
 
 // evaluatePolicy answers what the live policy would say to one call, judged
@@ -95,6 +106,10 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		// 47): what caller.user would be. A what-if the asker supplies; with a
 		// delegation the row's own user is the one that counts.
 		User string `json:"user"`
+		// Session judges the call as made in that run (Phase 64): the run's
+		// taint and what already ran in it are what a rule reads across
+		// calls. Left out, the call is judged in a run where nothing ran.
+		Session string `json:"session"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -160,7 +175,6 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	caller := broker.CallerOf(id)
 	var v verdict
 	if !id.MayUse(in.Tool) {
 		v = verdict{Effect: string(policy.EffectDeny), Reason: broker.ReasonNotDelegated}
@@ -170,7 +184,14 @@ func (s *Server) evaluatePolicy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if v.Effect == "" {
-		v = verdictOf(eng.Evaluate(caller, in.Tool, in.Args))
+		// The record and the run's state are read as the broker reads them
+		// (Phase 64); unreadable, there is no verdict to give.
+		d, err := s.opts.Broker.DecideAt(r.Context(), eng, id, in.Session, in.Tool, in.Args, time.Time{})
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "the state policy reads is unavailable; nothing was judged")
+			return
+		}
+		v = verdictOf(d)
 	}
 	p := principalFrom(r.Context())
 	detail := fmt.Sprintf("agent:%s tool:%s effect:%s rule:%s", broker.Field(k.Name, 64), broker.Field(in.Tool, 64), v.Effect, broker.Field(v.RuleID, 64))
@@ -336,9 +357,19 @@ walk:
 				}
 				id.UserIssuer = issuer
 			}
-			caller := broker.CallerOf(id)
-			from := verdictOf(live.Evaluate(caller, f["tool"], args))
-			to := verdictOf(cand.Evaluate(caller, f["tool"], args))
+			// Each row is judged against the record as it stood when the row
+			// was written, and the run as it was tainted then (Phase 64). A
+			// record that cannot be read ends the replay: a rehearsal that
+			// guessed would say a change is safe when it is not.
+			dFrom, err := s.opts.Broker.DecideAt(ctx, live, id, ev.SessionID, f["tool"], args, ev.TS)
+			if err != nil {
+				return sim, err
+			}
+			dTo, err := s.opts.Broker.DecideAt(ctx, cand, id, ev.SessionID, f["tool"], args, ev.TS)
+			if err != nil {
+				return sim, err
+			}
+			from, to := verdictOf(dFrom), verdictOf(dTo)
 			if to.RuleID != "" {
 				matched[to.RuleID] = true
 			}

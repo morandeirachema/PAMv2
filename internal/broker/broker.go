@@ -254,6 +254,10 @@ type Broker struct {
 	runStop func(ctx context.Context, run string) (bool, string)
 	// plans keeps the plans of Phase 58; nil turns them off.
 	plans PlanStore
+	// across is the record and the state policy reads across calls (Phase
+	// 64), and onPolicy hears what it did.
+	across   AcrossStore
+	onPolicy func(ctx context.Context, id *agentid.Identity, ev PolicyEvent)
 
 	mu    sync.Mutex
 	calls map[string]Outcome
@@ -566,8 +570,17 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 	if c.Tool == PlanTool && b.plans != nil {
 		return b.processPlan(ctx, id, c, out)
 	}
-	d := b.Engine().Evaluate(callerOf(id), c.Tool, c.Args)
+	// The engine is asked with what the broker knows beyond the call (Phase
+	// 64): the record of earlier calls and whether the run is tainted. State
+	// that cannot be read refuses the call.
+	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
+	if err != nil {
+		b.log.Error("policy state unreadable; refusing tool call", "call", out.CallID, "err", err)
+		return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+	}
 	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
+	// A monitor rule that matched is on record whatever the verdict.
+	b.reportMonitored(ctx, id, c, out.CallID, d)
 	switch d.Effect {
 	case policy.EffectDeny:
 		return b.finish(ctx, id, c, out, StatusDenied, d.Reason, false)
@@ -580,6 +593,16 @@ func (b *Broker) ProcessCall(ctx context.Context, id *agentid.Identity, c Call) 
 		}
 		return b.park(ctx, id, c, d, out)
 	case policy.EffectAllow:
+		// The rule's budget is spent before the call it lets through: counted
+		// and bounded in one step, on every replica.
+		refusal, err := b.spendBudget(ctx, id, c, out.CallID, d)
+		if err != nil {
+			b.log.Error("budget unreadable; refusing tool call", "call", out.CallID, "rule", d.RuleID, "err", err)
+			return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+		}
+		if refusal != "" {
+			return b.finish(ctx, id, c, out, StatusDenied, refusal, false)
+		}
 		return b.execute(ctx, id, c, out)
 	}
 	return b.finish(ctx, id, c, out, StatusFailed, "policy returned no effect", false)
@@ -595,6 +618,12 @@ func (b *Broker) execute(ctx context.Context, id *agentid.Identity, c Call, out 
 	// rests on the policy YAML alone.
 	if !id.Principal().Can(tool.Capability()) {
 		return b.finish(ctx, id, c, out, StatusDenied, "principal lacks the capability for this tool", false)
+	}
+	// A tool whose output nobody vouches for taints its run before it runs
+	// (Phase 64): a taint that cannot be written is a call that is not made.
+	if err := b.taint(ctx, id, c, out.CallID); err != nil {
+		b.log.Error("run taint not recorded; refusing tool call", "call", out.CallID, "err", err)
+		return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
 	}
 	// Intent goes to the tamper-evident chain BEFORE a side-effecting action, so
 	// an executed action can never be missing from the authoritative log. If the

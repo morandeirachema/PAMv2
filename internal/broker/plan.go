@@ -98,7 +98,7 @@ type judgedStep struct {
 // judgePlan holds every step to what its call would meet: a tool the caller
 // may use and that exists, arguments its schema and its own checks accept,
 // and a policy that does not deny it. The reason a step fails is returned.
-func (b *Broker) judgePlan(id *agentid.Identity, steps []planStep) ([]judgedStep, string) {
+func (b *Broker) judgePlan(ctx context.Context, id *agentid.Identity, run string, steps []planStep) ([]judgedStep, string) {
 	out := make([]judgedStep, 0, len(steps))
 	for i, st := range steps {
 		if st.Tool == PlanTool || policy.ReservedTool(st.Tool) {
@@ -119,7 +119,14 @@ func (b *Broker) judgePlan(id *agentid.Identity, steps []planStep) ([]judgedStep
 				return nil, fmt.Sprintf("step %d: %v", i, err)
 			}
 		}
-		d := b.Engine().Evaluate(callerOf(id), st.Tool, st.Args)
+		// Each step is judged as its call would be now, in this run (Phase
+		// 64): what already happened and the run's taint count; a step may
+		// still meet a different verdict when it is called, and that verdict
+		// governs.
+		d, err := b.decide(ctx, id, run, st.Tool, st.Args)
+		if err != nil {
+			return nil, fmt.Sprintf("step %d (%s) could not be judged: %s", i, st.Tool, reasonPolicyState)
+		}
 		if d.Effect == policy.EffectDeny {
 			return nil, fmt.Sprintf("step %d (%s) is denied by policy: %s", i, st.Tool, d.Reason)
 		}
@@ -130,8 +137,13 @@ func (b *Broker) judgePlan(id *agentid.Identity, steps []planStep) ([]judgedStep
 
 // processPlan is ProcessCall for request_plan.
 func (b *Broker) processPlan(ctx context.Context, id *agentid.Identity, c Call, out Outcome) Outcome {
-	d := b.Engine().Evaluate(callerOf(id), c.Tool, c.Args)
+	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
+	if err != nil {
+		b.log.Error("policy state unreadable; refusing the plan", "call", out.CallID, "err", err)
+		return b.finish(ctx, id, c, out, StatusFailed, reasonPolicyState, false)
+	}
 	out.RuleID, out.Scope, out.Reason = d.RuleID, d.Scope, d.Reason
+	b.reportMonitored(ctx, id, c, out.CallID, d)
 	if d.Effect == policy.EffectDeny {
 		return b.finish(ctx, id, c, out, StatusDenied, d.Reason, false)
 	}
@@ -139,7 +151,7 @@ func (b *Broker) processPlan(ctx context.Context, id *agentid.Identity, c Call, 
 	if err != nil {
 		return b.finish(ctx, id, c, out, StatusFailed, err.Error(), false)
 	}
-	judged, why := b.judgePlan(id, steps)
+	judged, why := b.judgePlan(ctx, id, c.SessionID, steps)
 	if why != "" {
 		return b.finish(ctx, id, c, out, StatusDenied, why, false)
 	}
@@ -297,8 +309,11 @@ func (b *Broker) spendPlanStep(ctx context.Context, id *agentid.Identity, c Call
 // asks, else why not. Policy may now deny the call, or ask for a human the
 // approver is not; a plan is judged again whole, every step, and its approver
 // must be one every step that needs a human still accepts.
-func (b *Broker) refusedNow(id *agentid.Identity, c Call, a Approver) string {
-	d := b.Engine().Evaluate(callerOf(id), c.Tool, c.Args)
+func (b *Broker) refusedNow(ctx context.Context, id *agentid.Identity, c Call, a Approver) string {
+	d, err := b.decide(ctx, id, c.SessionID, c.Tool, c.Args)
+	if err != nil {
+		return "policy, asked again at the approval, could not be: " + reasonPolicyState
+	}
 	if d.Effect == policy.EffectDeny {
 		return "policy, asked again at the approval, denies this call: " + d.Reason
 	}
@@ -307,7 +322,7 @@ func (b *Broker) refusedNow(id *agentid.Identity, c Call, a Approver) string {
 		if err != nil {
 			return "the plan, judged again at its approval, is refused: " + err.Error()
 		}
-		judged, why := b.judgePlan(id, steps)
+		judged, why := b.judgePlan(ctx, id, c.SessionID, steps)
 		if why != "" {
 			return "the plan, judged again at its approval, is refused: " + why
 		}

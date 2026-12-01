@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–63 shipped (v0.1.64) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–64 shipped (v0.1.65) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -450,6 +450,15 @@ which verdicts would change and which candidate rules nothing ever reached. The 
 the same loader, the same caller projection and the same gates as a real call, and it runs
 nothing, chains nothing and counts against no agent.
 
+Since Phase 64 a rule can speak about more than one call, and only ever to narrow. `after`
+names an earlier call that must not have happened, in the same run or for the same person,
+within a window: the audit chain is read to decide, and a chain that cannot be read denies.
+`monitor: true` records what a rule would have done and lets the call meet the rules after it.
+`budget` bounds the calls an allow rule lets one agent make in a window, counted and bounded in
+one step across replicas. And a `taint:` section names the tools whose output nobody vouches
+for and the tools that are privileged: once a run has executed one of the first, its calls to
+the second wait for a human, whatever rule allowed them.
+
 ## 8. Deployment shapes
 
 - **N containers, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
@@ -468,6 +477,7 @@ nothing, chains nothing and counts against no agent.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§7). No new zone or flow: the broker asks the same engine, now with the record of earlier calls and the run's taint in hand, spends a rule's budget before the call it lets through, and marks a run before an untrusted tool runs. |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward. No new zone, and one flow narrowed: the requests an OAuth login makes on an upstream's word (its metadata, its authorization server, that server's endpoints) no longer reach an address inside the operator's network that the operator did not vouch for, and connect only to the address they checked. An upstream's client-credentials client may sign with PAMvMCP's client key instead of holding a secret. |
 | 2026-12-01 | **Phase 62 (v0.1.63).** Tokens read exactly (§4). No new zone or flow: the same verifier now holds a bearer to an access token's type, binds an actor by its own issuer, records the actors before it, and reads a SPIFFE trust domain's bundle where it read a key set. |
 | 2026-12-01 | **Phase 61 (v0.1.62).** The seventh review (G69–G73). No new zone or flow: an approval is now held to the version of the tool it was asked against, a poll renews its run, and the sweep of per-call logins says what it cannot drop. |

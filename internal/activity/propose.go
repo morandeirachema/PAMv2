@@ -22,6 +22,14 @@ import (
 //     call can fall from it to a later, wider rule;
 //   - a rule that let nothing run in the period refused outright.
 //
+// What the policy in force says across calls (Phase 64) is carried as it is,
+// since leaving any of it out would widen: a rule's `after` stays on the rule
+// and on the refusals written from it; a monitor rule, which decides nothing,
+// is kept untouched; a budget stays on the one rule a budgeted rule narrows
+// to, and a budgeted rule that names no tool is kept whole, because splitting
+// it by tool would give each part the whole budget; the taint section is
+// copied.
+//
 // Every call is then decided by the proposal exactly as the policy in force
 // decided it, or refused: a recorded call keeps its decision, and nothing
 // else is allowed that was not. PAMvMCP never applies it: it is handed to
@@ -39,11 +47,17 @@ type ProposedRule struct {
 	Scope      string         `yaml:"scope,omitempty"`
 	TTLSeconds int            `yaml:"ttl_seconds,omitempty"`
 	Reason     string         `yaml:"reason,omitempty"`
+	After      *policy.After  `yaml:"after,omitempty"`
+	Monitor    bool           `yaml:"monitor,omitempty"`
+	Budget     *policy.Budget `yaml:"budget,omitempty"`
 }
 
 // Proposal is the proposed policy and what it rests on.
 type Proposal struct {
 	Rules []ProposedRule
+	// Taint is the taint section of the policy in force, copied (Phase 64);
+	// the caller sets it.
+	Taint *policy.Taint
 	// Calls counts the executed calls it was written from; Narrowed the
 	// rules that let them run, Refused the rules that let nothing run.
 	Calls, Narrowed, Refused int
@@ -105,7 +119,10 @@ func Propose(m *Map, live []policy.Rule) Proposal {
 	}
 	var out []emitted
 	for _, r := range live {
-		if r.Effect == policy.EffectDeny {
+		// A deny never widens. A monitor rule decides nothing, so it let
+		// nothing run and is not "unused": it stays as it is. And a budget
+		// over every tool cannot be split by tool without multiplying it.
+		if r.Effect == policy.EffectDeny || r.Monitor || (r.Budget != nil && r.Tool == "") {
 			out = append(out, emitted{rule: asProposed(r)})
 			continue
 		}
@@ -113,7 +130,7 @@ func Propose(m *Map, live []policy.Rule) Proposal {
 		if len(tools) == 0 {
 			p.Refused++
 			d := asProposed(r)
-			d.ID, d.Effect, d.Approvers, d.TTLSeconds = unique(r.ID+"-unused"), string(policy.EffectDeny), nil, 0
+			d.ID, d.Effect, d.Approvers, d.TTLSeconds, d.Budget = unique(r.ID+"-unused"), string(policy.EffectDeny), nil, 0, nil
 			d.Reason = "refused: " + r.ID + " let nothing run in the period"
 			out = append(out, emitted{rule: d})
 			continue
@@ -142,7 +159,7 @@ func Propose(m *Map, live []policy.Rule) Proposal {
 			out = append(out, emitted{rule: n})
 		}
 		d := asProposed(r)
-		d.ID, d.Effect, d.Approvers, d.TTLSeconds = unique(r.ID+"-else"), string(policy.EffectDeny), nil, 0
+		d.ID, d.Effect, d.Approvers, d.TTLSeconds, d.Budget = unique(r.ID+"-else"), string(policy.EffectDeny), nil, 0, nil
 		d.Reason = "refused: what " + r.ID + " matched beyond the record"
 		out = append(out, emitted{rule: d, guard: true})
 	}
@@ -166,7 +183,15 @@ func Propose(m *Map, live []policy.Rule) Proposal {
 // asProposed is a rule in force as the proposal writes it.
 func asProposed(r policy.Rule) ProposedRule {
 	pr := ProposedRule{ID: r.ID, Tool: r.Tool, Agents: slices.Clone(r.Agents), NotAgents: slices.Clone(r.NotAgents), Effect: string(r.Effect),
-		Approvers: slices.Clone(r.Approvers), Scope: r.Scope, TTLSeconds: r.TTLSeconds, Reason: r.Reason}
+		Approvers: slices.Clone(r.Approvers), Scope: r.Scope, TTLSeconds: r.TTLSeconds, Reason: r.Reason, Monitor: r.Monitor}
+	if r.After != nil {
+		a := *r.After
+		pr.After = &a
+	}
+	if r.Budget != nil {
+		b := *r.Budget
+		pr.Budget = &b
+	}
 	if len(r.When) > 0 {
 		pr.When = make(map[string]any, len(r.When))
 		for attr, c := range r.When {
@@ -205,8 +230,9 @@ func conditionYAML(c policy.Condition) any {
 // YAML renders the proposal as a policy file, under a header of comments.
 func (p Proposal) YAML(header string) (string, error) {
 	body := struct {
+		Taint *policy.Taint  `yaml:"taint,omitempty"`
 		Rules []ProposedRule `yaml:"rules"`
-	}{Rules: p.Rules}
+	}{Taint: p.Taint, Rules: p.Rules}
 	if body.Rules == nil {
 		body.Rules = []ProposedRule{}
 	}

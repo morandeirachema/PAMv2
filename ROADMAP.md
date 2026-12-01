@@ -1669,21 +1669,45 @@ ephemeral credentials for databases and Kubernetes.
   - forty-two mutation probes, each failing a named test.
 - Migration `0047_client_auth`.
 
-### Phase 64 — Policy across calls ⬜
+### Phase 64 — Policy across calls ✅ (2026-12-01, v0.1.65)
 
-- **Separation of duties.** A rule may name an earlier call that must not have happened in the
-  same run, or for the same person, within a window. For example, `approve_po` is refused, or
-  parked, after `create_po`. The chain is read to decide.
-- **Monitor.** A rule's `monitor: true` lets the call through and records and alerts the match:
-  a rule tried before it is enforced.
-- **Budgets per rule and tool**, beside the per-agent ones.
-- **Taint.** A tool may be marked as returning untrusted content (`untrusted_output: true`, the
-  upstream tools by default). After a run has executed one, that run's calls to tools marked
-  `privileged` need a human (ATLAS M0030), and `caller.run_tainted` is in policy.
-- **Proof** (planned): the pair refused in one run and allowed across two people; a monitor rule
-  records and lets through; a budget per tool refuses the n+1st; a tainted run parks its next
-  privileged call. Mutation probes.
-- Migration `0048` (budgets and taint per run).
+Four things a rule can say about more than one call. Each narrows; none widens.
+
+- **Separation of duties.** `after: {tool, same: run|user, within_minutes}` on a `deny` or
+  `require_approval` rule: the rule matches only when a call of that tool was committed to run
+  in the same run, or for the same person, within the window (at most thirty days). "The same
+  person" is the human behind the session, in any run and through any agent; for an agent on
+  its own, the agent. The broker reads the chain's `requested` rows; a call that was refused
+  counts for nothing; a record that cannot be read denies the call under that rule. Refused on
+  an `allow`: an earlier call never allows one.
+- **Monitor.** `monitor: true`: the rule is matched as written, recorded
+  (`policy.monitor_matched`) and alerted with what it would have done, and decides nothing.
+- **Budgets per rule and tool.** `budget: {calls, per_minutes, of: rule|tool}` on an `allow`
+  rule, per agent, in fixed windows, spent before the call runs by one statement that counts
+  and bounds (`rule_budgets`); the call past it is denied (`policy.budget_exhausted`).
+- **Taint.** The policy file's `taint:` section names `untrusted` tools (every upstream tool is
+  one unless listed as `trusted`), `privileged` tools and `approvers`. A run is tainted before
+  an untrusted tool runs (`tainted_runs`, `run.tainted`); from then on an `allow` of a
+  privileged tool in that run is an approval by those approvers, and `delegate` always is
+  privileged. `caller.run_tainted` is in policy.
+- **Everywhere policy is asked**: a call, a plan's steps when asked for and when called, the
+  second asking at an approval, a what-if (`session`), and the rehearsal, which judges each
+  recorded call against the record as it stood then. The proposed least policy carries it all.
+- **Not built, and said**: a plan does not judge a later step against an earlier step of the
+  same plan before either runs (the verdict when the step is called governs); taint does not
+  follow a delegation minted before the run was tainted; and the same person at two identity
+  providers is two people.
+- **Proof**:
+  - `policy.TestSeparationOfDuties`, `TestMonitorRules`, `TestBudgetAndTaintOnTheDecision`,
+    `TestAcrossCallsRefusedAtLoad`;
+  - `broker.TestAcrossCallsFailClosed`, `TestAcrossCallsInTheLoop`;
+  - `api.TestSeparationOfDutiesAcrossCalls` (the pair refused for one person and allowed across
+    two), `TestMonitorRuleRecordsAndLetsThrough`, `TestRuleBudgets` and `TestBudgetUnderARace`
+    (the n+1st refused; five of twenty racing), `TestTaintedRunNeedsAHuman` (a tainted run
+    parks its next privileged call);
+  - `activity.TestProposeCarriesPolicyAcrossCalls`; storetest `across`;
+  - forty-seven mutation probes, each failing a named test.
+- Migration `0048_across_calls`.
 
 ### Phase 65 — Credentials that are not bearers ⬜
 

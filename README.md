@@ -37,7 +37,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.64** · Phases 0–63 shipped · Phases 64–69 planned · 15 native tools ·
+- **Status**: **v0.1.65** · Phases 0–64 shipped · Phases 65–69 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -241,9 +241,12 @@ type; an agent a person's token names at another issuer is bound by that issuer 
 actors before it are on every row; a SPIFFE trust domain is trusted by its bundle. Phase 63
 keeps the fetches an upstream's OAuth login makes PAMvMCP do out of the operator's network:
 no loopback, private or cloud-metadata address on a server's word, and the connection pinned
-to the address checked. Phases 64–69 are planned in the [roadmap](ROADMAP.md), from a deeper
-reading ([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
-- policy across calls (separation of duties, monitor rules, taint);
+to the address checked. Phase 64 lets policy speak across calls, only ever to narrow: an
+earlier call that must not have happened (separation of duties), a rule on trial that records
+and decides nothing, a budget per rule or tool, and a run that has read untrusted content
+making its privileged calls only with a human. Phases 65–69 are planned in the
+[roadmap](ROADMAP.md), from a deeper reading
+([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)):
 - credentials bound to the agent's key (DPoP);
 - parked calls as MCP Tasks, approvals on the approver's phone (CIBA), an external
   decision point (AuthZEN);
@@ -318,6 +321,7 @@ one tag each.
 | 61 | Seventh review (G69–G73): a poll renews its run; a half-made SQL Server login keeps its record; a call is held to the tool it was asked against, so a re-pin inherits no approval; a left-behind login is said again; a collection's row names its call's arguments. The 2026 incidents replayed as tests; the threat model on the 2026 OWASP and ATLAS lists | ✅ v0.1.62 |
 | 62 | Tokens read exactly: a bearer is an access token by its `typ` (a SET, a workload identity token, a transaction token, an ID-JAG, a client assertion and any unlisted type are refused, as is `crit`); an actor bound by `act.iss` and `act.sub` together, revoked by its own issuer's signals; the earlier actors on every row (`actors:`), never a decision; a SPIFFE trust domain by its bundle's `jwt-svid` keys; a withdrawn signing key stops verifying within five minutes (G74) | ✅ v0.1.63 |
 | 63 | Fetches that cannot be turned inward: every URL an upstream or its authorization server names for a login (metadata, registration, token, revocation) is resolved, refused at a loopback, private, link-local or reserved address nobody vouched for (`PAM_OAUTH_PRIVATE_HOSTS`, the target's own host and private network), and connected to by the address checked; a consent over https only; the scopes a step-up adds on its rows; an `oauth_client` that signs with PAMvMCP's key and holds no secret | ✅ v0.1.64 |
+| 64 | Policy across calls, each addition only narrowing: `after` (an earlier call that must not have happened in the same run or for the same person, read from the audit chain, denied when it cannot be read); `monitor: true` (a rule on trial: recorded, alerted, decides nothing); `budget` per rule or tool, counted and bounded in one step; a `taint:` section (a run that executed an untrusted tool makes its privileged calls, and delegates, only with a human; `caller.run_tainted`) | ✅ v0.1.65 |
 
 ## Quick start
 
