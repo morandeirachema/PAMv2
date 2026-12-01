@@ -105,7 +105,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, id *agentid.Id
 			}
 			return false
 		}
-		s.serveModern(w, r, body, req, meta, before, s.modernDispatcher(id, s.modernAgentRun(id, meta, r.Header)), s.agentServerInfo())
+		s.serveModern(w, r, body, req, meta, before, s.modernDispatcher(id, s.modernAgentRun(id, meta, r.Header), meta.DeclaresExtension(mcp.ExtensionTasks), meta.ElicitsURL()), s.agentServerInfo())
 		return
 	}
 	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcp.IsSupported(v) {
@@ -208,8 +208,15 @@ const agentInstructions = "Every tool call is authorized against policy and audi
 // modernDispatcher is the method table of a modern request (Phase 55): the
 // agent's methods, under the request's run, and server/discover in place of
 // initialize. The modern revision has no ping and no initialized notice.
-func (s *Server) modernDispatcher(id *agentid.Identity, run mcpRun) mcp.Dispatcher {
+func (s *Server) modernDispatcher(id *agentid.Identity, run mcpRun, tasks, elicitsURL bool) mcp.Dispatcher {
 	d := s.agentMethods(id, run)
+	// A request that declares the Tasks extension gets a parked call as a
+	// task, and one that declares URL elicitation is sent to connect a login
+	// it lacks (Phase 66).
+	s.taskMethods(d, id, run, tasks)
+	if elicitsURL {
+		s.elicitMethods(d, id)
+	}
 	list := d["tools/list"]
 	d["tools/list"] = func(ctx context.Context, params json.RawMessage) (any, *mcp.Error) {
 		res, e := list(ctx, params)
@@ -221,8 +228,9 @@ func (s *Server) modernDispatcher(id *agentid.Identity, run mcpRun) mcp.Dispatch
 	d["server/discover"] = func(context.Context, json.RawMessage) (any, *mcp.Error) {
 		return cacheHints(map[string]any{
 			"supportedVersions": mcp.AllVersions(),
-			"capabilities":      map[string]any{"tools": map[string]any{"listChanged": false}},
-			"instructions":      agentInstructions,
+			"capabilities": map[string]any{"tools": map[string]any{"listChanged": false},
+				"extensions": map[string]any{mcp.ExtensionTasks: map[string]any{}}},
+			"instructions": agentInstructions,
 		}, discoverTTL), nil
 	}
 	return d

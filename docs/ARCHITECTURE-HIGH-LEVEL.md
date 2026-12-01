@@ -4,7 +4,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66) (status column below).
+> Last updated: 2026-12-01 · Reflects: Phases 0–66 shipped (v0.1.67) (status column below).
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -483,6 +483,7 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 66 (v0.1.67).** Parked calls as MCP tasks. No new zone or flow: a client that declares the Tasks extension is given the same parked call under the protocol's own name for waiting, polls and cancels it with the protocol's methods, and collects the same outcome once; the human's decision stays out of band (§6.2). A client that can open a URL is sent to the console when the session's user has no login on a per-user upstream. |
 | 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§4). No new zone or flow: the front door checks a proof of possession beside the credential it already verified, and remembers each proof, across replicas, for the minute it could be replayed in. |
 | 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§7). No new zone or flow: the broker asks the same engine, now with the record of earlier calls and the run's taint in hand, spends a rule's budget before the call it lets through, and marks a run before an untrusted tool runs. |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward. No new zone, and one flow narrowed: the requests an OAuth login makes on an upstream's word (its metadata, its authorization server, that server's endpoints) no longer reach an address inside the operator's network that the operator did not vouch for, and connect only to the address they checked. An upstream's client-credentials client may sign with PAMvMCP's client key instead of holding a secret. |

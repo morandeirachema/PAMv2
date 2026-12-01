@@ -2,6 +2,25 @@
 
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
+## v0.1.67 — 2026-12-01
+
+- Phase 66: parked calls as MCP Tasks, and a missing login as a URL.
+- A client of MCP 2026-07-28 that declares the Tasks extension
+  (`io.modelcontextprotocol/tasks`, SEP-2663) gets a call a rule sends to a human, or a plan,
+  as a task: `resultType: "task"`, then `tasks/get` until a human has decided and
+  `tasks/cancel` to withdraw it. The result is the call's own, delivered once; a denial
+  completes with `isError`. `server/discover` advertises the extension.
+- A task is the parked call: no new state, the same queue, four-eyes, window and record. Its
+  id is the call's resume token, useless to another subject. The decision never travels
+  through the task.
+- A client that did not declare the extension gets `pending_approval` and `collect_result`
+  as before, and `-32021` from a task method.
+- A client that declared URL-mode elicitation is answered `input_required`, with the address
+  of PAMvMCP's console, when a call fails because the session's user has no login on a
+  per-user target; recorded as `oauth.login_elicited`. The URL names no user and carries no
+  state.
+- No migration (`0050` unused).
+
 ## v0.1.66 — 2026-12-01
 
 - Phase 65: credentials that are not bearers (DPoP, RFC 9449).

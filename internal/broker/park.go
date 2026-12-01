@@ -313,6 +313,9 @@ func (b *Broker) unpark(ctx context.Context, callID string) {
 	_ = b.approvals.DeleteParkedCall(sctx, callID)
 }
 
+// ReasonWithdrawn is the outcome of a call its own agent cancelled.
+const ReasonWithdrawn = "withdrawn by the requesting agent"
+
 // identityOf rebuilds the parked agent's identity from the row. A delegated
 // call keeps its delegation (from the subject), its chain and its owners, so
 // the decision-time check re-walks the delegation, the trail rows written
@@ -695,7 +698,7 @@ func (b *Broker) Withdraw(ctx context.Context, callID string, requester *agentid
 	defer done()
 	b.rememberJTI(callID, p.JTI)
 	out := outcomeOf(p)
-	out.Status, out.Reason = StatusFailed, "withdrawn by the requesting agent"
+	out.Status, out.Reason = StatusFailed, ReasonWithdrawn
 	_ = b.storeOutcome(ctx, out, p.Client, p.ExpiresAt)
 	if err := b.chainEvent(ctx, identityOf(p), callOf(p), ActionToolCallWithdrawn, out, ""); err != nil {
 		b.log.Error("audit chain append failed", "call", callID, "err", err)

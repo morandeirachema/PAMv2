@@ -133,7 +133,8 @@ func CheckModern(h http.Header, req Request, meta RequestMeta) *Error {
 }
 
 // mirroredName is the body value Mcp-Name mirrors: params.name of tools/call
-// and prompts/get, params.uri of resources/read.
+// and prompts/get, params.uri of resources/read, params.taskId of the task
+// methods.
 func mirroredName(req Request) (string, bool) {
 	var p struct {
 		Name string `json:"name"`
@@ -146,6 +147,9 @@ func mirroredName(req Request) (string, bool) {
 	case "resources/read":
 		_ = json.Unmarshal(req.Params, &p)
 		return p.URI, true
+	case MethodTasksGet, MethodTasksUpdate, MethodTasksCancel:
+		// The Tasks extension (Phase 66): the name is the task's id.
+		return taskIDOf(req.Params), true
 	}
 	return "", false
 }

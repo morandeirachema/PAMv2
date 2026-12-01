@@ -1742,20 +1742,38 @@ Four things a rule can say about more than one call. Each narrows; none widens.
   - storetest `proofs`; forty-seven mutation probes, each failing a named test.
 - Migration `0049_dpop`.
 
-### Phase 66 — Parked calls as MCP Tasks ⬜
+### Phase 66 — Parked calls as MCP Tasks ✅ (2026-12-01, v0.1.67)
 
-- **Tasks** (`io.modelcontextprotocol/tasks`). A client of 2026-07-28 that declares the extension
-  gets a parked call (and a plan, Phase 58) as a task: `resultType: task`, then `tasks/get` and
-  `tasks/cancel` (the withdrawal). A denial ends as `completed` with `isError`.
+- **Tasks** (`io.modelcontextprotocol/tasks`, SEP-2663; the specification and the extension's
+  page were read on 2026-12-01, and the extension states no revision string to track). A
+  request of 2026-07-28 that declares the extension gets a parked call, and a plan, as a task:
+  `resultType: "task"`, then `tasks/get` and `tasks/cancel` (the withdrawal). A denial ends
+  `completed` with `isError`; a withdrawal ends `cancelled`.
+  - A task is the parked call. Nothing new is stored: its id is the call's resume token with
+    the two moments a task must state, `tasks/get` is the collection and `tasks/cancel` the
+    withdrawal, with the same rows, under the same stops. A task id is useless to another
+    subject (`-32602`), and the result is delivered once.
   - The approval itself never travels through the task or through `input_required`: it would
-    reach the requester's own client, whom four-eyes excludes.
-  - `collect_result` stays for every other client.
-- **URL elicitation** for a per-user upstream with no login: the client is sent to PAMvMCP's own
-  connect page, which the sign-in of Phase 52 protects.
-- **Proof** (planned): a modern client with Tasks parks, polls, is decided and completes; one
-  without gets `pending_approval` as before; a task id is useless to another subject. Mutation
-  probes.
-- Migration `0050`, if tasks need their own row.
+    reach the requester's own client, whom four-eyes excludes. `tasks/update` is acknowledged
+    and ignored.
+  - `collect_result` stays for every other client; a request that did not declare the
+    extension gets `-32021` from a task method; the earlier era has no task methods.
+- **URL elicitation** for a per-user upstream with no login: a request that declared
+  `elicitation.url` is answered `input_required` with the address of PAMvMCP's own console,
+  where the human signs on as themselves and connects a login for an account they proved
+  (Phases 52 and 53). The URL names no user and carries no state; the retry is the call again.
+- **Not built, and said**: push notifications of a task's status (`notifications/tasks`,
+  optional in the extension); a task for a session of an earlier revision; a console deep link
+  that opens the login screen directly. The research note asked to wait for a major host to
+  confirm Tasks support: this was built from the specification alone and has not been run
+  against a host that implements it.
+- **Proof**:
+  - `mcp.TestTasksExtensionOnTheWire`, `TestElicitsURL`;
+  - `api.TestParkedCallAsATask` (a modern client with Tasks parks, polls, is decided and
+    completes; one without gets `pending_approval` as before; a task id is useless to another
+    subject), `TestTasksAndTheEarlierEra`, `TestMissingLoginIsElicited`;
+  - twenty-eight mutation probes, each failing a named test.
+- Migration `0050` is unused: a task needs no row.
 
 ### Phase 67 — Approvals on the approver's phone ⬜
 

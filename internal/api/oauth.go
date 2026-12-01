@@ -152,7 +152,9 @@ func requiredScope(req mcp.Request) string {
 		// Every other tool, collect_result and withdraw_call included (Phase
 		// 45): they are held to the scope their methods are.
 		return ScopeTools
-	case "broker/resume", "broker/withdraw":
+	case "broker/resume", "broker/withdraw", mcp.MethodTasksGet, mcp.MethodTasksUpdate, mcp.MethodTasksCancel:
+		// A task is a parked call (Phase 66): held to the scope its
+		// collection always was.
 		return ScopeTools
 	}
 	return ""

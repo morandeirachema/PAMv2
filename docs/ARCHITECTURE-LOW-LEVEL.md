@@ -4,7 +4,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–65 shipped (v0.1.66). Items marked
+> Last updated: 2026-12-01 · Reflects: Phases 0–66 shipped (v0.1.67). Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 ## 1. Language, layout, dependencies
@@ -2159,6 +2159,47 @@ Migration `0049_dpop` (`agent_keys.dpop_required`/`dpop_jkt`, `parked_calls.prov
 `dpop_proofs`); `ProofStore` (`SetAgentKeyDPoP`, `SpendDPoPProof`, `SweepDPoPProofs`);
 storetest `proofs`. One route, one action, no env var.
 
+### 2.44 Parked calls as tasks, a missing login as a URL (`mcp/tasks.go`, `api/tasks.go`, `api/elicit.go`) ✅
+
+Phase 66. Two answers a modern request can ask for by what it declares in
+`_meta`'s client capabilities, each a wrapper around the dispatcher's `tools/call`
+(`modernDispatcher(id, run, tasks, elicitsURL)`); a request that declares neither is served as
+before, and the earlier era has neither.
+
+**`mcp`.** `ExtensionTasks`, `ResultTask`, `ResultInputRequired`, the five task statuses and
+the three methods. `RequestMeta.DeclaresExtension(id)` (`extensions[id]` present and an object)
+and `ElicitsURL()` (`elicitation.url` present and an object). `MissingExtension(id)` is `-32021`
+with `data.requiredCapabilities.extensions[id] = {}`. `mirroredName` gives the task methods
+`params.taskId`, so `CheckModern` holds `Mcp-Name` to it.
+
+**Tasks** (SEP-2663, as read on 2026-12-01; the extension states no revision string).
+`taskMethods`: when the request declared the extension, a `tools/call` whose outcome is
+`pending_approval` with a resume token is answered by `asTask`: a flat `CreateTaskResult`
+(`resultType: "task"`, `taskId`, `status: "working"`, `statusMessage`, `createdAt`,
+`lastUpdatedAt`, `ttlMs`, `pollIntervalMs`) and nothing of the outcome. The id is
+`taskID(token, created, expires)`: the resume token, a dot, and the two moments in
+milliseconds, base 36; `parseTaskID` reads it back, and the moments are only echoed. No row is
+added: `tasks/get` is `collectParked` (so `Broker.Resume`: the token's subject, the kill
+switch, the run's stop, the single use, the `resumed` row), answering `working` while the call
+waits or a stop holds it, and once decided `completed` with `result: toolResult(out)` or
+`cancelled` for `broker.ReasonWithdrawn`, with `ttlMs: 0`; `tasks/cancel` is `withdrawParked`;
+`tasks/update` peeks the token and acknowledges. Every miss is `errTaskNotFound` (`-32602`).
+A request that did not declare the extension gets `MissingExtension` from the three methods.
+`server/discover` adds `capabilities.extensions`. `requiredScope` holds the methods to
+`pam:tools`. `input_required` is never a task's status.
+
+**URL elicitation.** `elicitMethods`, only for a request whose client `ElicitsURL()`: a
+`tools/call` made for a user whose outcome is `failed` and whose reason ends with
+`errNoLogin(target)` (the target from `loginTargetOf`: an upstream tool's, or `http_call`'s
+argument) is answered `resultType: "input_required"` with one input request,
+`inputRequests.connect_login = {method: "elicitation/create", params: {mode: "url", url,
+message}}`, unless the retry carries `inputResponses.connect_login.action` `decline` or
+`cancel`, or `consoleURL` is empty (`PAM_PUBLIC_URL` not https). The URL is
+`<PAM_PUBLIC_URL>/?connect=<target>`. No `requestState` is sent: the retry is the call again,
+judged and recorded whole. `oauth.login_elicited` is written under the agent.
+
+No migration (`0050` unused), no route, no env var; one action.
+
 ## 3. Front-door wire flow (per tool call)
 
 0. `originGuard` (Phase 55): an `Origin` header not in `PAM_MCP_ALLOWED_ORIGINS` is 403 before anything else.
@@ -2303,6 +2344,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `oauth.login_expired` | 48 | actor `system`; a login nobody completed in ten minutes and the pending credential it would have connected; `started_by:` |
 | `oauth.client_key_rotated` | 56 | actor is the administrator; `from:` and `to:` name the keys (their RFC 7638 thumbprints) PAMvMCP signs its client assertions with; through `mustAudit`, the key list put back when the trail is down |
 | `oauth.scope_challenged` | 56 | actor is the agent; an upstream reached through an oauth_login answered `insufficient_scope`: `target:`, `cred:`, whom the login is for, `scope:` (what the challenge named, quoted, bounded). Alerted. An OCSF finding |
+| `oauth.login_elicited` | 66 | actor is the agent: a call that failed because the session's user has no login on a per-user target was answered, to a client that declared URL-mode elicitation, with the URL of PAMvMCP's console; `target:`, `call:` (the failed call), `tool:`, and `user:` as on every row under the agent |
 | `run.stopped` | 57 | actor is the approver or administrator; `run:`, `agent:`, `by:`, `reason:` (quoted, bounded); through `mustAudit`, the stop taken back when the trail is down; alerted |
 | `policy.monitor_matched` / `policy.budget_exhausted` / `run.tainted` | 64 | actor is the agent. A rule marked `monitor` matched and decided nothing: `rule:`, `would:` (the effect it would have had), `tool:`, `call:`, `session:`, `owner:`, `reason:`; alerted. A rule's budget refused a call: `rule:`, `of:` (`rule` or `tool`), `tool:`, `call:`, `session:`, `owner:`, `calls:`, `per_minutes:`, `used:`, `until:`; alerted, and the call's own row is `broker.tool_call.denied`. A run executed a tool whose output is untrusted, once per run: `tool:`, `call:`, `session:`, `owner:`; not alerted. The first two are OCSF findings |
 | `signal.received` | 57 | actor `system`; an identity provider's Security Event Token acted on: `issuer:`, `jti:`, `events:` (e.g. `caep:session-revoked`), `subject:`, `format:`, `effects:` (what was done: tokens refused before a time, a subject refused or accepted again, parked calls withdrawn, delegations revoked, an agent suspended); through `mustAudit`, the jti given back when the trail is down; alerted when anything was done |
@@ -2616,6 +2658,13 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     credential, within a minute, and never seen before on any replica. A bound credential as
     a bearer is refused with a proof or without. A proof that cannot be checked for replay is
     not accepted. What is refused is told nothing and recorded under the agent.
+58. A task is a parked call and nothing more (Phase 66). It is given only to a request that
+    declared the extension; its id is the call's resume token, useless to another subject; its
+    result is the call's own outcome, delivered once; cancelling it is withdrawing the call.
+    The decision never travels through it: PAMvMCP asks nothing of the requester's client
+    about an approval. An elicitation is sent only in a mode the client declared, only for a
+    missing login of the session's own user, and only to PAMvMCP's own console, in a URL
+    that names no user and carries no state.
 
 ## 7. Testing
 
@@ -2653,6 +2702,14 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - Phase 38: `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - Phase 36: `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - Phase 35: `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
+- Phase 66:
+  - `mcp.TestTasksExtensionOnTheWire`, `TestElicitsURL`.
+  - `api.TestParkedCallAsATask` (parks, polls, is decided and completes; the result once; a
+    client without the extension gets `pending_approval` and `-32021`; a task id is useless to
+    another subject; a denial, a cancellation, the kill switch), `TestTasksAndTheEarlierEra`
+    (no task methods in a session; a plan as a task), `TestMissingLoginIsElicited`.
+  - Twenty-eight mutation probes, each failing a named test; four more were equivalent, each
+    behind a second guard, and were dropped.
 - Phase 65:
   - `dpop.TestVerify` (twenty-five ways a proof is off); `jwtid.TestThumbprintAndPublicJWK`,
     `TestTokenConfirmation`.
@@ -2754,6 +2811,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | **Phase 66 (v0.1.67).** Parked calls as tasks, a missing login as a URL (§2.44, §5 `oauth.login_elicited`, §6 invariant 58). `mcp/tasks.go` (`ExtensionTasks`, `ResultTask`, `ResultInputRequired`, `DeclaresExtension`, `ElicitsURL`, `MissingExtension`), `mirroredName` for the task methods; `api/tasks.go` (`taskMethods`, `asTask`, `taskID`, `parseTaskID`), `api/elicit.go` (`elicitMethods`, `consoleURL`, `loginTargetOf`); `modernDispatcher` takes what the request declared; `broker.ReasonWithdrawn`. No migration. |
 | 2026-12-01 | **Phase 65 (v0.1.66).** Credentials that are not bearers (§2.43, §5 `auth.dpop_refused`, `proof:dpop`, `dpop:` on `agent.create`/`agent.updated`, §6 invariant 57). New package `dpop` (`Verify`, `Proof`, `Hash`, `Window`, `Skew`) and `dpoptest`; `jwtid/jwk.go` (`PublicJWK`, `Thumbprint`, `ValidThumbprint`, `CheckSignature`, `confirmation`), `Claims.JKT`; `agentid.Identity.ProofRequired`/`ProofJKT`/`Proven`; `api/dpop.go` (`credentialOf`, `doorURL`, `proven`, `proofRefused`, `agentDPoP`, `setAgentDPoP`, `SweepProofs`); `policy.Caller.Proven`; `store.AgentKey.DPoPRequired`/`DPoPJKT`, `ParkedCall.Proven`, `ProofStore` (migration `0049_dpop`). |
 | 2026-12-01 | **Phase 64 (v0.1.65).** Policy across calls (§2.42, §5 `policy.monitor_matched`, `policy.budget_exhausted`, `run.tainted`, §6 invariant 56). `policy`: `After`, `Budget`, `Taint`, `Monitored`, `Facts`, `Engine.Decide`, `Taint()`, `UntrustedOutput`, `Privileged`, `Caller.RunTainted`, `Decision.Monitored`/`Budget`/`BudgetTool`/`Tainted`. `broker`: `AcrossStore`, `WithAcross`, `WithOnPolicyEvent`, `PolicyEvent`, `DecideAt`, `decide`, `happened`, `spendBudget`, `taint`, `ErrPolicyState`. `api/across.go` (`onPolicyEvent`, `SweepAcross`); `verdict.Monitored`/`Tainted`/`Budget`. `store.AcrossStore`, `ChainQuery`, `RunTaint` (migration `0048_across_calls`). `activity.ProposedRule.After`/`Monitor`/`Budget`, `Proposal.Taint`. |
 | 2026-12-01 | **Phase 63 (v0.1.64).** Fetches that cannot be turned inward (§2.41, §4 `PAM_OAUTH_PRIVATE_HOSTS`, §5 `scope_had:`/`scope_added:` and `auth:`/`issuer:`, §6 invariant 55). New package `netguard` (`Class`, `Guard`, `Check`, `Transport`, `WithHome`, `NormalizeHost`, `Refused`); `oauthcc.Config.Guard`, `NewNamedHTTPClient`, `Minter.named`, `TokenAs`; `oauthlogin.Finder.guard`, `consentURL`, the early endpoint check; `api.Options.NetGuard`, `scopesBeyond`, `loginSecret.StepUpOf`/`Had`; `store.Credential.ClientAuth` (migration `0047_client_auth`); `config.OAuthPrivateHosts`. |
