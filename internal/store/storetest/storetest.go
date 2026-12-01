@@ -2672,6 +2672,49 @@ func RunStoreContract(t *testing.T, st store.Store) {
 		lsListed[0].CreatedAt.IsZero() || !lsListed[0].ExpiresAt.Truncate(time.Microsecond).Equal(future.Truncate(time.Microsecond)) {
 		t.Fatalf("ListSessions must return every field: %+v", lsListed[0])
 	}
+	// --- DeleteSessionByID + the origin fields (Phase 294) ---
+	// Where a login came from round-trips through create, get and list.
+	lsOrigin := &store.Session{Username: "list-a", Role: "user", TokenHash: "list-a-origin", ExpiresAt: future,
+		Remote: "203.0.113.7", UserAgent: "Mozilla/5.0 (test)"}
+	if err := st.CreateSession(ctx, lsOrigin); err != nil {
+		t.Fatalf("CreateSession(origin): %v", err)
+	}
+	if got, err := st.GetSessionByTokenHash(ctx, "list-a-origin"); err != nil || got.Remote != "203.0.113.7" || got.UserAgent != "Mozilla/5.0 (test)" {
+		t.Fatalf("GetSessionByTokenHash must return the origin: %+v err %v", got, err)
+	}
+	if listed, err := st.ListSessions(ctx); err != nil || len(listed) != 4 || listed[0].Remote != "203.0.113.7" || listed[0].UserAgent != "Mozilla/5.0 (test)" {
+		t.Fatalf("ListSessions must return the origin of the newest row: %+v err %v", listed, err)
+	}
+	// One login goes; it is returned, so the caller can say whose it was; and
+	// its owner's other login is untouched.
+	lsGone, err := st.DeleteSessionByID(ctx, lsOrigin.ID)
+	if err != nil || lsGone == nil || lsGone.ID != lsOrigin.ID || lsGone.Username != "list-a" || lsGone.Remote != "203.0.113.7" {
+		t.Fatalf("DeleteSessionByID = %+v, %v; want the deleted row", lsGone, err)
+	}
+	if _, err := st.GetSessionByTokenHash(ctx, "list-a-origin"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a login deleted by id still resolves: %v", err)
+	}
+	if _, err := st.GetSessionByTokenHash(ctx, "list-a-1"); err != nil {
+		t.Fatalf("deleting one login took its owner's other one: %v", err)
+	}
+	// A second delete of the same id, and an id that never existed, are both
+	// ErrNotFound — exactly one of two racing revocations reports success.
+	if _, err := st.DeleteSessionByID(ctx, lsOrigin.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("second DeleteSessionByID = %v, want ErrNotFound", err)
+	}
+	if _, err := st.DeleteSessionByID(ctx, 1<<40); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("DeleteSessionByID(unknown) = %v, want ErrNotFound", err)
+	}
+	// An expired row is invisible to the listing, so its id is not revocable
+	// either: an id nobody can see must not answer to guessing.
+	lsExpired := &store.Session{Username: "list-a", Role: "user", TokenHash: "list-a-expired", ExpiresAt: now.Add(-time.Minute)}
+	if err := st.CreateSession(ctx, lsExpired); err != nil {
+		t.Fatalf("CreateSession(list-a-expired): %v", err)
+	}
+	if _, err := st.DeleteSessionByID(ctx, lsExpired.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("DeleteSessionByID(expired) = %v, want ErrNotFound", err)
+	}
+
 	// The cut takes every row for the name — live and expired alike — and
 	// nobody else's; a second cut, or one for a name nobody holds, is 0 and
 	// not an error.

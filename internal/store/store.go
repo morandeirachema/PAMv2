@@ -1357,6 +1357,15 @@ type Session struct {
 	// TargetID binds a session-MFA ticket (scope "session_mfa", Phase 244)
 	// to the one target it was minted for; nil on every other session.
 	TargetID *int64 `json:"target_id,omitempty"`
+	// Remote and UserAgent record where the login was MINTED from (Phase 294):
+	// the client address as the server resolved it, and the client's own
+	// User-Agent, sanitised and bounded. They exist so a person looking at a
+	// list of logins can tell their laptop from one they do not recognise —
+	// nothing authorizes on them. UserAgent is client-supplied text and is
+	// evidence of nothing; Remote is as trustworthy as PAM_TRUSTED_PROXY_HOPS
+	// makes it. Both are empty on a row created before the columns existed.
+	Remote    string `json:"remote,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
 }
 
 // MFAEnrollment is a user's TOTP second factor. SecretEnc is the vault-encrypted
@@ -1973,6 +1982,13 @@ type LoginSessionStore interface {
 	// ListSessions returns all non-expired login sessions (newest first), so an
 	// admin can see and revoke active logins.
 	ListSessions(ctx context.Context) ([]Session, error)
+	// DeleteSessionByID removes ONE login session by its row id and returns the
+	// row it removed, or ErrNotFound (Phase 294). The id, not the token hash:
+	// the caller is somebody looking at a list, who has never held the token.
+	// Returning the row lets the caller audit whose login it was — and lets a
+	// self-service caller's ownership check and the delete be judged on the
+	// same row.
+	DeleteSessionByID(ctx context.Context, id int64) (*Session, error)
 	// DeleteSessionsByUsername revokes every login session for a username (e.g. a
 	// directory user disabled upstream, or a compromised account), returning how
 	// many were removed. It is idempotent — zero is not an error.

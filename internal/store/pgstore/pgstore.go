@@ -2931,9 +2931,9 @@ func (s *PGStore) GetBrokerAuditHead(ctx context.Context) (*store.BrokerAuditEve
 // CreateSession inserts a session, populating its ID and CreatedAt.
 func (s *PGStore) CreateSession(ctx context.Context, sess *store.Session) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO sessions (username, role, roles, scope, token_hash, expires_at, target_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at`,
-		sess.Username, sess.Role, sess.Roles, sess.Scope, sess.TokenHash, sess.ExpiresAt, sess.TargetID,
+		`INSERT INTO sessions (username, role, roles, scope, token_hash, expires_at, target_id, remote, user_agent)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, created_at`,
+		sess.Username, sess.Role, sess.Roles, sess.Scope, sess.TokenHash, sess.ExpiresAt, sess.TargetID, sess.Remote, sess.UserAgent,
 	).Scan(&sess.ID, &sess.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -2945,7 +2945,7 @@ func (s *PGStore) CreateSession(ctx context.Context, sess *store.Session) error 
 // or ErrNotFound.
 func (s *PGStore) GetSessionByTokenHash(ctx context.Context, tokenHashHex string) (*store.Session, error) {
 	return getOne(ctx, s.pool, scanSession,
-		`SELECT id, username, role, roles, scope, token_hash, created_at, expires_at, target_id
+		`SELECT `+sessionCols+`
 		 FROM sessions WHERE token_hash = $1 AND expires_at > now()`, tokenHashHex)
 }
 
@@ -2957,12 +2957,20 @@ func (s *PGStore) DeleteSession(ctx context.Context, tokenHashHex string) error 
 // ListSessions returns all non-expired login sessions, newest first.
 func (s *PGStore) ListSessions(ctx context.Context) ([]store.Session, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, username, role, roles, scope, token_hash, created_at, expires_at, target_id
+		`SELECT `+sessionCols+`
 		 FROM sessions WHERE expires_at > now() ORDER BY created_at DESC, id DESC`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, scanSession)
+}
+
+// DeleteSessionByID removes one non-expired session by id and returns it;
+// ErrNotFound if there is none. One statement, so the row returned is the row
+// deleted — two concurrent revocations of one id cannot both report success.
+func (s *PGStore) DeleteSessionByID(ctx context.Context, id int64) (*store.Session, error) {
+	return getOne(ctx, s.pool, scanSession,
+		`DELETE FROM sessions WHERE id = $1 AND expires_at > now() RETURNING `+sessionCols, id)
 }
 
 // DeleteSessionsByUsername revokes every session for a username, returning the count.
@@ -3470,9 +3478,14 @@ func scanProbeRule(row pgx.CollectableRow) (store.ProbeRule, error) {
 // scanSession maps one result row into a store.Session.
 func scanSession(row pgx.CollectableRow) (store.Session, error) {
 	var s store.Session
-	err := row.Scan(&s.ID, &s.Username, &s.Role, &s.Roles, &s.Scope, &s.TokenHash, &s.CreatedAt, &s.ExpiresAt, &s.TargetID)
+	err := row.Scan(&s.ID, &s.Username, &s.Role, &s.Roles, &s.Scope, &s.TokenHash, &s.CreatedAt, &s.ExpiresAt, &s.TargetID, &s.Remote, &s.UserAgent)
 	return s, err
 }
+
+// sessionCols is the column list scanSession reads, in its order. One
+// definition, so a column added to the table cannot be selected in one query
+// and forgotten in another (Phase 294 added the last two).
+const sessionCols = `id, username, role, roles, scope, token_hash, created_at, expires_at, target_id, remote, user_agent`
 
 // scanAgentKey maps one result row into a store.AgentKey.
 func scanAgentKey(row pgx.CollectableRow) (store.AgentKey, error) {
