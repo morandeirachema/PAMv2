@@ -5258,6 +5258,12 @@ ${notable.length ? `Lines the command deny list matches${timed ? `.  Type option
 ${notable.map((n, i) => `<tr><td>${timed ? opt("n" + i) : ""}</td><td class="cyan">${timed ? dur(n.at_seconds) : "-"}</td><td class="amber">${esc(n.pattern)}</td><td class="detail">${esc(n.line)}</td></tr>`).join("")}
 </table>${c.notable_truncated ? `<div class="amber indent">More lines matched than are shown.</div>` : ""}${c.truncated ? `<div class="amber indent">Only the first part of the recording was examined for matches.</div>` : ""}
 <input type="submit" hidden></form>` : found}
+${sm.session ? `
+What else session <span class="white">${esc(sm.session.id)}</span> wrote to the audit trail — joined on its session id, never on actor, target and time:
+<table>
+<tr><th>When</th><th>Actor</th><th>Action</th><th>Detail</th></tr>
+${(sm.session.events || []).map((e) => `<tr><td class="cyan">${fmtTime(e.ts)}</td><td>${esc(e.actor)}</td><td class="white">${esc(e.action)}</td><td class="detail">${esc(e.detail)}</td></tr>`).join("")}
+</table>${sm.session.truncated ? `<div class="amber indent">Not every row is shown: the session has more rows than fit, or began before the window this looks back over.</div>` : ""}` : `<div class="cyan indent">(The row that stamped this recording carries no session id — it predates Phase 297, or was written by a path that does not stamp one — so the session's other rows are not listed.)</div>`}
 ${fkeys("F3=Exit   F12=Back")}`;
         const list = document.getElementById("f-list");
         if (list) list.onsubmit = async (ev) => {
