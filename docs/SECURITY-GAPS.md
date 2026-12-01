@@ -1452,7 +1452,7 @@ Known boundaries, kept as they are:
 - A stopped run, and a plan's run, are the run's: a modern static key's run ends after 30 idle
   minutes, and with it its stop and its plans.
 
-### G69. A modern client's plan is stranded while it waits for its approver — open
+### G69. A modern client's plan is stranded while it waits for its approver — closed (Phase 61)
 
 Low. A plan is bound to the run that asked for it (Phase 58). A modern client on a static key
 has a run that ends after 30 minutes without a call (Phase 55): the next call is a new run. A
@@ -1463,6 +1463,13 @@ again, and the plan could not be used.
 
 Reproduced: a modern client asked for a plan and polled once; the idle cut fell between the two;
 once approved and collected, the plan's step answered `pending_approval` in a new run.
+
+*Closed:* a poll is a call of the run it is made in. `collect_result` and `withdraw_call` name,
+and so renew, the request's run before they are answered, as every other call does; a modern run
+lives while its agent waits on a human. A client that goes silent for 30 minutes still ends its
+run, and its plan with it, as documented. Proof: `api.TestPlanSurvivesWaitingInAModernRun` (the
+idle cut between the request and a poll; the approved plan's step runs in the plan's run). It
+fails on the code before, where the step parks again.
 
 ### G70. A half-made SQL Server login loses its record — open
 

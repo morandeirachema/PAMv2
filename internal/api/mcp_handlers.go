@@ -266,6 +266,12 @@ func (s *Server) agentMethods(id *agentid.Identity, run mcpRun) mcp.Dispatcher {
 			// broker's loop (Phase 45): their argument is a bearer, and they need no
 			// rule. See tool_parked.go.
 			if policy.ReservedTool(p.Name) {
+				// A poll is a call of the run it is made in (gap G69): a
+				// modern run, which idles out, must not while its agent waits
+				// on a human, or the plan it waits for is stranded in it.
+				if _, err := run.id(ctx); err != nil {
+					s.log.Warn("run not renewed by a poll", "agent", id.AgentName, "err", err)
+				}
 				return s.answerParked(ctx, id, p.Name, p.Arguments), nil
 			}
 			// A modern request's Mcp-Param headers must say what its arguments

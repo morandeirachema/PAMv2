@@ -526,3 +526,35 @@ func TestPlanEnds(t *testing.T) {
 		t.Fatalf("the host ran %q", got)
 	}
 }
+
+// TestPlanSurvivesWaitingInAModernRun (gap G69): a modern client on a static
+// key asks for a plan and waits for the human as the server tells it to, by
+// polling collect_result. Its run must not idle out while it polls: the plan,
+// bound to that run, must still be spendable once approved.
+func TestPlanSurvivesWaitingInAModernRun(t *testing.T) {
+	r := newParkedRigWith(t, planPolicy, nil)
+	asked := time.Now()
+	res := modernCall(r.mcpHarness, r.botKey, "cli-a", "request_plan", planOf("one restart", 30, planStep("ssh_exec", restartOn(1))))
+	if res["status"] != "pending_approval" {
+		t.Fatalf("request_plan: %v", res)
+	}
+	token, plan := res["resume_token"].(string), res["call_id"].(string)
+	run, _ := runOf(t, r.mcpHarness, plan)
+	time.Sleep(50 * time.Millisecond)
+	if res := modernCall(r.mcpHarness, r.botKey, "cli-a", "collect_result", map[string]any{"resume_token": token}); res["status"] != "pending_approval" {
+		t.Fatalf("polling: %v", res)
+	}
+	// The idle cut falls after the request and before the poll: a run that
+	// was only polled in since is still in use.
+	if _, err := r.st.SweepModernRuns(t.Context(), asked.Add(25*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	r.approveAs(r.bob, plan, 200)
+	if res := modernCall(r.mcpHarness, r.botKey, "cli-a", "collect_result", map[string]any{"resume_token": token}); res["status"] != "executed" {
+		t.Fatalf("collecting the plan: %v", res)
+	}
+	step := modernCall(r.mcpHarness, r.botKey, "cli-a", "ssh_exec", restartOn(1))
+	if got, _ := runOf(t, r.mcpHarness, step["call_id"].(string)); step["status"] != "executed" || got != run {
+		t.Fatalf("the step after waiting: %v (run %q, the plan's %q)", step, got, run)
+	}
+}
