@@ -45,24 +45,6 @@
     },
     {
       "vendor": "BeyondTrust",
-      "name": "Identity Security Insights 26.04.1 changelog (its threat-detection line; not covered by the Tier 11 pass)",
-      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-04-1",
-      "placeholder": "is coming later"
-    },
-    {
-      "vendor": "BeyondTrust",
-      "name": "Identity Security Insights 26.08.1 changelog (its threat-detection line; not covered by the Tier 11 pass)",
-      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-08-1",
-      "placeholder": "is coming later"
-    },
-    {
-      "vendor": "BeyondTrust",
-      "name": "Identity Security Insights 26.10.1 changelog (its threat-detection line; not covered by the Tier 11 pass)",
-      "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-10-1",
-      "placeholder": "is coming later"
-    },
-    {
-      "vendor": "BeyondTrust",
       "name": "Identity Security Insights 26.12.1 changelog",
       "url": "https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-12-1",
       "placeholder": "is coming later"
