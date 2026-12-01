@@ -1471,7 +1471,7 @@ run, and its plan with it, as documented. Proof: `api.TestPlanSurvivesWaitingInA
 idle cut between the request and a poll; the approved plan's step runs in the plan's run). It
 fails on the code before, where the step parks again.
 
-### G70. A half-made SQL Server login loses its record — open
+### G70. A half-made SQL Server login loses its record — closed (Phase 61)
 
 Low. A per-call login is recorded as a pending drop before it is made, so that none outlives its
 record (Phase 60). But `CreateLogin` tried to undo a creation that failed and ignored whether the
@@ -1482,6 +1482,14 @@ which was the call's alone, but it is exactly the standing login Phase 60 remove
 
 Reproduced: a creation failing half way, with its undo failing, in `mssqltest`. The login stayed
 on the server and no pending drop was left.
+
+*Closed:* the caller owns the cleanup. `CreateLogin` no longer undoes anything itself; after a
+creation that fails, `db_query` drops whatever is there (`DropLogin` finishes a half-made login)
+through the same `dropMinted` the call's own drop uses, and the record is forgotten only when that
+drop succeeds. Otherwise it is recorded, alerted and left to the sweep. Proof:
+`api.TestMSSQLLoginHalfMadeIsRecorded` (`mssqltest.FailCreates` makes the login and then fails;
+the first drop fails; the record stays and the sweep drops the login). It fails on the code
+before, where no record is left.
 
 ### G71. A parked call or a plan's step survives a re-pin of its upstream tool — open
 

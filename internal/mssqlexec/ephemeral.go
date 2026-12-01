@@ -113,14 +113,15 @@ func (c Config) admin(ctx context.Context, e Ephemeral, batch string) error {
 	return nil
 }
 
-// CreateLogin mints the call's login and user in the template role. A
-// creation that fails part way is undone before the error is returned.
+// CreateLogin mints the call's login and user in the template role. SQL
+// Server runs a batch's statements one by one, so a creation that fails part
+// way may leave the login made: the caller drops it (DropLogin finishes
+// whatever is there) and keeps its record until that succeeds (gap G70).
 func (c Config) CreateLogin(ctx context.Context, e Ephemeral) error {
 	if err := e.check(); err != nil {
 		return err
 	}
 	if err := c.admin(ctx, e, e.CreateBatch()); err != nil {
-		_ = c.admin(context.WithoutCancel(ctx), e, e.DropBatch())
 		return fmt.Errorf("mssql: minting the call's login: %w", err)
 	}
 	return nil

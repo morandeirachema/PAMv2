@@ -443,3 +443,26 @@ func (l *listTogether) ListPendingDrops(ctx context.Context) ([]store.PendingDro
 	}
 	return rows, err
 }
+
+// TestMSSQLLoginHalfMadeIsRecorded (gap G70): a creation that fails half way
+// (the login made, its user refused) and whose undo fails too leaves a login
+// on the server; its record must stay, so the sweep drops it.
+func TestMSSQLLoginHalfMadeIsRecorded(t *testing.T) {
+	r := newSQLRig(t)
+	r.sql.FailCreates(1)
+	r.sql.FailDrops(1)
+	if res := r.query(); res["status"] != "failed" {
+		t.Fatalf("a call whose login could not be made: %v", res)
+	}
+	left := r.sql.Logins()
+	if len(left) != 1 {
+		t.Fatalf("the server holds %v", left)
+	}
+	pending, _ := r.st.ListPendingDrops(t.Context())
+	if len(pending) != 1 || pending[0].Login != left[0].Login {
+		t.Fatalf("the half-made login %s is not recorded: %+v", left[0].Login, pending)
+	}
+	if n, err := r.server.SweepPendingDrops(t.Context(), time.Now().Add(time.Minute)); err != nil || n != 1 || len(r.sql.Logins()) != 0 {
+		t.Fatalf("the sweep dropped %d (%v); the server holds %v", n, err, r.sql.Logins())
+	}
+}
