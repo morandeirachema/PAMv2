@@ -506,6 +506,116 @@ func (s *Server) searchOneRecording(ctx context.Context, name, query string) (re
 	return res, res.Matches > 0
 }
 
+// recordingSummaryOut is GET /api/recordings/{name}/summary: the facts the
+// audit trail holds about a recording, then what the recording says about
+// itself.
+type recordingSummaryOut struct {
+	Name     string    `json:"name"`
+	Kind     string    `json:"kind"`
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+	SHA256   string    `json:"sha256"`
+	// Audited / Imported are playback's own verdicts, computed the same way:
+	// a row stamped this file with this hash, or an archive import vouches
+	// for it.
+	Audited  bool   `json:"audited"`
+	Imported bool   `json:"imported"`
+	Target   string `json:"target,omitempty"`
+	Actor    string `json:"actor,omitempty"`
+	// Patterns is how many deny patterns the content was examined against.
+	// Zero means nothing was looked for — an empty `notable` then says
+	// nothing about the session, and a reader must be able to tell.
+	Patterns int `json:"patterns"`
+	// Content is nil for a kind with no text to read (a desktop recording, a
+	// captured file): the facts above are then the whole summary.
+	Content *recording.Summary `json:"content,omitempty"`
+}
+
+// recordingSummary answers "what is in this recording?" without replaying it
+// (Phase 296): duration, volume, the longest quiet stretch, and the lines of
+// its output that the deployment's command deny patterns match, each with the
+// time to seek the player to.
+//
+// It is the look back over the one place command control cannot see. A deny
+// pattern refuses a discrete command on the exec, WinRM and SQL paths and is
+// never applied inside an interactive PTY (a deliberate limit, not a gap); a
+// recording of that PTY is where the same patterns can be run after the fact.
+// What they find is a place to look, not a verdict — see recording/summary.go.
+//
+// Everything is derived from the file and the row that stamped it. The other
+// audit rows of the same session are NOT joined in: they carry no session
+// id, and matching them by actor, target and time would misattribute two
+// concurrent sessions.
+func (s *Server) recordingSummary(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !recordingNameRe.MatchString(name) {
+		writeError(w, http.StatusUnprocessableEntity, "not a recording name")
+		return
+	}
+	f, err := os.Open(filepath.Join(s.recordingDir, name)) // #nosec G304 -- name is validated against recordingNameRe above and joined under the recording directory
+	if err != nil {
+		writeError(w, http.StatusNotFound, "no such recording")
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		writeError(w, http.StatusNotFound, "no such recording")
+		return
+	}
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, io.NewSectionReader(f, 0, fi.Size())); err != nil {
+		writeError(w, http.StatusInternalServerError, "recording unreadable")
+		return
+	}
+	sum := hex.EncodeToString(hasher.Sum(nil))
+	out := recordingSummaryOut{
+		Name: name, Kind: recordingKind(name), Size: fi.Size(), Modified: fi.ModTime().UTC(), SHA256: sum,
+		Patterns: s.cmdGuard.Size(),
+	}
+	out.Audited = s.recordingStamped(r.Context(), recordingAuditActionList, name, sum)
+	out.Imported = !out.Audited && s.recordingStamped(r.Context(), []string{"recording.imported"}, name, sum)
+	who := s.recordingOwners(r, map[string]bool{name: true})[name]
+	out.Target, out.Actor = who[0], who[1]
+
+	// Only the two kinds that are text. A sealed one is decrypted exactly as
+	// playback decrypts it; an authentication failure is an error, never an
+	// empty summary.
+	if out.Kind == "asciicast" || out.Kind == "transcript" {
+		pr, oerr := recording.Open(r.Context(), io.NewSectionReader(f, 0, fi.Size()), s.vault, name)
+		if oerr != nil {
+			s.log.Error("recording summary: open", "file", name, "err", oerr)
+			writeError(w, http.StatusInternalServerError, "recording could not be decrypted")
+			return
+		}
+		var content recording.Summary
+		if out.Kind == "asciicast" {
+			content, err = recording.SummarizeASCIICast(pr, recordingSearchMaxBytes, s.cmdGuard)
+		} else {
+			content, err = recording.SummarizeLines(pr, recordingSearchMaxBytes, s.cmdGuard)
+		}
+		if err != nil {
+			s.log.Error("recording summary: read", "file", name, "err", err)
+			writeError(w, http.StatusInternalServerError, "recording could not be read")
+			return
+		}
+		out.Content = &content
+	}
+
+	// Fail CLOSED before anything is disclosed, as search does: the notable
+	// lines are verbatim session content, and an audit outage must not make
+	// every recording summarizable with no record of who looked.
+	notable := 0
+	if out.Content != nil {
+		notable = len(out.Content.Notable)
+	}
+	if !s.mustAudit(w, r.Context(), "session.summary",
+		fmt.Sprintf("file:%s sha256:%s audited:%t patterns:%d notable:%d", name, sum, out.Audited, out.Patterns, notable)) {
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // truthyParam reads an affirmative query-string flag. Deliberately explicit:
 // a flag that treats "0" and "false" as set is a footgun in a URL an auditor
 // types by hand.

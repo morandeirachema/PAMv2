@@ -274,6 +274,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/recordings/archive", s.authz(auth.CapManageUsers, s.importRecordingArchive))
 	s.mux.Handle("POST /api/recordings/purge", s.authz(auth.CapManageUsers, s.purgeRecordingArchive))
 	s.mux.Handle("GET /api/recordings/{name}", s.authz(auth.CapReadAudit, s.playRecording))
+	s.mux.Handle("GET /api/recordings/{name}/summary", s.authz(auth.CapReadAudit, s.recordingSummary)) // Phase 296: what is in it, without replaying it
 
 	// Recording collections (Phase 295): a named set of recordings with its
 	// own readers. Managing one hands out access to recordings, so it takes
