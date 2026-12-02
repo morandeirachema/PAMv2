@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–311 + the 2026-07 hardening passes.
+> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–312 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1272,6 +1272,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Phase 312 (Insights 26.11): `api/risk_export.go` (`writeRiskCSV`); `reviewRisk` gains `actors`. |
 | 2026-12-02 | Phase 311 (Tier 13): `report.WorkloadSubjectUnpinned`, check `workload_binding_unpinned`; `.github/scripts/vendor-watch.sh` `indexes`. |
 | 2026-12-02 | Phase 310 (audit, completed): `api.mayEndLogins` refuses a non-administrator when no role was judged. |
 | 2026-12-02 | Phase 309 (audit, continued): `analytics.secretDeliveryActions` gains `credential.totp`; console screen `dlunlock` (state `dlockAsk`) in `web/static/index.html`. |

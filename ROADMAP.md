@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–311 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–312 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,32 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 312 — Findings reviewed together, and exported (Tier 13, rows 4–5) ✅
+
+*Two rows from BeyondTrust Identity Security Insights 26.11: one status and
+comment applied to every selected finding, and a Findings Explorer whose CSV
+carries each finding's remediation for the team that has to act. PAMv1
+reviewed one actor's finding per request and served findings as JSON only.*
+
+- [x] **Several reviews in one request.** `POST /api/analytics/reviews` takes
+  `actors` (1–100) in place of `actor`. It is one `analytics.review` row per
+  actor at that actor's own score, so staleness and every later read work as
+  before. It is checked whole first: a list that names the caller, repeats an
+  actor or names one with no finding records nothing. A part-way audit
+  failure answers `503` with how many rows stand.
+- [x] **Findings as CSV.** `GET /api/analytics/risk?format=csv`, under the
+  same filters: one row per finding and signal, with technique, NIST
+  controls, meaning, numbered remediation, the standing review and first and
+  last seen. Formula-shaped cells are neutralised (an actor is whatever name a
+  failed login presented), and each export is audited
+  `report.view report:risk`.
+- [x] **Console**: 7 on several Risk Analytics rows opens one form for all;
+  F9 downloads the CSV. Both driven in headless Chrome.
+- [x] **Living docs**: README Tier 13, ADMIN-GUIDE §9.7, low-level (§5,
+  change log), high-level, CODE-GUIDE, docs hub, CHANGELOG.
 
 ---
 
@@ -14720,15 +14746,14 @@ Buildable without external infrastructure, each deferred by the phase named.
   and the atomic spend refuse any other presenter as if the token did not
   exist. The last finding of the 2026-08-26 audit; that report is now closed
   in full.
-- **README Tier 13's four open rows** (Phase 311, BeyondTrust's 2026
+- **README Tier 13's open rows** (Phase 311, BeyondTrust's 2026
   changelogs), each checked against the code: **more than one trusted
   workload issuer** (`PAM_APP_OIDC_ISSUER` takes one; Workload Credentials
   trusts GitHub, Kubernetes and custom issuers side by side); **a
   source-network allowlist for the whole deployment** (per-user CIDR lists
   only, Phase 118 — a firewall does it for a self-hosted install, which is
-  why it is a row); **risk findings exported as CSV with their
-  remediation** (Insights 26.11's Findings Explorer); and **reviewing many
-  findings at once** (Insights 26.11; Phase 307 reviews one actor's).
+  why it is a row). ~~Risk findings exported as CSV with their remediation~~
+  and ~~reviewing many findings at once~~ — ✅ Phase 312.
 
 #### 3b. The AI-agent broker batch (2026-08-17/18 research)
 

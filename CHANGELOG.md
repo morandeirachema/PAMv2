@@ -20,6 +20,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Risk findings, several at once and as a spreadsheet** (Phase 312).
+  `POST /api/analytics/reviews` takes `actors` to review up to 100
+  findings together (console: 7 on several rows), and
+  `GET /api/analytics/risk?format=csv` (console: F9) exports one row per
+  finding and signal with its remediation and standing review.
 - **Applications any pull request can authenticate as are reported**
   (Phase 311). The hygiene report's ninth check, `workload_binding_unpinned`,
   names every application bound to GitHub's pull-request subject, and
