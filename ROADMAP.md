@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–308 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–309 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -149,6 +149,57 @@ the headline deferrals are:
 
 ---
 
+## Phase 309 — The audit of Tiers 11 and 12, continued ✅
+
+*Phase 308 named what it had not read; the goal it was serving — audit and
+verify everything built from the Magic Quadrant Leaders' 2026 releases — was
+not met until that was read too. Two more defects, each reproduced first.
+**No migration**, route, store method or environment variable. A fresh look
+for the Leaders' announcements found nothing dated after the 2026-12-01
+pass.*
+
+- [x] **A TOTP code is a delivery, for `vault_sweep`.** Phase 293's signal
+  counts the distinct credentials an actor takes out as data — reveals and
+  checkouts. Phase 298 then added a third way, the current code of a
+  vaulted second factor, and the signal was not told: the codes of every
+  vaulted factor could be collected in one window and score nothing.
+  `credential.totp` now counts, by credential
+  (`TestVaultSweepCountsOneTimeCodes`).
+- [x] **The console asks for a DoubleLock password.** It never sent
+  `X-DoubleLock-Password`, so options 5 (reveal), 6 (checkout) and — since
+  308 — 11 (code) failed on a DoubleLocked credential, and option 10 tried to
+  lift the lock with a bare `DELETE` that the server refuses for want of the
+  password. The four now open *Second Password Required* (masked) and send
+  it. **Driven in headless Chrome** over the DevTools protocol: a wrong then
+  a right password on reveal, a code, a checkout, removal, an unlocked
+  credential revealing with no prompt, and no page exceptions.
+- [x] **Living docs**: low-level (analytics, §4, change log), high-level,
+  ADMIN-GUIDE §4, §7, §9.7, CODE-GUIDE, docs hub, README Tier 11 row 2,
+  CHANGELOG.
+
+Read and found sound, completing what 308 listed as unread:
+
+- **The store.** Migrations `0069`–`0073`; the secret-version methods
+  (insert and prune in one transaction, a single-statement take so two
+  restores cannot both win); the collection methods and the one predicate,
+  `RecordingCollection.Admits`, that both the list and the replay route use.
+- **The proxies.** All three listeners admit through `admit()`; the SSH
+  proxy authenticates by password only, so no key or certificate path skips
+  the justification prompt; the database proxies refuse a target that needs
+  a reason; every one picks only login credentials.
+- **The session id (297, 300).** Every operator-typed value in a proxy row
+  goes through `strconv.Quote`, so a typed `session:<id>` is never a
+  top-level field and cannot attach a row to someone else's session.
+- **The hygiene report (306).** A failed password is audited under the
+  quoted name, which never matches a username, and second-factor failures
+  are excluded, so failing logins cannot make an unused administrator look
+  used.
+- **The vendor watch (299).** It opens issues only on schedule or by hand,
+  never from a pull request; the issue body holds the baseline's URLs, never
+  page content.
+
+---
+
 ## Phase 308 — An audit of Tiers 11 and 12, and what it found ✅
 
 *The goal set for this phase: audit and verify everything PAMv1 built from
@@ -222,7 +273,8 @@ report's eight checks; nobody reviewing their own finding.
 
 Not read, and so not vouched for by this phase: the console's JavaScript
 beyond the menu numbers the catalog cites, the PostgreSQL store's SQL for
-the new tables, and `vault_sweep` (Phase 293) beyond its tests.
+the new tables, and `vault_sweep` (Phase 293) beyond its tests — all read
+in Phase 309.
 
 ---
 

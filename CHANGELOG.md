@@ -171,6 +171,12 @@ file records **releases**: the tagged, signed points you can actually deploy.
 - **A risk review is reported only once it is recorded** (Phase 308). With
   the audit store unavailable, `POST /api/analytics/reviews` answered `201`
   for a review that was never written; it now answers `503`.
+- **A TOTP code counts toward `vault_sweep`** (Phase 309). The one-time
+  codes of many different TOTP credentials in one window now score like
+  reveals; before, they scored nothing.
+- **The console can use a DoubleLocked credential** (Phase 309). Reveal,
+  checkout, one-time code and removing the lock now ask for the second
+  password; before, the console never sent it and all four failed.
 - **Endpoint agents and vendor logins count as minted access** (Phase 308).
   `access_minting` now includes `endpoint_agent.create` and
   `vendor.create`. Expect the signal where an administrator registers
