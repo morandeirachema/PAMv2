@@ -363,9 +363,17 @@ var (
 	// every deploy, which is how a signal gets ignored. And a JIT injection
 	// through the proxy is not a delivery at all: the secret goes to the
 	// target, never to the operator.
+	//
+	// `credential.totp` joined in Phase 309. Phase 298 made the current code
+	// of a vaulted TOTP seed a third way to take usable access out — the
+	// code is the second factor of the account it protects — and this map,
+	// written before it, did not know: the codes of every vaulted factor
+	// could be collected in one window and score nothing. Counted by
+	// credential like the other two.
 	secretDeliveryActions = map[string]bool{
 		"credential.reveal":   true,
 		"credential.checkout": true,
+		"credential.totp":     true,
 	}
 	// mintingActions are the ways an authenticated actor leaves behind a
 	// credential that authenticates WITHOUT them: the value is the kind of
