@@ -81,6 +81,12 @@ func TestEveryHygieneCheckFires(t *testing.T) {
 			{Name: "lapsed", CreatedAt: hyOld, ExpiresAt: &past},
 			{Name: "brand-new", CreatedAt: hyUntil.AddDate(0, 0, -1)},
 		},
+		Apps: []store.AppKey{
+			{Name: "pr-checks", OIDCSubject: "repo:acme/web:pull_request"},
+			{Name: "deploy", OIDCSubject: "repo:acme/web:ref:refs/heads/main"},
+			{Name: "old-pr", OIDCSubject: "repo:acme/old:pull_request", Disabled: true},
+			{Name: "keyed", OIDCSubject: ""},
+		},
 		Events: []store.AuditEvent{
 			signIn("active1"), signIn("active2"), signIn("active3"), signIn("active4"),
 			signIn("nofactor"), signIn("fromdirectory"),
@@ -106,6 +112,7 @@ func TestEveryHygieneCheckFires(t *testing.T) {
 		"administrator_token_never_expires":   {"forever"},
 		"shared_administrator_key_in_use":     {BootstrapActor},
 		"dormant_agent_key":                   {"never-used", "went-quiet"},
+		"workload_binding_unpinned":           {"pr-checks"},
 	}
 	if len(h.Findings) != len(want) {
 		t.Fatalf("%d findings, want %d: %+v", len(h.Findings), len(want), h.Findings)
@@ -173,6 +180,7 @@ func TestHygieneFindingsAreComplete(t *testing.T) {
 			admin("g", func(a *Administrator) { a.User.Active = false }),
 		},
 		AgentKeys: []store.AgentKey{{Name: "k", CreatedAt: hyOld, LastUsedAt: &stale}},
+		Apps:      []store.AppKey{{Name: "pr", OIDCSubject: "repo:o/r:pull_request"}},
 		Events:    []store.AuditEvent{signIn("a"), signIn(BootstrapActor)},
 		Since:     hySince, Until: hyUntil,
 	})
@@ -210,5 +218,28 @@ func TestNotOwnActivityNamesTheRowsAStrangerCanWrite(t *testing.T) {
 	got := strings.Join(NotOwnActivity(), ",")
 	if got != "api.auth_failed,login,login.challenge,login.failed,proxy.auth_failed" {
 		t.Fatalf("NotOwnActivity() = %s", got)
+	}
+}
+
+// TestWorkloadSubjectUnpinned is Phase 311's rule for GitHub subjects: a
+// pull-request subject that pins neither a ref nor an environment is
+// unpinned; every other shape, and every other issuer's subject, is not
+// judged as one.
+func TestWorkloadSubjectUnpinned(t *testing.T) {
+	cases := map[string]bool{
+		"repo:acme/web:pull_request":                       true,
+		"repo:acme/web:ref:refs/heads/main":                false,
+		"repo:acme/web:ref:refs/tags/v1.2.0":               false,
+		"repo:acme/web:environment:production":             false,
+		"repo:acme/web:environment:pull_request":           false, // an environment that happens to be named so
+		"system:serviceaccount:payments:deployer":          false,
+		"0f3c9a7e-1d2b-4c5d-9e8f-7a6b5c4d3e2f":             false,
+		"repo:acme/web":                                    false,
+		"repository_owner:acme:repo:acme/web:pull_request": false, // a custom template; judged only in GitHub's default shape
+	}
+	for sub, want := range cases {
+		if got := WorkloadSubjectUnpinned(sub); got != want {
+			t.Errorf("WorkloadSubjectUnpinned(%q) = %v, want %v", sub, got, want)
+		}
 	}
 }

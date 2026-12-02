@@ -176,8 +176,8 @@ func TestTheHygieneReportJudgesAdministratorsThroughTheRealStore(t *testing.T) {
 	if notJudged["dormant_administrator"] != float64(2) || notJudged["dormant_agent_key"] != float64(1) {
 		t.Errorf("not_judged = %v", notJudged)
 	}
-	if len(m["checks"].([]any)) != 8 {
-		t.Errorf("checks = %v, want all eight named", m["checks"])
+	if len(m["checks"].([]any)) != 9 {
+		t.Errorf("checks = %v, want all nine named", m["checks"])
 	}
 	auditHas(t, st, "report.view", "report:hygiene days:30 administrators:2 findings:4")
 
