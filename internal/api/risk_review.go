@@ -55,6 +55,8 @@ const (
 	// is refused rather than truncated: a truncated name would be a review
 	// of nobody.
 	maxReviewActorBytes = 256
+	// maxReviewActors bounds one bulk review (Phase 312).
+	maxReviewActors = 100
 )
 
 // riskReview is the standing judgment of one actor's finding.
@@ -152,21 +154,50 @@ func withReviews(findings []analytics.Finding, reviews map[string]riskReview) []
 }
 
 // reviewRisk is POST /api/analytics/reviews: record a judgment of one actor's
-// current finding. Body: {"actor", "status", "reason", "hours"}.
+// current finding — or, with "actors", of several at once (Phase 312, after
+// BeyondTrust Insights 26.11's bulk status update). Body: {"actor" | "actors",
+// "status", "reason", "hours"}.
+//
+// A bulk review is the same review written once per actor: one
+// `analytics.review` row each, at that actor's own score, so every later read
+// and every staleness check works exactly as for a single one. It is all or
+// nothing up to the writing: every actor is checked first — none may be the
+// caller, each must have a finding now — and nothing is written if one fails.
 func (s *Server) reviewRisk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Actor  string `json:"actor"`
-		Status string `json:"status"`
-		Reason string `json:"reason"`
-		Hours  int    `json:"hours"`
+		Actor  string   `json:"actor"`
+		Actors []string `json:"actors"`
+		Status string   `json:"status"`
+		Reason string   `json:"reason"`
+		Hours  int      `json:"hours"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	in.Reason = strings.Join(strings.Fields(in.Reason), " ")
+	bulk := in.Actors != nil
+	actors := in.Actors
+	if !bulk {
+		actors = []string{in.Actor}
+	}
+	seen := map[string]bool{}
+	for _, a := range actors {
+		if a == "" || len(a) > maxReviewActorBytes {
+			writeError(w, http.StatusUnprocessableEntity, "actor is required")
+			return
+		}
+		if seen[a] {
+			writeError(w, http.StatusUnprocessableEntity, "actors must not repeat")
+			return
+		}
+		seen[a] = true
+	}
 	switch {
-	case in.Actor == "" || len(in.Actor) > maxReviewActorBytes:
-		writeError(w, http.StatusUnprocessableEntity, "actor is required")
+	case bulk && in.Actor != "":
+		writeError(w, http.StatusUnprocessableEntity, "give actor or actors, not both")
+		return
+	case len(actors) == 0 || len(actors) > maxReviewActors:
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("actors must name 1 to %d actors", maxReviewActors))
 		return
 	case !validReviewStatus(in.Status):
 		writeError(w, http.StatusUnprocessableEntity, "status must be expected, investigating, confirmed or open")
@@ -186,8 +217,8 @@ func (s *Server) reviewRisk(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	// Nobody reviews a finding about themselves. Checked before the finding
 	// is looked up, so the refusal does not say whether there is one.
-	if p := principalFrom(ctx); p != nil && p.Name == in.Actor {
-		s.audit(ctx, "analytics.review_denied", "actor:"+auditField(in.Actor, maxReviewActorBytes)+" reason:self")
+	if p := principalFrom(ctx); p != nil && seen[p.Name] {
+		s.audit(ctx, "analytics.review_denied", "actor:"+auditField(p.Name, maxReviewActorBytes)+" reason:self")
 		writeError(w, http.StatusForbidden, "a finding about you is reviewed by someone else")
 		return
 	}
@@ -198,30 +229,54 @@ func (s *Server) reviewRisk(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	var found *analytics.Finding
+	current := map[string]analytics.Finding{}
 	for _, f := range s.analytics.Score(events) {
-		if f.Actor == in.Actor {
-			found = &f
-			break
+		current[f.Actor] = f
+	}
+	for _, a := range actors {
+		if _, ok := current[a]; !ok {
+			msg := "no finding for that actor in the current window"
+			if bulk {
+				msg = "no finding in the current window for " + a + "; nothing was recorded"
+			}
+			writeError(w, http.StatusNotFound, msg)
+			return
 		}
 	}
-	if found == nil {
-		writeError(w, http.StatusNotFound, "no finding for that actor in the current window")
-		return
-	}
 	until := now.Add(time.Duration(in.Hours) * time.Hour).UTC().Truncate(time.Second)
-	// Fail closed: the row IS the review (there is no table behind it), so a
-	// row that was not written is a review that does not exist, and the
-	// answer must not say otherwise (Phase 308).
-	if !s.mustAudit(w, ctx, riskReviewAction, fmt.Sprintf("actor:%s status:%s score:%d level:%s until:%s reason:%s",
-		auditField(in.Actor, maxReviewActorBytes), in.Status, found.Score, found.Level, until.Format(time.RFC3339), auditField(in.Reason, maxReviewReasonRunes*4))) {
-		return
-	}
 	by := ""
 	if p := principalFrom(ctx); p != nil {
 		by = p.Name
 	}
-	writeJSON(w, http.StatusCreated, riskReview{
-		Status: in.Status, Reason: in.Reason, By: by, At: now.UTC(), Until: until, Score: found.Score,
-	})
+	out := make([]reviewedOut, 0, len(actors))
+	for i, a := range actors {
+		found := current[a]
+		// Fail closed: the row IS the review (there is no table behind it),
+		// so a row that was not written is a review that does not exist, and
+		// the answer must not say otherwise (Phase 308). In a bulk review the
+		// rows already written stand, and the answer says how many.
+		if err := s.auditAs(ctx, actorFrom(ctx), riskReviewAction, fmt.Sprintf("actor:%s status:%s score:%d level:%s until:%s reason:%s",
+			auditField(a, maxReviewActorBytes), in.Status, found.Score, found.Level, until.Format(time.RFC3339), auditField(in.Reason, maxReviewReasonRunes*4))); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"error":    "audit log unavailable; a review is its audit row, so the rest were not recorded",
+				"recorded": i,
+			})
+			return
+		}
+		out = append(out, reviewedOut{Actor: a, riskReview: riskReview{
+			Status: in.Status, Reason: in.Reason, By: by, At: now.UTC(), Until: until, Score: found.Score,
+		}})
+	}
+	if !bulk {
+		writeJSON(w, http.StatusCreated, out[0].riskReview)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"reviews": out, "recorded": len(out)})
+}
+
+// reviewedOut is one review of a bulk review's answer: the actor it is about
+// and the review recorded.
+type reviewedOut struct {
+	Actor string `json:"actor"`
+	riskReview
 }

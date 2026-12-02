@@ -5312,7 +5312,7 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Hygiene report   F9=Download connections CSV 
 Behavioral risk over the recent audit window — every point traces to a named
 signal (break-glass, blocked commands, auth failures, off-hours, velocity).
 <span class="cyan">F6 explains each signal: what it is evidence of, and what to do about it.</span>
-Type options, press Enter.  <span class="cyan">7=Review (record your judgment of a finding: it changes no score and stops no response)</span>
+Type options, press Enter.  <span class="cyan">7=Review (record your judgment of a finding: it changes no score and stops no response; type 7 on several rows to review them together)</span>
 
 <form id="f-filter" class="indent">
 <label>Minimum level . . . :  <select name="min">${["", "medium", "high", "critical"].map((l) => `<option value="${l}"${riskMin === l ? " selected" : ""}>${l || "(all)"}</option>`).join("")}</select>   Window (min) . . :  <input name="win" size="6" inputmode="numeric" value="${esc(riskWin)}" placeholder="default">   <span class="cyan">Enter=Rescore</span></label>
@@ -5327,11 +5327,16 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Signal reference   F12=Cancel")}`;
         const fl = document.getElementById("f-list");
         if (fl) fl.onsubmit = (ev) => {
           ev.preventDefault();
+          // Several rows marked 7 are reviewed together (Phase 312): one
+          // status and reason, recorded once per finding at its own score.
+          const picked = [];
           for (const [i, f] of (r.findings || []).entries()) {
             const o = optVal(ev.target, "f" + i);
-            if (o === "7") { riskReviewOf = f; go("riskreview"); return; }
-            else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            if (o === "7") picked.push(f);
+            else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); render(); return; }
           }
+          if (picked.length === 1) { riskReviewOf = picked[0]; go("riskreview"); return; }
+          if (picked.length > 1) { riskReviewOf = { bulk: picked }; go("riskreview"); return; }
           render();
         };
         document.getElementById("f-filter").onsubmit = async (ev) => {
@@ -5347,12 +5352,16 @@ ${fkeys("F3=Exit   F5=Refresh   F6=Signal reference   F12=Cancel")}`;
         back = "risk";
         const f = riskReviewOf || { signals: [] };
         const v = f.review;
-        term.innerHTML = `${head("PAMRISKRVW", "Review Risk Finding")}
-<div class="indent">Actor  . . . . . . :  <span class="white">${esc(f.actor)}</span>
+        const many = f.bulk || null;
+        term.innerHTML = `${head("PAMRISKRVW", many ? `Review ${many.length} Risk Findings` : "Review Risk Finding")}
+${many ? `<div class="indent">One status and reason, recorded for each finding at its own score:
+<table><tr><th>Actor</th><th>Score</th><th>Level</th><th>Standing review</th></tr>
+${many.map((x) => `<tr><td class="white">${esc(x.actor)}</td><td>${esc(x.score)}</td><td>${esc(x.level)}</td><td>${x.review ? esc(x.review.status) + (x.review.stale ? " (stale)" : "") : "-"}</td></tr>`).join("")}
+</table></div>` : `<div class="indent">Actor  . . . . . . :  <span class="white">${esc(f.actor)}</span>
 Score / level  . . :  ${esc(f.score)} / ${esc(f.level)}
 Signals  . . . . . :  <span class="cyan">${esc((f.signals || []).map((s) => `${s.name}=${s.points}`).join(" "))}</span>
 Standing review  . :  ${v ? `${esc(v.status)}${v.stale ? ` — STALE, made at score ${esc(v.score)}` : ""}, by ${esc(v.by)} on ${fmtTime(v.at)}, until ${fmtTime(v.until)}` : "(none)"}${v ? `
-Its reason . . . . :  <span class="cyan">${esc(v.reason)}</span>` : ""}</div>
+Its reason . . . . :  <span class="cyan">${esc(v.reason)}</span>` : ""}</div>`}
 
 A review is a record of your judgment. It changes no score, silences no alert and stops
 no automated response; it expires, and it is marked stale if the score rises.
@@ -5366,10 +5375,12 @@ no automated response; it expires, and it is marked stale if the score rises.
 ${fkeys("Enter=Record   F3=Exit   F12=Cancel")}`;
         document.getElementById("f-review").onsubmit = async (ev) => {
           ev.preventDefault();
-          const body = { actor: f.actor, status: ev.target.status.value, reason: ev.target.reason.value.trim(), hours: parseInt(ev.target.hours.value, 10) || 0 };
+          const body = { status: ev.target.status.value, reason: ev.target.reason.value.trim(), hours: parseInt(ev.target.hours.value, 10) || 0 };
+          if (many) body.actors = many.map((x) => x.actor); else body.actor = f.actor;
           try {
-            await api("POST", "/api/analytics/reviews", body);
-            say(`REVIEW RECORDED: ${String(f.actor).toUpperCase()} IS ${body.status.toUpperCase()}.`);
+            const res = await api("POST", "/api/analytics/reviews", body);
+            say(many ? `${res.recorded} REVIEWS RECORDED: ${many.map((x) => String(x.actor).toUpperCase()).join(", ")} ARE ${body.status.toUpperCase()}.`
+                     : `REVIEW RECORDED: ${String(f.actor).toUpperCase()} IS ${body.status.toUpperCase()}.`);
             await openRisk();
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
