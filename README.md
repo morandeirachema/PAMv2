@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–313, and **every phase has shipped**, and the current
+runs 0–227 and 229–314, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–313, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–314, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -705,7 +705,7 @@ struck as phases ship.
 | ~~**TOTP secrets on a credential**~~ **✅ shipped (Phase 298)** | BeyondTrust Password Safe 26.3: a time-based one-time-password secret stored on a credential, its current code viewed or retrieved | `secret_type: "totp"` vaults the seed (or an `otpauth://` URI) and `POST /api/credentials/{id}/totp` returns the current code and until when it is good, behind the same gates as reveal. The seed is never revealed, checked out or delivered — break-glass included. Found on the way and fixed for every type: a data-only credential (a vaulted `file`) could be picked to open a session, and the SSH proxy offered it to the target as a password |
 | ~~**A justification before connecting**~~ **✅ shipped (Phase 301)** — *no safe-level flag yet* | BeyondTrust PRA 26.2.1: a per-asset policy that will not start a session without a typed reason, written to the audit log | `require_reason` on a target (migration `0071`) or `PAM_REQUIRE_CONNECT_REASON` everywhere: a session does not start without a typed reason of 8–500 characters, enforced in the shared admission gate and at every API door — the operator-certificate door since Phase 308 — and recorded with the session. The SSH gateway asks in-band after the password; REST doors take `X-PAM-Reason`; the console prompts. A door that cannot ask refuses — database clients, and an AI agent's call unless a person approved it — so there is no way round. Break-glass is exempt |
 | ~~**Secret history, with revert**~~ **✅ shipped (Phase 302)** | BeyondTrust Secrets Safe 26.2: previous versions of a secret are kept and can be restored | `PAM_SECRET_VERSIONS` (off by default, at most 20): a rotation keeps the secret it replaces as the ciphertext it was (migration `0072`), listed without the secrets and restorable with `POST /api/credentials/{id}/versions/{vid}/restore` — which changes the vault, not the target, keeps what it displaces, and reports whether the restored secret logged in. `-rotate-kek` re-wraps versions, and a DoubleLocked secret is never kept, so neither earlier guarantee is weakened |
-| ~~**Workload identity for the application-secrets API**~~ **✅ shipped (Phase 303)** — *one issuer, exact subjects; verified against GitHub's live issuer in Phase 311, not against Entra* | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | `PAM_APP_OIDC_ISSUER` + `PAM_APP_OIDC_AUDIENCE`: an application bound to an `oidc_subject` (migration `0073`) authenticates with a short-lived RS256 token from the one trusted issuer and **has no key**. The issuer's keys come from configuration or its discovery document, never from the token; `iss`, `aud`, expiry and an exact `sub` are all required; every bad token is the same throttled `401`. Grants and the retrieval audit are unchanged |
+| ~~**Workload identity for the application-secrets API**~~ **✅ shipped (Phase 303)** — *exact subjects; several issuers since Phase 314; verified against GitHub's live issuer (Phase 311) and Entra's live discovery and keys (Phase 314), not with an Entra-signed token* | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | `PAM_APP_OIDC_ISSUER` + `PAM_APP_OIDC_AUDIENCE`: an application bound to an `oidc_subject` (migration `0073`) authenticates with a short-lived RS256 token from the one trusted issuer and **has no key**. The issuer's keys come from configuration or its discovery document, never from the token; `iss`, `aud`, expiry and an exact `sub` are all required; every bad token is the same throttled `401`. Grants and the retrieval audit are unchanged |
 
 **Every row of Tier 11 has shipped** (Phases 292–303).
 
@@ -788,10 +788,12 @@ maintenance. Each row below was checked against the code.
 | Gap | BeyondTrust | PAMv1 today |
 |---|---|---|
 | ~~**An application any pull request can authenticate as**~~ **✅ shipped (Phase 311)** | Insights 26.05: a cloud OIDC trust that pins a repository but not a branch or tag | the hygiene report's `workload_binding_unpinned` names every application bound to GitHub's pull-request subject (`repo:…:pull_request`), and creating one says so. Allowed — a team may mean it — but never silent |
-| **More than one trusted workload issuer** | Workload Credentials (Oct 2026): GitHub Actions, Kubernetes service accounts and any custom OIDC issuer, side by side | **one** issuer per deployment (`PAM_APP_OIDC_ISSUER`, Phase 303): a deployment cannot trust GitHub and its own cluster at once |
+| ~~**More than one trusted workload issuer**~~ **✅ shipped (Phase 314)** | Workload Credentials (Oct 2026): GitHub Actions, Kubernetes service accounts and any custom OIDC issuer, side by side | `PAM_APP_OIDC_ISSUER` takes a list; each issuer is verified with its own discovered keys, and an application is bound to an issuer **and** a subject (migration `0074`), so two clusters issuing the same service-account subject are two bindings. A token cannot pass as another trusted issuer. Entra's live discovery and keys checked |
 | ~~**A source-network allowlist for the whole deployment**~~ **✅ shipped (Phase 313)** | Pathfinder 26.09: the organisation's trusted address ranges, required on top of credentials and MFA | `PAM_SOURCE_ALLOWLIST`: refused before every API route — sign-in and the machine APIs too — and in every proxy's admission gate, on top of per-user lists; health probes and break-glass exempt; refusals audited, throttled per source |
 | ~~**Findings as a spreadsheet, with what to do**~~ **✅ shipped (Phase 312)** | Insights 26.11 *Findings Explorer*: every finding in one grid, exported as CSV with its concern, remediation, environment and scope | `GET /api/analytics/risk?format=csv` (Risk Analytics → F9): one row per finding and signal, with its technique, NIST controls, meaning, numbered remediation and standing review; formula-shaped cells neutralised; each export audited |
 | ~~**Review many findings at once**~~ **✅ shipped (Phase 312)** | Insights 26.11: one status and comment applied to every selected finding | `POST /api/analytics/reviews` takes `actors` (up to 100); 7 on several rows of Risk Analytics. One `analytics.review` row per actor at its own score; checked whole first, so a list naming the caller or an actor with no finding records nothing |
+
+**Every row of Tier 13 has shipped** (Phases 311–314).
 
 Found on the way, from GitHub rather than a Leader: since
 [April 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens)

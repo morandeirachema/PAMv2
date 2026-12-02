@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–313 + the 2026-07 hardening passes.
+> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–314 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1272,6 +1272,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Phase 314 (Workload Credentials): `api.appOIDCSet` (`first`, `state`, `issuerOf`), `unverifiedIssuer`; `store.AppKey.OIDCIssuer`; migration `0074`. |
 | 2026-12-02 | Phase 313 (Pathfinder 26.09): `api/source_allowlist.go`; `proxy` gate `gateSourceNetwork`; `config.SourceAllowlist`. |
 | 2026-12-02 | Phase 312 (Insights 26.11): `api/risk_export.go` (`writeRiskCSV`); `reviewRisk` gains `actors`. |
 | 2026-12-02 | Phase 311 (Tier 13): `report.WorkloadSubjectUnpinned`, check `workload_binding_unpinned`; `.github/scripts/vendor-watch.sh` `indexes`. |

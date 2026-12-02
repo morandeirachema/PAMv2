@@ -256,7 +256,7 @@ data:
   # PAM_BROKER_PUBLIC_URL: "https://pam.example.com"
 
   # --- Application-secrets API ---------------------------------------------
-  # PAM_APP_OIDC_ISSUER: ""             # one trusted OIDC issuer for workload-bound applications (https)
+  # PAM_APP_OIDC_ISSUER: ""             # trusted OIDC issuers for workload-bound applications (https, comma-separated; Phase 314)
   # PAM_APP_OIDC_AUDIENCE: ""           # required with the issuer: the aud its tokens must carry
   # PAM_APP_OIDC_JWKS_URL: ""           # optional; discovered from the issuer when empty
   # PAM_APP_SECRETS_ENABLED: "false"     # vends plaintext to machines; front with TLS
