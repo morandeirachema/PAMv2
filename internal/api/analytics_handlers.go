@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv1/internal/alert"
@@ -67,11 +70,28 @@ func (s *Server) analyticsRisk(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	reviewed := withReviews(findings, reviews)
+	if r.URL.Query().Get("format") == "csv" {
+		// An export leaves PAMv1 for whoever it is sent to, so it is on the
+		// trail — the same report.view row the connections CSV writes.
+		var buf strings.Builder
+		rows, err := writeRiskCSV(&buf, reviewed)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "csv export failed")
+			return
+		}
+		s.audit(r.Context(), "report.view", "report:risk format:csv window_min:"+strconv.Itoa(int(window.Minutes()))+
+			" findings:"+strconv.Itoa(len(reviewed))+" rows:"+strconv.Itoa(rows))
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="pamv1-risk-findings.csv"`)
+		_, _ = io.WriteString(w, buf.String())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"window_minutes": int(window.Minutes()),
 		"since":          since,
 		"scored_events":  len(events),
-		"findings":       withReviews(findings, reviews),
+		"findings":       reviewed,
 	})
 }
 
