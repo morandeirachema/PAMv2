@@ -21,7 +21,6 @@ import (
 
 	"github.com/morandeirachema/pamv1/internal/auth"
 	"github.com/morandeirachema/pamv1/internal/mfa"
-	"github.com/morandeirachema/pamv1/internal/store"
 )
 
 // totpPeriod is the step PAMv1's generator uses: RFC 6238's default, and the
@@ -88,7 +87,8 @@ func totpSeed(in string) (string, error) {
 // It is a credential-access path and is gated as one: the reveal_secret
 // capability on the route, then the same per-target grants, approval window,
 // vendor contract and per-session MFA that reveal and checkout pass
-// (gateSecretDelivery). It is deliberately NOT subject to PAM_REVEAL_DISABLED:
+// (gateSecretDelivery), and the DoubleLock password when the credential has
+// one. It is deliberately NOT subject to PAM_REVEAL_DISABLED:
 // that policy exists so that no stored secret leaves as data, and none does —
 // a code is not the seed and cannot be turned back into it.
 //
@@ -110,10 +110,13 @@ func (s *Server) totpCode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "this credential is not a TOTP credential")
 		return
 	}
-	seed, err := s.vault.Decrypt(r.Context(), cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	// Through DoubleLock, as reveal and checkout are (Phase 308): a code is a
+	// use of the seed, and for the account this factor protects it is the
+	// access itself. A DoubleLocked seed yields a code only to a caller who
+	// also gives the second password; it audits its own refusal.
+	seed, err := s.doubleLockReveal(r, cred, "totp")
 	if err != nil {
-		s.audit(r.Context(), "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:totp", cred.ID, target.Name))
-		writeError(w, http.StatusInternalServerError, "vault decrypt failed")
+		writeDoubleLockError(w, err)
 		return
 	}
 	now := time.Now()

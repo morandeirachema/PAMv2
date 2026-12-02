@@ -160,6 +160,17 @@ func (s *Server) deliverAppSecret(w http.ResponseWriter, r *http.Request, app *s
 		writeError(w, http.StatusUnprocessableEntity, "a TOTP credential yields codes, never its seed")
 		return
 	}
+	// DoubleLock (Phase 135) promises nobody reads the secret without a
+	// second password, and a program has none to give. Without this an
+	// administrator could create an application, grant it the credential and
+	// read the secret alone (Phase 308). A refusal, so 403: an operator that
+	// manages a Kubernetes Secret from this answer must not take it for a
+	// deletion.
+	if cred.DoubleLockHolder != "" {
+		s.auditAs(r.Context(), "app:"+app.Name, "credential.doublelock_denied", fmt.Sprintf("credential:%d target:%d op:app-secret", cred.ID, cred.TargetID))
+		writeError(w, http.StatusForbidden, "this credential is DoubleLocked; its secret is never delivered to an application")
+		return
+	}
 	target, err := s.store.GetTarget(r.Context(), cred.TargetID)
 	if err != nil {
 		storeError(w, err)
