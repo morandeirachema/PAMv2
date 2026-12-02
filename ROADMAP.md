@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–313 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–314 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,38 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 314 — More than one trusted workload issuer (Tier 13, row 2) ✅
+
+*From BeyondTrust's Workload Credentials (October 2026): GitHub Actions,
+Kubernetes service accounts and custom OIDC issuers trusted side by side.
+Phase 303 trusted one issuer per deployment.*
+
+- [x] **A list of issuers.** `PAM_APP_OIDC_ISSUER` is comma-separated; each
+  is `https://`, named once, and verified with its own discovered keys and
+  cache. A fixed `PAM_APP_OIDC_JWKS_URL` stays single-issuer.
+- [x] **A binding is an issuer and a subject** (migration `0074`, unique on
+  the pair): two clusters both issue `system:serviceaccount:ci:deploy`. A
+  binding naming no issuer is stored under the first, explicitly; one made
+  before `0074` has none and means the first.
+- [x] **A token cannot borrow a name.** Its unverified `iss` only picks
+  which configured verifier to try; that issuer's keys must verify it and
+  `iss` is compared again. Signed by A and claiming B: refused. An issuer
+  not listed: refused.
+- [x] **Console**: *Add Application* gains *OIDC issuer*; driven in headless
+  Chrome.
+- [x] **Entra, as far as it can go without a tenant.** A server trusting
+  GitHub and Microsoft's own Entra tenant discovered Entra and fetched its
+  live keys; a forged token naming a real Entra key id failed on its
+  signature against that key, and an unknown key id was not found. An
+  Entra-*signed* token needs a tenant this project does not have.
+- [x] **Living docs**: README Tier 11 row 9 and Tier 13, ADMIN-GUIDE §4 and
+  §7, low-level (§4, change log), high-level, CODE-GUIDE, BACKUP-AND-RESTORE,
+  deploy examples, CHANGELOG.
+
+**With this, every row of Tier 13 has shipped** (Phases 311–314).
 
 ---
 
@@ -14773,12 +14805,10 @@ Buildable without external infrastructure, each deferred by the phase named.
   and the atomic spend refuse any other presenter as if the token did not
   exist. The last finding of the 2026-08-26 audit; that report is now closed
   in full.
-- **README Tier 13's open rows** (Phase 311, BeyondTrust's 2026
-  changelogs), each checked against the code: **more than one trusted
-  workload issuer** (`PAM_APP_OIDC_ISSUER` takes one; Workload Credentials
-  trusts GitHub, Kubernetes and custom issuers side by side); ~~a
-  source-network allowlist for the whole deployment~~ — ✅ Phase 313. ~~Risk findings exported as CSV with their remediation~~
-  and ~~reviewing many findings at once~~ — ✅ Phase 312.
+- ~~**README Tier 13's rows**~~ — ✅ all shipped: an application any pull
+  request can authenticate as (Phase 311), findings reviewed together and
+  exported (312), a source-network allowlist for the whole deployment (313),
+  several trusted workload issuers (314).
 
 #### 3b. The AI-agent broker batch (2026-08-17/18 research)
 

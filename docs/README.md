@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–313, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–314, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Phase 314 (Workload Credentials) documented: README Tier 11 row 9 and Tier 13 row 2, ADMIN-GUIDE §4 and §7, ARCHITECTURE-LOW-LEVEL (§4, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, BACKUP-AND-RESTORE (`0074`), deploy examples, CHANGELOG. |
 | 2026-12-02 | Phase 313 (Pathfinder 26.09) documented: README Tier 13 row 3, ADMIN-GUIDE §4 and §7, ARCHITECTURE-LOW-LEVEL (§4, §5, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, deploy examples, CHANGELOG. |
 | 2026-12-02 | Phase 312 (Insights 26.11) documented: README Tier 13 rows 4–5, ADMIN-GUIDE §9.7, ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, CHANGELOG. |
 | 2026-12-02 | Phase 311 (Tier 13) documented: README Tier 13 and the Tier 11/12 rows it touches, ADMIN-GUIDE §7 and §9.2c, CONTRIBUTING (the watch's indexes), ARCHITECTURE-LOW-LEVEL, ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, CHANGELOG. |

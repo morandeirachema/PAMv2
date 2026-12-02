@@ -20,6 +20,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **More than one trusted workload issuer** (Phase 314).
+  `PAM_APP_OIDC_ISSUER` takes a comma-separated list, and an application is
+  bound to an issuer and a subject (`oidc_issuer`). **Migration `0074`.**
+  Existing bindings belong to the first issuer listed: add new issuers after
+  it. `PAM_APP_OIDC_JWKS_URL` is now refused with more than one issuer.
 - **A source-network allowlist for the whole deployment** (Phase 313).
   `PAM_SOURCE_ALLOWLIST` (CIDRs) refuses every API request and every proxied
   session from outside it, on top of per-user allowlists. Health probes and
