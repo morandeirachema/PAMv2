@@ -262,3 +262,96 @@ func TestAUserAgentIsStoredSafeAndBounded(t *testing.T) {
 		t.Fatalf("stored User-Agent is %d bytes, want exactly the 200-byte bound", len(ua))
 	}
 }
+
+// rankedAuthenticator signs "boss" in as an administrator and everyone else
+// in its map as a user.
+type rankedAuthenticator map[string]string
+
+func (m rankedAuthenticator) Authenticate(_ context.Context, u, p string) (*auth.Principal, error) {
+	if pw, ok := m[u]; ok && pw == p {
+		role := auth.RoleUser
+		if u == "boss" {
+			role = auth.RoleAdmin
+		}
+		return &auth.Principal{Name: u, Role: role}, nil
+	}
+	return nil, auth.ErrUnauthorized
+}
+
+// TestADelegatedUserAdminCannotEndAGreaterIdentitysLogins is Phase 290's
+// rule on the login routes (Phase 308). A delegated user-admin — a profile
+// with manage_users and not much else — could not lock, demote or delete an
+// administrator, and could still end every one of their logins (and cut
+// their live target sessions) through POST /api/login-sessions/revoke, or
+// one of them through Phase 294's DELETE /api/login-sessions/{id}. Both now
+// ask what mayManageUser asks: does the caller hold every capability the
+// login carries? A delegate that does may still end it.
+func TestADelegatedUserAdminCannotEndAGreaterIdentitysLogins(t *testing.T) {
+	srv, st := newTestServerAuthn(t, rankedAuthenticator{"boss": "pw", "pat": "pw"})
+	for name, caps := range map[string][]string{
+		"helpdesk": {"manage_users"},
+		"deskplus": {"manage_users", "read_inventory", "connect"},
+	} {
+		if code, d := do(t, srv, http.MethodPost, "/api/profiles", testAPIKey, map[string]any{"name": name, "capabilities": caps}); code != http.StatusCreated {
+			t.Fatalf("create profile %s: %d %s", name, code, d)
+		}
+	}
+	mint := func(username, role string) string {
+		t.Helper()
+		code, d := do(t, srv, http.MethodPost, "/api/users", testAPIKey, map[string]any{"username": username, "role": role})
+		if code != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", username, code, d)
+		}
+		return jsonMap(t, d)["token"].(string)
+	}
+	hd, dp := mint("hd", "helpdesk"), mint("dp", "deskplus")
+	boss := loginAs(t, srv, "boss", "Firefox")
+	pat := loginAs(t, srv, "pat", "Firefox")
+	loginID := func(username string) int64 {
+		t.Helper()
+		sessions, err := st.ListSessions(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sessions {
+			if s.Username == username {
+				return s.ID
+			}
+		}
+		t.Fatalf("no login for %s", username)
+		return 0
+	}
+
+	// Above both delegates: an administrator's login.
+	for _, caller := range []string{hd, dp} {
+		if code, d := do(t, srv, http.MethodDelete, fmt.Sprintf("/api/login-sessions/%d", loginID("boss")), caller, nil); code != http.StatusForbidden {
+			t.Fatalf("a delegate ending an administrator's login: %d %s, want 403", code, d)
+		}
+		if code, d := do(t, srv, http.MethodPost, "/api/login-sessions/revoke", caller, map[string]any{"username": "boss"}); code != http.StatusForbidden {
+			t.Fatalf("a delegate ending all of an administrator's logins: %d %s, want 403", code, d)
+		}
+	}
+	if !alive(t, srv, boss) {
+		t.Fatal("the administrator's login was ended by a refused request")
+	}
+	auditHas(t, st, "authz.denied", "user:boss reason:revoke-beyond-caps")
+
+	// A user's login is above the delegate that cannot connect…
+	if code, d := do(t, srv, http.MethodDelete, fmt.Sprintf("/api/login-sessions/%d", loginID("pat")), hd, nil); code != http.StatusForbidden {
+		t.Fatalf("helpdesk ending a user's login: %d %s, want 403", code, d)
+	}
+	// …and within reach of the one that holds what a user holds.
+	if code, d := do(t, srv, http.MethodDelete, fmt.Sprintf("/api/login-sessions/%d", loginID("pat")), dp, nil); code != http.StatusOK {
+		t.Fatalf("deskplus ending a user's login: %d %s", code, d)
+	}
+	if alive(t, srv, pat) {
+		t.Fatal("the user's login survived its revocation")
+	}
+	// A built-in administrator may end anybody's.
+	if code, d := do(t, srv, http.MethodPost, "/api/login-sessions/revoke", testAPIKey, map[string]any{"username": "boss"}); code != http.StatusOK {
+		t.Fatalf("the administrator ending another administrator's logins: %d %s", code, d)
+	}
+	if alive(t, srv, boss) {
+		t.Fatal("the administrator's login survived its revocation")
+	}
+}
