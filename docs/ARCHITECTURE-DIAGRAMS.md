@@ -123,6 +123,7 @@ flowchart LR
   n_api --> n_broker
   n_api --> n_cmdguard
   n_api --> n_config
+  n_api --> n_csvcell
   n_api --> n_discovery
   n_api --> n_expect
   n_api --> n_guacd
@@ -335,6 +336,7 @@ erDiagram
     string Owner
     bool Disabled
     time_Time CreatedAt
+    string OIDCIssuer
     string OIDCSubject
   }
   AppSecretGrant {

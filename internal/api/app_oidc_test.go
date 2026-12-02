@@ -6,6 +6,7 @@ package api_test
 // HTTP and signs RS256 tokens with the matching key — and runs in-process.
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -305,5 +306,89 @@ func TestAPullRequestBindingIsWarnedAndReported(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("the hygiene report does not name the pull-request binding: %s", data)
+	}
+}
+
+// TestSeveralTrustedIssuers is Phase 314, after BeyondTrust's Workload
+// Credentials (GitHub, Kubernetes and custom issuers side by side). Two
+// clusters issue the same service-account subject; each binding is an issuer
+// AND a subject, so each cluster's token reaches only its own application.
+// A token cannot borrow another trusted issuer's name, an untrusted issuer
+// reaches nothing, and a binding made before issuers were named means the
+// first one.
+func TestSeveralTrustedIssuers(t *testing.T) {
+	a, b, untrusted := newFakeIssuer(t), newFakeIssuer(t), newFakeIssuer(t)
+	srv, st := newTestServerOpts(t, nil, api.Options{
+		AppSecretsEnabled: true,
+		AppOIDC:           &api.AppOIDC{Issuer: a.srv.URL + ", " + b.srv.URL, Audience: "pamv1"},
+	})
+	const sub = "system:serviceaccount:ci:deploy"
+	bind := func(name, issuer string, cred int64) (int, []byte) {
+		t.Helper()
+		body := map[string]any{"name": name, "oidc_subject": sub}
+		if issuer != "" {
+			body["oidc_issuer"] = issuer
+		}
+		code, data := do(t, srv, http.MethodPost, "/v1/apps", testAPIKey, body)
+		if code == http.StatusCreated && cred != 0 {
+			id := int64(jsonMap(t, data)["id"].(float64))
+			if s, d := do(t, srv, http.MethodPost, fmt.Sprintf("/v1/apps/%d/grants", id), testAPIKey, map[string]any{"credential_id": cred}); s != http.StatusCreated {
+				t.Fatalf("grant: %d %s", s, d)
+			}
+		}
+		return code, data
+	}
+	credA := seedTargetCred(t, srv, "ssh", "", "cluster-a-secret")
+	credB := seedTargetCred(t, srv, "ssh", "", "cluster-b-secret")
+	if code, data := bind("deploy-a", "", credA); code != http.StatusCreated || jsonMap(t, data)["oidc_issuer"] != a.srv.URL {
+		t.Fatalf("a binding naming no issuer: %d %s, want it stored under the first", code, data)
+	}
+	if code, data := bind("deploy-b", b.srv.URL, credB); code != http.StatusCreated {
+		t.Fatalf("the same subject under the second issuer: %d %s", code, data)
+	}
+	if code, _ := bind("deploy-a2", a.srv.URL, 0); code != http.StatusConflict {
+		t.Fatalf("the same issuer and subject twice: %d, want 409", code)
+	}
+	if code, _ := bind("deploy-c", untrusted.srv.URL, 0); code != http.StatusUnprocessableEntity {
+		t.Fatalf("a binding under an untrusted issuer: %d, want 422", code)
+	}
+
+	fetch := func(cred int64, tok string) (int, string) {
+		t.Helper()
+		code, body := appGet(t, srv, fmt.Sprintf("/v1/app-secrets/%d", cred), tok)
+		s, _ := jsonMap(t, body)["secret"].(string)
+		return code, s
+	}
+	if code, s := fetch(credA, a.token(t, sub, nil)); code != http.StatusOK || s != "cluster-a-secret" {
+		t.Fatalf("cluster A's token for its own secret: %d %q", code, s)
+	}
+	if code, _ := fetch(credB, a.token(t, sub, nil)); code != http.StatusForbidden {
+		t.Fatalf("cluster A's token for cluster B's secret: %d, want 403", code)
+	}
+	if code, s := fetch(credB, b.token(t, sub, nil)); code != http.StatusOK || s != "cluster-b-secret" {
+		t.Fatalf("cluster B's token for its own secret: %d %q", code, s)
+	}
+	// Signed by A, claiming to be B: B's keys do not verify it.
+	if code, _ := fetch(credB, a.token(t, sub, map[string]any{"iss": b.srv.URL})); code != http.StatusUnauthorized {
+		t.Fatalf("a token claiming another trusted issuer: %d, want 401", code)
+	}
+	if code, _ := fetch(credA, untrusted.token(t, sub, nil)); code != http.StatusUnauthorized {
+		t.Fatalf("a token from an untrusted issuer: %d, want 401", code)
+	}
+
+	// A binding from before issuers were named belongs to the first.
+	legacy := &store.AppKey{Name: "legacy", TokenHash: "legacy-hash", OIDCSubject: "repo:acme/old:ref:refs/heads/main"}
+	if err := st.CreateAppKey(context.Background(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	credL := seedTargetCred(t, srv, "ssh", "", "legacy-secret")
+	if err := st.GrantAppSecret(context.Background(), &store.AppSecretGrant{AppID: legacy.ID, CredentialID: credL}); err != nil {
+		t.Fatal(err)
+	}
+	if code, s := fetch(credL, a.token(t, legacy.OIDCSubject, nil)); code != http.StatusOK || s != "legacy-secret" {
+		t.Fatalf("a legacy binding with the first issuer's token: %d %q", code, s)
+	}
+	if code, _ := fetch(credL, b.token(t, legacy.OIDCSubject, nil)); code != http.StatusUnauthorized {
+		t.Fatalf("a legacy binding with the second issuer's token: %d, want 401", code)
 	}
 }

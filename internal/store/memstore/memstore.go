@@ -2966,8 +2966,9 @@ func (m *Memstore) CreateAppKey(_ context.Context, k *store.AppKey) error {
 		if existing.TokenHash == k.TokenHash {
 			return store.ErrConflict
 		}
-		// One application per workload subject (pgstore: a partial unique index).
-		if k.OIDCSubject != "" && existing.OIDCSubject == k.OIDCSubject {
+		// One application per issuer and workload subject (pgstore: a partial
+		// unique index on the pair, Phase 314).
+		if k.OIDCSubject != "" && existing.OIDCSubject == k.OIDCSubject && existing.OIDCIssuer == k.OIDCIssuer {
 			return store.ErrConflict
 		}
 	}

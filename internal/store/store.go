@@ -1259,6 +1259,10 @@ type AppKey struct {
 	// store, leak or rotate. Such an application has no usable bearer token.
 	// At most one application may carry a given subject (ErrConflict), so a
 	// token never resolves to two identities.
+	// OIDCIssuer is the issuer the subject is bound under (Phase 314), one of
+	// PAM_APP_OIDC_ISSUER's. Empty on a binding made before there could be
+	// more than one: it means the first issuer configured.
+	OIDCIssuer  string `json:"oidc_issuer,omitempty"`
 	OIDCSubject string `json:"oidc_subject,omitempty"`
 }
 

@@ -682,7 +682,7 @@ type Server struct {
 	analyticsMu         sync.Mutex
 	analyticsAlerted    map[string]analyticsAlert // actor → last alert (score + time)
 	appSecretsEnabled   bool
-	appOIDC             *appOIDCState
+	appOIDC             *appOIDCSet
 	scimEnabled         bool
 	endpointAgents      *session.EndpointAgents
 	probeHub            *probe.Hub

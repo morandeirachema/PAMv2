@@ -214,6 +214,9 @@ type appKeyIn struct {
 	// the exact `sub` of the OIDC tokens it will present. Such an application
 	// is given no key.
 	OIDCSubject string `json:"oidc_subject"`
+	// OIDCIssuer is which trusted issuer that subject is bound under (Phase
+	// 314). Empty means the first one configured.
+	OIDCIssuer string `json:"oidc_issuer"`
 }
 
 // createAppKey mints a new application identity for an admin; the token is shown
@@ -241,13 +244,38 @@ func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "oidc_subject must be 1 to 512 characters with no whitespace or control characters")
 			return
 		}
+		// Bound under one of the trusted issuers, and stored explicitly from
+		// now on, so adding an issuer later never moves this binding (Phase 314).
+		if in.OIDCIssuer == "" {
+			in.OIDCIssuer = s.appOIDC.first()
+		}
+		if s.appOIDC.state(in.OIDCIssuer) == nil {
+			writeError(w, http.StatusUnprocessableEntity, "oidc_issuer must be one of the trusted issuers: "+strings.Join(s.appOIDC.names(), ", "))
+			return
+		}
+		// One application per issuer and subject. The store's index cannot
+		// see that a legacy binding with no issuer means the first one.
+		apps, err := s.store.ListAppKeys(r.Context())
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		for _, a := range apps {
+			if a.OIDCSubject == in.OIDCSubject && s.appOIDC.issuerOf(a) == in.OIDCIssuer {
+				writeError(w, http.StatusConflict, "an application is already bound to that subject under that issuer")
+				return
+			}
+		}
+	} else if in.OIDCIssuer != "" {
+		writeError(w, http.StatusUnprocessableEntity, "oidc_issuer needs an oidc_subject")
+		return
 	}
 	token, err := generateToken()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "token generation failed")
 		return
 	}
-	k := store.AppKey{Name: in.Name, Owner: in.Owner, TokenHash: hashHex(token), OIDCSubject: in.OIDCSubject}
+	k := store.AppKey{Name: in.Name, Owner: in.Owner, TokenHash: hashHex(token), OIDCSubject: in.OIDCSubject, OIDCIssuer: in.OIDCIssuer}
 	if err := s.store.CreateAppKey(r.Context(), &k); err != nil {
 		storeError(w, err)
 		return
@@ -256,9 +284,9 @@ func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 		// A workload-bound application has no key: the token generated above
 		// was only ever a unique, unguessable value for the hash column, and
 		// is discarded here without being shown to anyone.
-		s.audit(r.Context(), "app.create", fmt.Sprintf("%s owner:%s oidc_subject:%s", k.Name, k.Owner, auditField(k.OIDCSubject, 512)))
+		s.audit(r.Context(), "app.create", fmt.Sprintf("%s owner:%s oidc_subject:%s oidc_issuer:%s", k.Name, k.Owner, auditField(k.OIDCSubject, 512), auditField(k.OIDCIssuer, 512)))
 		out := map[string]any{
-			"id": k.ID, "name": k.Name, "owner": k.Owner, "oidc_subject": k.OIDCSubject,
+			"id": k.ID, "name": k.Name, "owner": k.Owner, "oidc_subject": k.OIDCSubject, "oidc_issuer": k.OIDCIssuer,
 			"note": "This application has no key. It authenticates by presenting an OIDC token from the trusted issuer whose subject is exactly oidc_subject.",
 		}
 		// Allowed — a team may mean it — but said now, not only when the
