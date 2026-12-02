@@ -61,6 +61,38 @@ while IFS=$'\t' read -r vendor name url placeholder; do
 	esac
 done < <(jq -r '.sources[] | [.vendor, .name, .url, (.placeholder // "")] | @tsv' "$baseline")
 
+# Changelog indexes (Phase 311). Probing the next expected page only finds a
+# release whose address can be guessed, and one vendor does not name its
+# releases regularly: BeyondTrust's Insights changelog went 26-08-1, 2608,
+# 2609, 26-10, 26-11 within four months, and Pathfinder added 2609 and a
+# workload-credentials page beside 26-1 and 26-2. A pass on 2026-12-01 found
+# "nothing new" while thirteen published entries had never been read. So a
+# baseline may also name an index page, the pattern its entry slugs match,
+# and the entries already read; any other entry the index links to is new.
+# A pattern must not contain a backslash: jq's @tsv doubles it on the way
+# here. Write `[.]`, not `\.`.
+while IFS=$'\t' read -r vendor name url pattern known; do
+	sleep "${VENDOR_WATCH_PAUSE:-3}"
+	code=$(curl -s -o "$body" -L --max-time 60 --retry 2 -A 'vendor-watch' -w '%{http_code}' "$url" || true)
+	if [ "$code" != 200 ]; then
+		unchecked+=("- $vendor — $name (index): HTTP ${code:-none} <$url>")
+		continue
+	fi
+	found=$(grep -oE "$pattern" "$body" | sort -u || true)
+	if [ -z "$found" ]; then
+		# An index that lists nothing the pattern knows has changed shape;
+		# say so rather than report it as quiet.
+		unchecked+=("- $vendor — $name (index): no entry matched \`$pattern\`; the page may have changed <$url>")
+		continue
+	fi
+	while IFS= read -r entry; do
+		[ -n "$entry" ] || continue
+		if ! printf '%s\n' "$known" | tr ',' '\n' | grep -qxF -- "$entry"; then
+			published+=("- **$vendor** — $name: \`$entry\`, listed at <$url>")
+		fi
+	done <<<"$found"
+done < <(jq -r '(.indexes // [])[] | [.vendor, .name, .url, .pattern, (.known | join(","))] | @tsv' "$baseline")
+
 due=()
 while IFS=$'\t' read -r after name; do
 	[ -n "$after" ] || continue
@@ -126,7 +158,7 @@ if [ "$findings" = true ]; then
 
 1. Read what is listed, feature by feature, and check each candidate against the code before believing it is a gap.
 2. Record the pass as the next tier in `README.md` (*Coverage vs. commercial PAM*), one row per gap, and ship rows as phases.
-3. Update `.github/vendor-watch.json`: remove the pages you read, add the next ones each vendor will publish, and set `last_pass`. This issue is then closed by hand.
+3. Update `.github/vendor-watch.json`: remove the pages you read, add the next ones each vendor will publish, add each index entry you read to that index's `known`, and set `last_pass`. This issue is then closed by hand.
 NEXT
 else
 	echo "Nothing new."
