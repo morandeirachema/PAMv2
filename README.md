@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–312, and **every phase has shipped**, and the current
+runs 0–227 and 229–313, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–312, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–313, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -789,7 +789,7 @@ maintenance. Each row below was checked against the code.
 |---|---|---|
 | ~~**An application any pull request can authenticate as**~~ **✅ shipped (Phase 311)** | Insights 26.05: a cloud OIDC trust that pins a repository but not a branch or tag | the hygiene report's `workload_binding_unpinned` names every application bound to GitHub's pull-request subject (`repo:…:pull_request`), and creating one says so. Allowed — a team may mean it — but never silent |
 | **More than one trusted workload issuer** | Workload Credentials (Oct 2026): GitHub Actions, Kubernetes service accounts and any custom OIDC issuer, side by side | **one** issuer per deployment (`PAM_APP_OIDC_ISSUER`, Phase 303): a deployment cannot trust GitHub and its own cluster at once |
-| **A source-network allowlist for the whole deployment** | Pathfinder 26.09: the organisation's trusted address ranges, required on top of credentials and MFA | per-user CIDR allowlists only (Phase 118). A self-hosted deployment can firewall instead, which is why this is a row and not a defect |
+| ~~**A source-network allowlist for the whole deployment**~~ **✅ shipped (Phase 313)** | Pathfinder 26.09: the organisation's trusted address ranges, required on top of credentials and MFA | `PAM_SOURCE_ALLOWLIST`: refused before every API route — sign-in and the machine APIs too — and in every proxy's admission gate, on top of per-user lists; health probes and break-glass exempt; refusals audited, throttled per source |
 | ~~**Findings as a spreadsheet, with what to do**~~ **✅ shipped (Phase 312)** | Insights 26.11 *Findings Explorer*: every finding in one grid, exported as CSV with its concern, remediation, environment and scope | `GET /api/analytics/risk?format=csv` (Risk Analytics → F9): one row per finding and signal, with its technique, NIST controls, meaning, numbered remediation and standing review; formula-shaped cells neutralised; each export audited |
 | ~~**Review many findings at once**~~ **✅ shipped (Phase 312)** | Insights 26.11: one status and comment applied to every selected finding | `POST /api/analytics/reviews` takes `actors` (up to 100); 7 on several rows of Risk Analytics. One `analytics.review` row per actor at its own score; checked whole first, so a list naming the caller or an actor with no finding records nothing |
 

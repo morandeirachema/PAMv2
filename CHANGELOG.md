@@ -20,6 +20,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **A source-network allowlist for the whole deployment** (Phase 313).
+  `PAM_SOURCE_ALLOWLIST` (CIDRs) refuses every API request and every proxied
+  session from outside it, on top of per-user allowlists. Health probes and
+  break-glass are exempt. **Guests who reach PAMv1 by approval or share
+  links from other networks are refused too** — list their networks.
 - **Risk findings, several at once and as a spreadsheet** (Phase 312).
   `POST /api/analytics/reviews` takes `actors` to review up to 100
   findings together (console: 7 on several rows), and
