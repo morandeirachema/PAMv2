@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–307 + the 2026-07 hardening passes.
+> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–308 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -1272,6 +1272,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Phase 308 (audit of Tiers 11–12): `api/targets.go` (`gateOperatorCert`; `gateTargetAccess` gains a `beforeApproval` hook), `api/users.go` (`mayEndLogins`), DoubleLock on `totpCode`, `revealCredentialTool.Execute` and `deliverAppSecret`; `analytics.mintingActions` gains `endpoint_agent.create` and `vendor.create`. |
 | 2026-12-01 | Phase 307 (finding status): `api/risk_review.go` (`reviewRisk`, `riskReviews`, `parseRiskReview`, `withReviews`). |
 | 2026-12-01 | Phase 306 (hygiene report): `report/hygiene.go` (`FindHygiene`, `HygieneChecks`, `NotOwnActivity`), `api.reportHygiene`; §3.3 store surface 257 → 258 (`AuditActivityByActor`). |
 | 2026-12-01 | Phase 305 (signal reference): `analytics/catalog.go` (`Catalog`, `Describe`, `TechniquesOf`), `api.analyticsSignals`, `ocsf.attacksOf`; three guard tests in `catalog_test.go`. |
