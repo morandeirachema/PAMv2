@@ -1,6 +1,6 @@
 {
-  "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages no research pass has read: either they did not exist when the last pass was recorded (they answered 404, or 200 with only their vendor's coming-soon banner — `placeholder`, a phrase that page carries until the notes are real), or they belong to a product line a pass has not covered yet. The check reports each one that is published. `reminders` fire on or after a date. After a pass: record it in README (the next Tier), remove the pages you read, add the next expected ones, and set last_pass.",
-  "last_pass": "2026-12-01",
+  "comment": "What .github/workflows/vendor-watch.yml checks. `sources` are release-note pages no research pass has read: either they did not exist when the last pass was recorded (they answered 404, or 200 with only their vendor's coming-soon banner — `placeholder`, a phrase that page carries until the notes are real), or they belong to a product line a pass has not covered yet. The check reports each one that is published. `reminders` fire on or after a date. After a pass: record it in README (the next Tier), remove the pages you read, add the next expected ones, and set last_pass. `indexes` (Phase 311) are changelog index pages: every entry slug matching `pattern` that is not in `known` is reported, however the vendor chose to name it. After a pass, add each entry you read to `known`.",
+  "last_pass": "2026-12-02",
   "remind_after_days": 90,
   "sources": [
     {
@@ -60,6 +60,90 @@
     {
       "after": "2027-10-15",
       "name": "The Gartner Magic Quadrant for Privileged Access Management is published in October (2025: the 13th, 2026: the 21st). Check who the Leaders are now."
+    }
+  ],
+  "indexes": [
+    {
+      "vendor": "BeyondTrust",
+      "name": "Identity Security Insights changelog",
+      "url": "https://docs.beyondtrust.com/insights/changelog",
+      "pattern": "/insights/changelog/identity-security-insights-[0-9-]+",
+      "known": [
+        "/insights/changelog/identity-security-insights-26-04-1",
+        "/insights/changelog/identity-security-insights-26-05",
+        "/insights/changelog/identity-security-insights-26-06",
+        "/insights/changelog/identity-security-insights-26-07",
+        "/insights/changelog/identity-security-insights-26-08-1",
+        "/insights/changelog/identity-security-insights-26-10",
+        "/insights/changelog/identity-security-insights-26-10-1",
+        "/insights/changelog/identity-security-insights-26-11",
+        "/insights/changelog/identity-security-insights-2608",
+        "/insights/changelog/identity-security-insights-2609"
+      ]
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Privileged Remote Access changelog",
+      "url": "https://docs.beyondtrust.com/pra/changelog",
+      "pattern": "/pra/changelog/(privileged-remote-access-[0-9a-z-]+|sra-[a-z0-9-]+-security-patch)",
+      "known": [
+        "/pra/changelog/privileged-remote-access-25-3-1-release-notes",
+        "/pra/changelog/privileged-remote-access-26-1-2-release-notes",
+        "/pra/changelog/privileged-remote-access-26-2-2-release-notes",
+        "/pra/changelog/privileged-remote-access-26-2-3-release-notes",
+        "/pra/changelog/privileged-remote-access-26-2-4-release-notes",
+        "/pra/changelog/privileged-remote-access-26-3-1-pre-release-notice",
+        "/pra/changelog/privileged-remote-access-26-3-1-release-notes",
+        "/pra/changelog/privileged-remote-access-october-2026-security-patch",
+        "/pra/changelog/sra-august-2026-security-patch"
+      ]
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "BeyondInsight and Password Safe changelog",
+      "url": "https://docs.beyondtrust.com/bips/changelog",
+      "pattern": "/bips/changelog/beyondinsight-and-password-safe-[0-9-]+-release-notes",
+      "known": [
+        "/bips/changelog/beyondinsight-and-password-safe-26-4-release-notes"
+      ]
+    },
+    {
+      "vendor": "BeyondTrust",
+      "name": "Pathfinder changelog",
+      "url": "https://docs.beyondtrust.com/bt-docs/changelog",
+      "pattern": "/bt-docs/changelog/pathfinder-[0-9a-z-]+",
+      "known": [
+        "/bt-docs/changelog/pathfinder-25-06",
+        "/bt-docs/changelog/pathfinder-25-08",
+        "/bt-docs/changelog/pathfinder-26-1",
+        "/bt-docs/changelog/pathfinder-26-2",
+        "/bt-docs/changelog/pathfinder-2609",
+        "/bt-docs/changelog/pathfinder-workload-credentials"
+      ]
+    },
+    {
+      "vendor": "Delinea",
+      "name": "Platform release notes index",
+      "url": "https://docs.delinea.com/online-help/delinea-platform/release-notes/index.htm",
+      "pattern": "(winter|spring|summer|fall)-20[0-9]{2}[.]htm",
+      "known": [
+        "fall-2023.htm",
+        "fall-2024.htm",
+        "fall-2025.htm",
+        "fall-2026.htm",
+        "spring-2023.htm",
+        "spring-2024.htm",
+        "spring-2025.htm",
+        "spring-2026.htm",
+        "summer-2023.htm",
+        "summer-2024.htm",
+        "summer-2025.htm",
+        "summer-2026.htm",
+        "winter-2023.htm",
+        "winter-2024.htm",
+        "winter-2025.htm",
+        "winter-2026.htm"
+      ]
     }
   ]
 }
