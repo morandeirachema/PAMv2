@@ -73,6 +73,7 @@ type MSSQLConfig struct {
 	RequireApproval bool              // global 4-eyes/OT gate (per-target also applies)
 	SessionMFA      bool              // PAM_SESSION_MFA (Phase 244; per-target/safe flags also apply)
 	RequireReason   bool              // PAM_REQUIRE_CONNECT_REASON (Phase 301): a database client cannot give one, so such a target is refused here
+	SourceAllowlist string            // PAM_SOURCE_ALLOWLIST (Phase 313): the networks every session must come from
 	// RequireTargetGrant refuses a session to a target with NO grants at all
 	// (PAM_REQUIRE_TARGET_GRANT, Phase 203).
 	RequireTargetGrant bool
@@ -224,6 +225,7 @@ func NewMSSQL(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg MSSQL
 		oncall:        m.oncall,
 		sessionMFA:    cfg.SessionMFA,
 		requireReason: cfg.RequireReason,
+		sourceAllow:   cfg.SourceAllowlist,
 		alerter:       cfg.Alerter,
 	}
 	m.pol = sqlPolicy{

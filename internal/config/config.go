@@ -113,6 +113,10 @@ type Config struct {
 	// throttling still works behind a TLS-terminating proxy without trusting a
 	// spoofable header end-to-end.
 	TrustedProxyHops int
+	// SourceAllowlist is PAM_SOURCE_ALLOWLIST (Phase 313): comma-separated
+	// CIDRs that every API request and every proxied session must come from,
+	// on top of any per-user allowlist. Empty allows every network.
+	SourceAllowlist string
 	// ProxyAuthRatePerMin limits failed authentication attempts per client IP per
 	// minute on the SSH (:2222) and PostgreSQL (:5433) proxies, throttling online
 	// guessing of the operator-chosen PAM_API_KEY (0 disables).
@@ -909,6 +913,7 @@ func Load() (*Config, error) {
 		TLSKey:                  os.Getenv("PAM_TLS_KEY"),
 		AuthRatePerMin:          integer("PAM_AUTH_RATE_LIMIT", 20),
 		TrustedProxyHops:        integer("PAM_TRUSTED_PROXY_HOPS", 0),
+		SourceAllowlist:         os.Getenv("PAM_SOURCE_ALLOWLIST"),
 		ProxyAuthRatePerMin:     integer("PAM_PROXY_AUTH_RATE_LIMIT", 10),
 		RequireHTTPS:            boolean("PAM_REQUIRE_HTTPS", false),
 		RequireDBClientTLS:      boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
@@ -1364,6 +1369,14 @@ func validate(cfg *Config) []string {
 	}
 	// Every kept version is a secret that once worked and may work elsewhere;
 	// a handful is an undo, a long tail is a liability.
+	for _, c := range strings.Split(cfg.SourceAllowlist, ",") {
+		if c = strings.TrimSpace(c); c == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(c); err != nil {
+			errs = append(errs, fmt.Sprintf("PAM_SOURCE_ALLOWLIST: %q is not a CIDR (write 10.0.0.0/8, or 192.0.2.7/32 for one address)", c))
+		}
+	}
 	if cfg.SecretVersions < 0 || cfg.SecretVersions > 20 {
 		errs = append(errs, "PAM_SECRET_VERSIONS must be between 0 (off) and 20")
 	}

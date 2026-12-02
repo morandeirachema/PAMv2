@@ -69,6 +69,9 @@ type Config struct {
 	// session begin with a typed justification; a target's own
 	// require_reason flag does the same for that target.
 	RequireReason bool
+	// SourceAllowlist (PAM_SOURCE_ALLOWLIST, Phase 313) is the networks every
+	// session must come from, on top of any per-user allowlist.
+	SourceAllowlist string
 	// SessionMFA (PAM_SESSION_MFA, Phase 244) requires a fresh second factor
 	// for every session; per-target and per-safe flags also apply.
 	SessionMFA bool
@@ -428,6 +431,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, cfg Config) (*
 		oncall:        p.oncall,
 		sessionMFA:    cfg.SessionMFA,
 		requireReason: cfg.RequireReason,
+		sourceAllow:   cfg.SourceAllowlist,
 		alerter:       cfg.Alerter,
 	}
 	if p.certTTL <= 0 {
@@ -1261,6 +1265,10 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 		p.log.Warn("session denied: source address not allowed", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:source-ip-not-allowed")
 		rejectAll(chans, ssh.Prohibited, "PAMv1: this account may not connect from this network")
+	case gateSourceNetwork:
+		p.log.Warn("session denied: source network not allowed for this deployment", "actor", actor, "remote", remote)
+		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:source-network-not-allowed")
+		rejectAll(chans, ssh.Prohibited, "PAMv1: this network may not reach PAMv1")
 	case gatePosture:
 		p.log.Warn("session denied: device posture check failed", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:posture-check-failed")

@@ -279,6 +279,8 @@ func sqlRefuse(ctx context.Context, l *listener, res admitResult, actor, login, 
 		deny("your role may not open sessions")
 	case gateIPAllowlist:
 		deny("this account may not connect from this network")
+	case gateSourceNetwork:
+		audited("login:"+auditField(login, 64)+" reason:source-network-not-allowed", sqlFailAuth, "PAMv1: this network may not reach PAMv1")
 	case gatePosture:
 		deny("your device failed its posture check")
 	case gateOnCall:

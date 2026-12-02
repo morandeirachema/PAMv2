@@ -68,6 +68,7 @@ const (
 	gateExtensionOnly               // browser-extension token presented to a session proxy
 	gateRoleConnect                 // role/profile lacks CapConnect
 	gateIPAllowlist                 // principal's source address is outside its IP allowlist
+	gateSourceNetwork               // the source address is outside the deployment's allowlist (Phase 313)
 	gatePosture                     // live device-posture attestation failed
 	gateOnCall                      // on-call attestation failed (Phase 232)
 	gateResolve                     // target/credential could not be resolved (reason = the error text)
@@ -218,6 +219,9 @@ type gates struct {
 	// must begin with a typed justification. A target can require it on its
 	// own; store.EffectiveConnectReason folds the two.
 	requireReason bool
+	// sourceAllow is PAM_SOURCE_ALLOWLIST (Phase 313): the networks every
+	// session must come from, whoever opens it. Empty allows every network.
+	sourceAllow string
 	// alerter (optional) is told of every session opened to a critical
 	// target (Phase 277); nil sends no alert but the audit row is still
 	// written.
@@ -325,6 +329,12 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// lookup), so it stays grouped with gates 1-3 ahead of target resolution.
 	if !principal.BreakGlass && !auth.IPAllowed(principal.IPAllowlist, ratelimit.Host(req.remoteAddr)) {
 		return admitResult{outcome: admitDenied, gate: gateIPAllowlist}
+	}
+	// The deployment's own allowlist (Phase 313), on top of the account's:
+	// both must admit the address. Break-glass bypasses it as it bypasses
+	// the per-user one — an emergency may come from anywhere, loudly.
+	if !principal.BreakGlass && !auth.IPAllowed(g.sourceAllow, ratelimit.Host(req.remoteAddr)) {
+		return admitResult{outcome: admitDenied, gate: gateSourceNetwork}
 	}
 
 	// 6. Live device posture (Phase 133): re-checked on every connect, not
