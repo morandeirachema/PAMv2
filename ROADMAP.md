@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–309 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–310 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,59 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 310 — The audit of Tiers 11 and 12, completed ✅
+
+*Phases 308 and 309 left verification thin in three places: the
+proxy-side and store halves were read in part, the console was driven in a
+browser only for DoubleLock, and the vendor check looked only for news after
+the last pass rather than at the sources the rows rest on. This phase does
+all three. One defect, in Phase 308's own fix. **No migration**, route,
+store method or environment variable.*
+
+- [x] **A delegate cannot cut off an identity it cannot judge.** Phase 308
+  compared a delegated user-admin's capabilities with the roles on the
+  username's logins and local account. The bulk route also kills that
+  username's live sessions cluster-wide, and a directory user who connected
+  straight through the SSH proxy has neither, so the comparison had nothing
+  to refuse on. With nothing to judge, only a built-in administrator may
+  (`TestADelegateCannotCutOffAnIdentityItCannotJudge`).
+- [x] **Every new console screen, in a browser.** Headless Chrome over the
+  DevTools protocol, against a server with every Tier 11–12 feature on:
+  *Add Target* sets Require reason (301), and opening a terminal on that
+  target prompts — cancelling mints nothing, answering mints the token;
+  *Add Credential* offers and vaults `totp` (298); option 12 opens
+  *Previous Secrets* (302); *Add Application* with an OIDC subject shows the
+  binding and no token (303); *Risk Analytics* lists an `access_minting`
+  finding (304), F6 opens the signal reference (305), option 7 records a
+  review that the Reviewed column then shows (307); *Reports* F6 opens the
+  hygiene report (306); *Recordings* option 6 shows the summary with the
+  line the deny list matches (296); menu 39 creates a collection, adds a
+  recording and a member, and that member — a `user`, no `read_audit` —
+  sees it under menu 40 (295); menu 38 explains to a token holder that it
+  has no portal logins (294). No page exceptions.
+- [x] **Every row against its source.** All 21 cited pages fetched: 19
+  load; BeyondTrust's press page refuses automated readers and Gartner's is
+  paywalled, as recorded when they were cited. The feature each row claims
+  was found in its source — eighteen claims, from Delinea's *Remote Password
+  Pre-Validation* to Insights' *Status tab*. Two Idira claims (rows 2 and 3)
+  rest on Idira's PAM page, which the README named but did not link; it is
+  linked now. No Leader announcement is dated after the 2026-12-01 pass.
+- [x] **Read and found sound**: the SSH proxy's reason step (after password
+  and second factor; a bad answer fails that step only) and its credential
+  switch (only `password` is offered as a password); `auditAs` as the API's
+  single audit write, so every row of an API-hosted session is stamped
+  (300); the collection, login-session and per-actor-count SQL.
+- [x] **Living docs**: low-level and high-level change logs, ADMIN-GUIDE §7,
+  CODE-GUIDE, docs hub, README Tier 11 sources and the note under Tier 12,
+  CHANGELOG.
+
+Not exercised against a live system, as for every phase before it: workload
+identity against a real GitHub or Entra issuer (303), and a restore after a
+rotation of a real target (302) — both are covered by the tests' in-process
+issuer and fake rotator.
 
 ---
 
