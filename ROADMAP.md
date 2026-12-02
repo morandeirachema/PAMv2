@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–310 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–311 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,53 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 311 — Tier 13: what the watch could not see ✅
+
+*Asked to confirm there were no Leader releases after the 2026-12-01 pass,
+the changelog indexes said otherwise: thirteen published BeyondTrust
+entries had never been read, because the watch only probed release
+addresses it could guess. This phase reads them, records the pass as README
+Tier 13, fixes the watch, ships the one row that was a weakness in PAMv1's
+own feature, and verifies Phases 302 and 303 against real systems. No
+migration, route, store method or environment variable.*
+
+- [x] **The watch reads indexes.** `.github/vendor-watch.json` gains
+  `indexes` — the four BeyondTrust changelog indexes and Delinea's — each
+  with the entries already read; any other entry is reported, whatever it
+  is called. Checked live both ways: as committed it is quiet; with Insights
+  `26-11` or Delinea `fall-2026` removed from `known`, it reports exactly
+  that entry.
+- [x] **Tier 13 read and recorded.** Insights 26.05–26.11, Pathfinder 26.09
+  and Workload Credentials, PRA 26.2.2–26.2.4 and its October patch. Five
+  rows, each checked against the code; four stay open (below).
+- [x] **An application any pull request can authenticate as** (Insights
+  26.05). GitHub's subject for a pull-request run names no branch, tag or
+  environment. The hygiene report's ninth check,
+  `workload_binding_unpinned`, names every application so bound; the create
+  response and the console warn. Driven in headless Chrome.
+- [x] **Verified live** on a GitHub-hosted runner (run 46922824400, 16
+  checks): Phase 303 against `token.actions.githubusercontent.com` — a real
+  token fetches the granted secret, audited `auth:oidc`; another audience, a
+  broken signature, a name-based binding and a removed binding are each
+  refused — and Phase 302 against a real sshd: rotate, the target reverted
+  as by a snapshot, the vault and target disagree, restore reports
+  `verified: yes`, they agree, and the displaced secret is kept. The
+  workflow was a throwaway branch and is not in the tree.
+- [x] **GitHub's subjects carry ids now.** The live run's subject was
+  `repo:OWNER@ID/REPO@ID:…`, GitHub's form for new repositories since April
+  2026. The ADMIN-GUIDE showed only the name-based form, which refuses every
+  token from such a repository; it now says to copy the subject from a token
+  and why the id-bearing form is safer.
+- [x] **Living docs**: README Tier 13 and the Tier 11 and 12 rows it
+  touches, ADMIN-GUIDE §7 and §9.2c, CONTRIBUTING, low-level, high-level,
+  CODE-GUIDE, docs hub, CHANGELOG.
+
+Open, and listed in *What is left*: more than one trusted workload issuer;
+a deployment-wide source-network allowlist; risk findings exported as CSV
+with their remediation; reviewing many findings at once.
 
 ---
 
@@ -14673,6 +14720,15 @@ Buildable without external infrastructure, each deferred by the phase named.
   and the atomic spend refuse any other presenter as if the token did not
   exist. The last finding of the 2026-08-26 audit; that report is now closed
   in full.
+- **README Tier 13's four open rows** (Phase 311, BeyondTrust's 2026
+  changelogs), each checked against the code: **more than one trusted
+  workload issuer** (`PAM_APP_OIDC_ISSUER` takes one; Workload Credentials
+  trusts GitHub, Kubernetes and custom issuers side by side); **a
+  source-network allowlist for the whole deployment** (per-user CIDR lists
+  only, Phase 118 — a firewall does it for a self-hosted install, which is
+  why it is a row); **risk findings exported as CSV with their
+  remediation** (Insights 26.11's Findings Explorer); and **reviewing many
+  findings at once** (Insights 26.11; Phase 307 reviews one actor's).
 
 #### 3b. The AI-agent broker batch (2026-08-17/18 research)
 

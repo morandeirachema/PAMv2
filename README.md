@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–310, and **every phase has shipped**, and the current
+runs 0–227 and 229–311, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–310, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–311, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -705,7 +705,7 @@ struck as phases ship.
 | ~~**TOTP secrets on a credential**~~ **✅ shipped (Phase 298)** | BeyondTrust Password Safe 26.3: a time-based one-time-password secret stored on a credential, its current code viewed or retrieved | `secret_type: "totp"` vaults the seed (or an `otpauth://` URI) and `POST /api/credentials/{id}/totp` returns the current code and until when it is good, behind the same gates as reveal. The seed is never revealed, checked out or delivered — break-glass included. Found on the way and fixed for every type: a data-only credential (a vaulted `file`) could be picked to open a session, and the SSH proxy offered it to the target as a password |
 | ~~**A justification before connecting**~~ **✅ shipped (Phase 301)** — *no safe-level flag yet* | BeyondTrust PRA 26.2.1: a per-asset policy that will not start a session without a typed reason, written to the audit log | `require_reason` on a target (migration `0071`) or `PAM_REQUIRE_CONNECT_REASON` everywhere: a session does not start without a typed reason of 8–500 characters, enforced in the shared admission gate and at every API door — the operator-certificate door since Phase 308 — and recorded with the session. The SSH gateway asks in-band after the password; REST doors take `X-PAM-Reason`; the console prompts. A door that cannot ask refuses — database clients, and an AI agent's call unless a person approved it — so there is no way round. Break-glass is exempt |
 | ~~**Secret history, with revert**~~ **✅ shipped (Phase 302)** | BeyondTrust Secrets Safe 26.2: previous versions of a secret are kept and can be restored | `PAM_SECRET_VERSIONS` (off by default, at most 20): a rotation keeps the secret it replaces as the ciphertext it was (migration `0072`), listed without the secrets and restorable with `POST /api/credentials/{id}/versions/{vid}/restore` — which changes the vault, not the target, keeps what it displaces, and reports whether the restored secret logged in. `-rotate-kek` re-wraps versions, and a DoubleLocked secret is never kept, so neither earlier guarantee is weakened |
-| ~~**Workload identity for the application-secrets API**~~ **✅ shipped (Phase 303)** — *one issuer, exact subjects, not verified against a live GitHub or Entra tenant* | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | `PAM_APP_OIDC_ISSUER` + `PAM_APP_OIDC_AUDIENCE`: an application bound to an `oidc_subject` (migration `0073`) authenticates with a short-lived RS256 token from the one trusted issuer and **has no key**. The issuer's keys come from configuration or its discovery document, never from the token; `iss`, `aud`, expiry and an exact `sub` are all required; every bad token is the same throttled `401`. Grants and the retrieval audit are unchanged |
+| ~~**Workload identity for the application-secrets API**~~ **✅ shipped (Phase 303)** — *one issuer, exact subjects; verified against GitHub's live issuer in Phase 311, not against Entra* | BeyondTrust Pathfinder 26.2: a service presents an OIDC token from a trusted issuer (GitHub Actions, Entra, Okta) instead of holding a platform credential | `PAM_APP_OIDC_ISSUER` + `PAM_APP_OIDC_AUDIENCE`: an application bound to an `oidc_subject` (migration `0073`) authenticates with a short-lived RS256 token from the one trusted issuer and **has no key**. The issuer's keys come from configuration or its discovery document, never from the token; `iss`, `aud`, expiry and an exact `sub` are all required; every bad token is the same throttled `401`. Grants and the retrieval audit are unchanged |
 
 **Every row of Tier 11 has shipped** (Phases 292–303).
 
@@ -745,7 +745,7 @@ checked against the analytics maps, the report package and the store.
 |---|---|---|
 | ~~**Persistence: minting standing access**~~ **✅ shipped (Phase 304)** — *detection after the fact; hand onboarding in bulk trips it* | 26.10.1 alerts when an admin creates an API token, links the org to another, or adds a hook that sends identity data out — the moves that keep access after the first compromise | an `access_minting` risk signal: the **distinct** identities an actor issued a credential to in a window — created users, rotated tokens, agent keys, workload identities, applications, SCIM keys, and since Phase 308 endpoint agents and vendor logins — past `PAM_ANALYTICS_MINT_LIMIT` (default 3) score ten points each and may drive the automated response. SCIM provisioning, a caller's own short-lived tokens and grants to existing identities are excluded by design |
 | ~~**A signal says what it is and what to do**~~ **✅ shipped (Phase 305)** — *three of the six themes; one technique per signal; guidance, not automation* | 26.10.1 gives every detection one theme (Hygiene, Misconfiguration, Risky Behavior, Excessive Access, IoA, IoC), a MITRE ATT&CK technique, a NIST 800-53 control and numbered remediation steps ending in a verification | a catalog of the ten signals: theme, ATT&CK technique and tactic, NIST SP 800-53 controls, meaning, and numbered steps naming the console menu or setting, the last always a verification. On each finding (`theme`, `attack`), at `GET /api/analytics/signals`, in the console (Risk Analytics → F6) and as OCSF `finding_info.attacks` on exported risk findings. Tests hold it to the engine's own signal list and to menus and settings that exist |
-| ~~**Hygiene of the privileged accounts themselves**~~ **✅ shipped (Phase 306)** — *stored accounts only; a report, not an alert* | 26.10.1: Super Admins who are dormant, suspended or too many; an admin console that does not require MFA; 26.04.1's "stale accounts with privileged access" | `GET /api/reports/hygiene` (Reports → F6): eight findings about the accounts that can administer PAMv1 — dormant, disabled but still privileged, no second factor, a console that does not require one, too many, non-expiring tokens, the bootstrap key in daily use, idle agent keys — each with its subjects and steps ending in a verification. It names every check it ran and counts what it left out. An administrator is whoever holds `manage_users`, by role or profile |
+| ~~**Hygiene of the privileged accounts themselves**~~ **✅ shipped (Phase 306)** — *stored accounts only; a report, not an alert* | 26.10.1: Super Admins who are dormant, suspended or too many; an admin console that does not require MFA; 26.04.1's "stale accounts with privileged access" | `GET /api/reports/hygiene` (Reports → F6): eight findings (a ninth, on workload bindings, since Phase 311) about the accounts that can administer PAMv1 — dormant, disabled but still privileged, no second factor, a console that does not require one, too many, non-expiring tokens, the bootstrap key in daily use, idle agent keys — each with its subjects and steps ending in a verification. It names every check it ran and counts what it left out. An administrator is whoever holds `manage_users`, by role or profile |
 | ~~**A finding has a status**~~ **✅ shipped (Phase 307)** — *a record only: it changes no score and stops no response* | 26.10.1's Status tab records who changed a finding's status, when and why | `POST /api/analytics/reviews` (Risk Analytics, option 7): who reviewed an actor's finding, as `expected`, `investigating` or `confirmed`, why, and until when (a day by default, a week at most). Shown on the finding, marked **stale** when the score has risen since; nobody reviews a finding about themselves. It is an `analytics.review` row in the hash-chained audit trail, not a table |
 
 **Every row of Tier 12 has shipped** (Phases 304–307). **Phase 308 audited
@@ -758,6 +758,48 @@ DoubleLocked credential. **Phase 310** drove every new console screen in a
 browser, checked every row against the page it cites (all eighteen claims
 found, with the Idira PAM page now linked above), and closed one gap in
 308's own fix.
+
+### Tier 13 — BeyondTrust's monthly changelogs, 2026 (2026-12-02)
+
+An eighth pass, made because the watch was found to be **blind**: it probed
+the next release each vendor was expected to publish, and BeyondTrust names
+its releases irregularly. The changelog indexes listed thirteen published
+entries no pass had read —
+[Identity Security Insights](https://docs.beyondtrust.com/insights/changelog)
+26.05, 26.06, 26.07, 26.08, 26.09, 26.10 and
+[26.11](https://docs.beyondtrust.com/insights/changelog/identity-security-insights-26-11)
+(24 November), [Pathfinder 26.09](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-2609),
+[Pathfinder Workload Credentials](https://docs.beyondtrust.com/bt-docs/changelog/pathfinder-workload-credentials)
+(14 October), and Privileged Remote Access 26.2.2, 26.2.3, 26.2.4 and its
+October security patch — all read in full. The watch now reads the indexes
+themselves (Phase 311). Delinea's release-notes index lists nothing after
+Fall 2026, and no Leader announcement is dated after the Tier 12 pass.
+
+Most of it is coverage of other systems — Claude Enterprise, CrowdStrike
+Next-Gen SIEM, Entra device-code phishing, Azure managed-identity paths,
+Bedrock and Claude Platform API keys, per-team workspaces — which is
+[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) territory, as in
+Tier 12. Insights 26.06's AI explanations are the standing scope decision:
+PAMv1 ships no language model. Pathfinder's directory sign-in is what Phase
+3b already does, its language selection does not apply to a 5250 console,
+and its cross-region failover is infrastructure. The four PRA releases are
+maintenance. Each row below was checked against the code.
+
+| Gap | BeyondTrust | PAMv1 today |
+|---|---|---|
+| ~~**An application any pull request can authenticate as**~~ **✅ shipped (Phase 311)** | Insights 26.05: a cloud OIDC trust that pins a repository but not a branch or tag | the hygiene report's `workload_binding_unpinned` names every application bound to GitHub's pull-request subject (`repo:…:pull_request`), and creating one says so. Allowed — a team may mean it — but never silent |
+| **More than one trusted workload issuer** | Workload Credentials (Oct 2026): GitHub Actions, Kubernetes service accounts and any custom OIDC issuer, side by side | **one** issuer per deployment (`PAM_APP_OIDC_ISSUER`, Phase 303): a deployment cannot trust GitHub and its own cluster at once |
+| **A source-network allowlist for the whole deployment** | Pathfinder 26.09: the organisation's trusted address ranges, required on top of credentials and MFA | per-user CIDR allowlists only (Phase 118). A self-hosted deployment can firewall instead, which is why this is a row and not a defect |
+| **Findings as a spreadsheet, with what to do** | Insights 26.11 *Findings Explorer*: every finding in one grid, exported as CSV with its concern, remediation, environment and scope | risk findings are JSON (`GET /api/analytics/risk`); the remediation is in the signal catalog (Phase 305), not beside each finding in an export |
+| **Review many findings at once** | Insights 26.11: one status and comment applied to every selected finding | one actor's finding per review (Phase 307) |
+
+Found on the way, from GitHub rather than a Leader: since
+[April 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens)
+GitHub puts immutable ids in the OIDC subject of new repositories
+(`repo:OWNER@ID/REPO@ID:…`), because a name-based subject could be minted by
+whoever holds the name after a rename or deletion. Phase 311 verified Phase
+303 against GitHub's real issuer with such a subject and corrected the
+ADMIN-GUIDE, which showed only the name-based form.
 
 ### Deliberate non-goal
 
