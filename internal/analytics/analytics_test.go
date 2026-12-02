@@ -943,3 +943,31 @@ func TestAccessMintingCountsEndpointAgentsAndVendorLogins(t *testing.T) {
 		t.Fatalf("access_minting = %+v, want count 2 points 20", sig)
 	}
 }
+
+// TestVaultSweepCountsOneTimeCodes is Phase 309. Phase 298 added a third way
+// to take usable access out of the vault — the current code of a TOTP
+// credential, for the account that factor protects — and Phase 293's
+// vault_sweep, written before it, counted only reveals and checkouts. Asking
+// for the code of every vaulted second factor in one window scored nothing.
+// A code is counted by its credential, like a reveal: the same factor asked
+// for twice is one credential, and a reveal of a password plus a code of the
+// TOTP seed on the same account are two.
+func TestVaultSweepCountsOneTimeCodes(t *testing.T) {
+	e := New(DefaultConfig())
+	var events []store.AuditEvent
+	for i := 1; i <= 7; i++ {
+		events = append(events, store.AuditEvent{TS: businessTime(), Actor: "mallory", Action: "credential.totp",
+			Detail: fmt.Sprintf("credential:%d target:%d user:root-mfa", 100+i, i)})
+	}
+	// The same factor again is not a new credential.
+	events = append(events, store.AuditEvent{TS: businessTime(), Actor: "mallory", Action: "credential.totp",
+		Detail: "credential:101 target:1 user:root-mfa"})
+	f := e.Score(events)
+	if len(f) != 1 || f[0].Actor != "mallory" {
+		t.Fatalf("findings = %+v, want mallory", f)
+	}
+	// Seven distinct, limit five: two past it.
+	if sig, ok := signalOf(f[0], "vault_sweep"); !ok || sig.Count != 2 {
+		t.Fatalf("vault_sweep = %+v, want count 2", sig)
+	}
+}

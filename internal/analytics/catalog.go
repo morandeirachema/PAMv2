@@ -198,11 +198,11 @@ var catalog = []SignalInfo{
 	{
 		Name: "vault_sweep", Title: "Many different secrets taken out of the vault", Theme: ThemeIndicatorOfAttack,
 		Attack: techPasswordStores, NIST: []string{"AC-6", "IA-5", "AU-6"},
-		Meaning: "The actor revealed or checked out more DISTINCT credentials in the window than the sweep limit. Reading one password many times does not count. This is what emptying a vault looks like, and also what a migration looks like.",
+		Meaning: "The actor revealed, checked out or took the one-time code of more DISTINCT credentials in the window than the sweep limit. Reading one password many times does not count. This is what emptying a vault looks like, and also what a migration looks like.",
 		Remediation: []string{
-			"List what left: the audit trail (menu 10) filtered to the actor and `credential.reveal` / `credential.checkout` names each credential.",
+			"List what left: the audit trail (menu 10) filtered to the actor and `credential.reveal` / `credential.checkout` / `credential.totp` names each credential.",
 			"If it is not a planned migration, revoke the actor's logins (menu 25) and lock the account (menu 8, option 6).",
-			"Rotate every credential on that list (menu 6): a revealed secret is known until it is changed.",
+			"Rotate every credential on that list (menu 6): a revealed secret is known until it is changed. A one-time code expired within a minute; for those, check what the account it protects did at that moment.",
 			"Decide whether reveal should exist at all for this role: `PAM_REVEAL_DISABLED`, approvals and DoubleLock are the controls that stop a sweep; this signal only reports one.",
 			"Verify: each listed credential shows a rotation after the reveal, and the next window has no `vault_sweep`.",
 		},
