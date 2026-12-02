@@ -4396,6 +4396,7 @@ A one-time bearer token is generated and shown once. Only its hash is stored.
 <label>Name  . . . . . . . :  <input name="name" size="20" required autofocus></label>
 <label>Owner (team)  . . . :  <input name="owner" size="20"></label>
 <label>OIDC subject  . . . :  <input name="oidc_subject" size="56">   <span class="cyan">blank = a bearer key. Set it to bind the app to a workload identity instead: the exact "sub" of the tokens it will present (needs PAM_APP_OIDC_ISSUER)</span></label>
+<label>OIDC issuer . . . . :  <input name="oidc_issuer" size="56">   <span class="cyan">blank = the first trusted issuer. Name another when PAM_APP_OIDC_ISSUER lists several</span></label>
 <input type="submit" hidden>
 </form>
 ${fkeys("F3=Exit   F12=Cancel")}`;
@@ -4403,6 +4404,8 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
           ev.preventDefault();
           const f = Object.fromEntries(new FormData(ev.target));
           f.oidc_subject = (f.oidc_subject || "").trim();
+          f.oidc_issuer = (f.oidc_issuer || "").trim();
+          if (!f.oidc_issuer) delete f.oidc_issuer;
           try {
             newApp = await api("POST", "/v1/apps", f);
             // Refresh the list now, so going back from the confirmation shows
@@ -4426,6 +4429,7 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
 Name  . . . . . . . :  <span class="white">${esc(a.name)}</span>
 Owner . . . . . . . :  <span class="white">${esc(a.owner || "-")}</span>
 OIDC subject  . . . :  <span class="white">${esc(a.oidc_subject)}</span>
+OIDC issuer . . . . :  <span class="white">${esc(a.oidc_issuer || "")}</span>
 </div>
 <div class="cyan indent">This application has NO key. It authenticates by sending, as Authorization: Bearer,
 an OIDC token from the trusted issuer whose subject is exactly the one above.

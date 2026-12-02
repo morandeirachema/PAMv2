@@ -4208,6 +4208,37 @@ func RunStoreContract(t *testing.T, st store.Store) {
 			t.Fatalf("ListAppKeys did not return the OIDC subject: %+v", apps)
 		}
 	}
+	// Phase 314: a binding is an issuer AND a subject. Two clusters can issue
+	// the same service-account subject, so the same subject under two
+	// issuers is two bindings; under one issuer it is still a conflict, and
+	// the issuer round-trips.
+	const k8sSub = "system:serviceaccount:ci:deploy"
+	clusterA := &store.AppKey{Name: "deploy-a", TokenHash: "apphash-k8s-a", OIDCIssuer: "https://a.example", OIDCSubject: k8sSub}
+	clusterB := &store.AppKey{Name: "deploy-b", TokenHash: "apphash-k8s-b", OIDCIssuer: "https://b.example", OIDCSubject: k8sSub}
+	for _, k := range []*store.AppKey{clusterA, clusterB} {
+		if err := st.CreateAppKey(ctx, k); err != nil {
+			t.Fatalf("CreateAppKey(%s): %v", k.Name, err)
+		}
+	}
+	if err := st.CreateAppKey(ctx, &store.AppKey{Name: "deploy-a2", TokenHash: "apphash-k8s-a2", OIDCIssuer: "https://a.example", OIDCSubject: k8sSub}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("the same issuer and subject twice = %v, want ErrConflict", err)
+	}
+	if apps, err := st.ListAppKeys(ctx); err != nil {
+		t.Fatalf("ListAppKeys: %v", err)
+	} else {
+		issuers := map[string]string{}
+		for _, a := range apps {
+			issuers[a.Name] = a.OIDCIssuer
+		}
+		if issuers["deploy-a"] != "https://a.example" || issuers["deploy-b"] != "https://b.example" || issuers["ci-deploy"] != "" {
+			t.Fatalf("issuers read back as %v", issuers)
+		}
+	}
+	for _, k := range []*store.AppKey{clusterA, clusterB} {
+		if err := st.DeleteAppKey(ctx, k.ID); err != nil {
+			t.Fatalf("DeleteAppKey(%s): %v", k.Name, err)
+		}
+	}
 	if err := st.DeleteAppKey(ctx, akOIDC.ID); err != nil {
 		t.Fatalf("DeleteAppKey(oidc): %v", err)
 	}

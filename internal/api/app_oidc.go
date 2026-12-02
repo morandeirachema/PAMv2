@@ -25,6 +25,8 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -39,11 +41,16 @@ import (
 
 // AppOIDC configures workload identity for the application-secrets API.
 type AppOIDC struct {
-	// Issuer is the exact `iss` a token must carry (PAM_APP_OIDC_ISSUER).
+	// Issuer is the exact `iss` a token must carry (PAM_APP_OIDC_ISSUER) — or,
+	// since Phase 314, a comma-separated list of them: a deployment may
+	// trust GitHub Actions and its own Kubernetes cluster at once. Each is
+	// verified with its own keys; the first is the one a binding made
+	// without naming an issuer belongs to.
 	Issuer string
 	// JWKSURL is where the issuer's signing keys are fetched
 	// (PAM_APP_OIDC_JWKS_URL). Empty means: ask the issuer's discovery
-	// document, once.
+	// document, once. Only with a single issuer; several are each
+	// discovered.
 	JWKSURL string
 	// Audience is the `aud` a token must carry (PAM_APP_OIDC_AUDIENCE).
 	Audience string
@@ -131,17 +138,90 @@ func (c *jwksCache) bust() bool {
 	return true
 }
 
-// newAppOIDC builds the verifier state, or nil when workload identity is not
+// appOIDCSet is every trusted issuer's verifier, in configuration order
+// (Phase 314). Each keeps its own key cache, so one issuer's rotation or
+// outage never touches another's.
+type appOIDCSet struct {
+	issuers []*appOIDCState
+}
+
+// newAppOIDC builds the verifiers, or nil when workload identity is not
 // configured.
-func newAppOIDC(cfg *AppOIDC) *appOIDCState {
-	if cfg == nil || cfg.Issuer == "" {
+func newAppOIDC(cfg *AppOIDC) *appOIDCSet {
+	if cfg == nil || strings.TrimSpace(cfg.Issuer) == "" {
 		return nil
 	}
 	hc := cfg.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &appOIDCState{cfg: *cfg, hc: hc, jwksURL: cfg.JWKSURL}
+	set := &appOIDCSet{}
+	for _, iss := range strings.Split(cfg.Issuer, ",") {
+		if iss = strings.TrimSpace(iss); iss == "" {
+			continue
+		}
+		one := *cfg
+		one.Issuer = iss
+		st := &appOIDCState{cfg: one, hc: hc}
+		if !strings.Contains(cfg.Issuer, ",") {
+			st.jwksURL = cfg.JWKSURL // a fixed key address belongs to a single issuer
+		}
+		set.issuers = append(set.issuers, st)
+	}
+	return set
+}
+
+// first is the issuer a binding without one belongs to.
+func (o *appOIDCSet) first() string { return o.issuers[0].cfg.Issuer }
+
+// names lists the trusted issuers, in order.
+func (o *appOIDCSet) names() []string {
+	out := make([]string, len(o.issuers))
+	for i, st := range o.issuers {
+		out[i] = st.cfg.Issuer
+	}
+	return out
+}
+
+// state returns the verifier for exactly this issuer, or nil.
+func (o *appOIDCSet) state(iss string) *appOIDCState {
+	for _, st := range o.issuers {
+		if st.cfg.Issuer == iss {
+			return st
+		}
+	}
+	return nil
+}
+
+// issuerOf is the issuer an application is bound under: its own, or — for a
+// binding made before there could be several — the first configured.
+func (o *appOIDCSet) issuerOf(a store.AppKey) string {
+	if a.OIDCIssuer != "" {
+		return a.OIDCIssuer
+	}
+	return o.first()
+}
+
+// unverifiedIssuer reads a JWT's `iss` WITHOUT verifying anything. It only
+// chooses which of the configured verifiers to try: the signature must then
+// verify with THAT issuer's keys, and `iss` is compared again afterwards. A
+// token cannot name a verifier that is not configured.
+func unverifiedIssuer(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var c struct {
+		Iss string `json:"iss"`
+	}
+	if json.Unmarshal(raw, &c) != nil {
+		return ""
+	}
+	return c.Iss
 }
 
 // client returns the JWKS address and an HTTP client that caches it,
@@ -190,7 +270,10 @@ func looksLikeJWT(tok string) bool { return strings.Count(tok, ".") == 2 }
 // appFromOIDC verifies a workload's OIDC token and returns the application
 // bound to its subject.
 func (s *Server) appFromOIDC(ctx context.Context, token string) (*store.AppKey, error) {
-	o := s.appOIDC
+	o := s.appOIDC.state(unverifiedIssuer(token))
+	if o == nil {
+		return nil, errAppOIDC("the token's issuer is not a trusted one")
+	}
 	jwksURL, hc, err := o.client(ctx)
 	if err != nil {
 		return nil, err
@@ -225,7 +308,7 @@ func (s *Server) appFromOIDC(ctx context.Context, token string) (*store.AppKey, 
 		return nil, err
 	}
 	for i := range apps {
-		if apps[i].OIDCSubject == claims.Sub {
+		if apps[i].OIDCSubject == claims.Sub && s.appOIDC.issuerOf(apps[i]) == o.cfg.Issuer {
 			if apps[i].Disabled {
 				return nil, errAppOIDC("the application bound to this subject is disabled")
 			}

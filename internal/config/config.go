@@ -1354,11 +1354,30 @@ func validate(cfg *Config) []string {
 	// both must be https; the audience is not optional, or a token the same
 	// issuer minted for any other service would be a token for PAMv1.
 	if cfg.AppOIDCIssuer != "" {
+		// A comma-separated list since Phase 314; every one must be https.
+		issuers, badIssuer, seenIssuer, dupIssuer := 0, "", map[string]bool{}, ""
+		for _, iss := range strings.Split(cfg.AppOIDCIssuer, ",") {
+			if iss = strings.TrimSpace(iss); iss == "" {
+				continue
+			}
+			issuers++
+			if !strings.HasPrefix(iss, "https://") && badIssuer == "" {
+				badIssuer = iss
+			}
+			if seenIssuer[iss] {
+				dupIssuer = iss
+			}
+			seenIssuer[iss] = true
+		}
 		switch {
 		case !cfg.AppSecretsEnabled:
 			errs = append(errs, "PAM_APP_OIDC_ISSUER requires PAM_APP_SECRETS_ENABLED=true")
-		case !strings.HasPrefix(cfg.AppOIDCIssuer, "https://"):
-			errs = append(errs, "PAM_APP_OIDC_ISSUER must be an https:// URL")
+		case badIssuer != "":
+			errs = append(errs, fmt.Sprintf("PAM_APP_OIDC_ISSUER: %q must be an https:// URL", badIssuer))
+		case dupIssuer != "":
+			errs = append(errs, fmt.Sprintf("PAM_APP_OIDC_ISSUER names %q twice", dupIssuer))
+		case issuers > 1 && cfg.AppOIDCJWKSURL != "":
+			errs = append(errs, "PAM_APP_OIDC_JWKS_URL is for a single issuer; with several, each issuer's keys come from its discovery document")
 		case cfg.AppOIDCAudience == "":
 			errs = append(errs, "PAM_APP_OIDC_AUDIENCE is required with PAM_APP_OIDC_ISSUER")
 		case cfg.AppOIDCJWKSURL != "" && !strings.HasPrefix(cfg.AppOIDCJWKSURL, "https://"):

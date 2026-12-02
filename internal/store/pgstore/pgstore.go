@@ -2479,12 +2479,12 @@ func (s *PGStore) VendorSessionAllowed(ctx context.Context, username, targetName
 // scanAppKey scans one app_keys row into a store.AppKey.
 func scanAppKey(row pgx.CollectableRow) (store.AppKey, error) {
 	var k store.AppKey
-	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.CreatedAt, &k.OIDCSubject)
+	err := row.Scan(&k.ID, &k.Name, &k.Owner, &k.TokenHash, &k.Disabled, &k.CreatedAt, &k.OIDCSubject, &k.OIDCIssuer)
 	return k, err
 }
 
 // appKeyCols is the column list scanAppKey reads, in its order.
-const appKeyCols = `id, name, owner, token_hash, disabled, created_at, oidc_subject`
+const appKeyCols = `id, name, owner, token_hash, disabled, created_at, oidc_subject, oidc_issuer`
 
 // scanAppSecretGrant scans one app_secret_grants row into a store.AppSecretGrant.
 func scanAppSecretGrant(row pgx.CollectableRow) (store.AppSecretGrant, error) {
@@ -2496,9 +2496,9 @@ func scanAppSecretGrant(row pgx.CollectableRow) (store.AppSecretGrant, error) {
 // CreateAppKey inserts an application identity key, populating ID and CreatedAt.
 func (s *PGStore) CreateAppKey(ctx context.Context, k *store.AppKey) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO app_keys (name, owner, token_hash, disabled, oidc_subject)
-		 VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
-		k.Name, k.Owner, k.TokenHash, k.Disabled, k.OIDCSubject,
+		`INSERT INTO app_keys (name, owner, token_hash, disabled, oidc_subject, oidc_issuer)
+		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`,
+		k.Name, k.Owner, k.TokenHash, k.Disabled, k.OIDCSubject, k.OIDCIssuer,
 	).Scan(&k.ID, &k.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
