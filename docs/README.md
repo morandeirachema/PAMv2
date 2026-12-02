@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–310, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–311, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Phase 311 (Tier 13) documented: README Tier 13 and the Tier 11/12 rows it touches, ADMIN-GUIDE §7 and §9.2c, CONTRIBUTING (the watch's indexes), ARCHITECTURE-LOW-LEVEL, ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, CHANGELOG. |
 | 2026-12-02 | Phase 310 (the audit, completed) documented: ARCHITECTURE-LOW-LEVEL (change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §7, CODE-GUIDE, README Tier 11 sources and the note under Tier 12, CHANGELOG. |
 | 2026-12-02 | Phase 309 (the audit, continued) documented: ARCHITECTURE-LOW-LEVEL (analytics, env, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §4, §7 and §9.7, CODE-GUIDE, README Tier 11 row 2, CHANGELOG. |
 | 2026-12-02 | Phase 308 (an audit of Tiers 11 and 12) documented: ARCHITECTURE-LOW-LEVEL (§5, gates, analytics, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §7 and §9.7, CODE-GUIDE, README Tier 11 row 7 and Tier 12 row 1, CHANGELOG. |

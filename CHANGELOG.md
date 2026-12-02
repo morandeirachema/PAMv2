@@ -20,6 +20,12 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Applications any pull request can authenticate as are reported**
+  (Phase 311). The hygiene report's ninth check, `workload_binding_unpinned`,
+  names every application bound to GitHub's pull-request subject, and
+  creating one returns a `warning`.
+- **The vendor watch reads changelog indexes** (Phase 311) as well as the
+  next expected pages, and reports any entry it has not been told was read.
 - **A risk finding has a status** (Phase 307). `POST /api/analytics/reviews`
   (console: *Risk Analytics*, option 7) records who reviewed an actor's
   finding, as what — expected, investigating, confirmed — why and until

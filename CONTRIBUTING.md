@@ -70,6 +70,14 @@ with:
 .github/scripts/vendor-watch.sh .github/vendor-watch.json   # needs curl and jq
 ```
 
+Two kinds of check. `sources` are single pages a vendor is expected to
+publish next, each asked "does it exist yet?". `indexes` (since Phase 311)
+are changelog index pages with the entries already read: any other entry an
+index links to is reported, whatever it is called. The second exists because
+the first missed thirteen BeyondTrust releases whose names nobody could have
+guessed (Insights `2608`, `2609`, `26-10`, `26-11`; Pathfinder `2609`). After
+a pass, add every entry you read to its index's `known`.
+
 A pull request that changes the baseline, the script or the workflow runs the
 check too (without opening an issue), so a mistake in any of them shows up in
 that pull request.
