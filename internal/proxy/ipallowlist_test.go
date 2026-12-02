@@ -109,3 +109,62 @@ func TestIPAllowlistAdmitsInsideCIDR(t *testing.T) {
 		t.Fatalf("session output = %q err %v, want %q", out, err, targetOutput)
 	}
 }
+
+// TestTheDeploymentAllowlistHoldsEverySession is Phase 313 at the session
+// proxy: PAM_SOURCE_ALLOWLIST applies to every principal on top of any
+// per-user list — the bootstrap administrator included — and only
+// break-glass passes from outside it. From inside, a session runs as before.
+func TestTheDeploymentAllowlistHoldsEverySession(t *testing.T) {
+	const bgKey = "break-glass-key-for-the-source-test"
+	sum := sha256.Sum256([]byte(bgKey))
+	run := func(allow, key string) (opened bool, st store.Store) {
+		t.Helper()
+		host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+		st = memstore.New()
+		v := mustVault(t)
+		seedTarget(t, st, v, host, port)
+		resolver, err := auth.NewResolver(st, proxyAPIKey, hex.EncodeToString(sum[:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		px, err := proxy.New(st, v, resolver, proxy.Config{
+			HostKey: mustSigner(t), RecordingDir: t.TempDir(), DialTimeout: 5 * time.Second, SourceAllowlist: allow,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := dialProxy(t, serveProxy(t, px), "web-01", key)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		defer client.Close()
+		sess, err := client.NewSession()
+		if err != nil {
+			return false, st
+		}
+		out, err := sess.Output("run")
+		if err != nil || string(out) != targetOutput {
+			t.Fatalf("session output = %q err %v", out, err)
+		}
+		return true, st
+	}
+
+	opened, st := run("10.0.0.0/8", proxyAPIKey) // excludes 127.0.0.1
+	if opened {
+		t.Fatal("the administrator opened a session from outside the deployment's allowlist")
+	}
+	events, _ := st.ListAudit(context.Background(), 20)
+	found := false
+	for _, e := range events {
+		found = found || (e.Action == "session.denied" && strings.Contains(e.Detail, "reason:source-network-not-allowed"))
+	}
+	if !found {
+		t.Fatal("no session.denied reason:source-network-not-allowed row")
+	}
+	if opened, _ := run("10.0.0.0/8", bgKey); !opened {
+		t.Fatal("break-glass was refused by the deployment's allowlist; an emergency may come from anywhere")
+	}
+	if opened, _ := run("127.0.0.0/8", proxyAPIKey); !opened {
+		t.Fatal("a session from inside the deployment's allowlist was refused")
+	}
+}

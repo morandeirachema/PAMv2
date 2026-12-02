@@ -267,6 +267,9 @@ type Options struct {
 	// server; it selects the real client IP from X-Forwarded-For for rate limiting
 	// (0 = use RemoteAddr directly).
 	TrustedProxyHops int
+	// SourceAllowlist (PAM_SOURCE_ALLOWLIST, Phase 313) is the networks every
+	// request must come from: comma-separated CIDRs, empty for any.
+	SourceAllowlist string
 	// SecretVersions (PAM_SECRET_VERSIONS, Phase 302) is how many of a
 	// credential's previous secrets are kept, encrypted, for a restore. 0
 	// (the default) keeps none.
@@ -624,6 +627,7 @@ type Server struct {
 	viewerJoins        sync.Map
 	rdpClipAudit       string
 	trustedProxyHops   int
+	sourceAllow        sourceAllowlist
 	sessions           *session.Registry
 	live               *session.Hub
 	shares             *session.ShareRegistry
@@ -955,6 +959,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		maxRecordingBytes:   opts.MaxRecordingBytes,
 		rdpClipAudit:        guacd.NormalizeClipAudit(opts.RDPClipboardAudit),
 		trustedProxyHops:    opts.TrustedProxyHops,
+		sourceAllow:         sourceAllowlist{cidrs: opts.SourceAllowlist, lastAudit: map[string]time.Time{}},
 		sessions:            opts.Sessions,
 		live:                opts.Live,
 		shares:              opts.Shares,
@@ -1047,7 +1052,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		return nil, err
 	}
 	s.routes()
-	s.handler = s.withAccessLog(s.withSecurityHeaders(s.mux))
+	s.handler = s.withAccessLog(s.withSourceAllowlist(s.withSecurityHeaders(s.mux)))
 	return s, nil
 }
 
