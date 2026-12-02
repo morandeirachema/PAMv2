@@ -576,7 +576,7 @@ func (s *Server) credentialScopeGate(w http.ResponseWriter, r *http.Request, tar
 // use (for the vendor contract gate; "" = any). It writes a 403 and returns
 // false when the caller may not reach the target. action names the audited denial.
 func (s *Server) gateCredentialAccess(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, account, action string, act auth.Action) bool {
-	return s.gateTargetAccess(w, r, target, credID, account, action, act, false)
+	return s.gateTargetAccess(w, r, target, credID, account, action, act, false, nil)
 }
 
 // gateSecretDelivery is gateCredentialAccess for the paths that put access
@@ -586,11 +586,31 @@ func (s *Server) gateCredentialAccess(w http.ResponseWriter, r *http.Request, ta
 // caller who may not reach the target spends no ticket; before, so a missing
 // factor never burns a single-use approval. The same order admit() keeps.
 func (s *Server) gateSecretDelivery(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, account, action string, act auth.Action) bool {
-	return s.gateTargetAccess(w, r, target, credID, account, action, act, true)
+	return s.gateTargetAccess(w, r, target, credID, account, action, act, true, nil)
 }
 
-// gateTargetAccess is the shared body of the two gates above.
-func (s *Server) gateTargetAccess(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, account, action string, act auth.Action, sessionMFA bool) bool {
+// gateOperatorCert is gateSecretDelivery for an operator SSH certificate,
+// which also takes the session's typed justification where the target
+// requires one (Phase 301, closed for this door in Phase 308). A certificate
+// is the one artifact that reaches a target off-proxy, so without this a
+// target that requires a reason was reachable without one. The reason is
+// asked after the second factor and before the approval gate, as on every
+// other door: a missing reason spends no approval. It returns the reason as
+// it will be recorded ("" when none was given and none is needed).
+func (s *Server) gateOperatorCert(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, account, action string) (string, bool) {
+	reason := ""
+	ok := s.gateTargetAccess(w, r, target, credID, account, action, auth.ActionUse, true, func() bool {
+		var given bool
+		reason, given = s.connectReasonGate(w, r, target, action+"_denied", r.Header.Get(connectReasonHeader))
+		return given
+	})
+	return reason, ok
+}
+
+// gateTargetAccess is the shared body of the gates above. beforeApproval,
+// when not nil, is one more gate run between the second factor and the
+// approval gate; it writes its own refusal.
+func (s *Server) gateTargetAccess(w http.ResponseWriter, r *http.Request, target *store.Target, credID *int64, account, action string, act auth.Action, sessionMFA bool, beforeApproval func() bool) bool {
 	if ok, err := s.authorizedForCredential(r.Context(), target, credID, act); err != nil {
 		storeError(w, err)
 		return false
@@ -600,6 +620,9 @@ func (s *Server) gateTargetAccess(w http.ResponseWriter, r *http.Request, target
 		return false
 	}
 	if sessionMFA && !s.sessionMFAGate(w, r, target, action+"_denied", action) {
+		return false
+	}
+	if beforeApproval != nil && !beforeApproval() {
 		return false
 	}
 	if ok, err := s.enforceApproval(r.Context(), target); err != nil {

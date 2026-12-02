@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
 	"github.com/morandeirachema/pamv1/internal/sshca"
 	"github.com/morandeirachema/pamv1/internal/store"
 	"golang.org/x/crypto/ssh"
@@ -157,7 +156,12 @@ func (s *Server) signOperatorCert(w http.ResponseWriter, r *http.Request) {
 	// target satisfies, so a user granted only `deploy` (Phase 252) could have
 	// the CA sign a certificate for `root`: the one artifact that works
 	// off-proxy and unrecorded.
-	if !s.gateSecretDelivery(w, r, target, &certCred.ID, in.Principal, "ssh.cert_issue", auth.ActionUse) {
+	//
+	// A target that requires a typed justification (Phase 301) gets one here
+	// too, in X-PAM-Reason: the certificate reaches the target off-proxy,
+	// where no prompt will ever ask.
+	reason, ok := s.gateOperatorCert(w, r, target, &certCred.ID, in.Principal, "ssh.cert_issue")
+	if !ok {
 		return
 	}
 
@@ -186,8 +190,12 @@ func (s *Server) signOperatorCert(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "ssh.cert_issued", fmt.Sprintf("serial:%d principal:%s target:%s valid_before:%s source_address:%q",
-		cert.Serial, in.Principal, target.Name, validBefore.Format(time.RFC3339), in.SourceAddress))
+	detail := fmt.Sprintf("serial:%d principal:%s target:%s valid_before:%s source_address:%q",
+		cert.Serial, in.Principal, target.Name, validBefore.Format(time.RFC3339), in.SourceAddress)
+	if reason != "" {
+		detail += " reason:" + auditField(reason, store.ConnectReasonMax)
+	}
+	s.audit(r.Context(), "ssh.cert_issued", detail)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"certificate": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(cert))),
 		// Serial is a string: a uint64 seeded from a nanosecond clock exceeds an IEEE
