@@ -513,6 +513,29 @@ func (s *Server) revokeLoginSessions(w http.ResponseWriter, r *http.Request) {
 	if !checkName(w, "username", in.Username) {
 		return
 	}
+	all, err := s.store.ListSessions(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	var logins []store.Session
+	for _, x := range all {
+		if x.Username == in.Username {
+			logins = append(logins, x)
+		}
+	}
+	// The local account of that name, if any, is ended too — its target
+	// sessions are killed below — so it is judged with the logins.
+	var held []string
+	if u, uerr := s.store.GetUserByUsername(r.Context(), in.Username); uerr == nil {
+		held = append(held, u.Role)
+	} else if !errors.Is(uerr, store.ErrNotFound) {
+		storeError(w, uerr)
+		return
+	}
+	if !s.mayEndLogins(w, r, in.Username, logins, held...) {
+		return
+	}
 	n, err := s.store.DeleteSessionsByUsername(r.Context(), in.Username)
 	if err != nil {
 		storeError(w, err)
@@ -549,6 +572,25 @@ func loginScopeName(scope string) string {
 func (s *Server) revokeLoginSession(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
+		return
+	}
+	all, err := s.store.ListSessions(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	var target *store.Session
+	for i := range all {
+		if all[i].ID == id {
+			target = &all[i]
+			break
+		}
+	}
+	if target == nil {
+		storeError(w, store.ErrNotFound)
+		return
+	}
+	if !s.mayEndLogins(w, r, target.Username, []store.Session{*target}) {
 		return
 	}
 	sess, err := s.store.DeleteSessionByID(r.Context(), id)
@@ -751,6 +793,38 @@ func (s *Server) mayManageUser(w http.ResponseWriter, r *http.Request, u *store.
 	s.audit(r.Context(), "authz.denied", "user:"+u.Username+" reason:"+verb+"-beyond-caps")
 	writeError(w, http.StatusForbidden, "cannot "+phrase+" an identity whose capabilities you do not hold")
 	return false
+}
+
+// mayEndLogins is mayManageUser for the login routes (Phase 308): the caller
+// may end these logins only if it holds every capability they carry — each
+// row's role and directory-matched roles, and any further role named in held
+// (the local account's, when its target sessions go too). Ending an
+// administrator's logins is one more way a lesser identity overrules a
+// greater one, which Phase 290 refused for lock, unlock, update and delete. A
+// built-in administrator always may, also when a role no longer resolves.
+// Writes the 403 and audits authz.denied itself.
+func (s *Server) mayEndLogins(w http.ResponseWriter, r *http.Request, username string, logins []store.Session, held ...string) bool {
+	p := principalFrom(r.Context())
+	if p.IsAdmin() {
+		return true
+	}
+	for _, l := range logins {
+		held = append(held, l.Role)
+		for _, role := range strings.Split(l.Roles, ",") {
+			held = append(held, strings.TrimSpace(role))
+		}
+	}
+	for _, role := range held {
+		if role == "" {
+			continue
+		}
+		if caps, err := s.capsForGrant(r.Context(), role); err != nil || !p.Covers(caps) {
+			s.audit(r.Context(), "authz.denied", "user:"+username+" reason:revoke-beyond-caps")
+			writeError(w, http.StatusForbidden, "cannot end the logins of an identity whose capabilities you do not hold")
+			return false
+		}
+	}
+	return true
 }
 
 // capsForGrant resolves a built-in role name or an existing custom profile name
