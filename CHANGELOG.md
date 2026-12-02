@@ -203,7 +203,10 @@ claims. Three of its fixes are security fixes:
 - **A delegated user-admin could end an administrator's logins.** Both
   `POST /api/login-sessions/revoke` and `DELETE /api/login-sessions/{id}`
   now require the caller to hold every capability the logins carry, as
-  locking or deleting the account already did.
+  locking or deleting the account already did. A username with no login and
+  no local account — a directory user connected straight through the proxy —
+  has nothing to judge, so only an administrator may cut off its live
+  sessions (Phase 310).
 
 ## [0.0.81] — 2026-11-22
 

@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–309, and **every phase has shipped**, and the current
+runs 0–227 and 229–310, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–309, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–310, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -638,7 +638,10 @@ paywalled and was **not read**: the placements are the vendors' own, and the
 only statement taken from Gartner is its public abstract — that the market
 is moving to privileged access for machines, AI agents included.
 
-Sources actually read: the Idira product, PAM and vendor-access pages and
+Sources actually read: the Idira product,
+[PAM](https://www.paloaltonetworks.com/idira/human/privileged-access-management)
+(the source of rows 2 and 3: "vault sweeping", and session summaries) and
+[vendor-access](https://www.paloaltonetworks.com/idira/human/vendor-privileged-access) pages and
 the [launch](https://www.paloaltonetworks.com/company/press/2026/palo-alto-networks-introduces-idira--the-next-generation-identity-security-platform-built-for-the-ai-enterprise)
 and [dynamic-privilege](https://www.paloaltonetworks.com/blog/identity-security/dynamic-privilege-control-moment-of-action/)
 posts; the Delinea Platform release notes for
@@ -751,7 +754,10 @@ certificate door to a justification, DoubleLock on the code route and on
 delivery to agents and applications, the minting signal's two missing kinds,
 and two smaller defects (see ROADMAP). **Phase 309** read what 308 had not:
 `vault_sweep` now counts one-time codes, and the console can use a
-DoubleLocked credential.
+DoubleLocked credential. **Phase 310** drove every new console screen in a
+browser, checked every row against the page it cites (all eighteen claims
+found, with the Idira PAM page now linked above), and closed one gap in
+308's own fix.
 
 ### Deliberate non-goal
 
