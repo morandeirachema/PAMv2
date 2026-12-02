@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–312 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–313 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,33 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 313 — A source-network allowlist for the whole deployment (Tier 13, row 3) ✅
+
+*From BeyondTrust Pathfinder 26.09: the organisation's trusted address ranges,
+required on top of credentials and MFA. PAMv1 bounded accounts (Phase 118),
+not the deployment.*
+
+- [x] **`PAM_SOURCE_ALLOWLIST`** — comma-separated CIDRs, each validated at
+  startup.
+- [x] **The API** refuses every route but `/healthz` and `/readyz` from
+  outside it (`403`), sign-in and the `/v1` machine APIs included: a network
+  that may not reach PAMv1 cannot try a password. `access.source_denied`,
+  at most once a minute per source.
+- [x] **The proxies** refuse in `admit()`, after the per-user check
+  (`gateSourceNetwork`, `reason:source-network-not-allowed`); the SQL
+  refusal contract pins it.
+- [x] **Break-glass passes** from anywhere, recognised on the API by its key
+  through the resolver's constant-time comparison.
+- [x] **Proven**: the API refuses four routes and audits once, passes the
+  probe and break-glass, and changes nothing from inside; through the real
+  SSH proxy the administrator is refused from outside, break-glass is not,
+  and a session from inside runs.
+- [x] **Living docs**: README Tier 13, ADMIN-GUIDE §4 and §7, low-level (§4,
+  §5, change log), high-level, CODE-GUIDE, docs hub, deploy examples,
+  CHANGELOG.
 
 ---
 
@@ -14749,10 +14776,8 @@ Buildable without external infrastructure, each deferred by the phase named.
 - **README Tier 13's open rows** (Phase 311, BeyondTrust's 2026
   changelogs), each checked against the code: **more than one trusted
   workload issuer** (`PAM_APP_OIDC_ISSUER` takes one; Workload Credentials
-  trusts GitHub, Kubernetes and custom issuers side by side); **a
-  source-network allowlist for the whole deployment** (per-user CIDR lists
-  only, Phase 118 — a firewall does it for a self-hosted install, which is
-  why it is a row). ~~Risk findings exported as CSV with their remediation~~
+  trusts GitHub, Kubernetes and custom issuers side by side); ~~a
+  source-network allowlist for the whole deployment~~ — ✅ Phase 313. ~~Risk findings exported as CSV with their remediation~~
   and ~~reviewing many findings at once~~ — ✅ Phase 312.
 
 #### 3b. The AI-agent broker batch (2026-08-17/18 research)
