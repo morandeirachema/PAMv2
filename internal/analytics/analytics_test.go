@@ -917,3 +917,29 @@ func TestLeadingNameReadsTheFirstField(t *testing.T) {
 		}
 	}
 }
+
+// TestAccessMintingCountsEndpointAgentsAndVendorLogins is Phase 308. Two
+// ways of leaving a working credential behind were not counted: an endpoint
+// agent's key (Phase 153), which logs in to the SSH proxy as
+// endpoint-agent:<name> and becomes the only way its target is reached, and
+// a vendor login (Phase 29), which is a user account with a token minted by
+// another door. An intruder who knew the list could have minted those
+// instead. Each is one identity, by the id or name its row leads with.
+func TestAccessMintingCountsEndpointAgentsAndVendorLogins(t *testing.T) {
+	e := New(DefaultConfig())
+	events := []store.AuditEvent{
+		mint("mallory", "endpoint_agent.create", "agent:1 name:edge-a target:db-01 kind:tunnel"),
+		mint("mallory", "endpoint_agent.create", "agent:2 name:edge-b target:web-01 kind:tunnel"),
+		mint("mallory", "endpoint_agent.create", "agent:3 name:edge-c target:rdp-01 kind:probe"),
+		mint("mallory", "vendor.create", `vendor:acme-tech org:"ACME"`),
+		mint("mallory", "vendor.create", `vendor:acme-tech2 org:"ACME"`),
+	}
+	f := e.Score(events)
+	if len(f) != 1 || f[0].Actor != "mallory" {
+		t.Fatalf("findings = %+v, want only mallory", f)
+	}
+	// Five distinct identities, limit three: two past it.
+	if sig, ok := signalOf(f[0], "access_minting"); !ok || sig.Count != 2 || sig.Points != 20 {
+		t.Fatalf("access_minting = %+v, want count 2 points 20", sig)
+	}
+}

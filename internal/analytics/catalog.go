@@ -211,11 +211,11 @@ var catalog = []SignalInfo{
 	{
 		Name: "access_minting", Title: "Standing access created for many identities", Theme: ThemeIndicatorOfAttack,
 		Attack: techCreateAccount, NIST: []string{"AC-2", "IA-4", "IA-5"},
-		Meaning: "The actor issued credentials to more distinct identities in the window than the mint limit: new users, rotated tokens, agent keys, workload identities, applications, SCIM keys. Each one still works after the actor's own access is taken away, which is why an intruder makes them first. Onboarding by hand looks the same.",
+		Meaning: "The actor issued credentials to more distinct identities in the window than the mint limit: new users, rotated tokens, agent keys, workload identities, applications, SCIM keys, endpoint agents, vendor logins. Each one still works after the actor's own access is taken away, which is why an intruder makes them first. Onboarding by hand looks the same.",
 		Remediation: []string{
-			"List what was created: the audit trail (menu 10) filtered to the actor shows each `user.create`, `user.token_rotate`, `agent.create`, `agent.identity_register`, `app.create` and `scim.key_create`.",
+			"List what was created: the audit trail (menu 10) filtered to the actor shows each `user.create`, `user.token_rotate`, `agent.create`, `agent.identity_register`, `app.create`, `scim.key_create`, `endpoint_agent.create` and `vendor.create`.",
 			"Check each against a request you can point to — a joiner, a new pipeline, a ticket.",
-			"Revoke whatever has none: users (menu 8), AI-agent keys (menu 26), applications (menu 15), SCIM keys (menu 29).",
+			"Revoke whatever has none: users (menu 8), AI-agent keys (menu 26), applications (menu 15), SCIM keys (menu 29), endpoint agents (menu 28, option 4), vendor logins (menu 22, option 4).",
 			"If the actor's own session is in doubt, revoke their logins (menu 25) and rotate their token (menu 8, option 8) AFTER the list is made — the identities they minted do not go with them.",
 			"Verify: every identity created in the window is either accounted for or gone, and the next window has no `access_minting`.",
 		},

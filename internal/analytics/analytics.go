@@ -51,7 +51,8 @@ type Weights struct {
 	// AccessMinting scores each DISTINCT identity, past the mint limit, that
 	// the actor gave a credential of its own in the window (Phase 304): a new
 	// user token, a rotated one, an agent key, an application, a SCIM key, a
-	// registered workload identity. It is the one signal about access that
+	// registered workload identity, an endpoint agent's key or a vendor login
+	// (Phase 308). It is the one signal about access that
 	// will still be there after the actor's own has been taken away.
 	AccessMinting int
 }
@@ -391,6 +392,12 @@ var (
 	//   - `grant.create`, `safe.member.add`, `user.update`: they widen what an
 	//     existing identity can reach. That is excess access, a different
 	//     question, and one the access review answers.
+	//
+	// `endpoint_agent.create` and `vendor.create` joined in Phase 308: an
+	// endpoint agent's key logs in to the SSH proxy on its own and becomes
+	// the only way its target is reached, and a vendor login is a user with
+	// a token, minted by another door. Leaving them out told an intruder
+	// which keys to make.
 	mintingActions = map[string]string{
 		"user.create":             "user",
 		"user.token_rotate":       "user",
@@ -398,6 +405,8 @@ var (
 		"agent.identity_register": "agent-identity",
 		"app.create":              "app",
 		"scim.key_create":         "scim",
+		"endpoint_agent.create":   "endpoint-agent",
+		"vendor.create":           "vendor",
 	}
 )
 
