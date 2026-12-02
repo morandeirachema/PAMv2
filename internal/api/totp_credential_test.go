@@ -184,3 +184,53 @@ func TestATOTPSeedIsNotAnApplicationSecret(t *testing.T) {
 		t.Fatalf("an application fetching a TOTP seed: status %d body %s, want 422 and no seed", s, b)
 	}
 }
+
+// TestADoubleLockedTOTPCredentialNeedsItsPassword: DoubleLock promises that
+// nobody uses the secret alone — reveal and checkout ask for the second
+// password. The code route is "behind the same gates as reveal" (Phase 298),
+// so it asks too: a code is a use of the seed, and for an account whose
+// second factor this is, the code IS the access. Until Phase 308 the route
+// decrypted the vault's copy directly and answered without it.
+func TestADoubleLockedTOTPCredentialNeedsItsPassword(t *testing.T) {
+	srv, st := newTestServerOpts(t, nil, api.Options{})
+	id, code, data := totpCred(t, srv, "registrar", rfcSeed)
+	if id == 0 {
+		t.Fatalf("create totp credential: %d %s", code, data)
+	}
+	const pw = "a-long-second-password-for-two"
+	if code, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/doublelock", id), testAPIKey,
+		map[string]any{"holder": "carol", "password": pw}); code != http.StatusNoContent {
+		t.Fatalf("set DoubleLock: %d %s", code, data)
+	}
+	path := fmt.Sprintf("/api/credentials/%d/totp", id)
+	for _, given := range []string{"", "not-the-password-at-all"} {
+		header := ""
+		if given != "" {
+			header = "X-DoubleLock-Password"
+		}
+		code, data := withHeader(t, srv, http.MethodPost, path, testAPIKey, header, given, "")
+		if code != http.StatusForbidden {
+			t.Fatalf("code with DoubleLock password %q: status %d body %s, want 403", given, code, data)
+		}
+	}
+	if n := len(auditRows(t, st, "credential.totp")); n != 0 {
+		t.Fatalf("a refused code was audited as given: %d credential.totp rows", n)
+	}
+	if n := len(auditRows(t, st, "credential.doublelock_denied")); n != 2 {
+		t.Fatalf("want 2 credential.doublelock_denied rows, got %d", n)
+	}
+	code, data = withHeader(t, srv, http.MethodPost, path, testAPIKey, "X-DoubleLock-Password", pw, "")
+	if code != http.StatusOK {
+		t.Fatalf("code with the DoubleLock password: %d %s", code, data)
+	}
+	want, err := mfa.Code(rfcSeed, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonMap(t, data)["code"]; got != want {
+		// A step boundary between the two computations is the one benign miss.
+		if prev, _ := mfa.Code(rfcSeed, time.Now().Add(-30*time.Second)); got != prev {
+			t.Fatalf("code %v, want %s", got, want)
+		}
+	}
+}

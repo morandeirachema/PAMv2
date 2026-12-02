@@ -637,6 +637,16 @@ func (t *revealCredentialTool) Execute(ctx context.Context, p *auth.Principal, a
 		// A TOTP seed is never delivered as data, to an agent either (Phase 298).
 		return broker.Result{}, fmt.Errorf("a TOTP credential yields codes, never its seed")
 	}
+	if cred.DoubleLockHolder != "" {
+		// DoubleLock (Phase 135) promises nobody reads the secret without a
+		// second password, and an agent has none to give. Without this an
+		// administrator could mint an agent key, grant it the credential and
+		// read the secret alone (Phase 308). Server-side use — ssh_exec,
+		// winrm_exec — never hands the secret out and is unaffected.
+		_ = t.s.auditAs(ctx, p.Name, "credential.doublelock_denied",
+			fmt.Sprintf("credential:%d target:%d op:agent-reveal", cred.ID, cred.TargetID))
+		return broker.Result{}, fmt.Errorf("this credential is DoubleLocked; its secret is never delivered to an agent")
+	}
 	secret, err := t.s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		return broker.Result{}, fmt.Errorf("credential decrypt failed")
