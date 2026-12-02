@@ -6,6 +6,9 @@ package api_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +19,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/morandeirachema/pamv1/internal/api"
 	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv1/internal/sshca"
 	"github.com/morandeirachema/pamv1/internal/winrm"
+	"golang.org/x/crypto/ssh"
 )
 
 // withHeader is do() with one extra request header.
@@ -246,5 +251,84 @@ func TestAnAgentCannotTypeAJustification(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no session.denied row for the agent's refused call")
+	}
+}
+
+// TestAnSSHCertificateNeedsItsJustification closes the door Phase 301 left
+// open. An operator certificate is the one artifact that reaches a target
+// off-proxy, so a target that requires a reason must not sign one without
+// it: refused with none and with one too short — each before the approval
+// gate, so neither spends an approval — and signed with one, which is then on
+// the ssh.cert_issued row. A target that requires nothing signs as before.
+func TestAnSSHCertificateNeedsItsJustification(t *testing.T) {
+	ca := sshca.New(mustTestSigner(t))
+	srv, st := newTestServerOpts(t, nil, api.Options{CA: ca})
+	for _, tc := range []struct {
+		name    string
+		require bool
+	}{{"ssh-why", true}, {"ssh-plain", false}} {
+		code, data := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
+			"name": tc.name, "host": "10.0.0.9", "port": 22, "os_type": "linux", "protocol": "ssh", "require_reason": tc.require,
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("seed target: %d %s", code, data)
+		}
+		id := int64(jsonMap(t, data)["id"].(float64))
+		if code, data := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{
+			"target_id": id, "username": "svc", "secret": "pw",
+		}); code != http.StatusCreated {
+			t.Fatalf("seed credential: %d %s", code, data)
+		}
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	sign := func(target, reason string) (int, []byte) {
+		t.Helper()
+		_, chd := do(t, srv, http.MethodPost, "/api/ca/ssh/challenge", testAPIKey, map[string]any{})
+		ch, _ := jsonMap(t, chd)["challenge"].(string)
+		sig, err := signer.Sign(rand.Reader, []byte(ch))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(`{"public_key":%q,"challenge":%q,"signature":%q,"target":%q,"principal":"svc"}`,
+			pubLine, ch, base64.StdEncoding.EncodeToString(ssh.Marshal(sig)), target)
+		header := ""
+		if reason != "" {
+			header = "X-PAM-Reason"
+		}
+		return withHeader(t, srv, http.MethodPost, "/api/ca/ssh/sign", testAPIKey, header, reason, body)
+	}
+
+	for _, reason := range []string{"", "fix"} {
+		code, data := sign("ssh-why", reason)
+		if code != http.StatusForbidden || jsonMap(t, data)["reason_required"] != true {
+			t.Fatalf("certificate with reason %q: status %d body %s, want 403 reason_required", reason, code, data)
+		}
+	}
+	if n := len(auditRows(t, st, "ssh.cert_issued")); n != 0 {
+		t.Fatalf("a refused certificate was issued: %d ssh.cert_issued rows", n)
+	}
+	if n := len(auditRows(t, st, "ssh.cert_issue_denied")); n != 2 {
+		t.Fatalf("want 2 ssh.cert_issue_denied rows, got %d", n)
+	}
+
+	code, data := sign("ssh-why", "  INC-4711\tdisk full on /var  ")
+	if code != http.StatusOK {
+		t.Fatalf("certificate with a reason: %d %s", code, data)
+	}
+	issued := auditRows(t, st, "ssh.cert_issued")
+	if len(issued) != 1 || !strings.Contains(issued[0].Detail, `reason:"INC-4711 disk full on /var"`) {
+		t.Fatalf("the reason is not on the issuance row: %+v", issued)
+	}
+
+	if code, data := sign("ssh-plain", ""); code != http.StatusOK {
+		t.Fatalf("a target that requires no reason: %d %s", code, data)
 	}
 }
