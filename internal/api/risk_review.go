@@ -210,8 +210,13 @@ func (s *Server) reviewRisk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	until := now.Add(time.Duration(in.Hours) * time.Hour).UTC().Truncate(time.Second)
-	s.audit(ctx, riskReviewAction, fmt.Sprintf("actor:%s status:%s score:%d level:%s until:%s reason:%s",
-		auditField(in.Actor, maxReviewActorBytes), in.Status, found.Score, found.Level, until.Format(time.RFC3339), auditField(in.Reason, maxReviewReasonRunes*4)))
+	// Fail closed: the row IS the review (there is no table behind it), so a
+	// row that was not written is a review that does not exist, and the
+	// answer must not say otherwise (Phase 308).
+	if !s.mustAudit(w, ctx, riskReviewAction, fmt.Sprintf("actor:%s status:%s score:%d level:%s until:%s reason:%s",
+		auditField(in.Actor, maxReviewActorBytes), in.Status, found.Score, found.Level, until.Format(time.RFC3339), auditField(in.Reason, maxReviewReasonRunes*4))) {
+		return
+	}
 	by := ""
 	if p := principalFrom(ctx); p != nil {
 		by = p.Name
