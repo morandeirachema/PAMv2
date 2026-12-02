@@ -47,6 +47,11 @@ jobs:
 
       - name: Check for releases since the last research pass
         id: watch
+        # Paced well apart: several pages share a host that rate-limits a
+        # runner's address (Phase 311 found three of four indexes refused at
+        # the 3-second default). A weekly job can afford a few minutes.
+        env:
+          VENDOR_WATCH_PAUSE: "20"
         run: .github/scripts/vendor-watch.sh .github/vendor-watch.json | tee report.md
 
       - name: Job summary

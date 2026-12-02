@@ -45,7 +45,7 @@ while IFS=$'\t' read -r vendor name url placeholder; do
 	# documentation site answers a burst with 429 — which would only be
 	# reported as "could not be checked", but there is no reason to cause it.
 	sleep "${VENDOR_WATCH_PAUSE:-3}"
-	code=$(curl -s -o "$body" -L --max-time 60 --retry 2 -A 'vendor-watch' -w '%{http_code}' "$url" || true)
+	code=$(curl -s -o "$body" -L --max-time 60 --retry 3 --retry-delay "${VENDOR_WATCH_RETRY_DELAY:-30}" -A 'vendor-watch' -w '%{http_code}' "$url" || true)
 	case "$code" in
 	200)
 		# A vendor may put the page up before the release, holding only a
@@ -61,6 +61,11 @@ while IFS=$'\t' read -r vendor name url placeholder; do
 	esac
 done < <(jq -r '.sources[] | [.vendor, .name, .url, (.placeholder // "")] | @tsv' "$baseline")
 
+# curl retries a transient answer — 429 above all: BeyondTrust's documentation
+# rate-limits by address, and a GitHub runner shares its address with others —
+# after VENDOR_WATCH_RETRY_DELAY seconds (default 30), up to three times. A 404
+# is not transient and is never retried.
+
 # Changelog indexes (Phase 311). Probing the next expected page only finds a
 # release whose address can be guessed, and one vendor does not name its
 # releases regularly: BeyondTrust's Insights changelog went 26-08-1, 2608,
@@ -73,7 +78,7 @@ done < <(jq -r '.sources[] | [.vendor, .name, .url, (.placeholder // "")] | @tsv
 # here. Write `[.]`, not `\.`.
 while IFS=$'\t' read -r vendor name url pattern known; do
 	sleep "${VENDOR_WATCH_PAUSE:-3}"
-	code=$(curl -s -o "$body" -L --max-time 60 --retry 2 -A 'vendor-watch' -w '%{http_code}' "$url" || true)
+	code=$(curl -s -o "$body" -L --max-time 60 --retry 3 --retry-delay "${VENDOR_WATCH_RETRY_DELAY:-30}" -A 'vendor-watch' -w '%{http_code}' "$url" || true)
 	if [ "$code" != 200 ]; then
 		unchecked+=("- $vendor — $name (index): HTTP ${code:-none} <$url>")
 		continue
