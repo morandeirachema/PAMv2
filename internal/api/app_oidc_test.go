@@ -275,3 +275,35 @@ func TestWorkloadKeysAreDiscoveredAndFollowARotation(t *testing.T) {
 		t.Fatalf("JWKS fetches = %d, want 2 (the first, and one for the rotation)", n)
 	}
 }
+
+// TestAPullRequestBindingIsWarnedAndReported is Phase 311. Binding an
+// application to GitHub's pull-request subject is allowed — a team may mean
+// it — but the create response says what it opens, and the hygiene report
+// names the application until it is replaced. A branch-pinned binding is
+// neither warned about nor reported.
+func TestAPullRequestBindingIsWarnedAndReported(t *testing.T) {
+	iss := newFakeIssuer(t)
+	srv, _, _ := oidcApps(t, iss, iss.srv.URL+"/jwks")
+	code, data := do(t, srv, http.MethodPost, "/v1/apps", testAPIKey, map[string]any{"name": "pr-checks", "oidc_subject": "repo:acme/web:pull_request"})
+	if code != http.StatusCreated || !strings.Contains(jsonMap(t, data)["warning"].(string), "every pull-request workflow") {
+		t.Fatalf("a pull-request binding: %d %s, want 201 with a warning", code, data)
+	}
+	code, data = do(t, srv, http.MethodPost, "/v1/apps", testAPIKey, map[string]any{"name": "deploy", "oidc_subject": "repo:acme/web:ref:refs/heads/main"})
+	if code != http.StatusCreated || jsonMap(t, data)["warning"] != nil {
+		t.Fatalf("a branch-pinned binding: %d %s, want 201 and no warning", code, data)
+	}
+	_, data = do(t, srv, http.MethodGet, "/api/reports/hygiene", testAPIKey, nil)
+	var found bool
+	for _, raw := range jsonMap(t, data)["findings"].([]any) {
+		f := raw.(map[string]any)
+		if f["id"] == "workload_binding_unpinned" {
+			found = true
+			if subs := f["subjects"].([]any); len(subs) != 1 || subs[0] != "pr-checks" {
+				t.Fatalf("workload_binding_unpinned subjects = %v, want [pr-checks]", subs)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the hygiene report does not name the pull-request binding: %s", data)
+	}
+}

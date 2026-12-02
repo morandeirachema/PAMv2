@@ -2,7 +2,9 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv1/internal/store"
@@ -69,6 +71,7 @@ type Administrator struct {
 type HygieneInput struct {
 	Admins      []Administrator
 	AgentKeys   []store.AgentKey
+	Apps        []store.AppKey // for workload_binding_unpinned (Phase 311)
 	Activity    map[string]int
 	Events      []store.AuditEvent
 	Since       time.Time
@@ -116,6 +119,25 @@ var HygieneChecks = []string{
 	"administrator_token_never_expires",
 	"shared_administrator_key_in_use",
 	"dormant_agent_key",
+	"workload_binding_unpinned",
+}
+
+// WorkloadSubjectUnpinned reports whether an application's bound OIDC subject
+// (Phase 303) is GitHub's subject for a pull-request run —
+// `repo:ORG/REPO:pull_request` — which names a repository and no branch, tag
+// or environment. Every pull-request workflow in that repository presents it,
+// so the application's secrets are as protected as the right to open a pull
+// request. BeyondTrust Identity Security Insights 26.05 raises the same
+// finding against cloud OIDC trusts that pin a repository but not a branch.
+// Subjects of other issuers (a Kubernetes service account, a GUID) are never
+// judged: they carry no such field.
+func WorkloadSubjectUnpinned(sub string) bool {
+	fields := strings.Split(sub, ":")
+	if len(fields) < 3 || fields[0] != "repo" {
+		return false
+	}
+	return slices.Contains(fields[2:], "pull_request") &&
+		!slices.Contains(fields[2:], "ref") && !slices.Contains(fields[2:], "environment")
 }
 
 // FindHygiene runs every check. It is a pure function of its input.
@@ -284,6 +306,12 @@ func FindHygiene(in HygieneInput) Hygiene {
 			idle = append(idle, k.Name)
 		}
 	}
+	var unpinned []string
+	for _, a := range in.Apps {
+		if !a.Disabled && WorkloadSubjectUnpinned(a.OIDCSubject) {
+			unpinned = append(unpinned, a.Name)
+		}
+	}
 	if len(idle) > 0 {
 		add(HygieneFinding{
 			ID: "dormant_agent_key", Theme: ThemeHygiene, Severity: "medium",
@@ -295,6 +323,21 @@ func FindHygiene(in HygieneInput) Hygiene {
 				"Revoke the ones that do not (menu 26, option 4); suspend the ones in doubt (option 5), which is reversible.",
 				"Mint replacements with an expiry, so the next forgotten key ends by itself.",
 				"Verify: run this report again; `dormant_agent_key` is gone.",
+			},
+		})
+	}
+	if len(unpinned) > 0 {
+		add(HygieneFinding{
+			ID: "workload_binding_unpinned", Theme: ThemeMisconfiguration, Severity: "high",
+			Title:    "Applications any pull request can authenticate as",
+			Subjects: unpinned,
+			Detail: fmt.Sprintf("%d application(s) are bound to a GitHub pull-request subject (`repo:ORG/REPO:pull_request`), which names no branch, tag or environment. "+
+				"Every pull-request workflow in that repository presents it, so these applications' secrets are open to anyone who can open a pull request there.", len(unpinned)),
+			Remediation: []string{
+				"Decide which workflow genuinely needs the secrets — usually a deployment from a protected branch, not a pull-request check.",
+				"Create an application bound to that workflow's subject (menu 15): `repo:ORG/REPO:ref:refs/heads/main`, or `repo:ORG/REPO:environment:NAME` for a GitHub environment with required reviewers.",
+				"Grant it the same credentials, then revoke the pull-request-bound application (menu 15, option 4).",
+				"Verify: run this report again; `workload_binding_unpinned` is gone.",
 			},
 		})
 	}

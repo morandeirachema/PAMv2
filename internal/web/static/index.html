@@ -4430,6 +4430,7 @@ OIDC subject  . . . :  <span class="white">${esc(a.oidc_subject)}</span>
 <div class="cyan indent">This application has NO key. It authenticates by sending, as Authorization: Bearer,
 an OIDC token from the trusted issuer whose subject is exactly the one above.
 Grant it the credentials it may retrieve from Work with Application Secrets.</div>
+${a.warning ? `<div class="red indent">WARNING: ${esc(a.warning)}</div>` : ""}
 ${fkeys("F3=Exit   F12=Back")}`;
           return;
         }

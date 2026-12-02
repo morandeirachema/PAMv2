@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/morandeirachema/pamv1/internal/auth"
+	"github.com/morandeirachema/pamv1/internal/report"
 	"github.com/morandeirachema/pamv1/internal/store"
 )
 
@@ -256,10 +257,16 @@ func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 		// was only ever a unique, unguessable value for the hash column, and
 		// is discarded here without being shown to anyone.
 		s.audit(r.Context(), "app.create", fmt.Sprintf("%s owner:%s oidc_subject:%s", k.Name, k.Owner, auditField(k.OIDCSubject, 512)))
-		writeJSON(w, http.StatusCreated, map[string]any{
+		out := map[string]any{
 			"id": k.ID, "name": k.Name, "owner": k.Owner, "oidc_subject": k.OIDCSubject,
 			"note": "This application has no key. It authenticates by presenting an OIDC token from the trusted issuer whose subject is exactly oidc_subject.",
-		})
+		}
+		// Allowed — a team may mean it — but said now, not only when the
+		// hygiene report is next read (Phase 311).
+		if report.WorkloadSubjectUnpinned(k.OIDCSubject) {
+			out["warning"] = "this subject is GitHub's for a pull-request run: it names no branch, tag or environment, so every pull-request workflow in the repository can authenticate as this application. Bind a protected branch (…:ref:refs/heads/main) or an environment (…:environment:NAME) instead."
+		}
+		writeJSON(w, http.StatusCreated, out)
 		return
 	}
 	s.audit(r.Context(), "app.create", fmt.Sprintf("%s owner:%s", k.Name, k.Owner))
