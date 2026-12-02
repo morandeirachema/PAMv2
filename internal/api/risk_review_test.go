@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/csv"
 	"net/http"
 	"strconv"
 	"strings"
@@ -260,4 +261,47 @@ func TestManyFindingsAreReviewedAtOnce(t *testing.T) {
 	if code, _ := review(map[string]any{"actors": many}); code != http.StatusUnprocessableEntity {
 		t.Fatalf("101 actors: status %d, want 422", code)
 	}
+}
+
+// TestRiskFindingsExportAsASpreadsheet is Phase 312's second half, after
+// Insights 26.11's Findings Explorer: GET /api/analytics/risk?format=csv
+// gives one row per finding and signal, with the signal's technique,
+// meaning and numbered remediation and the review standing on the finding.
+// An actor shaped like a formula is neutralised, and the export is on the
+// trail.
+func TestRiskFindingsExportAsASpreadsheet(t *testing.T) {
+	srv, st := newTestServerOpts(t, nil, api.Options{Analytics: analytics.New(analytics.Config{})})
+	breakGlass(t, st, "mallory", 1)
+	breakGlass(t, st, "=HYPERLINK(\"http://x\")", 1)
+	auditor := seedUser(t, srv, "theo", "auditor")
+	if code, data := do(t, srv, http.MethodPost, "/api/analytics/reviews", auditor, map[string]any{
+		"actor": "mallory", "status": "confirmed", "reason": "INC-77, being handled",
+	}); code != http.StatusCreated {
+		t.Fatalf("review: %d %s", code, data)
+	}
+	code, data := do(t, srv, http.MethodGet, "/api/analytics/risk?format=csv", auditor, nil)
+	if code != http.StatusOK {
+		t.Fatalf("export: %d %s", code, data)
+	}
+	rows, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("not CSV: %v\n%s", err, data)
+	}
+	if len(rows) != 3 || rows[0][0] != "actor" || rows[0][12] != "remediation" {
+		t.Fatalf("header and rows: %v", rows)
+	}
+	byActor := map[string][]string{}
+	for _, r := range rows[1:] {
+		byActor[r[0]] = r
+	}
+	m := byActor["mallory"]
+	if m == nil || m[4] != "break_glass" || m[8] == "" || !strings.HasPrefix(m[12], "1. ") || !strings.Contains(m[12], "Verify") || m[13] != "confirmed" || m[14] != "theo" {
+		t.Fatalf("mallory's row: %q", m)
+	}
+	for actor := range byActor {
+		if strings.HasPrefix(actor, "=") {
+			t.Fatalf("a formula-shaped actor reached the export unneutralised: %q", actor)
+		}
+	}
+	auditHas(t, st, "report.view", "report:risk format:csv")
 }
