@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -202,5 +203,61 @@ func TestAReviewIsNotReportedWhenItWasNotRecorded(t *testing.T) {
 	_, after := do(t, srv, http.MethodGet, "/api/analytics/risk", auditor, nil)
 	if _, rv := reviewOf(t, after, "mallory"); rv != nil {
 		t.Fatalf("a review that was refused stands: %v", rv)
+	}
+}
+
+// TestManyFindingsAreReviewedAtOnce is Phase 312, after BeyondTrust Insights
+// 26.11's bulk status update. One request reviews several actors' findings:
+// each gets its own analytics.review row at its own score, and each finding
+// then carries the review. It is checked whole before anything is written —
+// a list naming the caller, or an actor with no finding, records nothing.
+func TestManyFindingsAreReviewedAtOnce(t *testing.T) {
+	srv, st := newTestServerOpts(t, nil, api.Options{Analytics: analytics.New(analytics.Config{})})
+	breakGlass(t, st, "mallory", 1)
+	breakGlass(t, st, "eve", 2)
+	auditor := seedUser(t, srv, "theo", "auditor")
+	review := func(body map[string]any) (int, []byte) {
+		t.Helper()
+		body["status"], body["reason"] = "expected", "the quarterly DR drill, CHG-4411"
+		return do(t, srv, http.MethodPost, "/api/analytics/reviews", auditor, body)
+	}
+
+	for name, body := range map[string]map[string]any{
+		"names the caller":         {"actors": []string{"mallory", "theo"}},
+		"an actor with no finding": {"actors": []string{"mallory", "nobody"}},
+		"a repeated actor":         {"actors": []string{"mallory", "mallory"}},
+		"actor and actors":         {"actor": "eve", "actors": []string{"mallory"}},
+		"an empty list":            {"actors": []string{}},
+	} {
+		if code, data := review(body); code < 400 {
+			t.Errorf("a bulk review that %s: %d %s, want a refusal", name, code, data)
+		}
+	}
+	if n := len(auditRows(t, st, "analytics.review")); n != 0 {
+		t.Fatalf("a refused bulk review recorded %d rows", n)
+	}
+
+	code, data := review(map[string]any{"actors": []string{"mallory", "eve"}})
+	if code != http.StatusCreated || jsonMap(t, data)["recorded"] != float64(2) {
+		t.Fatalf("a bulk review of two: %d %s", code, data)
+	}
+	rows := auditRows(t, st, "analytics.review")
+	if len(rows) != 2 {
+		t.Fatalf("want one analytics.review row per actor, got %d", len(rows))
+	}
+	_, after := do(t, srv, http.MethodGet, "/api/analytics/risk", auditor, nil)
+	for _, actor := range []string{"mallory", "eve"} {
+		f, rv := reviewOf(t, after, actor)
+		if rv == nil || rv["status"] != "expected" || rv["score"] != f["score"] {
+			t.Errorf("%s after the bulk review: finding %v review %v", actor, f, rv)
+		}
+	}
+	// One list may not exceed the bound.
+	many := make([]string, 101)
+	for i := range many {
+		many[i] = "actor-" + strconv.Itoa(i)
+	}
+	if code, _ := review(map[string]any{"actors": many}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("101 actors: status %d, want 422", code)
 	}
 }
