@@ -638,10 +638,10 @@ type recordingSummaryOut struct {
 // recording of that PTY is where the same patterns can be run after the fact.
 // What they find is a place to look, not a verdict — see recording/summary.go.
 //
-// Everything is derived from the file and the row that stamped it. The other
-// audit rows of the same session are NOT joined in: they carry no session
-// id, and matching them by actor, target and time would misattribute two
-// concurrent sessions.
+// The facts are derived from the file and the row that stamped it. The other
+// audit rows of the same session are joined on the session id that row
+// carries (Phase 297) — never on actor, target and time, which would
+// misattribute two concurrent sessions — and are left out when it has none.
 func (s *Server) recordingSummary(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !recordingNameRe.MatchString(name) {

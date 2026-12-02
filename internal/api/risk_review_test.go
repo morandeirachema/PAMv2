@@ -9,6 +9,7 @@ import (
 	"github.com/morandeirachema/pamv1/internal/analytics"
 	"github.com/morandeirachema/pamv1/internal/api"
 	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv1/internal/store/memstore"
 )
 
 // reviewOf returns the review attached to one actor's finding, or nil.
@@ -178,5 +179,28 @@ func TestAReviewExpiresAndIsNotForgedByOtherRows(t *testing.T) {
 	f, rv := reviewOf(t, data, "mallory")
 	if f == nil || rv != nil {
 		t.Fatalf("finding=%v review=%v, want a finding with no review", f, rv)
+	}
+}
+
+// TestAReviewIsNotReportedWhenItWasNotRecorded: a review IS its audit row —
+// there is no table behind it. So when the row cannot be written the answer
+// must not be 201 with a review in it that nobody will ever see again; it is
+// 503, as on every path whose record is the point (Phase 308).
+func TestAReviewIsNotReportedWhenItWasNotRecorded(t *testing.T) {
+	fs := &failAuditStore{Store: memstore.New()}
+	srv, _ := newTestServerStoreOpts(t, nil, fs, api.Options{Analytics: analytics.New(analytics.Config{})})
+	breakGlass(t, fs, "mallory", 1)
+	auditor := seedUser(t, srv, "theo", "auditor")
+	fs.fail = true
+	status, data := do(t, srv, http.MethodPost, "/api/analytics/reviews", auditor, map[string]any{
+		"actor": "mallory", "status": "expected", "reason": "the quarterly DR drill",
+	})
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("a review whose row could not be written: %d %s, want 503", status, data)
+	}
+	fs.fail = false
+	_, after := do(t, srv, http.MethodGet, "/api/analytics/risk", auditor, nil)
+	if _, rv := reviewOf(t, after, "mallory"); rv != nil {
+		t.Fatalf("a review that was refused stands: %v", rv)
 	}
 }
