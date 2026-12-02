@@ -469,6 +469,7 @@
   let banners = { login: "", session: "" }; // Phase 276: the login banner (sign-on) and the session notice (desktop consent)
   let quarantine = []; // Phase 159: quarantined agent identities (agent-key name, or a full SPIFFE ID)
   let dlockCred = null;  // Phase 187: the credential DoubleLock is being set on
+  let dlockAsk = null;   // Phase 309: {cred, op} waiting for a DoubleLock password
   let scimKeys = [];     // Phase 187: SCIM client keys (menu 29)
   let newScimKey = null; // shown once, like an agent key
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
@@ -2309,6 +2310,11 @@ ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add credential" : ""}   F12=Ca
           try {
             for (const c of creds) {
               const o = optVal(ev.target, c.id);
+              // A DoubleLocked credential (Phase 135) is read, checked out,
+              // asked for a code or unlocked only with its second password,
+              // which the console never had a way to send (Phase 309).
+              const dlOp = { "5": "reveal", "6": "checkout", "11": "totp", "10": "remove" }[o];
+              if (c.double_lock_holder && dlOp) { dlockAsk = { cred: c, op: dlOp, target: credTarget(c) }; return go("dlunlock"); }
               if (o === "4") { await api("DELETE", `/api/credentials/${c.id}`); say(`CREDENTIAL ${c.id} DELETED.`); }
               else if (o === "5") { viewCred = await withSessionMFA(credTarget(c), "POST", `/api/credentials/${c.id}/reveal`); return go("credview"); }
               else if (o === "11") {
@@ -2324,11 +2330,10 @@ ${fkeys(`F3=Exit   F5=Refresh${canManage ? "   F6=Add credential" : ""}   F12=Ca
               else if (o === "9") { return openDeps(c.id); }
               else if (o === "12") { return openSecretVersions(c); }
               else if (o === "10") {
-                // Off is immediate (the lock is being removed, and the reveal
-                // route already proved this caller may hold the secret); on
-                // needs a holder and a password, so it goes to a form.
-                if (c.double_lock_holder) { await api("DELETE", `/api/credentials/${c.id}/doublelock`); say(`DOUBLELOCK REMOVED FROM CREDENTIAL ${c.id}.`); }
-                else { dlockCred = c; return go("doublelock"); }
+                // On needs a holder and a password, so it goes to a form. Off
+                // needs the password too (a lock anyone could lift would be
+                // theater), so a locked credential went to dlunlock above.
+                dlockCred = c; return go("doublelock");
               }
               else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
             }
@@ -3807,6 +3812,49 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
               { holder: String(f.holder || "").trim(), password: String(f.password || "") });
             say(`CREDENTIAL ${c.id} DOUBLELOCKED (HOLDER ${String(f.holder).trim().toUpperCase()}).`);
             await openCreds();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      // The DoubleLock password, asked for the one action that needs it
+      // (Phase 309): reveal, checkout and a one-time code send it in
+      // X-DoubleLock-Password; removing the lock sends it in the body.
+      dlunlock() {
+        back = "creds";
+        const { cred: c, op, target } = dlockAsk || { cred: {}, op: "", target: null };
+        const what = { reveal: "reveal its secret", checkout: "check it out", totp: "get its one-time code", remove: "remove the DoubleLock" }[op] || op;
+        term.innerHTML = `${head("PAMDBLPWD", "Second Password Required")}
+Credential <span class="white">${esc(c.id)}</span> (${esc(c.username || "")}) is DoubleLocked by
+<span class="amber">${esc(c.double_lock_holder || "")}</span>. To ${esc(what)}, type the second password.
+
+<form id="f-add" class="indent">
+<label>Password  . . . . . :  <input name="password" type="password" size="28" required autofocus autocomplete="off"></label>
+<input type="submit" hidden>
+</form>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-add").onsubmit = async (ev) => {
+          ev.preventDefault();
+          const pw = String(new FormData(ev.target).get("password") || "");
+          const hdr = { "X-DoubleLock-Password": pw };
+          say(""); // a refused attempt's message must not follow the secret onto the next screen
+          try {
+            if (op === "remove") {
+              await api("DELETE", `/api/credentials/${c.id}/doublelock`, { password: pw });
+              say(`DOUBLELOCK REMOVED FROM CREDENTIAL ${c.id}.`);
+              return await openCreds();
+            }
+            if (op === "totp") {
+              const r = await withSessionMFA(target, "POST", `/api/credentials/${c.id}/totp`, undefined, hdr);
+              say(`ONE-TIME CODE FOR ${String(r.username).toUpperCase()}: ${r.code}   (GOOD FOR ${r.seconds_left}S MORE)`);
+              return await openCreds();
+            }
+            if (op === "checkout") {
+              const r = await withSessionMFA(target, "POST", `/api/credentials/${c.id}/checkout`, {}, hdr);
+              viewCred = { id: r.credential_id, target_id: r.target, username: r.username, secret_type: "check-out", secret: r.secret, expires_at: r.expires_at };
+              return go("credview");
+            }
+            viewCred = await withSessionMFA(target, "POST", `/api/credentials/${c.id}/reveal`, undefined, hdr);
+            return go("credview");
           } catch (e) { say("CPF9999: " + e.message, true); render(); }
         };
       },
