@@ -802,7 +802,12 @@ func (s *Server) mayManageUser(w http.ResponseWriter, r *http.Request, u *store.
 // administrator's logins is one more way a lesser identity overrules a
 // greater one, which Phase 290 refused for lock, unlock, update and delete. A
 // built-in administrator always may, also when a role no longer resolves.
-// Writes the 403 and audits authz.denied itself.
+//
+// With NOTHING to judge — no login row and no local account, which is a
+// directory user who reached the proxy directly — only a built-in
+// administrator may either (Phase 310): the bulk route still kills that
+// username's live target sessions, cluster-wide, and the live registry does
+// not record roles. Writes the 403 and audits authz.denied itself.
 func (s *Server) mayEndLogins(w http.ResponseWriter, r *http.Request, username string, logins []store.Session, held ...string) bool {
 	p := principalFrom(r.Context())
 	if p.IsAdmin() {
@@ -814,15 +819,23 @@ func (s *Server) mayEndLogins(w http.ResponseWriter, r *http.Request, username s
 			held = append(held, strings.TrimSpace(role))
 		}
 	}
+	refuse := func(why string) bool {
+		s.audit(r.Context(), "authz.denied", "user:"+username+" reason:revoke-beyond-caps")
+		writeError(w, http.StatusForbidden, why)
+		return false
+	}
+	judged := false
 	for _, role := range held {
 		if role == "" {
 			continue
 		}
+		judged = true
 		if caps, err := s.capsForGrant(r.Context(), role); err != nil || !p.Covers(caps) {
-			s.audit(r.Context(), "authz.denied", "user:"+username+" reason:revoke-beyond-caps")
-			writeError(w, http.StatusForbidden, "cannot end the logins of an identity whose capabilities you do not hold")
-			return false
+			return refuse("cannot end the logins of an identity whose capabilities you do not hold")
 		}
+	}
+	if !judged {
+		return refuse("this identity has no login or local account to judge its capabilities by; only an administrator may end its sessions")
 	}
 	return true
 }

@@ -355,3 +355,32 @@ func TestADelegatedUserAdminCannotEndAGreaterIdentitysLogins(t *testing.T) {
 		t.Fatal("the administrator's login survived its revocation")
 	}
 }
+
+// TestADelegateCannotCutOffAnIdentityItCannotJudge closes the gap Phase 308
+// left in its own fix (Phase 310). The bulk route also kills the username's
+// live target sessions — and a directory user who connected straight through
+// the SSH proxy has no login row and no local account, so there was nothing
+// to compare the delegate's capabilities with, and the check allowed it: a
+// delegated user-admin could cut off a directory administrator's live
+// sessions. With nothing to judge, only a built-in administrator may, as
+// mayManageUser already rules for a role that no longer resolves.
+func TestADelegateCannotCutOffAnIdentityItCannotJudge(t *testing.T) {
+	srv, st := newTestServerAuthn(t, rankedAuthenticator{"boss": "pw"})
+	if code, d := do(t, srv, http.MethodPost, "/api/profiles", testAPIKey, map[string]any{"name": "helpdesk", "capabilities": []string{"manage_users", "read_inventory", "connect"}}); code != http.StatusCreated {
+		t.Fatalf("create profile: %d %s", code, d)
+	}
+	code, d := do(t, srv, http.MethodPost, "/api/users", testAPIKey, map[string]any{"username": "hd", "role": "helpdesk"})
+	if code != http.StatusCreated {
+		t.Fatalf("create hd: %d %s", code, d)
+	}
+	hd := jsonMap(t, d)["token"].(string)
+
+	// "dir-admin" exists only in the directory: no login row, no user row.
+	if code, d := do(t, srv, http.MethodPost, "/api/login-sessions/revoke", hd, map[string]any{"username": "dir-admin"}); code != http.StatusForbidden {
+		t.Fatalf("a delegate cutting off an identity it cannot judge: %d %s, want 403", code, d)
+	}
+	auditHas(t, st, "authz.denied", "user:dir-admin reason:revoke-beyond-caps")
+	if code, d := do(t, srv, http.MethodPost, "/api/login-sessions/revoke", testAPIKey, map[string]any{"username": "dir-admin"}); code != http.StatusOK {
+		t.Fatalf("a built-in administrator: %d %s", code, d)
+	}
+}
