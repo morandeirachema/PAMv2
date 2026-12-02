@@ -168,6 +168,36 @@ file records **releases**: the tagged, signed points you can actually deploy.
   action where a stale dependency row used to pass silently.
 - **A flaky proxy test** (`TestSFTPCaptureRefusesReusedRequestID`) no
   longer depends on timing. The proxy is unchanged.
+- **A risk review is reported only once it is recorded** (Phase 308). With
+  the audit store unavailable, `POST /api/analytics/reviews` answered `201`
+  for a review that was never written; it now answers `503`.
+- **Endpoint agents and vendor logins count as minted access** (Phase 308).
+  `access_minting` now includes `endpoint_agent.create` and
+  `vendor.create`. Expect the signal where an administrator registers
+  several endpoint agents or vendors in one window.
+
+### Security
+
+Phase 308 audited Tiers 11 and 12 (Phases 292–307) against what the README
+claims. Three of its fixes are security fixes:
+
+- **An SSH certificate needed no justification.** `POST /api/ca/ssh/sign`
+  issued an operator certificate — which logs in to the target directly,
+  off-proxy — for a target with `require_reason` (or under
+  `PAM_REQUIRE_CONNECT_REASON`) without asking for one. It now takes the
+  reason in `X-PAM-Reason` and records it on `ssh.cert_issued`. **Scripts
+  that sign certificates for such targets must send the header.**
+- **DoubleLock could be read around.** The TOTP code route ignored a
+  credential's DoubleLock; it now requires `X-DoubleLock-Password`. The
+  broker's `reveal_credential` tool and the application-secrets API handed
+  a DoubleLocked secret to any agent or application it was granted to, so an
+  administrator alone could read it through one. **A DoubleLocked secret is
+  no longer delivered to an agent or an application** (`403` to an
+  application); clear the DoubleLock if a program genuinely needs it.
+- **A delegated user-admin could end an administrator's logins.** Both
+  `POST /api/login-sessions/revoke` and `DELETE /api/login-sessions/{id}`
+  now require the caller to hold every capability the logins carry, as
+  locking or deleting the account already did.
 
 ## [0.0.81] — 2026-11-22
 

@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-01 · Reflects: Phases 0–227 and 229–307, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-02 · Reflects: Phases 0–227 and 229–308, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Phase 308 (an audit of Tiers 11 and 12) documented: ARCHITECTURE-LOW-LEVEL (§5, gates, analytics, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §7 and §9.7, CODE-GUIDE, README Tier 11 row 7 and Tier 12 row 1, CHANGELOG. |
 | 2026-12-01 | Phase 307 (a risk finding has a status) documented: ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.7, CODE-GUIDE, README Tier 12 row 4 — the tier's last. |
 | 2026-12-01 | Phase 306 (hygiene of the privileged accounts) documented: ARCHITECTURE-LOW-LEVEL (store surface, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.2c, CODE-GUIDE, README Tier 12 row 3. |
 | 2026-12-01 | Phase 305 (a risk signal says what it is and what to do) documented: ARCHITECTURE-LOW-LEVEL (§3, change log), ARCHITECTURE-HIGH-LEVEL, ADMIN-GUIDE §9.7, CODE-GUIDE, README Tier 12 row 2. |

@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–307 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–308 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,83 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 308 — An audit of Tiers 11 and 12, and what it found ✅
+
+*The goal set for this phase: audit and verify everything PAMv1 built from
+the Gartner Magic Quadrant Leaders' 2026 releases — Tier 11 (Phases
+292–303) and Tier 12 (304–307) — against what the README rows claim. Each
+row's code was read; each claim was driven over HTTP against a running
+server (17 checks, all passing after the fixes) as well as by the tests.
+Six defects, each reproduced by a failing test before it was fixed. **No
+migration** (high-water stays `0073`), no new route, no store method, no new
+environment variable. The vendor watch found nothing new to read since
+Tier 12 (2026-12-01).*
+
+- [x] **An operator certificate asks for the target's justification.**
+  Phase 301 held every door that opens a session to `require_reason`, "or
+  it would be a way round", and missed one: `POST /api/ca/ssh/sign` needs
+  only `connect`, and the certificate it issues logs in to the target
+  directly, off-proxy, where no prompt asks. A target that requires a reason
+  now signs only with one in `X-PAM-Reason` — after authorization and the
+  second factor, before the approval gate, as on every other door
+  (`ssh.cert_issue_denied reason:justification-required`; the reason is on
+  `ssh.cert_issued`) (`TestAnSSHCertificateNeedsItsJustification`).
+- [x] **DoubleLock holds on every path that hands a secret out.** Phase 135
+  promised that an administrator alone cannot read a DoubleLocked secret.
+  Phase 298's code route decrypted the vault's copy directly, so a
+  DoubleLocked TOTP seed gave out working codes without the second
+  password; it now takes `X-DoubleLock-Password` like reveal. And two
+  older paths — the broker's `reveal_credential` and the
+  application-secrets API — delivered the plaintext to whatever identity
+  the credential was granted to, so an administrator could mint an agent
+  key or an application, grant it, and read the secret alone. A program
+  has no second password to give, so a DoubleLocked secret is no longer
+  delivered to either. Each refusal is `credential.doublelock_denied` with
+  `op:totp`, `op:agent-reveal` or `op:app-secret`; server-side use is
+  unchanged (`TestADoubleLockedTOTPCredentialNeedsItsPassword`,
+  `TestADoubleLockedSecretIsNotDeliveredToAMachine`).
+- [x] **A delegated user-admin cannot end a greater identity's logins.**
+  Phase 290's `mayManageUser` rule covered lock, unlock, update, delete and
+  rotate, not the login routes: a profile with `manage_users` could end an
+  administrator's logins (and, on the bulk route, kill their target
+  sessions), and Phase 294's one-login route inherited the gap. Both now
+  require the caller to hold every capability the logins carry
+  (`authz.denied reason:revoke-beyond-caps`)
+  (`TestADelegatedUserAdminCannotEndAGreaterIdentitysLogins`).
+- [x] **A risk review is reported only once it is on the trail.** Phase
+  307's review has no table — its `analytics.review` row is the review —
+  and the row was written best-effort, so an audit outage answered `201`
+  with a review no later read would show. Now `mustAudit`, `503`
+  (`TestAReviewIsNotReportedWhenItWasNotRecorded`).
+- [x] **Endpoint agents and vendor logins are minted access.** Phase 304's
+  `access_minting` counted users, tokens, agent keys, workload identities,
+  applications and SCIM keys, and not `endpoint_agent.create` (a key that
+  becomes the only way its target is reached) or `vendor.create` (a user
+  login with a token). Both count now, and the signal catalog names them
+  with the menus that revoke them
+  (`TestAccessMintingCountsEndpointAgentsAndVendorLogins`).
+- [x] **Doc drift.** `recordingSummary`'s comment still said the session's
+  other rows were not joined in (Phase 297 joins them on the session id);
+  `probe.error` (Phase 266) was missing from the §5 vocabulary.
+- [x] **Living docs**: low-level (§5, change log), high-level, ADMIN-GUIDE,
+  CODE-GUIDE, docs hub, README Tier 11 row 7 and Tier 12 row 1, CHANGELOG.
+
+Verified and found sound, so that the next audit need not repeat it: the
+workload-identity path (RS256 only, the issuer and audience from
+configuration and both required, `exp` enforced, exact unique subjects,
+failures throttled, keys never from the token); the recording collections'
+single `404` for every refusal; secret versions (never a DoubleLocked
+secret, restore undoable, decrypted before anything changes); rotation
+pre-validation and the propagation exit code; a TOTP seed refused by
+reveal, checkout, the broker, applications and rotation; the hygiene
+report's eight checks; nobody reviewing their own finding.
+
+Not read, and so not vouched for by this phase: the console's JavaScript
+beyond the menu numbers the catalog cites, the PostgreSQL store's SQL for
+the new tables, and `vault_sweep` (Phase 293) beyond its tests.
 
 ---
 
