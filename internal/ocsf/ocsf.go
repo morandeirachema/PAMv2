@@ -122,7 +122,11 @@ var findingExact = map[string]bool{
 	"probe.command_killed":     true,
 	"probe.kill_failed":        true,
 	"probe.kill_refused":       true,
-	"probe.rule_notified":      true, // Phase 271: a notify rule matched — the row a detection rule wants
+	// Phase 315: a shared-secret group's rotation stopped before anything
+	// changed (a member out of sync, checked out, or unrotatable). `_refused`
+	// has no suffix rule, so it is named.
+	"credential.group_rotate_refused": true,
+	"probe.rule_notified":             true, // Phase 271: a notify rule matched — the row a detection rule wants
 	// Phase 272: a target presenting a host key other than the one pinned is
 	// the man-in-the-middle signal itself; a strict-mode refusal of an
 	// unpinned target is a refusal of an authenticated operator's session.

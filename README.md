@@ -53,7 +53,7 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
 runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
-runs 0–227 and 229–314, and **every phase has shipped**, and the current
+runs 0–227 and 229–315, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
 **[v0.0.81](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)** (2026-11-22;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
@@ -163,7 +163,7 @@ JIT credential, and the agent receives only the result.
 
 ## What works today
 
-Phases 0–227 and 229–314, grouped by area. Every capability is exercised by tests and deploys as code.
+Phases 0–227 and 229–315, grouped by area. Every capability is exercised by tests and deploys as code.
 
 ### Identity & access
 
@@ -802,6 +802,42 @@ GitHub puts immutable ids in the OIDC subject of new repositories
 whoever holds the name after a rename or deletion. Phase 311 verified Phase
 303 against GitHub's real issuer with such a subject and corrected the
 ADMIN-GUIDE, which showed only the name-based form.
+
+### Tier 14 — Idira's dated platform updates, 2026 (2026-12-03)
+
+A ninth pass, correcting what the earlier ones said of Idira: that it
+publishes no dated release notes and is known only from product pages. It
+does — the CyberArk documentation it inherits carried versioned release
+notes, and since August Palo Alto Networks summarises each month's in a
+*Platform Updates* post:
+[August 2026](https://www.paloaltonetworks.com/blog/identity-security/machine-agentic-identity-updates-august-2026/)
+and [September–October 2026](https://www.paloaltonetworks.com/blog/identity-security/idira-machine-ai-agent-identity-updates-september-october-2026/),
+both read in full, with the dated product posts beside them
+([Prisma AIRS GA](https://www.paloaltonetworks.com/blog/identity-security/idira-agent-identity-security-now-ga-for-prisma-airs/), 22 October;
+[ZSP for managed Kubernetes](https://www.paloaltonetworks.com/blog/identity-security/zero-standing-privilege-managed-kubernetes/), 15 September;
+[continuous governance](https://www.paloaltonetworks.com/blog/identity-security/continuous-identity-governance-idira/), 21 October).
+Two sources could not be read and nothing rests on them: the release notes
+on docs.cyberark.com, which search engines still index but which answer 404
+to a real browser since the rebrand, and a LIVEcommunity post on session
+management behind a bot check. The watch now follows the *Platform Updates*
+series (Phase 311's indexes).
+
+Most of it is machine and agent identity infrastructure PAMv1 does not run:
+discovery of agents across clouds and SaaS (Origin-ID onboarding,
+remediation from an inventory), issuing SPIFFE identities with their own
+attestation (Gemini, EC2 instance identity, a per-trust-domain X.509 CA —
+PAMv1 *verifies* SVIDs, Phase 13, it is not a SPIFFE server), Secrets Hub's
+sync to cloud secret stores (already Tier 4's frontier), and moving a
+self-hosted CPM to SaaS. What PAMv1 does already: rotating Linux accounts
+needs no Windows host (its rotators speak SSH), a Kubernetes projected token
+is verified by its issuer's keys (Phase 314), and an over-limit caller gets
+`429` on sign-in and agent calls — a general limit on every REST call is the
+reverse proxy's. Each row below was checked against the code.
+
+| Gap | Idira | PAMv1 today |
+|---|---|---|
+| ~~**Accounts that share a secret, rotated together**~~ **✅ shipped (Phase 315)** | Sep–Oct 2026: rotate shared secrets as account groups | a **credential group** (menu 41, `/api/credential-groups`, migration `0075`) rotates its members to one new password, all or nothing: every member is checked first, targets are changed in turn and put back if one refuses, and only then is each vaulted. Rotating any member rotates its group, from any path; an agent may not start one |
+| **Brokered access to third-party MCP servers** | Aug 2 and Sep 2, 2026: Secure AI Agents' Identity Broker sits in front of other MCP servers — a policy of user × agent × tool, OAuth apps registered by DCR, every call audited | PAMv1's broker exposes and executes **its own** tools over MCP under policy (Phases 13, 27); it does not proxy someone else's MCP server. That is a gateway of its own — a registry of servers with vaulted credentials, tool discovery, per-tool policy, forwarding — recorded here for a separate decision |
 
 ### Deliberate non-goal
 
