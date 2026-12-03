@@ -603,6 +603,32 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   lleva la revisión que se hizo de él: quién, por qué y hasta cuándo (307). Un
   flujo semanal (`vendor-watch`, fase 299) avisa con una incidencia cuando
   estos fabricantes publican notas de versión nuevas.
+- **Auditoría de los Niveles 11 y 12** (fases 308–310): cada fila se
+  comprobó contra el código y contra un servidor en marcha, y aparecieron
+  nueve defectos, cada uno reproducido con un test antes de corregirlo. Los
+  más serios: un certificado SSH de operador se firmaba sin pedir la
+  justificación que el objetivo exige; el DoubleLock no se aplicaba al
+  código TOTP ni a la entrega de secretos a agentes y aplicaciones; y un
+  administrador de usuarios delegado podía cerrar los inicios de sesión de
+  un administrador. Las pantallas nuevas de la consola se recorrieron en un
+  navegador y cada fila se cotejó con la página del fabricante que cita.
+- **[Nivel 13](README.md#tier-13--beyondtrusts-monthly-changelogs-2026-2026-12-02)** (los registros de cambios mensuales de BeyondTrust):
+  la vigilancia semanal solo comprobaba direcciones que podía adivinar y se
+  le habían escapado trece versiones ya publicadas; ahora lee los índices de
+  cambios (311). Sus cinco filas están entregadas: el informe de higiene
+  señala las aplicaciones con cuya identidad puede autenticarse cualquier
+  *pull request* (311); varios hallazgos de riesgo se revisan a la vez y se
+  exportan a CSV con su remediación (312); una lista de redes de origen
+  permitidas para todo el despliegue, `PAM_SOURCE_ALLOWLIST` (313); y más
+  de un emisor OIDC de confianza para las cargas de trabajo (314).
+- **[Nivel 14](README.md#tier-14--idiras-dated-platform-updates-2026-2026-12-03)** (las actualizaciones mensuales fechadas de Idira, que
+  las pasadas anteriores daban por inexistentes): su única fila está
+  entregada, los **grupos de credenciales** (315, menú 41: las cuentas que
+  comparten una contraseña se rotan juntas, todas o ninguna). Intermediar
+  el acceso de los agentes a servidores MCP de terceros no es una fila: es
+  la forma de proxy de salida que el ROADMAP dejó fuera de alcance en
+  agosto, porque PAMv1 es un servidor MCP y no una pasarela hacia los de
+  otros.
 
 ### No-objetivo deliberado
 
@@ -633,14 +659,17 @@ etiquetar — la última, la
 [CHANGELOG.md](CHANGELOG.md).
 
 Lo que queda está consolidado en
-**[ROADMAP.md → What is left](ROADMAP.md#what-is-left-)** — mejoras en curso:
-profundidad de campañas / pasarela de tickets / configuración / analítica, una
-credencial de gestión por consumidor para la propagación a cuentas dependientes,
-una pantalla de consola para el intercambio de tokens de la Fase 57 y ejemplos de
-despliegue más completos. Los elementos mayores que estaban ahí — la
+**[ROADMAP.md → What is left](ROADMAP.md#what-is-left-)**. Las mejoras en
+curso que figuraban ahí — profundidad de campañas, de la pasarela de tickets,
+de la configuración y de la analítica, una credencial de gestión por
+consumidor para la propagación a cuentas dependientes, una pantalla de consola
+para el intercambio de tokens de la Fase 57 y ejemplos de despliegue más
+completos — están todas entregadas, igual que los elementos mayores: la
 monitorización en vivo entre réplicas (55) y las decisiones de elevación entre
 réplicas (56), la política por caja fuerte (58) y la grabación del contenido de
-cada fichero SFTP (59) — se han entregado ya cada uno como su propia fase. Lo que
+cada fichero SFTP (59). Abierto hoy: las filas sin tachar de los Niveles 8–10,
+unas pocas mejoras con nombre del bróker de agentes (ROADMAP §3b) y el test
+intermitente que investiga la Fase 228. Lo que
 necesita infraestructura externa o una cuenta de pago queda catalogado con
 honestidad en [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) en lugar de
 simularse.

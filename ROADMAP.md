@@ -181,7 +181,9 @@ rotate shared secrets as account groups.*
   log), high-level, CODE-GUIDE, BACKUP-AND-RESTORE, CONTRIBUTING, CHANGELOG.
 
 Recorded, not built: **brokered access to third-party MCP servers** (Tier 14,
-row 2), a gateway of its own, left for a separate decision.
+row 2), a gateway of its own, left for a separate decision. *Corrected by
+Phase 316: that is the egress-proxy shape "What is left" §3b already rules
+out of scope, so it was never a row.*
 
 ---
 
@@ -14846,13 +14848,14 @@ Buildable without external infrastructure, each deferred by the phase named.
   exported (312), a source-network allowlist for the whole deployment (313),
   several trusted workload issuers (314).
 
-- **README Tier 14's open row** (Phase 315's pass over Idira's dated
-  updates): **brokered access to third-party MCP servers** — a policy of user
-  × agent × tool in front of someone else's MCP server, with OAuth apps
-  registered by DCR and every call audited. PAMv1's broker executes its own
-  tools; this is a gateway of its own (server registry with vaulted
-  credentials, tool discovery, per-tool policy, forwarding), for a separate
-  decision.
+- ~~**README Tier 14's open row**~~ — not a row. Phase 315 listed **brokered
+  access to third-party MCP servers** (Idira's Identity Broker, August and
+  September 2026) as open; it is the egress-proxy shape §3b below has
+  recorded as out of scope since the August agent-broker research. Corrected
+  in Phase 316: Tier 14 has one row, and it shipped. Reopening the scope
+  decision is the maintainer's call, and would be a gateway of its own (a
+  server registry with vaulted credentials, tool discovery, per-tool policy,
+  forwarding).
 
 #### 3b. The AI-agent broker batch (2026-08-17/18 research)
 
@@ -14949,7 +14952,9 @@ reason, and a set of smaller limits named so they are not forgotten:
 
 **Out of scope, not missing**: CyberArk's and StrongDM's agent brokers are
 *egress* proxies governing which third-party MCP servers an agent may call.
-PAMv1 is an MCP **server**. Different product shape, not a gap.
+PAMv1 is an MCP **server**. Different product shape, not a gap. (Idira's
+2026 *Secure AI Agents* Identity Broker, read for README Tier 14, is the same
+shape.)
 
 #### 3c. Cleanup the 2026-08-19 sweep recorded — ✅ closed
 
