@@ -582,7 +582,7 @@ added as each phase ships.
 | **SSH public-key and FIDO2 (`sk-`) login to the proxy** | Bastion 12.2 release notes (WAB-13752) | the proxy takes a password (the token) only |
 | **X.509 client-certificate login** | Bastion, Access Manager, IDaaS | none — `PAM_DEVICE_HEADER` binds a device, it does not authenticate |
 | ~~**Telnet**~~ and rlogin targets **✅ telnet shipped (Phase 279)** — *rlogin open* | Bastion connection policies | telnet targets with scenario login, see Tier 10; rlogin none |
-| **One credential shared by many targets** (a global domain, rotated once) | Bastion admin guide §11.3 | a credential belongs to one target |
+| **One credential shared by many targets** (a global domain, rotated once) | Bastion admin guide §11.3 | a credential belongs to one target. Since Phase 315 separate per-target accounts can share one secret as a **credential group** and rotate together; one account used by many targets is still not modelled |
 | ~~**Critical-target flag with notification**~~ · ~~**unused users/targets reports**~~ **✅ shipped (Phase 277)** · **scheduled, directory-sourced discovery** | Bastion admin guide §8.2.2, §14; audit guide §11 | a `critical` target audits and alerts every connection; `GET /api/reports/unused` — see Tier 10. Scheduled, directory-sourced discovery is still open |
 | **Portal login lifetime and idle timeout** | IDaaS session settings | a login session lasts a fixed 12 h |
 | **An MFA re-prompt window** | IDaaS [non-systematic MFA](https://trustelem-doc.wallix.com/books/trustelem-news/page/new-features) | every session proves a factor (Phase 244) — no caching window |
@@ -837,7 +837,18 @@ reverse proxy's. Each row below was checked against the code.
 | Gap | Idira | PAMv1 today |
 |---|---|---|
 | ~~**Accounts that share a secret, rotated together**~~ **✅ shipped (Phase 315)** | Sep–Oct 2026: rotate shared secrets as account groups | a **credential group** (menu 41, `/api/credential-groups`, migration `0075`) rotates its members to one new password, all or nothing: every member is checked first, targets are changed in turn and put back if one refuses, and only then is each vaulted. Rotating any member rotates its group, from any path; an agent may not start one |
-| **Brokered access to third-party MCP servers** | Aug 2 and Sep 2, 2026: Secure AI Agents' Identity Broker sits in front of other MCP servers — a policy of user × agent × tool, OAuth apps registered by DCR, every call audited | PAMv1's broker exposes and executes **its own** tools over MCP under policy (Phases 13, 27); it does not proxy someone else's MCP server. That is a gateway of its own — a registry of servers with vaulted credentials, tool discovery, per-tool policy, forwarding — recorded here for a separate decision |
+
+**Every row of Tier 14 has shipped** (Phase 315).
+
+One thing those updates describe is **not** a row, and Phase 315 was wrong to
+list it as one. Secure AI Agents' Identity Broker sits in front of *other*
+MCP servers — a policy of user × agent × tool, OAuth apps registered by DCR,
+every call audited (2 August and 2 September 2026). That is the egress-proxy
+shape [ROADMAP](ROADMAP.md#what-is-left-) has recorded as out of scope since
+the August agent-broker research: PAMv1 is an MCP **server** that executes
+its own tools under policy (Phases 13, 27), not a gateway to someone else's.
+Idira shipping one is a reason to look at that decision again, which is the
+maintainer's to make; until then it is a different product shape, not a gap.
 
 ### Deliberate non-goal
 
@@ -864,13 +875,15 @@ indefinitely on an unpinned `main`, most recently
 [CHANGELOG.md](CHANGELOG.md).
 
 What is left is consolidated in
-**[ROADMAP.md → What is left](ROADMAP.md#what-is-left-)** — in-process feature
-follow-ons: campaign / ticket-gate / config / analytics depth, a per-consumer
-management credential for dependent-account propagation, a console screen for
-the Phase 57 token exchange, and richer deploy examples. The larger items that
-sat there — cross-replica live monitoring (55) and step-up decisions (56),
-safe-scoped policy (58), and per-file SFTP content recording (59) — have each
-since shipped as their own phase. Anything needing external infrastructure or
+**[ROADMAP.md → What is left](ROADMAP.md#what-is-left-)**. The in-process
+follow-ons that sat there — campaign, ticket-gate, config and analytics depth,
+a per-consumer management credential for dependent-account propagation, a
+console screen for the Phase 57 token exchange, richer deploy examples — have
+all shipped, as have the larger items: cross-replica live monitoring (55) and
+step-up decisions (56), safe-scoped policy (58), and per-file SFTP content
+recording (59). Open today: the unstruck rows of Tiers 8–10 above, a few named
+follow-ons of the agent broker (ROADMAP §3b), and the flaky test Phase 228 is
+investigating. Anything needing external infrastructure or
 a paid account stays honestly catalogued in
 [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) rather than being faked.
 
