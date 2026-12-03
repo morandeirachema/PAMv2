@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–314 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–315 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,42 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 315 — Accounts that share a secret, rotated together (Tier 14, row 1) ✅
+
+*Tier 14 is the pass that read Idira's dated platform updates, which every
+earlier pass said did not exist. From its September–October 2026 updates:
+rotate shared secrets as account groups.*
+
+- [x] **Credential groups** (migration `0075`): a credential in at most one;
+  it leaves when deleted, and a group's deletion leaves its credentials.
+- [x] **All or nothing.** Every member is checked first — a password
+  credential with a rotator, not checked out, its consumers passing
+  pre-validation, its vaulted password still logging in — and one password
+  is drawn outside every member's history. Targets change in turn; if one
+  refuses, the ones already changed are put back, and one that cannot be put
+  back keeps the new password in the vault too, so vault and target agree.
+  Only then is every member vaulted, versioned and propagated.
+- [x] **Any path rotates the group**: `rotateCredential` hands a grouped
+  credential to its group, so the console, check-in, the max-age schedule
+  and reconcile all do; the caller must reach every member. The agent
+  broker's `rotate_credential` refuses a grouped credential.
+- [x] **Proven**: three targets with three passwords end on one new password,
+  in every vault entry, with a version each and one `credential.rotate` row
+  each; rotating one member moves all; the second target refusing puts the
+  first back and leaves the third untouched; an out-of-sync member and a
+  checked-out member stop it before anything changes; an agent is refused.
+  The console (menu 41) was driven in headless Chrome, which found a reload
+  that lost its confirmation message.
+- [x] **The watch** follows Idira's *Platform Updates* posts (an index), and
+  no longer says Idira publishes nothing dated.
+- [x] **Living docs**: README Tier 14, ADMIN-GUIDE §7, low-level (§5, change
+  log), high-level, CODE-GUIDE, BACKUP-AND-RESTORE, CONTRIBUTING, CHANGELOG.
+
+Recorded, not built: **brokered access to third-party MCP servers** (Tier 14,
+row 2), a gateway of its own, left for a separate decision.
 
 ---
 
@@ -14809,6 +14845,14 @@ Buildable without external infrastructure, each deferred by the phase named.
   request can authenticate as (Phase 311), findings reviewed together and
   exported (312), a source-network allowlist for the whole deployment (313),
   several trusted workload issuers (314).
+
+- **README Tier 14's open row** (Phase 315's pass over Idira's dated
+  updates): **brokered access to third-party MCP servers** — a policy of user
+  × agent × tool in front of someone else's MCP server, with OAuth apps
+  registered by DCR and every call audited. PAMv1's broker executes its own
+  tools; this is a gateway of its own (server registry with vaulted
+  credentials, tool discovery, per-tool policy, forwarding), for a separate
+  decision.
 
 #### 3b. The AI-agent broker batch (2026-08-17/18 research)
 

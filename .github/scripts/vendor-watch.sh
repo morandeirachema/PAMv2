@@ -138,7 +138,7 @@ fi
 if [ "$stale" = true ]; then
 	echo "### Time for a pass"
 	echo
-	echo "It has been $age days, more than the $remind_after this repository allows itself. Idira publishes no dated release notes to watch, so it is only ever caught by a pass: read <https://www.paloaltonetworks.com/idira> and its blog."
+	echo "It has been $age days, more than the $remind_after this repository allows itself. Idira's dated changes arrive as its monthly Platform Updates posts, which the indexes watch; its product pages say the rest, so read <https://www.paloaltonetworks.com/idira> and its blog."
 	echo
 fi
 if [ ${#announced[@]} -gt 0 ]; then

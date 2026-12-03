@@ -57,7 +57,10 @@ export PAM_DATABASE_URL=memory
 The README's *Coverage vs. commercial PAM* section is a series of dated
 research passes ("tiers") against the products PAMv1 measures itself by —
 since Tier 11, Idira (Palo Alto Networks, formerly CyberArk), BeyondTrust and
-Delinea, the Leaders of the Gartner Magic Quadrant for PAM.
+Delinea, the Leaders of the Gartner Magic Quadrant for PAM. Idira's dated
+changes come in its monthly *Platform Updates* posts on the Identity Security
+blog (Tier 14); its old documentation release notes on docs.cyberark.com no
+longer load.
 
 A pass goes stale the day after it is written, so a weekly workflow
 (`.github/workflows/vendor-watch.yml`) checks whether those vendors have

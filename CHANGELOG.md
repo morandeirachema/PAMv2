@@ -20,6 +20,11 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ### Added
 
+- **Credential groups: accounts that share a secret rotate together**
+  (Phase 315). `/api/credential-groups` and console menu 41. **Migration
+  `0075`.** Once a credential is in a group of two or more, rotating it
+  rotates the whole group, from any path, and an AI agent's
+  `rotate_credential` is refused for it.
 - **More than one trusted workload issuer** (Phase 314).
   `PAM_APP_OIDC_ISSUER` takes a comma-separated list, and an application is
   bound to an issuer and a subject (`oidc_issuer`). **Migration `0074`.**
