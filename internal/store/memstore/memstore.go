@@ -64,6 +64,7 @@ type Memstore struct {
 	approvalInvites  map[int64]store.ApprovalInvite
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
+	credGroups       map[int64]store.CredentialGroup
 	webauthnCreds    map[int64]store.WebAuthnCredential
 	webauthnChal     map[webauthnChalKey]webauthnChallenge
 
@@ -123,6 +124,7 @@ func New() *Memstore {
 		approvalInvites:  make(map[int64]store.ApprovalInvite),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
 		secretVersions:   make(map[int64]store.CredentialSecretVersion),
+		credGroups:       make(map[int64]store.CredentialGroup),
 		killSubs:         make(map[chan session.KillSelector]struct{}),
 		liveSessions:     make(map[string]liveRow),
 		frameSubs:        make(map[chan session.LiveFrame]struct{}),
@@ -1599,6 +1601,13 @@ func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
 	for vid, v := range m.secretVersions {
 		if v.CredentialID == id {
 			delete(m.secretVersions, vid)
+		}
+	}
+	// A deleted credential leaves its group (pgstore: ON DELETE CASCADE).
+	for gid, g := range m.credGroups {
+		if i := slices.Index(g.Members, id); i >= 0 {
+			g.Members = slices.Delete(slices.Clone(g.Members), i, i+1)
+			m.credGroups[gid] = g
 		}
 	}
 	// pgstore FKs cascade checkouts and dependencies on credential delete — match it.
@@ -3997,3 +4006,115 @@ func (m *Memstore) WithLeaderLock(ctx context.Context, _ int64, fn func(context.
 
 // Close is a no-op for the in-memory store.
 func (m *Memstore) Close() {}
+
+// --- shared-secret account groups (Phase 315) ---
+
+func cloneCredentialGroup(g store.CredentialGroup) store.CredentialGroup {
+	g.Members = append([]int64{}, g.Members...)
+	return g
+}
+
+// CreateCredentialGroup inserts an empty group; ErrConflict on a taken name.
+func (m *Memstore) CreateCredentialGroup(_ context.Context, g *store.CredentialGroup) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, x := range m.credGroups {
+		if x.Name == g.Name {
+			return store.ErrConflict
+		}
+	}
+	g.ID = m.id()
+	g.CreatedAt = time.Now().UTC()
+	g.Members = []int64{}
+	m.credGroups[g.ID] = cloneCredentialGroup(*g)
+	return nil
+}
+
+// ListCredentialGroups returns every group with its members, by ID.
+func (m *Memstore) ListCredentialGroups(_ context.Context) ([]store.CredentialGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]store.CredentialGroup, 0, len(m.credGroups))
+	for _, g := range m.credGroups {
+		out = append(out, cloneCredentialGroup(g))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// GetCredentialGroup returns one group, or ErrNotFound.
+func (m *Memstore) GetCredentialGroup(_ context.Context, id int64) (*store.CredentialGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.credGroups[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	out := cloneCredentialGroup(g)
+	return &out, nil
+}
+
+// DeleteCredentialGroup removes a group, or ErrNotFound.
+func (m *Memstore) DeleteCredentialGroup(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.credGroups[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.credGroups, id)
+	return nil
+}
+
+// AddCredentialGroupMember puts a credential in a group.
+func (m *Memstore) AddCredentialGroupMember(_ context.Context, groupID, credentialID int64, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.credGroups[groupID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if _, ok := m.creds[credentialID]; !ok {
+		return store.ErrNotFound
+	}
+	for _, x := range m.credGroups {
+		if slices.Contains(x.Members, credentialID) {
+			return store.ErrConflict
+		}
+	}
+	g = cloneCredentialGroup(g)
+	g.Members = append(g.Members, credentialID)
+	slices.Sort(g.Members)
+	m.credGroups[groupID] = g
+	return nil
+}
+
+// RemoveCredentialGroupMember takes a credential out of a group, or ErrNotFound.
+func (m *Memstore) RemoveCredentialGroupMember(_ context.Context, groupID, credentialID int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.credGroups[groupID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	i := slices.Index(g.Members, credentialID)
+	if i < 0 {
+		return store.ErrNotFound
+	}
+	g = cloneCredentialGroup(g)
+	g.Members = slices.Delete(g.Members, i, i+1)
+	m.credGroups[groupID] = g
+	return nil
+}
+
+// CredentialGroupOf returns the group a credential belongs to, or ErrNotFound.
+func (m *Memstore) CredentialGroupOf(_ context.Context, credentialID int64) (*store.CredentialGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, g := range m.credGroups {
+		if slices.Contains(g.Members, credentialID) {
+			out := cloneCredentialGroup(g)
+			return &out, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}

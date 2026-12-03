@@ -580,6 +580,13 @@ func (t *rotateCredentialTool) Execute(ctx context.Context, p *auth.Principal, a
 	if err != nil {
 		return broker.Result{}, err
 	}
+	// A grouped credential (Phase 315) rotates its whole group, and an agent's
+	// grant covers this credential, not the others: refused, not widened.
+	if g, gerr := t.s.groupOf(ctx, cred.ID); gerr != nil {
+		return broker.Result{}, gerr
+	} else if g != nil {
+		return broker.Result{}, fmt.Errorf("credential %d shares its secret with group %q; rotating it rotates the whole group, which an agent may not start", cred.ID, g.Name)
+	}
 	rotatedAt, err := t.s.rotateCredential(ctx, cred, target)
 	if err != nil {
 		return broker.Result{}, err

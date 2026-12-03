@@ -51,6 +51,16 @@ func (s *Server) rotateCredentialHandler(w http.ResponseWriter, r *http.Request)
 	if !s.gateCredentialAccess(w, r, target, &cred.ID, cred.Username, "credential.rotate", auth.ActionReach) {
 		return
 	}
+	// In a group (Phase 315), the rotation changes every member, so the
+	// caller must be allowed to reach every member.
+	group, gerr := s.groupOf(r.Context(), cred.ID)
+	if gerr != nil {
+		storeError(w, gerr)
+		return
+	}
+	if group != nil && !s.gateGroup(w, r, group) {
+		return
+	}
 	rotatedAt, err := s.rotateCredential(r.Context(), cred, target)
 	if errors.Is(err, ErrUnsupported) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -113,6 +123,14 @@ func (s *Server) generateUnusedPassword(ctx context.Context, credentialID int64)
 // rotateCredential performs the rotation and vault update. Shared by the manual
 // endpoint and reconciliation remediation.
 func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, target *store.Target) (time.Time, error) {
+	// A credential that shares its secret with a group (Phase 315) is rotated
+	// with the group, whoever asked: rotating it alone would leave the group
+	// disagreeing.
+	if g, err := s.groupOf(ctx, cred.ID); err != nil {
+		return time.Time{}, err
+	} else if g != nil {
+		return s.rotateGroup(ctx, g, cred.ID)
+	}
 	rotator, ok := s.rotators[target.Protocol]
 	if !ok {
 		return time.Time{}, fmt.Errorf("%w: no rotator for protocol %q", ErrUnsupported, target.Protocol)

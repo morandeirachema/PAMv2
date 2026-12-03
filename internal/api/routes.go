@@ -134,6 +134,13 @@ func (s *Server) routes() {
 	// Secret history (Phase 302): the previous secrets kept for a restore —
 	// their metadata, never the secrets — and putting one back.
 	s.mux.Handle("GET /api/credentials/{id}/versions", s.authz(auth.CapManageCredentials, s.listSecretVersions))
+	// Shared-secret account groups (Phase 315): members rotate together.
+	s.mux.Handle("GET /api/credential-groups", s.authz(auth.CapReadInventory, s.listCredentialGroups))
+	s.mux.Handle("POST /api/credential-groups", s.authz(auth.CapManageCredentials, s.createCredentialGroup))
+	s.mux.Handle("DELETE /api/credential-groups/{id}", s.authz(auth.CapManageCredentials, s.deleteCredentialGroup))
+	s.mux.Handle("POST /api/credential-groups/{id}/members", s.authz(auth.CapManageCredentials, s.addCredentialGroupMember))
+	s.mux.Handle("DELETE /api/credential-groups/{id}/members/{cid}", s.authz(auth.CapManageCredentials, s.removeCredentialGroupMember))
+	s.mux.Handle("POST /api/credential-groups/{id}/rotate", s.authz(auth.CapManageCredentials, s.rotateCredentialGroup))
 	s.mux.Handle("POST /api/credentials/{id}/versions/{vid}/restore", s.authz(auth.CapManageCredentials, s.restoreSecretVersion))
 	s.mux.Handle("POST /api/credentials/{id}/reconcile", s.authz(auth.CapManageCredentials, s.reconcileCredentialHandler))
 	s.mux.Handle("GET /api/reconcile", s.authz(auth.CapManageCredentials, s.reconcileAllHandler))

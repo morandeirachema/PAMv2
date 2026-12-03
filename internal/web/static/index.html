@@ -1312,6 +1312,18 @@
     try { recCollections = await api("GET", "/api/recording-collections"); } catch (e) { recCollections = []; }
     go(recCollections.some((c) => c.id === id) ? "reccollection" : "reccollections");
   }
+  // Shared-secret account groups (Phase 315): the credential list is read too,
+  // to name each member by its account and target.
+  let credGroups = [], credGroupID = 0, credGroupCreds = [];
+  // Loading and navigating are separate, so a message set before a reload
+  // survives to the screen that follows (go() clears it after one render).
+  async function loadCredGroups() {
+    try { credGroups = await api("GET", "/api/credential-groups"); } catch (e) { credGroups = []; }
+    try { credGroupCreds = await apiAll("/api/credentials"); } catch (e) { credGroupCreds = []; }
+    try { targets = await apiAll("/api/targets"); } catch (e) { /* member names fall back to ids */ }
+  }
+  async function openCredGroups() { await loadCredGroups(); go("credgroups"); }
+  async function openCredGroup(id) { credGroupID = id; await loadCredGroups(); go(credGroups.some((g) => g.id === id) ? "credgroup" : "credgroups"); }
   async function openMyCollections() { try { myCollections = await api("GET", "/api/me/recording-collections"); } catch (e) { myCollections = []; } go("mycollections"); }
   async function openRecordings() { try { recordings = await api("GET", "/api/recordings"); } catch (e) { recordings = []; } go("recordings"); }
 
@@ -2021,6 +2033,7 @@ ${fkeys("")}
           line(38, true, "My logins (where you are signed on)") +
           line(39, can("read_audit"), "Work with recording collections (evidence for a case)") +
           line(40, true, "My recording collections (recordings shared with you)") +
+          line(41, can("read_inventory"), "Work with credential groups (one shared secret, rotated together)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV1 Main Menu")}
 Select one of the following:
@@ -2052,6 +2065,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "38": openMyLogins,
             "39": openRecCollections,
             "40": openMyCollections,
+            "41": openCredGroups,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -5677,6 +5691,106 @@ ${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Can
         };
       },
 
+      credgroups() {
+        back = "main";
+        const canManage = can("manage_credentials");
+        term.innerHTML = `${head("PAMWRKCGR", "Work with Credential Groups")}
+Accounts that share one password by design — the same local administrator on every node of
+a cluster — rotated together to one new secret, all or nothing. Rotating any member rotates
+its group, from any screen or schedule.
+Type options, press Enter.  <span class="cyan">5=Open (members)${canManage ? "   7=Rotate the group   4=Delete (the credentials stay)" : ""}</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Members</th><th>Created by</th><th>Created</th></tr>
+${credGroups.map((g) => `<tr><td>${opt(g.id)}</td><td>${esc(g.id)}</td><td class="white">${cell(g.name, 24)}</td><td>${pad((g.members || []).length, 7)}</td><td>${cell(g.created_by || "-", 14)}</td><td class="cyan">${fmtTime(g.created_at)}</td></tr>`).join("")}
+</table>${credGroups.length ? "" : `<div class="cyan indent">(No groups.${canManage ? " F6 creates one." : ""})</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh" + (canManage ? "   F6=Create" : "") + "   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const g of credGroups) {
+              const o = optVal(ev.target, g.id);
+              if (o === "5") { return openCredGroup(g.id); }
+              else if (o === "7" && canManage) {
+                const r = await api("POST", `/api/credential-groups/${g.id}/rotate`, {});
+                say(`GROUP ${String(g.name).toUpperCase()} ROTATED: ${r.members} MEMBER(S) SHARE ONE NEW SECRET.`);
+              }
+              else if (o === "4" && canManage) {
+                if (!window.confirm(`Delete group ${g.name}? Its ${(g.members || []).length} credential(s) stay, and rotate alone from now on.`)) continue;
+                await api("DELETE", `/api/credential-groups/${g.id}`); say(`GROUP ${String(g.name).toUpperCase()} DELETED.`);
+              }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openCredGroups();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      credgroupadd() {
+        back = "credgroups";
+        term.innerHTML = `${head("PAMADDCGR", "Create Credential Group")}
+<form id="f-add" class="indent">
+<label>Name  . . . . . . . :  <input name="name" size="32" required autofocus>   <span class="cyan">e.g. cluster-local-admin</span></label>
+<input type="submit" hidden>
+</form>
+<div class="cyan indent">It starts empty. Open it to add the password credentials that share one secret.</div>
+${fkeys("F3=Exit   F12=Cancel")}`;
+        document.getElementById("f-add").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            const g = await api("POST", "/api/credential-groups", { name: String(new FormData(ev.target).get("name") || "").trim() });
+            say(`GROUP ${String(g.name).toUpperCase()} CREATED.`);
+            await openCredGroup(g.id);
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
+      credgroup() {
+        back = "credgroups";
+        const g = credGroups.find((x) => x.id === credGroupID) || { members: [] };
+        const canManage = can("manage_credentials");
+        const tn = Object.fromEntries((targets || []).map((t) => [t.id, t.name]));
+        const byID = Object.fromEntries(credGroupCreds.map((c) => [c.id, c]));
+        term.innerHTML = `${head("PAMDSPCGR", "Credential Group")}
+<div class="indent">Group . . . . . . . :  <span class="white">${esc(g.name)}</span>   (${esc((g.members || []).length)} member(s))</div>
+${canManage ? `Type options, press Enter.  <span class="cyan">4=Remove from the group (it rotates alone from then on)</span>` : ""}
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>Credential</th><th>Account</th><th>Target</th><th>Type</th></tr>
+${(g.members || []).map((id) => { const c = byID[id] || {}; return `<tr><td>${canManage ? opt(id) : ""}</td><td>${esc(id)}</td><td class="white">${cell(c.username || "?", 18)}</td><td>${cell(tn[c.target_id] || c.target_id || "?", 18)}</td><td>${esc(c.secret_type || "")}</td></tr>`; }).join("")}
+</table>${(g.members || []).length ? "" : `<div class="cyan indent">(No members yet.)</div>`}
+<input type="submit" hidden></form>
+${canManage ? `<form id="f-add" class="indent">
+<label>Add credential (ID)  :  <input name="credential_id" size="8" inputmode="numeric">   <span class="cyan">a password credential in no other group</span></label>
+<input type="submit" hidden>
+</form>` : ""}
+${fkeys("F3=Exit   F5=Refresh   F12=Back")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const id of g.members || []) {
+              if (optVal(ev.target, id) === "4" && canManage) {
+                await api("DELETE", `/api/credential-groups/${g.id}/members/${id}`);
+                say(`CREDENTIAL ${id} REMOVED FROM ${String(g.name).toUpperCase()}.`);
+              }
+            }
+            await openCredGroup(g.id);
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+        const fa = document.getElementById("f-add");
+        if (fa) fa.onsubmit = async (ev) => {
+          ev.preventDefault();
+          const id = parseInt(String(new FormData(ev.target).get("credential_id") || ""), 10);
+          if (!id) return;
+          try {
+            await api("POST", `/api/credential-groups/${g.id}/members`, { credential_id: id });
+            say(`CREDENTIAL ${id} ADDED TO ${String(g.name).toUpperCase()}.`);
+            await openCredGroup(g.id);
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
       reccollectionadd() {
         back = "reccollections";
         term.innerHTML = `${head("PAMADDRCL", "Create Recording Collection")}
@@ -5833,7 +5947,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -5846,7 +5960,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase
