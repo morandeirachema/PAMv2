@@ -2363,6 +2363,84 @@ func RunStoreContract(t *testing.T, st store.Store) {
 		t.Fatalf("disabled scim key must resolve as not found, got %v", err)
 	}
 
+	// --- shared-secret account groups (Phase 315) ---
+	{
+		gt := &store.Target{Name: "grp-host", Host: "10.9.0.1", Port: 22, OSType: "linux", Protocol: "ssh"}
+		if err := st.CreateTarget(ctx, gt); err != nil {
+			t.Fatalf("CreateTarget(group): %v", err)
+		}
+		var ids []int64
+		for _, u := range []string{"grp-a", "grp-b", "grp-c"} {
+			c := &store.Credential{TargetID: gt.ID, Username: u, SecretType: "password", SecretEnc: "v2:x"}
+			if err := st.CreateCredential(ctx, c); err != nil {
+				t.Fatalf("CreateCredential(%s): %v", u, err)
+			}
+			ids = append(ids, c.ID)
+		}
+		g := &store.CredentialGroup{Name: "cluster-admins", CreatedBy: "admin"}
+		if err := st.CreateCredentialGroup(ctx, g); err != nil || g.ID == 0 || g.CreatedAt.IsZero() || len(g.Members) != 0 {
+			t.Fatalf("CreateCredentialGroup: %+v err %v", g, err)
+		}
+		if err := st.CreateCredentialGroup(ctx, &store.CredentialGroup{Name: "cluster-admins"}); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("a second group of the same name = %v, want ErrConflict", err)
+		}
+		g2 := &store.CredentialGroup{Name: "other"}
+		if err := st.CreateCredentialGroup(ctx, g2); err != nil {
+			t.Fatalf("CreateCredentialGroup(other): %v", err)
+		}
+		for _, id := range []int64{ids[1], ids[0]} {
+			if err := st.AddCredentialGroupMember(ctx, g.ID, id, "admin"); err != nil {
+				t.Fatalf("AddCredentialGroupMember(%d): %v", id, err)
+			}
+		}
+		if err := st.AddCredentialGroupMember(ctx, g2.ID, ids[0], "admin"); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("a credential in two groups = %v, want ErrConflict", err)
+		}
+		if err := st.AddCredentialGroupMember(ctx, g.ID, 999999, "admin"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("a missing credential = %v, want ErrNotFound", err)
+		}
+		if err := st.AddCredentialGroupMember(ctx, 999999, ids[2], "admin"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("a missing group = %v, want ErrNotFound", err)
+		}
+		got, err := st.GetCredentialGroup(ctx, g.ID)
+		if err != nil || len(got.Members) != 2 || got.Members[0] != ids[0] || got.Members[1] != ids[1] {
+			t.Fatalf("GetCredentialGroup: %+v err %v, want members %v ascending", got, err, ids[:2])
+		}
+		if of, err := st.CredentialGroupOf(ctx, ids[1]); err != nil || of.ID != g.ID {
+			t.Fatalf("CredentialGroupOf: %+v err %v", of, err)
+		}
+		if _, err := st.CredentialGroupOf(ctx, ids[2]); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("CredentialGroupOf(ungrouped) = %v, want ErrNotFound", err)
+		}
+		// A deleted credential leaves its group.
+		if err := st.DeleteCredential(ctx, ids[1]); err != nil {
+			t.Fatalf("DeleteCredential: %v", err)
+		}
+		if got, _ := st.GetCredentialGroup(ctx, g.ID); len(got.Members) != 1 || got.Members[0] != ids[0] {
+			t.Fatalf("after deleting a member: %+v", got)
+		}
+		if err := st.RemoveCredentialGroupMember(ctx, g.ID, ids[2]); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("removing a non-member = %v, want ErrNotFound", err)
+		}
+		if err := st.RemoveCredentialGroupMember(ctx, g.ID, ids[0]); err != nil {
+			t.Fatalf("RemoveCredentialGroupMember: %v", err)
+		}
+		if all, err := st.ListCredentialGroups(ctx); err != nil || len(all) != 2 || all[0].ID != g.ID {
+			t.Fatalf("ListCredentialGroups: %+v err %v", all, err)
+		}
+		for _, id := range []int64{g.ID, g2.ID} {
+			if err := st.DeleteCredentialGroup(ctx, id); err != nil {
+				t.Fatalf("DeleteCredentialGroup: %v", err)
+			}
+		}
+		if err := st.DeleteCredentialGroup(ctx, g.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("deleting a deleted group = %v, want ErrNotFound", err)
+		}
+		if err := st.DeleteTarget(ctx, gt.ID); err != nil {
+			t.Fatalf("DeleteTarget(group): %v", err)
+		}
+	}
+
 	// --- recording collections (Phase 295) ---
 	rcExpiry := future.Truncate(time.Microsecond)
 	rc := &store.RecordingCollection{Name: "case-2026-041", Description: "the db-01 incident", CreatedBy: "admin", ExpiresAt: &rcExpiry}

@@ -101,9 +101,10 @@ import (
 // readers. Phase 302 added CredentialSecretVersionStore (4) — the last few
 // secrets a credential held, kept encrypted for a restore. Phase 306 added
 // AuditStore.AuditActivityByActor (1) — a per-actor row count for the hygiene
-// report, made in the store so the window is never loaded.
+// report, made in the store so the window is never loaded. Phase 315 added
+// CredentialGroupStore (7) — shared-secret account groups rotated together.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 258
+	const want = 265
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

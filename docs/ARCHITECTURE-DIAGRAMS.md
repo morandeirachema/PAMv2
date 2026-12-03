@@ -440,6 +440,13 @@ erDiagram
     string Name
     int64 ManagementCredentialID
   }
+  CredentialGroup {
+    int64 ID
+    string Name
+    string CreatedBy
+    time_Time CreatedAt
+    arr_int64 Members
+  }
   CredentialSecretVersion {
     int64 ID
     int64 CredentialID
@@ -726,7 +733,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 259 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 265 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -779,6 +786,12 @@ The 259 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/config/effective` | CapManageUsers |
 | GET | `/api/config/iac` | CapManageUsers |
 | DELETE | `/api/config/{key}` | CapManageUsers |
+| GET | `/api/credential-groups` | CapReadInventory |
+| POST | `/api/credential-groups` | CapManageCredentials |
+| DELETE | `/api/credential-groups/{id}` | CapManageCredentials |
+| POST | `/api/credential-groups/{id}/members` | CapManageCredentials |
+| DELETE | `/api/credential-groups/{id}/members/{cid}` | CapManageCredentials |
+| POST | `/api/credential-groups/{id}/rotate` | CapManageCredentials |
 | GET | `/api/credentials` | CapReadInventory |
 | POST | `/api/credentials` | CapManageCredentials |
 | DELETE | `/api/credentials/{id}` | CapManageCredentials |

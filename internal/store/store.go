@@ -2529,6 +2529,38 @@ func (c *RecordingCollection) Admits(username, recording string, now time.Time) 
 	return !c.Expired(now) && slices.Contains(c.Members, username) && slices.Contains(c.Recordings, recording)
 }
 
+// CredentialGroup is a shared-secret account group (Phase 315): credentials
+// that hold one password by design and are rotated together to one new
+// secret. Members are credential ids, ascending.
+type CredentialGroup struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	Members   []int64   `json:"members"`
+}
+
+// CredentialGroupStore holds shared-secret account groups (Phase 315).
+type CredentialGroupStore interface {
+	// CreateCredentialGroup inserts an empty group, populating ID and
+	// CreatedAt; ErrConflict if the name is taken.
+	CreateCredentialGroup(ctx context.Context, g *CredentialGroup) error
+	// ListCredentialGroups returns every group with its members, by ID.
+	ListCredentialGroups(ctx context.Context) ([]CredentialGroup, error)
+	// GetCredentialGroup returns one group with its members, or ErrNotFound.
+	GetCredentialGroup(ctx context.Context, id int64) (*CredentialGroup, error)
+	// DeleteCredentialGroup removes a group (its memberships go with it), or
+	// ErrNotFound. The credentials themselves are untouched.
+	DeleteCredentialGroup(ctx context.Context, id int64) error
+	// AddCredentialGroupMember puts a credential in a group: ErrNotFound if
+	// either is missing, ErrConflict if the credential is already in a group.
+	AddCredentialGroupMember(ctx context.Context, groupID, credentialID int64, addedBy string) error
+	// RemoveCredentialGroupMember takes a credential out of a group, or ErrNotFound.
+	RemoveCredentialGroupMember(ctx context.Context, groupID, credentialID int64) error
+	// CredentialGroupOf returns the group a credential belongs to, or ErrNotFound.
+	CredentialGroupOf(ctx context.Context, credentialID int64) (*CredentialGroup, error)
+}
+
 // RecordingCollectionStore holds recording collections, their recordings and
 // their members (Phase 295).
 type RecordingCollectionStore interface {
@@ -2849,6 +2881,7 @@ type Store interface {
 	RestrictionStore
 	RecordingCollectionStore
 	CredentialSecretVersionStore
+	CredentialGroupStore
 	VendorStore
 	ShareInviteStore
 	ApprovalInviteStore

@@ -3730,3 +3730,77 @@ func scanBrokerAudit(row pgx.CollectableRow) (store.BrokerAuditEvent, error) {
 	err := row.Scan(&e.ID, &e.TS, &e.Actor, &e.OnBehalfOf, &e.ActorChain, &e.Action, &e.Detail, &e.Scope, &e.PrevHash, &e.HMAC)
 	return e, err
 }
+
+// --- shared-secret account groups (Phase 315) ---
+
+// credentialGroupSelect reads a group with its members in one statement.
+const credentialGroupSelect = `SELECT g.id, g.name, g.created_by, g.created_at,
+	ARRAY(SELECT m.credential_id FROM credential_group_members m WHERE m.group_id = g.id ORDER BY m.credential_id)
+	FROM credential_groups g`
+
+func scanCredentialGroup(row pgx.CollectableRow) (store.CredentialGroup, error) {
+	var g store.CredentialGroup
+	err := row.Scan(&g.ID, &g.Name, &g.CreatedBy, &g.CreatedAt, &g.Members)
+	if g.Members == nil {
+		g.Members = []int64{}
+	}
+	return g, err
+}
+
+// CreateCredentialGroup inserts an empty group; ErrConflict on a taken name.
+func (s *PGStore) CreateCredentialGroup(ctx context.Context, g *store.CredentialGroup) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO credential_groups (name, created_by) VALUES ($1, $2) RETURNING id, created_at`,
+		g.Name, g.CreatedBy).Scan(&g.ID, &g.CreatedAt)
+	if pgCode(err) == pgUniqueViolation {
+		return store.ErrConflict
+	}
+	g.Members = []int64{}
+	return err
+}
+
+// ListCredentialGroups returns every group with its members, by ID.
+func (s *PGStore) ListCredentialGroups(ctx context.Context) ([]store.CredentialGroup, error) {
+	rows, err := s.pool.Query(ctx, credentialGroupSelect+` ORDER BY g.id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanCredentialGroup)
+}
+
+// GetCredentialGroup returns one group, or ErrNotFound.
+func (s *PGStore) GetCredentialGroup(ctx context.Context, id int64) (*store.CredentialGroup, error) {
+	return getOne(ctx, s.pool, scanCredentialGroup, credentialGroupSelect+` WHERE g.id = $1`, id)
+}
+
+// DeleteCredentialGroup removes a group, or ErrNotFound.
+func (s *PGStore) DeleteCredentialGroup(ctx context.Context, id int64) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM credential_groups WHERE id = $1`, id)
+}
+
+// AddCredentialGroupMember puts a credential in a group: ErrNotFound if either
+// is missing, ErrConflict if the credential is already in a group.
+func (s *PGStore) AddCredentialGroupMember(ctx context.Context, groupID, credentialID int64, addedBy string) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO credential_group_members (group_id, credential_id, added_by) VALUES ($1, $2, $3)`,
+		groupID, credentialID, addedBy)
+	switch pgCode(err) {
+	case pgUniqueViolation:
+		return store.ErrConflict
+	case pgForeignKeyViolation:
+		return store.ErrNotFound
+	}
+	return err
+}
+
+// RemoveCredentialGroupMember takes a credential out of a group, or ErrNotFound.
+func (s *PGStore) RemoveCredentialGroupMember(ctx context.Context, groupID, credentialID int64) error {
+	return execExpectingRow(ctx, s.pool,
+		`DELETE FROM credential_group_members WHERE group_id = $1 AND credential_id = $2`, groupID, credentialID)
+}
+
+// CredentialGroupOf returns the group a credential belongs to, or ErrNotFound.
+func (s *PGStore) CredentialGroupOf(ctx context.Context, credentialID int64) (*store.CredentialGroup, error) {
+	return getOne(ctx, s.pool, scanCredentialGroup,
+		credentialGroupSelect+` WHERE g.id = (SELECT group_id FROM credential_group_members WHERE credential_id = $1)`, credentialID)
+}
