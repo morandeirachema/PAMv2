@@ -1055,7 +1055,8 @@ curl -s http://pamv1:8080/metrics | grep pam_build_info      # same, for monitor
 **Status:** **[v0.0.82](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)
 was released on 2026-12-04**, and every manifest here pins its tag, `0.0.82` — image
 digest
-`TBD` (recorded by the digest PR once the release pipeline has published it). A tag can be pushed again; a digest cannot, so for
+`sha256:817a3de7442ea8c0d3b9c46dab570a1164e971d30e0f3a052592a2ee0fe8c74e`, public
+(anonymous pull verified). A tag can be pushed again; a digest cannot, so for
 production pin the digest instead: `image.digest` in the Helm chart, or
 `ghcr.io/morandeirachema/pamv1@sha256:…` in a manifest. Every release's digest is
 in [CHANGELOG.md](CHANGELOG.md) and at the top of its release notes, with the

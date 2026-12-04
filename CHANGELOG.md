@@ -54,7 +54,8 @@ upgrade from 0.0.81 simply gets the corrected feature.
 **What has not changed.** No existing setting changed its default and
 nothing new needs configuring: the other seven variables are off or empty
 until set. The image is `ghcr.io/morandeirachema/pamv1:0.0.82`,
-digest `TBD` until the digest PR
+digest
+`sha256:817a3de7442ea8c0d3b9c46dab570a1164e971d30e0f3a052592a2ee0fe8c74e`
 ([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)).
 
 ### Added
