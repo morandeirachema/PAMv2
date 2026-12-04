@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/mfa"
 	"github.com/morandeirachema/pamv2/internal/radius/radiustest"
 )
 
@@ -162,5 +164,53 @@ func TestRADIUSSecondFactorMode(t *testing.T) {
 	srv2, _ := newTestServerOpts(t, dir, api.Options{RADIUS: down, RADIUSSecondFactor: true})
 	if s, b := do(t, srv2, http.MethodPost, "/api/login", "", map[string]any{"username": "alice", "password": "dir-pw", "otp": "135791"}); s != http.StatusServiceUnavailable {
 		t.Fatalf("server down: %d %s", s, b)
+	}
+}
+
+// TestRADIUSLoginCannotDodgeMFABySpellingTheNameDifferently proves a person's
+// second factor follows the person, not the spelling they typed. The RADIUS
+// server here treats a user name the way the directories behind most RADIUS
+// servers do: case does not matter and neither do surrounding spaces. A user
+// who enrolled a TOTP as "rae" must be asked for it as "RAE", "Rae" and "rae "
+// too. Before this test each of those spellings was a different PAMv1 user with
+// no factor enrolled, and signed in on the password alone.
+func TestRADIUSLoginCannotDodgeMFABySpellingTheNameDifferently(t *testing.T) {
+	policy := func(user, pass string, _ []byte) (byte, []radiustest.Attr) {
+		if strings.EqualFold(strings.TrimSpace(user), "rae") && pass == "radius-pw" {
+			return radiustest.CodeAccessAccept, nil
+		}
+		return radiustest.CodeAccessReject, nil
+	}
+	rs := radiustest.New(t, "s3cret", policy).Start()
+	ra, err := auth.NewRADIUSAuthenticator(auth.RADIUSConfig{Addr: rs.Addr(), Secret: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := newTestServerOpts(t, ra, api.Options{RADIUS: ra})
+
+	// Sign in as "rae", enrol a TOTP and confirm it.
+	status, body := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": "rae", "password": "radius-pw"})
+	token, _ := jsonMap(t, body)["token"].(string)
+	if status != http.StatusCreated || token == "" {
+		t.Fatalf("first login: %d %s", status, body)
+	}
+	status, body = do(t, srv, http.MethodPost, "/api/mfa/enroll", token, nil)
+	secret, _ := jsonMap(t, body)["secret"].(string)
+	if status != http.StatusCreated || secret == "" {
+		t.Fatalf("enroll: %d %s", status, body)
+	}
+	code, err := mfa.Code(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := do(t, srv, http.MethodPost, "/api/mfa/verify", token, map[string]any{"otp": code}); status != http.StatusOK {
+		t.Fatalf("verify: %d %s", status, body)
+	}
+
+	for _, name := range []string{"rae", "RAE", "Rae", "rae ", " rae"} {
+		status, body := do(t, srv, http.MethodPost, "/api/login", "", map[string]any{"username": name, "password": "radius-pw"})
+		if status != http.StatusUnauthorized || jsonMap(t, body)["mfa_required"] != true {
+			t.Fatalf("login as %q with the password alone: %d %s; the account has a confirmed second factor and must be asked for it", name, status, body)
+		}
 	}
 }

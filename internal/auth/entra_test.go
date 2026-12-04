@@ -222,3 +222,27 @@ func TestChainAuthenticator(t *testing.T) {
 		t.Fatalf("chain no match: got %v", err)
 	}
 }
+
+// TestEntraNamesTheUserOnceWhenTheTokenDoesNot proves the fallback to the typed
+// name cannot make two users of one account: a token without preferred_username
+// or upn names the principal in the canonical spelling of what was typed, and a
+// token that does name the user is believed as it is.
+func TestEntraNamesTheUserOnceWhenTheTokenDoesNot(t *testing.T) {
+	for _, typed := range []string{"bob@contoso.com", "Bob@Contoso.com", "BOB@CONTOSO.COM"} {
+		a := newEntra(t, typed, "pw", map[string]any{"roles": []string{"pam.user"}})
+		p, err := a.Authenticate(context.Background(), typed, "pw")
+		if err != nil {
+			t.Fatalf("%q: %v", typed, err)
+		}
+		if p.Name != "bob@contoso.com" {
+			t.Errorf("typed %q, token names nobody: principal is %q, want bob@contoso.com", typed, p.Name)
+		}
+	}
+	a := newEntra(t, "BOB@CONTOSO.COM", "pw", map[string]any{
+		"roles": []string{"pam.user"}, "preferred_username": "Bob.Builder@contoso.com",
+	})
+	p, err := a.Authenticate(context.Background(), "BOB@CONTOSO.COM", "pw")
+	if err != nil || p.Name != "Bob.Builder@contoso.com" {
+		t.Fatalf("token names the user: got %+v err %v, want the token's own name", p, err)
+	}
+}

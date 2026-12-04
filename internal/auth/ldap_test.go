@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/go-ldap/ldap/v3"
@@ -17,6 +18,7 @@ type fakeLDAP struct {
 	searchErr  error
 	notFound   bool
 	lastModify *ldap.ModifyRequest
+	lastFilter string // the filter of the most recent Search
 }
 
 // Bind succeeds when dn/password match a seeded entry, else returns an error.
@@ -29,7 +31,8 @@ func (f *fakeLDAP) Bind(dn, password string) error {
 
 // Search returns the configured error, an empty result (notFound), or a single
 // entry carrying the fixture's DN and memberOf values.
-func (f *fakeLDAP) Search(_ *ldap.SearchRequest) (*ldap.SearchResult, error) {
+func (f *fakeLDAP) Search(req *ldap.SearchRequest) (*ldap.SearchResult, error) {
+	f.lastFilter = req.Filter
 	if f.searchErr != nil {
 		return nil, f.searchErr
 	}
@@ -219,5 +222,38 @@ func TestChangePassword(t *testing.T) {
 	// Sanity: the encoding is quoted + UTF-16LE (2 bytes per rune).
 	if want := 2 * len(`"N3w-Pass"`); len(encodeADPassword("N3w-Pass")) != want {
 		t.Fatalf("encoded length = %d, want %d", len(encodeADPassword("N3w-Pass")), want)
+	}
+}
+
+// TestLDAPOneAccountIsOneName proves the name a person typed does not decide
+// who they are: with surrounding spaces and in any case, the directory is
+// asked for the name without the spaces and the principal is named in its one
+// canonical spelling. A directory matches "alice " to alice (RFC 4518), so
+// naming the principal from the typed text made a second user of one account,
+// without the second factor, grants or restrictions the first one had.
+func TestLDAPOneAccountIsOneName(t *testing.T) {
+	for _, typed := range []string{"alice", "Alice", "ALICE", " alice", "alice ", "\tAlice \n"} {
+		conn := &fakeLDAP{
+			binds: map[string]string{
+				"CN=svc,DC=example,DC=com":            "svc-pw",
+				"CN=alice,OU=Users,DC=example,DC=com": "alice-pw",
+			},
+			userDN:   "CN=alice,OU=Users,DC=example,DC=com",
+			memberOf: []string{"CN=PAM-Users,DC=example,DC=com"},
+		}
+		p, err := newLDAPAuth(t, conn).Authenticate(context.Background(), typed, "alice-pw")
+		if err != nil {
+			t.Fatalf("%q: %v", typed, err)
+		}
+		if p.Name != "alice" {
+			t.Errorf("typed %q: principal is named %q, want alice", typed, p.Name)
+		}
+		if strings.ContainsAny(conn.lastFilter, " \t\n") {
+			t.Errorf("typed %q: the directory was searched with %q; the surrounding spaces went with it", typed, conn.lastFilter)
+		}
+	}
+	// Spaces alone are no name at all.
+	if _, err := newLDAPAuth(t, &fakeLDAP{}).Authenticate(context.Background(), "   ", "pw"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("a blank name: %v, want ErrUnauthorized", err)
 	}
 }

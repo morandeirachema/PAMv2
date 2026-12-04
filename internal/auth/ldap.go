@@ -126,6 +126,10 @@ func (c realConn) Close() error { c.Conn.Close(); return nil }
 // or ambiguous user, a failed user bind, or no mapped group all return
 // ErrUnauthorized; infrastructure failures return a wrapped error.
 func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password string) (*Principal, error) {
+	// A directory compares names ignoring surrounding spaces (RFC 4518), so
+	// "alice " finds alice. Searching for the name as typed and then naming the
+	// principal from it would make that a second PAMv1 user for one account.
+	username = strings.TrimSpace(username)
 	if username == "" || password == "" {
 		return nil, ErrUnauthorized
 	}
@@ -170,7 +174,7 @@ func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password
 	// Normalize the login to lower-case: AD/LDAP binds are case-insensitive, so
 	// "Alice" and "alice" authenticate identically — canonicalizing keeps one actor
 	// spelling in the audit trail and makes user grants match consistently.
-	return &Principal{Name: strings.ToLower(username), Role: role, Roles: roles}, nil
+	return &Principal{Name: CanonicalName(username), Role: role, Roles: roles}, nil
 }
 
 // adAccountDisable is the ACCOUNTDISABLE bit in AD's userAccountControl.

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // ChainAuthenticator tries each authenticator in order and returns the first
@@ -46,4 +47,15 @@ func (c *ChainAuthenticator) Authenticate(ctx context.Context, username, passwor
 		}
 	}
 	return nil, ErrUnauthorized
+}
+
+// CanonicalName is the one spelling of a name a person typed at a password
+// sign-in: lower-case, without surrounding spaces. A source that authenticates
+// against a directory or a server which compares names more loosely than byte
+// for byte (case, surrounding spaces) names its Principal with this, so that
+// one account is one PAMv1 user however it was typed. What PAMv1 keeps per user
+// is keyed by the name exactly: a second factor enrolled as "alice" does not
+// exist for "Alice".
+func CanonicalName(typed string) string {
+	return strings.ToLower(strings.TrimSpace(typed))
 }
