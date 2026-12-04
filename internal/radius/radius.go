@@ -11,15 +11,26 @@
 // What the client verifies: every response carries a Response Authenticator,
 // MD5 over the response with the request's own random authenticator and the
 // shared secret mixed in; a response whose authenticator does not match is
-// discarded as if it never arrived. That is what stops a party on the path
-// from answering "accept" for a server it is not. Transport is UDP with a
-// bounded number of retransmissions of the SAME identifier, as RFC 2865 §2.4
-// asks, so a server that de-duplicates sees one request.
+// discarded as if it never arrived. Transport is UDP with a bounded number of
+// retransmissions of the SAME identifier, as RFC 2865 §2.4 asks, so a server
+// that de-duplicates sees one request.
+//
+// The Response Authenticator alone does not stop a party on the path from
+// answering "accept" for a server it is not: it is a bare MD5 with the secret
+// at the end, and CVE-2024-3596 (Blast-RADIUS) turns the server's own
+// Access-Reject into an Access-Accept that carries a valid one, by a
+// chosen-prefix collision, without the secret. What such a forgery cannot carry
+// is a Message-Authenticator (RFC 2869 §5.14), which is HMAC-MD5 keyed by the
+// secret. So the client signs every request with one, which lets a patched
+// server drop a request that was tampered with on the way; verifies the one in
+// every response; and refuses a response that has none, unless
+// AllowUnprotectedResponses says the server cannot send it.
 package radius
 
 import (
 	"context"
-	"crypto/md5" // #nosec G501 -- RFC 2865 mandates MD5 for the authenticator and password hiding; there is no alternative in the protocol
+	"crypto/hmac"
+	"crypto/md5" // #nosec G501 -- RFC 2865 mandates MD5 for the authenticator and password hiding, and RFC 2869 HMAC-MD5 for Message-Authenticator; there is no alternative in the protocol
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/binary"
@@ -45,6 +56,10 @@ const (
 	attrState         = 24
 	attrClass         = 25
 	attrNASIdentifier = 32
+	// attrMessageAuthenticator is RFC 2869 §5.14: sixteen bytes of HMAC-MD5
+	// over the packet under the shared secret, computed with those sixteen
+	// bytes as zeros.
+	attrMessageAuthenticator = 80
 )
 
 // Outcome is the server's answer.
@@ -76,6 +91,13 @@ type Result struct {
 // ErrTimeout is returned when no valid response arrived within the retries.
 var ErrTimeout = errors.New("radius: no response from server")
 
+// ErrUnprotectedResponse is returned when the server's answer verified under
+// the Response Authenticator and carried no Message-Authenticator. That is what
+// an answer forged through CVE-2024-3596 looks like, so it is believed for
+// nothing, accept or reject. A server that sends such answers needs updating,
+// or the client needs AllowUnprotectedResponses.
+var ErrUnprotectedResponse = errors.New("radius: the server's response carries no Message-Authenticator, so it could have been forged (CVE-2024-3596)")
+
 // Client talks to one RADIUS server.
 type Client struct {
 	// Addr is the server's host:port (1812 is the standard authentication port).
@@ -89,6 +111,12 @@ type Client struct {
 	// attempts follow a silent one (default 2).
 	Timeout time.Duration
 	Retries int
+	// AllowUnprotectedResponses accepts an answer that carries no
+	// Message-Authenticator. Off by default: see ErrUnprotectedResponse. It is
+	// for a server that cannot be made to send one, on a network path nobody
+	// else can stand on. A Message-Authenticator that is present is verified
+	// either way.
+	AllowUnprotectedResponses bool
 	// dial is overridable for tests.
 	dial func(ctx context.Context, addr string) (net.Conn, error)
 }
@@ -157,24 +185,36 @@ func (c *Client) Authenticate(ctx context.Context, username, password string, st
 			if err != nil {
 				break // timed out or transport error: retransmit
 			}
-			res, ok := c.decodeResponse(buf[:n], id[0], auth)
-			if ok {
-				return res, nil
+			res, protected, ok := c.decodeResponse(buf[:n], id[0], auth)
+			if !ok {
+				// A response that is not ours or fails verification is ignored,
+				// not fatal: the real answer may still be on its way.
+				continue
 			}
-			// A response that is not ours or fails verification is ignored,
-			// not fatal: the real answer may still be on its way.
+			if !protected && !c.AllowUnprotectedResponses {
+				// Only the server, or someone who forged its answer, can produce
+				// a valid Response Authenticator. Either way waiting or asking
+				// again cannot make this answer trustworthy.
+				return Result{}, ErrUnprotectedResponse
+			}
+			return res, nil
 		}
 	}
 	return Result{}, ErrTimeout
 }
 
-// encodeRequest builds an Access-Request: header, User-Name, the hidden
-// User-Password, NAS-Identifier and, when continuing a challenge, State.
+// encodeRequest builds an Access-Request: header, Message-Authenticator,
+// User-Name, the hidden User-Password, NAS-Identifier and, when continuing a
+// challenge, State.
 func (c *Client) encodeRequest(id byte, auth [16]byte, username, password string, state []byte) []byte {
-	pkt := make([]byte, 20, 20+len(username)+130+len(state)+len(c.NASIdentifier)+8)
+	pkt := make([]byte, 20, 20+18+len(username)+130+len(state)+len(c.NASIdentifier)+8)
 	pkt[0] = codeAccessRequest
 	pkt[1] = id
 	copy(pkt[4:20], auth[:])
+	// First, where the fix for CVE-2024-3596 puts it, and zero until the packet
+	// is complete: the HMAC covers every attribute and the final length.
+	pkt = appendAttr(pkt, attrMessageAuthenticator, make([]byte, 16))
+	const macAt = 22 // header (20) + this attribute's type and length
 	pkt = appendAttr(pkt, attrUserName, []byte(username))
 	pkt = appendAttr(pkt, attrUserPassword, hidePassword([]byte(password), c.Secret, auth))
 	if c.NASIdentifier != "" {
@@ -184,6 +224,9 @@ func (c *Client) encodeRequest(id byte, auth [16]byte, username, password string
 		pkt = appendAttr(pkt, attrState, state)
 	}
 	binary.BigEndian.PutUint16(pkt[2:4], uint16(len(pkt))) // #nosec G115 -- bounded by the attribute limits above, far below 65535
+	mac := hmac.New(md5.New, c.Secret)
+	mac.Write(pkt)
+	copy(pkt[macAt:macAt+16], mac.Sum(nil))
 	return pkt
 }
 
@@ -221,15 +264,18 @@ func hidePassword(password, secret []byte, auth [16]byte) []byte {
 }
 
 // decodeResponse checks a datagram is the reply to our request (same
-// identifier, valid Response Authenticator under the shared secret) and
-// decodes its outcome and attributes. ok is false for anything else.
-func (c *Client) decodeResponse(pkt []byte, id byte, reqAuth [16]byte) (Result, bool) {
+// identifier, valid Response Authenticator under the shared secret, and a
+// Message-Authenticator that is valid if there is one) and decodes its outcome
+// and attributes. ok is false for anything else. protected reports that the
+// response carried a Message-Authenticator and it verified; the caller decides
+// what an unprotected response is worth.
+func (c *Client) decodeResponse(pkt []byte, id byte, reqAuth [16]byte) (res Result, protected, ok bool) {
 	if len(pkt) < 20 || pkt[1] != id {
-		return Result{}, false
+		return Result{}, false, false
 	}
 	length := int(binary.BigEndian.Uint16(pkt[2:4]))
 	if length < 20 || length > len(pkt) {
-		return Result{}, false
+		return Result{}, false, false
 	}
 	pkt = pkt[:length]
 	// Response Authenticator = MD5(Code+ID+Length+RequestAuth+Attributes+Secret).
@@ -239,9 +285,8 @@ func (c *Client) decodeResponse(pkt []byte, id byte, reqAuth [16]byte) (Result, 
 	h.Write(pkt[20:])
 	h.Write(c.Secret)
 	if subtle.ConstantTimeCompare(h.Sum(nil), pkt[4:20]) != 1 {
-		return Result{}, false
+		return Result{}, false, false
 	}
-	var res Result
 	switch pkt[0] {
 	case codeAccessAccept:
 		res.Outcome = Accept
@@ -250,15 +295,15 @@ func (c *Client) decodeResponse(pkt []byte, id byte, reqAuth [16]byte) (Result, 
 	case codeAccessChallenge:
 		res.Outcome = Challenge
 	default:
-		return Result{}, false
+		return Result{}, false, false
 	}
-	attrs := pkt[20:]
-	for len(attrs) >= 2 {
-		typ, l := attrs[0], int(attrs[1])
-		if l < 2 || l > len(attrs) {
-			return Result{}, false
+	macAt := -1 // offset of the Message-Authenticator's sixteen bytes, if any
+	for off := 20; off+2 <= len(pkt); {
+		typ, l := pkt[off], int(pkt[off+1])
+		if l < 2 || off+l > len(pkt) {
+			return Result{}, false, false
 		}
-		val := attrs[2:l]
+		val := pkt[off+2 : off+l]
 		switch typ {
 		case attrState:
 			res.State = append(res.State, val...)
@@ -266,8 +311,30 @@ func (c *Client) decodeResponse(pkt []byte, id byte, reqAuth [16]byte) (Result, 
 			res.ReplyMessage += string(val)
 		case attrClass:
 			res.Class = append(res.Class, string(val))
+		case attrMessageAuthenticator:
+			// Exactly one, exactly sixteen bytes: anything else is not the
+			// attribute the RFC defines, and nothing to verify against.
+			if len(val) != 16 || macAt >= 0 {
+				return Result{}, false, false
+			}
+			macAt = off + 2
 		}
-		attrs = attrs[l:]
+		off += l
 	}
-	return res, true
+	if macAt < 0 {
+		return res, false, true
+	}
+	// RFC 2869 §5.14: HMAC-MD5 under the shared secret over the response as it
+	// was before it was signed, i.e. with the REQUEST's authenticator in the
+	// header and zeros where the Message-Authenticator goes.
+	mac := hmac.New(md5.New, c.Secret)
+	mac.Write(pkt[:4])
+	mac.Write(reqAuth[:])
+	mac.Write(pkt[20:macAt])
+	mac.Write(make([]byte, 16))
+	mac.Write(pkt[macAt+16:])
+	if subtle.ConstantTimeCompare(mac.Sum(nil), pkt[macAt:macAt+16]) != 1 {
+		return Result{}, false, false
+	}
+	return res, true, true
 }

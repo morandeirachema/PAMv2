@@ -16,6 +16,10 @@ type RADIUSConfig struct {
 	Secret string
 	// NASIdentifier is what PAMv1 calls itself to the server.
 	NASIdentifier string
+	// AllowUnprotectedResponses accepts a server answer that carries no
+	// Message-Authenticator (radius.Client has the reasoning). The zero value
+	// refuses one, so a caller that says nothing gets the safe behaviour.
+	AllowUnprotectedResponses bool
 	// DefaultRole is the role an Access-Accept confers when no Class attribute
 	// matches ClassRoleMap (empty = RoleUser).
 	DefaultRole Role
@@ -62,7 +66,10 @@ func NewRADIUSAuthenticator(cfg RADIUSConfig) (*RADIUSAuthenticator, error) {
 	}
 	c := cfg.client
 	if c == nil {
-		c = &radius.Client{Addr: cfg.Addr, Secret: []byte(cfg.Secret), NASIdentifier: cfg.NASIdentifier}
+		c = &radius.Client{
+			Addr: cfg.Addr, Secret: []byte(cfg.Secret), NASIdentifier: cfg.NASIdentifier,
+			AllowUnprotectedResponses: cfg.AllowUnprotectedResponses,
+		}
 	}
 	return &RADIUSAuthenticator{cfg: cfg, client: c}, nil
 }
@@ -91,9 +98,18 @@ func (a *RADIUSAuthenticator) Continue(ctx context.Context, username, otp string
 func (a *RADIUSAuthenticator) SecondFactor(ctx context.Context, username, code string) (bool, error) {
 	res, err := a.client.Authenticate(ctx, username, code, nil)
 	if err != nil {
-		return false, err
+		return false, describe(err)
 	}
 	return res.Outcome == radius.Accept, nil
+}
+
+// describe wraps a client error for the log an operator will read. An
+// unprotected answer is a configuration to fix, so it names the two ways out.
+func describe(err error) error {
+	if errors.Is(err, radius.ErrUnprotectedResponse) {
+		return fmt.Errorf("%w: update the RADIUS server to send Message-Authenticator in its answers, or, for a server that cannot, set PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false", err)
+	}
+	return fmt.Errorf("radius: %w", err)
 }
 
 func (a *RADIUSAuthenticator) round(ctx context.Context, username, password string, state []byte) (*Principal, error) {
@@ -102,7 +118,7 @@ func (a *RADIUSAuthenticator) round(ctx context.Context, username, password stri
 	}
 	res, err := a.client.Authenticate(ctx, username, password, state)
 	if err != nil {
-		return nil, fmt.Errorf("radius: %w", err)
+		return nil, describe(err)
 	}
 	switch res.Outcome {
 	case radius.Accept:

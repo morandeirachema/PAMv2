@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,4 +129,48 @@ type refusingAuthenticator struct{}
 
 func (refusingAuthenticator) Authenticate(context.Context, string, string) (*Principal, error) {
 	return nil, ErrUnauthorized
+}
+
+// TestRADIUSRefusesAnUnprotectedAnswer proves the sign-in path fails closed on
+// a server answer that carries no Message-Authenticator (what a forgery
+// through CVE-2024-3596 looks like): the right password signs nobody in, a
+// second factor is not accepted, and the error names the way out. A deployment
+// that allows such answers, for a server that cannot do better, still works.
+func TestRADIUSRefusesAnUnprotectedAnswer(t *testing.T) {
+	srv := radiustest.New(t, "s3cret", radiusPolicy)
+	srv.Legacy.Store(true)
+	srv.Start()
+	ctx := context.Background()
+
+	strict, err := NewRADIUSAuthenticator(RADIUSConfig{
+		Addr: srv.Addr(), Secret: "s3cret",
+		ClassRoleMap: map[string]Role{"pam-auditors": RoleAuditor, "pam-approvers": RoleApprover},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := strict.Authenticate(ctx, "alice", "pw")
+	if p != nil || !errors.Is(err, radius.ErrUnprotectedResponse) {
+		t.Fatalf("alice, right password, unprotected accept: got %+v err %v; want nobody and ErrUnprotectedResponse", p, err)
+	}
+	if errors.Is(err, ErrUnauthorized) {
+		t.Fatal("an unprotected answer was reported as a wrong password; it is a server to fix, and must read as one")
+	}
+	if !strings.Contains(err.Error(), "PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR") {
+		t.Fatalf("the error does not name the setting an operator needs: %v", err)
+	}
+	if ok, err := strict.SecondFactor(ctx, "alice", "pw"); ok || err == nil {
+		t.Fatalf("second factor over an unprotected accept: ok=%v err=%v; want refused with an error", ok, err)
+	}
+
+	legacy, err := NewRADIUSAuthenticator(RADIUSConfig{
+		Addr: srv.Addr(), Secret: "s3cret", AllowUnprotectedResponses: true,
+		ClassRoleMap: map[string]Role{"pam-auditors": RoleAuditor, "pam-approvers": RoleApprover},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := legacy.Authenticate(ctx, "alice", "pw"); err != nil || p == nil || p.Name != "alice" {
+		t.Fatalf("with unprotected answers allowed: %+v err %v", p, err)
+	}
 }

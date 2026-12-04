@@ -739,15 +739,20 @@ type Config struct {
 	// (a directory-authenticated user's one-time code is verified by the
 	// server). RADIUSClass* map a Class attribute value returned on accept to
 	// a role; RADIUSRole is the role when none matches (default user).
-	RADIUSAddr          string
-	RADIUSSecret        string
-	RADIUSNASIdentifier string
-	RADIUSMode          string
-	RADIUSRole          string
-	RADIUSClassAdmin    string
-	RADIUSClassUser     string
-	RADIUSClassAuditor  string
-	RADIUSClassApprover string
+	// RADIUSRequireMessageAuthenticator (default true) refuses a server answer
+	// that carries no Message-Authenticator: without one an answer can be
+	// forged by a party on the network path (CVE-2024-3596). False is for a
+	// server that cannot send it.
+	RADIUSRequireMessageAuthenticator bool
+	RADIUSAddr                        string
+	RADIUSSecret                      string
+	RADIUSNASIdentifier               string
+	RADIUSMode                        string
+	RADIUSRole                        string
+	RADIUSClassAdmin                  string
+	RADIUSClassUser                   string
+	RADIUSClassAuditor                string
+	RADIUSClassApprover               string
 	// Entra* configure Microsoft Entra ID (Azure AD) login. Empty tenant disables it.
 	EntraTenantID      string
 	EntraClientID      string
@@ -1108,25 +1113,26 @@ func Load() (*Config, error) {
 		LDAPGroupAuditor:       os.Getenv("PAM_LDAP_GROUP_AUDITOR"),
 		LDAPGroupApprover:      os.Getenv("PAM_LDAP_GROUP_APPROVER"),
 
-		SSHHostKeyCheck:     strings.ToLower(getenv("PAM_SSH_HOST_KEY_CHECK", "tofu")),
-		RADIUSAddr:          os.Getenv("PAM_RADIUS_ADDR"),
-		RADIUSSecret:        os.Getenv("PAM_RADIUS_SECRET"),
-		RADIUSNASIdentifier: getenv("PAM_RADIUS_NAS_ID", "pamv1"),
-		RADIUSMode:          strings.ToLower(getenv("PAM_RADIUS_MODE", "login")),
-		RADIUSRole:          strings.ToLower(getenv("PAM_RADIUS_ROLE", "user")),
-		RADIUSClassAdmin:    os.Getenv("PAM_RADIUS_CLASS_ADMIN"),
-		RADIUSClassUser:     os.Getenv("PAM_RADIUS_CLASS_USER"),
-		RADIUSClassAuditor:  os.Getenv("PAM_RADIUS_CLASS_AUDITOR"),
-		RADIUSClassApprover: os.Getenv("PAM_RADIUS_CLASS_APPROVER"),
-		EntraTenantID:       os.Getenv("PAM_ENTRA_TENANT_ID"),
-		EntraClientID:       os.Getenv("PAM_ENTRA_CLIENT_ID"),
-		EntraClientSecret:   os.Getenv("PAM_ENTRA_CLIENT_SECRET"),
-		EntraScope:          os.Getenv("PAM_ENTRA_SCOPE"),
-		EntraAuthorityHost:  os.Getenv("PAM_ENTRA_AUTHORITY_HOST"),
-		EntraRoleAdmin:      os.Getenv("PAM_ENTRA_ROLE_ADMIN"),
-		EntraRoleUser:       os.Getenv("PAM_ENTRA_ROLE_USER"),
-		EntraRoleAuditor:    os.Getenv("PAM_ENTRA_ROLE_AUDITOR"),
-		EntraRoleApprover:   os.Getenv("PAM_ENTRA_ROLE_APPROVER"),
+		SSHHostKeyCheck:                   strings.ToLower(getenv("PAM_SSH_HOST_KEY_CHECK", "tofu")),
+		RADIUSAddr:                        os.Getenv("PAM_RADIUS_ADDR"),
+		RADIUSSecret:                      os.Getenv("PAM_RADIUS_SECRET"),
+		RADIUSNASIdentifier:               getenv("PAM_RADIUS_NAS_ID", "pamv1"),
+		RADIUSRequireMessageAuthenticator: boolean("PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR", true),
+		RADIUSMode:                        strings.ToLower(getenv("PAM_RADIUS_MODE", "login")),
+		RADIUSRole:                        strings.ToLower(getenv("PAM_RADIUS_ROLE", "user")),
+		RADIUSClassAdmin:                  os.Getenv("PAM_RADIUS_CLASS_ADMIN"),
+		RADIUSClassUser:                   os.Getenv("PAM_RADIUS_CLASS_USER"),
+		RADIUSClassAuditor:                os.Getenv("PAM_RADIUS_CLASS_AUDITOR"),
+		RADIUSClassApprover:               os.Getenv("PAM_RADIUS_CLASS_APPROVER"),
+		EntraTenantID:                     os.Getenv("PAM_ENTRA_TENANT_ID"),
+		EntraClientID:                     os.Getenv("PAM_ENTRA_CLIENT_ID"),
+		EntraClientSecret:                 os.Getenv("PAM_ENTRA_CLIENT_SECRET"),
+		EntraScope:                        os.Getenv("PAM_ENTRA_SCOPE"),
+		EntraAuthorityHost:                os.Getenv("PAM_ENTRA_AUTHORITY_HOST"),
+		EntraRoleAdmin:                    os.Getenv("PAM_ENTRA_ROLE_ADMIN"),
+		EntraRoleUser:                     os.Getenv("PAM_ENTRA_ROLE_USER"),
+		EntraRoleAuditor:                  os.Getenv("PAM_ENTRA_ROLE_AUDITOR"),
+		EntraRoleApprover:                 os.Getenv("PAM_ENTRA_ROLE_APPROVER"),
 
 		OIDCIssuer:       os.Getenv("PAM_OIDC_ISSUER"),
 		OIDCClientID:     os.Getenv("PAM_OIDC_CLIENT_ID"),
