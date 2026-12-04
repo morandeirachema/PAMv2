@@ -3,10 +3,18 @@
 // the shared secret), applies a scripted Policy, and signs its answer with the
 // Response Authenticator. The client and the login paths built on it are
 // proven against the protocol rather than against a mock of themselves.
+//
+// By default it behaves as a server patched for CVE-2024-3596 does: it drops a
+// request that carries no valid Message-Authenticator, and puts one first in
+// every answer. Legacy turns both off, which makes it the server a forged
+// answer looks like it came from: a valid Response Authenticator and nothing
+// keyed by the secret alone.
 package radiustest
 
 import (
+	"crypto/hmac"
 	"crypto/md5" // #nosec G501 -- the protocol's own primitive (RFC 2865)
+	"crypto/subtle"
 	"encoding/binary"
 	"net"
 	"strings"
@@ -26,6 +34,9 @@ const (
 	AttrReplyMessage = 18
 	AttrState        = 24
 	AttrClass        = 25
+	// AttrMessageAuthenticator is RFC 2869 §5.14: HMAC-MD5 of the packet under
+	// the shared secret, computed with its own sixteen bytes as zeros.
+	AttrMessageAuthenticator = 80
 )
 
 // Attr is one attribute of a scripted answer.
@@ -47,6 +58,14 @@ type Server struct {
 	Drop atomic.Int32
 	// BadSecret signs answers with the wrong secret (verification tests).
 	BadSecret atomic.Bool
+	// Legacy makes it a server from before CVE-2024-3596: a request needs no
+	// Message-Authenticator and no answer carries one.
+	Legacy atomic.Bool
+	// BadMessageAuth puts a wrong Message-Authenticator in each answer, under a
+	// correct Response Authenticator.
+	BadMessageAuth atomic.Bool
+	// Unsigned counts requests dropped for a missing or wrong Message-Authenticator.
+	Unsigned atomic.Int32
 }
 
 // New binds a loopback UDP port; Start begins serving. Two steps so a test can
@@ -86,6 +105,10 @@ func (s *Server) serve() {
 		}
 		var reqAuth [16]byte
 		copy(reqAuth[:], req[4:20])
+		if !s.Legacy.Load() && !requestSigned(req, s.secret) {
+			s.Unsigned.Add(1)
+			continue // a patched server drops it; the client sees silence
+		}
 		var user, hidden string
 		var state []byte
 		attrs := req[20:]
@@ -108,6 +131,12 @@ func (s *Server) serve() {
 		code, out := s.policy(user, pass, state)
 		resp := make([]byte, 20)
 		resp[0], resp[1] = code, req[1]
+		signed := !s.Legacy.Load()
+		if signed {
+			// First, as the fix for CVE-2024-3596 asks of a server.
+			resp = append(resp, AttrMessageAuthenticator, 18)
+			resp = append(resp, make([]byte, 16)...)
+		}
 		for _, a := range out {
 			resp = append(resp, a.Type, byte(2+len(a.Value)))
 			resp = append(resp, a.Value...)
@@ -116,6 +145,20 @@ func (s *Server) serve() {
 		secret := s.secret
 		if s.BadSecret.Load() {
 			secret = []byte("wrong")
+		}
+		if signed {
+			// RFC 2869 §5.14: over the answer with the REQUEST's authenticator in
+			// the header and zeros in the attribute, before the Response
+			// Authenticator is computed over the finished packet.
+			mac := hmac.New(md5.New, secret)
+			mac.Write(resp[:4])
+			mac.Write(reqAuth[:])
+			mac.Write(resp[20:])
+			sum := mac.Sum(nil)
+			if s.BadMessageAuth.Load() {
+				sum[0] ^= 0xff
+			}
+			copy(resp[22:38], sum)
 		}
 		h := md5.New() // #nosec G401 -- RFC 2865 §3 Response Authenticator
 		h.Write(resp[:4])
@@ -144,4 +187,31 @@ func Unhide(hidden, secret []byte, auth [16]byte) []byte {
 		prev = hidden[i : i+16]
 	}
 	return out
+}
+
+// requestSigned reports whether an Access-Request carries exactly one
+// Message-Authenticator and it is the HMAC-MD5 of the request under secret.
+func requestSigned(req, secret []byte) bool {
+	at := -1
+	for off := 20; off+2 <= len(req); {
+		l := int(req[off+1])
+		if l < 2 || off+l > len(req) {
+			return false
+		}
+		if req[off] == AttrMessageAuthenticator {
+			if l != 18 || at >= 0 {
+				return false
+			}
+			at = off + 2
+		}
+		off += l
+	}
+	if at < 0 {
+		return false
+	}
+	mac := hmac.New(md5.New, secret)
+	mac.Write(req[:at])
+	mac.Write(make([]byte, 16))
+	mac.Write(req[at+16:])
+	return subtle.ConstantTimeCompare(mac.Sum(nil), req[at:at+16]) == 1
 }

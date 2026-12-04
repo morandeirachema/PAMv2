@@ -106,3 +106,77 @@ func TestClientRefusesUnusableInput(t *testing.T) {
 		t.Fatal("unconfigured client accepted")
 	}
 }
+
+// TestRequestCarriesMessageAuthenticator proves every Access-Request is signed
+// with a Message-Authenticator: the fake verifies it as a patched server does
+// and drops a request without one, so an answer arriving at all is the proof.
+func TestRequestCarriesMessageAuthenticator(t *testing.T) {
+	srv := radiustest.New(t, "s3cret", policyFor(t)).Start()
+	c := &Client{Addr: srv.Addr(), Secret: []byte("s3cret"), NASIdentifier: "pamv1", Timeout: time.Second}
+	res, err := c.Authenticate(context.Background(), "alice", "correct horse", nil)
+	if err != nil || res.Outcome != Accept {
+		t.Fatalf("a server that requires Message-Authenticator did not answer: %+v err %v", res, err)
+	}
+	if n := srv.Unsigned.Load(); n != 0 {
+		t.Fatalf("%d request(s) reached the server without a valid Message-Authenticator", n)
+	}
+	// A challenge round carries State as well; it is signed the same way.
+	res, err = c.Authenticate(context.Background(), "bob", "pw", nil)
+	if err != nil || res.Outcome != Challenge {
+		t.Fatalf("challenge: %+v err %v", res, err)
+	}
+	if res, err = c.Authenticate(context.Background(), "bob", "123456", res.State); err != nil || res.Outcome != Accept {
+		t.Fatalf("challenge answer: %+v err %v", res, err)
+	}
+	if n := srv.Unsigned.Load(); n != 0 {
+		t.Fatalf("%d request(s) reached the server without a valid Message-Authenticator", n)
+	}
+}
+
+// TestAcceptWithoutMessageAuthenticatorIsRefused is the client's half of the
+// defence against CVE-2024-3596 (Blast-RADIUS). The attack hands the client an
+// Access-Accept whose Response Authenticator is valid, built by an MD5
+// collision from the server's own Access-Reject; what it cannot build is the
+// HMAC under the shared secret. So an answer with a valid Response
+// Authenticator and no Message-Authenticator is exactly what a forgery looks
+// like, and it must not be believed: not for the right password, and above all
+// not for the wrong one.
+func TestAcceptWithoutMessageAuthenticatorIsRefused(t *testing.T) {
+	srv := radiustest.New(t, "s3cret", policyFor(t))
+	srv.Legacy.Store(true)
+	srv.Start()
+	c := &Client{Addr: srv.Addr(), Secret: []byte("s3cret"), Timeout: time.Second, Retries: 1}
+	res, err := c.Authenticate(context.Background(), "alice", "correct horse", nil)
+	if !errors.Is(err, ErrUnprotectedResponse) {
+		t.Fatalf("an Access-Accept without Message-Authenticator: got %+v err %v, want ErrUnprotectedResponse", res, err)
+	}
+	if res.Outcome == Accept {
+		t.Fatal("the unprotected Access-Accept was returned as an accept")
+	}
+	if n := srv.Requests.Load(); n != 1 {
+		t.Fatalf("the refusal took %d requests; an unprotected answer is final, not a reason to retransmit", n)
+	}
+
+	// The same server, for a deployment that has said it cannot do better.
+	legacy := &Client{Addr: srv.Addr(), Secret: []byte("s3cret"), Timeout: time.Second, AllowUnprotectedResponses: true}
+	if res, err := legacy.Authenticate(context.Background(), "alice", "correct horse", nil); err != nil || res.Outcome != Accept {
+		t.Fatalf("with unprotected responses allowed: %+v err %v", res, err)
+	}
+}
+
+// TestWrongMessageAuthenticatorIsIgnored proves a Message-Authenticator is
+// checked, not merely looked for: an answer whose Response Authenticator is
+// right and whose Message-Authenticator is wrong is discarded like any other
+// that fails verification, even by a client that allows unprotected answers.
+func TestWrongMessageAuthenticatorIsIgnored(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		srv := radiustest.New(t, "s3cret", policyFor(t))
+		srv.BadMessageAuth.Store(true)
+		srv.Start()
+		c := &Client{Addr: srv.Addr(), Secret: []byte("s3cret"), Timeout: 150 * time.Millisecond, Retries: 1, AllowUnprotectedResponses: allow}
+		res, err := c.Authenticate(context.Background(), "alice", "correct horse", nil)
+		if !errors.Is(err, ErrTimeout) {
+			t.Fatalf("allow=%v: an answer with a wrong Message-Authenticator: got %+v err %v, want it ignored (ErrTimeout)", allow, res, err)
+		}
+	}
+}
