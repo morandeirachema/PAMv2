@@ -4,6 +4,36 @@ PAMv2 is an **educational, alpha** PAM — built to be read, run and learned fro
 Contributions are welcome under that framing: clarity beats cleverness, and a
 change that makes the system easier to understand is as valuable as a feature.
 
+## Your first contribution
+
+```mermaid
+flowchart LR
+    a["Pick a topic<br/>one per PR"] --> b["Branch from main"]
+    b --> c["Change the code<br/>and its docs together"]
+    c --> d["Run the checks<br/>locally"]
+    d --> e["Open a PR"]
+    e --> f{"CI green?<br/>all 12 jobs"}
+    f -- "no" --> c
+    f -- "yes" --> g["Review and merge"]
+```
+
+**Before you open a PR:**
+
+- [ ] The change leaves both programs working, with its tests
+- [ ] The docs that describe it moved in the same change, with their change-log rows
+- [ ] `gofmt -l .` prints nothing; `go vet`, `staticcheck` and `go test -race ./...` pass
+- [ ] `go test ./internal/releasedocs` passes if you touched a Markdown file
+- [ ] No real credential, hostname or key anywhere in the diff
+
+**Where does my change go?**
+
+| If you are changing… | Look in | Its docs |
+|---|---|---|
+| How people reach machines (SSH, databases, RDP, Kubernetes) | [`internal/`](internal) at the root | [`docs/`](docs) |
+| How AI agents call tools | [`agentbroker/internal/`](agentbroker/internal) | [`agentbroker/docs/`](agentbroker/docs) |
+| A deployment | `deploy/` or `agentbroker/deploy/` | The directory's README and the wiki's *Deployment* |
+| What a newcomer reads first | [`wiki/`](wiki), the root README | Held by `internal/releasedocs` |
+
 ## Two trees, one module
 
 PAMv2 is the merge of two projects, and for now two programs:
