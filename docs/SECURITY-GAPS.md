@@ -9,7 +9,7 @@
 > lives. PAMv1 is educational ("for learning purposes") — this document is part of
 > that: it shows the reasoning, not just the result.
 >
-> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316 + the 2026-07 hardening
+> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316 + the 2026-07 hardening
 > passes, including the **post-beta sweep of 2026-07-27** (thirty findings, all
 > closed), the **sweep of 2026-08-07** over phases 56–61a (nine findings: two
 > closed by Phase 62, six by Phase 63, half of one withdrawn as a false
@@ -206,6 +206,41 @@ roadmap is the plan.
 | ~~F~~ | ~~**Certification decisions have no separation of duties.**~~ | Was: only `CapManageUsers` (i.e. an admin) could certify or revoke, so the principal who grants access was the only one who could attest to it. | **Fixed in Phases 39 + 46** — Phase 39 moved the decision to `CapApprove`, so a dedicated `approver` runs the recertification without holding the access-granting capability (creating/closing a campaign stay `CapManageUsers`). Phase 46 closed the remaining hole with **per-item four-eyes**: every grant records its creator (`target_grants.created_by`, `safe_members.created_by`, migration `0023`), the campaign snapshot carries it (`campaign_items.granted_by`, shown as "granted by X" in the item detail), and certifying an item you granted yourself is refused 403 + audited `certification.decision_denied`. Self-revoke stays allowed (it reduces access); pre-migration rows with no recorded creator are not blocked retroactively. Tests: `api.TestCertificationAuthz`, `api.TestCertificationFourEyes`, the store contract. |
 | ~~G~~ | ~~**Console parity has drifted since Phase 25.**~~ | Was: nine capabilities had no screen. Two of them — a parked agent tool call and a paused SQL statement — are human decisions **with a deadline**, which is what made curl-only actually cost something. | **Fixed across Phases 43 + 45** — Phase 43 shipped the two time-critical screens (*Approve AI-agent tool calls*, menu 20, showing the arguments the policy matched on; *In-session step-up decisions*, menu 21). Phase 45 shipped the other seven: vendors & contract grants (22), operator SSH certificates (23), identity blast radius (24), login-session revocation (25), agent keys (26), credential dependencies (option 9 on a credential), and the audit chain verify / signed head / OCSF export on the audit screen. One deliberate new route: `GET /api/ca/ssh/certs` (CapReadInventory) — the issued-cert serials a revocation needs were listable in the store but invisible over HTTP. All verified against a running server; the console is back at **full parity**. |
 | ~~H~~ | ~~**No update endpoints and no pagination.**~~ | Was: the `Store` interface had create/delete but no update for targets, safes, users or vendors — fixing a target's port meant delete + recreate, cascading away its credentials, grants, dependencies and safe assignment — and no list method except the audit reads was bounded (an authenticated memory-exhaustion vector). | **Fixed in Phase 44** — `UpdateTarget`/`UpdateSafe`/`UpdateUserRole`/`UpdateVendorOrg` + `PUT` routes with create-equivalent validation and authorization (the user edit re-runs the privilege-escalation guard; tokens survive a role change), audited `*.update`; the seven top-level list reads take an id-ascending `(limit, afterID)` window and every list endpoint clamps `?limit=&after=` to 1..500 (default 100) the way `listAudit` already did. Grants and safe members deliberately stay create + delete (no dependents to lose; two audited events beat one mutated row), and usernames stay immutable (they are the subject key in grants/sessions/vendor rows). Console: cursor-draining fetches + 2=Change screens. Tests: the store contract (both stores, live PostgreSQL in CI) + `api/update_test.go`. |
+
+## The 2026-12-04/05 review — a secret used, or left alive, with nothing to show for it
+
+The first review after PAMv2's Phase 0, and the first of the server under that
+name. It asked one question of every `vault.Decrypt` call in the API server:
+invariant §6.4 says every path that uses a secret appends an audit event, so
+*which paths open one and act on a target before anything durable says so?* The
+session proxies and the secret-delivery routes (reveal, checkout, app secrets)
+already recorded first and refused otherwise. Three management paths did not.
+
+A second reading then asked what those fixes had made worse, and found the
+fourth: a defect older than all three, in the one feature whose whole promise is
+that a secret somebody saw stops working.
+
+| # | Finding | Why it matters | Status |
+|---|---|---|---|
+| ~~CQ~~ | ~~**Account discovery used a vaulted credential and recorded it afterwards, best-effort.**~~ `POST /api/targets/{id}/discover-accounts` decrypted, logged in and enumerated, then wrote `target.accounts_scanned` with `s.audit`. Phase 128 had chosen that tier on purpose, as for an informational event. | With the audit trail unavailable, a privileged credential was used against a target and nothing durable said so. It is a secret use, not information about one. | **Fixed** — `target.accounts_scan_started` is written through `auditAs` before `vault.Decrypt`; a failed append is a 503 and the credential is not used (`TestDiscoverAccountsFailsClosedWithoutAudit`). |
+| ~~CR~~ | ~~**Rotation changed a privileged password behind a best-effort start record.**~~ `rotateCredential` and `rotateGroup` wrote `credential.rotate_started` / `credential.group_rotate_started` with `s.audit` and went on to change the account's password whatever became of the row. | The record exists so that a crash between "password changed" and "new secret vaulted" leaves a trace. Written best-effort, the one case it was for could leave none. | **Fixed** — both return `errAuditUnavailable` (503) before any target is touched (`TestRotateRefusedWhenStartCannotBeAudited`). |
+| ~~CS~~ | ~~**Reconcile logged in with the vaulted secret and audited only the outcome.**~~ | The same use without a prior record, on the path that runs over every credential on a schedule. | **Fixed** — `credential.reconcile_started` first; a failed append reports the credential `refused`, does not count it as drift, and does not contact the target (`TestReconcileRefusedWhenStartCannotBeAudited`). |
+| ~~CT~~ | ~~**A checked-out secret that could not be rotated was leased to the next holder.**~~ The sweep, a checkout over an expired lease, and check-in all close the lease first (the claim that keeps two rotations of one credential apart) and rotate second. A rotation that failed left the lease closed: no sweep revisited it and `CreateCheckout` found nothing in its way. An unreachable target was enough; so, since CR, was an unwritable start record. | A checkout over an expired lease answered 503 the first time and 201 the second, with the secret the previous holder still knew: two people, one valid password, under a feature named *exclusive lease*. The sweep's promise that an unreturned secret "stops working" held only if the target answered at the one moment it tried. | **Fixed** — `store.ReopenCheckout` gives the claim back when the rotation fails: the lease is unreturned again, every sweep retries it, a checkout stays refused, and a check-in that cannot rotate is refused with the lease open instead of answering `200 rotated:false` (`TestCheckoutNeverReusesAnUninvalidatedSecret`, `TestSweepRetriesAnExpiredCheckoutUntilItRotates`, `TestCheckinKeepsTheLeaseWhenRotationFails`). A credential nothing can rotate keeps the old behaviour, said plainly in the row (`lease:closed`). Invariant §6.4c. |
+| CU | **A checkout that arrives while another request is rotating the same credential.** The claim is the lease's `returned_at`, and `CreateCheckout` cannot tell "returned" from "returned, rotation in flight". A second checkout in that window creates a lease and is handed the secret as it stands: the old one. | If the rotation succeeds, the second holder's password is dead on arrival (an annoyance: check out again). If it fails, the lease cannot be reopened over the new one (`lease:closed`, and an error in the log) and the old holder's secret is shared after all. The window is one rotation long, on one credential. | **Open** — closing it needs the claim to be a state `CreateCheckout` can see, which is a schema change and so a roadmap phase, not a patch. |
+
+**What the second reading says about the first.** CQ–CS were found by a scan
+that did not care what any phase intended, the method the 2026-08 sweeps
+recommend. CT was not found by a scan at all: it was found by distrusting a fix.
+"Refuse the rotation when its record cannot be written" is correct in isolation,
+and every caller of `rotateCredential` that treated a failed rotation as the end
+of the matter became one failure mode worse. The callers were the finding. A
+fail-closed change is only as good as what its callers do with the refusal.
+
+Also in this change, a hardening rather than a finding: account discovery told a
+truncated WinRM listing from a complete one by looking for the marker text in
+the output, which the remote host can print. It failed safe (a spoofed marker
+reads as *partial*), and is now exact: `winrm.Result.Truncated`, set from the
+output buffers' own bookkeeping.
 
 ## The 2026-08-19/21 self-sweeps — auditing the batch's own output
 
