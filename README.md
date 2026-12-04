@@ -164,6 +164,7 @@ So nobody assumes it:
 | Windows over WinRM | ✅ | ✅ `winrm_exec` |
 | Kubernetes | ✅ discrete operations | ✅ `k8s_get`, `k8s_logs`, `k8s_rollout_restart` |
 | RDP and VNC | ✅ in the browser | — |
+| Network equipment over telnet | ✅ off by default: telnet is unencrypted | — |
 | HTTP APIs | — | ✅ `http_call` |
 | Upstream MCP servers | — | ✅ pinned tools |
 
@@ -177,7 +178,7 @@ Everything is infrastructure as code: nothing is hand-applied.
 | **Docker Compose** | A single host with a hardened PostgreSQL | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker) |
 | **Kubernetes** | A cluster, with manifests validated in CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s) |
 | **Helm** | The server, as a chart | [`deploy/helm/`](deploy/helm) |
-| **Terraform** | The server, as a module | [`deploy/terraform/`](deploy/terraform) |
+| **Terraform** | The server on Kubernetes, as a module, and an example module for a managed PostgreSQL | [`deploy/terraform/`](deploy/terraform) |
 | **Virtual appliance** | A VM to import, built unattended with no secrets baked in | [`deploy/ova/`](deploy/ova/README.md) |
 
 Step by step: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** in the

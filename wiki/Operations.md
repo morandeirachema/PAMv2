@@ -7,7 +7,7 @@ The recurring jobs of running PAMv2. Each links to the document with the procedu
 | How often | Job | Section |
 |---|---|---|
 | **Continuously** | Health, metrics, logs, the audit stream to a SIEM | [Watch it](#watch-it) |
-| **Daily** | Back up the database; keep the key's backup somewhere else | [Back up two things](#back-up-two-things-separately) |
+| **On your backup schedule** | Back up the database; keep the key's backup somewhere else | [Back up two things](#back-up-two-things-separately) |
 | **Regularly** | Verify the audit chain; review who and what has access | [Watch it](#watch-it) |
 | **On a schedule** | Rotate target credentials | [Rotate the credentials](#rotate-the-credentials-themselves) |
 | **Rarely, planned** | Rotate the vault key; upgrade; a PostgreSQL major upgrade | [Rotate the vault key](#rotate-the-vault-key) · [Upgrade](#upgrade) |
