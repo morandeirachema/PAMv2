@@ -25,8 +25,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/cmdguard"
-	"github.com/morandeirachema/pamv1/internal/restrict"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/restrict"
 )
 
 // SFTPMode is the SSH proxy's file-transfer policy.

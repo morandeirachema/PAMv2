@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // newVault builds a real local-KEK vault, so the tests exercise the actual

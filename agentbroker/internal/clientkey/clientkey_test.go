@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/clientkey"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/clientkey"
 )
 
 // TestKeyAndAssertion: a key round-trips through its text, its thumbprint is

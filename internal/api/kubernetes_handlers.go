@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/k8s"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // kubectlIn is the body of POST /api/targets/{id}/kubectl: one discrete,

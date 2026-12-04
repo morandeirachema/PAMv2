@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestCustomProfileEndToEnd proves a custom profile grants exactly its

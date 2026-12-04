@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testBackchannel covers the Phase 67 questions put to approvers'

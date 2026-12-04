@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/recording"
 )
 
 // errRecordingLimit is returned by Recording.Write once a session's recording has

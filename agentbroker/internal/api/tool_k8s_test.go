@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/k8s"
-	"github.com/morandeirachema/pamvmcp/internal/k8s/k8stest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/k8s"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/k8s/k8stest"
 )
 
 const k8sToken = "k8s-sa-token-value-1"

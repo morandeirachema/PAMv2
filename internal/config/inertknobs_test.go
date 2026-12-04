@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/config"
+	"github.com/morandeirachema/pamv2/internal/config"
 )
 
 // TestInertBrokerKnobsFailStartup covers Phase 182's first half: a setting that

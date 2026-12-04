@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/testutil"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/testutil"
 )
 
 // TestClusterEndMarkerDoesNotOvertakeOutput proves a remote watcher receives a

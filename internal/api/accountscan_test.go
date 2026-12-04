@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // accountScanSSHServer is an in-process upstream accepting exactly one

@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/csvcell"
+	"github.com/morandeirachema/pamv2/internal/csvcell"
 )
 
 // MaxRows bounds one import. A bastion's inventory is thousands of rows, not

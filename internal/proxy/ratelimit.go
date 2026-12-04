@@ -3,7 +3,7 @@ package proxy
 import (
 	"net"
 
-	"github.com/morandeirachema/pamv1/internal/ratelimit"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
 )
 
 // remoteHost extracts the host portion of a net.Addr, for keying the shared auth

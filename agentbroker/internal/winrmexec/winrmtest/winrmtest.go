@@ -19,7 +19,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/winrmexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec"
 )
 
 // Script is what a command does: its output, split across Chunks Receives

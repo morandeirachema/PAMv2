@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- access-request approval workflow (4-eyes) ---

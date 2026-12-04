@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/ocsf"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // denyRules refuses winrm_exec outright, so a call reaches a terminal DENIED

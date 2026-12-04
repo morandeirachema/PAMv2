@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testCredentialTemplate: an ephemeral_role credential keeps the template role

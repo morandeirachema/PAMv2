@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/probe"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/testutil"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/probe"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/testutil"
 )
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }

@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/pgstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
 )
 
 // TestAuditStreamInFlight: the forward reader the SIEM export walks never

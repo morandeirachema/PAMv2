@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestKeyOwnerCannotForgeAuditFields is the regression guard for the app and

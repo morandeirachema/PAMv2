@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // safeStub is a SafeReader that returns one safe, or an error.

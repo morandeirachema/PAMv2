@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testCredentialRotation: a rotation replaces the sealed secret and stamps

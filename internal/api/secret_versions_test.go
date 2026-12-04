@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/rotate"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // versionsServer is a server keeping `keep` versions, with one ssh credential

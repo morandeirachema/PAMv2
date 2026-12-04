@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // ErrUnauthenticated is returned when no verifier recognizes the presented

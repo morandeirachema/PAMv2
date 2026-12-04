@@ -43,9 +43,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/endpointagent"
-	"github.com/morandeirachema/pamv1/internal/logging"
-	"github.com/morandeirachema/pamv1/internal/probe"
+	"github.com/morandeirachema/pamv2/internal/endpointagent"
+	"github.com/morandeirachema/pamv2/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/probe"
 )
 
 // version and commit are stamped at build time (see deploy/docker/Dockerfile).

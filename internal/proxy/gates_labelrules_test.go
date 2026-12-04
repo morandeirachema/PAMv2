@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // labelTarget puts labels on the test env's target, so the label rules below

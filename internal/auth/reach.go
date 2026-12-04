@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // Why a principal reaches a target. The first two are principal-level bypasses

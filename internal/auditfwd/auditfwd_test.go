@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditfwd"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auditfwd"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // udpSink listens on a loopback UDP port and returns its address plus a channel of

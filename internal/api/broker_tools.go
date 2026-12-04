@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // registerBrokerTools populates the broker's tool registry with the PAMv1

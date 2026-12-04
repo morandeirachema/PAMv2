@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 var day0 = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/mcp/mcptest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp/mcptest"
 )
 
 // secondReplica builds another api.Server over the SAME store, vault and

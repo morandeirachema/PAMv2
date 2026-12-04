@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
 )
 
 // sftpReq builds a minimal SFTP request packet body: type || id(u32) || rest.

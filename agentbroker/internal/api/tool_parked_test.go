@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec/sshtest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec/sshtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 45 — approvals from a standard MCP client. Every test here speaks to

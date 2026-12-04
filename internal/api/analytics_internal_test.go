@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/analytics"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // captureAlerter records every alert Event it receives.

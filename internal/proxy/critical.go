@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // notifyCritical records and announces a session opened to a critical target

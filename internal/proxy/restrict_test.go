@@ -7,12 +7,12 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/proxy"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/proxy"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 func startRestrictedProxy(t *testing.T, st store.Store, v *vault.Vault, mode proxy.SFTPMode) string {

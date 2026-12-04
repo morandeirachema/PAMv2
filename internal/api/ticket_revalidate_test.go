@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/ticket"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/ticket"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // flippableITSM is a fake ITSM whose verdict can be changed mid-test, the way a

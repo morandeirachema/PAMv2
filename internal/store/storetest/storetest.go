@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // testAuditKey is a fixed 32-byte HMAC key for the audit-chain contract.

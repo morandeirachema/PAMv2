@@ -22,7 +22,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
 	"strings"
 	"sync"
 )

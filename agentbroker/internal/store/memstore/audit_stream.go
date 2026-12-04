@@ -4,7 +4,7 @@ import (
 	"context"
 	"sort"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // --- audit stream (Phase 39) ---

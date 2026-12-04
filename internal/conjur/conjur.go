@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // Config describes how to reach a Conjur instance and authenticate to it.

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/agentid"
 )
 
 // maxExchangeBodyBytes bounds an RFC 8693 form body. Two JWTs and a handful of

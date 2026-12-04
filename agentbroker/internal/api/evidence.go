@@ -9,9 +9,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/evidence"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/evidence"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 43 — evidence packs and posture. An export gathers a period of the

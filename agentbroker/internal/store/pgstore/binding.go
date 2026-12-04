@@ -3,7 +3,7 @@ package pgstore
 import (
 	"context"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // --- workload identity bindings (Phase 26) ---

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/sshca"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/sshca"
+	"github.com/morandeirachema/pamv2/internal/store"
 	"golang.org/x/crypto/ssh"
 )
 

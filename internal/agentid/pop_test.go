@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/jwtutil"
+	"github.com/morandeirachema/pamv2/internal/jwtutil"
 )
 
 // b64u is the encoding every JOSE segment and JWK member uses.

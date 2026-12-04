@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- safes (Phase 17): named containers that group targets and delegate who may

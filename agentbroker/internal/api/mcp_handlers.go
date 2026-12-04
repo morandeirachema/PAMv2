@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
 )
 
 // mcpRoutes is the agent front door: the Streamable HTTP transport at /mcp.

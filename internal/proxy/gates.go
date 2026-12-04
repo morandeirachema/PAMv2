@@ -27,15 +27,15 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/oncall"
-	"github.com/morandeirachema/pamv1/internal/posture"
-	"github.com/morandeirachema/pamv1/internal/ratelimit"
-	"github.com/morandeirachema/pamv1/internal/restrict"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/oncall"
+	"github.com/morandeirachema/pamv2/internal/posture"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
+	"github.com/morandeirachema/pamv2/internal/restrict"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // admitKind is the coarse classification of an admission outcome: success, or

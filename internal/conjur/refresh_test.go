@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/conjur"
+	"github.com/morandeirachema/pamv2/internal/conjur"
 )
 
 const bgHashA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

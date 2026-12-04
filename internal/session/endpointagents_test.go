@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // fakeOpener counts opens and closes.

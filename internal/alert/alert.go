@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // Event is a security-relevant occurrence worth alerting on.

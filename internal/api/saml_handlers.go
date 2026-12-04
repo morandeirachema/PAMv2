@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/saml"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/saml"
 )
 
 // samlStateTTL bounds an in-flight SAML login: the AuthnRequest ID is persisted

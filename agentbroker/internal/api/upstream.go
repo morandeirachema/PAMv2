@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthcc"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // The upstream MCP gateway (Phase 5). An administrator registers another MCP

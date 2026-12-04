@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // appGet fetches url with an Authorization: Bearer token (how an application

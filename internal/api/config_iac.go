@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/config"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/config"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // effectiveConfig reports the read-only runtime status of the identity/SSO/policy

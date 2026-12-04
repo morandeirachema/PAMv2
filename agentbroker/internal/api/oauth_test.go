@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid/jwtidtest"
 )
 
 // Phase 28: PAMvMCP as an OAuth 2.1 protected resource. The metadata names the

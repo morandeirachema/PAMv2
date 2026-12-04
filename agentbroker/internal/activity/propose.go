@@ -8,7 +8,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
 )
 
 // Least privilege, proposed (Phase 59). Propose writes the narrowest policy

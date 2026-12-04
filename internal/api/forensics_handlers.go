@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/sessionforensics"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/sessionforensics"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // SessionForensicsRequest is what the SSH proxy hands back after an interactive

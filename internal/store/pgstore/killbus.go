@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // sessionKillChannel is the Postgres NOTIFY channel carrying JSON kill selectors.

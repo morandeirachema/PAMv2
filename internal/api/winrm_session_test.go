@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // blockingWinRM parks in Run until the caller's context is cancelled (or the test

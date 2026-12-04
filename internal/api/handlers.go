@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditchain"
-	"github.com/morandeirachema/pamv1/internal/logging"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // listSessions returns the live sessions, so a supervisor can see who is

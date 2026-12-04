@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/authzen"
-	"github.com/morandeirachema/pamvmcp/internal/authzen/authzentest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/authzen"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/authzen/authzentest"
 )
 
 const token = "the-bearer-of-the-enforcement-point"

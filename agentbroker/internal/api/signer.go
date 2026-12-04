@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auditchain"
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 29 — chain-signer rotation. The head signer is the one key an archived

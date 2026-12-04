@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid/jwtidtest"
 )
 
 // Phase 62 — tokens read exactly.

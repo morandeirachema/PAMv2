@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // RotateVaultKEK re-encrypts every vaulted secret from the `from` vault to the

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // jsonRows unmarshals a JSON array body into a slice of objects, failing the

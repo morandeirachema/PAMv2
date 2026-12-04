@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 )
 
 // racingStore lets another replica's rotation land between this one's read of

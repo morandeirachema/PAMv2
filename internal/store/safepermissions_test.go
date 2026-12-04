@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestSafePermissionVocabulary pins how a permission set is read and written

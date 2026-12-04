@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/ocsf"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // defaultExportWindow bounds an open-ended audit export (no `since`) so it cannot

@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/blast"
+	"github.com/morandeirachema/pamv2/internal/blast"
 )
 
 // Bounds on a submitted identity graph: a byte cap so an oversized payload can't

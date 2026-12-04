@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/policy"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/policy"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // ttlEngine parks tool "t" for approval with the given per-rule ttl_seconds

@@ -25,9 +25,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditfwd"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auditfwd"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // selfSigned mints a throwaway server certificate for 127.0.0.1 and returns its

@@ -6,15 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
-	"github.com/morandeirachema/pamvmcp/internal/policy"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec/sshtest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid/jwtidtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec/sshtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 62 — tokens read exactly.

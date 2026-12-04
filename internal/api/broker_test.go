@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/policy"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/policy"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // brokerOpts builds api.Options with the agent broker enabled over the given

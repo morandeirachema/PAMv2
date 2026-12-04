@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestCertificationFourEyes proves the per-item separation of duties (Phase 46):

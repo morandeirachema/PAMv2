@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/proxy"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/proxy"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // TestPostSessionRotationCallback proves the proxy invokes OnSessionEnd with the

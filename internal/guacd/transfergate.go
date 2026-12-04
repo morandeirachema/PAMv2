@@ -29,7 +29,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
 )
 
 // Directions, as the viewer bridge names them.

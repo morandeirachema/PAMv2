@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // brokerVendorRules allows winrm_exec, rotate_credential and reveal_credential,

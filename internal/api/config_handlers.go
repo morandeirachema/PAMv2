@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/config"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/config"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // listConfig returns the overridable configuration keys with their current DB

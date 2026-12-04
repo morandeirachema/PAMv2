@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
 )
 
 // Tool is one advertised tool.

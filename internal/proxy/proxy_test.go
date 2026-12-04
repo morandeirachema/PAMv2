@@ -20,15 +20,15 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/cmdguard"
-	"github.com/morandeirachema/pamv1/internal/oncall"
-	"github.com/morandeirachema/pamv1/internal/posture"
-	"github.com/morandeirachema/pamv1/internal/proxy"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/testutil"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/oncall"
+	"github.com/morandeirachema/pamv2/internal/posture"
+	"github.com/morandeirachema/pamv2/internal/proxy"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/testutil"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 const (

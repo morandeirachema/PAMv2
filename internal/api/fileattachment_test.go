@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestFileAttachmentSecretRoundTrip proves the Phase 145 "file" secret type

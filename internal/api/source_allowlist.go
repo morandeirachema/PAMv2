@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // A source-network allowlist for the whole deployment (Phase 313), after

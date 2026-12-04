@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
 )
 
 // Config is how the minter reaches token endpoints. It mirrors the upstream

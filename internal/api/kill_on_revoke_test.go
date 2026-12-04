@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // TestKillOnRevoke proves that revoking access terminates in-flight proxied

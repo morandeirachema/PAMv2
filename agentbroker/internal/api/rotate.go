@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/dbexec"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/dbexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 36 — credential rotation on the target. A password credential on an

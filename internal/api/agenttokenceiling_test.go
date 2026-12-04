@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // TestTokenCeilingIsPerToken is the assertion the whole phase rests on, and it

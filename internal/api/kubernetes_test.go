@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/k8s"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // kubeToken is the credential PAMv1 vaults for the cluster. The fake API server

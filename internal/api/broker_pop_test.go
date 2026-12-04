@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/jwtutil"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/jwtutil"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // popServer builds a broker whose SVIDs the test mints itself, optionally with

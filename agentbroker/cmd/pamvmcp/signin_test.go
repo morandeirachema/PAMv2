@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
 )
 
 // TestSignInNeedsAPublicAddress (Phase 52): an issuer set that declares

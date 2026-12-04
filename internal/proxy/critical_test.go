@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/proxy"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/proxy"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // TestCriticalTargetNotifies proves Phase 277's per-connection notification

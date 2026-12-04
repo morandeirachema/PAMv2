@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
-	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 )
 
 const adminKey = "test-admin-key-0123456789"

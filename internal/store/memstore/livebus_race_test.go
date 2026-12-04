@@ -17,8 +17,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // TestLiveBusPublishDuringSubscriberCancel hammers publish against subscriber

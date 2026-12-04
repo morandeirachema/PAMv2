@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // TestOwnerKnownMatchesTheControlItReportsOn is the fix for the defect this

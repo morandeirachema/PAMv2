@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // fakeDirectory reports per-username (exists, enabled) status.

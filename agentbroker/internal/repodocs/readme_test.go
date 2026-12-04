@@ -13,7 +13,13 @@ import (
 
 const tldrHeading = "## TL;DR"
 
-// repoRoot walks up from the package's directory to the one holding go.mod.
+// brokerDir is the agent broker's directory under the module root. Since
+// PAMv2 the broker shares one module with the server, so go.mod no longer
+// marks where its README, ROADMAP, CHANGELOG and deploy files live.
+const brokerDir = "agentbroker"
+
+// repoRoot walks up from the package's directory to the one holding go.mod,
+// the module root, and returns the agent broker's own root beneath it.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -22,7 +28,11 @@ func repoRoot(t *testing.T) string {
 	}
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
+			root := filepath.Join(dir, brokerDir)
+			if _, err := os.Stat(filepath.Join(root, "README.md")); err != nil {
+				t.Fatalf("the agent broker's root is not at %s: %v", root, err)
+			}
+			return root
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {

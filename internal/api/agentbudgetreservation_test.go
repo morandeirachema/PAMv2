@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // Phase 219 — the 2026-08-26 audit's M-3, reservation half. The daily budget

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestAuditHeadEndpoint covers GET /api/audit/head: 501 when checkpoint signing

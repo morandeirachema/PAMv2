@@ -3,7 +3,7 @@ package broker
 import (
 	"context"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
 )
 
 type ruleKey struct{}

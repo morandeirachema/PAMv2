@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/testutil"
+	"github.com/morandeirachema/pamv2/internal/testutil"
 )
 
 // TestStepUpApproveDeny proves an awaited step-up resolves to the supervisor's

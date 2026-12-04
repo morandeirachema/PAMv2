@@ -11,11 +11,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/auditchain"
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/posture"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/posture"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // maxToolCallBytes bounds a tool-call request body.

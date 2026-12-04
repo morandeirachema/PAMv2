@@ -12,8 +12,8 @@ import (
 	crewjam "github.com/crewjam/saml"
 	"github.com/crewjam/saml/xmlenc"
 
-	"github.com/morandeirachema/pamv1/internal/saml"
-	"github.com/morandeirachema/pamv1/internal/saml/samltest"
+	"github.com/morandeirachema/pamv2/internal/saml"
+	"github.com/morandeirachema/pamv2/internal/saml/samltest"
 )
 
 const spRoot = "https://pam.example.com"

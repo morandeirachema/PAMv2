@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // allowAnyExecRules permits winrm_exec unconditionally, so a call's fate is

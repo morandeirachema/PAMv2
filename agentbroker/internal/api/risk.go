@@ -8,10 +8,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/risk"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/risk"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 24 — risk signals. The score is read from the record (risk.Score), so

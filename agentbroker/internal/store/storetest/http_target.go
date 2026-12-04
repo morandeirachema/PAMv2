@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testHTTPTarget: an http target's allow list round-trips in order through

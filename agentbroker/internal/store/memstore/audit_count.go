@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // CountAuditActions is the primary-trail twin of CountChainActions (Phase 24):

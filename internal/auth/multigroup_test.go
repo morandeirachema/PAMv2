@@ -3,8 +3,8 @@ package auth_test
 import (
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestMatchedRoles maps a multi-group membership to the highest role plus the

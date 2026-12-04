@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestFromAuditClassifies proves the OCSF mapping routes routine actions to API

@@ -17,10 +17,10 @@ import (
 
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/recording"
-	"github.com/morandeirachema/pamv1/internal/report"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/report"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- session-recording playback (Phase 26) ---

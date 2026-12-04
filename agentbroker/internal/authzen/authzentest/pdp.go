@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/authzen"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/authzen"
 )
 
 // Asked is one evaluation request as the decision point received it.

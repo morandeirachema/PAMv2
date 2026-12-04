@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
 )
 
 // TestGeneratedPasswordFollowsConfiguredPolicy proves a rotation's generated

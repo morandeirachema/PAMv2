@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/k8s"
-	"github.com/morandeirachema/pamvmcp/internal/k8s/k8stest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/k8s"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/k8s/k8stest"
 )
 
 func writeToken(t *testing.T, path, tok string) {

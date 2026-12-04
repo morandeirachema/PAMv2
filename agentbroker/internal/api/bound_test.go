@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
 )
 
 // Caller-controlled strings are bounded before they are cached, chained or

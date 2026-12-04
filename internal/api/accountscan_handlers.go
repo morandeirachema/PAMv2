@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/accountscan"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/accountscan"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // discoverAccountsResult is the response shape for POST

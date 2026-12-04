@@ -12,8 +12,8 @@ package ocsf
 import (
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/analytics"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // OCSF category and class identifiers used by this mapping.

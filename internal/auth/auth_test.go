@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestRoleCapabilities checks the role→capability matrix across all four roles.

@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/restrict"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/restrict"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // restrictionIn is the body of POST /api/restriction-rules.

@@ -10,7 +10,7 @@ package memstore
 import (
 	"context"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // PublishSessionKill fans a kill selector out to every current subscriber. A slow

@@ -15,10 +15,10 @@ import (
 	"github.com/beevik/etree"
 	crewjam "github.com/crewjam/saml"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/saml"
-	"github.com/morandeirachema/pamv1/internal/saml/samltest"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/saml"
+	"github.com/morandeirachema/pamv2/internal/saml/samltest"
 )
 
 // samlServer starts a real in-process SAML IdP and a PAM server configured as

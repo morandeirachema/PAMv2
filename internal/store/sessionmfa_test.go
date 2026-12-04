@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestEffectiveSessionMFA pins the per-session MFA fold (Phase 244): the

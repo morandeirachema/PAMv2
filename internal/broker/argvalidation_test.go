@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // schemaTool declares one required string, one optional string, an int and a

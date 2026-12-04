@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // extensionToken mints a browser-extension autofill token (Phase 147): it

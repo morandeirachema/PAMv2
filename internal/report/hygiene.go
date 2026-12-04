@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // The hygiene report (Phase 306) asks of PAMv1's own privileged accounts

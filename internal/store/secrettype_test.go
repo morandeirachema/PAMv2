@@ -3,7 +3,7 @@ package store_test
 import (
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestCredentialIsZSP pins the Zero Standing Privilege predicate that guards

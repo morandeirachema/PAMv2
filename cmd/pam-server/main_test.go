@@ -38,14 +38,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/config"
-	"github.com/morandeirachema/pamv1/internal/saml/samltest"
-	"github.com/morandeirachema/pamv1/internal/shamir"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/store/pgstore"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/config"
+	"github.com/morandeirachema/pamv2/internal/saml/samltest"
+	"github.com/morandeirachema/pamv2/internal/shamir"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // discardLogger returns a logger that swallows everything, for the build*

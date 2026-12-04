@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/authzen"
-	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/authzen"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
 )
 
 // Phase 68 — an external decision point. With one configured, every call

@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/mcp"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/mcp"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // Phase 226 — the MCP protocol revision is negotiated, not pinned. The server

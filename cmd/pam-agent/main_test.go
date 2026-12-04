@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/endpointagent"
+	"github.com/morandeirachema/pamv2/internal/endpointagent"
 )
 
 // TestConfigFromEnv pins the fail-loud rules: no host key (and no explicit

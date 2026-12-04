@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/dpop"
-	"github.com/morandeirachema/pamvmcp/internal/dpop/dpoptest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/dpop"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/dpop/dpoptest"
 )
 
 const (

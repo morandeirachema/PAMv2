@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/sessionforensics"
+	"github.com/morandeirachema/pamv2/internal/sessionforensics"
 )
 
 // sessionStart is the base timestamp the fixtures below are built around.

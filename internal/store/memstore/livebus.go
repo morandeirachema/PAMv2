@@ -12,7 +12,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // sortLiveInfos orders inventory rows oldest started first, id as tiebreaker,

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/report"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/report"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // appHandler is a handler that runs after appAuth has resolved the application.

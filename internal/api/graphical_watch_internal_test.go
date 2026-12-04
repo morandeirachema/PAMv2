@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/guacd"
-	"github.com/morandeirachema/pamv1/internal/maint"
+	"github.com/morandeirachema/pamv2/internal/guacd"
+	"github.com/morandeirachema/pamv2/internal/maint"
 )
 
 // TestWatchOutputDropsClipboard proves a watcher receives the display but not

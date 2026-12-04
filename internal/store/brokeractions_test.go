@@ -3,8 +3,8 @@ package store_test
 import (
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestBudgetActionNamesMatchTheBroker guards a duplication the package layout

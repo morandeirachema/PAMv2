@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/agentid"
 )
 
 // exchangeFixture builds a trust domain, a verifier that also trusts the

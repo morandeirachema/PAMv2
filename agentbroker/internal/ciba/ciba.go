@@ -24,9 +24,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthcc"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin"
 )
 
 const (

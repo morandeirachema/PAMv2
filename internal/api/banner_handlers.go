@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/banner"
+	"github.com/morandeirachema/pamv2/internal/banner"
 )
 
 // getBanner serves the login banner and the session notice for the caller's

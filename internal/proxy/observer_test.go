@@ -3,7 +3,7 @@ package proxy_test
 import (
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // TestObserverSessionRefusesExec proves a read-only "+observe" session may

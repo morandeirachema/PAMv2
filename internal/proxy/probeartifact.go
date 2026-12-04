@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/probe"
-	"github.com/morandeirachema/pamv1/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/probe"
+	"github.com/morandeirachema/pamv2/internal/recording"
 )
 
 // probeArtifacts is the proxy's probe.Artifacts (Phase 271): each connected

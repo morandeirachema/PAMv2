@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/mcp"
+	"github.com/morandeirachema/pamv2/internal/mcp"
 )
 
 // TestDispatcherHandle covers the JSON-RPC 2.0 framing: success, method errors,

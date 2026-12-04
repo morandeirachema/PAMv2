@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/mcp"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/mcp"
 )
 
 // serveMCP handles POST /mcp: a JSON-RPC 2.0 endpoint exposing the broker's tools

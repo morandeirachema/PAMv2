@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
 )
 
 // onRedacted is the broker's hook for a result that lost secret-shaped values

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // TestRecordingSealedAtRestButReplayable is the end-to-end proof of Phase 41: a

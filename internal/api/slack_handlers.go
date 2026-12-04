@@ -11,9 +11,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	pamslack "github.com/morandeirachema/pamv1/internal/slack"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	pamslack "github.com/morandeirachema/pamv2/internal/slack"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- Slack chat-ops access-request approval (Phase 234, Britive's chat-ops
