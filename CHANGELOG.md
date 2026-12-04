@@ -12,6 +12,66 @@ kept as it was written:
 
 ## [Unreleased]
 
+### After Phase 0: the first review (2026-12-04 to 2026-12-05)
+
+Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
+updates that were waiting. Several entries change what a deployment sees: read **Security** and
+**Changed** before you update one. The findings, with what is still open, are in the server's
+[self-audit](docs/SECURITY-GAPS.md) (CQ to CX).
+
+**Security**
+
+- **RADIUS answers must carry a Message-Authenticator.** The client believed an answer on its
+  Response Authenticator alone, which CVE-2024-3596 (Blast-RADIUS) forges for password-over-UDP,
+  the mode it speaks. It now signs every request, verifies every answer, and refuses an answer
+  that has no Message-Authenticator. A RADIUS server that does not send one stops signing
+  people in until it is updated, or until `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false`.
+- **One account is one user, however its name is typed.** A RADIUS sign-in was named exactly as
+  typed, and per-user state is keyed by the name exactly: with a second factor enrolled as
+  `rae`, signing in as `RAE` skipped it. RADIUS and directory sign-ins are now named in lower
+  case without surrounding spaces. A RADIUS user who enrolled a factor under a spelling with
+  capitals must enrol again.
+- **A checked-out secret is not leased again until it has been rotated.** When the rotation
+  after a lease failed (an unreachable target was enough), the lease was closed anyway, nothing
+  retried, and the next checkout was handed the secret the previous holder still knew. The
+  lease now stays open, the background sweep retries until the rotation succeeds, and a
+  checkout of that credential answers 503 until then.
+- **Recorded first, or not done.** Rotation, reconcile and account discovery opened a vaulted
+  secret and acted on the target with only a best-effort record. Each now writes its start to
+  the audit trail before the secret is opened and refuses when it cannot.
+
+**Changed**
+
+- **PostgreSQL 19** in both compose files and in CI (was 18 and 17). A data volume written by
+  17 or 18 is refused by the 19 image: move it by dump and restore
+  ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)). The agent broker's
+  compose mounts its volume at `/var/lib/postgresql`, which the 18+ images require.
+- **Check-in** answers `502`, `424` or `503` and keeps the lease when the secret could not be
+  rotated for a reason that can pass. It used to answer `200` with `"rotated": false`. A
+  credential nothing can rotate still returns `200` with that warning.
+- **Rotate** (`POST /api/credentials/{id}/rotate`, and the group route) and **account
+  discovery** answer `503` when the audit trail cannot be written; **reconcile** reports the
+  credential as `"status": "refused"`, a new value beside `in_sync`, `out_of_sync` and
+  `unsupported`.
+- New audit actions: `target.accounts_scan_started`, `credential.reconcile_started`.
+  `credential.checkin_rotate_failed` carries `lease:kept-open` or `lease:closed`.
+- New setting: `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` (default `true`).
+- Dependencies: the AWS SDK for Go v2 modules and `go-mssqldb` 1.12.0; the Go build image and
+  both distroless base images by digest; `softprops/action-gh-release` 3.0.5.
+
+**Fixed**
+
+- Account discovery over WinRM reads a flag for "the listing was cut at the output cap"
+  instead of looking for the marker text, which the remote host could print, and reports a
+  truncated administrators list as partial too.
+
+**Documentation**
+
+- The READMEs (English and Spanish) are a product page: why, capabilities by program, supported
+  targets, deployment options, security by design. Both documentation hubs open with a map and a
+  path picker; the wiki and the deploy READMEs gained diagrams and checklists.
+- RADIUS is in the protocols and cryptography reference, which had never listed it.
+
 ### Phase 0: one repository (2026-12-04)
 
 PAMv1 and PAMvMCP become one repository and one Go module. Neither program's behaviour

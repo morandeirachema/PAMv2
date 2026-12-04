@@ -70,7 +70,7 @@ cannot edit.
 | | |
 |---|---|
 | 🔐 **The requester never holds the secret** | Credentials are opened just in time, inside the gateway, and injected into the connection to the target. Tests prove it against an upstream that accepts *only* the vaulted password. |
-| 🧾 **Everything leaves evidence** | Sessions are recorded and hashed into the audit trail. Every agent call is written to a hash chain *before* it runs, and refused if it cannot be. Secret use is audited before the target is touched. |
+| 🧾 **Everything leaves evidence** | Sessions are recorded and hashed into the audit trail. Every agent call is written to a hash chain *before* it runs, and refused if it cannot be. A session, a rotation, a reconcile or an account scan is recorded before its secret is opened. |
 | 🤖 **Built for agents as much as for people** | An MCP front door with per-call policy over caller, tool and arguments; a rule can park a call until a human approves it. |
 | 🧩 **One stack, no sprawl** | One language, one database (PostgreSQL), one repository, one CI. Deploys as code: Docker Compose, Kubernetes, Helm, Terraform, or a virtual appliance. |
 | 🔍 **Readable end to end** | The whole system, its design documents, its self-audits and its 385 phases of history are in this repository. It is meant to be studied. |
@@ -189,7 +189,7 @@ wiki. Upgrading a deployment that predates PostgreSQL 19:
 | Principle | In practice |
 |---|---|
 | **Secrets never leave as data** | A stored secret is never serialized to a client; plaintext exists only inside the gateway between the last gate and the dial. |
-| **Fail closed** | Bad configuration, an unloadable policy or an unwritable audit trail refuses the action instead of continuing without a record. |
+| **Fail closed** | Bad configuration or an unloadable policy stops the program. A session, a rotation or an agent's call that cannot be recorded first does not happen, and a brokered command whose record cannot be written has its result withheld. |
 | **Authorize on every door** | One capability matrix decides for every route and connection; a new way to reach a target must name its action. |
 | **Constant-time everywhere it matters** | Key and secret comparisons use constant-time compare; the emergency key is configured only as a hash. |
 | **Verified by tests, not by assertion** | The security-critical paths are proven end to end against in-process upstreams, and CI runs `staticcheck`, `govulncheck`, `gosec` and the race detector on every change. |

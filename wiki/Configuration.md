@@ -49,11 +49,12 @@ is explained above or in [Deployment](Deployment):
 
 - [ ] `PAM_DATABASE_URL` points at PostgreSQL, not `memory`
 - [ ] `PAM_TLS_CERT` and `PAM_TLS_KEY` are set, with `PAM_REQUIRE_HTTPS=true` (or TLS ends at a proxy)
-- [ ] `PAM_KEK_PROVIDER` is not `local`: the wrapping key lives in a KMS, Vault or an HSM
+- [ ] `PAM_KEK_PROVIDER` is not `local`: the wrapping key lives in a KMS, Vault or an HSM (the server only; the agent broker gains key providers in roadmap Phase 2)
 - [ ] `PAM_AUDIT_HMAC_KEY` is set (the server only; the agent broker chains by default)
 - [ ] `PAM_SSH_KNOWN_HOSTS` pins your targets' host keys
 - [ ] `PAM_COMMAND_DENY_FILE` names a file that yields at least one usable pattern
-- [ ] `PAM_BREAK_GLASS_KEY_HASH` is set, and the emergency key is split among people
+- [ ] `PAM_BREAK_GLASS_KEY_HASH` is set, and the emergency key is split among people (the server only)
+- [ ] If people sign in through RADIUS: the server answers with a Message-Authenticator, so `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` can stay at its default (the server only)
 
 ## Fourteen names, two programs
 
