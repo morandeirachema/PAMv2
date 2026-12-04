@@ -18,6 +18,45 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ## [Unreleased]
 
+## [0.0.82] — 2026-12-04
+
+Ships **Phases 292–315**: four research passes against the 2026 Gartner
+Magic Quadrant Leaders for PAM (Idira, BeyondTrust and Delinea; README Tiers
+11–14) and an audit of what they added (308–310). **Seven migrations are
+new** (`0069`–`0075`, all additive; the high-water mark moves from `0068` to
+`0075`); routes 240 → 265; nine new environment variables.
+
+**Before upgrading.** Four things change what 0.0.81 did:
+
+- **A DoubleLocked secret is no longer delivered to a program**: not to an
+  AI agent's `reveal_credential`, not to an application through the
+  application-secrets API. Neither can give the second password. Clear the
+  DoubleLock on any secret a program genuinely needs. See **Security**.
+- **A delegated user-admin can no longer end the logins of an identity
+  whose capabilities it does not hold.** See **Security**.
+- **Two new risk signals are on by default**: `vault_sweep` (past 5
+  different credentials revealed, checked out or asked for a one-time code
+  in a window) and `access_minting` (past 3 identities issued a credential).
+  Where the analytics worker runs with `PAM_ANALYTICS_AUTO_STEPUP` or
+  `PAM_ANALYTICS_AUTO_KILL`, both can drive the response. Raise
+  `PAM_ANALYTICS_SWEEP_LIMIT` / `PAM_ANALYTICS_MINT_LIMIT`, or set either to
+  `0`, before a migration or a day of onboarding by hand.
+- **Every audit row a session writes now ends with `session:<id>`.** Update
+  a SIEM rule that anchors on the end of an audit detail.
+
+**About some Fixed and Security entries.** Phases 308–310 audited features
+this same release adds, so several entries correct behaviour that never
+shipped under a tag: the certificate door of the connect justification,
+DoubleLock on the TOTP code route, revoking one login, a risk review
+written fail-closed, and inputs the two new signals were missing. An
+upgrade from 0.0.81 simply gets the corrected feature.
+
+**What has not changed.** No existing setting changed its default and
+nothing new needs configuring: the other seven variables are off or empty
+until set. The image is `ghcr.io/morandeirachema/pamv1:0.0.82`,
+digest `TBD` until the digest PR
+([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)).
+
 ### Added
 
 - **Credential groups: accounts that share a secret rotate together**
@@ -166,6 +205,13 @@ file records **releases**: the tagged, signed points you can actually deploy.
   published release notes since the last research pass and opens one issue
   when they have. It needs `issues: write` and touches nothing else; delete
   the workflow if you fork and do not want the issue.
+- **Go modules, 2026-12-04** (#496): `aws-sdk-go-v2` 1.48.0 → 1.48.2,
+  `aws-sdk-go-v2/config` 1.33.21 → 1.33.23 and
+  `aws-sdk-go-v2/service/kms` 1.63.0 → 1.63.2, with the twelve indirect
+  modules they pull. Only the AWS-KMS key-encryption-key provider uses them.
+- **Release workflow** (#493, #494). `anchore/sbom-action` 0.24.3 → 0.24.4
+  (Syft 1.57.2) and `sigstore/cosign-installer` 4.1.3 → 4.1.4 (Cosign
+  3.1.5), each pinned to the commit its tag names upstream.
 - **Go modules, 2026-12-01** (#491): `aws-sdk-go-v2/config` 1.33.20 →
   1.33.21, with the indirect `credentials` 1.21.3 and `service/sts`
   1.53.0. Only the AWS-KMS key-encryption-key provider uses them.
@@ -4229,7 +4275,8 @@ The image is `ghcr.io/morandeirachema/pamv1:0.10.0`, digest
 `sha256:ab2a5fa5db27fae805f9096dfdf526497ddff4cc3774b33469ab108b98637b39`
 ([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.10.0)).
 
-[Unreleased]: https://github.com/morandeirachema/PAMv1/compare/v0.0.81...HEAD
+[Unreleased]: https://github.com/morandeirachema/PAMv1/compare/v0.0.82...HEAD
+[0.0.82]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82
 [0.0.81]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81
 [0.0.80]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.80
 [0.0.79]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.79
