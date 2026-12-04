@@ -123,8 +123,9 @@ Lo que **todavía no** es cierto, para que nadie lo dé por hecho:
 
 ## Inicio rápido
 
-Para probarlos basta una instalación de Go (1.26 o posterior). No se guarda nada: cada uno usa
-su almacén en memoria cuando `PAM_DATABASE_URL=memory`.
+Para probarlos basta una instalación de Go (1.26 o posterior), sin base de datos: cada uno usa
+su almacén en memoria cuando `PAM_DATABASE_URL=memory`. Los dos escuchan en `:8080` por
+defecto: ejecuta uno cada vez, o dale al segundo otra dirección con `PAM_LISTEN_ADDR`.
 
 **El servidor**, para personas:
 
@@ -155,8 +156,8 @@ Crea un agente y concédele un destino (el [manual](agentbroker/docs/MANUAL.md) 
 a paso) y apunta cualquier cliente MCP a `http://localhost:8080/mcp` con
 `Authorization: Bearer <clave del agente>`.
 
-Para un despliegue real con PostgreSQL, mira la página de cada programa:
-[el servidor](docs/SERVER.es.md#inicio-rápido) y [el bróker de agentes](agentbroker/README.md#quick-start).
+Para un despliegue real con PostgreSQL, mira
+**[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** en la wiki.
 
 ## Hoja de ruta
 

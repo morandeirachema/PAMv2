@@ -1,0 +1,135 @@
+# Architecture
+
+PAMv2 is, today, two programs in one repository. This page shows what each is made of, the path
+a request takes through it, and where the code is.
+
+## The two programs
+
+```mermaid
+flowchart TB
+    subgraph people["People"]
+        op["Operator<br/>ssh · browser · psql"]
+        adm["Administrator · approver · auditor"]
+    end
+    subgraph agents["AI agents"]
+        ag["Agent<br/>MCP client"]
+    end
+
+    subgraph server["pam-server"]
+        gw["Session gateway<br/>SSH :2222 · database proxies · RDP and VNC"]
+        sapi["REST API and 5250 console :8080"]
+        svault["Vault"]
+        saudit["Audit trail"]
+    end
+
+    subgraph broker["pamvmcp"]
+        mcp["MCP front door /mcp"]
+        pol["Policy · approvals"]
+        tools["Tools<br/>ssh_exec · db_query · http_call · k8s_* · winrm_exec"]
+        up["Upstream MCP gateway"]
+        bvault["Vault"]
+        chain["Hash-chained audit"]
+    end
+
+    spg[("PostgreSQL")]
+    bpg[("PostgreSQL")]
+    targets["Targets"]
+    upstream["Other MCP servers"]
+
+    op --> gw
+    adm --> sapi
+    adm --> broker
+    ag --> mcp
+    mcp --> pol --> tools
+    pol --> up
+    gw --> targets
+    tools --> targets
+    up --> upstream
+    server --- spg
+    broker --- bpg
+```
+
+| | The server | The agent broker |
+|---|---|---|
+| Binary | `pam-server` | `pamvmcp` |
+| Code | `cmd/`, `internal/` at the repository root | `agentbroker/cmd/`, `agentbroker/internal/` |
+| Listens on | `:8080` console and API, `:2222` SSH gateway; database proxies when enabled | `:8080` console, API and `/mcp`; a separate MCP listener when `PAM_MCP_ADDR` is set |
+| Store | PostgreSQL, or in memory for a demo | PostgreSQL, or in memory for a demo |
+| Came from | PAMv1 | PAMvMCP |
+
+They do not talk to each other yet, and do not share a database.
+
+## A person's session, step by step
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant G as pam-server (gateway)
+    participant V as Vault
+    participant T as Target
+    O->>G: ssh root@web-01@gateway, password = own PAMv2 key
+    G->>G: who is this? may they connect to web-01?
+    Note over G: roles, grants, approval, MFA, time window
+    G->>G: audit the session's start (or refuse)
+    G->>V: open the credential for root on web-01
+    V-->>G: secret (in memory only)
+    G->>T: connect as root, with the secret
+    T-->>G: shell
+    G-->>O: shell (recorded; the secret never crosses this line)
+    G->>G: audit the session's end, with the recording's hash
+```
+
+## An agent's tool call, step by step
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant B as pamvmcp
+    participant H as Human approver
+    participant T as Target
+    A->>B: tools/call ssh_exec {target, command}
+    B->>B: verify the agent's key
+    B->>B: check arguments against the tool's schema
+    B->>B: policy: allow, deny, or ask a human
+    opt the rule requires approval
+        B->>B: record the pending call in the hash chain
+        B-->>A: parked, here is a handle
+        H->>B: approve (recorded; policy is asked again)
+    end
+    B->>B: write the intent to the hash chain (or refuse)
+    B->>T: run the command with the vaulted credential
+    T-->>B: output
+    B->>B: redact secrets, bound the size, record the result
+    B-->>A: output only
+```
+
+A call that ran straight through returns its output on the same request. A call that was parked
+returns it when the agent asks for it with `collect_result` and its handle.
+
+## What they will share
+
+The [roadmap](Roadmap-and-Status) moves the duplicated parts into a shared core, one phase at a
+time. The stronger copy of each wins:
+
+| Part | Kept from | Phase |
+|---|---|---|
+| Vault (a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or an HSM) | the server | 2 |
+| Store and migrations | both, reconciled | 3 |
+| Sign-in, roles, MFA | the server | 4 |
+| Agent identity, policy, MCP, the upstream gateway | the agent broker | 5 |
+| Audit chain, OCSF, SIEM stream | both, reconciled | 6 |
+| Console, configuration, the binary | one of each | 7 |
+
+Shared code will live in the root `internal/`; `agentbroker/internal/` shrinks until it is gone.
+
+## Where to read more
+
+- The server: [high-level](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE-HIGH-LEVEL.md)
+  and [low-level](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md)
+  architecture, [generated diagrams](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE-DIAGRAMS.md),
+  [ports and flows](https://github.com/morandeirachema/PAMv2/blob/main/docs/PORTS-AND-FLOWS.md),
+  [protocols and cryptography](https://github.com/morandeirachema/PAMv2/blob/main/docs/PROTOCOLS-AND-CRYPTO.md).
+- The agent broker: [how it works](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/HOW-IT-WORKS.md),
+  [high-level](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md)
+  and [low-level](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md)
+  architecture.

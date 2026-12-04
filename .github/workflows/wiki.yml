@@ -1,0 +1,62 @@
+name: Wiki
+
+# Publishes wiki/ to the repository's GitHub wiki.
+#
+# The wiki is a git repository of its own (<repo>.wiki.git) that GitHub edits
+# from the browser with no review, no CI and no history beside the code. The
+# pages live in wiki/ instead: they are changed by pull request, their links
+# are followed by `go test ./internal/releasedocs`, and this workflow copies
+# them across when a change reaches main. An edit made in the browser is
+# overwritten by the next publish, which the wiki's footer says.
+#
+# One manual step exists and cannot be automated: GitHub creates the wiki's
+# repository only when its first page is saved from the browser. Until then
+# the clone below fails, and the step says so.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - wiki/**
+      - .github/workflows/wiki.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the wiki's repository is written with the repository's own token
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: publish wiki/
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The publish is the maintainer's change arriving at the wiki, so it
+          # carries the author and the subject of the commit that brought it.
+          name=$(git log -1 --format=%an)
+          email=$(git log -1 --format=%ae)
+          subject=$(git log -1 --format=%s)
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          if ! git clone --quiet --depth 1 "$remote" "$RUNNER_TEMP/wiki" 2>/dev/null; then
+            echo "::error::The wiki has no repository yet. Save a first page once at https://github.com/${GITHUB_REPOSITORY}/wiki/_new and run this workflow again."
+            exit 1
+          fi
+          # Mirror wiki/ exactly: a page deleted there is deleted in the wiki.
+          find "$RUNNER_TEMP/wiki" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R wiki/. "$RUNNER_TEMP/wiki/"
+          cd "$RUNNER_TEMP/wiki"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki already matches wiki/ at ${GITHUB_SHA::7}."
+            exit 0
+          fi
+          git -c user.name="$name" -c user.email="$email" commit --quiet -m "$subject" -m "Published from wiki/ at ${GITHUB_SHA}."
+          git push --quiet
+          echo "Published wiki/ at ${GITHUB_SHA::7}."

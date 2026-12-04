@@ -1,0 +1,69 @@
+# FAQ
+
+**Is PAMv2 ready for production?**
+No. It is an educational project with no outside audit. Use it to learn how privileged access
+management works, and do not put real privileged credentials in it.
+
+**Is it one program or two?**
+Two today: `pam-server` for people and `pamvmcp` for AI agents. They share a repository, a Go
+module and a CI pipeline. The [roadmap](Roadmap-and-Status) merges them into one program, in
+seven phases, and both keep working after each.
+
+**Do I need both?**
+No. Each runs on its own. If only people need access, run the server. If only agents do, run
+the agent broker.
+
+**Why not just give an agent a database password or a shell?**
+Because then one prompt injection, one poisoned tool description or one bad model update is
+enough for that credential to be used for something you never asked for, and the only record is
+what the agent chooses to tell you. With the broker, the agent holds nothing, each action is
+decided before it happens, and the record is written by something the agent cannot edit.
+
+**How is this different from a secrets manager?**
+A secrets manager hands the secret to whoever is allowed to read it. PAMv2 does not hand it to
+anyone: it uses the secret on the requester's behalf. There is an audited "reveal" for the cases
+where a human really must read one, and it is the exception.
+
+**Which MCP clients work with the agent broker?**
+Any that speak MCP over HTTP with a bearer token. The broker serves the stateless 2026-07-28
+revision and the earlier ones at the same address.
+
+**Can the agent broker front an MCP server I already use?**
+Yes. Register it as a target of kind `mcp`. The broker discovers its tools, pins each one by
+hash, applies policy to every call, and injects the upstream's credential itself.
+
+**Why does the console look like a 1980s terminal?**
+On purpose. It is an IBM 5250 green screen: numbered menus, function keys, nothing to hover
+over. Touching a PAM should feel serious, and a keyboard-first screen is fast. It is not going
+to be modernised.
+
+**Which databases can it use for its own data?**
+PostgreSQL only. The in-memory store is for demos and tests.
+
+**Where are the container images?**
+The server's is `ghcr.io/morandeirachema/pamv1:0.0.82`, signed. The agent broker's is not
+published yet; build it from the repository. PAMv2's first release, Phase 1, publishes both
+under one name. See [Deployment](Deployment).
+
+**Why are things still called `pamv1` and `pamvmcp`?**
+Phase 0 moved the code without changing what is deployed, so that the move could be checked on
+its own. The Helm chart, the Kubernetes objects and the image keep the name `pamv1`, and the
+agent broker's binary keeps `pamvmcp`, until Phase 1 renames them with a release.
+
+**What happened to the PAMv1 and PAMvMCP repositories?**
+They are archived. Their code, history, tags and documents are all here. See [History](History).
+
+**The documentation is long. Where do I start?**
+Here: [Getting Started](Getting-Started), then [Concepts](Concepts), then the page for the half
+you care about. The reference documents in the repository go deeper and are listed in the
+[documentation hub](https://github.com/morandeirachema/PAMv2/blob/main/docs/README.md).
+
+**How do I report a security problem?**
+Privately, through the repository's Security tab. See [Security Model](Security-Model).
+
+**Can I contribute?**
+Yes. Read [Development](Development) and
+[CONTRIBUTING.md](https://github.com/morandeirachema/PAMv2/blob/main/CONTRIBUTING.md).
+
+**What licence is it under?**
+Apache-2.0.

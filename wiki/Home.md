@@ -1,0 +1,65 @@
+# PAMv2
+
+**Privileged Access Management for people and for AI agents.** PAMv2 keeps privileged
+credentials in a vault and stands between whoever asks for access and the machine. It
+authenticates the requester, opens the credential just in time, uses it itself, and records what
+happened. The secret reaches the target and never the requester.
+
+> ⚠️ **Alpha · for learning purposes.** PAMv2 is an educational project. Nobody outside it has audited
+> it, and it is not production-ready. Do not trust it with real privileged credentials.
+
+## Start here
+
+| I want to… | Page |
+|---|---|
+| Run it in a few minutes | [Getting Started](Getting-Started) |
+| Understand the vocabulary | [Concepts](Concepts) |
+| See how the pieces fit | [Architecture](Architecture) |
+| Give people access to machines | [The Server](The-Server) |
+| Give AI agents access to tools | [The Agent Broker](The-Agent-Broker) |
+| Deploy it properly | [Deployment](Deployment) |
+| Find a setting | [Configuration](Configuration) |
+| Judge how safe it is | [Security Model](Security-Model) |
+| Run it day to day | [Operations](Operations) |
+| Know what is finished and what is not | [Roadmap and Status](Roadmap-and-Status) |
+| Change the code | [Development](Development) |
+| Ask a quick question | [FAQ](FAQ) |
+
+## The idea in one picture
+
+```mermaid
+flowchart LR
+    person["Person"] -- "session" --> server["pam-server"]
+    agent["AI agent"] -- "tool call" --> broker["pamvmcp"]
+    server -- "credential, just in time" --> targets["Targets"]
+    broker -- "credential, just in time" --> targets
+    server -. "records" .-> audit[("Audit trail")]
+    broker -. "records" .-> audit2[("Audit chain")]
+```
+
+A **person** opens a session (SSH, RDP, a database, Kubernetes) through the **server**. An
+**AI agent** calls a tool over the Model Context Protocol through the **agent broker**. Neither
+ever holds the credential, so a stolen laptop or a hijacked agent has nothing to steal.
+
+## Where PAMv2 stands
+
+PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 0 of 7 has shipped**: both live
+in one repository, one Go module and one CI. They still run as **two programs**, each with its
+own vault format, database and console. The [roadmap](Roadmap-and-Status) merges them one
+phase at a time.
+
+| | Version | Published image |
+|---|---|---|
+| The server, `pam-server` | v0.0.82 | `ghcr.io/morandeirachema/pamv1:0.0.82`, signed |
+| The agent broker, `pamvmcp` | v0.1.70 | none yet: build it from the repository |
+
+## About this wiki
+
+The wiki is the guided tour. The reference documents, which go further and are kept in step
+with the code, live in the repository: start at the
+[documentation hub](https://github.com/morandeirachema/PAMv2/blob/main/docs/README.md).
+
+These pages are published from the
+[`wiki/`](https://github.com/morandeirachema/PAMv2/tree/main/wiki) directory of the
+repository. To change one, edit it there and open a pull request; an edit made here is
+overwritten by the next publish.

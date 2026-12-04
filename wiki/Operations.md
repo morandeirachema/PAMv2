@@ -1,0 +1,77 @@
+# Operations
+
+The recurring jobs of running PAMv2. Each links to the document with the procedure.
+
+## Back up two things, separately
+
+1. **The database.** It holds the inventory, the encrypted credentials and the audit trail.
+2. **The vault key.** Without it the encrypted credentials cannot be opened.
+
+Keep them apart: a backup that contains both is a backup of every secret in the clear. If you
+use them, also back up what is not in the database: the server's session recordings
+(`PAM_RECORDING_DIR`) and their archive, and the keys of the audit chain. The
+server's procedure, including what each key-loss scenario costs, is in
+[Backup and restore](https://github.com/morandeirachema/PAMv2/blob/main/docs/BACKUP-AND-RESTORE.md).
+The agent broker follows the same rule; its
+[manual](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/MANUAL.md) covers
+its keys, including the ones that sign its audit chain.
+
+## Rotate the vault key
+
+| Program | Command | Notes |
+|---|---|---|
+| Server | `pam-server -rotate-kek` | Re-encrypts every secret under a new key. Run it with the server stopped. It is also how you move from the local master key to Vault Transit, AWS KMS or an HSM. Keep the old key for as long as you keep encrypted recordings: they are not re-wrapped |
+| Agent broker | `pamvmcp -rewrap` | Re-seals every token in one transaction. Run it with the broker stopped, the new key in `PAM_MASTER_KEY` and the current one in `PAM_MASTER_KEY_OLD`. The broker refuses to start while any token does not open |
+
+## Rotate the credentials themselves
+
+Both programs can change a password on the target and in the vault. In the server, rotation
+runs on a schedule or on demand, and accounts that share a password can be rotated together as a
+credential group. In the agent broker, a rotation proves the new password with a fresh login
+before the vault follows, and puts the old one back otherwise.
+
+## Break-glass
+
+Configure it before you need it. Generate an emergency key, give the server its hash
+(`PAM_BREAK_GLASS_KEY_HASH`), and store the key offline, ideally split into shares with
+`pam-server -split-key` so that no one person holds it. Shares can be redeemed only when the
+server runs with `PAM_BREAK_GLASS_THRESHOLD` set to 2 or more. Every use is audited loudly and should
+be followed by a new key.
+
+## Watch it
+
+- **Health**: `/healthz` and `/readyz` on each program; the containers use the binary's own
+  `-healthcheck`.
+- **Metrics**: the server exposes Prometheus metrics, including the version it is running.
+- **Logs**: structured, to standard output.
+- **Audit to a SIEM**: both programs map their audit trail to OCSF. The server forwards audit
+  events over syslog (UDP, TCP or TLS) as RFC 5424, CEF or LEEF (`PAM_AUDIT_FORWARD_ADDR`) and
+  exports OCSF from its API. The agent broker streams OCSF to an HTTPS collector or to syslog
+  over TLS, and ships
+  [detection rules](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/detections)
+  in Sigma format.
+- **Verify the chain** regularly. A broken chain is an incident, not a warning.
+
+## Upgrade
+
+Database migrations are embedded in each binary and applied at startup, so an upgrade is: read
+the changelog, back up, replace the image, start. Read the changelog first because an entry says
+when a release changes behaviour:
+[PAMv2](https://github.com/morandeirachema/PAMv2/blob/main/CHANGELOG.md),
+[the server before the merge](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-CHANGELOG.md),
+[the agent broker before the merge](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/CHANGELOG.md).
+
+A PostgreSQL **major** upgrade is not an image bump: a data directory written by one major
+version does not start under the next. Use `pg_upgrade` or dump and restore.
+
+## When something is wrong
+
+| Symptom | Look at |
+|---|---|
+| The program exits at startup | Its last log line: it names the setting it refused |
+| A session or call is refused | The audit trail: every refusal is recorded with its reason |
+| An agent's calls all fail suddenly | The kill switch, the agent's risk level, and whether its owner still exists |
+| A secret does not decrypt | Whether the key in use is the one the secret was sealed under |
+
+Further reading for the server: the
+[system administrator guide](https://github.com/morandeirachema/PAMv2/blob/main/docs/SYSADMIN-GUIDE.md).
