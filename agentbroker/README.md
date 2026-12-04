@@ -370,6 +370,21 @@ point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <
                            "headers": { "Authorization": "Bearer <agent key>" } } } }
 ```
 
+## Deployment
+
+| Option | For | Where |
+|---|---|---|
+| **In-memory demo** | Trying it in a minute, no database | The development block above |
+| **Docker Compose** | One host, hardened PostgreSQL 19, the admin listener on `:8080` and the MCP front door on `:8443` | [`deploy/docker/`](deploy/docker) |
+| **Kubernetes** | A cluster: namespace, deployment, service, network policy and disruption budget, validated with `kubeconform` in CI | [`deploy/k8s/`](deploy/k8s/README.md) |
+| **Optional stores** | PostgreSQL for the primary store; SQL Server targets for `db_query` | [Manual](docs/MANUAL.md) |
+
+Every manifest is code and is checked in CI: the `broker-image`, `broker-manifests`,
+`broker-pgstore` and `broker-mssql` jobs. A deployment that predates PostgreSQL 19 must move its
+data by dump and restore; the server's
+[upgrade note](../deploy/docker/README.md#upgrading-from-postgresql-17-or-18) describes the
+procedure and applies to this stack's volume too (it mounts at `/var/lib/postgresql`).
+
 ## Documentation
 
 **[📚 Documentation hub](docs/README.md)**
@@ -381,6 +396,14 @@ point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <
 - **[Security Gaps](docs/SECURITY-GAPS.md)**: the self-audit, every known gap ranked with its status. Read it before trusting anything above.
 - **[Agent Threat Model](docs/AGENT-THREAT-MODEL.md)**: OWASP LLM Top 10, MITRE ATLAS and the MCP-specific threats (tool poisoning, shadowing, confused deputy, session hijack, argument smuggling), each mapped to a control.
 - **[ROADMAP.md](ROADMAP.md)** · **[CHANGELOG.md](CHANGELOG.md)** (PAMvMCP's record, Phases 0–69) · **[CONTRIBUTING.md](../CONTRIBUTING.md)** · **[SECURITY.md](../SECURITY.md)** (PAMv2's, at the repository root)
+
+## Community and support
+
+PAMvMCP is maintained by one person, as part of PAMv2, and has no commercial support.
+
+- **Questions, ideas, bugs:** open an issue on [PAMv2](https://github.com/morandeirachema/PAMv2/issues).
+- **Contributing:** [CONTRIBUTING.md](../CONTRIBUTING.md): the workflow, the checks CI runs and the house style.
+- **Vulnerabilities:** privately, as [SECURITY.md](../SECURITY.md) describes. Do not open a public issue for one.
 
 ## Relationship to PAMv1
 
