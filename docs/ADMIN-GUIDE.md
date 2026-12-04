@@ -2972,6 +2972,13 @@ be made to, `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` accepts unprotected
 answers and logs a warning at every start: use it only with the server on a
 segment nobody else can reach, and plan to remove it.
 
+**One account, one name.** A RADIUS user is known to PAMv1 by the name they
+signed in with, in lower case and without surrounding spaces: `Rae`, `RAE` and
+`rae␠` are all the user `rae`. This is what makes a second factor, a grant or a
+restriction follow the account rather than the spelling; a directory sign-in
+follows the same rule. Write user names in grants and restrictions in lower
+case.
+
 Every reply is verified under the shared secret (a datagram that fails the
 Response Authenticator or carries a wrong Message-Authenticator is ignored, as
 if it never arrived), one request is
@@ -6320,6 +6327,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **One account is one user, however its name is typed.** §6: a RADIUS or directory sign-in is named in lower case without surrounding spaces whatever was typed, so a second factor, grants and restrictions follow the account. **On upgrade**, a RADIUS user who enrolled a factor under a spelling with capitals must enrol again (`SELECT username FROM mfa_enrollments WHERE username <> lower(btrim(username))` lists them). |
 | 2026-12-05 | **RADIUS: the server must answer with a Message-Authenticator.** §6: every request is signed with one, every answer's is verified, and an answer without one is refused (CVE-2024-3596); `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` is the opt-out for a server that cannot send it. |
 | 2026-12-05 | **Secrets recorded before use; a lease that outlives a failed rotation.** §7: rotation, reconcile and account discovery write their start to the audit trail before opening the vaulted secret and refuse (`503`, or `"status":"refused"` for reconcile) when they cannot; a check-in whose rotation fails is refused and keeps the lease open, and an expired lease is retried by the sweep until its secret is rotated (`credential.checkin_rotate_failed … lease:kept-open`). |
 | 2026-12-03 | **Phase 315 (Idira, shared secrets).** §7: *Accounts that share a secret: credential groups*. |
