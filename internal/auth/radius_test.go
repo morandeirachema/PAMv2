@@ -174,3 +174,32 @@ func TestRADIUSRefusesAnUnprotectedAnswer(t *testing.T) {
 		t.Fatalf("with unprotected answers allowed: %+v err %v", p, err)
 	}
 }
+
+// TestRADIUSOneAccountIsOneName proves a RADIUS principal is named in one
+// canonical spelling whatever was typed, when the server accepts the account
+// under several (as a server backed by a directory does).
+func TestRADIUSOneAccountIsOneName(t *testing.T) {
+	policy := func(user, pass string, _ []byte) (byte, []radiustest.Attr) {
+		if strings.EqualFold(user, "alice") && pass == "pw" {
+			return radiustest.CodeAccessAccept, nil
+		}
+		return radiustest.CodeAccessReject, nil
+	}
+	srv := radiustest.New(t, "s3cret", policy).Start()
+	a, err := NewRADIUSAuthenticator(RADIUSConfig{Addr: srv.Addr(), Secret: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typed := range []string{"alice", "Alice", "ALICE", " alice ", "alice\n"} {
+		p, err := a.Authenticate(context.Background(), typed, "pw")
+		if err != nil {
+			t.Fatalf("%q: %v", typed, err)
+		}
+		if p.Name != "alice" {
+			t.Errorf("typed %q: principal is named %q, want alice", typed, p.Name)
+		}
+	}
+	if _, err := a.Authenticate(context.Background(), "  ", "pw"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("a blank name: %v, want ErrUnauthorized", err)
+	}
+}
