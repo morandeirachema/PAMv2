@@ -1,4 +1,10 @@
-# PAMv1
+# El servidor (PAMv1)
+
+> 🧭 **Este es el servidor de [PAMv2](../README.es.md)**, el programa `pam-server`. Era el
+> README de PAMv1, un repositorio propio hasta el 2026-12-04, y sigue describiendo ese código
+> con ese nombre: la imagen, el chart de Helm y los objetos de Kubernetes se siguen llamando
+> `pamv1`. La [hoja de ruta](../ROADMAP.md) de PAMv2 fusiona este programa con el
+> [bróker de agentes](../agentbroker/README.md) y renombra lo que se despliega.
 
 > ⚠️ **Beta · con fines educativos.** Este es un proyecto educativo creado para explorar cómo
 > funciona de principio a fin un sistema de Gestión de Acceso Privilegiado (PAM). **Beta**
