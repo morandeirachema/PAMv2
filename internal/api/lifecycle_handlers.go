@@ -717,20 +717,43 @@ func (s *Server) checkinCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only the checkout holder may check this credential in")
 		return
 	}
+	// Closing the lease is the claim to rotate its secret (see invalidateCheckout):
+	// a second check-in, or the sweep, finds it returned and stands aside.
 	if err := s.store.CheckinCheckout(r.Context(), co.ID, time.Now()); err != nil {
 		storeError(w, err)
 		return
 	}
-	s.audit(r.Context(), "credential.checkin", fmt.Sprintf("checkout:%d credential:%d target:%s", co.ID, cred.ID, target.Name))
-
 	rotated := true
 	rotateNote := "secret rotated on check-in"
-	if _, rerr := s.rotateCredential(r.Context(), cred, target); rerr != nil {
+	_, rerr := s.rotateCredential(r.Context(), cred, target)
+	switch {
+	case rerr == nil:
+	case errors.Is(rerr, ErrUnsupported):
+		// Nothing can rotate this credential, so keeping the lease could never
+		// end it: it is returned, and the answer says the secret was not rotated.
 		rotated = false
 		rotateNote = "WARNING: secret was NOT rotated on check-in (" + rerr.Error() + ") — rotate it manually"
-		s.audit(r.Context(), "credential.checkin_rotate_failed", fmt.Sprintf("credential:%d error:%v", cred.ID, rerr))
-	} else {
+	default:
+		// The secret the holder saw still works. A lease reported as returned
+		// would let the credential be checked out by someone else with that same
+		// secret, so the lease stays open: the holder can check in again, and at
+		// expiry the sweep retries the rotation until it succeeds.
+		lease := s.keepLeaseOpen(r.Context(), co.ID)
+		s.audit(r.Context(), "credential.checkin_rotate_failed",
+			fmt.Sprintf("credential:%d checkout:%d lease:%s error:%v", cred.ID, co.ID, lease, rerr))
+		msg := "check-in refused: the secret could not be rotated (" + rerr.Error() + "), so the lease stays open; check in again, or it is retried when the lease expires"
+		if lease != "kept-open" {
+			msg = "the secret was NOT rotated on check-in (" + rerr.Error() + ") and the lease could not be kept open — rotate the credential by hand"
+		}
+		writeError(w, rotateFailureStatus(rerr), msg)
+		return
+	}
+	s.audit(r.Context(), "credential.checkin", fmt.Sprintf("checkout:%d credential:%d target:%s", co.ID, cred.ID, target.Name))
+	if rotated {
 		s.audit(r.Context(), "credential.rotate", fmt.Sprintf("credential:%d target:%s reason:checkin", cred.ID, target.Name))
+	} else {
+		s.audit(r.Context(), "credential.checkin_rotate_failed",
+			fmt.Sprintf("credential:%d checkout:%d lease:closed error:%v", cred.ID, co.ID, rerr))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"checkout_id": co.ID, "credential_id": cred.ID, "returned": true,

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
 )
 
 // TestMultiApproverChain proves an N-of-M approval chain: the request is granted
@@ -105,7 +106,10 @@ func TestScheduledWindow(t *testing.T) {
 // credential checkout — is burned by it (audited access.consumed, consumed_at
 // stamped), and refuses the next use until a fresh approval exists.
 func TestOneTimeAccessConsumed(t *testing.T) {
-	srv, st := newTestServerStore(t)
+	// A rotator that succeeds, so the check-in below can return the lease: a
+	// check-in whose rotation fails keeps the lease open (and with the real
+	// connector this unreachable host made every rotation fail, after a 15 s dial).
+	srv, st := newTestServerOpts(t, nil, api.Options{Rotators: map[string]rotate.Rotator{"ssh": &fakeConnector{}}})
 	tc, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
 		"name": "prod-once", "host": "10.0.0.9", "port": 22, "os_type": "linux", "protocol": "ssh",
 		"require_approval": true,

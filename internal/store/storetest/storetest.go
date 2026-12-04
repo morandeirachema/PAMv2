@@ -1853,6 +1853,38 @@ func RunStoreContract(t *testing.T, st store.Store) {
 		t.Fatalf("active checkout after expiry = %+v err %v, want holder fresh", active, err)
 	}
 
+	// --- reopening a returned checkout ---
+	// A lease closed as a claim, whose secret then could not be rotated, is put
+	// back as it was: unreturned, same expiry. A checkout never returned, an
+	// unknown one, and one whose credential has since been leased again are
+	// each refused, and the refusal changes nothing.
+	freshLease, err := st.GetActiveCheckout(ctx, cred.ID, now)
+	if err != nil {
+		t.Fatalf("GetActiveCheckout(fresh, before reopen): %v", err)
+	}
+	if err := st.ReopenCheckout(ctx, freshLease.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ReopenCheckout(never returned): want ErrNotFound, got %v", err)
+	}
+	if err := st.ReopenCheckout(ctx, 999999); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ReopenCheckout(missing): want ErrNotFound, got %v", err)
+	}
+	if err := st.ReopenCheckout(ctx, carol.ID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("ReopenCheckout(carol, while fresh holds the credential): want ErrConflict, got %v", err)
+	}
+	if err := st.CheckinCheckout(ctx, freshLease.ID, now); err != nil {
+		t.Fatalf("checkin fresh (the claim): %v", err)
+	}
+	if err := st.ReopenCheckout(ctx, freshLease.ID); err != nil {
+		t.Fatalf("ReopenCheckout(fresh): %v", err)
+	}
+	reopened, err := st.GetActiveCheckout(ctx, cred.ID, now)
+	if err != nil || reopened.ID != freshLease.ID || reopened.ReturnedAt != nil || !reopened.ExpiresAt.Equal(freshLease.ExpiresAt) {
+		t.Fatalf("after ReopenCheckout the active lease = %+v err %v; want checkout %d unreturned with its expiry", reopened, err, freshLease.ID)
+	}
+	if err := st.CreateCheckout(ctx, &store.Checkout{CredentialID: cred.ID, TargetID: tgt.ID, Holder: "eve", ExpiresAt: future}, now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("checkout over a reopened lease: want ErrConflict, got %v", err)
+	}
+
 	// --- checkout extension (Phase 120) ---
 	dana := &store.Checkout{CredentialID: cred.ID, TargetID: tgt.ID, Holder: "dana", ExpiresAt: now.Add(10 * time.Minute)}
 	freshActive, err := st.GetActiveCheckout(ctx, cred.ID, now)

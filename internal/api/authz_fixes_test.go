@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
 )
 
 // TestConfigRequiresAdmin proves PUT/DELETE /api/config are restricted to a
@@ -53,7 +54,10 @@ func TestRevealAndCheckoutObeyApproval(t *testing.T) {
 // TestCheckinHolderOnly proves only the lease holder (or an admin) may check a
 // credential back in.
 func TestCheckinHolderOnly(t *testing.T) {
-	srv, _ := newTestServerOpts(t, nil, api.Options{})
+	// A rotator that succeeds: this test is about who may check in. With the
+	// real connector the unreachable host made the rotation fail, and a check-in
+	// that cannot rotate is now refused (TestCheckinKeepsTheLeaseWhenRotationFails).
+	srv, _ := newTestServerOpts(t, nil, api.Options{Rotators: map[string]rotate.Rotator{"ssh": &fakeConnector{}}})
 	_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{"name": "lnx", "host": "10.0.0.5", "port": 22, "os_type": "linux", "protocol": "ssh"})
 	tid := int64(jsonMap(t, td)["id"].(float64))
 	_, cd := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": tid, "username": "root", "secret": "pw"})
