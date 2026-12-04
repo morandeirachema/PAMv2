@@ -7,14 +7,31 @@ encrypt *only the values* of a Kubernetes `Secret` — `kind`, `metadata` and th
 readable, so the manifest is still reviewable and diffable, but the secret material is
 sealed to a key only your operators (or a KMS/HSM) hold.
 
+## At a glance
+
+| | |
+|---|---|
+| **What it does** | Seals the *values* of a Kubernetes `Secret`, so the manifest can live in git, reviewable and diffable |
+| **Tools** | [SOPS](https://github.com/getsops/sops) with [age](https://age-encryption.org/), or a cloud KMS, Vault Transit or PGP |
+| **Plaintext on disk** | Never: `apply.sh` streams the decrypted manifest straight into `kubectl` |
+| **Checked by CI** | `verify.sh`, on every push |
+| **Use it for** | GitOps, simple clusters, air-gapped and OT sites: it needs no running service |
+
+```mermaid
+flowchart LR
+    a["Plaintext Secret<br/>(never committed)"] -- "sops --encrypt" --> b["Sealed Secret<br/>values encrypted,<br/>keys readable"]
+    b -- "git" --> c[("IaC repository")]
+    c --> d["apply.sh, Flux<br/>or helm secrets"]
+    d -- "decrypt in memory" --> e["kubectl apply"]
+    k["age key or KMS identity<br/>held by operators or the cluster"] -.-> d
 ```
-deploy/k8s/sops/
-├── secrets.sops.example.yaml   # a real SOPS-encrypted Secret you can decrypt & study
-├── age-example.key             # THROWAWAY demo key (public in this repo — DO NOT reuse)
-├── apply.sh                    # decrypt → kubectl apply, plaintext never touches disk
-├── verify.sh                   # CI check: proves the example really is encrypted and round-trips
-└── README.md                   # this file
-```
+
+| File | What it is |
+|---|---|
+| `secrets.sops.example.yaml` | A real SOPS-encrypted Secret you can decrypt and study |
+| `age-example.key` | A **throwaway** demo key, public in this repo. Never reuse it |
+| `apply.sh` | Decrypt, then `kubectl apply`; plaintext never touches disk |
+| `verify.sh` | The CI check: proves the example really is encrypted and round-trips |
 
 `verify.sh` is not decoration — CI runs it on every push
 (`.github/workflows/ci.yml`, job `sops`). It fails the build if the committed

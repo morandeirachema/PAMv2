@@ -3,6 +3,23 @@
 The container build and the local full-stack demo. Kept here (not at the repo
 root) to keep the root uncluttered; the build context is still the **repo root**.
 
+## At a glance
+
+| Stack | Command | What it gives you |
+|---|---|---|
+| **Full stack** | `docker compose up --build` | Hardened PostgreSQL 19, guacd and pam-server: the portal on `:8080`, the SSH gateway on `:2222` |
+| **RDP demo** | `docker compose -f docker-compose.rdp-demo.yml up --build` | A throwaway xrdp desktop to watch render in the portal. Demo only |
+| **VNC demo** | `docker compose -f docker-compose.vnc-demo.yml up --build` | The same for VNC, with TigerVNC. Demo only |
+
+```mermaid
+flowchart LR
+    op["Operator"] --> pam["pam-server<br/>:8080 portal · :2222 SSH"]
+    pam --> db[("PostgreSQL 19<br/>scram-sha-256")]
+    pam -. "RDP and VNC" .-> g["guacd<br/>internal only"]
+    init["pam-init<br/>one-shot: owns /data"] -.-> pam
+    pam --> t["Your targets"]
+```
+
 | File | What it is |
 |---|---|
 | `Dockerfile` | The default image — `CGO_ENABLED=0`, static, `distroless/static`, non-root. The read-only root filesystem is applied at *run* time by compose (`read_only: true`), not baked into the image |

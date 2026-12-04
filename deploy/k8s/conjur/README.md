@@ -12,6 +12,30 @@ default (great for the demo, air-gapped/OT sites, and simple GitOps). Conjur is
 opt-in for shops that already run it and want machine-identity auth, central
 rotation, and per-access audit of PAMv1's own secrets.
 
+## At a glance
+
+| | |
+|---|---|
+| **What it does** | Fills PAMv1's empty bootstrap secrets from Conjur at startup, so none sits in a Kubernetes Secret or in git |
+| **Enabled by** | Setting `PAM_CONJUR_URL`. Without it nothing changes |
+| **Authenticates with** | `authn-jwt` (recommended: the pod's projected service-account token) or `authn-api-key` |
+| **If Conjur is unreachable** | The server refuses to start, rather than come up with empty secrets |
+| **Rotates in place** | Only `PAM_API_KEY` and `PAM_BREAK_GLASS_KEY_HASH`, when `PAM_CONJUR_REFRESH_MIN` is set |
+
+```mermaid
+sequenceDiagram
+    participant P as pam-server pod
+    participant K as Kubernetes
+    participant C as Conjur
+    P->>K: read the projected service-account token
+    P->>C: authenticate (authn-jwt)
+    C->>K: verify the token against the cluster's JWKS
+    C-->>P: a short-lived Conjur token
+    P->>C: read pamv1/master-key, api-key, database-url, ...
+    C-->>P: the values (a 404 is skipped, an error is fatal)
+    P->>P: start, using explicit environment values first
+```
+
 ## How PAMv1 uses Conjur
 
 At boot, when `PAM_CONJUR_URL` is set, PAMv1 authenticates to Conjur and fills

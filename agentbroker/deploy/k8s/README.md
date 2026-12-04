@@ -2,6 +2,26 @@
 
 > 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository. Paths and commands here are relative to `agentbroker/`, unless they say otherwise.
 
+## At a glance
+
+```mermaid
+flowchart LR
+    ag["AI agents<br/>namespaces labelled<br/>pamvmcp.io/agents=true"] --> mcp["Service pamvmcp-mcp :8443<br/>the MCP front door"]
+    adm["Administrators<br/>namespaces labelled<br/>pamvmcp.io/admin=true"] --> adm_s["Service pamvmcp-admin :8080<br/>REST and console"]
+    mcp --> dep["pamvmcp<br/>Deployment, 2 replicas"]
+    adm_s --> dep
+    dep --> pg[("PostgreSQL<br/>yours to provide")]
+    dep --> t["Targets<br/>ssh · postgres · upstream MCP"]
+    pol["ConfigMap<br/>policy and deny list"] -.-> dep
+    sec["Secret<br/>keys and database URL"] -.-> dep
+```
+
+| | |
+|---|---|
+| **Applies with** | `kubectl apply -k deploy/k8s`: namespace, policy ConfigMap, Deployment, two Services, NetworkPolicy, PodDisruptionBudget |
+| **You provide** | The image, PostgreSQL, and the Secret (the example one is deliberately not applied) |
+| **Validated in CI** | `kustomize build deploy/k8s \| kubeconform -strict`, the `broker-manifests` job |
+
 No image is published yet (PAMv2's first release, roadmap Phase 1, publishes one): build it
 from the repository root with `docker build -f agentbroker/deploy/docker/Dockerfile .`, push
 it to a registry of yours, and set it in `deployment.yaml`, which names the image the first
@@ -42,5 +62,13 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
   restarts, one RoleBinding per namespace you grant, and no right to secrets, exec, attach,
   port-forward or proxy. Its token is vaulted as the target's credential, never mounted. Allow
   egress to those API servers in `networkpolicy.yaml`.
+
+**Before this is anything but a lab:**
+
+- [ ] The image is built from a tag you trust and pushed to your registry
+- [ ] `PAM_DATABASE_URL` uses `sslmode=require` or stricter (CI tests against PostgreSQL 19)
+- [ ] The NetworkPolicy's two CIDR blocks name your real database and targets
+- [ ] The two ingresses are different, and only the MCP one is reachable by agents
+- [ ] The policy ConfigMap is reviewed: no rule you did not write
 
 Validate the manifests offline: `kustomize build deploy/k8s | kubeconform -strict`.
