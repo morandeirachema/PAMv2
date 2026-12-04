@@ -1,14 +1,25 @@
 <h1 align="center">PAMv2</h1>
 
-<p align="center"><strong>Gestión de accesos privilegiados para personas y para agentes de IA.</strong><br>
-Una bóveda, un punto de control, un registro: el secreto llega al destino y nunca a quien lo
-pide, sea una ingeniera en un terminal o un agente que invoca una herramienta.</p>
+<p align="center"><strong>Acceso privilegiado sin secretos privilegiados.</strong><br>
+Gestión de accesos privilegiados (PAM) de código abierto para personas y para agentes de IA: la
+credencial llega al destino y nunca a quien la pide, y cada acción deja un registro que quien
+la pide no puede modificar.</p>
 
 <p align="center">
 <a href="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg"></a>
 <a href="LICENSE"><img alt="Licencia: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 <a href="https://go.dev/"><img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white"></a>
+<a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-2026--07--28%20%2B%20anteriores-7c3aed.svg"></a>
 <a href="https://github.com/morandeirachema/PAMv2/wiki"><img alt="Wiki" src="https://img.shields.io/badge/docs-wiki-2c6d5c.svg"></a>
+</p>
+
+<p align="center">
+<a href="#inicio-rápido">Inicio rápido</a> ·
+<a href="https://github.com/morandeirachema/PAMv2/wiki">Documentación</a> ·
+<a href="#capacidades">Capacidades</a> ·
+<a href="#despliegue">Despliegue</a> ·
+<a href="ROADMAP.md">Hoja de ruta</a> ·
+<a href="SECURITY.md">Seguridad</a>
 </p>
 
 > ⚠️ **Alfa · con fines de aprendizaje.** PAMv2 es un proyecto educativo. Nadie ajeno al
@@ -19,6 +30,8 @@ pide, sea una ingeniera en un terminal o un agente que invoca una herramienta.</
 
 La documentación de referencia y la wiki están en inglés. Esta página resume el proyecto en
 español.
+
+<p align="center"><img alt="La consola de PAMv2: el menú principal de una pantalla verde IBM 5250" src="docs/img/portal-main-menu.svg" width="640"></p>
 
 ---
 
@@ -44,16 +57,29 @@ español.
 - **Sigue leyendo.** La [wiki](https://github.com/morandeirachema/PAMv2/wiki) para una visita
   guiada y el [índice de documentación](docs/README.md) para los documentos de referencia.
 
-## La idea
-
-> **Confía en el punto de control, no en quien pide.**
+## Por qué PAMv2
 
 Una credencial privilegiada que una persona puede leer se puede copiar, guardar, robar con un
 engaño o reutilizar. Una que puede leer un agente de IA está a una inyección de instrucciones
-de usarse para algo que nadie pidió. PAMv2 le quita la credencial a los dos. Toda acción
-privilegiada pasa por un punto de control que guarda el secreto, decide si la acción está
-permitida, la ejecuta y devuelve solo el resultado, con un registro que el solicitante no
-puede modificar.
+de usarse para algo que nadie pidió. Las bóvedas que entregan el secreto a quien tiene permiso
+para pedirlo solo cambian el problema de sitio. PAMv2 le quita la credencial a los dos tipos de
+solicitante:
+
+> **Confía en el punto de control, no en quien pide.**
+
+Toda acción privilegiada pasa por un punto de control que guarda el secreto, decide si la
+acción está permitida, la ejecuta y devuelve solo el resultado, con un registro que el
+solicitante no puede modificar.
+
+| | |
+|---|---|
+| 🔐 **Quien pide nunca tiene el secreto** | Las credenciales se abren justo a tiempo, dentro de la pasarela, y se inyectan en la conexión con el destino. Las pruebas lo demuestran contra un servidor que acepta *solo* la contraseña guardada en la bóveda. |
+| 🧾 **Todo deja evidencia** | Las sesiones se graban y su huella entra en la auditoría. Cada llamada de un agente se escribe en una cadena de hashes *antes* de ejecutarse, y se rechaza si no se puede escribir. El uso de un secreto se audita antes de tocar el destino. |
+| 🤖 **Pensado para agentes tanto como para personas** | Una puerta MCP con política por llamada sobre quién llama, qué herramienta y con qué argumentos; una regla puede dejar la llamada en espera hasta que una persona la apruebe. |
+| 🧩 **Una sola pila, sin dispersión** | Un lenguaje, una base de datos (PostgreSQL), un repositorio, una CI. Se despliega como código: Docker Compose, Kubernetes, Helm, Terraform o un appliance virtual. |
+| 🔍 **Legible de principio a fin** | El sistema entero, sus documentos de diseño, sus autoauditorías y sus 385 fases de historia están en este repositorio. Está hecho para estudiarse. |
+
+## Dos programas, un punto de control
 
 | | Personas | Agentes de IA |
 |---|---|---|
@@ -64,8 +90,6 @@ puede modificar.
 | **Qué se registra** | La propia sesión (la grabación del terminal, las sentencias de una base de datos), con su huella en la auditoría | Cada llamada, escrita en una cadena de hashes antes de ejecutarse |
 | **Dónde vive** | La raíz del repositorio: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`agentbroker/`](agentbroker) |
 | **Su página** | [El servidor](docs/SERVER.es.md) | [El bróker de agentes](agentbroker/README.md) (en inglés) |
-
-## Cómo encaja
 
 ```mermaid
 flowchart LR
@@ -94,32 +118,89 @@ formato de bóveda, su esquema de base de datos, su consola y sus ajustes. La
 [hoja de ruta](ROADMAP.md) elimina esa duplicación fase a fase, y cada fase deja los dos
 programas funcionando.
 
-## Qué funciona hoy
+## Capacidades
 
-**El servidor** (`pam-server`, el código que era PAMv1) intermedia SSH, PostgreSQL, SQL Server,
-WinRM, telnet y operaciones de Kubernetes, además de RDP, VNC y SSH en el navegador. Lo rodean
-roles y perfiles a medida; inicio de sesión con Active Directory, Entra ID, OIDC y SAML, con
-MFA; aprobaciones y cajas fuertes; acceso de emergencia con quórum M de N; rotación y
-descubrimiento de credenciales; grabación y supervisión en vivo de sesiones; una auditoría que
-delata la manipulación, exportable en OCSF; y una consola de pantalla verde IBM 5250 pensada
-para el teclado. Se despliega con Docker Compose, Kubernetes, Helm, Terraform o como appliance
-virtual. Detalles: **[el servidor](docs/SERVER.es.md)**.
+### Para personas: `pam-server`
 
-**El bróker de agentes** (`pamvmcp`, el código que era PAMvMCP) es un servidor MCP. En cada
-llamada verifica quién llama, comprueba los argumentos contra el esquema de la herramienta,
-decide según la política, escribe la intención en una cadena de hashes antes de ejecutar nada y
-ejecuta en el lado del servidor. Sus herramientas alcanzan SSH, PostgreSQL y SQL Server, API
-HTTP, Kubernetes y WinRM, y las herramientas de cualquier servidor MCP ascendente, fijadas y
-comprobadas de nuevo en cada llamada. Se despliega con Docker Compose o Kubernetes. Detalles:
-**[el bróker de agentes](agentbroker/README.md)**.
+| Área | Qué hace |
+|---|---|
+| **Pasarela de sesiones** | Intermedia SSH, PostgreSQL, SQL Server, WinRM, telnet y operaciones de Kubernetes, además de RDP, VNC y SSH en el navegador. Quien opera se autentica en PAMv2; la credencial del destino se inyecta y nunca se muestra. |
+| **Identidad y acceso** | Cuatro roles integrados y perfiles de permisos a medida; inicio de sesión con Active Directory, Entra ID, OIDC y SAML 2.0, con mapeo de grupos y MFA; cajas fuertes, franjas horarias y concesiones por destino. |
+| **Aprobaciones y acceso de emergencia** | Solicitudes de acceso con aprobadores; acceso de emergencia con quórum M de N; acceso de terceros con concesiones acotadas en el tiempo y aprobadas por el cliente. |
+| **Bóveda y rotación** | Cifrado de sobre (una clave por secreto, envuelta por una KEK local, de Vault Transit, de AWS KMS o PKCS#11); rotación, descubrimiento y conciliación de credenciales; préstamo y devolución. |
+| **Grabación y supervisión** | Grabación de sesiones, supervisión en vivo y una lista de órdenes prohibidas aplicada allí donde se ve una orden concreta. |
+| **Auditoría e integraciones** | Una auditoría que delata la manipulación, exportación OCSF para un SIEM, métricas, alertas, correspondencia con NIS2, guía para entornos OT. |
+| **Experiencia de operación** | Una consola de pantalla verde IBM 5250 pensada para el teclado y una API REST. |
 
-Lo que **todavía no** es cierto, para que nadie lo dé por hecho:
+Detalles: **[el servidor](docs/SERVER.es.md)**.
+
+### Para agentes de IA: `pamvmcp`
+
+| Área | Qué hace |
+|---|---|
+| **Puerta MCP** | La revisión 2026-07-28, sin estado, petición a petición, y las anteriores mediante `initialize` y una sesión, en la misma dirección. |
+| **Decisión por llamada** | Quién llama se verifica con la propia clave del agente; los argumentos se comprueban contra el esquema de la herramienta; política sobre quién llama, qué herramienta y qué argumentos; gana la primera regla que coincide, y sin coincidencia se deniega. |
+| **Herramientas nativas** | `ssh_exec`, `db_query` (PostgreSQL y SQL Server), `http_call`, `k8s_get`, `k8s_logs`, `k8s_rollout_restart`, `winrm_exec`, y las herramientas de cualquier servidor MCP ascendente, fijadas y comprobadas de nuevo en cada llamada. |
+| **Personas en el circuito** | Una regla puede dejar una llamada en espera hasta que decida un aprobador, desde la consola, una API o un enlace firmado; el principio de los cuatro ojos excluye a todos los que están detrás de la llamada. |
+| **Evidencia** | Una auditoría encadenada escrita *antes* de ejecutar, paquetes de evidencia firmados y verificables sin conexión, y envío OCSF a un SIEM. |
+
+Detalles: **[el bróker de agentes](agentbroker/README.md)**.
+
+### Lo que todavía no es cierto
+
+Para que nadie lo dé por hecho:
 
 - Los dos programas no comparten bóveda, base de datos, usuarios ni auditoría.
 - La imagen publicada del servidor sigue siendo `ghcr.io/morandeirachema/pamv1:0.0.82`. El
   bróker de agentes no tiene imagen publicada: se construye desde este repositorio.
 - El servidor contiene además un bróker de agentes propio, más pequeño, anterior a la fusión.
   La hoja de ruta lo sustituye por el del bróker de agentes.
+- Nadie ajeno al proyecto ha auditado PAMv2. Las [autoauditorías](docs/SECURITY-GAPS.md)
+  recogen lo que el proyecto encontró en sí mismo, incluidos sus errores.
+
+## Destinos compatibles
+
+| Destino | Servidor (personas) | Bróker de agentes (agentes) |
+|---|:---:|:---:|
+| Linux / Unix por SSH | ✅ sesiones, SFTP | ✅ `ssh_exec` |
+| PostgreSQL | ✅ sentencias auditadas | ✅ `db_query` |
+| SQL Server | ✅ | ✅ `db_query` |
+| Windows por WinRM | ✅ | ✅ `winrm_exec` |
+| Kubernetes | ✅ operaciones concretas | ✅ `k8s_get`, `k8s_logs`, `k8s_rollout_restart` |
+| RDP y VNC | ✅ en el navegador | — |
+| API HTTP | — | ✅ `http_call` |
+| Servidores MCP ascendentes | — | ✅ herramientas fijadas |
+
+## Despliegue
+
+Todo es infraestructura como código: nada se aplica a mano.
+
+| Opción | Para | Dónde |
+|---|---|---|
+| **Demo en memoria** | Probarlo en un minuto, sin base de datos | [Inicio rápido](#inicio-rápido) |
+| **Docker Compose** | Un solo equipo con un PostgreSQL endurecido | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker) |
+| **Kubernetes** | Un clúster, con manifiestos validados en la CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s) |
+| **Helm** | El servidor, como chart | [`deploy/helm/`](deploy/helm) |
+| **Terraform** | El servidor, como módulo | [`deploy/terraform/`](deploy/terraform) |
+| **Appliance virtual** | Una máquina virtual para importar, construida sin intervención y sin secretos incluidos | [`deploy/ova/`](deploy/ova/README.md) |
+
+Paso a paso: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** en la
+wiki. Si actualizas un despliegue anterior a PostgreSQL 19:
+[`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
+
+## Seguridad por diseño
+
+| Principio | En la práctica |
+|---|---|
+| **Los secretos nunca salen como dato** | Un secreto guardado no se serializa nunca hacia un cliente; el texto en claro solo existe dentro de la pasarela, entre la última barrera y la conexión. |
+| **Fallar cerrado** | Una configuración errónea, una política que no carga o una auditoría que no se puede escribir rechazan la acción en lugar de seguir sin registro. |
+| **Autorizar en cada puerta** | Una única matriz de capacidades decide para cada ruta y conexión; una nueva forma de llegar a un destino debe nombrar su acción. |
+| **Tiempo constante donde importa** | Las comparaciones de claves y secretos usan comparación en tiempo constante; la clave de emergencia solo se configura como hash. |
+| **Verificado con pruebas, no con afirmaciones** | Las rutas críticas para la seguridad se demuestran de punta a punta contra servidores en proceso, y la CI ejecuta `staticcheck`, `govulncheck`, `gosec` y el detector de carreras en cada cambio. |
+
+Las invariantes están en la [arquitectura de bajo nivel](docs/ARCHITECTURE-LOW-LEVEL.md#6-security-relevant-invariants-do-not-regress)
+y los hallazgos en las [autoauditorías](docs/SECURITY-GAPS.md). Comunica una vulnerabilidad en
+privado: **[SECURITY.md](SECURITY.md)**.
 
 ## Inicio rápido
 
@@ -190,10 +271,13 @@ Los dos registros de ese trabajo se conservan tal como se escribieron: la
 [hoja de ruta](agentbroker/ROADMAP.md) y el [registro de cambios](agentbroker/CHANGELOG.md) de
 PAMvMCP.
 
-## Seguridad
+## Comunidad y soporte
 
-PAMv2 es software alfa sin auditoría externa. Comunica una vulnerabilidad en privado, como
-explica **[SECURITY.md](SECURITY.md)**; no abras una incidencia pública.
+PAMv2 lo mantiene una persona y no tiene soporte comercial. Lo que sí ofrece:
+
+- **Preguntas e ideas:** abre una incidencia; las [preguntas frecuentes](https://github.com/morandeirachema/PAMv2/wiki/FAQ) (en inglés) resuelven las habituales.
+- **Contribuir:** [CONTRIBUTING.md](CONTRIBUTING.md) explica el flujo de trabajo, las comprobaciones de la CI y el estilo de la casa.
+- **Vulnerabilidades:** en privado, como explica [SECURITY.md](SECURITY.md). No abras una incidencia pública para una.
 
 ## Licencia
 
