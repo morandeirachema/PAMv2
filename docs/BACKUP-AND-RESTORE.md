@@ -156,7 +156,7 @@ the key matches, it works; if not, the vault key is wrong.
 - Use a **least-privilege** DB role for pam-server (DML on its tables; not a
   superuser).
 - Enable **[pgAudit](https://www.pgaudit.org/)** for database-side audit logging
-  (needs an image that bundles the extension; the demo `postgres:18-alpine` does not).
+  (needs an image that bundles the extension; the demo `postgres:19-alpine` does not).
 - Managed HA with point-in-time recovery **ships** in `deploy/k8s/postgres-cnpg.yaml`
   (a 3-instance [CloudNativePG](https://cloudnative-pg.io/) cluster with automatic
   failover). Uncomment the `backup.barmanObjectStore` block and point it at object

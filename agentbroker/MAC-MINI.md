@@ -101,7 +101,7 @@ authentication (SCRAM), not `trust`, or the wrong-password proofs cannot fail:
 ```bash
 docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pamtest \
   -e POSTGRES_DB=pamvmcp_test -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 \
-  -p 5432:5432 postgres:17-alpine
+  -p 5432:5432 postgres:19-alpine
 
 PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
   go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
