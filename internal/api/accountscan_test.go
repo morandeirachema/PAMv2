@@ -326,23 +326,25 @@ func TestDiscoverAccountsFailsClosedWithoutAudit(t *testing.T) {
 
 // TestDiscoverAccountsPartialOnTruncatedWinRM proves a WinRM listing cut at the
 // output cap reports partial:true — for the account list and for the admins
-// list alike — and that an account merely named "truncated" does not.
+// list alike — and that a host which merely prints the truncation marker's
+// words, in a complete answer, does not.
 func TestDiscoverAccountsPartialOnTruncatedWinRM(t *testing.T) {
+	marked := "\r\n" + winrm.TruncationMarker + "\r\n"
 	cases := []struct {
 		name          string
-		users, admins string
+		users, admins winrm.Result
 		partial       bool
 	}{
-		{"complete", sampleNetUser, sampleNetLocalGroupAdmins, false},
-		{"users truncated", sampleNetUser + "\r\n" + winrm.TruncationMarker + "\r\n", sampleNetLocalGroupAdmins, true},
-		{"admins truncated", sampleNetUser, sampleNetLocalGroupAdmins + "\r\n" + winrm.TruncationMarker + "\r\n", true},
-		{"look-alike text only", sampleNetUser + "\ntruncated PAMv1\n", sampleNetLocalGroupAdmins, false},
+		{"complete", winrm.Result{Stdout: sampleNetUser}, winrm.Result{Stdout: sampleNetLocalGroupAdmins}, false},
+		{"users truncated", winrm.Result{Stdout: sampleNetUser + marked, Truncated: true}, winrm.Result{Stdout: sampleNetLocalGroupAdmins}, true},
+		{"admins truncated", winrm.Result{Stdout: sampleNetUser}, winrm.Result{Stdout: sampleNetLocalGroupAdmins + marked, Truncated: true}, true},
+		{"the host prints the marker itself", winrm.Result{Stdout: sampleNetUser + marked}, winrm.Result{Stdout: sampleNetLocalGroupAdmins}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeAccountScanWinRM{byCmd: map[string]winrm.Result{
-				"net user":                      {Stdout: tc.users},
-				"net localgroup Administrators": {Stdout: tc.admins},
+				"net user":                      tc.users,
+				"net localgroup Administrators": tc.admins,
 			}}
 			srv, _ := newTestServerOpts(t, nil, api.Options{WinRM: fake})
 			_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{

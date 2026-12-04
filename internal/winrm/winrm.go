@@ -16,6 +16,11 @@ type Result struct {
 	Stdout   string
 	Stderr   string
 	ExitCode int
+	// Truncated reports that stdout or stderr reached MaxOutputBytes and was
+	// cut. The text also ends with TruncationMarker, for a person reading a
+	// transcript; code reads this flag, because the remote host can print the
+	// marker's words itself and cannot set this.
+	Truncated bool
 }
 
 // Runner executes a command on a Windows host over WinRM.
@@ -59,7 +64,16 @@ func (c Client) Run(ctx context.Context, host string, port int, user, password, 
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code}, nil
+	return resultFrom(stdout, stderr, code), nil
+}
+
+// resultFrom builds a run's Result from its two capped buffers. Truncated comes
+// from the buffers' own bookkeeping, never from the text they hold.
+func resultFrom(stdout, stderr *limitedBuffer, code int) Result {
+	return Result{
+		Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code,
+		Truncated: stdout.truncated || stderr.truncated,
+	}
 }
 
 // newClient builds a masterzen/winrm client, selecting the NTLMv2 transport when
@@ -106,9 +120,9 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TruncationMarker is appended to output that hit the 4 MiB cap. Callers that
-// must know whether an answer was cut short (the account scan) look for this
-// constant rather than re-typing the text, so the two cannot drift apart.
+// TruncationMarker is appended to output that hit the 4 MiB cap, so a transcript
+// says it was cut. It is for people: code that must know whether an answer is
+// complete reads Result.Truncated.
 const TruncationMarker = "[PAMv1: output truncated at 4 MiB]"
 
 // String returns the collected output, with a marker when it was truncated.

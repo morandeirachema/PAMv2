@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/accountscan"
 	"github.com/morandeirachema/pamv2/internal/store"
-	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // discoverAccountsResult is the response shape for POST
@@ -193,11 +191,10 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 	// a precondition for reporting the account list itself — a failure here
 	// degrades to "nothing flagged privileged" rather than losing the scan.
 	admins, _ := s.winrm.Run(ctx, target.Host, target.Port, cred.Username, secret, cmdAdmins)
-	// WinRM has capped its own output since Phase 13 and reports it in the text
-	// rather than a flag, so the marker is the only signal available here. Either
-	// listing cut short makes the scan partial: a truncated admins list means
-	// privileged accounts may go unflagged.
-	partial := strings.Contains(users.Stdout, winrm.TruncationMarker) || strings.Contains(admins.Stdout, winrm.TruncationMarker)
+	// Either listing cut short at WinRM's output cap makes the scan partial: a
+	// truncated admins list means privileged accounts may go unflagged. The flag
+	// is read, not the marker in the text, which the host itself could print.
+	partial := users.Truncated || admins.Truncated
 	return accountscan.ParseWindowsAccounts(users.Stdout, admins.Stdout), partial, nil
 }
 
