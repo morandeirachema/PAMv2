@@ -1307,6 +1307,26 @@ func (m *Memstore) CheckinCheckout(_ context.Context, id int64, at time.Time) er
 	return nil
 }
 
+// ReopenCheckout makes a returned checkout unreturned again; ErrNotFound if it
+// is missing or was not returned, ErrConflict if the credential already has
+// another unreturned checkout (pgstore's partial unique index says the same).
+func (m *Memstore) ReopenCheckout(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	co, ok := m.checkouts[id]
+	if !ok || co.ReturnedAt == nil {
+		return store.ErrNotFound
+	}
+	for otherID, other := range m.checkouts {
+		if otherID != id && other.CredentialID == co.CredentialID && other.ReturnedAt == nil {
+			return store.ErrConflict
+		}
+	}
+	co.ReturnedAt = nil
+	m.checkouts[id] = co
+	return nil
+}
+
 // ListCheckouts returns checkouts in the (limit, afterID) window, ordered by
 // ID; activeOnly limits to unreturned, unexpired ones as of now.
 func (m *Memstore) ListCheckouts(_ context.Context, activeOnly bool, now time.Time, limit int, afterID int64) ([]store.Checkout, error) {

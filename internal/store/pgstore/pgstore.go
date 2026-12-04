@@ -1467,6 +1467,19 @@ func (s *PGStore) CheckinCheckout(ctx context.Context, id int64, at time.Time) e
 		`UPDATE checkouts SET returned_at = $1 WHERE id = $2 AND returned_at IS NULL`, at.UTC(), id)
 }
 
+// ReopenCheckout makes a returned checkout unreturned again; ErrNotFound if it
+// is missing or was not returned. checkouts_one_active_idx allows one
+// unreturned checkout per credential, so a credential that has gained another
+// one answers with a unique violation, reported as ErrConflict.
+func (s *PGStore) ReopenCheckout(ctx context.Context, id int64) error {
+	err := execExpectingRow(ctx, s.pool,
+		`UPDATE checkouts SET returned_at = NULL WHERE id = $1 AND returned_at IS NOT NULL`, id)
+	if pgCode(err) == pgUniqueViolation {
+		return store.ErrConflict
+	}
+	return err
+}
+
 // ListCheckouts returns checkouts in the (limit, afterID) window, ordered by
 // ID; activeOnly limits to unreturned, unexpired ones as of now.
 func (s *PGStore) ListCheckouts(ctx context.Context, activeOnly bool, now time.Time, limit int, afterID int64) ([]store.Checkout, error) {

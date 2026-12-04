@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -68,8 +69,15 @@ func (s *Server) RotateCredentialByID(ctx context.Context, credentialID int64) {
 // lease first (idempotent) acts as a claim: if a concurrent sweep or check-in
 // already returned it, CheckinCheckout errors and we skip, so the credential is
 // never rotated twice for the same expiry. Returns (true, nil) when it rotated,
-// (false, nil) when the claim was lost or the credential/target vanished, and
-// (false, err) when the rotation itself failed (already audited).
+// (false, nil) when the claim was lost, the credential/target vanished, or
+// nothing can rotate this credential, and (false, err) when the rotation failed
+// (already audited).
+//
+// A rotation that fails leaves the holder's secret valid, so the claim is given
+// back (keepLeaseOpen): the lease is unreturned again, the next sweep retries
+// it, and a checkout of the credential keeps being refused until a rotation
+// succeeds. A lease that stayed closed was retried by nobody, and the second
+// checkout attempt was handed the secret the expired holder still knew.
 func (s *Server) invalidateCheckout(ctx context.Context, co store.Checkout, now time.Time) (bool, error) {
 	if err := s.store.CheckinCheckout(ctx, co.ID, now); err != nil {
 		return false, nil // a concurrent sweep or check-in already closed this lease
@@ -83,13 +91,38 @@ func (s *Server) invalidateCheckout(ctx context.Context, co store.Checkout, now 
 		return false, nil
 	}
 	if _, rerr := s.rotateCredential(ctx, cred, target); rerr != nil {
+		if errors.Is(rerr, ErrUnsupported) {
+			// Nothing can rotate this credential (no rotator for its protocol, or
+			// its kind of secret): retrying would never succeed and holding the
+			// lease would only make it unusable. The lease closes, and the record
+			// says the secret outlived it.
+			s.audit(ctx, "credential.checkin_rotate_failed",
+				fmt.Sprintf("credential:%d checkout:%d reason:checkout-expired lease:closed error:%v", cred.ID, co.ID, rerr))
+			return false, nil
+		}
 		s.audit(ctx, "credential.checkin_rotate_failed",
-			fmt.Sprintf("credential:%d reason:checkout-expired error:%v", cred.ID, rerr))
+			fmt.Sprintf("credential:%d checkout:%d reason:checkout-expired lease:%s error:%v", cred.ID, co.ID, s.keepLeaseOpen(ctx, co.ID), rerr))
 		return false, rerr
 	}
 	s.audit(ctx, "credential.rotate",
 		fmt.Sprintf("credential:%d target:%s reason:checkout-expired", cred.ID, target.Name))
 	return true, nil
+}
+
+// keepLeaseOpen gives back the claim a failed rotation took: the checkout is
+// unreturned again. It answers with the word the audit row carries: "kept-open",
+// or "closed" when the lease could not be reopened (the credential was leased
+// again while the rotation ran, or the store refused), which is logged because
+// from then on nothing retries the rotation.
+func (s *Server) keepLeaseOpen(ctx context.Context, checkoutID int64) string {
+	// Detached from cancellation: a client that hangs up, or a shutdown, must not
+	// be what leaves a lease closed over a secret that still works.
+	if err := s.store.ReopenCheckout(context.WithoutCancel(ctx), checkoutID); err != nil {
+		s.log.Error("a lease whose secret could not be rotated could not be reopened; rotate the credential by hand",
+			"checkout", checkoutID, "err", err)
+		return "closed"
+	}
+	return "kept-open"
 }
 
 // sweepExpiredCheckouts rotates the credential behind every expired-but-unreturned

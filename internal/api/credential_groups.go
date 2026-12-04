@@ -381,17 +381,32 @@ func (s *Server) rotateCredentialGroup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"group": g.Name, "members": len(g.Members), "rotated": true, "rotated_at": at})
 }
 
-// writeRotateError maps a rotation error to its status: a precondition the
-// caller can fix (422 or 424), or a target that refused (502).
-func writeRotateError(w http.ResponseWriter, err error) {
+// rotateFailureStatus is the HTTP status of a failed rotation: a precondition
+// the caller can fix (422 or 424), a record that could not be written (503),
+// or a target that refused (502). Every route that rotates answers with it, so
+// the same failure reads the same wherever it surfaces.
+func rotateFailureStatus(err error) int {
 	switch {
 	case errors.Is(err, ErrUnsupported):
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return http.StatusUnprocessableEntity
 	case errors.Is(err, ErrPrevalidation):
-		writeError(w, http.StatusFailedDependency, err.Error())
+		return http.StatusFailedDependency
 	case errors.Is(err, errAuditUnavailable):
-		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; rotation refused, no target was touched")
+		return http.StatusServiceUnavailable
 	default:
-		writeError(w, http.StatusBadGateway, "rotation failed: "+err.Error())
+		return http.StatusBadGateway
+	}
+}
+
+// writeRotateError answers a failed rotation with rotateFailureStatus and a
+// message that says whether a target was touched.
+func writeRotateError(w http.ResponseWriter, err error) {
+	switch status := rotateFailureStatus(err); status {
+	case http.StatusUnprocessableEntity, http.StatusFailedDependency:
+		writeError(w, status, err.Error())
+	case http.StatusServiceUnavailable:
+		writeError(w, status, "audit log unavailable; rotation refused, no target was touched")
+	default:
+		writeError(w, status, "rotation failed: "+err.Error())
 	}
 }
