@@ -15,8 +15,9 @@ import (
 )
 
 type schedFake struct {
-	mu     sync.Mutex
-	actual string
+	mu          sync.Mutex
+	actual      string
+	verifyCalls int
 }
 
 // Rotate records newSecret as the on-target password.
@@ -32,6 +33,7 @@ func (f *schedFake) Rotate(_ context.Context, _ store.Target, _, _, newSecret st
 func (f *schedFake) Verify(_ context.Context, _ store.Target, _, secret string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.verifyCalls++
 	if f.actual != "" && secret != f.actual {
 		return context.DeadlineExceeded // any non-nil error = drift
 	}
@@ -253,5 +255,35 @@ func TestRotateRefusedWhenStartCannotBeAudited(t *testing.T) {
 	}
 	if got.RotatedAt != nil {
 		t.Fatal("rotated_at was stamped for a refused rotation")
+	}
+}
+
+// TestReconcileRefusedWhenStartCannotBeAudited proves a reconcile does not log
+// in to the target with the vaulted secret when its start record cannot be
+// written, and reports the credential "refused" rather than "out_of_sync".
+func TestReconcileRefusedWhenStartCannotBeAudited(t *testing.T) {
+	fc := &schedFake{}
+	srv, cred := newSchedTestServer(t, fc)
+	fs := &auditFailStore{Store: srv.store, fail: true}
+	srv.store = fs
+	target, err := fs.GetTarget(context.Background(), cred.TargetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := srv.reconcileOne(context.Background(), cred, target, false)
+	if res.Status != "refused" {
+		t.Fatalf("status = %q, want refused: %+v", res.Status, res)
+	}
+	fc.mu.Lock()
+	calls := fc.verifyCalls
+	fc.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("the target was contacted %d time(s) although the reconcile could not be audited", calls)
+	}
+
+	fs.fail = false
+	if res := srv.reconcileOne(context.Background(), cred, target, false); res.Status != "in_sync" {
+		t.Fatalf("with the audit store back, status = %q, want in_sync: %+v", res.Status, res)
 	}
 }
