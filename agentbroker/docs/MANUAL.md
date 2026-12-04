@@ -57,7 +57,7 @@ Two Services come out: `pamvmcp-admin:8080` and `pamvmcp-mcp:8443`. Read
 
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH      # wherever your Go lives
-git clone https://github.com/morandeirachema/PAMvMCP && cd PAMvMCP
+git clone https://github.com/morandeirachema/PAMv2 && cd PAMv2/agentbroker
 go build ./cmd/pamvmcp
 
 export PAM_MASTER_KEY=$(./pamvmcp -genkey)   # keep this: it is the vault's root key

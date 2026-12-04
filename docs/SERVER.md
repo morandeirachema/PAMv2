@@ -2,18 +2,18 @@
 
 > ⚠️ **Beta · for learning purposes.** This is an educational project built to explore how a
 > Privileged Access Management system works end to end. **Beta** means feature-complete against
-> its [roadmap](ROADMAP.md) — every phase has shipped, every finding of its own
-> [security self-audit](docs/SECURITY-GAPS.md) is closed, and every capability is exercised by
+> its [roadmap](history/PAMv1-ROADMAP.md) — every phase has shipped, every finding of its own
+> [security self-audit](SECURITY-GAPS.md) is closed, and every capability is exercised by
 > tests and deploys as code. It still has **not** been audited by anyone outside the project and
 > is **not** production-ready — do not use it to guard real privileged credentials. Use it to
 > learn, experiment and contribute.
 >
 > 🟢 **Living document** — updated in the same change as the code, without a
-> separate ask (the policy is in the [documentation hub](docs/README.md)).
+> separate ask (the policy is in the [documentation hub](README.md)).
 
-[![CI](https://github.com/morandeirachema/PAMv1/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/PAMv1/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/morandeirachema/PAMv1?color=2c6d5c)](https://github.com/morandeirachema/PAMv1/releases/latest)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/morandeirachema/PAMv2?color=2c6d5c)](https://github.com/morandeirachema/PAMv2/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-hardened-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
@@ -31,7 +31,7 @@
   ./pam-server      # console and API on :8080, SSH proxy on :2222
   ```
 
-- **Where next.** [Quickstart](#quickstart) for the full stack, the [documentation hub](docs/README.md), the [roadmap](ROADMAP.md) and the [changelog](CHANGELOG.md).
+- **Where next.** [Quickstart](#quickstart) for the full stack, the [documentation hub](README.md), the [roadmap](history/PAMv1-ROADMAP.md) and the [changelog](history/PAMv1-CHANGELOG.md).
 
 Open-source **Privileged Access Management** (PAM) in Go. PAMv1 keeps privileged
 credentials in a hardened vault and then puts a **broker** between the requester and the
@@ -47,15 +47,15 @@ unapologetically **AS/400 / IBM 5250 green-screen console**, because touching a 
 > credential from the requester and most of the attack surface goes with it.
 
 <p align="center">
-  <img src="docs/img/portal-main-menu.svg" alt="PAMv1 AS/400 / 5250 green-screen main menu" width="720">
+  <img src="img/portal-main-menu.svg" alt="PAMv1 AS/400 / 5250 green-screen main menu" width="720">
   <br><em>The management console — an AS/400 / IBM 5250 green-screen, keyboard-first (the mouse is optional).</em>
 </p>
 
 Built phase by phase with a single rule: **every phase is functional end to end** — it
-runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](ROADMAP.md)**
+runs, passes tests, and deploys as Infrastructure-as-Code. The **[roadmap](history/PAMv1-ROADMAP.md)**
 runs 0–227 and 229–316, and **every phase has shipped**, and the current
 tagged, cosign-signed release is
-**[v0.0.82](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)** (2026-12-04;
+**[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)** (2026-12-04;
 the first was v0.10.0 on 2026-07-28). What that adds up to: **JIT session
 brokering** for SSH, PostgreSQL, WinRM and in-portal RDP and SSH; **RBAC + custom profiles** with
 AD/Entra/OIDC login and TOTP MFA; **break-glass** with M-of-N quorum unseal; **safes** and
@@ -70,20 +70,20 @@ It is a **beta, educational** codebase — feature-complete against its roadmap 
 self-audited, but unaudited by outsiders: read it, run it, learn from it, and don't trust it
 with real secrets.
 
-🔎 **Live overview:** [interactive project page](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) — what works, architecture and roadmap at a glance &nbsp;·&nbsp; 📖 **[Léelo en español →](README.es.md)**
+🔎 **Live overview:** [interactive project page](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) — what works, architecture and roadmap at a glance &nbsp;·&nbsp; 📖 **[Léelo en español →](SERVER.es.md)**
 
 ## Documentation
 
-**[📚 Documentation hub](docs/README.md)** — living docs with reading paths by
+**[📚 Documentation hub](README.md)** — living docs with reading paths by
 audience (new / operator / admin / developer / auditor / OT). Start there, or jump to:
 
-- **[Sysadmin Guide — how it works](docs/SYSADMIN-GUIDE.md)** — best first read: what PAMv1 does, how the pieces fit, and copy-paste `curl`/`ssh` recipes. The mental model + runbook.
-- **[User Guide](docs/USER-GUIDE.md)** — operators / auditors / approvers: signing in, connecting through the proxy, per-role abilities.
-- **[Administrator Guide](docs/ADMIN-GUIDE.md)** — the full reference: deploy, configure (every flag), manage targets / credentials / users / roles, break-glass, logging & audit.
-- **Architecture & code** — **[high level](docs/ARCHITECTURE-HIGH-LEVEL.md)**, **[low level](docs/ARCHITECTURE-LOW-LEVEL.md)** (the fullest map), **[code-derived diagrams](docs/ARCHITECTURE-DIAGRAMS.md)** (CI-enforced current), and the **[Code Guide](docs/CODE-GUIDE.md)** (narrative walkthrough — for contributors).
-- **Security & ops** — **[Security Gaps](docs/SECURITY-GAPS.md)** (self-audit) · **[Protocols & Crypto](docs/PROTOCOLS-AND-CRYPTO.md)** (every protocol and cipher, and where verification is opt-in) · **[Requirements](docs/REQUIREMENTS.md)** · **[Ports & Flows](docs/PORTS-AND-FLOWS.md)** · **[Backup & Restore](docs/BACKUP-AND-RESTORE.md)** · **[External-Infra Gaps](docs/EXTERNAL-INFRA-GAPS.md)**.
-- **Compliance & landscape** — **[OT Deployment](docs/OT-DEPLOYMENT.md)** · **[NIS2 Compliance](docs/NIS2-COMPLIANCE.md)** · **[Related PAM projects](docs/RELATED-PROJECTS.md)** (open-source & commercial landscape).
-- **Project meta** — **[CHANGELOG.md](CHANGELOG.md)** (releases — the per-phase history stays in the roadmap) · **[CONTRIBUTING.md](CONTRIBUTING.md)** · **[SECURITY.md](SECURITY.md)** (private vulnerability reporting).
+- **[Sysadmin Guide — how it works](SYSADMIN-GUIDE.md)** — best first read: what PAMv1 does, how the pieces fit, and copy-paste `curl`/`ssh` recipes. The mental model + runbook.
+- **[User Guide](USER-GUIDE.md)** — operators / auditors / approvers: signing in, connecting through the proxy, per-role abilities.
+- **[Administrator Guide](ADMIN-GUIDE.md)** — the full reference: deploy, configure (every flag), manage targets / credentials / users / roles, break-glass, logging & audit.
+- **Architecture & code** — **[high level](ARCHITECTURE-HIGH-LEVEL.md)**, **[low level](ARCHITECTURE-LOW-LEVEL.md)** (the fullest map), **[code-derived diagrams](ARCHITECTURE-DIAGRAMS.md)** (CI-enforced current), and the **[Code Guide](CODE-GUIDE.md)** (narrative walkthrough — for contributors).
+- **Security & ops** — **[Security Gaps](SECURITY-GAPS.md)** (self-audit) · **[Protocols & Crypto](PROTOCOLS-AND-CRYPTO.md)** (every protocol and cipher, and where verification is opt-in) · **[Requirements](REQUIREMENTS.md)** · **[Ports & Flows](PORTS-AND-FLOWS.md)** · **[Backup & Restore](BACKUP-AND-RESTORE.md)** · **[External-Infra Gaps](EXTERNAL-INFRA-GAPS.md)**.
+- **Compliance & landscape** — **[OT Deployment](OT-DEPLOYMENT.md)** · **[NIS2 Compliance](NIS2-COMPLIANCE.md)** · **[Related PAM projects](RELATED-PROJECTS.md)** (open-source & commercial landscape).
+- **Project meta** — **[CHANGELOG.md](history/PAMv1-CHANGELOG.md)** (releases — the per-phase history stays in the roadmap) · **[CONTRIBUTING.md](../CONTRIBUTING.md)** · **[SECURITY.md](../SECURITY.md)** (private vulnerability reporting).
 
 ## Architecture
 
@@ -177,7 +177,7 @@ Phases 0–227 and 229–316, grouped by area. Every capability is exercised by 
 - **Session proxy with JIT injection** — operators connect through an SSH gateway; the proxy authenticates them, pulls the credential from the vault, **decrypts it only at connection time** (and only after every authorization gate passes), injects it into the upstream session and records everything. Proven end to end by an integration test where the upstream accepts *only* the vaulted password the client never possessed. Upstream host keys can be pinned (`PAM_SSH_KNOWN_HOSTS`); a jump-host/bastion path and read-only **observer** sessions are supported — and for a target PAMv1 cannot dial into at all (NAT, no inbound rule), an **outbound-only endpoint agent** (`pam-agent`, Phase 153) dials out to the SSH gateway and holds a reverse tunnel the proxy brokers the same JIT-injected, recorded session through.
 - **Windows targets (WinRM + RDP)** — run commands on Windows hosts via `POST /api/targets/{id}/winrm` (basic or NTLM) or an interactive WinRM loop through the proxy, or broker a full **RDP** desktop through [Apache Guacamole](https://guacamole.apache.org/) (`GET /api/targets/{id}/rdp` WebSocket tunnel, cert-verified by default). The **in-portal viewer is built in** — open *Work with Targets* → option 7 and the desktop renders on a canvas (the portal vendors the Guacamole JS client; guacd itself ships in the deploys). Either way the credential is injected just-in-time (AD-joined accounts work), sessions are audited, and the operator never sees the secret. The **session clipboard is gated** by `PAM_RDP_CLIPBOARD` (`allow`/`readonly`/`deny`, tightenable **per target** — strictest wins) and drive redirection is always disabled — so an RDP session can't be used as an unaudited copy-out/paste-in or file channel — and `PAM_RDP_CLIPBOARD_AUDIT` **records what actually crossed it** (direction, type, size, SHA-256; content only under an explicit opt-in, since a privileged clipboard often holds a just-copied password).
 - **Database session proxy (SQL Server)** — the TDS sibling of the PostgreSQL broker (`PAM_MSSQL_ADDR`, e.g. `:1433`): point `sqlcmd` at PAMv1 with `-U '<dbcred>@<target>'` and your PAM key as the password. Same authorization gates, the vaulted SQL login injected into the client's own LOGIN7 just-in-time, **every statement audited** — including the ones drivers send through `sp_executesql`, which a procedure-name-only parser would miss — plus recording, live monitoring, step-up and cluster-wide kill. The TDS codec is hand-rolled (no new dependency) and its tests are pinned to spec-derived byte literals; TLS is available on both legs but is **not** the default: the operator leg is encrypted only when `PAM_TLS_CERT`/`PAM_TLS_KEY` are set — until then the PAM key travels as the TDS password in cleartext — and `PAM_REQUIRE_DB_CLIENT_TLS` makes that fail closed. Proven end to end by a fake upstream that accepts *only* the vaulted secret — **interop against a real SQL Server is not yet verified**.
-- **VNC desktops** — brokered through the same [Guacamole](https://guacamole.apache.org/) path as RDP and rendered in the portal (*Work with Targets* → option 7): the vaulted VNC password is injected server-side, the session is audited and recorded, and the clipboard obeys the same gate (`PAM_RDP_CLIPBOARD`, tightenable per target) while VNC's SFTP file channel is forced off. Worth knowing what VNC itself is: plaintext RFB, **no server authentication**, and a password DES-truncated to 8 characters — which is precisely the argument for brokering it rather than exposing it (see [PROTOCOLS-AND-CRYPTO §3.5](docs/PROTOCOLS-AND-CRYPTO.md)).
+- **VNC desktops** — brokered through the same [Guacamole](https://guacamole.apache.org/) path as RDP and rendered in the portal (*Work with Targets* → option 7): the vaulted VNC password is injected server-side, the session is audited and recorded, and the clipboard obeys the same gate (`PAM_RDP_CLIPBOARD`, tightenable per target) while VNC's SFTP file channel is forced off. Worth knowing what VNC itself is: plaintext RFB, **no server authentication**, and a password DES-truncated to 8 characters — which is precisely the argument for brokering it rather than exposing it (see [PROTOCOLS-AND-CRYPTO §3.5](PROTOCOLS-AND-CRYPTO.md)).
 - **Database session proxy (PostgreSQL)** — point `psql` at PAMv1 (`PAM_DB_ADDR`, e.g. `:5433`) with `user=<dbcred>@<target>` and your PAM key as the password; the proxy runs the same authorization gates as the SSH proxy, injects the vaulted DB credential just-in-time (upstream auth via cleartext / MD5 / **SCRAM-SHA-256**), and brokers the wire protocol — **auditing every SQL statement** (`db.query`) and recording the session. The operator never learns the database password. Proven end to end by a fake upstream that accepts *only* the vaulted secret.
 - **Session recording** — every session (stdout **and** stderr, or each SQL statement) captured in [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/), hashed with SHA-256 into a tamper-evident chain, and the hash written to the audit trail. Recording failures are audited, and `PAM_REQUIRE_RECORDING` refuses an unrecordable session outright — on the SSH, WinRM and PostgreSQL proxies **and**, since Phase 52c, on the in-portal RDP viewer and the REST WinRM endpoint, checked *before* anything reaches the target.
 - **Supervised sessions (live monitoring + command control)** — a supervisor can **watch an SSH, PostgreSQL or WinRM session live** — and the agent broker's `ssh_exec`/`winrm_exec` runs — over `GET /api/sessions/{id}/stream` (Server-Sent Events, `CapReadAudit`); the stream **ends the moment the session does**, so a quiet pane means a quiet session, not a dead one. In an HA deployment both the session **listing and the watch are cluster-wide** (Phase 55): the request can land on any replica, and the hosting replica relays a watched session's output over the store — only while someone is actually watching. A regex denylist (`PAM_COMMAND_DENY_FILE`) **blocks a dangerous command before it reaches the target** on the exec, WinRM and SQL paths — refused and audited (`command.blocked`). A deny file that yields no usable patterns is **fatal at startup** rather than a silently disabled control, so an unmounted ConfigMap fails loudly. Interactive SSH shells use read-only observer mode instead.
@@ -208,7 +208,7 @@ Phases 0–227 and 229–316, grouped by area. Every capability is exercised by 
 - **AS/400 management console** — a full role-aware console in green phosphor: Sign On, a numbered main menu, and menu-driven `Work with…` screens for targets & grants, credentials (reveal/check-out/rotate/reconcile), active sessions (live monitor + kill + a **live watch pane**), 4-eyes access requests (ticket, N-of-M approvals, scheduled windows), users & profiles, MFA, discovery, reconciliation, audit (filter + CSV export), break-glass, **permission profiles**, **system configuration**, **effective config + IaC export**, **application secrets**, **safes**, **certification campaigns**, **risk analytics**, **session-recording replay**, the two human decision points (**approve an agent's parked tool call** · **decide a paused statement**), **vendors & contract grants**, **operator SSH certificates**, **identity blast radius**, **login sessions**, **AI-agent keys** and **delegated agent tokens (RFC 8693)** — numeric options (`2=Change`, `4=Delete`, `5=Display`), F-keys, scanlines. Every shipped capability is operable from the console; nothing is curl-only. It is **keyboard-first** (the mouse is optional): focus lands on each screen's field, `Esc` goes back, `↑/↓` move between rows. The menu shows only what your role permits.
 
 <p align="center">
-  <img src="docs/img/portal-app-secrets.svg" alt="Work with application secrets — the 5250 console screen" width="720">
+  <img src="img/portal-app-secrets.svg" alt="Work with application secrets — the 5250 console screen" width="720">
   <br><em>Menu 15 — Work with application secrets</em>: mint app identities and grant them individual credentials (Tier-4).</em>
 </p>
 
@@ -231,15 +231,15 @@ PAM for AI agents — the same chokepoint, extended to autonomous tools. Opt-in 
 - **Access certification with real separation of duties** — periodic campaigns snapshot who has access to what; a dedicated `approver` certifies or revokes each item **without** holding any access-granting capability, and the principal who *created* a grant cannot certify it themselves (revoking your own grant stays allowed — it only reduces access). Campaigns can be **scoped** (by safe or subject) and **scheduled/recurring**, items carry a per-item **reviewer assignment**, and reviewers are **nudged before a campaign lapses** (Phases 68–70).
 - **Identity blast radius (CIEM)** — a read-only AWS IAM effective-permission evaluator over a normalized identity graph: escalation-path traversal, toxic-combination findings, and remediation-as-code that names the earliest edge to cut.
 - **Privileged threat analytics** — an explainable behavioral risk scorer over the audit trail (named signals, per-signal caps, re-alert cooldown), **history-aware** since Phase 86: a baseline built from the window preceding the scored one powers a **new-target novelty** signal that stays silent without history (a new joiner is not an anomaly) and a **peer-outlier** signal measured against the group median. The automated response acts only on the actor's own activity and has two rungs: **revoke logins** so the next action re-authenticates (`PAM_ANALYTICS_AUTO_STEPUP`) and **kill live sessions** (`PAM_ANALYTICS_AUTO_KILL`).
-- **OT hardening** — per-zone **protocol allowlists** (`PAM_ALLOWED_PROTOCOLS`), read-only **observer** sessions, and an **air-gap mode** (`PAM_OT_AIRGAP`) that makes zero outbound calls. See the [OT Deployment Guide](docs/OT-DEPLOYMENT.md) and the [NIS2 Compliance Pack](docs/NIS2-COMPLIANCE.md).
+- **OT hardening** — per-zone **protocol allowlists** (`PAM_ALLOWED_PROTOCOLS`), read-only **observer** sessions, and an **air-gap mode** (`PAM_OT_AIRGAP`) that makes zero outbound calls. See the [OT Deployment Guide](OT-DEPLOYMENT.md) and the [NIS2 Compliance Pack](NIS2-COMPLIANCE.md).
 
 ### Storage & operations
 
 - **PostgreSQL storage** via [pgx](https://github.com/jackc/pgx) with embedded, versioned migrations; an in-memory store for tests and demos; optional **[CloudNativePG](https://cloudnative-pg.io/) HA**.
 - **Observability** — a dependency-free [Prometheus](https://prometheus.io/) `/metrics` endpoint (request counts by status, audit volume, break-glass use, rotations, active-sessions gauge), plus a health/readiness split (`/healthz` liveness, `/readyz` checks the database).
-- **IaC deployment** — [Docker](https://docs.docker.com/) (distroless, non-root), [docker-compose](https://docs.docker.com/compose/) with hardened Postgres, [Kubernetes](https://kubernetes.io/) manifests under the restricted Pod Security Standard, a **[Helm chart](deploy/helm/pamv1)**, and a [Terraform](https://developer.hashicorp.com/terraform) module. The release pipeline builds by digest with an **[SBOM](https://www.cisa.gov/sbom), [cosign](https://docs.sigstore.dev/) keyless signature and SLSA provenance** — see [Verifying a release](#verifying-a-release). *Current release: **[v0.0.82](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)** (2026-12-04; first was v0.10.0) — the signed image is public at `ghcr.io/morandeirachema/pamv1:0.0.82`, which is what every manifest here pins, so the published-artifact paths below work.*
-- **Encrypted secrets in git** — the Kubernetes secret manifest can be sealed with **[SOPS](https://github.com/getsops/sops) + [age](https://age-encryption.org/)**: values are encrypted while `kind`/`metadata` stay reviewable, decrypted at deploy time (`sops -d | kubectl apply -f -`, plaintext never on disk) or natively by Flux / Argo / helm-secrets — so secrets live in the **same IaC repo** without leaking. See **[deploy/k8s/sops/](deploy/k8s/sops/)**.
-- **Or source secrets from CyberArk Conjur** — as a runtime alternative to SOPS, set `PAM_CONJUR_URL` and PAMv1 fetches its own bootstrap secrets (master key, API key, DB URL, …) from **[Conjur](https://github.com/cyberark/conjur)** at startup, authenticating with a host API key or a **Kubernetes `authn-jwt`** projected token — so no bootstrap secret lives in Git at all. With `PAM_CONJUR_REFRESH_MIN` (Phase 78), the secrets that can honestly change on a running server (`PAM_API_KEY`, `PAM_BREAK_GLASS_KEY_HASH`) are **re-read periodically without a restart**; the KEK, database URL and audit-chain keys stay pinned to a restart by design. Both mechanisms ship; SOPS stays the zero-dependency default. See **[deploy/k8s/conjur/](deploy/k8s/conjur/)**.
+- **IaC deployment** — [Docker](https://docs.docker.com/) (distroless, non-root), [docker-compose](https://docs.docker.com/compose/) with hardened Postgres, [Kubernetes](https://kubernetes.io/) manifests under the restricted Pod Security Standard, a **[Helm chart](../deploy/helm/pamv1)**, and a [Terraform](https://developer.hashicorp.com/terraform) module. The release pipeline builds by digest with an **[SBOM](https://www.cisa.gov/sbom), [cosign](https://docs.sigstore.dev/) keyless signature and SLSA provenance** — see [Verifying a release](#verifying-a-release). *Current release: **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)** (2026-12-04; first was v0.10.0) — the signed image is public at `ghcr.io/morandeirachema/pamv1:0.0.82`, which is what every manifest here pins, so the published-artifact paths below work.*
+- **Encrypted secrets in git** — the Kubernetes secret manifest can be sealed with **[SOPS](https://github.com/getsops/sops) + [age](https://age-encryption.org/)**: values are encrypted while `kind`/`metadata` stay reviewable, decrypted at deploy time (`sops -d | kubectl apply -f -`, plaintext never on disk) or natively by Flux / Argo / helm-secrets — so secrets live in the **same IaC repo** without leaking. See **[deploy/k8s/sops/](../deploy/k8s/sops/)**.
+- **Or source secrets from CyberArk Conjur** — as a runtime alternative to SOPS, set `PAM_CONJUR_URL` and PAMv1 fetches its own bootstrap secrets (master key, API key, DB URL, …) from **[Conjur](https://github.com/cyberark/conjur)** at startup, authenticating with a host API key or a **Kubernetes `authn-jwt`** projected token — so no bootstrap secret lives in Git at all. With `PAM_CONJUR_REFRESH_MIN` (Phase 78), the secrets that can honestly change on a running server (`PAM_API_KEY`, `PAM_BREAK_GLASS_KEY_HASH`) are **re-read periodically without a restart**; the KEK, database URL and audit-chain keys stay pinned to a restart by design. Both mechanisms ship; SOPS stays the zero-dependency default. See **[deploy/k8s/conjur/](../deploy/k8s/conjur/)**.
 
 ### WALLIX-parity pass (Phases 266–283)
 
@@ -297,7 +297,7 @@ disable the proxy with `PAM_SSH_ADDR=off`.
 
 ## Roadmap
 
-Every phase (0–94) has shipped — full per-phase detail in **[ROADMAP.md](ROADMAP.md)**:
+Every phase (0–94) has shipped — full per-phase detail in **[ROADMAP.md](history/PAMv1-ROADMAP.md)**:
 
 | Phase | Theme | Status |
 |---|---|---|
@@ -373,7 +373,7 @@ Every phase (0–94) has shipped — full per-phase detail in **[ROADMAP.md](ROA
 | 61 | A dependent account names the credential that manages it (propagation stops logging in as the account it rotates) | ✅ shipped |
 
 The table stops at 61 to stay readable; **phases 62–283 shipped just as
-completely** (each has its own section in [ROADMAP.md](ROADMAP.md)): the first
+completely** (each has its own section in [ROADMAP.md](history/PAMv1-ROADMAP.md)): the first
 release wave and its reviews (62–66), the token-exchange console screen (67),
 certification-campaign depth — scoping, scheduling, per-item reviewers,
 reminders (68–70), a console safety net (71), the store recomposed on role
@@ -389,8 +389,8 @@ SFTP read-only containment gap and confirmed the vault, database proxies and
 broker four-eyes sound; then a refactor and hardening arc (96–108), the
 feature passes of Tiers 5–10 (from content-searchable recordings, 110, to
 portable recording archives, 283) and their reviews, then Tiers 11–14 against the 2026 Magic Quadrant Leaders (292–315) and the audit of them — released steadily as **v0.10.0 → v0.0.82** (the numbering moved to 0.0.x at v0.0.77). Releases
-are recorded in **[CHANGELOG.md](CHANGELOG.md)**; the honest remainder lives in
-**[ROADMAP.md → What is left](ROADMAP.md#what-is-left-)**.
+are recorded in **[CHANGELOG.md](history/PAMv1-CHANGELOG.md)**; the honest remainder lives in
+**[ROADMAP.md → What is left](history/PAMv1-ROADMAP.md#what-is-left-)**.
 
 ## Coverage vs. commercial PAM (CyberArk, Wallix, …)
 
@@ -440,7 +440,7 @@ Three of the five Tier-3 gaps are closed (Zero Standing Privilege, threat
 analytics, and the cloud-CIEM blast-radius **engine**); connector breadth and web/SaaS
 proxying — plus **live** CIEM ingestion and short-lived cloud-credential brokering —
 each still require external infrastructure or an account to build and verify honestly,
-catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)**.
+catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)**.
 
 ### Tier 4 — ecosystem
 
@@ -456,7 +456,7 @@ catalogued in **[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)**.
   Secrets Manager / Azure Key Vault (a cloud account) · SSH-key fleet discovery at
   scale (a real host fleet) · thick-app connection components (auto-login into SSMS /
   Toad / vSphere via RDP RemoteApp — Windows RemoteApp hosts). See
-  [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md).
+  [docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
 ### Tier 5 — audit & session depth (2026-08-12 gap research)
 
@@ -510,7 +510,7 @@ each phase ships, not pre-declared as a block.
 | ~~**Agent policy that cannot be bypassed by omission**~~ **✅ shipped (Phase 163)** | Argument-level authorization that means what it says — the guard shape every vendor's agent-policy documentation shows, and the one OWASP's excessive-agency guidance assumes works | The sharpest defect the broker-aimed research turned up, and it was in the operator-facing direction, which is worse because it produced rules that *read* correctly. A `not`/`not_in` condition was satisfied by an **absent** argument, and `list_credentials` lists **every** credential when its optional `target` is omitted — so the natural guard `when: { args.target: { not_in: [vault-prod] } }` admitted exactly the call it existed to stop. **The rule reads as a restriction and was defeated by sending less data**: no injection, no stolen credential, just a smaller JSON object. Every operator now requires the argument to be present, `present: true|false` expresses absence deliberately (it is how you write "the unscoped, list-everything form is not allowed"), and tool arguments are checked against the tool's own declared schema *before* policy sees them — an undeclared argument is refused rather than ignored, a missing required one no longer arrives as an empty string, a wrong type can no longer make a rule match one thing while the tool does another, and a supplied-but-empty string is refused because `""` is *present* to policy but means "no filter" to the tool. MCP clients are now told the truth too: `tools/list` advertises `required`, and a denial comes back `isError: true` instead of reading as a success |
 | ~~**Bounded agent output + a transcript for every brokered command**~~ **✅ shipped (Phase 165)** | Output limits on agent tool calls and a durable record of what each returned — resource control every vendor's agent gateway ships, and the evidence trail an auditor assumes exists | Arguments had been capped since Phase 13; results never were, which is the wrong way round when the caller is a language model. Building it found a third, larger hole nobody had named: the SSH exec primitive read remote output with **no bound at all** — and it backs the broker's `ssh_exec`, account discovery, rotation verification and the post-session forensics pull, so a policy-allowed `cat /var/log/huge` was a memory-exhaustion vector against the PAM host itself. Now bounded at 4 MiB (matching the WinRM path, which has had exactly that cap since Phase 13 — the asymmetry was the tell), plus `PAM_BROKER_MAX_RESULT_BYTES` on what reaches the agent, where a megabyte of attacker-influenced log text is both a cost and a prompt-injection surface. Truncated, never refused: by the time a result exists the command has already run, so failing would hide the output and keep the side effect — and a **secret-bearing result is never truncated**, because a secret cut in half is not a smaller secret, it is a broken one. `ssh_exec` also finally writes a `.ssh.log` transcript, the last brokered path without one (WinRM since 13, Kubernetes since 155, forensics since 157, human SSH sessions since Phase 2), which is what makes capping the agent's copy honest rather than lossy. And a truncated read is now **reported, never inferred from silence**: a shortened `/etc/passwd` parses perfectly and simply lists fewer accounts, so account discovery marks the scan `partial` instead of filing a clean bill of health |
 | ~~**Cumulative budgets for AI agents**~~ **✅ shipped (Phase 167)** | A total cap on how much an agent may do, not just how fast — the spend/usage limit every AI-agent gateway ships, and the "resource ceiling" agentic-risk guidance assumes exists | The only volume control was an opt-in per-minute rate limit, which bounds a burst and nothing else: an agent capped at 60 calls a minute may still make **86,400 privileged tool calls a day**, and nobody chose that number — it is what falls out of the only knob that existed. `PAM_BROKER_BUDGET_PER_DAY` plus a per-agent override answers the question a rate limit cannot: *how much, in total?* Four decisions worth knowing: the window is a **rolling 24 hours**, not a calendar day, because a calendar reset hands every agent a predictable instant at which its quota refills — exactly when queued work would land — and forces a timezone choice about something unrelated to anyone's working day; usage is counted **from the audit trail itself**, so the number an operator reads and the number the gate enforces cannot drift, and only `executed` and `resumed` calls count, since letting refusals burn quota would mean a misconfigured agent exhausts itself and then a legitimate call is refused for the wrong reason; the check bounds **new work only**, so collecting the result of a call a human already approved is never withheld; and it **fails closed**, which sounds harsh for a resource control until you notice the count is read from the trail, so if it cannot be read the call could not have been audited either. An explicit per-agent `0` is a deliberate hard stop, kept distinct from "unset" — a distinction the first implementation got wrong and a test caught |
-| ~~**Kernel-level session forensics**~~ **✅ shipped as post-session reconstruction (Phase 157)** — *the planned eBPF mechanism is architecturally impossible for a proxy; see below* | Forensic reconstruction of what actually ran inside a PTY, defeating base64-obfuscated and disabled-echo evasion after the fact (Teleport's Enhanced Session Recording) | **The go/no-go killed the mechanism, not the outcome.** Teleport can attach eBPF probes because its SSH service *is* the sshd on the node; PAMv1 is a proxy, so an operator's shell runs in the TARGET's kernel and a probe on the PAMv1 host would observe **zero** events per session (verified: no `os/exec` anywhere in the production paths). That is a permanent limitation of brokering, documented in [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md), not a to-do. What ships delivers the same outcome by the only mechanism a proxy has: when an interactive SSH session ends, PAMv1 runs ONE fixed, read-only command over that target's own vaulted credential on a fresh connection, pulls the **target's own kernel audit records**, filters them to that session's window, and stores them beside the recording as a hash-chained, replayable artifact — so `echo …| base64 -d | sh` still leaves a record of the decoded `curl …` that actually ran, and `stty -echo` hides nothing. auditd's hex and chunked argv encodings are decoded (that is exactly where an obfuscated command line lives); "the target could not tell us" (no auditd, no permission) is an audited **finding**, never silence; a Zero Standing Privilege session is refused loudly rather than minting a second certificate after the approval was consumed; PAMv1's own literal still obeys command control. Audit-only, interactive SSH only, off by default (`PAM_SESSION_FORENSICS`), and only as trustworthy as the target's own logs — which the artifact says out loud |
+| ~~**Kernel-level session forensics**~~ **✅ shipped as post-session reconstruction (Phase 157)** — *the planned eBPF mechanism is architecturally impossible for a proxy; see below* | Forensic reconstruction of what actually ran inside a PTY, defeating base64-obfuscated and disabled-echo evasion after the fact (Teleport's Enhanced Session Recording) | **The go/no-go killed the mechanism, not the outcome.** Teleport can attach eBPF probes because its SSH service *is* the sshd on the node; PAMv1 is a proxy, so an operator's shell runs in the TARGET's kernel and a probe on the PAMv1 host would observe **zero** events per session (verified: no `os/exec` anywhere in the production paths). That is a permanent limitation of brokering, documented in [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md), not a to-do. What ships delivers the same outcome by the only mechanism a proxy has: when an interactive SSH session ends, PAMv1 runs ONE fixed, read-only command over that target's own vaulted credential on a fresh connection, pulls the **target's own kernel audit records**, filters them to that session's window, and stores them beside the recording as a hash-chained, replayable artifact — so `echo …| base64 -d | sh` still leaves a record of the decoded `curl …` that actually ran, and `stty -echo` hides nothing. auditd's hex and chunked argv encodings are decoded (that is exactly where an obfuscated command line lives); "the target could not tell us" (no auditd, no permission) is an audited **finding**, never silence; a Zero Standing Privilege session is refused loudly rather than minting a second certificate after the approval was consumed; PAMv1's own literal still obeys command control. Audit-only, interactive SSH only, off by default (`PAM_SESSION_FORENSICS`), and only as trustworthy as the target's own logs — which the artifact says out loud |
 | ~~**Kubernetes as a target**~~ **✅ shipped, discrete operations (Phase 155)** | Broker and audit access to Kubernetes clusters — the one finding Teleport and StrongDM reported independently, and absent from PAMv1's own connector-breadth gap list | A `kubernetes` target is a cluster's **API server**, not a host, so there is no session to proxy: `POST /api/targets/{id}/kubectl` brokers ONE discrete operation at a time — `get`, `logs`, `apply` (server-side apply, `fieldManager=pamv1`) and `delete` — with a vaulted service-account token (`k8s_token`) injected just-in-time as the request's bearer header and never shown to the operator. Same gates as every other brokered command (protocol policy, grants/safes, four-eyes approval, vendor contract, session cap + live registry, IP allowlist and device posture), same command control (the canonical `kubectl …` line is what your deny/allow patterns match, so `^kubectl delete` can be forbidden fleet-wide), same `.k8s.log` transcript hashed into the audit trail, same withheld-result contract if the audit write fails. What the token may do inside the cluster is the **cluster's own RBAC** — a refusal there comes back as its own `403` in the envelope, an answer rather than a PAMv1 error. The client is hand-rolled (HTTPS + JSON, no `client-go`) and takes the API version explicitly instead of walking discovery, so one operation is one request and CRDs work immediately; every value that becomes a URL path segment is validated against Kubernetes' own naming rules first. Console: *Work with Targets* option 6. `exec`/`attach`/`port-forward` (multiplexed SPDY streams with no audit-parsing precedent here), client-certificate credentials and discovery are deliberate v1 exclusions; not verified against a real cluster in this environment |
 | ~~**Windows session probe**~~ **✅ shipped (Phase 266)** | Telemetry and blocking *inside* a brokered RDP session — which programs the operator runs and where they connect, with block rules for both (EDR-style sensors; the desktop counterpart of command control) | The same `pam-agent`, `PAM_AGENT_MODE=probe`, launched at log-on inside the operator's Windows session **with that user's own token**: it reports the session's processes and connections over one channel pam-server opens toward it and ends what the rules match — only what the user could end, no firewall rules, audited per enforcement, never a containment boundary. Menu 34; `/api/probes*`, `/api/probe-rules*` |
 | ~~**Outbound-only endpoint agent**~~ **✅ shipped (Phase 153)** | Jump Client-style reachability for endpoints PAMv1 can never dial into — NAT'd branch boxes, CGNAT'd contractor laptops, hosts with no inbound rule (BeyondTrust) | A third binary, `cmd/pam-agent` (static Release assets for linux amd64/arm64), dials OUT to the existing `:2222` SSH listener as `endpoint-agent:<name>` with its own bearer key (hash stored, `PAM_ENDPOINT_AGENTS_ENABLED`), holds an RFC 4254 reverse tunnel, and the proxy opens streams back through it as the target's "dial" — the ordinary upstream SSH handshake, JIT injection, recording, monitoring and every admission gate then run unchanged inside the tunnel. The client half was free (x/crypto already implements `ssh -R`'s mechanism); the server half was the real work: pam-server used to discard every SSH global request and now accepts exactly one `tcpip-forward` from an agent-class identity while refusing every channel that identity opens. Boundaries decided up front: the agent alone chooses the ONE local address it exposes (a compromised pam-server cannot aim it), pins pam-server's host key or refuses to run, carries nothing toward PAMv1; a bound target is tunnel-or-nothing, never a silent direct fallback; one live agent per target, revoke kicks the tunnel; per replica (list every replica); SSH targets only, no gateway/"Jumpoint" mode. Console menu 28. Proven with the real agent library against a real upstream sshd through the tunnel; not verified across a real NAT |
@@ -597,7 +597,7 @@ is not repeated; what needs infrastructure this repository cannot exercise
 honestly (X.509 and Kerberos login, RemoteApp/AppDriver publishing and RDS
 clusters, the twenty rotation plugins, external vault plugins, the WAAPM
 client, OCR, SNMP, appliance replication, licensing) stays in
-[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) or is a scope
+[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) or is a scope
 decision. Two facts the pass established in PAMv1's favour: the material
 describes no FIDO2/WebAuthn anywhere and two factors at most, and Bastion's
 audit data is not replicated across nodes. Rows are struck as phases ship.
@@ -671,7 +671,7 @@ workflow, `.github/workflows/vendor-watch.yml` (Phase 299), checks whether
 these vendors have published release notes since the date above and opens
 an issue when they have, when the next Magic Quadrant is due, or when the
 last pass is more than 90 days old. It reads nothing itself; what it finds
-becomes the next tier — as it did, the same day, for Tier 12. See [CONTRIBUTING](CONTRIBUTING.md#keeping-up-with-the-market). Idira's pages are product
+becomes the next tier — as it did, the same day, for Tier 12. See [CONTRIBUTING](../CONTRIBUTING.md#keeping-up-with-the-market). Idira's pages are product
 marketing: they name capabilities and seldom mechanisms, so a row cites Idira
 only where the mechanism is stated.
 
@@ -681,7 +681,7 @@ What needs infrastructure this repository cannot exercise honestly — just-in-t
 cloud entitlements on AWS/Azure/GCP, external vaults governed in place
 (HashiCorp Vault, the cloud secret managers), endpoint agents that remove
 local administrator rights, discovery of AI agents across SaaS — stays in
-[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) or under the
+[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) or under the
 non-goal below. Delinea's AI approval agent (*IRIS Authorization*, private
 preview) is a scope decision: an approval PAMv1 cannot explain rule by rule
 is not one it will make.
@@ -713,7 +713,7 @@ struck as phases ship.
 
 A seventh pass, and the first one **started by the watch** rather than by a
 person: the weekly workflow of Phase 299 opened
-[issue #508](https://github.com/morandeirachema/PAMv1/issues/508) for three
+issue #508 (in the PAMv1 repository, before the move to PAMv2) for three
 release notes nobody had read. Tier 11 read BeyondTrust's Pathfinder,
 Privileged Remote Access and Password Safe notes and not its
 threat-detection line, Identity Security Insights —
@@ -728,7 +728,7 @@ Insights is a detection product over *other* systems — Okta, Entra ID, AWS —
 and most of these three releases is graph coverage of those tenants: Okta
 admin roles, API tokens and federation trust, Amazon Bedrock AgentCore
 gateways and runtimes, cross-cloud escalation chains. That is
-[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) territory: PAMv1's
+[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) territory: PAMv1's
 blast-radius engine (Phase 31) evaluates AWS IAM from a supplied graph and
 holds no connector to anybody's tenant. *PathfinderAI* (early access, US
 only), a natural-language assistant over the findings, is the same scope
@@ -778,7 +778,7 @@ Fall 2026, and no Leader announcement is dated after the Tier 12 pass.
 Most of it is coverage of other systems — Claude Enterprise, CrowdStrike
 Next-Gen SIEM, Entra device-code phishing, Azure managed-identity paths,
 Bedrock and Claude Platform API keys, per-team workspaces — which is
-[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) territory, as in
+[docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) territory, as in
 Tier 12. Insights 26.06's AI explanations are the standing scope decision:
 PAMv1 ships no language model. Pathfinder's directory sign-in is what Phase
 3b already does, its language selection does not apply to a 5250 console,
@@ -844,7 +844,7 @@ One thing those updates describe is **not** a row, and Phase 315 was wrong to
 list it as one. Secure AI Agents' Identity Broker sits in front of *other*
 MCP servers — a policy of user × agent × tool, OAuth apps registered by DCR,
 every call audited (2 August and 2 September 2026). That is the egress-proxy
-shape [ROADMAP](ROADMAP.md#what-is-left-) has recorded as out of scope since
+shape [ROADMAP](history/PAMv1-ROADMAP.md#what-is-left-) has recorded as out of scope since
 the August agent-broker research: PAMv1 is an MCP **server** that executes
 its own tools under policy (Phases 13, 27), not a gateway to someone else's.
 Idira shipping one is a reason to look at that decision again, which is the
@@ -861,21 +861,21 @@ vault + proxy chokepoint, and is **out of scope** by design.
 
 Every phase through 316 has shipped (228 recorded an investigation, not a
 feature; see ROADMAP §3d) and the 2026-07 and 2026-08 security self-audits
-are closed ([docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md)).
-**[v0.10.0](https://github.com/morandeirachema/PAMv1/releases/tag/v0.10.0)** — the
+are closed ([docs/SECURITY-GAPS.md](SECURITY-GAPS.md)).
+**[v0.10.0](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.10.0)** — the
 first signed release — met the last of the four beta criteria on 2026-07-28, and
-**[v0.11.0](https://github.com/morandeirachema/PAMv1/releases/tag/v0.11.0)**
+**[v0.11.0](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.11.0)**
 (2026-08-07) brought the pinned image back in step with the tree — 0.10.0 was tagged
 two days before the 2026-07-30 sweep's fixes landed, so for a week every manifest
 pinned a build that predated them — and
-**[v0.11.2](https://github.com/morandeirachema/PAMv1/releases/tag/v0.11.2)** and
+**[v0.11.2](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.11.2)** and
 **every release since** has kept it there — each cut without letting fixes bank
 indefinitely on an unpinned `main`, most recently
-**[v0.0.82](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)**. The full list is in
-[CHANGELOG.md](CHANGELOG.md).
+**[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)**. The full list is in
+[CHANGELOG.md](history/PAMv1-CHANGELOG.md).
 
 What is left is consolidated in
-**[ROADMAP.md → What is left](ROADMAP.md#what-is-left-)**. The in-process
+**[ROADMAP.md → What is left](history/PAMv1-ROADMAP.md#what-is-left-)**. The in-process
 follow-ons that sat there — campaign, ticket-gate, config and analytics depth,
 a per-consumer management credential for dependent-account propagation, a
 console screen for the Phase 57 token exchange, richer deploy examples — have
@@ -885,18 +885,18 @@ recording (59). Open today: the unstruck rows of Tiers 8–10 above, a few named
 follow-ons of the agent broker (ROADMAP §3b), and the flaky test Phase 228 is
 investigating. Anything needing external infrastructure or
 a paid account stays honestly catalogued in
-[EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) rather than being faked.
+[EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.
 
-**All four Tier-1 gaps and all three Tier-2 gaps are closed** (including one-time access, Phase 26), **three of the five Tier-3 gaps** (Zero Standing Privilege, privileged threat analytics, and the identity blast-radius / CIEM engine), and the **first Tier-4 gap** (the application-secrets API). The rest of Tier 3 (connector breadth, *live* cloud-CIEM ingestion, web proxying) and Tier 4 (Terraform provider, Secrets-Hub sync-out, SSH-key fleet discovery, thick-app components) are the next frontier — each gated on external infrastructure or accounts, catalogued in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md).
+**All four Tier-1 gaps and all three Tier-2 gaps are closed** (including one-time access, Phase 26), **three of the five Tier-3 gaps** (Zero Standing Privilege, privileged threat analytics, and the identity blast-radius / CIEM engine), and the **first Tier-4 gap** (the application-secrets API). The rest of Tier 3 (connector breadth, *live* cloud-CIEM ingestion, web proxying) and Tier 4 (Terraform provider, Secrets-Hub sync-out, SSH-key fleet discovery, thick-app components) are the next frontier — each gated on external infrastructure or accounts, catalogued in [docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
 ## Quickstart
 
-> **Run specs** (ports, resource requests/limits, Docker/Kubernetes versions, PostgreSQL, storage, sizing) live in **[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)**.
+> **Run specs** (ports, resource requests/limits, Docker/Kubernetes versions, PostgreSQL, storage, sizing) live in **[docs/REQUIREMENTS.md](REQUIREMENTS.md)**.
 
 ### Virtual appliance (VirtualBox / VMware)
 
 The whole thing as one importable VM — Debian 13, PostgreSQL, the binary and the
-full source tree. Built by [`deploy/ova/build.sh`](deploy/ova/) with QEMU and no
+full source tree. Built by [`deploy/ova/build.sh`](../deploy/ova/) with QEMU and no
 root, VirtualBox or Packer required:
 
 ```bash
@@ -911,7 +911,7 @@ VBoxManage startvm pamv1-appliance --type headless
 No secret is baked into the image: the vault master key, admin key, database
 password and SSH host keys are all generated on **first boot**, so two imports of
 the same OVA never share a root of trust. See
-[deploy/ova/README.md](deploy/ova/README.md).
+[deploy/ova/README.md](../deploy/ova/README.md).
 
 ### Local demo (no database)
 
@@ -927,7 +927,7 @@ export PAM_DATABASE_URL=memory
 
 ### docker-compose (with hardened PostgreSQL)
 
-The Docker/compose files live under [`deploy/docker/`](deploy/docker/):
+The Docker/compose files live under [`deploy/docker/`](../deploy/docker/):
 
 ```bash
 cd deploy/docker
@@ -982,7 +982,7 @@ terraform apply \
 
 The essentials — the full set of `PAM_*` variables (KEK providers, AD/Entra/OIDC, WinRM/RDP,
 OT, rotation, alerting, the agent broker) is tabulated in
-**[docs/ARCHITECTURE-LOW-LEVEL.md](docs/ARCHITECTURE-LOW-LEVEL.md#4-configuration-env-pam_)**.
+**[docs/ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md#4-configuration-env-pam_)**.
 Identity/SSO/policy keys are additionally editable at runtime from the console (Phase 12);
 bootstrap and transport keys below stay environment-only.
 
@@ -1052,18 +1052,18 @@ kubectl -n pamv1 exec deploy/pamv1 -- /pam-server -version   # → pam-server 0.
 curl -s http://pamv1:8080/metrics | grep pam_build_info      # same, for monitoring
 ```
 
-**Status:** **[v0.0.82](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)
+**Status:** **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)
 was released on 2026-12-04**, and every manifest here pins its tag, `0.0.82` — image
 digest
 `sha256:817a3de7442ea8c0d3b9c46dab570a1164e971d30e0f3a052592a2ee0fe8c74e`, public
 (anonymous pull verified). A tag can be pushed again; a digest cannot, so for
 production pin the digest instead: `image.digest` in the Helm chart, or
 `ghcr.io/morandeirachema/pamv1@sha256:…` in a manifest. Every release's digest is
-in [CHANGELOG.md](CHANGELOG.md) and at the top of its release notes, with the
+in [CHANGELOG.md](history/PAMv1-CHANGELOG.md) and at the top of its release notes, with the
 `cosign verify` line for that exact image. (`v0.11.1` is a source tag only: its pipeline failed
 before the push, and it stays where it is because the Go module proxy had already
 cached it.) The first release was
-**[v0.10.0](https://github.com/morandeirachema/PAMv1/releases/tag/v0.10.0)** on
+**[v0.10.0](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.10.0)** on
 2026-07-28 (digest
 `sha256:ab2a5fa5db27fae805f9096dfdf526497ddff4cc3774b33469ab108b98637b39`). Each
 release publishes its cosign signature, SPDX SBOM attestation and SLSA provenance
@@ -1093,11 +1093,11 @@ For higher assurance, split the emergency key into **M-of-N [Shamir shares](http
 
 ## OT / industrial environments
 
-PAMv1 drops into [IEC 62443](https://www.isa.org/standards-and-publications/isa-standards/isa-iec-62443-series-of-standards)-oriented architectures: the session proxy lives in the industrial DMZ (Purdue level 3.5) as the **only** IT→OT path, with air-gap-friendly operation, per-cell protocol allowlists, approval windows and recorded vendor access. Details in the [OT Deployment Guide](docs/OT-DEPLOYMENT.md).
+PAMv1 drops into [IEC 62443](https://www.isa.org/standards-and-publications/isa-standards/isa-iec-62443-series-of-standards)-oriented architectures: the session proxy lives in the industrial DMZ (Purdue level 3.5) as the **only** IT→OT path, with air-gap-friendly operation, per-cell protocol allowlists, approval windows and recorded vendor access. Details in the [OT Deployment Guide](OT-DEPLOYMENT.md).
 
 ## NIS2
 
-For entities under [Directive (EU) 2022/2555 (NIS2)](https://eur-lex.europa.eu/eli/dir/2022/2555/oj), PAMv1 targets the Art. 21 risk-management measures — full mapping in the **[NIS2 Compliance Pack](docs/NIS2-COMPLIANCE.md)**:
+For entities under [Directive (EU) 2022/2555 (NIS2)](https://eur-lex.europa.eu/eli/dir/2022/2555/oj), PAMv1 targets the Art. 21 risk-management measures — full mapping in the **[NIS2 Compliance Pack](NIS2-COMPLIANCE.md)**:
 
 | NIS2 Art. 21(2) | PAMv1 |
 |---|---|
@@ -1122,12 +1122,12 @@ Helm lint and chart renders with `kubeconform` over every manifest, Terraform
 `fmt`/`validate` of both modules, a check that the committed SOPS examples really
 are encrypted, and a check that the **code-derived architecture diagrams** are
 current. The
-[architecture low-level doc](docs/ARCHITECTURE-LOW-LEVEL.md) is the fullest map of the
+[architecture low-level doc](ARCHITECTURE-LOW-LEVEL.md) is the fullest map of the
 codebase — read it first.
 
-Contributions are welcome — the [ROADMAP](ROADMAP.md) is the best place to pick something up.
+Contributions are welcome — the [ROADMAP](history/PAMv1-ROADMAP.md) is the best place to pick something up.
 Please keep PRs small and covered by tests.
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](../LICENSE)

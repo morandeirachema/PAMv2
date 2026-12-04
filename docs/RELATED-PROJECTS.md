@@ -7,7 +7,7 @@
 > commercial offerings that are built on, or "follow", open-source cores). PAMv1
 > is an educational project, not a competitor to any of these; the per-capability
 > comparison lives in the README's
-> [coverage section](../README.md#coverage-vs-commercial-pam-cyberark-wallix-).
+> [coverage section](SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-).
 >
 > Last updated: 2026-12-01 · Reflects: the PAM landscape as of late 2026.
 >
@@ -189,7 +189,7 @@ server-side execution, a verifiable audit chain, MCP transport, SPIFFE identity)
 same chokepoint extended to **Zero Standing Privilege**, **threat analytics** and a
 **Conjur-style application-secrets API**. It is a good place to *read and learn how a PAM
 works*; it is explicitly **not** a drop-in replacement for the products above. See the
-[coverage comparison](../README.md#coverage-vs-commercial-pam-cyberark-wallix-) for the
+[coverage comparison](SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) for the
 per-capability view, and [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) for what genuinely
 needs a real account or host to build.
 

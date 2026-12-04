@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-PAMvMCP is a Privileged Access Management system in Go **for AI agents only**: an MCP server that brokers every privileged tool call an agent makes. Policy decides over the verified caller + tool + arguments; an allowed call executes server-side with the credential opened just-in-time; the agent gets only the result; every step lands in a hash-chained audit trail. It mirrors the language, architecture and conventions of [PAMv1](https://github.com/morandeirachema/PAMv1), narrowed to one requester. There is **no human session proxy**: humans administer, approve and audit.
+PAMvMCP is a Privileged Access Management system in Go **for AI agents only**: an MCP server that brokers every privileged tool call an agent makes. Policy decides over the verified caller + tool + arguments; an allowed call executes server-side with the credential opened just-in-time; the agent gets only the result; every step lands in a hash-chained audit trail. It mirrors the language, architecture and conventions of PAMv1 (now the server of PAMv2, at the repository root), narrowed to one requester. There is **no human session proxy**: humans administer, approve and audit.
 
 Built **phase by phase, every phase functional end to end**. `ROADMAP.md` fixes phase order and status and is a hard constraint. Releases are tagged `v0.1.x`, one patch per phase (v0.1.5 = Phase 7). Educational, alpha, not production-hardened.
 

@@ -3,7 +3,7 @@ id: f424b656-0851-41cd-9f74-b7fb4d910d9c
 status: experimental
 description: "An identity provider revoked a session, changed a credential, or disabled or purged an account, and PAMvMCP refused the tokens it concerns, withdrew their parked calls and revoked their delegations."
 references:
-  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMvMCP
 date: 2026-12-01
 tags:

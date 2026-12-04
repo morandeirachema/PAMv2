@@ -6,9 +6,9 @@ type: application
 version: 0.0.82
 # Application version — the PAMv1 release this chart deploys by default.
 appVersion: "0.0.82"
-home: https://github.com/morandeirachema/pamv1
+home: https://github.com/morandeirachema/PAMv2
 sources:
-  - https://github.com/morandeirachema/pamv1
+  - https://github.com/morandeirachema/PAMv2
 keywords:
   - pam
   - privileged-access-management

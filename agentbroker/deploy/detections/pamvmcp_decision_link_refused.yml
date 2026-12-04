@@ -3,7 +3,7 @@ id: 5dd77626-ab68-48e8-bc61-553ab8d5edb1
 status: experimental
 description: "A decision link was presented that was forged, already spent, expired, or for a call no longer waiting: a link forwarded, replayed or guessed."
 references:
-  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMvMCP
 date: 2026-12-01
 tags:

@@ -9,9 +9,12 @@ metadata:
   namespace: flux-system
 spec:
   interval: 5m
-  url: https://github.com/morandeirachema/pamv1
+  url: https://github.com/morandeirachema/PAMv2
   ref:
     # Pin a tag rather than tracking a branch: a GitOps controller following
     # `main` deploys whatever lands there, which is the supply-chain problem the
     # signed releases exist to avoid.
-    tag: v0.0.82
+    #
+    # PAMv1's release tags are carried in the PAMv2 repository under the
+    # pamv1/ prefix; this one is the tree that release 0.0.82 was built from.
+    tag: pamv1/v0.0.82

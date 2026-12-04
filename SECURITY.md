@@ -3,7 +3,7 @@
 ## What this project is, and what that means for you
 
 PAMv1 is an **educational** Privileged Access Management system. It is
-feature-complete against its [roadmap](ROADMAP.md) and has closed every finding
+feature-complete against its [roadmap](docs/history/PAMv1-ROADMAP.md) and has closed every finding
 of its own [security self-audit](docs/SECURITY-GAPS.md) and of its two dated
 audit passes ([2026-08-26](docs/SECURITY-AUDIT-2026-08-26.md),
 [2026-08-27](docs/SECURITY-AUDIT-2026-08-27.md)), but it **has not been
@@ -90,7 +90,7 @@ already been swept:
 
 Fixes ship as **a new tagged, cosign-signed release** — never as an unreleased
 change banked on `main`. The supported line is the **newest release** (the
-[CHANGELOG](CHANGELOG.md) names it; the README's *Status* paragraph carries its
+[CHANGELOG](docs/history/PAMv1-CHANGELOG.md) names it; the README's *Status* paragraph carries its
 image digest); a fix to an older release is a new release on top of the newest,
 not a backport. `main` between releases is pre-release: it holds every fix,
 but pin a tag or digest for anything you run.

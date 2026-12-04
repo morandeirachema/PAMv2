@@ -3,7 +3,7 @@ id: b9d67a5f-981a-4188-b1b5-7da0bf829f05
 status: experimental
 description: "An upstream MCP server changed a tool PAMvMCP had pinned (its name, description or schema). PAMvMCP hides the tool everywhere and refuses it until an administrator re-pins it; a change nobody expected is how a poisoned tool description arrives."
 references:
-  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMvMCP
 date: 2026-12-01
 tags:
