@@ -46,6 +46,17 @@ The suites that need a real PostgreSQL or SQL Server skip themselves unless
 
 One workflow, twelve jobs, on every push to `main` and every pull request.
 
+```mermaid
+flowchart LR
+    push["Push or pull request"] --> ci{"CI: 12 jobs in parallel"}
+    ci --> s["<b>Server</b><br/>test · pgstore · pkcs11<br/>docker · manifests<br/>terraform · sops"]
+    ci --> b["<b>Agent broker</b><br/>broker-test · broker-pgstore<br/>broker-mssql · broker-image<br/>broker-manifests"]
+    s --> ok{"All green?"}
+    b --> ok
+    ok -- "yes" --> merge["Mergeable"]
+    ok -- "no" --> fix["Fix and push again"]
+```
+
 | Job | Checks |
 |---|---|
 | `test` | Formatting, `go vet`, `staticcheck`, `govulncheck`, `gosec` (for both trees), the build, the Windows cross-build of the agent, the console's JavaScript, the diagrams, fuzzing of the wire parsers, and the server's tests under the race detector |

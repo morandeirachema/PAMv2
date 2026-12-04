@@ -1,5 +1,10 @@
 # FAQ
 
+Jump to: [The basics](#the-basics) · [Agents and MCP](#agents-and-mcp) ·
+[Running it](#running-it) · [The project](#the-project)
+
+## The basics
+
 **Is PAMv2 ready for production?**
 No. It is an educational project with no outside audit. Use it to learn how privileged access
 management works, and do not put real privileged credentials in it.
@@ -24,6 +29,8 @@ A secrets manager hands the secret to whoever is allowed to read it. PAMv2 does 
 anyone: it uses the secret on the requester's behalf. There is an audited "reveal" for the cases
 where a human really must read one, and it is the exception.
 
+## Agents and MCP
+
 **Which MCP clients work with the agent broker?**
 Any that speak MCP over HTTP with a bearer token. The broker serves the stateless 2026-07-28
 revision and the earlier ones at the same address.
@@ -31,6 +38,8 @@ revision and the earlier ones at the same address.
 **Can the agent broker front an MCP server I already use?**
 Yes. Register it as a target of kind `mcp`. The broker discovers its tools, pins each one by
 hash, applies policy to every call, and injects the upstream's credential itself.
+
+## Running it
 
 **Why does the console look like a 1980s terminal?**
 On purpose. It is an IBM 5250 green screen: numbered menus, function keys, nothing to hover
@@ -49,6 +58,8 @@ under one name. See [Deployment](Deployment).
 Phase 0 moved the code without changing what is deployed, so that the move could be checked on
 its own. The Helm chart, the Kubernetes objects and the image keep the name `pamv1`, and the
 agent broker's binary keeps `pamvmcp`, until Phase 1 renames them with a release.
+
+## The project
 
 **What happened to the PAMv1 and PAMvMCP repositories?**
 They are archived. Their code, history, tags and documents are all here. See [History](History).
