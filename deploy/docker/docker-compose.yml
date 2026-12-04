@@ -19,11 +19,11 @@ services:
       - log_statement=ddl
       # Production: terminate TLS (ssl=on with certs) and use sslmode=verify-full
       # in PAM_DATABASE_URL; add pgAudit via an image that bundles the extension.
-    # PostgreSQL 18 images keep the cluster in /var/lib/postgresql/18/docker and
-    # declare the volume one level up. The image refuses to start with anything
+    # PostgreSQL 18+ images keep the cluster in /var/lib/postgresql/<major>/docker
+    # and declare the volume one level up. The image refuses to start with anything
     # still mounted at the old /var/lib/postgresql/data, and a volume holding a
-    # 17 cluster is refused too, rather than silently starting an empty one; the
-    # README's "Upgrading from PostgreSQL 17" moves the data across.
+    # cluster of an older major (17, 18) is refused too, rather than silently
+    # starting an empty one; dump and restore (or pg_upgrade) moves the data across.
     volumes:
       - pgdata:/var/lib/postgresql
     # No cap_drop / no-new-privileges here: the postgres entrypoint starts as root

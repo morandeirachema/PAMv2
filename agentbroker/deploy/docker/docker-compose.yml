@@ -18,8 +18,12 @@ services:
                -c log_connections=on
                -c log_disconnections=on
                -c statement_timeout=30s
+    # PostgreSQL 18+ images keep the cluster in /var/lib/postgresql/<major>/docker
+    # and declare the volume one level up, so mount there, not at .../data
+    # (a mount at the old path would leave the database in an anonymous volume).
+    # A volume holding a 17 cluster is refused, not silently replaced by an empty one.
     volumes:
-      - pamvmcp-db:/var/lib/postgresql/data
+      - pamvmcp-db:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pamvmcp -d pamvmcp"]
       interval: 5s
