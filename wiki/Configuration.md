@@ -42,6 +42,19 @@ value that makes no sense stops the program at startup rather than being ignored
 | `PAM_MCP_ALLOWED_ORIGINS` | Browser origins allowed to speak to `/mcp`. Any other is refused. |
 | `PAM_RESULT_RETENTION_DAYS` | How long each executed result is kept, sealed, for auditors. `0` is off. |
 
+## The production minimum
+
+Setting these is what turns a demo into something you could run behind a real boundary. Each
+is explained above or in [Deployment](Deployment):
+
+- [ ] `PAM_DATABASE_URL` points at PostgreSQL, not `memory`
+- [ ] `PAM_TLS_CERT` and `PAM_TLS_KEY` are set, with `PAM_REQUIRE_HTTPS=true` (or TLS ends at a proxy)
+- [ ] `PAM_KEK_PROVIDER` is not `local`: the wrapping key lives in a KMS, Vault or an HSM
+- [ ] `PAM_AUDIT_HMAC_KEY` is set (the server only; the agent broker chains by default)
+- [ ] `PAM_SSH_KNOWN_HOSTS` pins your targets' host keys
+- [ ] `PAM_COMMAND_DENY_FILE` names a file that yields at least one usable pattern
+- [ ] `PAM_BREAK_GLASS_KEY_HASH` is set, and the emergency key is split among people
+
 ## Fourteen names, two programs
 
 Fourteen variables have the same name in both programs, the twelve in the first table among

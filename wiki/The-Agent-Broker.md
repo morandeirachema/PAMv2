@@ -5,6 +5,22 @@
 to any other MCP server and sees a list of tools. Behind each tool is something privileged, and
 the broker holds every credential itself. It is the code that was PAMvMCP.
 
+```mermaid
+flowchart LR
+    a["Tool call"] --> b{"1 · Who?"}
+    b -- "unknown" --> x1["Refused"]
+    b --> c{"2 · Arguments<br/>match the schema?"}
+    c -- "no" --> x2["Refused"]
+    c --> d{"3 · Policy"}
+    d -- "deny or no match" --> x3["Refused"]
+    d -- "require approval" --> h["Parked: a human decides"]
+    d -- "allow" --> e["4 · Write the intent<br/>to the hash chain"]
+    h -- "approved" --> e
+    e -- "cannot be written" --> x4["Refused"]
+    e --> f["5 · Execute server-side<br/>credential opened just in time"]
+    f --> g["Redact, bound,<br/>return the result"]
+```
+
 ## One path for every call
 
 For every tool call that reaches something privileged, in this order:

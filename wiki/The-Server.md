@@ -4,6 +4,16 @@
 machines and databases, records them, and gives administrators, approvers and auditors a
 console and a REST API. It is the code that was PAMv1.
 
+```mermaid
+flowchart LR
+    op["Operator<br/>own key or SSO + MFA"] --> gw["Gateway<br/>SSH · PostgreSQL · SQL Server<br/>RDP · VNC · WinRM · Kubernetes"]
+    gw --> ctl["Controls<br/>roles · grants · safes<br/>approval · time window · reason"]
+    ctl --> vault["Vault<br/>credential opened just in time"]
+    vault --> t["Target"]
+    gw -. "recorded, hashed into" .-> audit[("Audit trail")]
+    sup["Auditor · approver"] -. "watch live" .-> gw
+```
+
 ## What a person can reach through it
 
 | Protocol | How the operator connects | What PAMv2 does |
