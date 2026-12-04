@@ -113,6 +113,9 @@ func describe(err error) error {
 }
 
 func (a *RADIUSAuthenticator) round(ctx context.Context, username, password string, state []byte) (*Principal, error) {
+	// Surrounding spaces are never part of an account's name, and a server that
+	// ignores them would otherwise let one account sign in under several.
+	username = strings.TrimSpace(username)
 	if username == "" || password == "" {
 		return nil, ErrUnauthorized
 	}
@@ -130,8 +133,13 @@ func (a *RADIUSAuthenticator) round(ctx context.Context, username, password stri
 	}
 }
 
-// principal builds the Principal for an accepted user.
+// principal builds the Principal for an accepted user. Its name is canonical
+// (CanonicalName), not what was typed: the server decided "RAE" and "rae" are
+// one account when it accepted the password, and everything PAMv1 keeps per
+// user (a second factor, grants, restrictions, session limits) is keyed by
+// this name. Named as typed, each spelling was a different user with none of it.
 func (a *RADIUSAuthenticator) principal(username string, classes []string) *Principal {
+	username = CanonicalName(username)
 	var roles []Role
 	seen := map[Role]bool{}
 	for _, c := range classes {

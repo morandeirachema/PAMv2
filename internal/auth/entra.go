@@ -145,7 +145,15 @@ func (a *EntraAuthenticator) Authenticate(ctx context.Context, username, passwor
 	if !ok {
 		return nil, fmt.Errorf("%w: user has no mapped Entra app role or group", ErrUnauthorized)
 	}
-	name := firstNonEmpty(claims.PreferredUsername, claims.UPN, username)
+	// The token's own name for the user is the same however the sign-in was
+	// typed. A token that names nobody (preferred_username needs the profile
+	// scope, upn is an optional claim) leaves only what was typed, and Entra
+	// accepts a UPN in any case: that one is made canonical, or each spelling
+	// would be a different PAMv1 user for the same account.
+	name := firstNonEmpty(claims.PreferredUsername, claims.UPN)
+	if name == "" {
+		name = CanonicalName(username)
+	}
 	return &Principal{Name: name, Role: role, Roles: roles}, nil
 }
 
