@@ -386,6 +386,7 @@ data:
   # PAM_RADIUS_ADDR: "radius.internal:1812"
   # PAM_RADIUS_MODE: "login"                      # login | second_factor
   # PAM_RADIUS_NAS_ID: "pamv1"
+  # PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR: "true"   # "false" only for a server that cannot send it (CVE-2024-3596)
   # PAM_RADIUS_ROLE: "user"                       # login mode: role when no Class attribute matches
   # PAM_RADIUS_CLASS_ADMIN: ""                    # Class attribute value -> role
   # PAM_RADIUS_CLASS_USER: ""

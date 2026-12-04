@@ -2948,10 +2948,33 @@ PAM_RADIUS_MODE=login                 # or second_factor
 PAM_RADIUS_ROLE=user                  # login mode: role when no Class matches
 PAM_RADIUS_CLASS_ADMIN=pam-admins     # login mode: Class attribute value → role
 PAM_RADIUS_NAS_ID=pamv1               # NAS-Identifier sent to the server
+# PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false   # only for a server that cannot send it; see below
 ```
 
+**The server must answer with a Message-Authenticator.** A RADIUS answer is
+protected by two checks. The Response Authenticator is a plain MD5 with the
+shared secret at the end, and since 2024 it is known to be forgeable by anyone
+on the network path between PAMv1 and the server (CVE-2024-3596, "Blast-RADIUS"):
+a rejected login can be turned into an accepted one, with whatever `Class` the
+attacker likes. The Message-Authenticator is an HMAC under the shared secret and
+cannot be forged that way. PAMv1 therefore signs every request with one,
+verifies the one in every answer, and **refuses an answer that has none**: the
+login fails with an error that names this setting, never with a sign-in.
+
+Servers have had the fix since the advisory: FreeRADIUS from 3.2.5
+(`require_message_authenticator`), and Windows NPS with the updates of
+9 July 2024 or later (Microsoft's KB5040268 describes its settings, which are
+off until you turn them on). Whether **your** server puts the attribute in its
+answers is something to check before relying on RADIUS sign-in, because this
+repository proves the client against an in-process server only. A login that
+fails with the error above means the server answered without it. If it cannot
+be made to, `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` accepts unprotected
+answers and logs a warning at every start: use it only with the server on a
+segment nobody else can reach, and plan to remove it.
+
 Every reply is verified under the shared secret (a datagram that fails the
-Response Authenticator is ignored, as if it never arrived), one request is
+Response Authenticator or carries a wrong Message-Authenticator is ignored, as
+if it never arrived), one request is
 retransmitted a bounded number of times under the same identifier, and the
 client speaks PAP only — the server (or the policy in front of it) must accept
 PAP. The SSH proxy is unaffected: it takes tokens, so a RADIUS user obtains one
@@ -6297,6 +6320,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **RADIUS: the server must answer with a Message-Authenticator.** §6: every request is signed with one, every answer's is verified, and an answer without one is refused (CVE-2024-3596); `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` is the opt-out for a server that cannot send it. |
 | 2026-12-05 | **Secrets recorded before use; a lease that outlives a failed rotation.** §7: rotation, reconcile and account discovery write their start to the audit trail before opening the vaulted secret and refuse (`503`, or `"status":"refused"` for reconcile) when they cannot; a check-in whose rotation fails is refused and keeps the lease open, and an expired lease is retried by the sweep until its secret is rotated (`credential.checkin_rotate_failed … lease:kept-open`). |
 | 2026-12-03 | **Phase 315 (Idira, shared secrets).** §7: *Accounts that share a secret: credential groups*. |
 | 2026-12-02 | **Phase 314 (Workload Credentials).** §4 and §7: several trusted workload issuers, `oidc_issuer` on a binding. |
