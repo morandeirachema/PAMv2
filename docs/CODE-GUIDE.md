@@ -1263,7 +1263,7 @@ docker compose up --build
 
 Deployment manifests are IaC — `deploy/k8s/`, `deploy/helm/pamv1`,
 `deploy/terraform/` — do not hand-apply. See [ADMIN-GUIDE.md](ADMIN-GUIDE.md) for
-the full deployment and operations reference, and [ROADMAP.md](../ROADMAP.md) for
+the full deployment and operations reference, and [ROADMAP.md](history/PAMv1-ROADMAP.md) for
 phase-by-phase status.
 
 ---

@@ -16,7 +16,7 @@ audited actions, deny-by-default). A rough sketch is fine.
 
 **Prior art**
 How CyberArk / Wallix / Teleport / Vault or another system solves this, if you
-know — [ROADMAP.md](../../ROADMAP.md) tracks coverage against them, so this
+know — [ROADMAP.md](../../docs/history/PAMv1-ROADMAP.md) tracks coverage against them, so this
 helps place the request.
 
 **Scope check**

@@ -6,7 +6,7 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 
 Phases are listed **newest first**, from the latest release down to Phase 0; what is planned follows them, under *What is left*.
 
-> 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
+> 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](../README.md)).
 
 **Phases 0–227 and 229–316 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
@@ -139,7 +139,7 @@ section below, which is the authoritative record.
 Beyond those,
 a number of items genuinely require external infrastructure or a paid account to build
 and verify honestly, so they are left as documented follow-ons rather than faked. The
-full catalogue is in **[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)**;
+full catalogue is in **[docs/EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)**;
 the headline deferrals are:
 
 - **Optional Kerberos bind** (Phase 3b) — needs a KDC.
@@ -1426,7 +1426,7 @@ finding carries.
 
 *The first row of Tier 11 — the pass over Idira (CyberArk's line under Palo
 Alto Networks) and the 2026 Gartner Magic Quadrant Leaders, recorded in the
-[README](README.md#tier-11--idira-palo-alto-networks-and-the-2026-gartner-magic-quadrant-leaders-2026-12-01).
+[README](../SERVER.md#tier-11--idira-palo-alto-networks-and-the-2026-gartner-magic-quadrant-leaders-2026-12-01).
 Delinea's Winter 2026 release checks every dependent system before a
 rotation and stops the whole rotation if one check fails. PAMv1 changed the
 target's password, vaulted it, and only then found out — by which time the
@@ -4505,7 +4505,7 @@ With Phase 231 closed, the "What is left" backlog was genuinely empty —
 everything remaining was either shipped, deliberately deferred with a
 stated architectural reason, or infra-bound (a real KDC, a live cloud
 account, SPIRE, a real IdP tenant — catalogued in
-[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)). Confirmed with
+[docs/EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)). Confirmed with
 the user rather than assumed. Per the established pattern — every prior
 feature batch (the Wallix-weighted plan, the BeyondTrust/Delinea/
 Teleport/StrongDM research) started this way — a fresh competitive-research
@@ -9583,7 +9583,7 @@ exemption: the broker's `ssh_exec`/`winrm_exec` tools run over
 `admit()`, and an agent identity is resolved via SPIFFE SVID through
 `agentAuth`, never through `authz` at all — so neither new gate has a code
 path by which a `RoleAgent` principal could ever reach it. See
-[AGENT-THREAT-MODEL.md](docs/AGENT-THREAT-MODEL.md).
+[AGENT-THREAT-MODEL.md](../AGENT-THREAT-MODEL.md).
 
 **V1 scope.** Both checks are opt-in per deployment (unset = today's
 behavior, unchanged) and per-principal for device-identity (an empty
@@ -10672,7 +10672,7 @@ OCR/text-indexes recordings, Wallix does the same for its DVR-style capture.
 PAMv1's SSH recordings were already the easy half of that gap, since
 asciicast is plain text on disk; this phase is that half, done honestly. The
 other eight findings from the same research pass are recorded as new open
-rows in [README.md's competitive-coverage table](README.md#coverage-vs-commercial-pam-cyberark-wallix-)
+rows in [README.md's competitive-coverage table](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-)
 rather than built speculatively.
 
 - [x] **`recording.SearchASCIICast`** reconstructs an asciicast recording's
@@ -12671,7 +12671,7 @@ other tools are built against.
 
 Opened by the read-only sweep of **2026-08-07** (the first over phases 56–61a as
 a whole; nine findings, recorded in
-[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md)). Two of them are closed here —
+[docs/SECURITY-GAPS.md](../SECURITY-GAPS.md)). Two of them are closed here —
 the one bypass and the one that made every documented deployment path ship a
 build the project itself had already fixed. The other seven are recorded there
 and carried into [What is left](#what-is-left-).
@@ -13150,7 +13150,7 @@ A **parity audit against the [pam-research](https://github.com/morandeirachema/p
 prototypes** — the market investigation and five PoCs this codebase grew out of
 — re-run mechanism by mechanism against PAMv1's code. Almost everything was
 already here, usually more completely (the full matrix is
-[EXTERNAL-INFRA-GAPS §9](docs/EXTERNAL-INFRA-GAPS.md)). Two things were not, and
+[EXTERNAL-INFRA-GAPS §9](../EXTERNAL-INFRA-GAPS.md)). Two things were not, and
 neither needed anything external — which is the finding that made this a phase:
 one of them had been **catalogued as blocked on infrastructure that turned out
 not to be required.**
@@ -13364,7 +13364,7 @@ it — without growing a second copy of them.
 - [x] **Audit vocabulary**: `vnc.token`, `vnc.connect`, `vnc.end`, `vnc.refused`, `vnc.error`, `vnc.clipboard` — mirroring the RDP set, so the SIEM export and threat analytics need no change
 - [x] **Tests**: end to end against a fake guacd advertising the **real** VNC argument list (from guacamole-server's `GUAC_VNC_CLIENT_ARGS`) — `select vnc`, the vaulted secret injected into guacd's handshake, `enable-sftp=false` on the wire; the clipboard policy reaching guacd; the fail-closed refusal when it cannot; and the tunnel-scoped-token property. Every existing RDP test passes unchanged, which is the point of the shared implementation
 - [x] **A real desktop to look at**: `deploy/docker/docker-compose.vnc-demo.yml` + `vnc-target/` run TigerVNC + XFCE behind guacd, seeded as a `vnc` target — the VNC sibling of the RDP demo
-- Deferred (documented): VNC has **no transport security and no server authentication**, and its password is DES-truncated to 8 characters — stated in [PROTOCOLS-AND-CRYPTO.md §3.5](docs/PROTOCOLS-AND-CRYPTO.md) rather than papered over; prefer RDP or SSH where the choice exists. Rendered pixels against every VNC server implementation remain unverified beyond the demo stack
+- Deferred (documented): VNC has **no transport security and no server authentication**, and its password is DES-truncated to 8 characters — stated in [PROTOCOLS-AND-CRYPTO.md §3.5](../PROTOCOLS-AND-CRYPTO.md) rather than papered over; prefer RDP or SSH where the choice exists. Rendered pixels against every VNC server implementation remain unverified beyond the demo stack
 
 ## Phase 53 — SQL Server (TDS) session proxy ✅
 
@@ -13382,7 +13382,7 @@ just-in-time, and brokers the protocol with per-statement audit.
 - [x] **No new audit vocabulary**: `db.session.*`, `db.query`, `command.blocked` and `db.stepup_*` disambiguated by `via:mssql`, so OCSF export and threat analytics cover SQL Server sessions without a change
 - [x] **Config + surface**: `PAM_MSSQL_ADDR` (default `off`, `off` sentinel case-insensitive like its siblings); protocol `mssql` in the API enum, the 5250 target screens, the session registry and discovery (port 1433); shared database TLS built once in `main` for both listeners
 - [x] **Tests**: 15 codec tests pinned to **spec-derived byte literals** — not round-trips, because the fake upstream uses the same codec and a symmetric bug would round-trip happily through every end-to-end test — plus a real TLS-over-TDS handshake; and 13 proxy tests: the JIT proof against an upstream accepting **only** the vaulted secret, wrong-key refused before the upstream is touched, client login fields preserved, a blocked batch **and** a blocked `sp_executesql` (neither reaches the target, session survives), multi-packet reassembly, recording + require-recording, live monitoring, kill, wrong-protocol and enrollment-only refusals
-- Deferred (documented): **interop against a real SQL Server is not verified** — no licensed instance in CI, catalogued in [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md) with the `mcr.microsoft.com/mssql/server` job that would close it. Also deferred: MySQL/Oracle (same pattern, new protocols), result-row redaction, and mid-session packet-size renegotiation
+- Deferred (documented): **interop against a real SQL Server is not verified** — no licensed instance in CI, catalogued in [EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md) with the `mcr.microsoft.com/mssql/server` job that would close it. Also deferred: MySQL/Oracle (same pattern, new protocols), result-row redaction, and mid-session packet-size renegotiation
 
 ## Phase 52g — Fix what the review of the fixes found ✅
 
@@ -13425,7 +13425,7 @@ wrong is the easiest kind to write and the easiest to get wrong.
 The second full read-only sweep found **thirty** issues, every one confirmed by
 reading the code. All are now fixed, across phases 52–52e — with 52f and 52g
 closing what reviewing those fixes then found. The detail of each fix lives in
-**[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md#the-2026-07-27-post-beta-sweep--all-30-findings-now-closed)**.
+**[docs/SECURITY-GAPS.md](../SECURITY-GAPS.md#the-2026-07-27-post-beta-sweep--all-30-findings-now-closed)**.
 
 | Phase | What it closed |
 |---|---|
@@ -14061,7 +14061,7 @@ its own keys, so:
 
 ## Phase 41 — Session recordings encrypted at rest ✅
 
-Finding **A** of the [2026-07-26 sweep](docs/SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep),
+Finding **A** of the [2026-07-26 sweep](../SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep),
 and the oldest real asymmetry in the project: PAMv1 wrapped every credential in
 envelope encryption under a pluggable KEK, then wrote the **recording of the
 session** — which holds whatever the operator typed and saw, including a secret
@@ -14104,7 +14104,7 @@ it. This closes that, opt-in via `PAM_RECORDING_ENCRYPT`.
 
 ## Phase 40 — Every brokered execution is a supervised session ✅
 
-Finding **D** of the [2026-07-26 sweep](docs/SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep),
+Finding **D** of the [2026-07-26 sweep](../SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep),
 plus the same hole one layer over. The SSH proxy, the PostgreSQL proxy and the RDP
 tunnel all registered their sessions; `POST /api/targets/{id}/winrm` did not — and
 neither did the agent broker's `winrm_exec` / `ssh_exec` tools. A run on those paths
@@ -14134,7 +14134,7 @@ agent's long-running command was the least supervisable execution in the system.
 
 ## Phase 39 — Approver capability for the two decision points ✅
 
-Findings **E** and **F** of the [2026-07-26 sweep](docs/SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep).
+Findings **E** and **F** of the [2026-07-26 sweep](../SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep).
 Two endpoints that *authorize* something were gated on the wrong capability — one
 too permissive, one too narrow — and `CapApprove` already existed for exactly this
 kind of decision.
@@ -14162,7 +14162,7 @@ kind of decision.
 
 ## Phase 38 — Command control on every command path ✅
 
-The first of the [open findings](docs/SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep)
+The first of the [open findings](../SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep)
 Phase 37 recorded. Phase 16 described command control as covering "every path
 where a discrete command is visible" — but the guard lived inside
 `internal/proxy` and was consulted only there. Two paths that *do* see a discrete
@@ -14198,7 +14198,7 @@ actor on the system.
 A read-only sweep over the route→capability map, the child-resource handlers and
 the four authentication surfaces, comparing them against each other. Two
 authorization gaps and one missing control; the same sweep's phase-sized findings
-are recorded in [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep)
+are recorded in [docs/SECURITY-GAPS.md](../SECURITY-GAPS.md#open-findings-from-the-2026-07-26-sweep)
 rather than half-built here.
 
 - [x] **Child-resource deletes are scoped to their parent**: `deleteSafeMember`
@@ -14285,14 +14285,14 @@ Closes an unaudited file-transfer path in the flagship SSH proxy. SFTP is not a 
 
 ## Phase 31 — Identity blast-radius / CIEM engine ✅
 
-The [pam-research](https://github.com/morandeirachema/pam-research) Solution-04 (identity-blast-radius) — and the third [Tier-3 competitive-coverage gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-) (cloud CIEM), opened **honestly**: the analytical engine is what can be built and verified in process, so it ships complete and tested; only **live cloud ingestion** (boto3 / Okta / GitHub / Workspace API calls) needs an account and stays an external follow-on. PAMv1 consumes a **normalized identity graph** an ingester produces and answers "if this identity is compromised, what can it actually reach?"
+The [pam-research](https://github.com/morandeirachema/pam-research) Solution-04 (identity-blast-radius) — and the third [Tier-3 competitive-coverage gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) (cloud CIEM), opened **honestly**: the analytical engine is what can be built and verified in process, so it ships complete and tested; only **live cloud ingestion** (boto3 / Okta / GitHub / Workspace API calls) needs an account and stays an external follow-on. PAMv1 consumes a **normalized identity graph** an ingester produces and answers "if this identity is compromised, what can it actually reach?"
 
 - [x] **Real AWS IAM effective-permission evaluator** (`internal/blast/iam.go`): implements the true AWS evaluation order — an explicit **Deny** anywhere wins, an **SCP** is a ceiling, a **permission boundary** is a ceiling, then an identity **Allow** grants, else implicit deny — with `*`/`?` wildcard matching (an iterative glob, so a hostile pattern can't cause catastrophic backtracking) and a condition it **cannot evaluate modeled as `uncertain`** rather than guessed. "An edge means a permission that really holds."
 - [x] **Normalized identity graph + blast-radius traversal** (`internal/blast/blast.go`): a provider-agnostic graph of principals and directed edges. **Pivot** edges (`can_assume`, `member_of`, `can_escalate_to`, `credential_for`) expand an attacker's reach; **containment** edges (`contains`, `reads`) do not. `BlastRadius` (BFS, shortest path first) computes what a principal can reach; `WhoCanReach` is the reverse query. A conditional edge on a path marks the reach **uncertain**
 - [x] **Toxic-combination findings + remediation-as-code**: `Findings` flags a non-admin that can pivot to an **effective admin** (privilege escalation) and any **cross-provider** pivot (lateral movement across trust domains), with **derived severity** (cross-provider + admin = critical). Each finding carries a **remediation** that cuts the **earliest** pivot edge on the path (the least-disruptive break), flagged **needs-review** when the path is uncertain
 - [x] **API**: `POST /api/blast/analyze` (`CapReadAudit`) analyzes a submitted graph (4 MiB cap) and returns findings + a summary, plus an optional `source` blast-radius and `target` who-can-reach query; audited `blast.analyze`. Pure read-only analysis — no cloud credentials or persisted state
 - [x] **Tests**: the IAM evaluator (explicit-deny precedence, SCP + boundary ceilings, wildcard semantics, conditional → uncertain), traversal + who-can-reach (a read edge must **not** expand reach), findings + earliest-cut remediation over a **canonical cross-provider "Drift"-shaped 4-hop chain** (a low-priv GitHub credential → Okta → an AWS deploy role → AWS admin), malformed-graph rejection (an edge to an unknown principal is fail-loud), and an API test
-- Deferred (documented, infra-bound): **live ingestion** from AWS/Okta/GitHub/Workspace (needs accounts + API clients), a persisted snapshot store, and peer-baseline entitlement right-sizing — see [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)
+- Deferred (documented, infra-bound): **live ingestion** from AWS/Okta/GitHub/Workspace (needs accounts + API clients), a persisted snapshot store, and peer-baseline entitlement right-sizing — see [EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)
 
 ## Phase 30 — In-session policy + step-up ✅
 
@@ -14327,7 +14327,7 @@ Extends the Phase 22 Zero-Standing-Privilege CA from proxy-internal minting to a
 - [x] **KRL revocation**: issued certificates are recorded (migration `0020` `ssh_certificates`; the serial is the revocation handle, returned as a JSON **string** so a large uint64 survives float parsing). `POST /api/ca/ssh/revoke` (`CapManageTargets`) revokes a serial; `GET /api/ca/ssh/krl` (`CapReadInventory`) emits a real **OpenSSH Key Revocation List** (`sshca.KRL`, per PROTOCOL.krl) a target installs as sshd `RevokedKeys` to cut a still-valid cert off early
 - [x] **Audit vocabulary**: `ssh.cert_issued` (serial · principal · target · valid-before · source-address, never the key) · `ssh.cert_denied` (failed proof of possession) · `ssh.cert_revoked`
 - [x] **Tests**: `internal/sshca` (a scoped cert accepted by an `ssh.CertChecker` for its principal only, the proof-of-possession challenge round-trip, and — the honest real-tool check — the generated **KRL verified against `ssh-keygen -Q`**: a revoked serial reports revoked, a different serial does not), store contract (record/revoke/list-revoked, duplicate/already-revoked/unknown errors), and an API end-to-end (challenge → operator signs → sign → the returned cert authenticates for its principal → revoke → KRL served; a bad proof of possession, an unmanaged principal, and a non-connect role are all refused)
-- Deferred (documented, infra-bound): ephemeral **local accounts** (create/destroy the OS account per session — needs a real host), host-certificate issuance, and per-principal certificate options beyond source-address — see [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)
+- Deferred (documented, infra-bound): ephemeral **local accounts** (create/destroy the OS account per session — needs a real host), host-certificate issuance, and per-principal certificate options beyond source-address — see [EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)
 
 ## Phase 27 — AI-agent broker completion (Solution-01 parity) ✅
 
@@ -14339,9 +14339,9 @@ The AI-agent access broker (Phase 13) ported the [pam-research](https://github.c
 - [x] **Signing-key rotation + JWKS**: the checkpoint signer rotates with an overlap window (`PAM_BROKER_AUDIT_SIGN_PREV` trusts rotated-out public keys for verification); current + previous public keys are published as a JWKS at `GET /v1/audit/jwks`, so an external auditor validates an archived checkpoint across a rotation
 - [x] **OCSF SIEM export**: `internal/ocsf` maps the audit trail to the [Open Cybersecurity Schema Framework](https://schema.ocsf.io/) — routine actions to **API Activity (6003)**, security-relevant ones (denials, blocked commands, break-glass, flagged risk) to **Detection Finding (2004)** — served at `GET /api/audit/ocsf` (`?format=ndjson` for collectors); the export is audited `audit.ocsf_export`
 - [x] **MCP SSE transport + elicitation**: `GET /mcp` implements the MCP 2024-11-05 HTTP+SSE transport (session registry, `endpoint` event, heartbeats); `initialize` advertises `elicitation`/`logging`. An approval-gated `tools/call` from an elicitation-capable client prompts the running user over the stream (`elicitation/create`) — a **decline withdraws the requester's own** parked call (`broker.tool_call.withdrawn`; you may always cancel what you asked for, no approver needed), an **accept** only records intent (`broker.elicit.accepted`) and does **not** satisfy the human approver gate (four-eyes preserved)
-- [x] **Threat model doc**: [docs/AGENT-THREAT-MODEL.md](docs/AGENT-THREAT-MODEL.md) maps the OWASP LLM Top 10 (2025) and MITRE ATLAS techniques to the broker's controls, and states the boundaries (admin bypass, in-band truncation limit) honestly
+- [x] **Threat model doc**: [docs/AGENT-THREAT-MODEL.md](../AGENT-THREAT-MODEL.md) maps the OWASP LLM Top 10 (2025) and MITRE ATLAS techniques to the broker's controls, and states the boundaries (admin bypass, in-band truncation limit) honestly
 - [x] **Tests**: auditchain (checkpoints emitted + verified, key-compromise edit caught by the signature, rotation overlap, truncation floor), `ocsf` (classification + envelope), and API end-to-end (SoD refuses an out-of-group approver and admits a member; JWKS shape; verify floor; OCSF JSON + NDJSON; a full MCP SSE + elicitation round-trip where a decline withdraws the call and injects no credential)
-- Deferred (documented, infra-bound): SPIRE workload attestation (needs SPIRE), a real OAuth 2.1 AS behind RFC 9728, and Vault-custodied signing keys. **RFC 8693 token-exchange minting was on this list and should not have been** — the broker is its own STS; it shipped in Phase 57 — see [EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)
+- Deferred (documented, infra-bound): SPIRE workload attestation (needs SPIRE), a real OAuth 2.1 AS behind RFC 9728, and Vault-custodied signing keys. **RFC 8693 token-exchange minting was on this list and should not have been** — the broker is its own STS; it shipped in Phase 57 — see [EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)
 
 ## Phase 26 — Session-recording playback + one-time access ✅
 
@@ -14381,7 +14381,7 @@ page with no new routes or schema (each screen drives an existing API).
 
 ## Phase 24 — Application-secrets API (Tier-4: Conjur-style secret delivery) ✅
 
-The first [Tier-4 ecosystem gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-): a **Conjur-style application-secrets API** so a **non-agent application** (a CI job, a legacy service, a microservice) can retrieve the specific secrets it needs at startup — without an operator, a session proxy, or the AI-agent tool broker. Opt-in via `PAM_APP_SECRETS_ENABLED`; **default-deny** and least-privilege by construction.
+The first [Tier-4 ecosystem gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-): a **Conjur-style application-secrets API** so a **non-agent application** (a CI job, a legacy service, a microservice) can retrieve the specific secrets it needs at startup — without an operator, a session proxy, or the AI-agent tool broker. Opt-in via `PAM_APP_SECRETS_ENABLED`; **default-deny** and least-privilege by construction.
 
 - [x] **Application identity** (migration `0017`: `app_keys`): a bearer key whose **SHA-256 hash only** is stored (like agent keys), with an accountable owner recorded in the audit trail. Admin CRUD `POST/GET /v1/apps` + `DELETE /v1/apps/{id}` (`CapManageUsers`).
 - [x] **Per-app secret grants** (`app_secret_grants`, default-deny): an app may fetch a credential's secret **only** if it has an explicit grant (`POST/GET /v1/apps/{id}/grants`, `DELETE …/{gid}`). Granting needs **`CapRevealSecret`** — you can only hand an app a secret you could reveal yourself, so a delegated `manage_users` principal can't exfiltrate secrets it couldn't otherwise read. Grants cascade when the app or the credential is deleted.
@@ -14389,11 +14389,11 @@ The first [Tier-4 ecosystem gap](README.md#coverage-vs-commercial-pam-cyberark-w
 - [x] **Audit vocabulary**: `app.create` · `app.revoke` · `app.grant` · `app.grant_revoked` · `app.secret_retrieved` · `app.secret_denied`.
 - [x] **5250 console screen** (menu 15, *Work with application secrets*): mint/revoke application identities (the bearer token shown once), and per-app *Work with secret grants* to grant/revoke individual credentials — keyboard-first like the rest of the portal. Tolerates the API being disabled with a hint.
 - [x] **Tests**: store contract (app-key CRUD, default-deny + grant, duplicate/missing-FK errors, cascade on credential and app delete) and an end-to-end API test (mint → grant → fetch exactly the granted secret; ungranted 403; bad token 401; the secret never enters the audit trail; a plain user can neither mint apps nor grant secrets; routes absent when disabled).
-- Deferred (documented, Tier-4): a **Terraform provider** for PAMv1 objects (a separate module + the Terraform Registry), **Secrets-Hub-style sync-out** to AWS Secrets Manager / Azure Key Vault (needs a cloud account), **SSH-key fleet discovery** at scale (needs a real host fleet), and **thick-app connection components** (Windows RemoteApp hosts) — see [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md).
+- Deferred (documented, Tier-4): a **Terraform provider** for PAMv1 objects (a separate module + the Terraform Registry), **Secrets-Hub-style sync-out** to AWS Secrets Manager / Azure Key Vault (needs a cloud account), **SSH-key fleet discovery** at scale (needs a real host fleet), and **thick-app connection components** (Windows RemoteApp hosts) — see [docs/EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md).
 
 ## Phase 23 — Privileged threat analytics ✅
 
-The second [Tier-3 gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-): behavioral anomaly detection, risk scoring, and automated response over the privileged-session stream (the CyberArk PTA / Wallix analytics capability) — computed from the audit trail PAMv1 already produces.
+The second [Tier-3 gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-): behavioral anomaly detection, risk scoring, and automated response over the privileged-session stream (the CyberArk PTA / Wallix analytics capability) — computed from the audit trail PAMv1 already produces.
 
 - [x] **Deterministic, explainable risk engine** (`internal/analytics`): a pure scorer over audit events (no clock, no I/O, no opaque model) — every point of an actor's score traces back to a named **signal**: break-glass use, blocked commands, authentication-failure bursts, off-hours activity, credential-decryption failures, and session velocity. Weights, per-signal caps, level thresholds, and business hours are configurable; a single break-glass access alone reaches **high**.
 - [x] **Risk API**: `GET /api/analytics/risk` (`CapReadAudit`) scores the recent audit window into per-actor findings (score, level, contributing signals), sorted by score, filterable by `?min_level=` and `?window_min=` — so an auditor reviews risk without changing any access.
@@ -14405,7 +14405,7 @@ The second [Tier-3 gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-): 
 
 ## Phase 22 — Zero Standing Privilege (ephemeral SSH certificates) ✅
 
-The first [Tier-3 competitive-coverage gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-) (where the market is moving): stop storing a standing secret for an account at all. Instead of a vaulted password/key, PAMv1 signs a **short-lived SSH user certificate just-in-time** for each proxied session — the target trusts only the PAMv1 CA, so the account has **no standing credential** (the Teleport / CyberArk ZSP model), built directly on the existing JIT proxy chokepoint.
+The first [Tier-3 competitive-coverage gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) (where the market is moving): stop storing a standing secret for an account at all. Instead of a vaulted password/key, PAMv1 signs a **short-lived SSH user certificate just-in-time** for each proxied session — the target trusts only the PAMv1 CA, so the account has **no standing credential** (the Teleport / CyberArk ZSP model), built directly on the existing JIT proxy chokepoint.
 
 - [x] **SSH certificate authority** (`internal/sshca`): a persistent CA key (`PAM_SSH_CA_KEY`, generated on first use, mirrors the host-key handling) that mints short-lived user certificates. Each certificate gets a fresh ephemeral keypair (used for one dial, then discarded), a serial for audit correlation, the standard interactive extensions, and a validity of `PAM_SSH_CERT_TTL_MIN` (default 2m).
 - [x] **Zero-standing credential type** (`secret_type: "ssh_ca"`): a credential that stores **no secret** (`SecretEnc` stays empty — nothing to vault, reconcile, or rotate). Only valid on ssh targets; rejected with a secret attached. The proxy, seeing `ssh_ca`, mints a certificate at dial time and authenticates upstream with it — no vault decrypt happens, and a missing CA fails the session closed (`session.error`), never falling back to a non-existent secret.
@@ -14416,7 +14416,7 @@ The first [Tier-3 competitive-coverage gap](README.md#coverage-vs-commercial-pam
 
 ## Phase 21 — Richer approval workflows ✅
 
-The third [Tier-2 competitive-coverage gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-): move past single-level 4-eyes to the approval depth CyberArk/Wallix offer — built on the existing access-request engine (migration `0016`).
+The third [Tier-2 competitive-coverage gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-): move past single-level 4-eyes to the approval depth CyberArk/Wallix offer — built on the existing access-request engine (migration `0016`).
 
 - [x] **Multi-tier approval chains (N-of-M)**: an access request needs `RequiredApprovals` **distinct** approvers before it is granted (`PAM_APPROVALS_REQUIRED` default; a request may ask for more via `approvals`). Each approval accumulates into `approved_by`; the request stays `pending` until the count is met, then flips to `approved`. An approver can't approve twice (409); self-approval is still refused (four-eyes). Partial approvals audit `access.approve_partial`
 - [x] **Scheduled / time-boxed windows**: a request may carry `not_before` / `not_after`; an approved request is only **active inside that window** (`HasActiveApproval` honors `not_before`), so access can be pre-approved for a future maintenance window
@@ -14426,7 +14426,7 @@ The third [Tier-2 competitive-coverage gap](README.md#coverage-vs-commercial-pam
 
 ## Phase 20 — ITSM / ticketing gate ✅
 
-The second [Tier-2 competitive-coverage gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-): "no privileged access without an approved change ticket" — the ServiceNow/Jira integration compliance teams expect, hung on the existing 4-eyes access-request engine.
+The second [Tier-2 competitive-coverage gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-): "no privileged access without an approved change ticket" — the ServiceNow/Jira integration compliance teams expect, hung on the existing 4-eyes access-request engine.
 
 - [x] **Ticket validator** (`internal/ticket`, no new dependency): two optional, composable checks — a **regex format** (`PAM_TICKET_PATTERN`, e.g. a ServiceNow/Jira number) and a **webhook** (`PAM_TICKET_VALIDATE_URL`) the ITSM system answers `2xx` for a valid, approved ticket (`POST {"ticket":"<id>"}`). A nil validator accepts any ticket (disabled)
 - [x] **Gate on access requests**: `POST /api/access-requests` accepts a `ticket`; when `PAM_REQUIRE_TICKET` is set it is mandatory (422 otherwise), a configured validator must pass (422 + `access.ticket_rejected` audit on failure), and the ticket is **stamped into the request and the audit trail** (`store.AccessRequest.Ticket`, migration `0015`)
@@ -14435,7 +14435,7 @@ The second [Tier-2 competitive-coverage gap](README.md#coverage-vs-commercial-pa
 
 ## Phase 19 — Access certification / attestation campaigns ✅
 
-The first [Tier-2 competitive-coverage gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-) (access-governance depth): the periodic "recertify or revoke who has access to what" review that SOX / ISO 27001 / NIS2 Art. 21(2) expect, and that CyberArk/SailPoint-style IGA provides.
+The first [Tier-2 competitive-coverage gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) (access-governance depth): the periodic "recertify or revoke who has access to what" review that SOX / ISO 27001 / NIS2 Art. 21(2) expect, and that CyberArk/SailPoint-style IGA provides.
 
 - [x] **Campaign snapshot**: `POST /api/campaigns` captures the *current* access grants — every target grant and every safe member — as reviewable **campaign items** (migration `0014`: `campaigns`, `campaign_items`). A campaign is a point-in-time attestation record
 - [x] **Certify or revoke, with teeth**: `POST /api/campaigns/{id}/items/{iid}/decision {certify|revoke}` — a **revoke actually deletes the underlying grant** (`DeleteTargetGrant`/`DeleteSafeMember`; a grant already gone is a no-op, since the goal state is "no access"), certify records the attestation. `POST …/close` closes the campaign (further decisions refused). Every decision is audited
@@ -14457,7 +14457,7 @@ Let PAMv1 source its **own** bootstrap secrets from [CyberArk Conjur](https://gi
 
 ## Phase 17 — Safes & dependent-account propagation ✅
 
-The last two [Tier-1 competitive-coverage gaps](README.md#coverage-vs-commercial-pam-cyberark-wallix-): CyberArk's Safe-centric authorization model, and safe rotation of service accounts.
+The last two [Tier-1 competitive-coverage gaps](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-): CyberArk's Safe-centric authorization model, and safe rotation of service accounts.
 
 **Safes / vault containers (delegated access):**
 
@@ -14475,7 +14475,7 @@ The last two [Tier-1 competitive-coverage gaps](README.md#coverage-vs-commercial
 
 ## Phase 16 — Live session monitoring + command control ✅
 
-Turn the existing recording + kill-switch into **supervised** sessions — the third [Tier-1 competitive-coverage gap](README.md#coverage-vs-commercial-pam-cyberark-wallix-) (matching CyberArk PSM / Wallix live monitoring + command filtering).
+Turn the existing recording + kill-switch into **supervised** sessions — the third [Tier-1 competitive-coverage gap](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) (matching CyberArk PSM / Wallix live monitoring + command filtering).
 
 - [x] **Live session monitoring**: a `session.Hub` fans out every recorded output byte, keyed by session id; `GET /api/sessions/{id}/stream` (`CapReadAudit`) streams it as **Server-Sent Events** so a supervisor watches an SSH or PostgreSQL session as it happens. Non-blocking fan-out (a slow watcher drops frames, never stalls the session); the watch is audited (`session.monitor`)
 - [x] **Command control**: a `CommandGuard` (regex denylist from `PAM_COMMAND_DENY_FILE`, one pattern per line) blocks a dangerous command **before it reaches the target** on every path where a discrete command is visible — SSH `exec` (the request is refused, never forwarded), each WinRM command-loop line, and each PostgreSQL `Query`/`Parse` (a simple query is refused but the session stays usable; an extended-protocol statement fails closed). Blocks are audited `command.blocked` with the matched pattern
@@ -14485,7 +14485,7 @@ Turn the existing recording + kill-switch into **supervised** sessions — the t
 
 ## Phase 15 — Database session proxy (PostgreSQL) ✅
 
-Extend the JIT chokepoint to **databases** — the first of the [Tier-1 competitive-coverage gaps](README.md#coverage-vs-commercial-pam-cyberark-wallix-) (matching [Teleport](https://goteleport.com/docs/enroll-resources/database-access/) / [StrongDM](https://www.strongdm.com/) / CyberArk DPA). An operator points `psql` at PAMv1; the proxy authenticates them, injects the vaulted DB credential just-in-time, and brokers the wire protocol — auditing every SQL statement. The operator never sees the database password. Opt-in via `PAM_DB_ADDR`.
+Extend the JIT chokepoint to **databases** — the first of the [Tier-1 competitive-coverage gaps](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) (matching [Teleport](https://goteleport.com/docs/enroll-resources/database-access/) / [StrongDM](https://www.strongdm.com/) / CyberArk DPA). An operator points `psql` at PAMv1; the proxy authenticates them, injects the vaulted DB credential just-in-time, and brokers the wire protocol — auditing every SQL statement. The operator never sees the database password. Opt-in via `PAM_DB_ADDR`.
 
 - [x] **PostgreSQL wire-protocol proxy** (`internal/proxy/dbproxy.go`, on `PAM_DB_ADDR`, default off): speaks the frontend/backend protocol via `pgproto3` (already vendored with pgx). Operator connects `psql "host=pam port=5433 user=<dbcred>@<target> dbname=<db>"` with their PAM key as the password; login parsing reuses the SSH proxy's `creduser@target` convention
 - [x] **Same authorization gates as the SSH proxy** (decrypt only after every gate): `CapConnect`, per-target grants (`CanConnectTarget`), the protocol allowlist, and the 4-eyes/OT approval gate — then JIT `vault.Decrypt` and injection
@@ -14566,7 +14566,7 @@ limitation.
 
 ## Phase 9 — NIS2 compliance pack ✅
 
-Mapping to [Directive (EU) 2022/2555](https://eur-lex.europa.eu/eli/dir/2022/2555/oj) — see the [NIS2 Compliance Pack](docs/NIS2-COMPLIANCE.md):
+Mapping to [Directive (EU) 2022/2555](https://eur-lex.europa.eu/eli/dir/2022/2555/oj) — see the [NIS2 Compliance Pack](../NIS2-COMPLIANCE.md):
 
 - [x] **Control matrix doc**: full Art. 21(2)(a–j) measure ↔ PAMv1 feature mapping
 - [x] **Incident reporting export** (Art. 23): `GET /api/audit/export` returns a scoped audit slice (`since`/`until`/`actor`/`action`, JSON or CSV) with a **SHA-256 tamper-evidence digest** (body field + `X-PAM-Export-SHA256` header); the export is itself audited
@@ -14575,7 +14575,7 @@ Mapping to [Directive (EU) 2022/2555](https://eur-lex.europa.eu/eli/dir/2022/255
 
 ## Phase 8 — OT adaptation ✅
 
-Designed for industrial environments ([IEC 62443](https://www.isa.org/standards-and-publications/isa-standards/isa-iec-62443-series-of-standards), Purdue model) — see the [OT Deployment Guide](docs/OT-DEPLOYMENT.md):
+Designed for industrial environments ([IEC 62443](https://www.isa.org/standards-and-publications/isa-standards/isa-iec-62443-series-of-standards), Purdue model) — see the [OT Deployment Guide](../OT-DEPLOYMENT.md):
 
 - [x] **Session approval workflow (4-eyes)**: `POST /api/access-requests` → approver (a *different* principal, `CapApprove`) approves/denies; `access_requests` table; enforced on **every** connect path (SSH proxy, WinRM, RDP); break-glass bypasses; approvals/denials audited + alerted. Per-target (`require_approval`) or global (`PAM_REQUIRE_APPROVAL`), time-boxed (`PAM_APPROVAL_WINDOW_MIN`)
 - [x] **Air-gap/offline mode** (`PAM_OT_AIRGAP`): disables all outbound calls (alert webhooks); alerts still hit the audit trail + local logs
@@ -14587,7 +14587,7 @@ Designed for industrial environments ([IEC 62443](https://www.isa.org/standards-
 
 ## Phase 7 — Credential lifecycle ✅
 
-- [x] **Rotation connectors** ([`internal/rotate`](internal/rotate)): Linux over SSH (`chpasswd` via stdin — no shell injection), Windows over WinRM (`net user`). Strong password generation from a shell-safe alphabet with guaranteed complexity categories. **`ssh_key` rotation**: generates a fresh ed25519 keypair and replaces the account's `authorized_keys` (old key stops working)
+- [x] **Rotation connectors** ([`internal/rotate`](../../internal/rotate)): Linux over SSH (`chpasswd` via stdin — no shell injection), Windows over WinRM (`net user`). Strong password generation from a shell-safe alphabet with guaranteed complexity categories. **`ssh_key` rotation**: generates a fresh ed25519 keypair and replaces the account's `authorized_keys` (old key stops working)
 - [x] **On-demand rotation**: `POST /api/credentials/{id}/rotate` generates a fresh secret, sets it on the target, then re-vaults it and stamps `rotated_at` — the new secret is never returned (proxy injects it JIT)
 - [x] **Scheduled rotation**: background lifecycle worker (`PAM_ROTATE_INTERVAL_MIN`) rotates password credentials older than `PAM_ROTATE_MAX_AGE_HOURS`
 - [x] **Account reconciliation (out-of-sync detection & remediation):**
@@ -14601,10 +14601,10 @@ Designed for industrial environments ([IEC 62443](https://www.isa.org/standards-
 
 ## Phase 6 — Break-glass v2 ✅
 
-- [x] **M-of-N quorum unseal** ([Shamir secret sharing](internal/shamir), `pam-server -split-key`, `POST /api/breakglass/unseal`): custodians submit shares; when M reconstruct the key (verified against its hash) a session is issued
+- [x] **M-of-N quorum unseal** ([Shamir secret sharing](../../internal/shamir), `pam-server -split-key`, `POST /api/breakglass/unseal`): custodians submit shares; when M reconstruct the key (verified against its hash) a session is issued
 - [x] **Auto-expiring break-glass sessions** (short-TTL session, `PAM_BREAK_GLASS_TTL_MIN`, scope `breakglass` → admin + loud audit)
 - [x] **Real-time alerting** (`internal/alert` webhook, `PAM_ALERT_WEBHOOK`) on every break-glass **access** and **unseal**
-- [x] Documented offline procedure (sealed shares, dual control) — see the [Admin Guide](docs/ADMIN-GUIDE.md)
+- [x] Documented offline procedure (sealed shares, dual control) — see the [Admin Guide](../ADMIN-GUIDE.md)
 - [x] Forced credential rotation after break-glass use — a break-glass session that connects through the proxy triggers `PAM_ROTATE_AFTER_SESSION` on session end (a reveal-path break-glass rotation is a smaller follow-on)
 - [x] **Additional alert channels (email + syslog)** on the same `Notifier` interface (`alert.Syslog`, `alert.Email`, `alert.Multi` fan-out; `PAM_ALERT_SYSLOG` / `PAM_ALERT_EMAIL_*`)
 
@@ -14615,7 +14615,7 @@ Designed for industrial environments ([IEC 62443](https://www.isa.org/standards-
 - [x] Hardened Postgres guidance: scram-sha-256 enforced (compose), TLS `verify-full` + least-privilege role + [pgAudit](https://www.pgaudit.org/) documented
 - [x] **Versioned migrations** (embedded, `schema_migrations` table, ordered `migrations/*.sql` applied in a transaction) replacing the ad-hoc startup schema
 - [x] **Native HTTPS** (`PAM_TLS_CERT`/`PAM_TLS_KEY`, TLS 1.2+), **security headers** (nosniff, frame-deny, referrer, HSTS), **rate limiting** on auth endpoints (`PAM_AUTH_RATE_LIMIT`)
-- [x] **Backup/restore runbook** with encrypted backups ([docs](docs/BACKUP-AND-RESTORE.md))
+- [x] **Backup/restore runbook** with encrypted backups ([docs](../BACKUP-AND-RESTORE.md))
 - [x] **Upstream SSH host-key pinning** (`PAM_SSH_KNOWN_HOSTS`, [known_hosts](https://pkg.go.dev/golang.org/x/crypto/ssh/knownhosts)): the JIT proxy and the rotation connector verify target host keys instead of trusting any; unconfigured falls back to trust-any with a loud warning
 - [x] **AWS KMS KEK** (`aws-kms` provider): the data key is wrapped/unwrapped by KMS (`PAM_KEK_AWS_KEY_ID`/`PAM_KEK_AWS_REGION`); the CMK never leaves KMS
 - [x] _(optional extension)_ **PKCS#11 HSM KEK provider** — `vault/pkcs11.go` behind the `pkcs11` build tag (cgo), `deploy/docker/Dockerfile.pkcs11`, `PAM_KEK_PKCS11_*`; the AES wrapping key stays in the HSM. Verified against SoftHSM2 in CI; the default static image is unchanged (a stub returns "not built in")
@@ -14626,7 +14626,7 @@ Designed for industrial environments ([IEC 62443](https://www.isa.org/standards-
 - [x] AD-joined target support: uses domain service accounts stored in the vault (the credential username may be `DOMAIN\\user` or UPN)
 - [x] **NTLM WinRM auth** (`PAM_WINRM_AUTH=ntlm`) — NTLMv2 transport, which AD-joined hosts usually require
 - [x] **RDP brokering via Apache Guacamole `guacd`** (`internal/guacd` + `GET /api/targets/{id}/rdp` WebSocket tunnel): the credential is injected just-in-time into the guacd handshake — it reaches guacd, never the browser (`PAM_GUACD_ADDR`). **guacd itself now ships** in the Docker/K8s/Helm deploys (internal-only)
-- [x] **Browser RDP viewer**: the portal vendors guacamole-common-js and renders the desktop on a canvas (*Work with Targets* option 7; `Ctrl+Alt+Q` to disconnect), fronted by a short-lived `POST /api/rdp-token`. Verified by a full WebSocket round-trip test against a fake guacd — only the *rendered pixels* still need a real Windows host (see [docs/RDP-TESTING.md](docs/RDP-TESTING.md))
+- [x] **Browser RDP viewer**: the portal vendors guacamole-common-js and renders the desktop on a canvas (*Work with Targets* option 7; `Ctrl+Alt+Q` to disconnect), fronted by a short-lived `POST /api/rdp-token`. Verified by a full WebSocket round-trip test against a fake guacd — only the *rendered pixels* still need a real Windows host (see [docs/RDP-TESTING.md](../RDP-TESTING.md))
 - [x] guacd server-side session recording for RDP (`PAM_GUACD_RECORDING_PATH`; recording name in the `rdp.connect` audit)
 - [ ] Kerberos WinRM auth — **infra-bound**: needs a KDC + an AD-joined Windows host to verify
 - [x] **Interactive WinRM shell through the SSH proxy** (`PAM_PROXY_WINRM`): `ssh <cred>@<winrm-target>@pam` opens a command loop — each line runs as a WinRM command (JIT credential), output streams back and is recorded. (A command loop, not a stateful PowerShell — working directory/variables don't persist across lines; a WinRS streaming shell is a follow-on needing a real host to verify.)
@@ -14680,7 +14680,7 @@ The flagship: users connect *through* PAMv1, never holding the credential.
 
 ## Phase 0 — Project foundation ✅
 
-- [x] Public open-source repo ([github.com/morandeirachema/PAMv1](https://github.com/morandeirachema/PAMv1)), Apache-2.0 license
+- [x] Public open-source repo (`github.com/morandeirachema/PAMv1`; continued since 2026-12-04 as [PAMv2](https://github.com/morandeirachema/PAMv2)), Apache-2.0 license
 - [x] Go module, standard layout (`cmd/`, `internal/`), CI on GitHub Actions (fmt, vet, build, race tests, Docker build)
 
 ## What is left ⬜
@@ -14690,7 +14690,7 @@ by phases 37–46, the 2026-07-27 post-beta one by phases 52–52g, the 2026-07-
 one by the fixes of 2026-07-30/31, and the 2026-08-06 read of the two newest
 phases by 60a and 61a. The **2026-08-07 sweep** (the first over phases 56–61a as
 a whole) closed across phases 62, 63 and 65 — see §0 below and
-[docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md). **Every read-only sweep is
+[docs/SECURITY-GAPS.md](../SECURITY-GAPS.md). **Every read-only sweep is
 closed**, so nothing here is a known defect — including the **2026-08-17/18
 AI-agent-broker research** (five parallel read-only passes over the broker
 itself), whose two live defects were closed by phases 169 and 170; what remains
@@ -14749,7 +14749,7 @@ last to hold, and now does:
   provenance, and a GitHub Release carrying the SBOM. The package is public —
   anonymous pull verified — so `kubectl apply`, `helm install` and the
   Terraform module resolve the pin they always carried. This also closed
-  [SECURITY-GAPS finding 18](docs/SECURITY-GAPS.md), which had been
+  [SECURITY-GAPS finding 18](../SECURITY-GAPS.md), which had been
   deliberately reopened until a release existed.
 
 #### 2. Test gaps
@@ -15075,7 +15075,7 @@ trail now distinguishes an auth rejection from a timeout, which this one did.
 
 Anything needing external infrastructure or a paid account to build and verify
 honestly stays in
-**[docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)** rather than being
+**[docs/EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)** rather than being
 faked: Kerberos bind and Kerberos WinRM (a KDC), serial connectors (RS-232
 hardware), MySQL/Oracle and network-device connectors (SQL Server shipped in Phase 53, though its interop with a real server is unverified), live cloud-CIEM
 ingestion and short-lived cloud-credential brokering, web/SaaS session proxying,
@@ -15108,7 +15108,7 @@ The 5250 console is now explicitly **keyboard-first** (the mouse is optional), m
 
 ---
 
-**Tier-2 (access-governance depth) is complete** — certification campaigns (19), the ITSM/ticketing gate (20), and richer approval workflows (21), now including one-time access (26). **Tier-3**: Zero Standing Privilege (22), privileged threat analytics (23) and the identity blast-radius / CIEM engine (31) are shipped — three of five; connector/plugin breadth and web/SaaS session proxying remain, along with *live* cloud-CIEM ingestion, all infra-bound. **Tier-4 is under way**: the application-secrets API (24) is shipped; a Terraform provider, Secrets-Hub sync-out, SSH-key fleet discovery, and thick-app components remain, each requiring external infrastructure or an account to build honestly (see [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md)). The 5250 console has **full parity** with the backend (Phase 25) — every shipped capability is operable from the portal, keyboard-first — and the session-recording loop is closed end to end (Phase 26): record → watch live → replay later, hash-verified. See the [competitive-coverage section](README.md#coverage-vs-commercial-pam-cyberark-wallix-) for the full picture.
+**Tier-2 (access-governance depth) is complete** — certification campaigns (19), the ITSM/ticketing gate (20), and richer approval workflows (21), now including one-time access (26). **Tier-3**: Zero Standing Privilege (22), privileged threat analytics (23) and the identity blast-radius / CIEM engine (31) are shipped — three of five; connector/plugin breadth and web/SaaS session proxying remain, along with *live* cloud-CIEM ingestion, all infra-bound. **Tier-4 is under way**: the application-secrets API (24) is shipped; a Terraform provider, Secrets-Hub sync-out, SSH-key fleet discovery, and thick-app components remain, each requiring external infrastructure or an account to build honestly (see [docs/EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md)). The 5250 console has **full parity** with the backend (Phase 25) — every shipped capability is operable from the portal, keyboard-first — and the session-recording loop is closed end to end (Phase 26): record → watch live → replay later, hash-verified. See the [competitive-coverage section](../SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-) for the full picture.
 
 **What is next** is consolidated in [What is left](#what-is-left-) above, and
 the list is much shorter than it was: the beta-claim release, the
@@ -15130,6 +15130,6 @@ were already closed in §3b: proof of possession on a minted delegated token
 negotiation (226), `tools/list` limited to what policy allows (204) and a
 ceiling on a single run (209). One flaky test stays open with its cause
 narrowed (§3d). The infra-bound catalogue stays separate
-in [docs/EXTERNAL-INFRA-GAPS.md](docs/EXTERNAL-INFRA-GAPS.md), and the console is
+in [docs/EXTERNAL-INFRA-GAPS.md](../EXTERNAL-INFRA-GAPS.md), and the console is
 at **full parity** — every shipped capability is operable from the portal,
 keyboard-first.

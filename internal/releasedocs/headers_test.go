@@ -37,10 +37,10 @@ var (
 // A document without such a header (RELATED-PROJECTS.md reflects a market
 // survey, not a phase range) is not checked.
 func TestDocHeadersAgree(t *testing.T) {
-	roadmap := read(t, "ROADMAP.md")
+	roadmap := read(t, serverRoadmap)
 	m := bannerRe.FindStringSubmatch(roadmap)
 	if m == nil {
-		t.Fatal("ROADMAP.md: no 'Phases 0–227 and 229–N are shipped' banner")
+		t.Fatal(serverRoadmap + ": no 'Phases 0–227 and 229–N are shipped' banner")
 	}
 	want := m[1]
 
@@ -63,7 +63,7 @@ func TestDocHeadersAgree(t *testing.T) {
 		checked++
 		name := filepath.Base(p)
 		if h[2] != want {
-			t.Errorf("docs/%s: header reflects phases through %s, but ROADMAP.md's banner says %s are shipped", name, h[2], want)
+			t.Errorf("docs/%s: header reflects phases through %s, but the server roadmap's banner says %s are shipped", name, h[2], want)
 		}
 		newest := ""
 		for _, r := range logRowRe.FindAllStringSubmatch(doc, -1) {
@@ -82,25 +82,25 @@ func TestDocHeadersAgree(t *testing.T) {
 	for _, rd := range []struct {
 		file string
 		re   *regexp.Regexp
-	}{{"README.md", readmeEnRe}, {"README.es.md", readmeEsRe}} {
+	}{{serverReadme, readmeEnRe}, {serverReadmeES, readmeEsRe}} {
 		r := rd.re.FindStringSubmatch(read(t, rd.file))
 		if r == nil {
 			t.Errorf("%s: the phase-range sentence is missing or reworded", rd.file)
 		} else if r[1] != want {
-			t.Errorf("%s: says the roadmap runs through %s, but ROADMAP.md's banner says %s", rd.file, r[1], want)
+			t.Errorf("%s: says the roadmap runs through %s, but the server roadmap's banner says %s", rd.file, r[1], want)
 		}
 	}
 
-	sections := changelogSecRe.FindAllStringSubmatch(read(t, "CHANGELOG.md"), -1)
+	sections := changelogSecRe.FindAllStringSubmatch(read(t, serverChangelog), -1)
 	if len(sections) == 0 {
-		t.Fatal("CHANGELOG.md: no release section")
+		t.Fatal(serverChangelog + ": no release section")
 	}
 	newestRelease := sections[0][1]
 	d := docsRelease.FindStringSubmatch(read(t, filepath.Join("docs", "README.md")))
 	if d == nil {
 		t.Error("docs/README.md: the header's 'and release vX.Y.Z (see [CHANGELOG.md]' token is missing")
 	} else if d[1] != newestRelease {
-		t.Errorf("docs/README.md: header says the docs reflect release v%s, but CHANGELOG.md's newest is %s", d[1], newestRelease)
+		t.Errorf("docs/README.md: header says the docs reflect release v%s, but the server changelog's newest is %s", d[1], newestRelease)
 	}
 	if strings.Contains(read(t, "SECURITY.md"), "There are no published releases yet") {
 		t.Error("SECURITY.md still says there are no published releases")

@@ -5,9 +5,9 @@ An MCP server that stands between your agents and everything privileged they wan
 and never hands them a credential.</p>
 
 <p align="center">
-<a href="https://github.com/morandeirachema/PAMvMCP/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/morandeirachema/PAMvMCP/actions/workflows/ci.yml/badge.svg"></a>
-<a href="https://github.com/morandeirachema/PAMvMCP/tags"><img alt="Release" src="https://img.shields.io/github/v/tag/morandeirachema/PAMvMCP?label=release&color=2c6d5c"></a>
-<a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+<a href="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg"></a>
+<a href="CHANGELOG.md"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.70-2c6d5c.svg"></a>
+<a href="../LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 <a href="https://go.dev/"><img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white"></a>
 <a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-2026--07--28%20%2B%20earlier-7c3aed.svg"></a>
 </p>
@@ -378,7 +378,7 @@ point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <
 
 ## Relationship to PAMv1
 
-[PAMv1](https://github.com/morandeirachema/PAMv1) is a general Privileged Access Management
+PAMv1, now [the server of PAMv2](../docs/SERVER.md), is a general Privileged Access Management
 system: it brokers a human's SSH, RDP, WinRM or database *session*, with an AI-agent broker
 alongside. PAMvMCP inverts the proportions. The agent broker is the whole product, and there is
 no human session path at all. Same language, same high- and low-level architecture, same
@@ -387,4 +387,4 @@ this is the smaller codebase to read.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE), at the repository root.

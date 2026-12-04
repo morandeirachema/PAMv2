@@ -14,7 +14,7 @@ BeyondTrust's Workforce Passwords equivalent (Phase 147).
   (`POST /api/extension-token`, minted from an already-signed-in session)
   that the server refuses on every route except that one reveal endpoint —
   see [ADMIN-GUIDE.md §6](../docs/ADMIN-GUIDE.md) and
-  [ROADMAP.md Phase 147](../ROADMAP.md). A copy of this token pulled from
+  [ROADMAP.md Phase 147](../docs/history/PAMv1-ROADMAP.md). A copy of this token pulled from
   the extension's local storage is useless anywhere else against the API.
 - **V1 scope is autofill only**: it reads a vaulted secret and fills a
   form. It never captures a password you type, never writes anything back

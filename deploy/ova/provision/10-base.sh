@@ -67,7 +67,7 @@ cat > /etc/issue <<'EOF'
      | |__) | |_| | .  . |\ V /| | | |   PAMv1 appliance (Debian 13)
      |  ___/|  _  | |\/| | \ / | | | |   Privileged Access Management
      | |    | | | | |  | | | | | |_| |
-     |_|    |_| |_|_|  |_| |_| |_____/   https://github.com/morandeirachema/pamv1
+     |_|    |_| |_|_|  |_| |_| |_____/   https://github.com/morandeirachema/PAMv2
 
  Portal / API : http://\4:8080        SSH proxy : \4:2222
  Log in as    : pam   (you will be forced to set a new password on first login)

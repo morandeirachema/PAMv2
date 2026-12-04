@@ -21,7 +21,7 @@ in flight.
 > file changes with it.
 
 > ⚠️ **Beta · for learning purposes.** PAMv1 is feature-complete against its
-> [roadmap](../ROADMAP.md) and has closed every finding of its own security
+> [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own security
 > self-audit, but it has **not** been audited by anyone outside the project and
 > is not production-ready. Nothing here is a certification claim.
 

@@ -140,4 +140,4 @@ A minimal record an operator can keep alongside PAMv1 (Art. 21(2)(a)):
 ---
 
 *See also: [ADMIN-GUIDE.md](ADMIN-GUIDE.md), [OT-DEPLOYMENT.md](OT-DEPLOYMENT.md),
-[ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md), [ROADMAP.md](../ROADMAP.md).*
+[ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md), [ROADMAP.md](history/PAMv1-ROADMAP.md).*

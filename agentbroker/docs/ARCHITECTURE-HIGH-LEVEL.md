@@ -35,7 +35,7 @@ decides to attempt.
 
 ### How this differs from PAMv1
 
-[PAMv1](https://github.com/morandeirachema/PAMv1) is a general PAM: a human's SSH, RDP, WinRM or
+PAMv1, now [the server of PAMv2](../../docs/SERVER.md), is a general PAM: a human's SSH, RDP, WinRM or
 database **session** is brokered through a proxy, with an AI-agent broker added alongside.
 PAMvMCP inverts the proportions: the agent broker **is** the product, and there is no human
 session path at all. Consequences:

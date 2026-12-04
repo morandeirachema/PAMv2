@@ -192,7 +192,7 @@ Found by the same pass, **not** fixed in it — each is a phase-sized change or 
 deliberate design decision to take, not a one-line correction. They are recorded
 here rather than left implicit. **Every finding has since shipped** (Phases
 38–45, struck through below); what remains planned are the smaller follow-ons
-listed in the **[ROADMAP](../ROADMAP.md#what-is-left-)**, which is the
+listed in the **[ROADMAP](history/PAMv1-ROADMAP.md#what-is-left-)**, which is the
 authoritative place for what happens next — this table is the finding, the
 roadmap is the plan.
 
@@ -269,7 +269,7 @@ What the same research left as **capability rather than defect** — SVID
 enrollment and inventory, a subject-indexed "what can this agent reach?",
 recertification for non-human identities, posture on the agent path, `may_act`
 emission, and the approver's view of a delegation chain — is tracked in
-[ROADMAP §3b](../ROADMAP.md#3b-the-ai-agent-broker-batch-2026-08-1718-research)
+[ROADMAP §3b](history/PAMv1-ROADMAP.md#3b-the-ai-agent-broker-batch-2026-08-1718-research)
 rather than here, because none of it is a control that is wrong today.
 
 ## The 2026-08-12 audit sweep (Phase 108)
@@ -278,7 +278,7 @@ Four independent read-only passes over the tree as it stood after Phase 107 —
 cross-path control parity, test coverage in security-critical code, a security
 self-audit, and doc-vs-code currency. Two genuine findings; three coverage
 gaps recorded as hardening. The dead-code removal and the two doc-drift items
-the same sweep found are recorded in the [ROADMAP entry](../ROADMAP.md) rather
+the same sweep found are recorded in the [ROADMAP entry](history/PAMv1-ROADMAP.md) rather
 than repeated here, since neither is a security finding.
 
 | # | Finding | Why it matters | Status |
@@ -579,7 +579,7 @@ interpolation site, so no attacker-influenced id reaches generated HCL unescaped
 Nine findings. **All are now closed** — AM/AN in Phase 62, AO–AU across Phases
 62–63, and AO's residual in Phase 89. These Status cells lagged that reality: the
 closures were tracked in
-[ROADMAP §0](../ROADMAP.md#0-the-2026-08-07-sweep--closed) and here they
+[ROADMAP §0](history/PAMv1-ROADMAP.md#0-the-2026-08-07-sweep--closed) and here they
 sat marked "Open", which is **finding AT recurring** — the self-audit of record
 asserting open defects that were fixed. Phase 89 reconciled the table.
 

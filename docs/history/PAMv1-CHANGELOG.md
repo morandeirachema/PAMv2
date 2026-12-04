@@ -13,7 +13,7 @@ will still pick v0.76.0. Pin the tag or the digest, never "latest by
 version".
 
 PAMv1 is built phase by phase, and the full per-phase history — what shipped in
-each phase, in what order, and why — lives in [ROADMAP.md](ROADMAP.md). This
+each phase, in what order, and why — lives in [ROADMAP.md](PAMv1-ROADMAP.md). This
 file records **releases**: the tagged, signed points you can actually deploy.
 
 ## [Unreleased]
@@ -56,7 +56,7 @@ nothing new needs configuring: the other seven variables are off or empty
 until set. The image is `ghcr.io/morandeirachema/pamv1:0.0.82`,
 digest
 `sha256:817a3de7442ea8c0d3b9c46dab570a1164e971d30e0f3a052592a2ee0fe8c74e`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)).
 
 ### Added
 
@@ -297,7 +297,7 @@ reads the whole upload.
 configuring. The image is `ghcr.io/morandeirachema/pamv1:0.0.81`,
 digest
 `sha256:309e0a1d0b3f67d9ab48301df4a091fa3c3009219005c11de5c1fca7b8b81443`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.81)).
 
 ### Security
 
@@ -597,7 +597,7 @@ configuring: apart from the two upgrade steps above, a deployment behaves as
 it did on v0.0.79. The image is `ghcr.io/morandeirachema/pamv1:0.0.80`,
 digest
 `sha256:771f3321f219db57062b9ca3f88273a7b0c7dd67a77d449cabbee124f880561c`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.80)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.80)).
 
 ## [0.0.79] — 2026-10-08
 
@@ -670,7 +670,7 @@ only accepts tokens from `/api/rdp-token` or `/api/vnc-token`.
 behaves as v0.0.78 did. The image is `ghcr.io/morandeirachema/pamv1:0.0.79`,
 digest
 `sha256:ead932b47f31f36aba52b41db9ba9b865ded2461bdb444ddec65bd18450f0699`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.79)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.79)).
 
 ## [0.0.78] — 2026-09-22
 
@@ -727,7 +727,7 @@ Tier 10 table with its remaining ten rows.
 with `PAM_SSH_KNOWN_HOSTS` set behave exactly as before. The image is
 `ghcr.io/morandeirachema/pamv1:0.0.78`, digest
 `sha256:c0b896120a4df8faf0499a367883cb76af3d302140995aea9f300c2f8cfd1142`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.78)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.78)).
 
 ## [0.0.77] — 2026-09-22
 
@@ -772,7 +772,7 @@ exactly as before; the `kind` column defaults to `tunnel` for every existing
 row. The image is
 `ghcr.io/morandeirachema/pamv1:0.0.77`, digest
 `sha256:36590ed1a224cd5486ed9d017ee86a39020ffaa0e3dc3809b9c2544626dd922a`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.77)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.77)).
 
 ## [0.76.0] — 2026-09-17
 
@@ -820,7 +820,7 @@ approvals. Grants that name no credential behave exactly as before.
 The image is
 `ghcr.io/morandeirachema/pamv1:0.76.0`, digest
 `sha256:c0dd33432d1953d347fd6ce17638f6f04c69bc3455fdec384aa9d115dcd2bac5`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.76.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.76.0)).
 
 ## [0.75.1] — 2026-09-17
 
@@ -847,7 +847,7 @@ which the chart has long required.
 The image is
 `ghcr.io/morandeirachema/pamv1:0.75.1`, digest
 `sha256:7ebf37457c558705ade29d2c8abed6fa7c52a020c0cdb8c1853b01d40ba07731`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.75.1)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.75.1)).
 
 ## [0.75.0] — 2026-09-17
 
@@ -878,7 +878,7 @@ attaching to a stream that never speaks. Sharing remains replica-local.
 The image is
 `ghcr.io/morandeirachema/pamv1:0.75.0`, digest
 `sha256:4b76d86fda9094f6e876f39834515a4ece120edffe26676872c51cf2810d5981`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.75.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.75.0)).
 
 ## [0.74.0] — 2026-09-17
 
@@ -913,7 +913,7 @@ replica-local: the request must reach the replica hosting the session.
 The image is
 `ghcr.io/morandeirachema/pamv1:0.74.0`, digest
 `sha256:afef404f87155e2aa3eaa35bc98526d160cebb4fbe89738a4fa91ec5120e102b`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.74.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.74.0)).
 
 ## [0.73.0] — 2026-09-17
 
@@ -946,7 +946,7 @@ apply on top of a chain; four-eyes and safe-scoped approval are unchanged.
 The image is
 `ghcr.io/morandeirachema/pamv1:0.73.0`, digest
 `sha256:fe68d96632dbbd7b9f2192d2294fec776aa7fc0e50689e0f321c5cacc9d7ac56`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.73.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.73.0)).
 
 ## [0.72.0] — 2026-09-16
 
@@ -978,7 +978,7 @@ for the terminal to be offered (it is, by default); bound to one
 non-loopback address, the terminal is off and the log says so. The image is
 `ghcr.io/morandeirachema/pamv1:0.72.0`, digest
 `sha256:776d197f5644cad1be6fd54e9bd917eb76aa94475be339bc89879242f307beb2`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.72.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.72.0)).
 
 ## [0.71.0] — 2026-09-16
 
@@ -1008,7 +1008,7 @@ covers the whole target, exactly as it did; safe memberships and label rules
 confer every credential on their targets. Deleting a credential deletes the
 grants scoped to it. The image is `ghcr.io/morandeirachema/pamv1:0.71.0`, digest
 `sha256:82b295ea55de8f0f3825fda5a6be89aa865c32907240d945654c97f68858c8b9`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.71.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.71.0)).
 
 ## [0.70.0] — 2026-09-16
 
@@ -1043,7 +1043,7 @@ unlabelled and matches no selector, so no existing access is widened or
 narrowed by the upgrade; direct grants and safe memberships mean exactly what
 they did. The image is `ghcr.io/morandeirachema/pamv1:0.70.0`, digest
 `sha256:0d20fd293cde66ce45ab6fd157333b3e326c5666bd084a07b48138cfca9c0313`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.70.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.70.0)).
 
 ## [0.69.1] — 2026-09-16
 
@@ -1103,7 +1103,7 @@ store method changed, and nothing you configured needs revisiting.
 keeps exactly the access it had. The image is
 `ghcr.io/morandeirachema/pamv1:0.69.1`, digest
 `sha256:14e3ce4a53c6f9346d2dc2dd8cd3a8fd4290d3e68bab28ca26c402341d2e27a5`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.69.1)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.69.1)).
 
 ## [0.69.0] — 2026-09-15
 
@@ -1147,7 +1147,7 @@ step-ups, broker approvals and campaigns still need it.
 
 Helm chart `0.59.0` → `0.60.0`, a minor alongside an app minor. Image digest
 `sha256:c1f8d1b746db9bcedba408509ee7778d2e025dbebe1c516a8e63eb8044907ab1`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.69.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.69.0)).
 
 ## [0.68.0] — 2026-09-15
 
@@ -1191,7 +1191,7 @@ with no enrolled factor cannot open a session to a target that requires one
 
 Helm chart `0.58.0` → `0.59.0`, a minor alongside an app minor. Image digest
 `sha256:6df1327b508ca558e4a47a65e9b34693f786a0a0428eb6bbeee0d9645645fb48`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.68.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.68.0)).
 
 ## [0.67.0] — 2026-09-03
 
@@ -1229,7 +1229,7 @@ never) and nothing is locked until an administrator says so.
 
 Helm chart `0.57.0` → `0.58.0`, a minor alongside an app minor. Image digest
 `sha256:e7f1a5ffd28e5a4c8b0f9e2fb296b8e0b3356210a3f61fc49b15ca572e0a81bb`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.67.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.67.0)).
 
 ## [0.66.0] — 2026-09-03
 
@@ -1274,7 +1274,7 @@ today changes until one of them is set.
 
 Helm chart `0.56.1` → `0.57.0`, a minor alongside an app minor. Image digest
 `sha256:031b4a732b213d672f899ff3c0dd9a6a13d8d10c85b5fee522326795986bd845`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.66.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.66.0)).
 
 ## [0.65.1] — 2026-09-03
 
@@ -1321,7 +1321,7 @@ notice.
 
 Helm chart `0.56.0` → `0.56.1`, a patch alongside an app patch. Image digest
 `sha256:4274ec4e28ec8ab5f9a89c2bd1d1389bf642c50c01a04b28f7189b67effcc52e`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.65.1)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.65.1)).
 
 ## [0.65.0] — 2026-09-02
 
@@ -1383,7 +1383,7 @@ agent).
 
 Helm chart `0.55.0` → `0.56.0`, a minor alongside an app minor. Image digest
 `sha256:292045eba8ed55ad54fae14ff2460ee5d5b47d9731ca278cebb12411c078196c`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.65.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.65.0)).
 
 ## [0.64.0] — 2026-09-01
 
@@ -1416,7 +1416,7 @@ invites) is untouched — Slack is one more way to reach the same decision.
 
 Helm chart `0.54.0` → `0.55.0`, a minor alongside an app minor. Image digest
 `sha256:767016459749bb845e72a9af7b25f19b4bd4e02fdec5a769c267f26bb8ccd46d`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.64.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.64.0)).
 
 ## [0.63.0] — 2026-08-31
 
@@ -1445,7 +1445,7 @@ nothing about an existing deployment's behaviour is different.
 
 Helm chart `0.53.1` → `0.54.0`, a minor alongside an app minor. Image digest
 `sha256:5ecdd79921ae4fc577d3b8924d0201113f28d0f18c91174cec28fdff395287a6`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.63.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.63.0)).
 
 ## [0.62.1] — 2026-08-31
 
@@ -1478,7 +1478,7 @@ is that a differing binary does not bank on `main`.
 
 Helm chart `0.53.0` → `0.53.1`, a patch alongside an app patch. Image digest
 `sha256:38ad4e2b6e7014c5558c3cf678f82c3b33775ce881ccf677d626468cf9cd4783`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.62.1)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.62.1)).
 
 ## [0.62.0] — 2026-08-27
 
@@ -1509,7 +1509,7 @@ compatibility. The Streamable HTTP transport is not offered.
 
 Helm chart `0.52.0` → `0.53.0`, a minor alongside an app minor. Image digest
 `sha256:8145ca1b345330deab466ad6ce370a977d424a70d69f6213f229f8ee061608b3`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.62.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.62.0)).
 
 ## [0.61.0] — 2026-08-27
 
@@ -1537,7 +1537,7 @@ reload, and a bundle that tries to shadow its key id is refused whole.
 
 Helm chart `0.51.0` → `0.52.0`, a minor alongside an app minor. Image digest
 `sha256:50be5f7cc29258ce9a8faa1e1c90d6d8b0a088ded9929a1d97b531a9dc4112a2`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.61.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.61.0)).
 
 ## [0.60.0] — 2026-08-27
 
@@ -1575,7 +1575,7 @@ finding of the 2026-08-26 security audit is closed.**
 
 Helm chart `0.50.0` → `0.51.0`, a minor alongside an app minor. Image digest
 `sha256:55f70935cc5395b3f20a61cf7ab23a2e7f69237b07c1254f4191f93eca1b69f7`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.60.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.60.0)).
 
 ## [0.59.0] — 2026-08-27
 
@@ -1628,7 +1628,7 @@ approval expires — a refused or failed call never consumes budget, as before.
 
 Helm chart `0.49.3` → `0.50.0`, a minor alongside an app minor. Image digest
 `sha256:cc5ae871f82666c3c8682d1e30889877f07054821819389d1a2d807fb2ddee89`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.59.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.59.0)).
 
 ## [0.58.3] — 2026-08-27
 
@@ -1668,7 +1668,7 @@ binary does not bank on `main`.
 
 Helm chart `0.49.2` → `0.49.3`, a patch alongside an app patch. Image digest
 `sha256:7367417aa1253fb1e47f108b967491ac8caed04a5556d6d62132e473cf9ec07f`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.3)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.3)).
 
 ## [0.58.2] — 2026-08-27
 
@@ -1743,7 +1743,7 @@ console reads the same roster — only the value of `join_id` changed.
 
 Helm chart `0.49.1` → `0.49.2`, a patch alongside an app patch. Image digest
 `sha256:89cfc84e630e5ad93a814cc00da9d33090263b8b7ecab49ebe92e2c928d54e09`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.2)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.2)).
 
 ## [0.58.1] — 2026-08-26
 
@@ -1781,7 +1781,7 @@ schema, route or env var changed between `v0.58.0` and this tag.
 
 **Digests.** 0.58.1 is
 `sha256:67e9ee722b35904e55f96828bc5338f09a66e7f3c1b2cf25bd1568232818bb7b`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.1));
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.1));
 the unsigned image under 0.58.0 is
 `sha256:77c8dba0633738545af269508dd37188bfafb8aee0a1c1608efa5975916b252b`. They differ,
 as the v0.57.1 note explains any two builds here will, and the second one is how
@@ -4242,7 +4242,7 @@ The first tagged release, closing the last of the README's four beta criteria
 (*deploys as code*): the image every Kubernetes/Helm/Terraform manifest pins now
 exists, is public, and is verifiable. Built by the test-gated release pipeline
 with an SPDX SBOM attestation, a cosign keyless signature and SLSA build
-provenance — see [Verifying a release](README.md#verifying-a-release).
+provenance — see [Verifying a release](../SERVER.md#verifying-a-release).
 
 Everything from phases 0–52g is in this release. The short version:
 
@@ -4274,95 +4274,95 @@ Everything from phases 0–52g is in this release. The short version:
 
 The image is `ghcr.io/morandeirachema/pamv1:0.10.0`, digest
 `sha256:ab2a5fa5db27fae805f9096dfdf526497ddff4cc3774b33469ab108b98637b39`
-([release page](https://github.com/morandeirachema/PAMv1/releases/tag/v0.10.0)).
+([release page](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.10.0)).
 
-[Unreleased]: https://github.com/morandeirachema/PAMv1/compare/v0.0.82...HEAD
-[0.0.82]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.82
-[0.0.81]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.81
-[0.0.80]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.80
-[0.0.79]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.79
-[0.0.78]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.78
-[0.0.77]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.0.77
-[0.76.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.76.0
-[0.75.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.75.1
-[0.75.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.75.0
-[0.74.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.74.0
-[0.73.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.73.0
-[0.72.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.72.0
-[0.71.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.71.0
-[0.70.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.70.0
-[0.69.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.69.1
-[0.69.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.69.0
-[0.68.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.68.0
-[0.67.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.67.0
-[0.66.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.66.0
-[0.65.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.65.1
-[0.65.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.65.0
-[0.64.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.64.0
-[0.63.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.63.0
-[0.62.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.62.1
-[0.62.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.62.0
-[0.61.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.61.0
-[0.60.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.60.0
-[0.59.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.59.0
-[0.58.3]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.3
-[0.58.2]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.2
-[0.58.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.1
-[0.58.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.58.0
-[0.57.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.57.1
-[0.57.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.57.0
-[0.56.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.56.0
-[0.55.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.55.0
-[0.54.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.54.1
-[0.54.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.54.0
-[0.53.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.53.0
-[0.52.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.52.0
-[0.51.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.51.0
-[0.50.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.50.0
-[0.49.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.49.0
-[0.48.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.48.0
-[0.47.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.47.0
-[0.46.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.46.0
-[0.45.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.45.0
-[0.44.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.44.0
-[0.43.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.43.0
-[0.42.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.42.0
-[0.41.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.41.0
-[0.40.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.40.0
-[0.39.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.39.0
-[0.38.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.38.0
-[0.37.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.37.0
-[0.36.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.36.0
-[0.35.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.35.0
-[0.34.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.34.0
-[0.33.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.33.0
-[0.32.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.32.0
-[0.31.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.31.0
-[0.30.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.30.0
-[0.29.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.29.0
-[0.28.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.28.0
-[0.27.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.27.0
-[0.26.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.26.0
-[0.25.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.25.0
-[0.24.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.24.0
-[0.23.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.23.0
-[0.22.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.22.0
-[0.21.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.21.0
-[0.20.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.20.0
-[0.19.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.19.0
-[0.18.2]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.18.2
-[0.18.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.18.1
-[0.18.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.18.0
-[0.17.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.17.0
-[0.16.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.16.0
-[0.15.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.15.0
-[0.14.3]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.14.3
-[0.14.2]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.14.2
-[0.14.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.14.1
-[0.14.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.14.0
-[0.13.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.13.0
-[0.12.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.12.0
-[0.11.2]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.11.2
-[0.11.1]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.11.1
-[0.11.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.11.0
-[0.10.0]: https://github.com/morandeirachema/PAMv1/releases/tag/v0.10.0
+[Unreleased]: https://github.com/morandeirachema/PAMv2/compare/pamv1/v0.0.82...HEAD
+[0.0.82]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82
+[0.0.81]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.81
+[0.0.80]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.80
+[0.0.79]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.79
+[0.0.78]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.78
+[0.0.77]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.77
+[0.76.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.76.0
+[0.75.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.75.1
+[0.75.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.75.0
+[0.74.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.74.0
+[0.73.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.73.0
+[0.72.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.72.0
+[0.71.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.71.0
+[0.70.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.70.0
+[0.69.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.69.1
+[0.69.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.69.0
+[0.68.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.68.0
+[0.67.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.67.0
+[0.66.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.66.0
+[0.65.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.65.1
+[0.65.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.65.0
+[0.64.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.64.0
+[0.63.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.63.0
+[0.62.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.62.1
+[0.62.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.62.0
+[0.61.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.61.0
+[0.60.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.60.0
+[0.59.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.59.0
+[0.58.3]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.3
+[0.58.2]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.2
+[0.58.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.1
+[0.58.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.58.0
+[0.57.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.57.1
+[0.57.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.57.0
+[0.56.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.56.0
+[0.55.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.55.0
+[0.54.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.54.1
+[0.54.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.54.0
+[0.53.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.53.0
+[0.52.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.52.0
+[0.51.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.51.0
+[0.50.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.50.0
+[0.49.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.49.0
+[0.48.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.48.0
+[0.47.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.47.0
+[0.46.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.46.0
+[0.45.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.45.0
+[0.44.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.44.0
+[0.43.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.43.0
+[0.42.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.42.0
+[0.41.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.41.0
+[0.40.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.40.0
+[0.39.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.39.0
+[0.38.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.38.0
+[0.37.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.37.0
+[0.36.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.36.0
+[0.35.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.35.0
+[0.34.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.34.0
+[0.33.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.33.0
+[0.32.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.32.0
+[0.31.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.31.0
+[0.30.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.30.0
+[0.29.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.29.0
+[0.28.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.28.0
+[0.27.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.27.0
+[0.26.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.26.0
+[0.25.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.25.0
+[0.24.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.24.0
+[0.23.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.23.0
+[0.22.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.22.0
+[0.21.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.21.0
+[0.20.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.20.0
+[0.19.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.19.0
+[0.18.2]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.18.2
+[0.18.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.18.1
+[0.18.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.18.0
+[0.17.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.17.0
+[0.16.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.16.0
+[0.15.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.15.0
+[0.14.3]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.14.3
+[0.14.2]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.14.2
+[0.14.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.14.1
+[0.14.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.14.0
+[0.13.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.13.0
+[0.12.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.12.0
+[0.11.2]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.11.2
+[0.11.1]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.11.1
+[0.11.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.11.0
+[0.10.0]: https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.10.0

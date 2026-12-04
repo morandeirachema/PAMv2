@@ -3,7 +3,7 @@ id: 1ab92d4e-2426-4110-a31e-a5fe0f3619ec
 status: experimental
 description: "An agent's denials, blocked commands, redactions and first uses crossed the configured threshold, and PAMvMCP suspended it and withdrew its parked calls."
 references:
-  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMvMCP
 date: 2026-12-01
 tags:
