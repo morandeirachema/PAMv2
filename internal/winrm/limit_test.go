@@ -57,3 +57,42 @@ func TestLimitedBufferUnderCapIsExact(t *testing.T) {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }
+
+// TestResultSaysWhenItWasTruncated proves a caller can tell a cut answer from a
+// complete one without reading the text: the flag is set when either stream hit
+// the cap, and is not set by a host that prints the marker's words itself.
+func TestResultSaysWhenItWasTruncated(t *testing.T) {
+	full := func(s string) *limitedBuffer {
+		b := &limitedBuffer{max: 16}
+		if _, err := b.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	over := strings.Repeat("A", 64)
+	for _, tc := range []struct {
+		name           string
+		stdout, stderr string
+		want           bool
+	}{
+		{"both complete", "ok", "", false},
+		{"stdout cut", over, "", true},
+		{"stderr cut", "ok", over, true},
+	} {
+		if got := resultFrom(full(tc.stdout), full(tc.stderr), 0).Truncated; got != tc.want {
+			t.Errorf("%s: Truncated = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	spoof := &limitedBuffer{max: MaxOutputBytes}
+	if _, err := spoof.Write([]byte("Administrator\r\n" + TruncationMarker + "\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	res := resultFrom(spoof, &limitedBuffer{max: MaxOutputBytes}, 0)
+	if res.Truncated {
+		t.Error("a complete answer that contains the marker's words was reported truncated")
+	}
+	if !strings.Contains(res.Stdout, TruncationMarker) {
+		t.Error("the host's own output was altered")
+	}
+}
