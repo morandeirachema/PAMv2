@@ -74,7 +74,7 @@ solicitante no puede modificar.
 | | |
 |---|---|
 | 🔐 **Quien pide nunca tiene el secreto** | Las credenciales se abren justo a tiempo, dentro de la pasarela, y se inyectan en la conexión con el destino. Las pruebas lo demuestran contra un servidor que acepta *solo* la contraseña guardada en la bóveda. |
-| 🧾 **Todo deja evidencia** | Las sesiones se graban y su huella entra en la auditoría. Cada llamada de un agente se escribe en una cadena de hashes *antes* de ejecutarse, y se rechaza si no se puede escribir. El uso de un secreto se audita antes de tocar el destino. |
+| 🧾 **Todo deja evidencia** | Las sesiones se graban y su huella entra en la auditoría. Cada llamada de un agente se escribe en una cadena de hashes *antes* de ejecutarse, y se rechaza si no se puede escribir. Una sesión, una rotación, una conciliación o un descubrimiento de cuentas se registran antes de abrir su secreto. |
 | 🤖 **Pensado para agentes tanto como para personas** | Una puerta MCP con política por llamada sobre quién llama, qué herramienta y con qué argumentos; una regla puede dejar la llamada en espera hasta que una persona la apruebe. |
 | 🧩 **Una sola pila, sin dispersión** | Un lenguaje, una base de datos (PostgreSQL), un repositorio, una CI. Se despliega como código: Docker Compose, Kubernetes, Helm, Terraform o un appliance virtual. |
 | 🔍 **Legible de principio a fin** | El sistema entero, sus documentos de diseño, sus autoauditorías y sus 385 fases de historia están en este repositorio. Está hecho para estudiarse. |
@@ -193,7 +193,7 @@ wiki. Si actualizas un despliegue anterior a PostgreSQL 19:
 | Principio | En la práctica |
 |---|---|
 | **Los secretos nunca salen como dato** | Un secreto guardado no se serializa nunca hacia un cliente; el texto en claro solo existe dentro de la pasarela, entre la última barrera y la conexión. |
-| **Fallar cerrado** | Una configuración errónea, una política que no carga o una auditoría que no se puede escribir rechazan la acción en lugar de seguir sin registro. |
+| **Fallar cerrado** | Una configuración errónea o una política que no carga detienen el programa. Una sesión, una rotación o la llamada de un agente que no se pueden registrar antes no ocurren, y a una orden intermediada cuyo registro no se puede escribir se le retiene el resultado. |
 | **Autorizar en cada puerta** | Una única matriz de capacidades decide para cada ruta y conexión; una nueva forma de llegar a un destino debe nombrar su acción. |
 | **Tiempo constante donde importa** | Las comparaciones de claves y secretos usan comparación en tiempo constante; la clave de emergencia solo se configura como hash. |
 | **Verificado con pruebas, no con afirmaciones** | Las rutas críticas para la seguridad se demuestran de punta a punta contra servidores en proceso, y la CI ejecuta `staticcheck`, `govulncheck`, `gosec` y el detector de carreras en cada cambio. |
