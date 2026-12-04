@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/accountscan"
 	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // discoverAccountsResult is the response shape for POST
@@ -88,11 +90,13 @@ func (s *Server) discoverAccounts(w http.ResponseWriter, r *http.Request) {
 
 	accounts, partial, err := s.runAccountScan(r.Context(), target, &cred, actor)
 	if err != nil {
-		switch err {
-		case errCommandBlocked:
+		switch {
+		case errors.Is(err, errCommandBlocked):
 			writeError(w, http.StatusForbidden, "command blocked by policy")
-		case errDecryptFailed:
+		case errors.Is(err, errDecryptFailed):
 			writeError(w, http.StatusInternalServerError, "decryption failed")
+		case errors.Is(err, errAuditUnavailable):
+			writeError(w, http.StatusServiceUnavailable, "audit log unavailable; secret access denied")
 		default:
 			s.audit(r.Context(), "target.accounts_scan_failed", fmt.Sprintf("target:%s protocol:%s error:%v", target.Name, target.Protocol, err))
 			writeError(w, http.StatusBadGateway, "account scan failed")
@@ -150,6 +154,9 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 		if err := s.guardCommand(ctx, actor, target.Name, "discovery", cmd); err != nil {
 			return nil, false, err
 		}
+		if err := s.auditScanStart(ctx, actor, target, cred); err != nil {
+			return nil, false, err
+		}
 		secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 		if err != nil {
 			s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:discovery", cred.ID, target.Name))
@@ -170,6 +177,9 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 	if err := s.guardCommand(ctx, actor, target.Name, "discovery", cmdAdmins); err != nil {
 		return nil, false, err
 	}
+	if err := s.auditScanStart(ctx, actor, target, cred); err != nil {
+		return nil, false, err
+	}
 	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:discovery", cred.ID, target.Name))
@@ -184,7 +194,22 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 	// degrades to "nothing flagged privileged" rather than losing the scan.
 	admins, _ := s.winrm.Run(ctx, target.Host, target.Port, cred.Username, secret, cmdAdmins)
 	// WinRM has capped its own output since Phase 13 and reports it in the text
-	// rather than a flag, so the marker is the only signal available here.
-	partial := strings.Contains(users.Stdout, "truncated") && strings.Contains(users.Stdout, "PAMv1")
+	// rather than a flag, so the marker is the only signal available here. Either
+	// listing cut short makes the scan partial: a truncated admins list means
+	// privileged accounts may go unflagged.
+	partial := strings.Contains(users.Stdout, winrm.TruncationMarker) || strings.Contains(admins.Stdout, winrm.TruncationMarker)
 	return accountscan.ParseWindowsAccounts(users.Stdout, admins.Stdout), partial, nil
+}
+
+// auditScanStart records, durably and BEFORE the vaulted secret is opened, that
+// this actor is about to use cred against target. A scan that used a credential
+// and left no record would break the invariant that every secret use appends an
+// audit event, so a failed append refuses the scan (the proxy's session-start
+// event and the Kubernetes run event hold the same line).
+func (s *Server) auditScanStart(ctx context.Context, actor string, target *store.Target, cred *store.Credential) error {
+	if err := s.auditAs(ctx, actor, "target.accounts_scan_started",
+		fmt.Sprintf("target:%s protocol:%s cred_user:%s", target.Name, target.Protocol, cred.Username)); err != nil {
+		return errAuditUnavailable
+	}
+	return nil
 }
