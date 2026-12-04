@@ -29,7 +29,7 @@ sequenceDiagram
     participant C as Conjur
     P->>K: read the projected service-account token
     P->>C: authenticate (authn-jwt)
-    C->>K: verify the token against the cluster's JWKS
+    C->>C: verify the token against the cluster's JWKS,<br/>which you loaded into Conjur at setup
     C-->>P: a short-lived Conjur token
     P->>C: read pamv1/master-key, api-key, database-url, ...
     C-->>P: the values (a 404 is skipped, an error is fatal)
