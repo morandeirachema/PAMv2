@@ -18,6 +18,24 @@ production-ready**.
 Please do not use it to guard real privileged credentials. If you have, treat
 that as the finding and rotate them.
 
+## In short
+
+```mermaid
+flowchart LR
+    f["You find<br/>a flaw"] --> r["Report it privately<br/>Security tab → Report a vulnerability"]
+    r --> a["Acknowledgement"]
+    a --> t["Triage and a fix<br/>best effort, single maintainer"]
+    t --> rel["A new signed release<br/>and an advisory"]
+```
+
+| | |
+|---|---|
+| **Report it here** | The repository's **Security** tab → **Report a vulnerability**. Never a public issue |
+| **In scope** | Anything that breaks an invariant: a requester receiving a vaulted credential, a secret used without a record, authorization decided by the client, a tamper-evident trail that can be edited unnoticed, an agent call that escapes policy |
+| **Out of scope** | The lack of an outside audit, documented deferrals, demo material, configurations the documentation warns against |
+| **What you get** | An acknowledgement and a best-effort timeline. There is no commercial SLA |
+| **Fixes ship as** | A new tagged, signed release, never a silent change on `main` |
+
 ## Reporting a vulnerability
 
 **Do not open a public issue for a security problem.**
