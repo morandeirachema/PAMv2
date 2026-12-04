@@ -4,6 +4,21 @@ Plain manifests for a namespaced PAMv1 install. For a parameterised install use
 the Helm chart in [`../helm/pamv1`](../helm/pamv1) instead — it renders the same
 shapes from `values.yaml`.
 
+```mermaid
+flowchart LR
+    subgraph ns["namespace pamv1"]
+        direction LR
+        svc["Service<br/>:8080 portal and API<br/>:2222 SSH gateway"] --> dep["pam-server<br/>Deployment"]
+        dep --> pg[("CloudNativePG<br/>cluster")]
+        dep -. "RDP and VNC" .-> guacd["guacd<br/>cluster-internal"]
+        cfg["ConfigMap<br/>settings"] -.-> dep
+        sec["Secret<br/>keys"] -.-> dep
+        np["NetworkPolicy<br/>default deny"] -.- dep
+    end
+    user["Operators<br/>and agents"] --> svc
+    dep --> targets["Target networks"]
+```
+
 | File | What it is |
 |---|---|
 | `namespace.yaml` | The `pamv1` namespace |
@@ -79,14 +94,14 @@ use a ReadWriteMany volume if you need one view across replicas. Full HA notes:
 
 ## Before this is anything but a lab
 
-- Set `PAM_DATABASE_URL` to `sslmode=verify-full`. It is not only the database
+- [ ] Set `PAM_DATABASE_URL` to `sslmode=verify-full`. It is not only the database
   password on the wire: the store connection also carries the cross-replica
   live-monitoring relay, so watched-session output crosses it.
-- Terminate TLS at an Ingress, or mount a certificate and set `PAM_TLS_CERT`,
+- [ ] Terminate TLS at an Ingress, or mount a certificate and set `PAM_TLS_CERT`,
   `PAM_TLS_KEY` and `PAM_REQUIRE_HTTPS` so a missing certificate is fatal rather
   than a silent plaintext downgrade.
-- Narrow `networkpolicy.yaml`'s egress CIDRs to your real target networks.
-- Prefer an external KEK (`PAM_KEK_PROVIDER=vault-transit|aws-kms|pkcs11`) so the
+- [ ] Narrow `networkpolicy.yaml`'s egress CIDRs to your real target networks.
+- [ ] Prefer an external KEK (`PAM_KEK_PROVIDER=vault-transit|aws-kms|pkcs11`) so the
   wrapping key never enters the cluster.
-- Enable the audit chain (`PAM_AUDIT_HMAC_KEY` + `PAM_AUDIT_SIGN_SEED`) and back
+- [ ] Enable the audit chain (`PAM_AUDIT_HMAC_KEY` + `PAM_AUDIT_SIGN_SEED`) and back
   those keys up as carefully as the KEK.

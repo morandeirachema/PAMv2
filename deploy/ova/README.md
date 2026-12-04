@@ -14,6 +14,25 @@ descriptor, a SHA-256 manifest and a disk image.
 > externally audited. The appliance is a way to *run and read* it end to end in
 > minutes — not somewhere to put real production credentials.
 
+## At a glance
+
+| | |
+|---|---|
+| **What you get** | One `.ova`: Debian 13, PostgreSQL, `pam-server` and the full source tree |
+| **Imports into** | VirtualBox, VMware Workstation or Fusion, ESXi |
+| **Build needs** | QEMU, `xorriso` and Go: no root, no VirtualBox, no Packer |
+| **Secrets baked in** | None. The vault key, the administrator key, the database password and the SSH host keys are generated on first boot |
+| **Build time** | 10 to 20 minutes with KVM, longer without |
+
+```mermaid
+flowchart LR
+    a["Debian installer<br/>unattended, preseeded"] --> b["Provision<br/>PostgreSQL, binary, source"]
+    b --> c["Boot the finished disk<br/>on a throwaway overlay"]
+    c --> d{"/healthz answers?"}
+    d -- "no" --> x["Build fails<br/>the guest's own log is printed"]
+    d -- "yes" --> e["Package the .ova<br/>and its SHA-256"]
+```
+
 ## Build it
 
 ```bash
