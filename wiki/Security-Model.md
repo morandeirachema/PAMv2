@@ -33,6 +33,34 @@ else it does.
    an unavailable audit trail refuses the request. A policy edit that does not load later
    leaves the previous policy in force and raises an alert.
 
+## The layers a request crosses
+
+```mermaid
+flowchart TB
+    subgraph outside["Outside the boundary: nothing here ever holds a target credential"]
+        req["Person or AI agent"]
+    end
+    subgraph pam["PAMv2"]
+        direction TB
+        a["1. Authenticate<br/>key, SSO, MFA, signed agent identity"]
+        b["2. Authorize<br/>roles, grants, safes, policy over tool and arguments"]
+        c["3. Approve<br/>a second human, when a rule says so"]
+        d["4. Record first<br/>audit event or chain row, before anything runs"]
+        e["5. Open the secret just in time<br/>AES-256-GCM, bound to its row"]
+        a --> b --> c --> d --> e
+    end
+    subgraph inside["The target"]
+        t["Host · database · cluster · API"]
+    end
+    req --> a
+    e -- "secret injected into the connection" --> t
+    t -- "result only" --> req
+```
+
+Each layer fails closed: a request that cannot pass one stops there, and a layer that cannot
+do its job (an unwritable audit trail, a policy that does not load) refuses instead of
+continuing without it.
+
 ## What it protects against
 
 | Threat | Control |
