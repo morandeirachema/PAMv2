@@ -103,8 +103,12 @@ import (
 // AuditStore.AuditActivityByActor (1) — a per-actor row count for the hygiene
 // report, made in the store so the window is never loaded. Phase 315 added
 // CredentialGroupStore (7) — shared-secret account groups rotated together.
+// After PAMv2's Phase 0 (2026-12-05), CheckoutStore.ReopenCheckout (1) — a
+// lease closed as the claim to rotate its secret is put back when that
+// rotation fails, so the credential is not leased again while the secret
+// its holder saw still works.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 265
+	const want = 266
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

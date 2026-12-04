@@ -1836,6 +1836,14 @@ type CheckoutStore interface {
 	GetActiveCheckout(ctx context.Context, credentialID int64, now time.Time) (*Checkout, error)
 	// CheckinCheckout marks a checkout returned; ErrNotFound if missing or already returned.
 	CheckinCheckout(ctx context.Context, id int64, at time.Time) error
+	// ReopenCheckout undoes a CheckinCheckout: the checkout is unreturned again,
+	// with the expiry it had. It exists for one caller. Closing a lease is how
+	// the server claims the right to rotate the secret its holder saw; when that
+	// rotation then fails, the secret is still valid, and a lease that stayed
+	// closed would let the credential be leased to someone else. ErrNotFound if
+	// the checkout is missing or was not returned; ErrConflict if the credential
+	// has gained another unreturned checkout in the meantime.
+	ReopenCheckout(ctx context.Context, id int64) error
 	// ListCheckouts lists checkouts in the (limit, afterID) window,
 	// id-ascending; activeOnly limits to unreturned, unexpired ones.
 	ListCheckouts(ctx context.Context, activeOnly bool, now time.Time, limit int, afterID int64) ([]Checkout, error)

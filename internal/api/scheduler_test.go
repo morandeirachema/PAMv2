@@ -18,14 +18,25 @@ type schedFake struct {
 	mu          sync.Mutex
 	actual      string
 	verifyCalls int
+	down        bool // the target refuses every rotation
 }
 
-// Rotate records newSecret as the on-target password.
+// Rotate records newSecret as the on-target password, or fails while down.
 func (f *schedFake) Rotate(_ context.Context, _ store.Target, _, _, newSecret string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down {
+		return errors.New("dial tcp: connection refused")
+	}
 	f.actual = newSecret
 	return nil
+}
+
+// setDown makes the fake target refuse, or accept again, every rotation.
+func (f *schedFake) setDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
 }
 
 // Verify returns a non-nil error (drift) when secret does not match the
@@ -286,4 +297,58 @@ func TestReconcileRefusedWhenStartCannotBeAudited(t *testing.T) {
 	if res := srv.reconcileOne(context.Background(), cred, target, false); res.Status != "in_sync" {
 		t.Fatalf("with the audit store back, status = %q, want in_sync: %+v", res.Status, res)
 	}
+}
+
+// TestSweepRetriesAnExpiredCheckoutUntilItRotates proves the sweep does not
+// give up on a secret its holder still knows: a pass whose rotation fails
+// leaves the lease unreturned, and the next pass rotates it. Before this test
+// the first pass closed the lease, and nothing ever tried again.
+func TestSweepRetriesAnExpiredCheckoutUntilItRotates(t *testing.T) {
+	fc := &schedFake{}
+	srv, cred := newSchedTestServer(t, fc)
+	ctx := context.Background()
+	co := &store.Checkout{CredentialID: cred.ID, TargetID: cred.TargetID, Holder: "alice", ExpiresAt: time.Now().Add(-time.Hour)}
+	if err := srv.store.CreateCheckout(ctx, co, time.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatalf("CreateCheckout: %v", err)
+	}
+
+	fc.setDown(true)
+	for pass := 1; pass <= 2; pass++ {
+		if n := srv.sweepExpiredCheckouts(ctx, time.Now()); n != 0 {
+			t.Fatalf("pass %d with the target down rotated %d, want 0", pass, n)
+		}
+		got, err := srv.store.GetCheckout(ctx, co.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ReturnedAt != nil {
+			t.Fatalf("pass %d: the lease was closed although its secret still works; nothing would retry it", pass)
+		}
+	}
+
+	fc.setDown(false)
+	if n := srv.sweepExpiredCheckouts(ctx, time.Now()); n != 1 {
+		t.Fatalf("with the target back the sweep rotated %d, want 1", n)
+	}
+	got, err := srv.store.GetCheckout(ctx, co.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ReturnedAt == nil {
+		t.Fatal("the lease is still open after its secret was rotated")
+	}
+	secret, err := srv.vault.Decrypt(ctx, mustCred(t, srv, cred.ID).SecretEnc, store.CredentialAAD(cred.TargetID, cred.ID))
+	if err != nil || secret == "orig" {
+		t.Fatalf("the vaulted secret is %q (err %v); want the rotated one", secret, err)
+	}
+}
+
+// mustCred reads a credential from the server's store or fails the test.
+func mustCred(t *testing.T, srv *Server, id int64) *store.Credential {
+	t.Helper()
+	c, err := srv.store.GetCredential(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
