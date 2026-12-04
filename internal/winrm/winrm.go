@@ -106,10 +106,15 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// TruncationMarker is appended to output that hit the 4 MiB cap. Callers that
+// must know whether an answer was cut short (the account scan) look for this
+// constant rather than re-typing the text, so the two cannot drift apart.
+const TruncationMarker = "[PAMv1: output truncated at 4 MiB]"
+
 // String returns the collected output, with a marker when it was truncated.
 func (b *limitedBuffer) String() string {
 	if b.truncated {
-		return b.buf.String() + "\r\n[PAMv1: output truncated at 4 MiB]\r\n"
+		return b.buf.String() + "\r\n" + TruncationMarker + "\r\n"
 	}
 	return b.buf.String()
 }

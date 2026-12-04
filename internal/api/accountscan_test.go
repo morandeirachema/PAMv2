@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
@@ -291,5 +292,79 @@ func TestDiscoverAccountsCommandBlocked(t *testing.T) {
 	status, data := do(t, srv, http.MethodPost, "/api/targets/"+strconv.FormatInt(tid, 10)+"/discover-accounts", testAPIKey, nil)
 	if status != http.StatusForbidden {
 		t.Fatalf("expected 403 for a blocked command, got %d: %s", status, data)
+	}
+}
+
+// TestDiscoverAccountsFailsClosedWithoutAudit proves a scan is refused (503)
+// before the vaulted secret is opened when its start event cannot be written:
+// the credential must not be used unrecorded.
+func TestDiscoverAccountsFailsClosedWithoutAudit(t *testing.T) {
+	fake := &fakeAccountScanWinRM{byCmd: map[string]winrm.Result{
+		"net user":                      {Stdout: sampleNetUser},
+		"net localgroup Administrators": {Stdout: sampleNetLocalGroupAdmins},
+	}}
+	fs := &failAuditStore{Store: memstore.New()}
+	srv, _ := newTestServerStoreOpts(t, nil, fs, api.Options{WinRM: fake})
+
+	_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
+		"name": "acct-nolog-01", "host": "10.0.0.9", "port": 5985, "os_type": "windows", "protocol": "winrm",
+	})
+	tid := int64(jsonMap(t, td)["id"].(float64))
+	do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{
+		"target_id": tid, "username": "svc_backup", "secret": "s3cret",
+	})
+
+	fs.fail = true
+	status, data := do(t, srv, http.MethodPost, "/api/targets/"+strconv.FormatInt(tid, 10)+"/discover-accounts", testAPIKey, nil)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("scan with a failing audit store: want 503, got %d: %s", status, data)
+	}
+	if len(fake.gotCmds) != 0 || fake.gotPass != "" {
+		t.Fatalf("the credential was used (cmds %v) although the scan could not be audited", fake.gotCmds)
+	}
+}
+
+// TestDiscoverAccountsPartialOnTruncatedWinRM proves a WinRM listing cut at the
+// output cap reports partial:true — for the account list and for the admins
+// list alike — and that an account merely named "truncated" does not.
+func TestDiscoverAccountsPartialOnTruncatedWinRM(t *testing.T) {
+	cases := []struct {
+		name          string
+		users, admins string
+		partial       bool
+	}{
+		{"complete", sampleNetUser, sampleNetLocalGroupAdmins, false},
+		{"users truncated", sampleNetUser + "\r\n" + winrm.TruncationMarker + "\r\n", sampleNetLocalGroupAdmins, true},
+		{"admins truncated", sampleNetUser, sampleNetLocalGroupAdmins + "\r\n" + winrm.TruncationMarker + "\r\n", true},
+		{"look-alike text only", sampleNetUser + "\ntruncated PAMv1\n", sampleNetLocalGroupAdmins, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeAccountScanWinRM{byCmd: map[string]winrm.Result{
+				"net user":                      {Stdout: tc.users},
+				"net localgroup Administrators": {Stdout: tc.admins},
+			}}
+			srv, _ := newTestServerOpts(t, nil, api.Options{WinRM: fake})
+			_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
+				"name": "acct-partial-01", "host": "10.0.0.9", "port": 5985, "os_type": "windows", "protocol": "winrm",
+			})
+			tid := int64(jsonMap(t, td)["id"].(float64))
+			do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{
+				"target_id": tid, "username": "svc_backup", "secret": "s3cret",
+			})
+			status, data := do(t, srv, http.MethodPost, "/api/targets/"+strconv.FormatInt(tid, 10)+"/discover-accounts", testAPIKey, nil)
+			if status != http.StatusOK {
+				t.Fatalf("discover-accounts: %d %s", status, data)
+			}
+			var out struct {
+				Partial bool `json:"partial"`
+			}
+			if err := json.Unmarshal(data, &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Partial != tc.partial {
+				t.Fatalf("partial = %v, want %v: %s", out.Partial, tc.partial, data)
+			}
+		})
 	}
 }
