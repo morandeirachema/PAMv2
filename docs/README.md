@@ -1,6 +1,27 @@
-# PAMv1 — documentation
+# PAMv2 — documentation
 
-> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [CHANGELOG.md](history/PAMv1-CHANGELOG.md)).
+> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [CHANGELOG.md](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
+
+## Where everything is
+
+PAMv2 is two programs in one repository, and its documentation is in four places:
+
+| What | Where | For |
+|---|---|---|
+| **The product** | [README](../README.md) ([español](../README.es.md)) · [ROADMAP](../ROADMAP.md) · [CHANGELOG](../CHANGELOG.md) · [SECURITY](../SECURITY.md) · [CONTRIBUTING](../CONTRIBUTING.md) | What PAMv2 is, where the merge stands, what changed |
+| **The guided tour** | The [wiki](https://github.com/morandeirachema/PAMv2/wiki), written in [`wiki/`](../wiki) | A newcomer: getting started, concepts, architecture, deployment, operations |
+| **The server** (`pam-server`) | This directory, starting at [SERVER.md](SERVER.md) | Reference documents for the half people use. Written while it was PAMv1, and still under that name |
+| **The agent broker** (`pamvmcp`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use. Written while it was PAMvMCP, and still under that name |
+
+The agent broker's documents, for reference from here:
+
+- **[Manual](../agentbroker/docs/MANUAL.md)** — install, configure, onboard, write policy, connect, approve, audit.
+- **[How it works](../agentbroker/docs/HOW-IT-WORKS.md)** — one tool call gate by gate, written from the code.
+- **[High-level](../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md)** and **[low-level](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) architecture** — components and trust zones; packages, wire formats, every setting, the audit vocabulary.
+- **[Agent threat model](../agentbroker/docs/AGENT-THREAT-MODEL.md)** and **[security gaps](../agentbroker/docs/SECURITY-GAPS.md)** — the threats mapped to controls, and the self-audit.
+
+Everything below this line is the server's documentation hub, as PAMv1 wrote it. Its rules
+(living documents, the house style) hold for the whole repository.
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -15,16 +36,20 @@
 > audit vocabulary, deploy manifests, ports/flows, or user-visible behavior, the affected
 > living documents (and the two shareable overview artifacts, below) are updated in the
 > **same** change — no separate approval step, no waiting to be asked. The full set is
-> **every file listed under [Every document](#every-document)** plus `ROADMAP.md`, the root
-> `README.md` / `README.es.md`, and the living overview artifacts
+> **every file listed under [Every document](#every-document)** plus [SERVER.md](SERVER.md) /
+> [SERVER.es.md](SERVER.es.md) (PAMv1's README, until PAMv2), and the product's own documents:
+> the root `README.md` / `README.es.md`, `ROADMAP.md`, `CHANGELOG.md` and the wiki pages under
+> `wiki/`. The two overview artifacts
 > ([English](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) ·
-> [Español](https://claude.ai/code/artifact/b9f19443-5ad1-42d2-955f-e43ca17ac542)).
+> [Español](https://claude.ai/code/artifact/b9f19443-5ad1-42d2-955f-e43ca17ac542)) describe
+> PAMv1 as of its last release, v0.0.82, and are not part of the living set since PAMv2.
 > `ARCHITECTURE-DIAGRAMS.md` is **code-generated** (`go run ./cmd/archgen`, CI-enforced) — never hand-edited.
 
-> ⚠️ **Beta · for learning purposes.** PAMv1 is feature-complete against its
-> [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own security
-> self-audit, but it has not been audited by anyone outside the project and is not
-> production-ready.
+> ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha. The server is feature-complete
+> against PAMv1's [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own
+> security self-audit, and the agent broker has done the same against PAMvMCP's; but
+> [PAMv2](../ROADMAP.md) is still merging the two, nobody outside the project has audited
+> either, and it is not production-ready.
 
 ## Pick your path
 
@@ -74,14 +99,14 @@
 
 Keep the set reading as one product:
 
-1. **H1** is `# PAMv1 — <Title>` (project name first, em-dash separator, one per file).
+1. **H1** is `# <Project> — <Title>` (project name first, em-dash separator, one per file). The documents in this directory were written as PAMv1 and keep that name in their H1 until the roadmap merges the two programs; a new document is `# PAMv2 — <Title>`.
 2. **Status header**, a blockquote right under the H1: `> Last updated: YYYY-MM-DD · Reflects: Phases 0–N …` (use `Last updated`, ISO dates).
 3. **Living-document note** (a blockquote) for any doc that tracks code — either `> **Living document.** Update when <trigger> changes.` or the newer `> 🟢 **Living document** — updated in the same change as the code`. Generated docs say `> **Do not edit by hand.**` instead.
-4. **Maturity banner** (`> ⚠️ **Beta · for learning purposes.** …`) on any doc a newcomer might land on first — the guides, the compliance and deployment docs, this hub. Reference docs read in context (the architecture pair, CODE-GUIDE, SECURITY-GAPS) do not repeat it. Keep the wording in step with the [README](SERVER.md); the two disagreeing is worse than neither carrying it.
+4. **Maturity banner** (`> ⚠️ **Alpha · for learning purposes.** …`; PAMv2 is alpha until its roadmap has merged the two programs, whatever PAMv1 called itself) on any doc a newcomer might land on first — the guides, the compliance and deployment docs, this hub. Reference docs read in context (the architecture pair, CODE-GUIDE, SECURITY-GAPS) do not repeat it. Keep the wording in step with the [README](SERVER.md); the two disagreeing is worse than neither carrying it.
 5. **Change-log table** at the foot of any doc that evolves — `| Date | Change |`, newest first, ISO dates. Bump the `Last updated` line to the newest change-log date.
 6. **Diagrams are [Mermaid](https://mermaid.js.org/), never ASCII** (repo hard rule); wrap wide diagrams so they scroll, not the page.
-7. **Cross-links are relative paths**: bare `FILE.md` for siblings here, `../ROADMAP.md` / `../README.md` / `../deploy/…` for repo-root and code; deep-link a section with `#anchor`. No absolute GitHub URLs for in-repo files.
-8. **Fixed vocabulary**: *target* (an onboarded machine/database), *credential* (the vaulted object) vs *secret* (its plaintext), *operator* (a human using the proxy) vs *user* (the RBAC role), *portal* (the web app) vs *console* (its 5250 UI), **PAM token** (a per-user/session token) vs **bootstrap API key** (`PAM_API_KEY`), and **PAMv1** (the project, in prose and in GitHub links) vs `pamv1` (an identifier that must stay lowercase — the Go module path `github.com/morandeirachema/pamv1`, the image `ghcr.io/morandeirachema/pamv1`, Kubernetes and Helm names, file paths). `TestProjectNameCasing` in `internal/releasedocs` enforces the casing across every tracked file; when it fails, write PAMv1, or put the identifier in backticks.
+7. **Cross-links are relative paths**: bare `FILE.md` for siblings here, `history/PAMv1-ROADMAP.md` for the phases these documents cite, `../ROADMAP.md` / `../README.md` for PAMv2's own, `../deploy/…` for code; deep-link a section with `#anchor`. No absolute GitHub URLs for in-repo files, with one exception: a wiki page (`wiki/*.md`) is served from another address, so it links into the repository by full address and to another page by its bare name. `TestMarkdownLinksResolve` follows all of them.
+8. **Fixed vocabulary**: *target* (an onboarded machine/database), *credential* (the vaulted object) vs *secret* (its plaintext), *operator* (a human using the proxy) vs *user* (the RBAC role), *portal* (the web app) vs *console* (its 5250 UI), **PAM token** (a per-user/session token) vs **bootstrap API key** (`PAM_API_KEY`), and **PAMv2** (the project, in prose and in GitHub links; **PAMv1** and **PAMvMCP** are its two predecessors, and the names their own documents still use) vs `pamv2` / `pamv1` / `pamvmcp` (identifiers that must stay lowercase — the Go module path `github.com/morandeirachema/pamv2`, the image `ghcr.io/morandeirachema/pamv1`, Kubernetes and Helm names, the `pamvmcp` binary, file paths). `TestProjectNameCasing` in `internal/releasedocs` enforces the casing of `pamv2` and `pamv1` across every tracked file; when it fails, write the name as prose does, or put the identifier in backticks.
 9. **No doc is a dead end** — every reader-facing doc links onward, back to this hub or the [README](SERVER.md), or to the next doc in its path. Reference docs that are always reached *from* somewhere may rely on their inbound links instead.
 10. **Update the doc in the same commit as the code it describes** — that is what keeps this set trustworthy.
 
@@ -108,6 +133,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-04 | **PAMv2, Phase 0.** This hub now covers the repository PAMv1 became: a "Where everything is" section (the product's documents at the root, the wiki, the server's documents here, the agent broker's under `agentbroker/docs/`). PAMv1's README, roadmap and changelog moved to `SERVER.md` / `SERVER.es.md` and `history/`; every link was rewritten and `TestMarkdownLinksResolve` now follows them all. House style: rule 1 (a new document is `# PAMv2 — …`), rule 7 (where the roadmaps are; the wiki's links), rule 8 (the name is PAMv2; `TestProjectNameCasing` gates `pamv2` and `pamv1`). The two overview artifacts describe PAMv1 at v0.0.82 and left the living set. |
 | 2026-12-04 | Phase 316 (v0.0.82): every `Reflects:` header, both READMEs' ranges and the banner through 316; the release token above; both READMEs' "what is left" restated and the Spanish tier summary brought through Tier 14; README Tier 14 corrected (the MCP gateway is a standing scope decision, not a row). |
 | 2026-12-03 | Phase 315 (Idira, shared secrets) documented: README Tier 14, ADMIN-GUIDE §7, ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, BACKUP-AND-RESTORE (`0075`), CONTRIBUTING, CHANGELOG. |
 | 2026-12-02 | Phase 314 (Workload Credentials) documented: README Tier 11 row 9 and Tier 13 row 2, ADMIN-GUIDE §4 and §7, ARCHITECTURE-LOW-LEVEL (§4, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, BACKUP-AND-RESTORE (`0074`), deploy examples, CHANGELOG. |

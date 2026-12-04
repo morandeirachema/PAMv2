@@ -6,14 +6,17 @@
 > `pamv1`. La [hoja de ruta](../ROADMAP.md) de PAMv2 fusiona este programa con el
 > [bróker de agentes](../agentbroker/README.md) y renombra lo que se despliega.
 
-> ⚠️ **Beta · con fines educativos.** Este es un proyecto educativo creado para explorar cómo
-> funciona de principio a fin un sistema de Gestión de Acceso Privilegiado (PAM). **Beta**
-> significa completo frente a su [hoja de ruta](history/PAMv1-ROADMAP.md) — se han entregado todas las
-> fases, están cerrados todos los hallazgos de su propia
-> [autoauditoría de seguridad](SECURITY-GAPS.md), y cada capacidad tiene pruebas y se
-> despliega como código. Sigue **sin** haber sido auditado por nadie ajeno al proyecto y **no**
-> está listo para producción — no lo uses para custodiar credenciales privilegiadas reales.
-> Úsalo para aprender, experimentar y contribuir.
+> ⚠️ **Alfa · con fines educativos.** Este es un proyecto educativo creado para explorar cómo
+> funciona de principio a fin un sistema de Gestión de Acceso Privilegiado (PAM). Como PAMv1,
+> este programa se declaraba beta: completo frente a su
+> [hoja de ruta](history/PAMv1-ROADMAP.md) — todas las fases entregadas, cerrados todos los
+> hallazgos de su propia [autoauditoría de seguridad](SECURITY-GAPS.md), y cada capacidad con
+> pruebas y desplegada como código. Todo eso sigue siendo cierto. Vuelve a ser **alfa** como
+> parte de PAMv2, cuya hoja de ruta rehace su almacén, su inicio de sesión y su auditoría al
+> fusionar este programa con el bróker de agentes. Sigue **sin**
+> haber sido auditado por nadie ajeno al proyecto y **no** está listo para producción — no lo
+> uses para custodiar credenciales privilegiadas reales. Úsalo para aprender, experimentar y
+> contribuir.
 >
 > 🟢 **Documento vivo** — se actualiza en el mismo cambio que el código, sin pedir permiso
 > aparte (ver la política en el [centro de documentación](README.md)).
@@ -26,7 +29,7 @@
 
 ## TL;DR
 
-- **Qué es.** Un sistema de Gestión de Acceso Privilegiado en Go y PostgreSQL, hecho para aprender cómo funciona uno de principio a fin. Beta, no listo para producción.
+- **Qué es.** Un sistema de Gestión de Acceso Privilegiado en Go y PostgreSQL, hecho para aprender cómo funciona uno de principio a fin. Alfa, no listo para producción.
 - **La idea.** Las credenciales viven en una bóveda. Un bróker se sitúa entre la persona (o el agente de IA) y la máquina, inyecta el secreto en la conexión justo a tiempo y graba la sesión. Quien pide el acceso nunca ve la contraseña.
 - **Qué intermedia.** SSH, PostgreSQL, SQL Server, WinRM, telnet, operaciones de Kubernetes, y RDP/VNC y SSH en el navegador, además de llamadas a herramientas de agentes de IA bajo política.
 - **Qué lo rodea.** Roles y perfiles a medida, inicio de sesión con AD/Entra/OIDC/SAML y MFA, aprobaciones, cajas fuertes, break-glass, una traza de auditoría a prueba de manipulación y grabación de sesiones.
@@ -74,8 +77,9 @@ JIT en el servidor, cadena de auditoría verificable, transporte MCP, identidad 
 **gobierno de accesos** (campañas de certificación, pasarela ITSM, aprobaciones N de M,
 concesiones de contrato a proveedores); **analítica de amenazas privilegiadas** y un motor
 de **radio de impacto de identidad / CIEM**; adaptación OT y herramientas NIS2; y la
-consola **5250** completa, pensada para el teclado. Es un proyecto **beta y educativo** —
-completo frente a su hoja de ruta y autoauditado, pero sin auditoría externa: léelo,
+consola **5250** completa, pensada para el teclado. Es un proyecto **alfa y educativo** —
+completo frente a su propia hoja de ruta y autoauditado, pero en plena fusión de PAMv2 y sin
+auditoría externa: léelo,
 ejecútalo, aprende de él, pero no le confíes secretos reales.
 
 🔎 **Resumen interactivo:** [página del proyecto](https://claude.ai/code/artifact/b9f19443-5ad1-42d2-955f-e43ca17ac542) — qué funciona, arquitectura y hoja de ruta de un vistazo &nbsp;·&nbsp; 📖 **[Read it in English →](SERVER.md)**
@@ -410,7 +414,7 @@ el resto honesto vive en
 
 ## Cobertura frente al PAM comercial (CyberArk, Wallix, …)
 
-PAMv1 es un proyecto **educativo y beta** — no un reemplazo directo de
+PAMv1 es un proyecto **educativo y alfa** — no un reemplazo directo de
 [CyberArk](https://www.cyberark.com/products/privileged-access-manager/),
 [Wallix Bastion](https://www.wallix.com/privileged-access-management/),
 [BeyondTrust](https://www.beyondtrust.com/),
@@ -841,6 +845,13 @@ cosign verify-attestation --type spdxjson \
 # 3. Procedencia de build SLSA.
 gh attestation verify "oci://$IMAGE:${TAG#v}" --repo morandeirachema/PAMv1
 ```
+
+La identidad de los pasos 1 y 2 nombra el workflow de publicación de PAMv1 porque es el que
+construyó y firmó todas las imágenes publicadas hasta ahora; los dos se comprueban contra el
+registro público de transparencia y le funcionan a cualquiera. El paso 3 lee la atestación del
+repositorio de PAMv1, que está archivado y es privado desde PAMv2, así que ahora solo le
+responde al mantenedor. La primera versión de PAMv2 ([hoja de ruta](../ROADMAP.md), fase 1) se
+firma y se atesta desde este repositorio.
 
 Y para confirmar qué estás ejecutando de verdad:
 

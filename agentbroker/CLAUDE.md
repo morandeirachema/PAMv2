@@ -2,6 +2,17 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Since PAMv2: where this tree is
+
+This is the **agent broker** of PAMv2. Until 2026-12-04 it was a repository of its own, PAMvMCP; it is now the `agentbroker/` tree of `github.com/morandeirachema/PAMv2`, beside the server (the code that was PAMv1, at the repository root). Read the root `CLAUDE.md` first: it has the rules of the merge. What changed for work in this tree:
+
+- **Paths and commands in this file are relative to `agentbroker/`.** `go build ./cmd/pamvmcp`, `go test ./internal/api` and `kustomize build deploy/k8s` work from here as they always did.
+- **One Go module, at the repository root.** There is no `go.mod` here. This tree's packages are `github.com/morandeirachema/pamv2/agentbroker/internal/…`. It may import the root's `internal/…` packages (that is how the merge proceeds); the root cannot import this tree's.
+- **One CI workflow, at the repository root** (`../.github/workflows/ci.yml`). This tree's jobs are `broker-test`, `broker-pgstore`, `broker-mssql`, `broker-image` and `broker-manifests`; `gofmt`, `go vet`, `staticcheck`, `govulncheck` and `gosec` run in the root's `test` job over the whole module.
+- **The image builds with the repository root as its context**: `docker build -f agentbroker/deploy/docker/Dockerfile .` from the root. `docker compose up --build` in `deploy/docker/` does this by itself.
+- **New work is a phase of PAMv2's roadmap** (`../ROADMAP.md`), not of this tree's. `ROADMAP.md` and `CHANGELOG.md` here record PAMvMCP's Phases 0–69 and are not extended. The README's status line is still held to them by `go test ./internal/repodocs`, so it says v0.1.70 until PAMv2 releases both programs (PAMv2 Phase 1).
+- **The name PAMvMCP stays on this tree's documents** until the two programs are one.
+
 ## What this is
 
 PAMvMCP is a Privileged Access Management system in Go **for AI agents only**: an MCP server that brokers every privileged tool call an agent makes. Policy decides over the verified caller + tool + arguments; an allowed call executes server-side with the credential opened just-in-time; the agent gets only the result; every step lands in a hash-chained audit trail. It mirrors the language, architecture and conventions of PAMv1 (now the server of PAMv2, at the repository root), narrowed to one requester. There is **no human session proxy**: humans administer, approve and audit.
@@ -36,7 +47,7 @@ PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=di
 # (scram), not trust, or the wrong-password proofs cannot fail
 ```
 
-The SQL Server live suites (Phase 42) need a SQL Server 2022 (the `mssql` CI job, or a container):
+The SQL Server live suites (Phase 42) need a SQL Server 2022 (the `broker-mssql` CI job, or a container):
 
 ```bash
 PAM_TEST_MSSQL_URL='sqlserver://sa:<pw>@127.0.0.1:1433?database=master&encrypt=true&TrustServerCertificate=true' PAM_TEST_MSSQL_TLS=require \
@@ -84,4 +95,4 @@ Test style: prove the property end to end, not with mocks. `sshexec/sshtest` is 
 - **Naming.** **PAMvMCP** in prose; lowercase `pamvmcp` only as an identifier. Target and agent names are `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, because `<target>__<tool>`).
 - **Fail closed, fail loud.** Bad config, an unloadable policy, an empty deny list, an unavailable chain: refuse at startup or refuse the call. Never execute what cannot be audited.
 - **Audit everything sensitive**, with an actor; keep the vocabulary in the low-level doc §5.
-- **Phase discipline.** New work is the next roadmap phase; commit and push when the phase is green, tag `v0.1.(n)`, and record it in `CHANGELOG.md`.
+- **Phase discipline.** New work is the next phase of PAMv2's roadmap (`../ROADMAP.md`), recorded in `../CHANGELOG.md`; see "Since PAMv2" above. Until 2026-12-04 it was this tree's own: one phase, one `v0.1.(n)` tag.

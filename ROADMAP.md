@@ -36,6 +36,11 @@ What the two duplicate, and the roadmap removes:
   `PAM_DATABASE_URL` and `PAM_LISTEN_ADDR`.
 - **Two agent brokers.** The server has a smaller one of its own, built before PAMvMCP existed.
 
+**PAMv2 is alpha.** PAMv1 called itself beta once its own roadmap was complete and
+self-audited, and PAMvMCP alpha throughout. The merge reopens the server's store, sign-in and
+audit trail and puts a second program beside it, so the product as a whole is alpha, and every
+document says so, until Phase 7 is done.
+
 Each is stronger where the other is weaker. The server has the better vault, sign-in, roles and
 everything about a person's session. The agent broker has the better policy engine, MCP
 support, approval flow and audit chain. Most of the merge is each side dropping its weaker
@@ -76,7 +81,8 @@ program behaves changed.
 - [x] **Product documents.** This roadmap, the [README](README.md) in English and
   [Spanish](README.es.md), the [changelog](CHANGELOG.md), one
   [documentation hub](docs/README.md) for both programs, and the
-  [wiki](https://github.com/morandeirachema/PAMv2/wiki).
+  [wiki](https://github.com/morandeirachema/PAMv2/wiki), published from [`wiki/`](wiki) by a
+  workflow.
 - [x] **Links follow the code.** Every link that pointed at the PAMv1 or PAMvMCP repository
   points here. Two tests keep it that way: one resolves every relative link in every Markdown
   file, the other holds the README's status line to this roadmap and to both changelogs.

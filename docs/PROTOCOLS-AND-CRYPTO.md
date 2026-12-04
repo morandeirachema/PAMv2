@@ -20,10 +20,11 @@ in flight.
 > protocol, cipher, key, TLS posture or transport-security env var changes, this
 > file changes with it.
 
-> ⚠️ **Beta · for learning purposes.** PAMv1 is feature-complete against its
-> [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own security
-> self-audit, but it has **not** been audited by anyone outside the project and
-> is not production-ready. Nothing here is a certification claim.
+> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
+> the server is feature-complete against PAMv1's [roadmap](history/PAMv1-ROADMAP.md) and has
+> closed every finding of its own security self-audit, but [PAMv2](../ROADMAP.md) is still
+> merging it with the agent broker, it has **not** been audited by anyone outside the
+> project, and it is **not** production-ready. Nothing here is a certification claim.
 
 Two audiences: an **auditor** asking "what protects this secret, and how", and a
 **network engineer** asking "what will this process speak, and to whom". Ports
