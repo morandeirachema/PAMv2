@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -15,7 +14,7 @@ var (
 	logRowRe    = regexp.MustCompile(`(?m)^\| (\d{4}-\d{2}-\d{2}) \|`)
 	readmeEnRe  = regexp.MustCompile(`runs 0–227 and 229–(\d+),`)
 	readmeEsRe  = regexp.MustCompile(`de la 0 a la 227 y de la 229 a la (\d+),`)
-	docsRelease = regexp.MustCompile(`and release v(\d+\.\d+\.\d+) \(see \[CHANGELOG\.md\]`)
+	docsRelease = regexp.MustCompile(`and release v(\d+\.\d+\.\d+) \(see \[[^\]]+\]\(history/PAMv1-CHANGELOG\.md\)\)`)
 )
 
 // TestDocHeadersAgree is the guard Phase 267 added after a review found the
@@ -28,11 +27,13 @@ var (
 // The rules, each tied to one of those findings:
 //
 //   - every `> Last updated: D · Reflects: Phases 0–227 and 229–N` header under
-//     docs/ names the same N as the ROADMAP banner ("Phases 0–227 and 229–N are
-//     shipped"), and so do both READMEs' phase-range sentences;
+//     docs/ names the same N as the banner of PAMv1's roadmap ("Phases 0–227
+//     and 229–N are shipped"), and so do the phase-range sentences of the
+//     server's page in both languages (docs/SERVER.md, docs/SERVER.es.md);
 //   - a header's date D is never older than the newest row of that document's
 //     own change-log table — the range moved, so the date must have;
-//   - docs/README.md's release token is CHANGELOG's newest version.
+//   - docs/README.md's release token is the newest version in PAMv1's
+//     changelog, and links to it.
 //
 // A document without such a header (RELATED-PROJECTS.md reflects a market
 // survey, not a phase range) is not checked.
@@ -98,11 +99,8 @@ func TestDocHeadersAgree(t *testing.T) {
 	newestRelease := sections[0][1]
 	d := docsRelease.FindStringSubmatch(read(t, filepath.Join("docs", "README.md")))
 	if d == nil {
-		t.Error("docs/README.md: the header's 'and release vX.Y.Z (see [CHANGELOG.md]' token is missing")
+		t.Error("docs/README.md: the header's 'and release vX.Y.Z (see [...](history/PAMv1-CHANGELOG.md))' token is missing")
 	} else if d[1] != newestRelease {
 		t.Errorf("docs/README.md: header says the docs reflect release v%s, but the server changelog's newest is %s", d[1], newestRelease)
-	}
-	if strings.Contains(read(t, "SECURITY.md"), "There are no published releases yet") {
-		t.Error("SECURITY.md still says there are no published releases")
 	}
 }

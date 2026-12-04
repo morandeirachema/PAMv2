@@ -87,7 +87,7 @@ func consoleCalls(page, path string) bool {
 	return regexp.MustCompile(pattern.String()).MatchString(page)
 }
 
-// TestConsoleCanReachEveryOperatorRoute pins the parity claim the README and the
+// TestConsoleCanReachEveryOperatorRoute pins the parity claim docs/SERVER.md and the
 // roadmap both make: "every shipped capability is operable from the portal".
 //
 // It was false when this test was written. DoubleLock (Phase 135), SCIM client
@@ -137,7 +137,7 @@ func TestConsoleCanReachEveryOperatorRoute(t *testing.T) {
 
 	if len(unreachable) > 0 {
 		t.Fatalf("%d operator route(s) the 5250 console cannot reach:\n  %s\n"+
-			"PAMv1 claims every shipped capability is operable from the portal (README, ROADMAP), so each of "+
+			"The server claims every shipped capability is operable from the portal (docs/SERVER.md, PAMv1's roadmap), so each of "+
 			"these is either a missing screen or a claim that needs narrowing. Add the screen, or add the "+
 			"route to notOperable WITH the reason a person is not expected to use it.",
 			len(unreachable), strings.Join(unreachable, "\n  "))

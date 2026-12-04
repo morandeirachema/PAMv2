@@ -26,7 +26,8 @@
 // process-tree correlation, and a reporting path from agent to server that
 // Phase 153 deliberately refused to open. That is a documented, permanent
 // limitation of brokering rather than a gap a bigger CI runner closes — see
-// ROADMAP.md's Phase 157 entry and docs/EXTERNAL-INFRA-GAPS.md.
+// the Phase 157 entry of PAMv1's roadmap (docs/history/PAMv1-ROADMAP.md) and
+// docs/EXTERNAL-INFRA-GAPS.md.
 //
 // # What this does instead
 //

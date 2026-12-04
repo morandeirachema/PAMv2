@@ -12,8 +12,6 @@ Status: ✅ done · 🚧 in progress · ⬜ planned
 
 Phases are listed **newest first**, from the latest release down to Phase 0; what is planned follows them, under *What is left*.
 
-> 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](../README.md)).
-
 **Phases 0–227 and 229–316 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is

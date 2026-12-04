@@ -118,7 +118,7 @@
 
 | Component | Requirement |
 |---|---|
-| Build toolchain | Go **1.26+** (only to build from source) |
+| Build toolchain | Go **1.26+** (only to build from source). Since PAMv2 `go.mod` names toolchain go1.27.4: an older Go fetches it on first use, unless `GOTOOLCHAIN=local` |
 | Container image | `gcr.io/distroless/static-debian13:nonroot` — runs as non-root UID **65532**, read-only root FS, no shell. (HSM/PKCS#11 KEK uses `Dockerfile.pkcs11`: cgo + glibc `distroless/base-debian13`, still non-root.) |
 | Database | **PostgreSQL 14+** (compose ships **18**); TLS strongly recommended (`sslmode=verify-full`) |
 | Ports | **8080** portal + REST API (HTTP or native HTTPS) · **2222** SSH session proxy · **5433** PostgreSQL session proxy (off by default) · **1433** SQL Server session proxy (off by default) |

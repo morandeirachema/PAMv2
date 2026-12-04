@@ -1,5 +1,7 @@
 # Detection rules for PAMvMCP's SIEM stream
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository: paths and commands here are relative to `agentbroker/`.
+
 Sigma rules (Phase 59) for the OCSF records PAMvMCP streams when `PAM_SIEM_URL` or
 `PAM_SIEM_SYSLOG` is set (§8 of the [manual](../../docs/MANUAL.md)). Each keys on the
 record's `api.operation`, which is PAMvMCP's action name as the
@@ -24,5 +26,5 @@ everything else as API Activity (class 6003).
 
 Convert them for your SIEM with the Sigma tooling it uses (`sigma convert -t <backend>`),
 mapping `pamvmcp`/`ocsf` to the index or table the stream lands in. `go test
-./internal/repodocs` holds every action a rule names to the audit vocabulary, so a rule
+./internal/repodocs` (from `agentbroker/`) holds every action a rule names to the audit vocabulary, so a rule
 cannot key on a name PAMvMCP does not write.

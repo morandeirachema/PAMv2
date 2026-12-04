@@ -1,12 +1,16 @@
 # MAC-MINI.md — work that runs on the Mac mini
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository. Paths and commands here
+> are relative to `agentbroker/`, unless they say otherwise; the CI workflow is the
+> repository's, `../.github/workflows/ci.yml`, where this tree's jobs are named `broker-…`.
+
 The maintainer builds PAMvMCP on two machines. The **MacBook** runs Go and node only: no
 Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. The **Mac mini**
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
 **State (2026-11-30).** Phases 0–54 shipped on `main` (v0.1.55; Phase 54, a review, changes no store; Phase 53 adds migration `0037_login_browser`, covered by the contract suite's `oauthLogin` case; Phase 52 adds `0036_signin`, covered by `subjectProof` and `signInState`; Phase 49 is the review of Phases 45–48 and changes no store; Phase 50 adds migration `0034_user_subjects`, covered by the contract suite's `userSubject` case, and `0033` names no file; Phase 51, the review of Phase 50, adds `0035_credential_user_issuer`, covered by the `loginIssuer` case); Phase 44 is the review of
-Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `pgstore` job (the list in §2),
+Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `broker-pgstore` job (the list in §2),
 Phase 45 changes no store, Phase 46 adds migration `0030_target_disabled` and
 `TestTargetStopAcrossReplicasPostgres` to the same job, Phase 47 adds migration
 `0031_session_user` (the contract suite's `sessionUser` case covers it), and Phase 48 migration
@@ -16,17 +20,17 @@ every CI job is green, the PostgreSQL and SQL Server live suites included. **One
 here**, the last box of §1: `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server, which
 CI does not run. CI runs the live suites on every push; the Mac mini is for what CI cannot
 settle, and for any tool newer than what the MacBook has (nothing is installed there). CI pins
-`gosec` to v2.30.0 (`.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
+`gosec` to v2.30.0 for this tree (`../.github/workflows/ci.yml`): a newer one adds rules, so findings from a newer
 `gosec` here are new rules to read, not a regression.
 
 When an item below passes, tick it here and note the date. When it fails, fix it in a
-follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unreleased` in
-`CHANGELOG.md`, and leave the phase's tag where it is.
+follow-up commit (`Phase 42 follow-up: …`) and record it in the repository's root
+`CHANGELOG.md`, under the current PAMv2 phase; the `pamvmcp/v0.1.x` tags are not moved.
 
 ## 1. Phase 42 — SQL Server `db_query` (the reason this file exists)
 
-- [x] `api.TestMSSQLLiveDBQuery` passes against a real SQL Server (CI `mssql` job, 2026-11-16).
-- [x] `mssqlexec.TestMSSQLLiveQuery` passes against a real SQL Server (CI `mssql` job,
+- [x] `api.TestMSSQLLiveDBQuery` passes against a real SQL Server (CI `broker-mssql` job, 2026-11-16).
+- [x] `mssqlexec.TestMSSQLLiveQuery` passes against a real SQL Server (CI `broker-mssql` job,
   2026-11-18, after two follow-ups). The live runs found two things the stub could not know: a
   SELECT that reads no table is typed `SELECT WITHOUT QUERY` (now admitted, read as rows), and the
   server compiles a showplan only for what the user may run, so a read_only `UPDATE` is refused at
@@ -34,10 +38,10 @@ follow-up commit on `main` (`Phase 42 follow-up: …`), record it under `## Unre
   refused case was refused by type: `SELECT INTO` (read_only), `EXECUTE PROC`, `StmtCond`,
   `CREATE TABLE`, `ASSIGN` (`DECLARE`), `WAITFOR`, `BEGIN TRANSACTION`. Items 1–8 below all ran,
   but for one spelling in item 1: no live test sent a `MERGE` until 2026-11-22, when
-  `TestMSSQLLiveQuery` gained one and the `mssql` job passed with it: in read_write the server's
+  `TestMSSQLLiveQuery` gained one and the `broker-mssql` job passed with it: in read_write the server's
   plan types it `MERGE` and it commits (`MERGE 2`); in read_only it is refused at plan time by the
   reader's permissions (229), like the `UPDATE`.
-- [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `mssql` job runs with
+- [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `broker-mssql` job runs with
   `require` only, because the container's certificate is its self-signed fallback; `verify` (the
   default) and `strict` (TDS 8.0) are proven only against `mssqltest`. It needs a container with a
   certificate of its own: the last paragraph of this section says how.
@@ -88,7 +92,7 @@ container a certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`
 
 ## 2. The PostgreSQL live suites (unrun from v0.1.30 to 2026-11-16)
 
-- [x] The pgstore conformance suite and every PostgreSQL live test pass (CI `pgstore` job, 2026-11-16).
+- [x] The pgstore conformance suite and every PostgreSQL live test pass (CI `broker-pgstore` job, as it is named since PAMv2; 2026-11-16).
 
 These cover the store contract for every migration since Phase 30 and the live tests of Phases
 31–41 (delegation, recording, rotation, approval links, SIEM). The database must use password
@@ -108,8 +112,8 @@ docker rm -f pamvmcp-pg
 
 ## 3. The CI jobs that need Docker (unrun from v0.1.30 to 2026-11-16)
 
-- [x] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack (Phase 43) from inside the image (CI `image` job, 2026-11-16).
-- [x] The Kubernetes manifests validate (CI `manifests` job, 2026-11-16).
+- [x] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack (Phase 43) from inside the image (CI `broker-image` job, 2026-11-16).
+- [x] The Kubernetes manifests validate (CI `broker-manifests` job, 2026-11-16).
 
 ```bash
 (cd .. && docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=v0.1.45 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .)   # the build context is the repository root
@@ -151,9 +155,9 @@ cluster, so this runs here, on a kind or k3d cluster:
 
 ## 5. What comes after
 
-Phases 0–60 have shipped (v0.1.61); Phases 61–69 are planned in `ROADMAP.md`. The SQL Server half
-of Phase 60 (a login per call) runs in CI's `mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`). Every migration is covered by
-the contract suite in CI's `pgstore` job. With GitHub Actions back, the `pgstore` and `mssql` jobs carry sections 1 and 2 on every push, and sections
+Phases 0–69 have shipped (v0.1.70); what comes next is PAMv2's roadmap, `../ROADMAP.md`. The SQL Server half
+of Phase 60 (a login per call) runs in CI's `broker-mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`). Every migration is covered by
+the contract suite in CI's `broker-pgstore` job. With GitHub Actions back, the `broker-pgstore` and `broker-mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
 to whatever still needs a machine of its own. CI moved to `actions/checkout@v7` and
 `actions/setup-go@v7` (Node 24) on 2026-11-30, and every job runs on `ubuntu-24.04` rather than

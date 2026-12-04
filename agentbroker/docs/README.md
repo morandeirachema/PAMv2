@@ -1,6 +1,8 @@
 # PAMvMCP — documentation
 
-> Last updated: 2026-11-30 · Reflects: Phases 0–54 (v0.1.55).
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
+
+> Last updated: 2026-12-04 · Reflects: Phases 0–69 (v0.1.70), and PAMv2's Phase 0.
 
 > **Living docs, kept in step with the code.** Every doc here carries a `Last updated ·
 > Reflects Phase N` line and, where it tracks change, a change-log table at the foot.

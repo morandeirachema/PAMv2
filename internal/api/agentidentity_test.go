@@ -57,7 +57,7 @@ func svidApprovalServer(t *testing.T, sub, root string) (*httptest.Server, strin
 // human's username. For an SVID-authenticated agent that owner was a SPIFFE ID,
 // which can never equal a person's name — so the refusal could not fire, and the
 // human operating an agent could approve their own agent's privileged call
-// single-handed, in the deployment posture the roadmap calls the intended one.
+// single-handed, in the deployment posture PAMv1's roadmap calls the intended one.
 // It is the Phase 159 bug's shape exactly: the least-trusted actor got the
 // weakest gate.
 func TestFourEyesHoldsOnTheSPIFFEPath(t *testing.T) {

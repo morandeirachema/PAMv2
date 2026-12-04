@@ -20,7 +20,7 @@
 > separate ask (the policy is in the [documentation hub](README.md)).
 
 [![CI](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/morandeirachema/PAMv2?color=2c6d5c)](https://github.com/morandeirachema/PAMv2/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.0.82-2c6d5c.svg)](history/PAMv1-CHANGELOG.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-hardened-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -760,7 +760,7 @@ checked against the analytics maps, the report package and the store.
 Tiers 11 and 12 against these rows** and fixed what did not hold: the
 certificate door to a justification, DoubleLock on the code route and on
 delivery to agents and applications, the minting signal's two missing kinds,
-and two smaller defects (see ROADMAP). **Phase 309** read what 308 had not:
+and two smaller defects (see [PAMv1's roadmap](history/PAMv1-ROADMAP.md)). **Phase 309** read what 308 had not:
 `vault_sweep` now counts one-time codes, and the console can use a
 DoubleLocked credential. **Phase 310** drove every new console screen in a
 browser, checked every row against the page it cites (all eighteen claims
@@ -868,7 +868,7 @@ vault + proxy chokepoint, and is **out of scope** by design.
 ### Where it stands, and what's next
 
 Every phase through 316 has shipped (228 recorded an investigation, not a
-feature; see ROADMAP §3d) and the 2026-07 and 2026-08 security self-audits
+feature; see PAMv1's roadmap, §3d) and the 2026-07 and 2026-08 security self-audits
 are closed ([docs/SECURITY-GAPS.md](SECURITY-GAPS.md)).
 **[v0.10.0](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.10.0)** — the
 first signed release — met the last of the four beta criteria on 2026-07-28, and
@@ -890,7 +890,7 @@ console screen for the Phase 57 token exchange, richer deploy examples — have
 all shipped, as have the larger items: cross-replica live monitoring (55) and
 step-up decisions (56), safe-scoped policy (58), and per-file SFTP content
 recording (59). Open today: the unstruck rows of Tiers 8–10 above, a few named
-follow-ons of the agent broker (ROADMAP §3b), and the flaky test Phase 228 is
+follow-ons of the agent broker (PAMv1's roadmap, §3b), and the flaky test Phase 228 is
 investigating. Anything needing external infrastructure or
 a paid account stays honestly catalogued in
 [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) rather than being faked.
@@ -974,7 +974,7 @@ helm install pamv1 deploy/helm/pamv1 \
   --set secret.data.PAM_MASTER_KEY=... \
   --set secret.data.PAM_API_KEY=... \
   --set secret.data.PAM_DATABASE_URL=postgres://... \
-  --set image.digest=sha256:...   # pin the image: this release's digest, from CHANGELOG.md or its release notes
+  --set image.digest=sha256:...   # pin the image: this release's digest, from docs/history/PAMv1-CHANGELOG.md or its release notes
 ```
 
 ### Terraform (IaC)
@@ -1034,7 +1034,7 @@ IMAGE=ghcr.io/morandeirachema/pamv1
 
 # (If your ~/.docker/config.json names a credential helper you do not have,
 #  these read-only pulls fail before they start: DOCKER_CONFIG=$(mktemp -d).)
-# 1. The image was built by this repository's release workflow, not by someone else.
+# 1. The image was built by PAMv1's release workflow (every image through v0.0.82), not by someone else.
 #    (?i): the identity in the certificate carries the repository's own case —
 #    it is `PAMv1` since v0.58.1 and was `pamv1` before — while the image name
 #    is always lowercase, as an OCI reference must be.
@@ -1049,15 +1049,17 @@ cosign verify-attestation --type spdxjson \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   "$IMAGE:${TAG#v}"
 
-# 3. SLSA build provenance.
-gh attestation verify "oci://$IMAGE:${TAG#v}" --repo morandeirachema/PAMv1
+# 3. SLSA build provenance, read from the registry, where it sits beside the image.
+gh attestation verify "oci://$IMAGE:${TAG#v}" --repo morandeirachema/PAMv1 --bundle-from-oci
 ```
 
-The identity in steps 1 and 2 names PAMv1's release workflow because that is what built and
-signed every image published so far; both check against the public transparency log and work
-for anyone. Step 3 reads the attestation from the PAMv1 repository, which is archived and
-private since PAMv2, so it now answers only the maintainer. PAMv2's first release
-([roadmap](../ROADMAP.md), Phase 1) is signed and attested from this repository.
+All three name PAMv1's release workflow because that is what built and signed every image
+published so far. Steps 1 and 2 check against the public transparency log. Step 3 used to ask
+the PAMv1 repository for the attestation; that repository is archived and private since PAMv2,
+so the command now reads the copy the release pipeline stored in the registry
+(`--bundle-from-oci`), and `--repo` only states which repository the certificate must name.
+PAMv2's first release ([roadmap](../ROADMAP.md), Phase 1) is signed and attested from this
+repository.
 
 And to confirm what you are actually running:
 
@@ -1125,13 +1127,13 @@ For entities under [Directive (EU) 2022/2555 (NIS2)](https://eur-lex.europa.eu/e
 
 ```bash
 go build ./...             # build everything
-go test -race ./...        # unit + API + proxy tests (in-memory store) — what CI runs
+go test -race ./...        # unit + API + proxy tests (in-memory store) — what CI runs (both trees since PAMv2; CI splits them into two jobs)
 go vet ./... && gofmt -l . # gofmt must print nothing
 ```
 
 CI additionally runs **`staticcheck`, `govulncheck` and `gosec`**, a live-PostgreSQL
 store contract, a `pkcs11`-tagged build against
-[SoftHSM2](https://www.opendnssec.org/softhsm/), a Docker image build of both images,
+[SoftHSM2](https://www.opendnssec.org/softhsm/), a Docker image build of the default and the PKCS#11 image,
 Helm lint and chart renders with `kubeconform` over every manifest, Terraform
 `fmt`/`validate` of both modules, a check that the committed SOPS examples really
 are encrypted, and a check that the **code-derived architecture diagrams** are

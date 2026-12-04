@@ -13,7 +13,7 @@ them inline.
 
 ## 1. Package dependency graph
 
-Every Go package in the module and the imports between them. Arrows point from a package to the packages it imports.
+Every Go package of the server (the root `cmd/` and `internal/`) and the imports between them. Arrows point from a package to the packages it imports. The agent broker's packages, under `agentbroker/`, are not drawn: its map is `agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md`.
 
 ```mermaid
 flowchart LR
@@ -48,7 +48,7 @@ flowchart LR
     n_tds[tds]
     n_winrm[winrm]
   end
-  subgraph n_Agent_broker["Agent broker"]
+  subgraph n_Built_in_agent_broker["Built-in agent broker"]
     n_agentid[agentid]
     n_auditchain[auditchain]
     n_broker[broker]

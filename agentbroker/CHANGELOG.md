@@ -1,5 +1,10 @@
 # Changelog
 
+> 🧭 **A record, kept as it was written.** PAMvMCP became the agent broker of
+> [PAMv2](../README.md) on 2026-12-04. This file is what PAMvMCP released, v0.1.0 to v0.1.70;
+> each release's tag is in the PAMv2 repository under the `pamvmcp/` prefix. Changes since then
+> are in [PAMv2's changelog](../CHANGELOG.md).
+
 All notable changes to PAMvMCP. The per-phase history lives in [ROADMAP.md](ROADMAP.md).
 
 ## v0.1.70 — 2026-12-01

@@ -2,7 +2,7 @@
 
 ## What
 
-<!-- What changes, and why. Link the ROADMAP phase or SECURITY-GAPS finding if one applies. -->
+<!-- What changes, and why. Link the phase of ROADMAP.md (PAMv2's) or the SECURITY-GAPS finding if one applies, and say which program it touches: the server, the agent broker, or both. -->
 
 ## Checklist
 

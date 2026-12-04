@@ -1,6 +1,7 @@
 # Advisories govulncheck reports as reachable that the CI gate accepts.
 #
-# One entry per line: the advisory ID, then why PAMv1 is not affected and
+# One entry per line: the advisory ID, then why PAMv2 (the server and the agent
+# broker: the list gates both since they are one module) is not affected and
 # where the proof lives (a test that fails on the vulnerable code, or the
 # reasoning). An entry is a claim, not a snooze: it must be true of the
 # dependency version go.mod pins today. CI warns once an entry is no longer

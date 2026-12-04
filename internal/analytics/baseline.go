@@ -13,7 +13,7 @@ import (
 // well-formed access to somewhere they have no business being.
 //
 // Two signals here need history rather than a single event, which is why the
-// roadmap deferred them as "needs a longer history model":
+// roadmap (PAMv1's) deferred them as "needs a longer history model":
 //
 //   - **novelty** — this actor has never touched this target before. The first
 //     time someone opens a session on the domain controller is the interesting

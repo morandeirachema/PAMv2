@@ -1,5 +1,7 @@
 # PAMvMCP — How it works
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
+
 > 🟢 **Living document.** The mechanism of PAMvMCP end to end, written from the code: what
 > happens, in what order, and where it lives. The other documents are references (the
 > [manual](MANUAL.md) for operators, the [high-level](ARCHITECTURE-HIGH-LEVEL.md) and

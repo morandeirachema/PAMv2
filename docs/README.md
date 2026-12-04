@@ -1,6 +1,6 @@
 # PAMv2 — documentation
 
-> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [CHANGELOG.md](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
+> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [PAMv1's changelog](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
 
 ## Where everything is
 
@@ -22,6 +22,12 @@ The agent broker's documents, for reference from here:
 
 Everything below this line is the server's documentation hub, as PAMv1 wrote it. Its rules
 (living documents, the house style) hold for the whole repository.
+
+In the documents of this directory, and in their change-log tables, **README**, **ROADMAP**
+and **CHANGELOG** without a path mean PAMv1's: [SERVER.md](SERVER.md),
+[history/PAMv1-ROADMAP.md](history/PAMv1-ROADMAP.md) and
+[history/PAMv1-CHANGELOG.md](history/PAMv1-CHANGELOG.md). A phase number without a project
+is a PAMv1 phase.
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a

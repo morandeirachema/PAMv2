@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # vendor-watch.sh <baseline.json>
 #
-# The standing half of the README's competitive tiers: it tells the maintainer
+# The standing half of the competitive tiers in docs/SERVER.md: it tells the maintainer
 # when there is something new to read. It does NOT read it — a research pass
 # is judgement (is this a mechanism or a slogan? does PAMv1 already do it?),
-# and its result is a README tier written by a person.
+# and its result is a tier in docs/SERVER.md written by a person.
 #
 # For every page in the baseline's `sources` it asks one question: is this
 # page published yet? Vendors publish release notes at predictable addresses,
@@ -162,7 +162,7 @@ if [ "$findings" = true ]; then
 ### What to do
 
 1. Read what is listed, feature by feature, and check each candidate against the code before believing it is a gap.
-2. Record the pass as the next tier in `README.md` (*Coverage vs. commercial PAM*), one row per gap, and ship rows as phases.
+2. Record the pass as the next tier in `docs/SERVER.md` (*Coverage vs. commercial PAM*), one row per gap. A row that gets built is a phase of `ROADMAP.md`.
 3. Update `.github/vendor-watch.json`: remove the pages you read, add the next ones each vendor will publish, add each index entry you read to that index's `known`, and set `last_pass`. This issue is then closed by hand.
 NEXT
 else

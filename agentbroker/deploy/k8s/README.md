@@ -1,5 +1,12 @@
 # PAMvMCP on Kubernetes
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository. Paths and commands here are relative to `agentbroker/`, unless they say otherwise.
+
+No image is published yet (PAMv2's first release, roadmap Phase 1, publishes one): build it
+from the repository root with `docker build -f agentbroker/deploy/docker/Dockerfile .`, push
+it to a registry of yours, and set it in `deployment.yaml`, which names the image the first
+release will replace.
+
 ```bash
 kubectl apply -k deploy/k8s                       # namespace, policy ConfigMap, Deployment, two Services, NetworkPolicy
 kubectl -n pamvmcp create secret generic pamvmcp-secrets \

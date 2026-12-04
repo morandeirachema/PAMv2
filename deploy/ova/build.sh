@@ -83,7 +83,10 @@ echo "${ISO_SHA256}  ${iso}" | sha256sum -c - || die "ISO checksum mismatch — 
 # the binary is bit-for-bit attributable to a commit.
 say "Building pam-server (static, CGO_ENABLED=0)"
 commit="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-version="$(git -C "$repo" describe --tags --always 2>/dev/null || echo dev)"
+# The server's releases are the tags carried under pamv1/ (and, from PAMv2's
+# first release on, plain v… tags). Without --match the nearest tag wins, and
+# that can be one of the agent broker's, pamvmcp/v….
+version="$(git -C "$repo" describe --tags --match 'pamv1/v*' --match 'v[0-9]*' --always 2>/dev/null | sed 's#^pamv1/##' || echo dev)"
 ( cd "$repo" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 	go build -trimpath -ldflags "-s -w -X main.version=${version} -X main.commit=${commit}" \
 	-o "${work}/pam-server" ./cmd/pam-server )
@@ -97,7 +100,9 @@ cp "${work}/pam-server" "$payload/"
 cp -r "${here}/provision" "${here}/systemd" "$payload/"
 cp "${here}/firstboot.sh" "$payload/"
 # The full source tree, so the appliance is readable and rebuildable. git archive
-# keeps it to tracked files — no build junk, no .git, no local secrets.
+# keeps it to tracked files — no build junk, no .git, no local secrets. Since
+# PAMv2 that tree holds the agent broker (agentbroker/) and the wiki's sources
+# too; the appliance runs the server only.
 mkdir -p "${payload}/src"
 git -C "$repo" archive --format=tar HEAD | tar -x -C "${payload}/src"
 cat > "${payload}/BUILD_INFO" <<EOF

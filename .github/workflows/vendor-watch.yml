@@ -1,11 +1,11 @@
 name: Vendor watch
 
-# The standing half of the README's competitive tiers (Tier 11 and after).
+# The standing half of the competitive tiers in docs/SERVER.md (Tier 11 and after).
 # Once a week it asks whether the vendors PAMv1 compares itself against —
 # Idira (Palo Alto Networks), BeyondTrust, Delinea — have published release
 # notes since the last research pass, and opens (or refreshes) one issue when
 # there is something to read. It reads nothing itself: deciding what is a gap
-# is a pass, done by a person, recorded as a README tier.
+# is a pass, done by a person, recorded as a tier in docs/SERVER.md.
 #
 # What it checks lives in .github/vendor-watch.json; how, in
 # .github/scripts/vendor-watch.sh. Nothing here builds, tests or deploys

@@ -146,7 +146,7 @@ instead.
 - **guacd**, so the in-portal RDP and VNC viewers are inactive. Install
   `guacd` and set `PAM_GUACD_ADDR=127.0.0.1:4822`, or use the
   [Docker demos](../docker/README.md) which wire it up for you.
-- **A Go toolchain.** The source is present but rebuilding needs Go 1.26+, which
+- **A Go toolchain.** The source is present but rebuilding needs Go 1.26+ (`go.mod` names toolchain go1.27.4, which an older Go would try to download), which
   Debian 13 does not carry — fetch it from <https://go.dev/dl/> if you want to
   rebuild in place.
 - **TLS.** The portal serves plain HTTP on 8080. Set `PAM_TLS_CERT`/`PAM_TLS_KEY`
