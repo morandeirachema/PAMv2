@@ -68,6 +68,9 @@ and the binary are last because they are the surface over all of it.
 - Both compose files and CI are on PostgreSQL 19. A deployment with a 17 or 18 data volume
   moves by dump and restore; the procedure is in the
   [Docker deployment notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
+- Three findings of the December 2026 review of the server are open, each needing a schema or
+  audit-vocabulary change: they are CU, CX and CY in its
+  [self-audit](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md).
 - The server's own backlog: feature rows not yet built in its comparison with commercial
   products, and one flaky test under investigation.
 - The agent broker's strictest SQL Server TLS modes have not been run against a real server.
