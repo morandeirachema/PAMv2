@@ -1,4 +1,10 @@
-# PAMv1
+# The server (PAMv1)
+
+> 🧭 **This is the server of [PAMv2](../README.md)**, the program `pam-server`. It was the
+> README of PAMv1, a repository of its own until 2026-12-04, and it still describes that code
+> under that name: the image, the Helm chart and the Kubernetes objects are still called
+> `pamv1`. PAMv2's [roadmap](../ROADMAP.md) merges this program with the
+> [agent broker](../agentbroker/README.md) and renames what is deployed.
 
 > ⚠️ **Beta · for learning purposes.** This is an educational project built to explore how a
 > Privileged Access Management system works end to end. **Beta** means feature-complete against

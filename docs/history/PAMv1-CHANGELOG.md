@@ -1,4 +1,10 @@
-# Changelog
+# Changelog (PAMv1)
+
+> 🧭 **A record, kept as it was written.** PAMv1 became the server of
+> [PAMv2](../../README.md) on 2026-12-04. This file is what PAMv1 released, v0.10.0 to
+> v0.0.82. Each release's tag is in the PAMv2 repository under the `pamv1/` prefix, and its
+> image is still `ghcr.io/morandeirachema/pamv1`. Changes since then are in
+> [PAMv2's changelog](../../CHANGELOG.md).
 
 All notable released changes to PAMv1 are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow

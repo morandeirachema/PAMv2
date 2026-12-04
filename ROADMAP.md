@@ -1,0 +1,216 @@
+# PAMv2 roadmap
+
+**Phase 0 is shipped. Phases 1–7 are planned.**
+
+PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
+one product. This file is the source of truth for the order of that work and its status. It is
+a constraint, not a wish list: new work is the next phase here, and a phase is done only when
+it runs, passes its tests and deploys as code.
+
+The two projects' own roadmaps record everything built before the merge and are kept as they
+were written: [PAMv1, Phases 0–316](docs/history/PAMv1-ROADMAP.md) and
+[PAMvMCP, Phases 0–69](agentbroker/ROADMAP.md).
+
+## Where it starts
+
+Phase 0 put both codebases in one repository and one Go module. They still run as two
+programs. Measured on 2026-12-04:
+
+| | The server (`pam-server`) | The agent broker (`pamvmcp`) |
+|---|---|---|
+| Came from | PAMv1, v0.0.82 | PAMvMCP, v0.1.70 |
+| Lives in | the repository root | `agentbroker/` |
+| Go, without tests | about 86,000 lines | about 52,000 lines |
+| Vault token format | `v2:` (a data key per secret, wrapped by a pluggable key) | `v1:` (one master key) |
+| Database | 47 tables, 75 migrations | 33 tables, 41 migrations |
+| Console | 5250 green screen | 5250 green screen, a different one |
+| Published image | `ghcr.io/morandeirachema/pamv1:0.0.82`, signed | none |
+
+What the two duplicate, and the roadmap removes:
+
+- **17 packages have the same name in both trees** (`vault`, `store`, `auth`, `policy`,
+  `broker`, `mcp`, `auditchain`, `ocsf`, `api`, `web`, and seven more). No file is identical.
+- **8 tables have the same name and different columns**: `targets`, `credentials`, `users`,
+  `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material`.
+- **14 settings have the same name**, among them `PAM_MASTER_KEY`, `PAM_API_KEY`,
+  `PAM_DATABASE_URL` and `PAM_LISTEN_ADDR`.
+- **Two agent brokers.** The server has a smaller one of its own, built before PAMvMCP existed.
+
+Each is stronger where the other is weaker. The server has the better vault, sign-in, roles and
+everything about a person's session. The agent broker has the better policy engine, MCP
+support, approval flow and audit chain. Most of the merge is each side dropping its weaker
+copy.
+
+## Rules of the merge
+
+1. **Both programs work after every phase.** No phase leaves `main` in a state where one of
+   them cannot be built, tested and deployed.
+2. **The stronger copy wins and the weaker one is deleted.** It is not kept behind a flag.
+3. **Shared code lives in the root `internal/`.** `agentbroker/internal/` only shrinks; when
+   it is empty, the merge is over.
+4. **A change of data format ships with its migration**, and with a test that reads the old
+   format.
+5. **What was fixed stays fixed.** The stack is Go and PostgreSQL. The console is an IBM 5250
+   green screen and is not modernised. Infrastructure is code. The maintainer is the only
+   author.
+
+---
+
+## Phase 0 — One repository ✅
+
+Both projects in one place, building and testing together, with nothing about how either
+program behaves changed.
+
+- [x] **Both histories, whole.** `main` continues PAMv1's (854 commits) and merges PAMvMCP's
+  (179 commits) under `agentbroker/`. Every commit keeps its hash. The 159 release tags are
+  carried under a prefix, `pamv1/…` and `pamvmcp/…`, so none of them can start a release here.
+- [x] **One Go module**, `github.com/morandeirachema/pamv2`. `go build ./...` builds both
+  programs and `go test ./...` runs both suites: 64 packages for the server, 39 for the agent
+  broker. The module keeps every dependency version PAMv1 required and gains what only the
+  agent broker needed.
+- [x] **One CI**, twelve jobs. The server's seven are as they were. The agent broker's five
+  run beside them: its tests, its store against a live PostgreSQL, its SQL Server leg against a
+  live SQL Server, its image, its manifests. Each tree keeps the `gosec` gate it had.
+- [x] **Both images build from the repository root.** Dependabot now watches the agent
+  broker's Dockerfile and compose file, which nothing watched before.
+- [x] **Product documents.** This roadmap, the [README](README.md) in English and
+  [Spanish](README.es.md), the [changelog](CHANGELOG.md), one
+  [documentation hub](docs/README.md) for both programs, and the
+  [wiki](https://github.com/morandeirachema/PAMv2/wiki).
+- [x] **Links follow the code.** Every link that pointed at the PAMv1 or PAMvMCP repository
+  points here. Two tests keep it that way: one resolves every relative link in every Markdown
+  file, the other holds the README's status line to this roadmap and to both changelogs.
+
+What Phase 0 deliberately does **not** do:
+
+- **No release.** Nothing is published under the PAMv2 name. The server's image is still
+  `ghcr.io/morandeirachema/pamv1:0.0.82`, and the deploy manifests still pin it.
+- **No renaming of what is deployed.** The Helm chart and Kubernetes objects are still named
+  `pamv1`, and the agent broker's binary is still `pamvmcp`. Phase 1 renames them, with the
+  first release.
+- **No shared code.** The two trees import nothing from each other yet.
+
+## Phase 1 — One name, first release ⬜
+
+The first artefacts published as PAMv2, so that nothing a user deploys depends on the two
+predecessor repositories.
+
+- The release pipeline builds, signs and attests **both** images, and attaches both programs'
+  binaries, an SBOM and checksums to one GitHub release. The agent broker's image gets what
+  the server's already has: bases pinned by digest, a keyless signature, build provenance.
+- Images, Helm chart, Kubernetes objects and the appliance are named for PAMv2. The agent
+  broker's binary gets a name that sits beside `pam-server` and `pam-agent`.
+- The deploy manifests pin the new release. An upgrade note says what an existing PAMv1 or
+  PAMvMCP deployment has to rename.
+- **Done when** a fresh clone deploys both programs from published, verifiable PAMv2 images,
+  and the README says so.
+
+The version number of that release is the maintainer's decision. It is not `v2.0.0` by
+default: the 2 is already in the name, and the code is alpha.
+
+## Phase 2 — One vault ⬜
+
+The agent broker stops keeping its own vault and uses the server's.
+
+- `internal/vault` (envelope encryption: a data key per secret, wrapped by a key held locally,
+  in HashiCorp Vault Transit, in AWS KMS or in a PKCS#11 HSM) becomes the first package of the
+  shared core. `agentbroker/internal/vault` is deleted.
+- The agent broker reads its existing `v1:` tokens and writes `v2:`. Its `-rewrap` command
+  converts a whole database in one transaction, and the server's `-rotate-kek` then covers
+  both.
+- The binding between a secret and the row it belongs to is kept on both sides
+  (`store.CredentialAAD`): a token moved to another row still fails to open.
+- **Done when** an agent broker database written before this phase starts, serves a tool call
+  and rewraps, and a test proves each of the three.
+
+## Phase 3 — One store ⬜
+
+One PostgreSQL database and one migration history.
+
+- The eight tables both define are reconciled, one at a time, each with a migration that
+  carries existing rows: `targets`, `credentials`, `users`, `target_grants`, `agent_keys`,
+  `audit_events`, `settings`, `key_material`.
+- The other tables move across unchanged. There is one `store.Store`, one in-memory store and
+  one conformance suite that both stores pass.
+- **Done when** both programs run against the same database, and a database from either
+  predecessor migrates to it with no row lost.
+
+## Phase 4 — One identity ⬜
+
+One set of people, roles and ways to sign in.
+
+- The server's `auth` (roles, capabilities, custom profiles; AD, Entra ID, OIDC and SAML
+  sign-in; MFA) serves both programs. The agent broker's three human roles become profiles of
+  it.
+- Agents keep the agent broker's identity model: keys with an accountable owner, workload
+  identity, delegation chains.
+- **Done when** a person signs in once and is the same person, with the same rights, in both
+  consoles and both APIs.
+
+## Phase 5 — One agent broker ⬜
+
+The server's own agent broker gives way to the agent broker's.
+
+- `agentbroker`'s `broker`, `policy`, `agentid` and `mcp` packages move to the shared core,
+  and the server's packages of the same names are deleted, with the routes and tools built on
+  them.
+- `pam-server` serves the MCP front door and the upstream gateway. What only the server's
+  broker did is either carried across as a tool or recorded here as dropped, with the reason.
+- **Done when** an agent that worked against either predecessor works against `pam-server`,
+  and the server has one policy file.
+
+## Phase 6 — One audit trail ⬜
+
+One record of everything, for people and agents alike.
+
+- One hash-chained trail. The agent broker's rule holds everywhere it can: the intent is
+  written before the action runs, and the action does not run if it cannot be written.
+- One vocabulary of action names, one OCSF mapping, one stream to a SIEM, one evidence export.
+- **Done when** one query answers "what did this identity do", whether it was a person in a
+  session or an agent calling tools, and the chain verifies end to end.
+
+## Phase 7 — One program ⬜
+
+- One 5250 console with every screen of both.
+- One configuration: the 14 settings both programs name mean one thing, and the rest keep
+  their meaning.
+- One binary, `pam-server`. The agent broker's binary is retired, and `agentbroker/` no longer
+  exists.
+- **Done when** the repository has one `cmd` for the server, one `deploy/`, one set of
+  reference documents, and this roadmap's "Where it starts" table has one column.
+
+---
+
+## Open items carried over
+
+Work the two predecessors left open. None of it blocks a phase above; each is picked up when
+its part of the code is next touched, or as a phase of its own.
+
+**From the server (PAMv1)**
+
+- **A workload sign-in with an Entra-signed token has not been exercised.** PAMv1's Phase 314
+  verified it up to Entra's live discovery document and signing keys, and against a forged
+  token. The last step needs a token from a real tenant.
+- **PostgreSQL 18 to 19 in the compose file.** An existing data volume cannot start under a new
+  major version, so this is an upgrade with a procedure, not a version bump.
+- **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
+  the agent broker batch, and one flaky test whose cause is narrowed but not closed
+  ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
+
+**From the agent broker (PAMvMCP)**
+
+- **`PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server.** CI runs the SQL Server
+  suites with `require`; the two stricter modes have not been run against a real server
+  ([`agentbroker/MAC-MINI.md`](agentbroker/MAC-MINI.md)).
+
+**A scope decision the merge supersedes**
+
+PAMv1 ruled a gateway to third-party MCP servers out of scope: PAMv1 was an MCP server, and a
+gateway is a different product. That product was PAMvMCP, and it is in PAMv2 now, as the agent
+broker's upstream mode. The decision stands in PAMv1's record and no longer describes PAMv2.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-04 | **Phase 0.** The roadmap is written: where the merge starts, its rules, Phases 0–7, and the open items both predecessors carried. |

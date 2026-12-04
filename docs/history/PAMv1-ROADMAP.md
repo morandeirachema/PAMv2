@@ -1,5 +1,11 @@
 # PAMv1 Roadmap
 
+> 🧭 **A record, kept as it was written.** PAMv1 became the server of
+> [PAMv2](../../README.md) on 2026-12-04. This file is PAMv1's roadmap up to that day, Phases
+> 0–316, and it is where the documents under [`docs/`](..) point for the history of the code
+> they describe. New work is planned in [PAMv2's roadmap](../../ROADMAP.md), which also lists
+> what this one left open.
+
 Guiding principle: **fully functional at every step**. Each phase ships something that runs end-to-end, passes tests, and deploys via IaC. Phases build on each other but stay independently releasable.
 
 Status: ✅ done · 🚧 in progress · ⬜ planned

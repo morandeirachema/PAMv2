@@ -17,6 +17,12 @@ and never hands them a credential.</p>
 > learn from it, contribute to it. Do not trust it with real privileged credentials yet.
 >
 > 🟢 **Living document**, updated in the same change as the code ([docs hub](docs/README.md)).
+>
+> 🧭 **This is the agent broker of [PAMv2](../README.md).** PAMvMCP was a repository of its own
+> until 2026-12-04; it is now the `agentbroker/` tree of PAMv2, in one Go module with the
+> [server](../docs/SERVER.md). The name PAMvMCP stays on this tree's documents until the
+> [roadmap](../ROADMAP.md) merges the two programs. Paths and commands on this page are
+> relative to `agentbroker/`; `go.mod` and the CI workflow are at the repository root.
 
 ---
 
@@ -384,6 +390,9 @@ alongside. PAMvMCP inverts the proportions. The agent broker is the whole produc
 no human session path at all. Same language, same high- and low-level architecture, same
 conventions, one kind of requester. If you want to understand how a PAM thinks about agents,
 this is the smaller codebase to read.
+
+Since 2026-12-04 the two live in one repository, [PAMv2](../README.md), whose
+[roadmap](../ROADMAP.md) merges them into one program.
 
 ## License
 
