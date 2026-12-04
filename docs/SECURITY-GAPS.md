@@ -214,7 +214,9 @@ name. It asked one question of every `vault.Decrypt` call in the API server:
 invariant §6.4 says every path that uses a secret appends an audit event, so
 *which paths open one and act on a target before anything durable says so?* The
 session proxies and the secret-delivery routes (reveal, checkout, app secrets)
-already recorded first and refused otherwise. Three management paths did not.
+already recorded first and refused otherwise. Three management paths recorded
+afterwards and best-effort (CQ, CR, CS), and are fixed. Three brokered paths
+record afterwards and durably, by design; they are CY, and open.
 
 A second reading then asked what those fixes had made worse, and found the
 fourth: a defect older than all three, in the one feature whose whole promise is
@@ -251,6 +253,10 @@ enforced the same way on every path*. The LDAP source had the rule and the
 comment that explains it. RADIUS, written 266 phases later, had neither, and
 nothing connected the two: the rule lived in one source's last line, not in a
 function the next source would have had to call.
+
+| # | Finding | Why it matters | Status |
+|---|---|---|---|
+| CY | **Three brokered paths reach the target before their record is written.** A WinRM command over the REST API (`execWinRM`, also behind the built-in broker's `winrm_exec`), a Kubernetes operation (`execKubectl`) and a desktop in the console (`viewer_handlers.go`) open the vaulted secret and run, or connect, first. Each then writes its row (`winrm.run`, `k8s.run`, `rdp.connect` / `vnc.connect`) through `auditAs`, and when that fails withholds the output or closes the desktop and answers 503. | This is the deliberate half-way house the code's own comments describe: "the command has already run on the target, so this audit cannot refuse it, but it must be durable". A failure is loud and the result is not delivered, which is far better than CQ–CS were. But the command ran, or the logon happened, with no row; the proxies, the agent broker, and now rotation, reconcile and discovery all hold the stricter line, *recorded first or not done*. | **Open** — the fix is one `*.started` row before the secret is opened on each path, as CQ–CS got. It adds three action names that the reports, the analytics baseline and the OCSF mapping must each be taught not to count as a session, which is why it is a phase and not a patch. |
 
 **What the second reading says about the first.** CQ–CS were found by a scan
 that did not care what any phase intended, the method the 2026-08 sweeps
