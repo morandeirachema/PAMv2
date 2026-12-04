@@ -14,7 +14,7 @@
 # the comment there. Both stages are Debian 13 (trixie): the cgo binary links
 # against the build stage's glibc and must run on the same one.
 
-FROM golang:1.27-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS build
+FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 # Stamped exactly as the default image stamps them. Without these the PKCS#11
 # build reported `pam-server dev (none)` from `-version`, from the startup log
 # and from the pam_build_info metric — so the one deployment flavour used with an
