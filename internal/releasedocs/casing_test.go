@@ -6,14 +6,27 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// projectName is the lowercase spelling the test hunts for, kept in one
-// place so this file's own prose can follow the rule it enforces.
-const projectName = "pamv1"
+// projectNames maps each lowercase spelling the test hunts for to the way the
+// name is written in prose: the product, and PAMv1, the project its server
+// continues. They are kept in one place so this file's own prose can follow
+// the rule it enforces.
+//
+// The agent broker's name, PAMvMCP, follows the same rule and is not gated
+// here. Its lowercase form is also the name of its binary and the token it
+// puts on the wire (a database application_name, a JWT audience, a syslog
+// app-name), so "run it with -genkey" and a string literal that starts with it
+// read exactly like prose to a pattern. It is held by review, as it was in
+// PAMvMCP.
+var projectNames = map[string]string{
+	"pamv" + "1": "PAMv1",
+	"pamv" + "2": "PAMv2",
+}
 
 var (
 	// The match is an argument to a command-line flag or to a Helm, systemd or
@@ -22,13 +35,26 @@ var (
 	argumentOfRe = regexp.MustCompile(`(?:^|[\s(])(?:-{1,2}[A-Za-z][\w-]*|helm(?: secrets)? (?:install|upgrade|template|uninstall)|systemctl [a-z-]+|id|/usr/sbin/nologin)\s+$`)
 	// The whole line is a Debian preseed answer whose value is the name (the
 	// appliance's hostname): "d-i netcfg/hostname string pamv1".
-	preseedValueRe = regexp.MustCompile(`^d-i\s+\S+\s+(?:string|password)\s+` + projectName + `\s*$`)
+	preseedValueRe = perName(func(name string) string {
+		return `^d-i\s+\S+\s+(?:string|password)\s+` + name + `\s*$`
+	})
 	// The whole line is a YAML scalar: "namespace: pamv1", with an optional
 	// trailing comment.
-	yamlValueRe = regexp.MustCompile(`^\s*(?:-\s+)?[\w./-]+:\s+` + projectName + `\s*(?:#.*)?$`)
+	yamlValueRe = perName(func(name string) string {
+		return `^\s*(?:-\s+)?[\w./-]+:\s+` + name + `\s*(?:#.*)?$`
+	})
 	// A Markdown code span.
 	codeSpanRe = regexp.MustCompile("`[^`]*`")
 )
+
+// perName compiles one pattern for each project name.
+func perName(pattern func(name string) string) map[string]*regexp.Regexp {
+	m := make(map[string]*regexp.Regexp, len(projectNames))
+	for name := range projectNames {
+		m[name] = regexp.MustCompile(pattern(name))
+	}
+	return m
+}
 
 // skipCasing are the paths the test does not read. Applied migrations are
 // never edited, so their comments keep the spelling they shipped with.
@@ -36,13 +62,15 @@ var skipCasing = []string{
 	"go.mod",
 	"go.sum",
 	"internal/store/pgstore/migrations/",
+	"agentbroker/internal/store/pgstore/migrations/",
 }
 
 // TestProjectNameCasing is the gate for house style §8 (docs/README.md): the
-// project is PAMv1 in prose, and lowercase only where it is an identifier —
-// the module path, the image, Kubernetes and Helm names, file paths. #463 and
-// #464 fixed the casing by hand, one sweep at a time, and each sweep missed
-// files the next one found.
+// project is PAMv2 in prose, the project its server continues is PAMv1, and
+// each is lowercase only where it is an identifier — the module path, an
+// image, Kubernetes and Helm names, file paths. PAMv1's #463 and #464 fixed
+// the casing by hand, one sweep at a time, and each sweep missed files the
+// next one found.
 //
 // A lowercase match is an identifier, and allowed, when any of these hold:
 //
@@ -56,31 +84,46 @@ var skipCasing = []string{
 //   - it is inside a Markdown code span or fenced block.
 //
 // Everything else is prose and fails, with a pointer to the line. The fix is
-// PAMv1, or backticks when the lowercase identifier is what is meant.
+// the name as prose writes it, or backticks when the lowercase identifier is
+// what is meant.
 func TestProjectNameCasing(t *testing.T) {
 	root := filepath.Join("..", "..")
 	out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output()
 	if err != nil {
 		t.Skipf("needs a git checkout to list tracked files: %v", err)
 	}
-	var bad []string
-	for _, name := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		if skippedForCasing(name) {
-			continue
+	files := strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
+	for _, project := range sortedNames() {
+		var bad []string
+		for _, name := range files {
+			if skippedForCasing(name) {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(root, name)) // #nosec G304 -- tracked repository files, listed by git
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.IndexByte(b, 0) >= 0 || !bytes.Contains(b, []byte(project)) {
+				continue // binary, or nothing to check
+			}
+			bad = append(bad, proseUses(name, string(b), project)...)
 		}
-		b, err := os.ReadFile(filepath.Join(root, name)) // #nosec G304 -- tracked repository files, listed by git
-		if err != nil {
-			t.Fatal(err)
+		if len(bad) > 0 {
+			t.Errorf("%d prose uses of lowercase %s; write %s, or put an identifier in backticks (house style §8, docs/README.md):\n%s",
+				len(bad), project, projectNames[project], strings.Join(bad, "\n"))
 		}
-		if bytes.IndexByte(b, 0) >= 0 || !bytes.Contains(b, []byte(projectName)) {
-			continue // binary, or nothing to check
-		}
-		bad = append(bad, proseUses(name, string(b))...)
 	}
-	if len(bad) > 0 {
-		t.Errorf("%d prose uses of lowercase %s; write PAMv1, or put an identifier in backticks (house style §8, docs/README.md):\n%s",
-			len(bad), projectName, strings.Join(bad, "\n"))
+}
+
+// sortedNames returns the project names in a fixed order, so a failure reads
+// the same on every run.
+func sortedNames() []string {
+	names := make([]string, 0, len(projectNames))
+	for name := range projectNames {
+		names = append(names, name)
 	}
+	sort.Strings(names)
+	return names
 }
 
 func skippedForCasing(name string) bool {
@@ -92,8 +135,9 @@ func skippedForCasing(name string) bool {
 	return false
 }
 
-// proseUses returns "file:line: text" for every prose use in one file.
-func proseUses(name, doc string) []string {
+// proseUses returns "file:line: text" for every prose use of one project name
+// in one file.
+func proseUses(name, doc, project string) []string {
 	markdown := strings.HasSuffix(name, ".md")
 	fenced := false
 	var bad []string
@@ -109,25 +153,26 @@ func proseUses(name, doc string) []string {
 			}
 			text = codeSpanRe.ReplaceAllString(line, "``")
 		}
-		if hasProseUse(text) {
+		if hasProseUse(text, project) {
 			bad = append(bad, name+":"+strconv.Itoa(i+1)+": "+strings.TrimSpace(line))
 		}
 	}
 	return bad
 }
 
-// hasProseUse reports whether any match on the line is prose.
-func hasProseUse(line string) bool {
-	if yamlValueRe.MatchString(line) || preseedValueRe.MatchString(line) {
+// hasProseUse reports whether any match of the project name on the line is
+// prose.
+func hasProseUse(line, project string) bool {
+	if yamlValueRe[project].MatchString(line) || preseedValueRe[project].MatchString(line) {
 		return false
 	}
 	for from := 0; ; {
-		j := strings.Index(line[from:], projectName)
+		j := strings.Index(line[from:], project)
 		if j < 0 {
 			return false
 		}
 		start := from + j
-		end := start + len(projectName)
+		end := start + len(project)
 		from = end
 		if gluedBefore(line, start) || gluedAfter(line, end) {
 			continue
@@ -201,10 +246,12 @@ func TestProseUseHeuristic(t *testing.T) {
 		{"ADMIN-GUIDE.md", "Run `kubectl -n NAME logs` to see it.", false},
 		{"README.md", "```bash\nNAME starts here\n```", false},
 	}
-	for _, c := range cases {
-		text := strings.ReplaceAll(c.text, "NAME", projectName)
-		if got := len(proseUses(c.file, text)) > 0; got != c.prose {
-			t.Errorf("%s %q: prose = %v, want %v", c.file, text, got, c.prose)
+	for _, project := range sortedNames() {
+		for _, c := range cases {
+			text := strings.ReplaceAll(c.text, "NAME", project)
+			if got := len(proseUses(c.file, text, project)) > 0; got != c.prose {
+				t.Errorf("%s %q: prose = %v, want %v", c.file, text, got, c.prose)
+			}
 		}
 	}
 }

@@ -32,6 +32,10 @@ changes: this phase moves code and documents, and changes how they are built and
 
 **Changed**
 
+- **PAMv2 is alpha.** PAMv1 called itself beta; PAMvMCP, alpha. The product they become is
+  alpha until its roadmap has merged the two programs, and every maturity banner in the
+  server's documents, and its Helm chart's description, now says so. A test holds the banners
+  to one word.
 - **The Go module is `github.com/morandeirachema/pamv2`.** The server's packages moved from
   `…/pamv1/internal/…` to `…/pamv2/internal/…`, the agent broker's from `…/pamvmcp/internal/…`
   to `…/pamv2/agentbroker/internal/…`. All of them are `internal`, so nothing outside this

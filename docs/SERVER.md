@@ -6,13 +6,15 @@
 > `pamv1`. PAMv2's [roadmap](../ROADMAP.md) merges this program with the
 > [agent broker](../agentbroker/README.md) and renames what is deployed.
 
-> ⚠️ **Beta · for learning purposes.** This is an educational project built to explore how a
-> Privileged Access Management system works end to end. **Beta** means feature-complete against
-> its [roadmap](history/PAMv1-ROADMAP.md) — every phase has shipped, every finding of its own
-> [security self-audit](SECURITY-GAPS.md) is closed, and every capability is exercised by
-> tests and deploys as code. It still has **not** been audited by anyone outside the project and
-> is **not** production-ready — do not use it to guard real privileged credentials. Use it to
-> learn, experiment and contribute.
+> ⚠️ **Alpha · for learning purposes.** This is an educational project built to explore how a
+> Privileged Access Management system works end to end. As PAMv1 this program called itself
+> beta: feature-complete against its [roadmap](history/PAMv1-ROADMAP.md) — every phase
+> shipped, every finding of its own [security self-audit](SECURITY-GAPS.md) closed, every
+> capability exercised by tests and deployed as code. All of that still holds. It is **alpha**
+> again as part of PAMv2, whose roadmap reworks its store, its sign-in and its audit trail
+> as it merges this program with the agent broker. It has **not**
+> been audited by anyone outside the project and is **not** production-ready — do not use it to
+> guard real privileged credentials. Use it to learn, experiment and contribute.
 >
 > 🟢 **Living document** — updated in the same change as the code, without a
 > separate ask (the policy is in the [documentation hub](README.md)).
@@ -25,7 +27,7 @@
 
 ## TL;DR
 
-- **What it is.** A Privileged Access Management system in Go and PostgreSQL, built to learn how one works end to end. Beta, not production-ready.
+- **What it is.** A Privileged Access Management system in Go and PostgreSQL, built to learn how one works end to end. Alpha, not production-ready.
 - **The idea.** Credentials live in a vault. A broker sits between the person (or AI agent) and the machine, injects the secret into the connection just-in-time, and records the session. The requester never sees the password.
 - **What it brokers.** SSH, PostgreSQL, SQL Server, WinRM, telnet, Kubernetes operations, and RDP/VNC and SSH in the browser, plus tool calls from AI agents under policy.
 - **What surrounds it.** Roles and custom profiles, AD/Entra/OIDC/SAML login with MFA, approvals, safes, break-glass, a tamper-evident audit trail and session recordings.
@@ -72,8 +74,8 @@ server-side execution, a verifiable audit chain, MCP transport, SPIFFE identity)
 **access governance** (certification campaigns, an ITSM gate, N-of-M approvals, vendor
 contract grants); **privileged threat analytics** and an **identity blast-radius / CIEM
 engine**; OT adaptation and NIS2 tooling; and the full **5250 console**, keyboard-first.
-It is a **beta, educational** codebase — feature-complete against its roadmap and
-self-audited, but unaudited by outsiders: read it, run it, learn from it, and don't trust it
+It is an **alpha, educational** codebase — feature-complete against its own roadmap and
+self-audited, but in the middle of PAMv2's merge and unaudited by outsiders: read it, run it, learn from it, and don't trust it
 with real secrets.
 
 🔎 **Live overview:** [interactive project page](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) — what works, architecture and roadmap at a glance &nbsp;·&nbsp; 📖 **[Léelo en español →](SERVER.es.md)**
@@ -400,7 +402,7 @@ are recorded in **[CHANGELOG.md](history/PAMv1-CHANGELOG.md)**; the honest remai
 
 ## Coverage vs. commercial PAM (CyberArk, Wallix, …)
 
-PAMv1 is an **educational, beta** project — not a drop-in replacement for
+PAMv1 is an **educational, alpha** project — not a drop-in replacement for
 [CyberArk](https://www.cyberark.com/products/privileged-access-manager/),
 [Wallix Bastion](https://www.wallix.com/privileged-access-management/),
 [BeyondTrust](https://www.beyondtrust.com/),
@@ -1050,6 +1052,12 @@ cosign verify-attestation --type spdxjson \
 # 3. SLSA build provenance.
 gh attestation verify "oci://$IMAGE:${TAG#v}" --repo morandeirachema/PAMv1
 ```
+
+The identity in steps 1 and 2 names PAMv1's release workflow because that is what built and
+signed every image published so far; both check against the public transparency log and work
+for anyone. Step 3 reads the attestation from the PAMv1 repository, which is archived and
+private since PAMv2, so it now answers only the maintainer. PAMv2's first release
+([roadmap](../ROADMAP.md), Phase 1) is signed and attested from this repository.
 
 And to confirm what you are actually running:
 

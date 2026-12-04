@@ -2,12 +2,18 @@
 
 ## What this project is, and what that means for you
 
-PAMv1 is an **educational** Privileged Access Management system. It is
-feature-complete against its [roadmap](docs/history/PAMv1-ROADMAP.md) and has closed every finding
-of its own [security self-audit](docs/SECURITY-GAPS.md) and of its two dated
-audit passes ([2026-08-26](docs/SECURITY-AUDIT-2026-08-26.md),
-[2026-08-27](docs/SECURITY-AUDIT-2026-08-27.md)), but it **has not been
-audited by anyone outside the project** and is **not production-ready**.
+PAMv2 is an **educational, alpha** Privileged Access Management system, in two
+programs: the **server** (`pam-server`, the code that was PAMv1) for people, and
+the **agent broker** (`pamvmcp`, the code that was PAMvMCP, under
+[`agentbroker/`](agentbroker)) for AI agents. This policy covers both.
+
+Each has swept itself: the server closed every finding of its own
+[security self-audit](docs/SECURITY-GAPS.md) and of its two dated audit passes
+([2026-08-26](docs/SECURITY-AUDIT-2026-08-26.md),
+[2026-08-27](docs/SECURITY-AUDIT-2026-08-27.md)); the agent broker keeps
+[its own](agentbroker/docs/SECURITY-GAPS.md), eight reviews deep. Neither **has
+been audited by anyone outside the project**, and PAMv2 is **not
+production-ready**.
 
 Please do not use it to guard real privileged credentials. If you have, treat
 that as the finding and rotate them.
@@ -40,19 +46,28 @@ agree something workable rather than leave you guessing.
 
 Anything that breaks one of the invariants this project is built around:
 
-- **The operator never receives the vaulted credential.** The secret is decrypted
-  just-in-time inside PAMv1 and injected into the upstream connection.
+- **The requester never receives the vaulted credential**, whether a person at
+  a terminal or an AI agent calling a tool. The secret is decrypted just-in-time
+  inside PAMv2 and injected into the upstream connection.
 - **Every use of a secret is audited**, and the security-critical paths fail
   closed when the audit trail is unavailable.
 - **Authorization is enforced at the chokepoint**, not delegated to the client.
 - **Secrets at rest are useless without the KEK**, and `SecretEnc` never
   serialises to any client.
-- **The audit trail is tamper-evident** when the HMAC chain is enabled.
+- **The audit trail is tamper-evident**: in the server when the HMAC chain is
+  enabled, in the agent broker always.
+- **In the agent broker, nothing runs that was not decided and recorded first.**
+  A call that matches no policy rule is denied; the intent is written to the
+  chain before the call executes, and the call does not execute if it cannot
+  be written.
 
 Also in scope: privilege escalation between roles, authentication bypass on any
 of the bearer surfaces, injection into a brokered session, and anything that lets
-an AI-agent broker call escape the policy or approval gates described in
-[the agent threat model](docs/AGENT-THREAT-MODEL.md).
+an agent's call escape the policy or approval gates described in the agent
+threat models ([the agent broker's](agentbroker/docs/AGENT-THREAT-MODEL.md),
+and [the server's](docs/AGENT-THREAT-MODEL.md) for its own built-in broker):
+tool poisoning, a pinned upstream tool that changes unnoticed, a confused
+deputy, argument smuggling past a rule.
 
 ## What is out of scope
 
@@ -65,7 +80,7 @@ an AI-agent broker call escape the policy or approval gates described in
   xrdp target and the committed SOPS example key are all deliberately weak and
   labelled as such. The SOPS demo key is public on purpose.
 - **Configuration choices the documentation warns against**, such as running
-  without `PAM_SSH_KNOWN_HOSTS` — where PAMv1 logs a warning at startup. If you
+  without `PAM_SSH_KNOWN_HOSTS` — where the server logs a warning at startup. If you
   think a warning should be a refusal, that is a good issue, but file it as one.
 
 ## How this project already looks for its own problems
@@ -73,24 +88,39 @@ an AI-agent broker call escape the policy or approval gates described in
 Reports are welcome regardless, but you may find it useful to know what has
 already been swept:
 
-- [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) — a living self-audit: every gap
-  found, whether it was fixed, mitigated or deferred, and the reasoning. It
-  includes a post-beta sweep of 30 findings and the six more that reviewing those
-  fixes uncovered.
+- [docs/SECURITY-GAPS.md](docs/SECURITY-GAPS.md) — the server's living
+  self-audit: every gap found, whether it was fixed, mitigated or deferred, and
+  the reasoning. It includes a post-beta sweep of 30 findings and the six more
+  that reviewing those fixes uncovered.
+- [agentbroker/docs/SECURITY-GAPS.md](agentbroker/docs/SECURITY-GAPS.md) — the
+  agent broker's, with every gap ranked and its status.
 - CI gates every change on `gofmt`, `go vet`, `staticcheck`, `govulncheck`,
-  `gosec`, `go test -race`, a live-PostgreSQL store contract, a PKCS#11 build
+  `gosec`, `go test -race`, a live-PostgreSQL store contract for each program,
+  the agent broker's SQL Server leg against a live SQL Server, a PKCS#11 build
   against SoftHSM2, and a check that the committed SOPS example really is
   encrypted. A reachable advisory that does not apply is accepted only in
   [.github/govulncheck-accepted.txt](.github/govulncheck-accepted.txt),
   each entry with its proof.
-- [docs/AGENT-THREAT-MODEL.md](docs/AGENT-THREAT-MODEL.md) maps the AI-agent
-  broker against the OWASP LLM Top 10, and records which test proves each control.
+- The agent threat models map agent access against the OWASP LLM Top 10 (and,
+  for the agent broker, MITRE ATLAS and the MCP-specific threats), and record
+  which test proves each control:
+  [agentbroker/docs/AGENT-THREAT-MODEL.md](agentbroker/docs/AGENT-THREAT-MODEL.md),
+  [docs/AGENT-THREAT-MODEL.md](docs/AGENT-THREAT-MODEL.md).
 
 ## Supported versions
 
 Fixes ship as **a new tagged, cosign-signed release** — never as an unreleased
-change banked on `main`. The supported line is the **newest release** (the
-[CHANGELOG](docs/history/PAMv1-CHANGELOG.md) names it; the README's *Status* paragraph carries its
-image digest); a fix to an older release is a new release on top of the newest,
-not a backport. `main` between releases is pre-release: it holds every fix,
-but pin a tag or digest for anything you run.
+change banked on `main`. The supported line is the **newest release**; a fix to
+an older release is a new release on top of the newest, not a backport. `main`
+between releases is pre-release: it holds every fix, but pin a tag or digest
+for anything you run.
+
+Until PAMv2 publishes its first release (ROADMAP Phase 1), the newest releases
+are the two programs' last ones under their former names:
+
+| Program | Newest release | Where |
+|---|---|---|
+| The server | 0.0.82 | Image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; tag `pamv1/v0.0.82`; its digest is in the [changelog](docs/history/PAMv1-CHANGELOG.md) and in [docs/SERVER.md](docs/SERVER.md)'s *Status* paragraph |
+| The agent broker | 0.1.70 | Tag `pamvmcp/v0.1.70`; no published image, build it from the tag ([changelog](agentbroker/CHANGELOG.md)) |
+
+A fix found before that first release lands on `main` and ships with it.

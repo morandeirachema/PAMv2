@@ -110,7 +110,7 @@
 > exec auditing and the vaulted credential to be able to read its log; without
 > that PAMv1 records the finding rather than failing.
 
-> ⚠️ **Beta · for learning purposes. Not production, not externally audited.** These are the
+> ⚠️ **Alpha · for learning purposes. Not production, not externally audited.** These are the
 > specs to *run* PAMv1 in Docker and Kubernetes, plus rough sizing. Validate
 > against your own load.
 

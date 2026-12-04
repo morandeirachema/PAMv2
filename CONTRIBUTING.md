@@ -1,21 +1,41 @@
-# Contributing to PAMv1
+# Contributing to PAMv2
 
-PAMv1 is an **educational, beta** PAM — built to be read, run and learned from.
+PAMv2 is an **educational, alpha** PAM — built to be read, run and learned from.
 Contributions are welcome under that framing: clarity beats cleverness, and a
 change that makes the system easier to understand is as valuable as a feature.
+
+## Two trees, one module
+
+PAMv2 is the merge of two projects, and for now two programs:
+
+- **The server** (`pam-server`, the code that was PAMv1) is the trunk: `cmd/`,
+  `internal/`, `deploy/` and `docs/` at the repository root.
+- **The agent broker** (`pamvmcp`, the code that was PAMvMCP) is under
+  [`agentbroker/`](agentbroker), with its own `cmd/`, `internal/`, `deploy/`
+  and `docs/`.
+
+They share one Go module, one CI and these rules. [ROADMAP.md](ROADMAP.md)
+merges them phase by phase; a change that moves the merge forward follows its
+rules: both programs work afterwards, the stronger of two copies wins and the
+weaker is deleted, and shared code goes to the root `internal/`.
 
 ## Ground rules
 
 1. **Every change leaves the system functional end to end.** The project is
-   built phase by phase with one rule: it runs, passes tests, and deploys as
-   code after every merge. Do not land half of something.
+   built phase by phase ([ROADMAP.md](ROADMAP.md) fixes the order) with one
+   rule: both programs run, pass tests, and deploy as code after every merge.
+   Do not land half of something.
 2. **Docs move in the same change as the code.** The architecture docs, guides
    and READMEs are living documents (see [docs/README.md](docs/README.md)):
    if you change structure, packages, schema, wire formats, env vars or the
    audit vocabulary, update the relevant doc — and its change-log table — in
-   the same PR.
-3. **Security invariants are non-negotiable.** They are listed in
-   [docs/ARCHITECTURE-LOW-LEVEL.md](docs/ARCHITECTURE-LOW-LEVEL.md) §6 —
+   the same PR. The server's are in [`docs/`](docs), the agent broker's in
+   [`agentbroker/docs/`](agentbroker/docs), and what a newcomer reads first is
+   the wiki, edited in [`wiki/`](wiki).
+3. **Security invariants are non-negotiable.** They are listed in each tree's
+   low-level architecture, §6
+   ([server](docs/ARCHITECTURE-LOW-LEVEL.md),
+   [agent broker](agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md)) —
    constant-time comparisons, secrets never serialized or logged, every secret
    use audited, AAD built only via the `store.*AAD` helpers. Treat them as
    tests written in prose.
@@ -28,18 +48,22 @@ change that makes the system easier to understand is as valuable as a feature.
 
 ## Building and testing
 
-Go ≥ 1.26 and no Makefile — raw Go tooling:
+Go ≥ 1.26 and no Makefile — raw Go tooling, from the repository root:
 
 ```bash
-go build ./...                # build everything
-go test -race ./...           # what CI runs
+go build ./...                # build everything: both programs
+go test -race ./...           # what CI runs (the two trees in two jobs)
+go test -race ./agentbroker/...   # one tree only
 gofmt -l .                    # must print nothing
 go vet ./...
 staticcheck ./...             # go install honnef.co/go/tools/cmd/staticcheck@latest
 govulncheck ./...             # go install golang.org/x/vuln/cmd/govulncheck@latest; CI accepts
                               #   the advisories in .github/govulncheck-accepted.txt
-gosec -confidence high -exclude=G104,G115,G304,G306,G101 ./...
+# gosec, once per tree: each keeps the gate it had before the merge
+gosec -confidence high -exclude=G104,G115,G306 -exclude-dir=agentbroker ./...
+gosec -confidence high -exclude=G104,G115 ./agentbroker/...    # CI pins v2.30.0 for this one
 go run ./cmd/archgen          # regenerates docs/ARCHITECTURE-DIAGRAMS.md; CI diffs it
+go test ./internal/releasedocs   # the documents: status lines, every Markdown link, name casing
 ```
 
 Run it locally with no database:
@@ -52,10 +76,21 @@ export PAM_DATABASE_URL=memory
 ./pam-server                  # portal on :8080, SSH proxy on :2222
 ```
 
+And the agent broker (its commands and paths are relative to `agentbroker/`):
+
+```bash
+cd agentbroker && go build ./cmd/pamvmcp
+export PAM_MASTER_KEY=$(./pamvmcp -genkey)
+export PAM_API_KEY=$(openssl rand -hex 24)
+export PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
+./pamvmcp                     # console, REST API and the MCP front door on :8080
+```
+
 ## Keeping up with the market
 
-The README's *Coverage vs. commercial PAM* section is a series of dated
-research passes ("tiers") against the products PAMv1 measures itself by —
+The *Coverage vs. commercial PAM* section of [docs/SERVER.md](docs/SERVER.md)
+(PAMv1's README, until PAMv2) is a series of dated
+research passes ("tiers") against the products the server measures itself by —
 since Tier 11, Idira (Palo Alto Networks, formerly CyberArk), BeyondTrust and
 Delinea, the Leaders of the Gartner Magic Quadrant for PAM. Idira's dated
 changes come in its monthly *Platform Updates* posts on the Identity Security
@@ -92,7 +127,7 @@ The workflow reads nothing; a pass is a person's work:
 2. **Check every candidate against the code** — routes, env vars, store
    types — before listing it. Most "gaps" a first reading finds are already
    shipped under another name.
-3. Record the pass as the next tier in `README.md`: what was read, what was
+3. Record the pass as the next tier in `docs/SERVER.md`: what was read, what was
    not, one row per real gap. Ship rows as phases, striking each as it lands.
    What needs infrastructure this repository cannot exercise honestly goes
    in `docs/EXTERNAL-INFRA-GAPS.md`, not in a row.
@@ -114,8 +149,9 @@ The workflow reads nothing; a pass is a person's work:
 
 - Branch from `main`; keep one topic per PR.
 - CI must be green: gofmt, vet, staticcheck, govulncheck, gosec, build, the
-  architecture-diagram drift gate, `go test -race` (with live-Postgres, SoftHSM
-  and manifest-validation jobs alongside).
+  architecture-diagram drift gate, `go test -race` for each tree (with
+  live-Postgres, live-SQL-Server, SoftHSM, image and manifest-validation jobs
+  alongside: twelve jobs in all).
 - PRs are squash-merged; write the PR title as the commit subject you want in
   history.
 - Never include a real credential, hostname or key in code, tests, issues or
