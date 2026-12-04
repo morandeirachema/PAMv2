@@ -166,7 +166,7 @@ OVA never clones a root of trust.
 ## Docker / docker-compose
 
 Minimums: Docker Engine 24+, Compose v2. The bundled `deploy/docker/docker-compose.yml`
-runs **four** services: a hardened PostgreSQL 18 (scram-sha-256), a `pam-init`
+runs **four** services: a hardened PostgreSQL 19 (scram-sha-256), a `pam-init`
 one-shot that takes ownership of `/data` for UID 65532, an internal-only `guacd`
 (so RDP brokering works out of the box), and pam-server. Budget for guacd as well
 as pam-server when sizing.

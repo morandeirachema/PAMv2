@@ -8,6 +8,16 @@ happened. The secret reaches the target and never the requester.
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is an educational project. Nobody outside it has audited
 > it, and it is not production-ready. Do not trust it with real privileged credentials.
 
+## What you get
+
+- **Sessions without secrets.** SSH, databases, Windows, Kubernetes and desktops, with the
+  credential injected by the gateway and never shown to the operator.
+- **A control point for AI agents.** An MCP front door that decides every tool call from policy,
+  writes the intent to a hash chain before it runs, and can hold a call for a human.
+- **Evidence by default.** Recorded sessions, a tamper-evident audit trail, OCSF export to a SIEM.
+- **One stack.** Go and PostgreSQL, deployed as code: Docker Compose, Kubernetes, Helm,
+  Terraform or a virtual appliance.
+
 ## Start here
 
 | I want to… | Page |
