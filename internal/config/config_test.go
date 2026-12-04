@@ -49,6 +49,20 @@ func TestLoadValidation(t *testing.T) {
 			t.Fatalf("Load() = %+v err %v", cfg, err)
 		}
 	})
+	t.Run("radius requires Message-Authenticator unless told otherwise", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("PAM_RADIUS_ADDR", "radius.example:1812")
+		t.Setenv("PAM_RADIUS_SECRET", "s")
+		cfg, err := Load()
+		if err != nil || !cfg.RADIUSRequireMessageAuthenticator {
+			t.Fatalf("default: require=%v err=%v; an unset variable must mean the safe behaviour", cfg.RADIUSRequireMessageAuthenticator, err)
+		}
+		t.Setenv("PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR", "false")
+		cfg, err = Load()
+		if err != nil || cfg.RADIUSRequireMessageAuthenticator {
+			t.Fatalf("explicit false: require=%v err=%v", cfg.RADIUSRequireMessageAuthenticator, err)
+		}
+	})
 	t.Run("negative auth rate limit", func(t *testing.T) {
 		setRequired(t)
 		t.Setenv("PAM_AUTH_RATE_LIMIT", "-1")

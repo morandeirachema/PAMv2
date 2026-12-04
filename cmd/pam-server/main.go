@@ -708,8 +708,9 @@ func buildAuthenticator(cfg *config.Config, log *slog.Logger) (auth.Authenticato
 		var err error
 		radiusAuth, err = auth.NewRADIUSAuthenticator(auth.RADIUSConfig{
 			Addr: cfg.RADIUSAddr, Secret: cfg.RADIUSSecret, NASIdentifier: cfg.RADIUSNASIdentifier,
-			DefaultRole:  auth.Role(cfg.RADIUSRole),
-			ClassRoleMap: roleMap(cfg.RADIUSClassAdmin, cfg.RADIUSClassUser, cfg.RADIUSClassAuditor, cfg.RADIUSClassApprover),
+			AllowUnprotectedResponses: !cfg.RADIUSRequireMessageAuthenticator,
+			DefaultRole:               auth.Role(cfg.RADIUSRole),
+			ClassRoleMap:              roleMap(cfg.RADIUSClassAdmin, cfg.RADIUSClassUser, cfg.RADIUSClassAuditor, cfg.RADIUSClassApprover),
 		})
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("radius: %w", err)
@@ -718,6 +719,9 @@ func buildAuthenticator(cfg *config.Config, log *slog.Logger) (auth.Authenticato
 			sources = append(sources, radiusAuth)
 		}
 		log.Info("radius enabled", "addr", cfg.RADIUSAddr, "mode", cfg.RADIUSMode)
+		if !cfg.RADIUSRequireMessageAuthenticator {
+			log.Warn("PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false: RADIUS answers without a Message-Authenticator are accepted, and such an answer can be forged by anyone on the network path to the server (CVE-2024-3596); update the server and remove this setting")
+		}
 	}
 
 	return auth.NewChain(sources...), directory, radiusAuth, nil
