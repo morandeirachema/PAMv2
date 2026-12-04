@@ -84,13 +84,24 @@ program behaves changed.
   [wiki](https://github.com/morandeirachema/PAMv2/wiki), published from [`wiki/`](wiki) by a
   workflow.
 - [x] **Links follow the code.** Every link that pointed at the PAMv1 or PAMvMCP repository
-  points here. Two tests keep it that way: one resolves every relative link in every Markdown
-  file, the other holds the README's status line to this roadmap and to both changelogs.
+  points here. Two tests keep it that way: one follows every link in every Markdown file, the
+  other holds the README's status line to this roadmap and to both changelogs.
+- [x] **One name, one maturity, one set of rules.** The project is PAMv2 and it is alpha, in
+  every banner, held by a test. One `CONTRIBUTING.md`, one `SECURITY.md`, one `CLAUDE.md` for
+  the repository, with the agent broker's own beside its tree.
+- [x] **Nothing left saying what is no longer true.** A sweep of both trees for statements
+  the merge made false: paths and commands that only worked when a tree was its own
+  repository, CI job names, where a document now lives. The ones a program reads were fixed
+  first: the vendor watch's instructions, the appliance's version stamp, the build context's
+  ignore file.
 
 What Phase 0 deliberately does **not** do:
 
 - **No release.** Nothing is published under the PAMv2 name. The server's image is still
-  `ghcr.io/morandeirachema/pamv1:0.0.82`, and the deploy manifests still pin it.
+  `ghcr.io/morandeirachema/pamv1:0.0.82`, and the deploy manifests still pin it. The release
+  workflow fails a version tag in its first step, so one cannot be made by accident. PAMv1's
+  last release, 0.0.82, is carried over as a GitHub release on the tag `pamv1/v0.0.82`, with
+  the files it published, so they stay available once its repository is private.
 - **No renaming of what is deployed.** The Helm chart and Kubernetes objects are still named
   `pamv1`, and the agent broker's binary is still `pamvmcp`. Phase 1 renames them, with the
   first release.

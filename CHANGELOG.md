@@ -27,8 +27,12 @@ changes: this phase moves code and documents, and changes how they are built and
 - Dependabot coverage of the agent broker's Dockerfile and compose file.
 - PAMv2's own README (English and Spanish), roadmap and changelog, and a wiki published from
   `wiki/`.
-- Two documentation tests: every relative link in every Markdown file resolves, and the
-  README's status line agrees with the roadmap and with both programs' changelogs.
+- Three documentation tests: every link in every Markdown file leads somewhere (relative
+  links, full addresses into this repository, links between wiki pages), the README's status
+  line agrees with the roadmap and with both programs' changelogs, and every maturity banner
+  says the same word. The name-casing test now also holds `pamv2`.
+- One `CONTRIBUTING.md` and one `SECURITY.md` for both programs. Private vulnerability
+  reporting, which both policies pointed to, is switched on for this repository.
 
 **Changed**
 
@@ -52,6 +56,17 @@ changes: this phase moves code and documents, and changes how they are built and
   [`docs/history/`](docs/history). Every link to them was rewritten.
 - Links to the PAMv1 and PAMvMCP repositories point to this one. A link to a release of either
   goes to the same tag under its prefix.
+- **A version tag does not release anything yet.** The release workflow is PAMv1's, and here
+  it would publish the server alone under a name no manifest pins, so it fails a `v*` tag in
+  its first step until Phase 1 makes it release both programs. Its manual rehearsal still runs.
+- **Verifying build provenance** of the published image reads the attestation from the
+  registry: `gh attestation verify … --repo morandeirachema/PAMv1 --bundle-from-oci`. The
+  two `cosign` commands are unchanged; all three still name PAMv1's release workflow, which
+  built and signed every image so far.
+- `.dockerignore` keeps `.env`, key and certificate files out of the build context at any
+  depth, not only at the root, now that the context holds two trees.
+- The virtual appliance stamps the server's version from the server's own tags, and the source
+  tree it carries is PAMv2's.
 
 **Not changed**
 

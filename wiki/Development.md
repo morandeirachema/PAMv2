@@ -61,6 +61,9 @@ One workflow, twelve jobs, on every push to `main` and every pull request.
 | `broker-image` | The agent broker's image: builds, answers `-version`, boots |
 | `broker-manifests` | The agent broker's Kubernetes manifests and compose file |
 
+A version tag does not release anything yet: the release workflow fails a `v*` tag in its
+first step until Phase 1 of the roadmap makes it release both programs.
+
 ## Conventions
 
 - **Phases.** New work is the next phase in
