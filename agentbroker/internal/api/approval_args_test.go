@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
 )
 
 // Gap G73, found replaying the 2026 incidents (Phase 61): an approval is

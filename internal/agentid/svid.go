@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/jwtutil"
+	"github.com/morandeirachema/pamv2/internal/jwtutil"
 )
 
 // actClaim is an RFC 8693 "act" (actor) claim, optionally nested to express a

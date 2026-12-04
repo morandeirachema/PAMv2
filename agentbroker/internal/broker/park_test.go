@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
-	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 )
 
 const approvalPolicy = `

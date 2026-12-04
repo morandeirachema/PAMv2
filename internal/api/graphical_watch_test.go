@@ -16,9 +16,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/guacd"
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/guacd"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // joinGuacd is a fake guacd that serves one owner connection and any number

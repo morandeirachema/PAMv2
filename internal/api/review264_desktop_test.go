@@ -11,10 +11,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/guacd"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/guacd"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // desktopEnv is a live RDP session against the fake guacd, with bob holding a

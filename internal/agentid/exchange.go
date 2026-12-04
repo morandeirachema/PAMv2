@@ -74,7 +74,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
 )
 
 // ExchangeGrantType is RFC 8693's grant_type URN.

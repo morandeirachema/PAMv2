@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/radius/radiustest"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/radius/radiustest"
 )
 
 func radiusLoginPolicy(user, pass string, state []byte) (byte, []radiustest.Attr) {

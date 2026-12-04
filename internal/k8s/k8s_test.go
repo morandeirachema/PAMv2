@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/k8s"
+	"github.com/morandeirachema/pamv2/internal/k8s"
 )
 
 const clusterToken = "sa-token-the-operator-never-sees"

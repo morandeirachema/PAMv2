@@ -35,9 +35,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // tokenCeilingRefusal returns the outcome to hand back when a token has spent

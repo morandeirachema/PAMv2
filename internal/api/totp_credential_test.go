@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/mfa"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/mfa"
 )
 
 // rfcSeed is the RFC 6238 test key ("12345678901234567890") in base32.

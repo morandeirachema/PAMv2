@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/maint"
+	"github.com/morandeirachema/pamv2/internal/maint"
 )
 
 // write creates a file in dir with the given modification time.

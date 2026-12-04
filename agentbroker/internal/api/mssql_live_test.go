@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
-	"github.com/morandeirachema/pamvmcp/internal/mssqlexec/mssqltest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mssqlexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mssqlexec/mssqltest"
 )
 
 // TestMSSQLLiveDBQuery drives db_query through /mcp against a live SQL Server

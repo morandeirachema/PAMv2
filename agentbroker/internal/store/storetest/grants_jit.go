@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testGrantLifecycle covers the Phase 23 slice: the expiry, issuer and

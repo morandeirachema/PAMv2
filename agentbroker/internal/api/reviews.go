@@ -10,10 +10,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/review"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/review"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 25 — access reviews. Findings are computed from the inventory on every

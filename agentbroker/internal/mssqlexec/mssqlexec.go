@@ -37,7 +37,7 @@ import (
 
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
-	"github.com/morandeirachema/pamvmcp/internal/dbexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/dbexec"
 )
 
 // TLS postures toward mssql targets (PAM_MSSQL_TLS). There is no plaintext one:

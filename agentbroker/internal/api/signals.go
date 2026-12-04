@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 57 — a Shared Signals receiver. An identity provider that declares

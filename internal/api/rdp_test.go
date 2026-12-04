@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // The RDP tunnel authorizes before upgrading to WebSocket, so these checks are

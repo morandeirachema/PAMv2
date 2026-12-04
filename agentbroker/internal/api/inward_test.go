@@ -14,12 +14,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/clientkey"
-	"github.com/morandeirachema/pamvmcp/internal/mcp/mcptest"
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin/oauthtest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/clientkey"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp/mcptest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin/oauthtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 63 — fetches that cannot be turned inward.

@@ -6,8 +6,8 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 )
 
 func newChain(t *testing.T) (*Chain, *memstore.Memstore) {

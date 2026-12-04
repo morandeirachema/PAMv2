@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec"
-	"github.com/morandeirachema/pamvmcp/internal/sshexec/sshtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec/sshtest"
 )
 
 // Phase 19: the registry's context reaches policy as caller.agent_kind and

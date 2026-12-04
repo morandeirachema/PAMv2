@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/oidc"
+	"github.com/morandeirachema/pamv2/internal/oidc"
 )
 
 // EntraConfig configures login against Microsoft Entra ID (Azure AD).

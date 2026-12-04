@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- access certification / attestation campaigns (Phase 19): a point-in-time

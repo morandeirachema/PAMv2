@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/dbexec"
-	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/dbexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mssqlexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // dbQueryTool runs one SQL statement on a granted postgres or mssql target

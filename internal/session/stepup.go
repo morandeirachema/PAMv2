@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // StepUp coordinates in-session step-up approvals (Phase 30): when a session

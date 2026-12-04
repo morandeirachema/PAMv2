@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/policy"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
 )
 
 const livePolicy = `

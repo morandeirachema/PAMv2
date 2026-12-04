@@ -18,9 +18,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/proxy"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/proxy"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // TestDBProxyRecordingCapEndsSession proves a PostgreSQL session that exceeds the

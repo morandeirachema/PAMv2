@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testAuditStream proves the forward reader the SIEM export walks (Phase 39):

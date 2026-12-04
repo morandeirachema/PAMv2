@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // dlReveal is a small helper around a DoubleLock-adjacent request that lets a

@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
-	"github.com/morandeirachema/pamv1/internal/mcp"
+	"github.com/morandeirachema/pamv2/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/mcp"
 )
 
 // mcpStreamHeartbeat is how often an idle SSE stream emits a comment ping so

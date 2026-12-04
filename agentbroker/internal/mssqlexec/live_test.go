@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
-	"github.com/morandeirachema/pamvmcp/internal/mssqlexec/mssqltest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mssqlexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mssqlexec/mssqltest"
 )
 
 // TestMSSQLLiveQuery runs the connector against a real SQL Server

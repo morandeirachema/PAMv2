@@ -19,12 +19,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
-	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthcc"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 48 — upstreams that need a login. The gateway could inject a bearer,

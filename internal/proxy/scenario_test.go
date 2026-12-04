@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // startShellUpstream is an sshd with a real line-oriented shell: "$ "

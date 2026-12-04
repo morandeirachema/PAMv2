@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/auditchain"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
-	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 )
 
 // TestCustodyConverges: the chain keys are generated once, sealed in the store,

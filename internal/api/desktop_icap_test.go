@@ -13,11 +13,11 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/guacd"
-	"github.com/morandeirachema/pamv1/internal/icap"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/guacd"
+	"github.com/morandeirachema/pamv2/internal/icap"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // fakeICAP answers RESPMOD: 200 with X-Infection-Found when the body

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 const dlPassword = "a-long-second-password-for-two"

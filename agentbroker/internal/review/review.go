@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Finding kinds, in the order findings are listed. The kind is part of the

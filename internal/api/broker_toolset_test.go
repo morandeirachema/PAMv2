@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // toolsetRules allows the read/rotate/ssh tools; reveal_credential is left with

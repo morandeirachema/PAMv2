@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/mcp/mcptest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp/mcptest"
 )
 
 // regionSchema mirrors two arguments into headers, as a tool of 2026-07-28 may.

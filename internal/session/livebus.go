@@ -43,7 +43,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // Kinds of LiveFrame carried on the cross-replica bus.

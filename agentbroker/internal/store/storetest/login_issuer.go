@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testLoginIssuer (Phase 51, gap G61): a per-user login names the issuer of

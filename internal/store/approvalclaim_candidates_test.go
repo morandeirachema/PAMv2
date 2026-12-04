@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // recordingChecker fails the tickets named in `bad`, records every ticket it

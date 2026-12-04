@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/alert"
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/ratelimit"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/alert"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/ratelimit"
 )
 
 func TestVolumeControlsAndAlerts(t *testing.T) {

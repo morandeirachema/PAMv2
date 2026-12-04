@@ -9,9 +9,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/rotate"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // fakeConnector models a real SSH/WinRM target's password state. Rotate sets the

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestAdmitCredentialScopedGrant proves the session gate decides about the

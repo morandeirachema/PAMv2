@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 )
 
 // unproving is an approval store that cannot say who has proven what.

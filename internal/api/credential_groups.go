@@ -23,9 +23,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/rotate"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // groupMember is one member of a group being rotated, with what the rotation

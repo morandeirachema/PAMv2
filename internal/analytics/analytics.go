@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // Risk levels, from an actor's total score via the Config thresholds.

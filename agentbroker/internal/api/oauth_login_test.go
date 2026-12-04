@@ -12,16 +12,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/httpexec"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/mcp/mcptest"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin/oauthtest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/httpexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid/jwtidtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp/mcptest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin/oauthtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 48 — upstreams that need a login.

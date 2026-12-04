@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 // tamperStore wraps a real memstore but can rewrite what ListBrokerAudit returns,

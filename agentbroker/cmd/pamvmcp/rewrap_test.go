@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
-	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 )
 
 // TestRewrap: every vault token (credentials, custody rows, a stored outcome,

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // digestListCap bounds every list in the digest, so a busy day produces a

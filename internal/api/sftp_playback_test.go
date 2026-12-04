@@ -19,9 +19,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/recording"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // writeSFTPArtifact writes a plaintext capture artifact exactly as the proxy

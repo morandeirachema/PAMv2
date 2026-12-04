@@ -14,8 +14,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Outcomes, as the map names them.

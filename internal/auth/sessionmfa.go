@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/mfa"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/mfa"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // The factor names recorded on session.mfa_verified and on the ticket mint.

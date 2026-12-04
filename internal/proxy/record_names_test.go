@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/recording"
 )
 
 // TestRecordingFileNameIsOpaque proves the on-disk artifact a session actually

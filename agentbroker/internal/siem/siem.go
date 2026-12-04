@@ -28,11 +28,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/alert"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/logging"
-	"github.com/morandeirachema/pamvmcp/internal/ocsf"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/alert"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/logging"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/ocsf"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Store is what the exporter reads and writes: the trail forward, the cursor

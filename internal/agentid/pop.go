@@ -52,7 +52,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/jwtutil"
+	"github.com/morandeirachema/pamv2/internal/jwtutil"
 )
 
 // ProofHeader is the HTTP header an RFC 9449 proof travels in.

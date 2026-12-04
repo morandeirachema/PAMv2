@@ -20,14 +20,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/cmdguard"
-	"github.com/morandeirachema/pamv1/internal/proxy"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/memstore"
-	"github.com/morandeirachema/pamv1/internal/tds"
-	"github.com/morandeirachema/pamv1/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/proxy"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/tds"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // fakeMSSQL is a minimal in-process SQL Server that accepts ONLY wantPass. It

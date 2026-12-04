@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestDeleteByIDRoutes pins the six plain delete routes — the ones built by

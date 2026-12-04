@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // --- dependent accounts (Phase 17): a credential's consumers (Windows Services,

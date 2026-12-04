@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/evidence/evidencetest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/evidence/evidencetest"
 )
 
 // TestVerifyExport drives -verify-export (Phase 43) on files: a pack

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/agentid"
-	"github.com/morandeirachema/pamvmcp/internal/policy"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/agentid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 64 — policy across calls. The engine judges one call; what it may

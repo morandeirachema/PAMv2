@@ -56,7 +56,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/probe"
+	"github.com/morandeirachema/pamv2/internal/probe"
 )
 
 // LoginPrefix mirrors proxy.EndpointAgentLoginPrefix: the SSH username an

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // listStepUps returns the sessions currently paused awaiting an in-session

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/rotate"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/rotate"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // TestRotationPropagatesToDependency proves that rotating a credential updates a

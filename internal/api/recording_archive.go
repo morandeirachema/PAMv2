@@ -14,8 +14,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/morandeirachema/pamv1/internal/recarchive"
-	"github.com/morandeirachema/pamv1/internal/report"
+	"github.com/morandeirachema/pamv2/internal/recarchive"
+	"github.com/morandeirachema/pamv2/internal/report"
 )
 
 // Portable recording archives (Phase 283). The audit trail is the index:

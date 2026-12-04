@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestConfigOverrides covers the /api/config admin surface: set/list/delete

@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid/jwtidtest"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
-	"github.com/morandeirachema/pamvmcp/internal/signin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid/jwtidtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/signin"
 )
 
 const redirect = "https://pam.example.test/api/signin/callback"

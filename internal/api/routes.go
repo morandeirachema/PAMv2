@@ -3,9 +3,9 @@ package api
 import (
 	"net/http"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/inventorycsv"
-	"github.com/morandeirachema/pamv1/internal/web"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/inventorycsv"
+	"github.com/morandeirachema/pamv2/internal/web"
 )
 
 // routes registers every HTTP route on the server's mux.

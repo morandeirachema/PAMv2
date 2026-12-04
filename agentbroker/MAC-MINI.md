@@ -112,7 +112,7 @@ docker rm -f pamvmcp-pg
 - [x] The Kubernetes manifests validate (CI `manifests` job, 2026-11-16).
 
 ```bash
-docker build -f deploy/docker/Dockerfile --build-arg VERSION=v0.1.45 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .
+(cd .. && docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=v0.1.45 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .)   # the build context is the repository root
 docker run --rm pamvmcp:local -version
 KEY=$(docker run --rm pamvmcp:local -genkey)
 CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:local)

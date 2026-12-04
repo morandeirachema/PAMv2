@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 )
 
 // A tool name outside the MCP shape is refused before any work and never

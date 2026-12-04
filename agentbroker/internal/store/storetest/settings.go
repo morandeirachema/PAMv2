@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testSettings covers the Phase 22 slice: a key is absent until written,

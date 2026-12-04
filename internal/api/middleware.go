@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
-	"github.com/morandeirachema/pamv1/internal/ratelimit"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/ratelimit"
 )
 
 // withSecurityHeaders sets baseline hardening headers on every response.

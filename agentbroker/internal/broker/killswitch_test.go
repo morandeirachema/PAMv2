@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 )
 
 // TestKillSwitchGate: while the switch is engaged a call is denied before

@@ -3,7 +3,7 @@ package ocsf
 import (
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 31: a delegated bearer is created when issued and deleted when

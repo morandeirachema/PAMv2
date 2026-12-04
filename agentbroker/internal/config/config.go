@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/morandeirachema/pamvmcp/internal/authzen"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/authzen"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
 )
 
 // Config is the flat, fully-parsed runtime configuration. The table of every

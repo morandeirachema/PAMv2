@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/agentid"
+	"github.com/morandeirachema/pamv2/internal/agentid"
 )
 
 func b64url(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

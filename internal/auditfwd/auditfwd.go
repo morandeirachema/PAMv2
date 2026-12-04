@@ -29,9 +29,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
-	"github.com/morandeirachema/pamv1/internal/logging"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // cursorKey is the settings key holding the last-forwarded audit id. The leading

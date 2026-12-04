@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auditchain"
-	"github.com/morandeirachema/pamvmcp/internal/evidence"
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/evidence"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 )
 
 // Builder holds the record a pack is cut from.

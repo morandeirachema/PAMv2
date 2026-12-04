@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/jwtutil"
+	"github.com/morandeirachema/pamv2/internal/jwtutil"
 )
 
 // GeneratePKCE returns a PKCE code_verifier and its S256 code_challenge.

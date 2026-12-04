@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testPlans (Phase 58): a plan's steps are spent once, only by its subject in

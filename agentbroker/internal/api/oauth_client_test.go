@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/httpexec"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin/oauthtest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/httpexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin/oauthtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 56 — PAMvMCP as an OAuth client by the rules of MCP 2026-07-28: its

@@ -20,14 +20,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/cmdguard"
-	"github.com/morandeirachema/pamv1/internal/restrict"
-	"github.com/morandeirachema/pamv1/internal/session"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/cmdguard"
+	"github.com/morandeirachema/pamv2/internal/restrict"
+	"github.com/morandeirachema/pamv2/internal/session"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // sqlClient is the tiny protocol-specific surface the shared per-statement

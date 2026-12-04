@@ -36,9 +36,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/guacd"
-	"github.com/morandeirachema/pamv1/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/guacd"
+	"github.com/morandeirachema/pamv2/internal/recording"
 )
 
 // errViewerRecordingLimit ends a graphical session whose recording reached

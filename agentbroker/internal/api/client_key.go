@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/clientkey"
-	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/clientkey"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthcc"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 56 — PAMvMCP as an OAuth client by the rules of MCP 2026-07-28. An

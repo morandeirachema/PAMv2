@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/analytics"
-	"github.com/morandeirachema/pamv1/internal/csvcell"
+	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/csvcell"
 )
 
 // Risk findings as a spreadsheet (Phase 312), after BeyondTrust Identity

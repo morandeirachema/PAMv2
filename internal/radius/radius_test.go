@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/radius/radiustest"
+	"github.com/morandeirachema/pamv2/internal/radius/radiustest"
 )
 
 func TestHidePasswordRoundTrip(t *testing.T) {

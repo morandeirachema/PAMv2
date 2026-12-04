@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // testApprovalLinks covers the Phase 38 decision links: insert-once by JTI,

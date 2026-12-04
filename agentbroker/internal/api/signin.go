@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
-	"github.com/morandeirachema/pamvmcp/internal/signin"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/signin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 52 — a binding proven by signing in. Phase 50 binds a human to the

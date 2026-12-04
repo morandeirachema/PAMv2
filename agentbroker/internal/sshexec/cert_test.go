@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/sshexec/sshtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec/sshtest"
 	"golang.org/x/crypto/ssh"
 )
 

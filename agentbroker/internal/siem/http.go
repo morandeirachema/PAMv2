@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/alert"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/alert"
 )
 
 // HTTPConfig configures the HTTPS sink.

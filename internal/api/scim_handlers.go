@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // scimHandler is a handler that runs after scimAuth has resolved the SCIM

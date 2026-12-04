@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/mfa"
+	"github.com/morandeirachema/pamv2/internal/mfa"
 )
 
 // TestMFAStatusReportsRecoveryCodesLeft covers Phase 177's first wired-up

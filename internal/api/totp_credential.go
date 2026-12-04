@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/mfa"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/mfa"
 )
 
 // totpPeriod is the step PAMv1's generator uses: RFC 6238's default, and the

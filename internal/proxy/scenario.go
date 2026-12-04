@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/morandeirachema/pamv1/internal/expect"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/expect"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // sshScenarioFor resolves an SSH target's startup scenario (Phase 279) and

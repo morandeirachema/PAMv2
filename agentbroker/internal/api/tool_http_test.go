@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
-	"github.com/morandeirachema/pamvmcp/internal/httpexec"
-	"github.com/morandeirachema/pamvmcp/internal/mcp"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/httpexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
 )
 
 const httpSecret = "http-secret-value-1"

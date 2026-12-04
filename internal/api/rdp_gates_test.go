@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestRDPTunnelEnforcesIPAllowlist pins the 2026-08-27 audit fix: the viewer

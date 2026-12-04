@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
-	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin"
-	"github.com/morandeirachema/pamvmcp/internal/oauthlogin/oauthtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthcc"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthlogin/oauthtest"
 )
 
 // resource is a protected resource that admits nobody: it answers 401, and

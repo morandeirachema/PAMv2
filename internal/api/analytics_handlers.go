@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/analytics"
 )
 
 // maxAnalyticsWindow caps how far back the risk endpoint will score, so a large

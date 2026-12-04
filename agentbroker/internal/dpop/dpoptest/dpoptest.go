@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/dpop"
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/dpop"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
 )
 
 // Key is a client's proof key: P-256 (ES256) or Ed25519 (EdDSA).

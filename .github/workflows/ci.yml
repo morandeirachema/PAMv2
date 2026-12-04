@@ -65,9 +65,17 @@ jobs:
         #   G304 file inclusion    — every hit loads an operator-configured file, not request input
         #   G306 WriteFile perms   — the archgen dev tool writing a public doc
         #   G101 hardcoded creds   — LOW-confidence false positives (capability-name maps, CHANGE_ME placeholders)
+        #
+        # Two runs since PAMv2 put the agent broker in this module, so each tree
+        # keeps exactly the gate it had: the server's with the latest gosec and
+        # the exclusions above, the agent broker's (agentbroker/) with gosec
+        # pinned, because a new release adds rules, and without the G306
+        # exclusion it never needed.
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@latest
-          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115,G306 ./...
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115,G306 -exclude-dir=agentbroker ./...
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./agentbroker/...
       - name: build
         run: go build ./...
       - name: build pam-agent for windows
@@ -123,7 +131,14 @@ jobs:
         # them. Measured the naive way, internal/broker reads as 35% when it is
         # really 85% — a number low enough to send a reviewer chasing the wrong
         # problem, which is exactly what happened once.
-        run: go test -race -coverpkg=./... -coverprofile=coverage.out ./...
+        #
+        # The agent broker's packages (agentbroker/) are tested by the
+        # broker-test job, in parallel: one job for both would instrument every
+        # test binary for both trees and report one blended coverage figure that
+        # describes neither.
+        run: |
+          pkgs=$(go list ./... | grep -v '/pamv2/agentbroker')
+          go test -race -coverpkg="$(echo "$pkgs" | paste -sd, -)" -coverprofile=coverage.out $pkgs
       - name: coverage summary
         # Printed, not gated. A threshold picked today would be arbitrary; the
         # first useful thing is that a slide is visible in the log.
@@ -357,3 +372,134 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: verify SOPS example
         run: ./deploy/k8s/sops/verify.sh
+
+  # ---------------------------------------------------------------------------
+  # The agent broker (agentbroker/, the tree that was PAMvMCP). The module-wide
+  # gates above (gofmt, vet, staticcheck, govulncheck, gosec, build) already
+  # cover it; these jobs are its own tests, its two live databases, its image
+  # and its manifests, as its CI ran them before PAMv2.
+  # ---------------------------------------------------------------------------
+  broker-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: test
+        # `node --version` first and on its own line: the console's script is
+        # parsed by `node --check` inside the web package's tests, which skip
+        # themselves without node. That skip must never be how CI passes.
+        #
+        # -coverpkg over the broker's own tree because it tests at the
+        # integration level: its api tests drive most of its other packages.
+        run: |
+          node --version
+          go test -race -coverpkg=./agentbroker/... -coverprofile=coverage.out ./agentbroker/...
+      - name: coverage summary
+        run: go tool cover -func=coverage.out | tail -1
+
+  broker-pgstore:
+    # The broker's store conformance suite against a live PostgreSQL: the only
+    # thing holding its memstore and pgstore to identical semantics.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pamtest
+          POSTGRES_PASSWORD: pamtest
+          POSTGRES_DB: pamvmcp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pamtest -d pamvmcp_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: pgstore contract suite
+        env:
+          PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
+        # -p 1: these packages share one database and each Reset()s it, so they
+        # must not run in parallel processes.
+        run: go test -race -count=1 -p 1 -v ./agentbroker/internal/store/pgstore ./agentbroker/internal/dbexec ./agentbroker/internal/api ./agentbroker/internal/broker -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+
+  broker-mssql:
+    # db_query's SQL Server leg against a real server: the server's own parse,
+    # the read-only user, ApplicationIntent and the commit. The container's
+    # certificate is its self-signed fallback, hence require.
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Pam-Test-Pa55-2022
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pam-Test-Pa55-2022 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: SQL Server live suites
+        env:
+          PAM_TEST_MSSQL_URL: sqlserver://sa:Pam-Test-Pa55-2022@localhost:1433?database=master&encrypt=true&TrustServerCertificate=true
+          PAM_TEST_MSSQL_TLS: require
+        # -p 1: both packages build the same fixture in the same database.
+        run: go test -race -count=1 -p 1 -v ./agentbroker/internal/mssqlexec ./agentbroker/internal/api -run 'TestMSSQLLive'
+
+  broker-image:
+    # The build context is the repository root (one module, one go.mod); the
+    # Dockerfile is the broker's.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: docker build
+        run: docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=${GITHUB_REF_NAME} --build-arg COMMIT=${GITHUB_SHA::7} -t pamvmcp:ci .
+      - name: image smoke
+        # The binary answers -version from inside the distroless image.
+        run: docker run --rm pamvmcp:ci -version
+      - name: image boots
+        # Start it for real on the memory store and let the HEALTHCHECK command
+        # (the binary's own -healthcheck, there is no shell or curl) prove it
+        # serves; then the log proves the MCP listener came up.
+        run: |
+          KEY=$(docker run --rm pamvmcp:ci -genkey)
+          CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:ci)
+          for i in $(seq 1 20); do docker exec "$CID" /pamvmcp -healthcheck && break || sleep 1; done
+          docker exec "$CID" /pamvmcp -healthcheck
+          docker logs "$CID" | grep -q "mcp listening"
+          docker rm -f "$CID"
+
+  broker-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: kubeconform
+        # Pinned releases verified by SHA-256: this job used to fetch `latest`
+        # and run an install script from `master`, which is both a supply-chain
+        # exposure and a flake source (it failed once on a docs-only commit).
+        env:
+          KUBECONFORM_VERSION: v0.8.0
+          KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+          KUSTOMIZE_VERSION: v5.8.3
+          KUSTOMIZE_SHA256: cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+        run: |
+          set -euo pipefail
+          curl -sSLo kubeconform.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tgz" | sha256sum -c -
+          tar xzf kubeconform.tgz kubeconform
+          curl -sSLo kustomize.tgz "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          echo "${KUSTOMIZE_SHA256}  kustomize.tgz" | sha256sum -c -
+          tar xzf kustomize.tgz kustomize
+          ./kustomize build agentbroker/deploy/k8s | ./kubeconform -strict -summary
+      - name: compose config
+        run: cd agentbroker/deploy/docker && cp .env.example .env && docker compose config -q

@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/morandeirachema/pamvmcp/internal/auth"
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/k8s"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/k8s"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // AgentLabel marks a Kubernetes workload as an AI agent; its value is the

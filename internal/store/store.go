@@ -11,13 +11,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
-	"github.com/morandeirachema/pamv1/internal/timeframe"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/timeframe"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 var (

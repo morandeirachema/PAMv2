@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // TestRequireTargetGrantAppliesFromStartup is the Phase 290 regression for

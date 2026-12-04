@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Rewrap walks every vault token under the lock and applies the replacements

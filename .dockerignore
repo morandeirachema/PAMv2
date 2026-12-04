@@ -18,3 +18,15 @@ deploy/
 !deploy/docker/Dockerfile
 !deploy/docker/Dockerfile.pkcs11
 README*.md
+# The agent broker's tree (PAMv2: one module, one build context for both
+# images). Same rule one level down: no docs, no manifests, no local .env; only
+# its Dockerfile and the two example files that Dockerfile copies into the image.
+agentbroker/docs/
+agentbroker/deploy/
+!agentbroker/deploy/docker/Dockerfile
+!agentbroker/deploy/policy.example.yaml
+!agentbroker/deploy/command-deny.example.txt
+agentbroker/*.md
+agentbroker/.github
+# The wiki's sources are documentation too.
+wiki/

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // principalRules allows winrm_exec for ONE named agent and nobody else, plus a

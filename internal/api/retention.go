@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/maint"
+	"github.com/morandeirachema/pamv2/internal/maint"
 )
 
 // RetentionPolicy configures the retention worker. Days <= 0 disables that

@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/morandeirachema/pamvmcp/internal/auditchain"
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 )
 
 // Names of the long-lived keys held under custody in the store.

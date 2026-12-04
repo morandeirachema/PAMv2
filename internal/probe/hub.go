@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/auditfmt"
+	"github.com/morandeirachema/pamv2/internal/auditfmt"
 )
 
 // ErrProbeGone is returned by Hub.Kill when the probe is not connected to

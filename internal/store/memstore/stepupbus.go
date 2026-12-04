@@ -13,7 +13,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/session"
+	"github.com/morandeirachema/pamv2/internal/session"
 )
 
 // stepUpRow is one shared-inventory entry: the pause plus its expiry, judged by

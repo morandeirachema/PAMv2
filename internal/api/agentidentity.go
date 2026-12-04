@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/broker"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/broker"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // Bounds on the registry's free-text fields. A SPIFFE ID is a URI and can

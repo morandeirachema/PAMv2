@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestTargetAndGrantRights covers the REST surface of Phase 270: rights are

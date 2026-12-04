@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/morandeirachema/pamv1/internal/store"
-	"github.com/morandeirachema/pamv1/internal/store/pgstore"
-	"github.com/morandeirachema/pamv1/internal/store/storetest"
+	"github.com/morandeirachema/pamv2/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/store/storetest"
 )
 
 // TestPGStoreContract runs the shared store conformance suite against a live

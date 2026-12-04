@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/broker"
-	"github.com/morandeirachema/pamvmcp/internal/mssqlexec"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/broker"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/mssqlexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // Phase 60 — a per-call SQL Server login is recorded before it is created

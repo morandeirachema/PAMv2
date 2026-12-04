@@ -41,8 +41,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/icap"
-	"github.com/morandeirachema/pamv1/internal/recording"
+	"github.com/morandeirachema/pamv2/internal/icap"
+	"github.com/morandeirachema/pamv2/internal/recording"
 )
 
 // SFTPCaptureMode selects which transfer directions have their content

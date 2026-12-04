@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/blast"
+	"github.com/morandeirachema/pamv2/internal/blast"
 )
 
 // TestTerraformRendersTheCut proves the HCL names the edge the engine chose to

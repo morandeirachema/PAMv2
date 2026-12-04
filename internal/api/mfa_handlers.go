@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/mfa"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/mfa"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // mfaEnroll starts (or restarts) TOTP enrollment for the caller: it generates a

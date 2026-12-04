@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/logging"
+	"github.com/morandeirachema/pamv2/internal/logging"
 )
 
 // Info describes a live session (safe to serialize to auditors).

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/alert"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/alert"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // notifyCritical is the portal's half of the critical-target notification

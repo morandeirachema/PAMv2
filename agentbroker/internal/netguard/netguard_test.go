@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
 )
 
 func TestClass(t *testing.T) {

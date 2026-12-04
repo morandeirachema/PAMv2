@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/jwtutil"
+	"github.com/morandeirachema/pamv2/internal/jwtutil"
 )
 
 // popTestExchanger builds an exchanger over a verifier that accepts the tokens

@@ -38,8 +38,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
-	"github.com/morandeirachema/pamvmcp/internal/oauthcc"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/oauthcc"
 )
 
 const (

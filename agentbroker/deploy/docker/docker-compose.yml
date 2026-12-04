@@ -34,8 +34,9 @@ services:
 
   pamvmcp:
     build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile
+      # The repository root: go.mod lives there since PAMv2 (one module).
+      context: ../../..
+      dockerfile: agentbroker/deploy/docker/Dockerfile
     image: ghcr.io/morandeirachema/pamvmcp:dev
     depends_on:
       db:

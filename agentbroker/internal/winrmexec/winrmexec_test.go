@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/winrmexec"
-	"github.com/morandeirachema/pamvmcp/internal/winrmexec/winrmtest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec/winrmtest"
 )
 
 const pw = "Vaulted-Pa55word!"

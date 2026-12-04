@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/jwtid"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
 )
 
 const (

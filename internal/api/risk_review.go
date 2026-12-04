@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/morandeirachema/pamv1/internal/analytics"
-	"github.com/morandeirachema/pamv1/internal/report"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/report"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // A risk finding has a status (Phase 307).

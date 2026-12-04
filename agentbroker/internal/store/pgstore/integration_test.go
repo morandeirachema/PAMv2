@@ -8,9 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/store/pgstore"
-	"github.com/morandeirachema/pamvmcp/internal/store/storetest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store/storetest"
 )
 
 // TestContract runs the shared conformance suite against a live PostgreSQL

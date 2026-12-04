@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/radius"
-	"github.com/morandeirachema/pamv1/internal/radius/radiustest"
+	"github.com/morandeirachema/pamv2/internal/radius"
+	"github.com/morandeirachema/pamv2/internal/radius/radiustest"
 )
 
 func radiusPolicy(user, pass string, state []byte) (byte, []radiustest.Attr) {

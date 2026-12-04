@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // ErrUnauthorized is returned for any key no resolver recognizes.

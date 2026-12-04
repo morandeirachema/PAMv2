@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/netguard"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
 )
 
 // TestNamedEndpointsAreGuarded (Phase 63): the three requests a login makes

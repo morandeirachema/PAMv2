@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/posture"
-	"github.com/morandeirachema/pamv1/internal/winrm"
+	"github.com/morandeirachema/pamv2/internal/posture"
+	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
 // fakePosture is an EDR/posture webhook: it records what it was asked about and

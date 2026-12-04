@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamvmcp/internal/auditchain"
-	"github.com/morandeirachema/pamvmcp/internal/evidence"
-	"github.com/morandeirachema/pamvmcp/internal/evidence/evidencetest"
-	"github.com/morandeirachema/pamvmcp/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/evidence"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/evidence/evidencetest"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 )
 
 // record builds a period with calls, trail rows and a signer rotation in the

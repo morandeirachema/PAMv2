@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/conjur"
+	"github.com/morandeirachema/pamv2/internal/conjur"
 )
 
 // fakeConjur is a minimal in-process Conjur that issues a token on authenticate

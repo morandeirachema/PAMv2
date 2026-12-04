@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/inventorycsv"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/inventorycsv"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // Bulk inventory export (Phase 278). One CSV per class, objects named rather

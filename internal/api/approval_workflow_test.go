@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/api"
+	"github.com/morandeirachema/pamv2/internal/api"
 )
 
 // TestMultiApproverChain proves an N-of-M approval chain: the request is granted

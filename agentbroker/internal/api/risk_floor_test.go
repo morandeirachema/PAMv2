@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/morandeirachema/pamvmcp/internal/api"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
 )
 
 // Gap G47: an administrator's re-enable sticks. The signals that suspended

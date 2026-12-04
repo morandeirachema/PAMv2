@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // TestStoreMethodSetIsUnchanged pins the size of the composed interface. Store

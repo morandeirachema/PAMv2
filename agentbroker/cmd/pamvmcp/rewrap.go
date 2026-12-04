@@ -7,9 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/morandeirachema/pamvmcp/internal/config"
-	"github.com/morandeirachema/pamvmcp/internal/store"
-	"github.com/morandeirachema/pamvmcp/internal/vault"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/config"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
 )
 
 // Phase 29 — KEK re-wrap. PAM_MASTER_KEY is the root of every secret PAMvMCP

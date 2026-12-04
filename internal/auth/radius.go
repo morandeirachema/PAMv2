@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/morandeirachema/pamv1/internal/radius"
+	"github.com/morandeirachema/pamv2/internal/radius"
 )
 
 // RADIUSConfig configures RADIUS (RFC 2865) as an identity source (Phase 269).

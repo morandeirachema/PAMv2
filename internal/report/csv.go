@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/morandeirachema/pamv1/internal/csvcell"
+	"github.com/morandeirachema/pamv2/internal/csvcell"
 )
 
 // WriteConnectionsCSV writes one row per connection — ts (RFC 3339, UTC),

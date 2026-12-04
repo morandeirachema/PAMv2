@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/crypto/pbkdf2"
 
-	"github.com/morandeirachema/pamv1/internal/auth"
-	"github.com/morandeirachema/pamv1/internal/store"
+	"github.com/morandeirachema/pamv2/internal/auth"
+	"github.com/morandeirachema/pamv2/internal/store"
 )
 
 // doublelock.go implements DoubleLock (Phase 135): a per-credential second
