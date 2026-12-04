@@ -185,7 +185,7 @@ API key, or a directory/session token); MFA and SSO shipped in Phase 3b.
 - **Attribution**: every sensitive action is an append-only audit event with an actor.
 - **Availability / emergency**: break-glass path (Phase 1) → quorum + auto-expiry (Phase 6).
 - **Deployability (IaC)**: Docker, docker-compose, Kubernetes manifests, Terraform module — no hand-applied infrastructure.
-- **Compliance**: NIS2 Art. 21 mapping (README); IEC 62443 / Purdue positioning for OT (Phase 8).
+- **Compliance**: NIS2 Art. 21 mapping ([SERVER.md](SERVER.md), [NIS2-COMPLIANCE.md](NIS2-COMPLIANCE.md)); IEC 62443 / Purdue positioning for OT (Phase 8).
 
 ## 6. Deployment topology (target state)
 

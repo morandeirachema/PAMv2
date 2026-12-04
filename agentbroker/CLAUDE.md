@@ -17,7 +17,7 @@ This is the **agent broker** of PAMv2. Until 2026-12-04 it was a repository of i
 
 PAMvMCP is a Privileged Access Management system in Go **for AI agents only**: an MCP server that brokers every privileged tool call an agent makes. Policy decides over the verified caller + tool + arguments; an allowed call executes server-side with the credential opened just-in-time; the agent gets only the result; every step lands in a hash-chained audit trail. It mirrors the language, architecture and conventions of PAMv1 (now the server of PAMv2, at the repository root), narrowed to one requester. There is **no human session proxy**: humans administer, approve and audit.
 
-Built **phase by phase, every phase functional end to end**. `ROADMAP.md` fixes phase order and status and is a hard constraint. Releases are tagged `v0.1.x`, one patch per phase (v0.1.5 = Phase 7). Educational, alpha, not production-hardened.
+Built **phase by phase, every phase functional end to end**. Until 2026-12-04 `ROADMAP.md` here fixed phase order and status, and releases were tagged `v0.1.x`, one patch per phase (v0.1.5 = Phase 7; carried in this repository as `pamvmcp/v0.1.x`). Since then the hard constraint is PAMv2's `../ROADMAP.md`, and **no `v*` tag is pushed from this repository before its Phase 1**: it would start the server's release workflow. Educational, alpha, not production-hardened.
 
 Fixed decisions: **Go + PostgreSQL** (no SQLite); the console is a deliberately austere **AS/400 / IBM 5250 green screen**, do not modernize it; **deployment is Docker or Kubernetes only** (no OVA, no host install; `go build` is for development).
 
@@ -28,13 +28,13 @@ Fixed decisions: **Go + PostgreSQL** (no SQLite); the console is a deliberately 
 ```bash
 export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH
 go build ./...
-go test -race ./...                                  # what CI runs (plus -coverpkg=./...)
+go test -race ./...                                  # what CI runs for this tree (`broker-test`: -coverpkg=./agentbroker/... from the root)
 go test ./internal/api -run TestSSHExecJIT -v        # one test
 gofmt -l .                                           # must print nothing
 go vet ./... && staticcheck ./...
 gosec -quiet -confidence high -exclude=G104,G115 ./...   # deliberate hits carry `#nosec Gxxx -- reason`
 govulncheck ./...
-go mod tidy                                          # after changing imports
+go mod tidy                                          # after changing imports; it rewrites the root go.mod/go.sum, shared with the server
 ```
 
 The pgstore conformance suite needs a live database and is skipped otherwise:
@@ -89,8 +89,8 @@ Test style: prove the property end to end, not with mocks. `sshexec/sshtest` is 
 
 ## Conventions
 
-- **Living docs, same change.** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE-HIGH-LEVEL.md`, `docs/ARCHITECTURE-LOW-LEVEL.md`, `docs/AGENT-THREAT-MODEL.md` are updated with any change to structure, schema, wire formats, env vars or the audit vocabulary; each architecture doc ends with a change-log table and a `Reflects: Phases …` stamp.
-- **The README's TL;DR.** The root `README.md` opens with a `## TL;DR`. Its `- **Status**` line (release, phases shipped and planned, native tools, kinds of target) is held to `CHANGELOG.md`, `ROADMAP.md`, `internal/api/tools.go` (plus the two reserved tools of `internal/policy/reserved.go`) and `internal/store/store.go` by `go test ./internal/repodocs`: update it in the change that releases, plans a phase or adds a tool, and the other bullets when what they say stops being true. Only the root README carries one. `docs/RESEARCH-*.md` are dated snapshots, not living docs.
+- **Living docs, same change.** `README.md`, `docs/MANUAL.md`, `docs/ARCHITECTURE-HIGH-LEVEL.md`, `docs/ARCHITECTURE-LOW-LEVEL.md`, `docs/AGENT-THREAT-MODEL.md` are updated with any change to structure, schema, wire formats, env vars or the audit vocabulary; each architecture doc ends with a change-log table and a `Reflects: Phases …` stamp. The phase itself is recorded in PAMv2's `../ROADMAP.md` and `../CHANGELOG.md`; this tree's `ROADMAP.md` and `CHANGELOG.md` are a record and are not extended.
+- **The README's TL;DR.** This tree's `README.md` (`agentbroker/README.md`; the repository's root README is PAMv2's, held by `internal/releasedocs`) opens with a `## TL;DR`. Its `- **Status**` line (release, phases shipped and planned, native tools, kinds of target) is held to `CHANGELOG.md`, `ROADMAP.md`, `internal/api/tools.go` (plus the two reserved tools of `internal/policy/reserved.go`) and `internal/store/store.go` by `go test ./internal/repodocs`: update it in the change that releases, plans a phase or adds a tool, and the other bullets when what they say stops being true. Only the root README carries one. `docs/RESEARCH-*.md` are dated snapshots, not living docs.
 - **Sole authorship.** The maintainer, `Chema Morandeira <121612040+morandeirachema@users.noreply.github.com>`, is the only author: no `Co-authored-by` trailers, no AI or bot attribution in commits, PRs or files.
 - **Naming.** **PAMvMCP** in prose; lowercase `pamvmcp` only as an identifier. Target and agent names are `^[a-z0-9][a-z0-9-]{0,62}$` (no `_`, because `<target>__<tool>`).
 - **Fail closed, fail loud.** Bad config, an unloadable policy, an empty deny list, an unavailable chain: refuse at startup or refuse the call. Never execute what cannot be audited.

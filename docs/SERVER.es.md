@@ -22,7 +22,7 @@
 > aparte (ver la política en el [centro de documentación](README.md)).
 
 [![CI](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/morandeirachema/PAMv2?color=2c6d5c)](https://github.com/morandeirachema/PAMv2/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.0.82-2c6d5c.svg)](history/PAMv1-CHANGELOG.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-endurecida-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -603,7 +603,7 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   filas del Nivel 11 están entregadas** (fases 292–303). El
   **[Nivel 12](SERVER.md#tier-12--beyondtrust-identity-security-insights-2026-2026-12-01)**
   es la primera pasada que abre la propia vigilancia semanal (incidencia
-  #508): tres versiones de BeyondTrust Identity Security Insights sin leer,
+  #508, en el repositorio de PAMv1, antes del paso a PAMv2): tres versiones de BeyondTrust Identity Security Insights sin leer,
   de las que salen cuatro filas sobre el motor de riesgo y las cuentas
   privilegiadas del propio PAMv1. Las cuatro están entregadas: crear
   identidades con credencial propia —usuarios, claves de agente,
@@ -637,7 +637,7 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   entregada, los **grupos de credenciales** (315, menú 41: las cuentas que
   comparten una contraseña se rotan juntas, todas o ninguna). Intermediar
   el acceso de los agentes a servidores MCP de terceros no es una fila: es
-  la forma de proxy de salida que el ROADMAP dejó fuera de alcance en
+  la forma de proxy de salida que la hoja de ruta de PAMv1 dejó fuera de alcance en
   agosto, porque PAMv1 es un servidor MCP y no una pasarela hacia los de
   otros.
 
@@ -652,7 +652,7 @@ por diseño.
 ### Dónde está, y qué viene después
 
 Todas las fases hasta la 316 están entregadas (la 228 registró una investigación,
-no una funcionalidad; ver ROADMAP §3d) y las autoauditorías de seguridad de
+no una funcionalidad; ver la hoja de ruta de PAMv1, §3d) y las autoauditorías de seguridad de
 2026-07 y 2026-08 están cerradas
 ([docs/SECURITY-GAPS.md](SECURITY-GAPS.md)). La
 **[v0.10.0](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.10.0)** — la
@@ -679,7 +679,7 @@ completos — están todas entregadas, igual que los elementos mayores: la
 monitorización en vivo entre réplicas (55) y las decisiones de elevación entre
 réplicas (56), la política por caja fuerte (58) y la grabación del contenido de
 cada fichero SFTP (59). Abierto hoy: las filas sin tachar de los Niveles 8–10,
-unas pocas mejoras con nombre del bróker de agentes (ROADMAP §3b) y el test
+unas pocas mejoras con nombre del bróker de agentes (hoja de ruta de PAMv1, §3b) y el test
 intermitente que investiga la Fase 228. Lo que
 necesita infraestructura externa o una cuenta de pago queda catalogado con
 honestidad en [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) en lugar de
@@ -767,7 +767,7 @@ helm install pamv1 deploy/helm/pamv1 \
   --set secret.data.PAM_MASTER_KEY=... \
   --set secret.data.PAM_API_KEY=... \
   --set secret.data.PAM_DATABASE_URL=postgres://... \
-  --set image.digest=sha256:...   # fija la imagen: el digest de esta release, en CHANGELOG.md o en sus notas
+  --set image.digest=sha256:...   # fija la imagen: el digest de esta release, en docs/history/PAMv1-CHANGELOG.md o en sus notas
 ```
 
 ### Terraform (IaC)
@@ -827,7 +827,7 @@ IMAGE=ghcr.io/morandeirachema/pamv1
 
 # (Si tu ~/.docker/config.json nombra un credential helper que no tienes, estas
 #  descargas de solo lectura fallan antes de empezar: DOCKER_CONFIG=$(mktemp -d).)
-# 1. La imagen la construyó el workflow de release de este repositorio, no otro.
+# 1. La imagen la construyó el workflow de release de PAMv1 (todas las imágenes hasta la v0.0.82), no otro.
 #    (?i): la identidad del certificado lleva la grafía del propio repositorio
 #    (`PAMv1` desde la v0.58.1, `pamv1` antes), mientras que el nombre de la
 #    imagen va siempre en minúsculas, como exige una referencia OCI.
@@ -843,15 +843,16 @@ cosign verify-attestation --type spdxjson \
   "$IMAGE:${TAG#v}"
 
 # 3. Procedencia de build SLSA.
-gh attestation verify "oci://$IMAGE:${TAG#v}" --repo morandeirachema/PAMv1
+gh attestation verify "oci://$IMAGE:${TAG#v}" --repo morandeirachema/PAMv1 --bundle-from-oci
 ```
 
-La identidad de los pasos 1 y 2 nombra el workflow de publicación de PAMv1 porque es el que
-construyó y firmó todas las imágenes publicadas hasta ahora; los dos se comprueban contra el
-registro público de transparencia y le funcionan a cualquiera. El paso 3 lee la atestación del
-repositorio de PAMv1, que está archivado y es privado desde PAMv2, así que ahora solo le
-responde al mantenedor. La primera versión de PAMv2 ([hoja de ruta](../ROADMAP.md), fase 1) se
-firma y se atesta desde este repositorio.
+Los tres nombran el workflow de publicación de PAMv1 porque es el que construyó y firmó todas
+las imágenes publicadas hasta ahora. Los pasos 1 y 2 se comprueban contra el registro público
+de transparencia. El paso 3 le pedía la atestación al repositorio de PAMv1; ese repositorio
+está archivado y es privado desde PAMv2, así que el comando lee ahora la copia que el proceso
+de publicación guardó en el registro (`--bundle-from-oci`), y `--repo` solo indica qué
+repositorio debe nombrar el certificado. La primera versión de PAMv2
+([hoja de ruta](../ROADMAP.md), fase 1) se firma y se atesta desde este repositorio.
 
 Y para confirmar qué estás ejecutando de verdad:
 

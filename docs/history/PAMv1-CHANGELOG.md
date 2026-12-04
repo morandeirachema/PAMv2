@@ -24,6 +24,9 @@ file records **releases**: the tagged, signed points you can actually deploy.
 
 ## [Unreleased]
 
+Nothing, and nothing more is added here: PAMv1's changelog ends at 0.0.82. Later changes are in
+[PAMv2's changelog](../../CHANGELOG.md).
+
 ## [0.0.82] — 2026-12-04
 
 Ships **Phases 292–315**: four research passes against the 2026 Gartner

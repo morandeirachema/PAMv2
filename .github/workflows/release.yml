@@ -9,6 +9,16 @@ name: Release
 # pipeline's own interface. Removing it also removes the ability to publish a
 # signed release from an arbitrary ref by hand, which is a control, not a loss:
 # a real release comes from a version tag or it does not happen.
+#
+# NOT BEFORE PHASE 1. This is PAMv1's pipeline, and in the PAMv2 repository it
+# is not ready to publish: it builds the server only, and would name the image
+# after this repository (ghcr.io/morandeirachema/pamv2) and sign it with this
+# repository's identity, while every manifest and every verification command
+# still names `pamv1`. So a version tag fails in the first step of the `test`
+# job, before anything is built. The rehearsal still runs. ROADMAP Phase 1
+# makes this workflow release both programs and removes that step. The tags
+# carried from the two predecessors are `pamv1/v…` and `pamvmcp/v…`, which the
+# pattern below does not match.
 on:
   push:
     tags:
@@ -29,6 +39,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - name: Not before Phase 1
+        if: github.event_name == 'push'
+        run: |
+          echo "::error::PAMv2 has not had its first release: that is ROADMAP Phase 1. This workflow still builds only the server and would publish it as ghcr.io/morandeirachema/pamv2, a name no manifest pins. Delete the tag ${GITHUB_REF_NAME}; nothing was built or published."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -56,8 +71,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # OCI names are lowercase; the GitHub repository (`PAMv1` since it was
-      # renamed alongside Phase 213) is not. This used to be a workflow-level
+      # OCI names are lowercase; the GitHub repository (`PAMv2` today; `PAMv1`
+      # when this was written, since its rename alongside Phase 213) is not. This used to be a workflow-level
       # `IMAGE: ghcr.io/${{ github.repository }}`, and the v0.58.0 tag showed why
       # that cannot work: docker/metadata-action lowercases the tags it emits,
       # so the build and push succeeded, and then `Generate SBOM` — which, like

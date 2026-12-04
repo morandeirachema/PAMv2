@@ -48,7 +48,7 @@ weaker is deleted, and shared code goes to the root `internal/`.
 
 ## Building and testing
 
-Go ≥ 1.26 and no Makefile — raw Go tooling, from the repository root:
+Go ≥ 1.26 (`go.mod` names toolchain go1.27.4: an older Go fetches it on first use, unless `GOTOOLCHAIN=local`) and no Makefile — raw Go tooling, from the repository root:
 
 ```bash
 go build ./...                # build everything: both programs
@@ -128,7 +128,8 @@ The workflow reads nothing; a pass is a person's work:
    types — before listing it. Most "gaps" a first reading finds are already
    shipped under another name.
 3. Record the pass as the next tier in `docs/SERVER.md`: what was read, what was
-   not, one row per real gap. Ship rows as phases, striking each as it lands.
+   not, one row per real gap. A row that gets built is a phase of
+   [ROADMAP.md](ROADMAP.md), PAMv2's, planned there first; strike the row as it lands.
    What needs infrastructure this repository cannot exercise honestly goes
    in `docs/EXTERNAL-INFRA-GAPS.md`, not in a row.
 4. Update `.github/vendor-watch.json`: remove the pages you read, add the

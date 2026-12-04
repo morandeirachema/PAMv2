@@ -10,6 +10,18 @@
 recordings/
 pam-server
 *.log
+# The same, at any depth. A pattern without a slash matches at the root of the
+# context only, and since PAMv2 the context holds a second tree whose own
+# .gitignore expects a local .env, age keys and a built binary beside it.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*_key
+**/*.agekey
+**/recordings/
+agentbroker/pamvmcp
+pamvmcp
 # Docs and deploy manifests are not needed to build the binary.
 docs/
 deploy/
@@ -19,14 +31,13 @@ deploy/
 !deploy/docker/Dockerfile.pkcs11
 README*.md
 # The agent broker's tree (PAMv2: one module, one build context for both
-# images). Same rule one level down: no docs, no manifests, no local .env; only
-# its Dockerfile and the two example files that Dockerfile copies into the image.
+# images). Same rule one level down: no docs and no manifests; only its
+# Dockerfile and the two example files that Dockerfile copies into the image.
 agentbroker/docs/
 agentbroker/deploy/
 !agentbroker/deploy/docker/Dockerfile
 !agentbroker/deploy/policy.example.yaml
 !agentbroker/deploy/command-deny.example.txt
 agentbroker/*.md
-agentbroker/.github
 # The wiki's sources are documentation too.
 wiki/

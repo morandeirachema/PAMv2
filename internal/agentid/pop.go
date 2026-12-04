@@ -8,7 +8,7 @@ package agentid
 // proxy log, a crashed agent's environment, an over-broad container mount)
 // could present it and be that sub-agent until it expired. `may_act` bounds who
 // may be delegated to NEXT; it says nothing about who is holding the token now.
-// The roadmap has carried "no proof-of-possession on a minted delegated token,
+// PAMv1's roadmap has carried "no proof-of-possession on a minted delegated token,
 // so bearer remains bearer" as a named limit since the batch was planned. This
 // is that.
 //

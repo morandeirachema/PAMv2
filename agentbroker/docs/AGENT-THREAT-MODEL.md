@@ -1,5 +1,7 @@
 # PAMvMCP — Agent threat model
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
+
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
 > Last updated: 2026-12-01 · Reflects: Phases 0–69 shipped (v0.1.70); controls below name the phase that

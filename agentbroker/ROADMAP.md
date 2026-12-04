@@ -1,13 +1,18 @@
 # PAMvMCP Roadmap
 
+> 🧭 **A record, kept as it was written.** PAMvMCP became the agent broker of
+> [PAMv2](../README.md) on 2026-12-04. This file is PAMvMCP's roadmap up to that day, Phases
+> 0–69, and it is where this tree's documents point for the history of the code they describe.
+> It was "the source of truth for phase order" while PAMvMCP was a project of its own; new work
+> is planned in [PAMv2's roadmap](../ROADMAP.md). The status line of this tree's README is
+> still held to this file by `go test ./internal/repodocs`.
+
 Guiding principle: **fully functional at every step**. Each phase ships something that runs end
 to end, passes tests, and (from Phase 7) deploys as code. Phases build on each other but stay
 independently releasable. This file is the source of truth for phase order and status; it is a
 hard project constraint, not a wishlist.
 
 Status: ✅ done · 🚧 in progress · ⬜ planned
-
-> 🟢 **Living document** — updated in the same change as the code (see the [docs hub](docs/README.md)).
 
 ## Phases
 

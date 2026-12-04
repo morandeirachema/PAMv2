@@ -1,12 +1,17 @@
 # PAMvMCP on Docker
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository, and the image builds with the repository root as its context.
+
 The supported way to run PAMvMCP is as a container, here with Compose and a hardened
 PostgreSQL, or on [Kubernetes](../k8s/README.md).
 
+No image is published: `docker compose up --build` builds it, with the repository root as the
+build context. From the root of a PAMv2 clone:
+
 ```bash
-cd deploy/docker
+cd agentbroker/deploy/docker
 cp .env.example .env
-docker run --rm ghcr.io/morandeirachema/pamvmcp:dev -genkey   # or: go run ./cmd/pamvmcp -genkey
+(cd ../.. && go run ./cmd/pamvmcp -genkey)   # or, once the image is built: docker compose run --rm pamvmcp -genkey
 # paste the key into .env as PAM_MASTER_KEY; set PAM_API_KEY and PAM_DB_PASSWORD
 $EDITOR policy.yaml command-deny.txt                            # your policy and deny list
 docker compose up --build

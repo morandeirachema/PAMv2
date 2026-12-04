@@ -7,7 +7,7 @@ image:
   tag: ""            # defaults to .Chart.AppVersion
   # Pin to a digest in production: a tag can be pushed again, a digest cannot.
   # Set the bare digest, e.g. digest: sha256:4b76d86f… — each release's is in
-  # its release notes and CHANGELOG.md. When set it replaces the tag.
+  # its release notes and docs/history/PAMv1-CHANGELOG.md. When set it replaces the tag.
   digest: ""
   pullPolicy: IfNotPresent
 

@@ -2,7 +2,7 @@ package api
 
 // agenttokenceiling.go bounds what may be done with ONE token (Phase 209).
 //
-// The gap this closes, and the correction it carries. The roadmap listed this as
+// The gap this closes, and the correction it carries. PAMv1's roadmap listed this as
 // "no ceiling on a single *run* — calls or targets touched under one
 // `session:`". Building it that way would have been wrong, and the codebase
 // already said so: `broker.Call.SessionID` is DECLARED BY THE CALLER and its doc

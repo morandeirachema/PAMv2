@@ -53,7 +53,7 @@ flowchart LR
 
 ## 2. Prerequisites
 
-- [Go 1.26+](https://go.dev/dl/) (to build from source), or [Docker](https://docs.docker.com/) / [Kubernetes](https://kubernetes.io/) to run the image.
+- [Go 1.26+](https://go.dev/dl/) (to build from source; `go.mod` names toolchain go1.27.4: an older Go fetches it on first use, unless `GOTOOLCHAIN=local`), or [Docker](https://docs.docker.com/) / [Kubernetes](https://kubernetes.io/) to run the image.
 - A PostgreSQL 14+ database (17/18 recommended; 18 bundled in docker-compose), or `memory` mode for a throwaway demo.
 - `openssl` (to generate keys), an SSH client for operators.
 
@@ -2615,7 +2615,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   In v1 that extra audit line covers the REST paths (reveal, checkout, the
   RDP/VNC token mint); the raw SSH/PostgreSQL/SQL Server proxy connect
   path enforces the identical denial/admission but does not yet add the
-  same audit line — see ROADMAP.md Phase 139 for why.
+  same audit line — see Phase 139 in [PAMv1's roadmap](history/PAMv1-ROADMAP.md) for why.
 - **Managing a personal safe's own roster also needs the override** (or
   being an existing `can_manage` member) — `manage_targets` alone, enough
   for any *ordinary* safe, is deliberately not enough here. Otherwise a

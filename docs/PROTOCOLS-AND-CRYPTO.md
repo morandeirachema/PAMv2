@@ -180,7 +180,7 @@ that entropy an offline search is infeasible, which is why no KDF is used.
 **WebAuthn** (Phase 124, `internal/api/webauthn_handlers.go`, verification by
 `github.com/go-webauthn/webauthn` rather than hand-rolled — the one deliberate
 exception to this document's "we own the crypto" scope, reasoned through in
-ROADMAP.md's Phase 124 entry): a second, independent MFA factor to TOTP.
+the Phase 124 entry of [PAMv1's roadmap](history/PAMv1-ROADMAP.md)): a second, independent MFA factor to TOTP.
 `webauthn_credentials.public_key` (COSE-encoded, whatever algorithm the
 authenticator chose) is stored **in the clear** — unlike every row in the
 table above, it is not a secret: knowing it lets nobody forge an assertion,

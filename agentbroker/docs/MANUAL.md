@@ -1,8 +1,10 @@
 # PAMvMCP — Manual
 
+> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
+
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–69 (v0.1.70). Every section is live.
+> Last updated: 2026-12-04 · Reflects: Phases 0–69 (v0.1.70), and PAMv2's Phase 0. Every section is live. Paths and commands are relative to `agentbroker/`.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -3611,6 +3613,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-04 | PAMv2, Phase 0: the development build clones PAMv2 and works from `agentbroker/` (§1). Nothing else in the manual changes: every path and command in it is relative to `agentbroker/`, and `docker compose up --build` already builds with the repository root as its context. |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
 | 2026-12-01 | Phase 69 (v0.1.70), the review of Phases 62–68: `PAM_MCP_URL` (§3, §6.3.6: the address a proof of possession is held to, never the `Host` header, gap G78); §7.3 a call the decision point gave no answer about is recorded as stopped and no risk score counts it (G75); §11.1 the IPv6 ranges the fetch guard refuses (G77). |
 | 2026-12-01 | Phase 68 (v0.1.69): §7.3 an external decision point (AuthZEN): `PAM_AUTHZEN_URL` and its four settings, what is asked, what a permit, a denial and a silence do. |

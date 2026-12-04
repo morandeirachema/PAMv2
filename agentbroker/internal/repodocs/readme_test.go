@@ -170,7 +170,7 @@ func statusLine(t *testing.T, readme string) string {
 	return ""
 }
 
-// The status line of the root README's TL;DR is where a reader gets the
+// The status line of this tree's README's TL;DR is where a reader gets the
 // release, the phases and the size of the tool surface at a glance, so it is
 // held to the files that decide each of them.
 func TestRootStatusLine(t *testing.T) {

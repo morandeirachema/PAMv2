@@ -221,7 +221,7 @@ func TestDBProxyZSPProvisionsAndTearsDownRole(t *testing.T) {
 	// test used to set was an arbitrary tightening, and a test that fails
 	// because IT chose a shorter bound than production is testing its own
 	// impatience — which is one candidate for the CI flake recorded in
-	// ROADMAP §3d, where a loaded runner failed the upstream handshake here and
+	// PAMv1's roadmap §3d (docs/history/PAMv1-ROADMAP.md), where a loaded runner failed the upstream handshake here and
 	// passed on a rerun.
 	dbx, err := proxy.NewDB(st, v, resolver, proxy.DBConfig{RecordingDir: t.TempDir()})
 	if err != nil {
@@ -293,7 +293,7 @@ func TestDBProxyZSPNoProvisionerRefused(t *testing.T) {
 	// test used to set was an arbitrary tightening, and a test that fails
 	// because IT chose a shorter bound than production is testing its own
 	// impatience — which is one candidate for the CI flake recorded in
-	// ROADMAP §3d, where a loaded runner failed the upstream handshake here and
+	// PAMv1's roadmap §3d (docs/history/PAMv1-ROADMAP.md), where a loaded runner failed the upstream handshake here and
 	// passed on a rerun.
 	dbx, err := proxy.NewDB(st, v, resolver, proxy.DBConfig{RecordingDir: t.TempDir()})
 	if err != nil {
@@ -376,7 +376,7 @@ func TestDBProxyZSPAmbiguousProvisionerRefused(t *testing.T) {
 	// test used to set was an arbitrary tightening, and a test that fails
 	// because IT chose a shorter bound than production is testing its own
 	// impatience — which is one candidate for the CI flake recorded in
-	// ROADMAP §3d, where a loaded runner failed the upstream handshake here and
+	// PAMv1's roadmap §3d (docs/history/PAMv1-ROADMAP.md), where a loaded runner failed the upstream handshake here and
 	// passed on a rerun.
 	dbx, err := proxy.NewDB(st, v, resolver, proxy.DBConfig{RecordingDir: t.TempDir()})
 	if err != nil {
