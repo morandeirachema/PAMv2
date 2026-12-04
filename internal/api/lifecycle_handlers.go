@@ -66,6 +66,10 @@ func (s *Server) rotateCredentialHandler(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if errors.Is(err, errAuditUnavailable) {
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; rotation refused, the target was not touched")
+		return
+	}
 	if errors.Is(err, ErrPrevalidation) {
 		// Nothing was attempted, so this is not a credential.rotate_failed:
 		// prevalidateDependencies already wrote the row that says which
@@ -154,7 +158,12 @@ func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, t
 	// Record the attempt before the external password change, so a crash between
 	// changing the target and persisting the new secret leaves a rotate_started
 	// with no matching rotate/rotate_failed — a detectable trail on every path.
-	s.audit(ctx, "credential.rotate_started", fmt.Sprintf("credential:%d target:%s", cred.ID, target.Name))
+	// Durably: a rotation uses the vaulted secret to change a privileged account,
+	// so when the record cannot be written the target is left untouched.
+	if err := s.auditAs(ctx, actorFrom(ctx), "credential.rotate_started",
+		fmt.Sprintf("credential:%d target:%s", cred.ID, target.Name)); err != nil {
+		return time.Time{}, errAuditUnavailable
+	}
 
 	// Generate the new secret and apply it on the target. Passwords use the
 	// Rotator; ssh_key credentials install a fresh keypair via a KeyRotator.

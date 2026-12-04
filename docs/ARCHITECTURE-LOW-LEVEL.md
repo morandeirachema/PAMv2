@@ -1300,7 +1300,11 @@ written to the separate tamper-evident `broker_audit_events` chain.
    secret-delivery paths do so **fail-closed**: reveal / checkout / app-secret use
    `mustAudit`/`mustAuditAs` (HTTP 503 if the durable write fails), and both
    proxies audit `session.start` *before* decryption via `appendAuditErr` (session
-   refused if it fails). Only non-secret events remain best-effort.
+   refused if it fails). Paths that use a secret to act on a target audit durably
+   *before* the target is touched: account discovery (`target.accounts_scan_started`),
+   credential rotation (`credential.rotate_started`, `credential.group_rotate_started`;
+   a failed append is a 503 and the target's password is not changed). Only non-secret
+   events remain best-effort.
 4a. TOTP secrets are stored vault-encrypted (AAD `mfa:<user>`), returned only
    once at enrollment, and compared in constant time (`crypto/subtle`). Recovery
    codes are stored only as SHA-256 hashes, shown once, and single-use.
@@ -1383,6 +1387,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-04 | **Rotation audits before it changes the target.** `rotateCredential` and `rotateGroup` wrote `credential.rotate_started` / `credential.group_rotate_started` best-effort after opening the vaulted secret and before changing the account's password, so with the audit store down a privileged password could change unrecorded. Both now go through `auditAs` and return `errAuditUnavailable` (HTTP 503 from `POST /api/credentials/{id}/rotate` and the group route) before any target is touched; the scheduler and the broker's rotate tool see the same error. §6.4 states the rule for paths that use a secret to act on a target. No new action name, schema, route or config change. |
 | 2026-12-04 | **Account discovery audits before it uses the secret.** A review against §6's "every secret use appends an audit event" found `POST /api/targets/{id}/discover-accounts` the one path that opened a vaulted credential and logged in to the target with only a best-effort event written afterwards (Phase 128 had chosen that tier on purpose, matching `winrm.error`). It now writes `target.accounts_scan_started` through `auditAs` before `vault.Decrypt` and refuses the scan with 503 when the append fails, as the proxy's session-start event and `k8s.run` already do; the post-scan `target.accounts_scanned`/`_failed` events stay best-effort. Also: the handler matches errors with `errors.Is`, and WinRM truncation is detected by `winrm.TruncationMarker` (the constant the output buffer appends) in either listing, so a truncated `net localgroup Administrators` now reports `partial:true` too. One new action name, no schema, route or config change. |
 | 2026-12-04 | **PAMv2, Phase 0 — one module.** No package, schema, wire format, setting or audit action changed. The Go module is `github.com/morandeirachema/pamv2` (was `…/pamv1`), shared with the agent broker (`agentbroker/`, the code that was PAMvMCP), with one `go.mod` and its `toolchain go1.27.4` line (§1). CI runs this tree's tests in `test` and the agent broker's in `broker-*`; `internal/releasedocs` gained `TestProductStatusLine` and `TestMarkdownLinksResolve` and reads this tree's README, roadmap and changelog from `docs/SERVER.md` and `docs/history/`. |
 | 2026-12-03 | **Phase 315 — shared-secret account groups (Tier 14, row 1).** Migration `0075`: `credential_groups`, `credential_group_members` (`credential_id` unique, both cascading). `store.CredentialGroupStore` (7; store 258 → **265**). `api/credential_groups.go`: `rotateGroup` (load and check every member, verify each vaulted password, one password outside every history, change targets in turn with rollback, then `vaultGroupSecret` each), `groupOf`, `gateGroup`; `rotateCredential` hands a grouped credential to its group; the broker's `rotate_credential` refuses one. Routes `/api/credential-groups` (6). Console menu 41. The vendor watch gains an index over Idira's *Platform Updates* posts. |
