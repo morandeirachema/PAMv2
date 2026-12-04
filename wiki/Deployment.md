@@ -1,0 +1,125 @@
+# Deployment
+
+The two programs deploy separately today. Everything below is in the repository as code; none
+of it asks you to click through a console.
+
+> Pick strong values for every key, and keep `PAM_MASTER_KEY` somewhere safe and separate from
+> the database backup. Without it the vault cannot be opened, by you or by anyone.
+
+## The server
+
+| Way | Where | Use it for |
+|---|---|---|
+| Docker Compose | [`deploy/docker/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/docker) | One host, with a hardened PostgreSQL |
+| Kubernetes manifests | [`deploy/k8s/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/k8s) | A cluster, with plain manifests and Kustomize |
+| Helm chart | [`deploy/helm/pamv1/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/helm/pamv1) | A cluster, with values |
+| Terraform | [`deploy/terraform/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/terraform) | The same, driven from Terraform |
+| Virtual appliance | [`deploy/ova/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/ova) | A lab without containers: one importable VM |
+
+**Docker Compose**
+
+```bash
+cd deploy/docker
+cp .env.example .env      # fill PAM_MASTER_KEY, PAM_API_KEY, POSTGRES_PASSWORD
+docker compose up --build
+```
+
+**Kubernetes.** The manifests declare a CloudNativePG `Cluster`, so install that operator
+first. To bring your own PostgreSQL instead, apply the individual manifests you want rather
+than the whole directory. Apply the directory with `-k`, not `-f`: `-f` would also apply the
+example secret with its placeholder values.
+
+```bash
+kubectl apply -f deploy/k8s/namespace.yaml
+kubectl -n pamv1 create secret generic pam-secrets \
+  --from-literal=PAM_MASTER_KEY=... --from-literal=PAM_API_KEY=... \
+  --from-literal=PAM_BREAK_GLASS_KEY_HASH=... --from-literal=PAM_DATABASE_URL=postgres://...
+kubectl apply -k deploy/k8s/
+```
+
+**Helm**
+
+```bash
+helm install pamv1 deploy/helm/pamv1 -n pamv1 \
+  --set secret.existingSecret=pam-secrets \
+  --set image.digest=sha256:...        # pin the image by digest
+```
+
+The chart expects the secret to exist in that namespace, and installs no PostgreSQL.
+
+**Virtual appliance.** `deploy/ova/build.sh` builds a Debian VM with PostgreSQL and the server,
+with QEMU and no root. No secret is baked in: the vault key, the administrator key, the
+database password and the SSH host keys are generated on first boot.
+
+Secrets can also come from [SOPS](https://github.com/morandeirachema/PAMv2/tree/main/deploy/k8s/sops),
+the External Secrets Operator, or CyberArk Conjur. The names `pamv1` in these commands are the
+ones in use today; Phase 1 of the roadmap renames them.
+
+### The image and how to verify it
+
+The server's published image is `ghcr.io/morandeirachema/pamv1:0.0.82`. It is signed without a
+long-lived key, and anyone can check that:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp "(?i)^https://github.com/morandeirachema/PAMv1/.github/workflows/release.yml@refs/tags/" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/morandeirachema/pamv1:0.0.82
+```
+
+The identity names PAMv1's release workflow because that is what built and signed the image. A
+tag can be pushed again and a digest cannot, so pin the digest: it is recorded in
+[PAMv1's changelog](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-CHANGELOG.md).
+
+## The agent broker
+
+| Way | Where |
+|---|---|
+| Docker Compose | [`agentbroker/deploy/docker/`](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/docker) |
+| Kubernetes manifests | [`agentbroker/deploy/k8s/`](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/k8s) |
+
+There is no published image yet. Compose builds it for you; for Kubernetes, build and push it to
+your own registry and set the image in the manifests. The build context is the repository root:
+
+```bash
+docker build -f agentbroker/deploy/docker/Dockerfile -t <your-registry>/pamvmcp:dev .
+```
+
+**Docker Compose**
+
+```bash
+cd agentbroker/deploy/docker
+cp .env.example .env      # fill PAM_DB_PASSWORD, PAM_API_KEY, PAM_MASTER_KEY
+docker compose up --build # console and API on :8080, the MCP front door on :8443
+```
+
+**Kubernetes**
+
+```bash
+kubectl apply -k agentbroker/deploy/k8s     # after setting the image in the manifests
+kubectl -n pamvmcp create secret generic pamvmcp-secrets \
+  --from-literal=PAM_MASTER_KEY=... --from-literal=PAM_API_KEY=... \
+  --from-literal=PAM_DATABASE_URL=postgres://...
+```
+
+The example secret in that directory is not applied, on purpose, and the manifests do not
+include PostgreSQL: bring your own. See the directory's
+[README](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/k8s/README.md).
+
+The image is distroless and runs as a non-root user with no shell. Its health check is the
+binary's own `-healthcheck` flag.
+
+## Before you call it deployed
+
+- **TLS.** Give each program a certificate (`PAM_TLS_CERT`, `PAM_TLS_KEY`) and set
+  `PAM_REQUIRE_HTTPS=true` so it refuses to start without one; or put it behind a proxy that
+  terminates TLS, and leave that setting off, because it demands the program's own certificate.
+- **Pin target host keys.** `PAM_SSH_KNOWN_HOSTS` makes the gateway refuse a target whose SSH
+  host key it does not know.
+- **Turn on the audit chain.** For the server, set `PAM_AUDIT_HMAC_KEY`. The agent broker chains
+  its tool-call trail whenever the MCP front door is on.
+- **Back up both the database and the key**, separately. See [Operations](Operations).
+- **Read the self-audits** linked from [Security Model](Security-Model) before trusting it with
+  anything.
+
+Next: [Configuration](Configuration).

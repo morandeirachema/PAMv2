@@ -118,8 +118,9 @@ What is **not** true yet, so nobody assumes it:
 
 ## Quick start
 
-Both need only a Go toolchain (1.26 or newer) to try. Nothing is stored: each uses its
-in-memory store when `PAM_DATABASE_URL=memory`.
+Both need only a Go toolchain (1.26 or newer) to try, and no database: each uses its
+in-memory store when `PAM_DATABASE_URL=memory`. Both listen on `:8080` by default, so run one
+at a time, or give the second another address with `PAM_LISTEN_ADDR`.
 
 **The server**, for people:
 
@@ -150,14 +151,14 @@ Mint an agent and grant it a target (the [manual](agentbroker/docs/MANUAL.md) wa
 it), then point any MCP client at `http://localhost:8080/mcp` with
 `Authorization: Bearer <agent key>`.
 
-For a real deployment with PostgreSQL, see each program's own page: [the server](docs/SERVER.md#quickstart)
-and [the agent broker](agentbroker/README.md#quick-start).
+For a real deployment with PostgreSQL, see **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)**
+in the wiki.
 
 ## Documentation
 
 | If you want to… | Read |
 |---|---|
-| Get a guided tour | The **[wiki](https://github.com/morandeirachema/PAMv2/wiki)** |
+| Get a guided tour | The **[wiki](https://github.com/morandeirachema/PAMv2/wiki)**: [Getting Started](https://github.com/morandeirachema/PAMv2/wiki/Getting-Started), [Concepts](https://github.com/morandeirachema/PAMv2/wiki/Concepts), [Architecture](https://github.com/morandeirachema/PAMv2/wiki/Architecture), [Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment), [Security Model](https://github.com/morandeirachema/PAMv2/wiki/Security-Model), [FAQ](https://github.com/morandeirachema/PAMv2/wiki/FAQ) |
 | Find a reference document | The **[documentation hub](docs/README.md)** |
 | Operate the server | [Administrator guide](docs/ADMIN-GUIDE.md) · [System administrator guide](docs/SYSADMIN-GUIDE.md) · [User guide](docs/USER-GUIDE.md) |
 | Operate the agent broker | [Manual](agentbroker/docs/MANUAL.md) · [How it works](agentbroker/docs/HOW-IT-WORKS.md) |
