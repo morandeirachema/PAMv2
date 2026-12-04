@@ -21,17 +21,31 @@
 | **Developer / contributor** | [How it works](HOW-IT-WORKS.md) → [Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md) → [ROADMAP](../ROADMAP.md) → [CLAUDE.md](../CLAUDE.md) |
 | **Auditor / security reviewer** | [Security Gaps](SECURITY-GAPS.md) → [Agent Threat Model](AGENT-THREAT-MODEL.md) → [Low-Level §5 audit vocabulary, §6 invariants](ARCHITECTURE-LOW-LEVEL.md) |
 
+## The map
+
+```mermaid
+flowchart LR
+    start(["Start here"]) --> readme["README<br/>what it is"]
+    readme --> how["HOW-IT-WORKS<br/>one call, gate by gate"]
+    how --> manual["MANUAL<br/>run it, write policy"]
+    how --> hl["ARCHITECTURE-HIGH-LEVEL<br/>actors, trust zones"]
+    hl --> ll["ARCHITECTURE-LOW-LEVEL<br/>packages, wire formats,<br/>settings, invariants"]
+    hl --> tm["AGENT-THREAT-MODEL<br/>threats to controls"]
+    tm --> gaps["SECURITY-GAPS<br/>the self-audit"]
+```
+
 ## Every document
 
-- **[MANUAL.md](MANUAL.md)** — the administrator and operator manual: install, configure every `PAM_*` variable, onboard targets, mint agents, grant, write policy, connect an MCP client, approve, audit. Copy-paste `curl` recipes.
-- **[HOW-IT-WORKS.md](HOW-IT-WORKS.md)** — the walk-through, written from the code: the start-up order, the life of one tool call gate by gate, identity, the three authorization layers, the vault, each tool, approval, the two trails, the replica model, what fails closed, and a reading order for the source.
-- **[ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md)** — conceptual view: actors, trust zones, components, the two brokering modes, data flows, deployment shapes.
-- **[ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md)** — the engineer's map: packages and contracts, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants, testing.
-- **[SECURITY-GAPS.md](SECURITY-GAPS.md)** — the self-audit: every known gap, ranked, with its status; the backlog the next phases work from.
-- **[AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md)** — the threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each.
-- **[../ROADMAP.md](../ROADMAP.md)** — phases, status, what is left.
-- **[../CHANGELOG.md](../CHANGELOG.md)** — releases.
-- **[../MAC-MINI.md](../MAC-MINI.md)** — the hand-off to the machine that runs Docker: how to run the live suites (SQL Server, PostgreSQL) and the container jobs CI also runs, and the one run CI does not make (SQL Server over `verify` or `strict` TLS).
+| Document | What it is | Read it when |
+|---|---|---|
+| [MANUAL.md](MANUAL.md) | The administrator and operator manual: install, configure every `PAM_*` variable, onboard targets, mint agents, grant, write policy, connect an MCP client, approve, audit. Copy-paste `curl` recipes | You are running it |
+| [HOW-IT-WORKS.md](HOW-IT-WORKS.md) | The walk-through, written from the code: start-up order, one tool call gate by gate, identity, the three authorization layers, the vault, each tool, approval, the two trails, the replica model, what fails closed, a reading order for the source | You want to understand it |
+| [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md) | The conceptual view: actors, trust zones, components, the two brokering modes, data flows, deployment shapes | You are evaluating it |
+| [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) | The engineer's map: packages and contracts, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants, testing | You are changing it |
+| [SECURITY-GAPS.md](SECURITY-GAPS.md) | The self-audit: every known gap, ranked, with its status | You are judging it |
+| [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each | You are reviewing its security |
+| [../ROADMAP.md](../ROADMAP.md) · [../CHANGELOG.md](../CHANGELOG.md) | PAMvMCP's record: phases and releases (kept as written; new work is in [PAMv2's roadmap](../../ROADMAP.md)) | You want its history |
+| [../MAC-MINI.md](../MAC-MINI.md) | The hand-off to the machine that runs Docker: the live suites (SQL Server, PostgreSQL), the container jobs CI also runs, and the one run CI does not make (SQL Server over `verify` or `strict` TLS) | You are verifying what CI cannot |
 
 ## Research notes
 
