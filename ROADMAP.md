@@ -162,8 +162,15 @@ agent or application it was granted to, a delegated user-admin able to end
 an administrator's logins, a vaulted file offered to a target as a password
 — and every manifest still pinned the build that has them.
 
-- [ ] **v0.0.82** through the test-gated pipeline; image
-  `ghcr.io/morandeirachema/pamv1:0.0.82`, digest `TBD` until the digest PR
+- [x] **v0.0.82** through the test-gated pipeline. Published 2026-12-04 (UTC)
+  as `ghcr.io/morandeirachema/pamv1:0.0.82` (also `latest`), digest
+  `sha256:817a3de7442ea8c0d3b9c46dab570a1164e971d30e0f3a052592a2ee0fe8c74e`,
+  **public** (anonymous pull 200 on both tags, both resolving to the same
+  digest). The release workflow's test and release jobs both concluded
+  `success`, with the `pam-agent` binaries (Linux and Windows), the SPDX SBOM
+  and `SHA256SUMS` attached. `gh attestation verify` accepts the image's
+  SLSA provenance: signed by `release.yml` at `refs/tags/v0.0.82`, built
+  from the release commit
 - [x] All pins via the sweep — exactly one release under `deploy/`. Helm
   chart `version` 0.0.81 -> **0.0.82**, tracking the app version
 - [x] Every `Reflects:` header, both READMEs' ranges, `docs/README.md`'s
@@ -189,8 +196,8 @@ an administrator's logins, a vaulted file offered to a target as a password
   new versions were not in the local module cache. **#495** (PostgreSQL
   18 -> 19 in the compose file) stays open — a major version an existing
   data volume cannot start under, for a phase of its own
-- [ ] The tag is pushed only **after** this PR is merged, with the
-  operator's go-ahead
+- [x] The tag was pushed only **after** the release PR was merged and CI on
+  `main` was green, with the operator's go-ahead
 
 ---
 
