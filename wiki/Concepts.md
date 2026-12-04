@@ -28,6 +28,26 @@ by what the rules allow, not by what it knows.
 | **Break-glass** | The emergency way in when normal sign-in is unavailable. It is loudly audited, and PAMv2 stores only a hash of the emergency key. |
 | **Console** | The management interface: a keyboard-first IBM 5250 green screen, on purpose. |
 
+## The decision every request goes through
+
+Whoever the requester is, the same questions are asked in the same order, and the answer to
+each one that fails is *no*:
+
+```mermaid
+flowchart LR
+    r["Request"] --> id{"Who is asking?<br/>verified, not claimed"}
+    id -- "unknown" --> deny1["Refused"]
+    id -- "known" --> grant{"May they reach<br/>this target?"}
+    grant -- "no" --> deny2["Refused"]
+    grant -- "yes" --> rule{"Do the rules<br/>allow this action?"}
+    rule -- "no match" --> deny3["Refused"]
+    rule -- "needs a human" --> appr["Parked until<br/>a second person approves"]
+    rule -- "allow" --> rec["Record the intent<br/>(refuse if it cannot be written)"]
+    appr --> rec
+    rec --> act["Open the credential,<br/>act on the target"]
+    act --> out["Return the result,<br/>never the secret"]
+```
+
 ## A session and a tool call are different units
 
 This is the main difference between the two halves of PAMv2.

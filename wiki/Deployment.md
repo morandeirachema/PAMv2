@@ -6,6 +6,24 @@ of it asks you to click through a console.
 > Pick strong values for every key, and keep `PAM_MASTER_KEY` somewhere safe and separate from
 > the database backup. Without it the vault cannot be opened, by you or by anyone.
 
+## Which way?
+
+```mermaid
+flowchart TD
+    q1{"Just trying it?"}
+    q1 -- "yes" --> mem["In-memory demo<br/>Getting Started"]
+    q1 -- "no" --> q2{"Do you run Kubernetes?"}
+    q2 -- "yes" --> q3{"Prefer values files<br/>or plain manifests?"}
+    q3 -- "values" --> helm["Helm chart"]
+    q3 -- "manifests" --> k8s["Kustomize manifests"]
+    q2 -- "no" --> q4{"Containers on one host?"}
+    q4 -- "yes" --> dc["Docker Compose"]
+    q4 -- "no, a VM" --> ova["Virtual appliance"]
+```
+
+Terraform drives the same Kubernetes deployment as code. The agent broker offers Docker Compose
+and Kubernetes manifests.
+
 ## The server
 
 | Way | Where | Use it for |
@@ -111,15 +129,18 @@ binary's own `-healthcheck` flag.
 
 ## Before you call it deployed
 
-- **TLS.** Give each program a certificate (`PAM_TLS_CERT`, `PAM_TLS_KEY`) and set
+- [ ] **TLS.** Give each program a certificate (`PAM_TLS_CERT`, `PAM_TLS_KEY`) and set
   `PAM_REQUIRE_HTTPS=true` so it refuses to start without one; or put it behind a proxy that
   terminates TLS, and leave that setting off, because it demands the program's own certificate.
-- **Pin target host keys.** `PAM_SSH_KNOWN_HOSTS` makes the gateway refuse a target whose SSH
+- [ ] **Pin target host keys.** `PAM_SSH_KNOWN_HOSTS` makes the gateway refuse a target whose SSH
   host key it does not know.
-- **Turn on the audit chain.** For the server, set `PAM_AUDIT_HMAC_KEY`. The agent broker chains
+- [ ] **Turn on the audit chain.** For the server, set `PAM_AUDIT_HMAC_KEY`. The agent broker chains
   its tool-call trail whenever the MCP front door is on.
-- **Back up both the database and the key**, separately. See [Operations](Operations).
-- **Read the self-audits** linked from [Security Model](Security-Model) before trusting it with
+- [ ] **Use PostgreSQL 19.** Both compose files do. A data volume left by 17 or 18 is refused
+  by the 19 image and moves by dump and restore, described in the
+  [Docker notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
+- [ ] **Back up both the database and the key**, separately. See [Operations](Operations).
+- [ ] **Read the self-audits** linked from [Security Model](Security-Model) before trusting it with
   anything.
 
 Next: [Configuration](Configuration).

@@ -33,6 +33,18 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | Planned |
 | 7 | **One program.** One console, one configuration, one binary | Planned |
 
+```mermaid
+flowchart LR
+    p0["0 · One repository<br/>✅ shipped"]:::done --> p1["1 · One name,<br/>first release"]
+    p1 --> p2["2 · One vault"]
+    p2 --> p3["3 · One store"]
+    p3 --> p4["4 · One identity"]
+    p4 --> p5["5 · One agent broker"]
+    p5 --> p6["6 · One audit trail"]
+    p6 --> p7["7 · One program"]
+    classDef done fill:#1f6f43,color:#fff,stroke:#1f6f43
+```
+
 ## Why this order
 
 The vault comes before the store because every other table refers to what the vault protects.
