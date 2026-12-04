@@ -210,3 +210,48 @@ func TestSweepExpiredCheckoutRotates(t *testing.T) {
 		t.Fatalf("swept checkout should be returned, got %v", err)
 	}
 }
+
+// auditFailStore makes AppendAudit fail on demand.
+type auditFailStore struct {
+	store.Store
+	fail bool
+}
+
+func (f *auditFailStore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
+	if f.fail {
+		return errors.New("audit store unavailable")
+	}
+	return f.Store.AppendAudit(ctx, e)
+}
+
+// TestRotateRefusedWhenStartCannotBeAudited proves a rotation leaves the target
+// untouched when its rotate_started record cannot be written: the vaulted secret
+// must not be used to change a privileged account unrecorded.
+func TestRotateRefusedWhenStartCannotBeAudited(t *testing.T) {
+	fc := &schedFake{}
+	srv, cred := newSchedTestServer(t, fc)
+	fs := &auditFailStore{Store: srv.store, fail: true}
+	srv.store = fs
+
+	target, err := fs.GetTarget(context.Background(), cred.TargetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = srv.rotateCredential(context.Background(), cred, target)
+	if !errors.Is(err, errAuditUnavailable) {
+		t.Fatalf("rotateCredential with a failing audit store: err = %v, want errAuditUnavailable", err)
+	}
+	fc.mu.Lock()
+	touched := fc.actual != ""
+	fc.mu.Unlock()
+	if touched {
+		t.Fatal("the target's password was changed although the rotation could not be audited")
+	}
+	got, err := fs.GetCredential(context.Background(), cred.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RotatedAt != nil {
+		t.Fatal("rotated_at was stamped for a refused rotation")
+	}
+}
