@@ -3,6 +3,14 @@
 PAMv2 was not started from an empty repository. It continues two projects by the same
 maintainer, and both histories are in it, whole.
 
+```mermaid
+flowchart LR
+    v1["<b>PAMv1</b><br/>2025–2026<br/>316 phases · 854 commits<br/>a PAM for people"] --> merge(("2026-12-04<br/>merge"))
+    mcp["<b>PAMvMCP</b><br/>2026<br/>69 phases · 179 commits<br/>a PAM for AI agents"] --> merge
+    merge --> v2["<b>PAMv2</b><br/>Phase 0 shipped<br/>two programs, one repository"]
+    v2 --> goal["Phase 7<br/>one program"]
+```
+
 ## The two predecessors
 
 **PAMv1** (2025 to 2026) was a general Privileged Access Management system: a vault and a
