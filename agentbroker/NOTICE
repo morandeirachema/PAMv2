@@ -1,0 +1,11 @@
+PAMvMCP
+Copyright 2026 the PAMvMCP authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+PAMvMCP follows the architecture and conventions of PAMv1
+(https://github.com/morandeirachema/PAMv1, Apache-2.0), narrowed to one kind
+of requester: AI agents speaking the Model Context Protocol. No PAMv1 source is
+vendored; the shared ideas (envelope vault, policy over tool + arguments,
+just-in-time injection, hash-chained audit, the 5250 console) are reimplemented
+here for that single purpose.

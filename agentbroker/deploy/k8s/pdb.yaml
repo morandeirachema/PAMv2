@@ -1,0 +1,11 @@
+# Keep one PAMvMCP replica serving through voluntary disruptions (node drains,
+# upgrades); with two replicas that is the most that can be promised.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pamvmcp
+  namespace: pamvmcp
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pamvmcp }

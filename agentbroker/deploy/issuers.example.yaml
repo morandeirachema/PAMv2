@@ -1,0 +1,74 @@
+# PAMvMCP trusted token issuers (PAM_AGENT_ISSUERS_FILE, Phase 26).
+#
+# An agent bound to an issuer and subject authenticates with that issuer's
+# token instead of a static key. Each entry needs `issuer` (what the token's
+# `iss` must equal), exactly one of `jwks_url` (https, or http on loopback)
+# or `jwks_file`, and `audience` (the token's `aud` must name it: a token is
+# accepted for PAMvMCP only, never for anything else the issuer signs).
+# `ca_file` pins the TLS roots used to fetch the keys. `scopes` (Phase 28,
+# with PAM_OAUTH_RESOURCE set) is `enforce` (default: the token's `scope`
+# must cover what it asks) or `ignore` (attested workload tokens that carry
+# no scope, such as the two below). `delegation: user` (Phase 47) says the
+# issuer's tokens are a person's, obtained for an agent: `sub` is the human,
+# the agent is the client the token was issued to (act.sub, else client_id,
+# else azp) and is bound with identity.client; leave it out for an issuer
+# whose tokens are the agents' own. A person who works through such an agent
+# and may also approve is bound to their `sub` here with
+# POST /api/users/{id}/subjects (Phase 50), so four-eyes knows them whatever
+# id the provider issues, or proves it themselves by signing in at the
+# provider from the console when the issuer declares `signin:` (Phase 52):
+# PAMvMCP is then that provider's OpenID Connect client, registered there with
+# the redirect URI <PAM_PUBLIC_URL>/api/signin/callback, and `approvers: proven`
+# has the issuer's users' calls decided only by humans who have proven who they
+# are there. `signals:` (Phase 57) makes the issuer an OpenID Shared Signals
+# transmitter: it pushes Security Event Tokens to <PAM_PUBLIC_URL>/api/signals,
+# and a revoked session, a changed credential or a disabled account of one of
+# its subjects (a person, or an agent's workload) takes effect here at once.
+# `signals: {}` holds each SET to PAMvMCP's public address as its audience;
+# `signals: {audience: …}` names another. `spiffe: {trust_domain: …}` (Phase 62)
+# makes the issuer a SPIFFE trust domain: `jwks_url` (or `jwks_file`) is then
+# the domain's bundle, of which only the keys marked `jwt-svid` are used, and
+# its tokens are JWT-SVIDs, whose `sub` is a SPIFFE ID of that domain and which
+# need carry no `iss`. A bearer is an access token only (Phase 62): untyped, or
+# typed JWT, JOSE or at+jwt; anything else the issuer signs is refused, as is a
+# token of an issuer without `delegation: user` that carries an `act` claim.
+# Where a person's token names its agent at another issuer (`act.iss`), bind
+# the agent with identity.client and identity.actor_issuer. The file is
+# reloaded within PAM_CONFIG_RELOAD_SEC; a bad edit keeps the previous set in
+# force.
+issuers:
+  # Kubernetes projected service-account tokens: ask for the audience in the
+  # pod spec (serviceAccountToken.audience: pamvmcp) and bind the agent to
+  # subject system:serviceaccount:<namespace>:<serviceaccount>.
+  - issuer: https://kubernetes.default.svc
+    jwks_url: https://kubernetes.default.svc/openid/v1/jwks
+    ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    audience: pamvmcp
+    scopes: ignore
+  # SPIFFE JWT-SVIDs, verified by the trust domain's bundle (SPIRE's bundle
+  # endpoint, no OIDC discovery provider needed): bind the agent to its SPIFFE
+  # ID (spiffe://<trust-domain>/<path>). `issuer` is the name the binding uses;
+  # a JWT-SVID that carries `iss` must carry this one.
+  - issuer: https://spire.example.internal
+    jwks_url: https://spire.example.internal/bundle
+    audience: pamvmcp
+    scopes: ignore
+    spiffe:
+      trust_domain: prod.example.internal
+  # An identity provider your people sign in with, through an MCP client that
+  # acts for them (OAuth authorization code), or a service that exchanges
+  # their token (RFC 8693). The session then carries the person: policy reads
+  # caller.user, every row says user:, and that person cannot approve the call.
+  # Bind the agent with identity.client, never identity.subject.
+  # - issuer: https://login.example.com
+  #   jwks_url: https://login.example.com/.well-known/jwks.json
+  #   audience: pamvmcp
+  #   delegation: user
+  #   signin:                                   # optional (Phase 52)
+  #     client_id: pamvmcp-console
+  #     client_secret_file: /run/secrets/pamvmcp-signin   # leave out for a public client
+  #     approvers: proven
+  #     backchannel:                            # optional (Phase 67): ask approvers who have
+  #       hint: sub                             # proven a subject here on their own
+  #       expiry_seconds: 300                   # authenticator (OpenID CIBA, poll mode)
+  #   signals: {}                               # optional (Phase 57): receive Shared Signals

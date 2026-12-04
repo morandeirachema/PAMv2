@@ -1,0 +1,83 @@
+# Default-deny for the pod, then: agents reach :8443, administrators reach
+# :8080, and PAMvMCP reaches its own PostgreSQL, DNS, and its targets. Edit the
+# two CIDR blocks for your estate: the first is the control-plane database when
+# it is a managed instance outside the cluster, the second is the fleet of
+# targets (ssh hosts on 22, postgres targets on 5432, upstream MCP servers on
+# 443). The in-namespace `app: postgres` rule is for the bundled database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pamvmcp
+  namespace: pamvmcp
+spec:
+  podSelector:
+    matchLabels: { app: pamvmcp }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { pamvmcp.io/agents: "true" }
+      ports:
+        - { protocol: TCP, port: 8443 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { pamvmcp.io/admin: "true" }
+      ports:
+        - { protocol: TCP, port: 8080 }
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: postgres }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/8 }   # a managed control-plane PostgreSQL outside the cluster
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/8 }   # your targets: ssh hosts (22), postgres targets (5432), upstream MCP servers (443)
+      ports:
+        - { protocol: TCP, port: 22 }
+        - { protocol: TCP, port: 5432 }
+        - { protocol: TCP, port: 443 }
+    # Kubernetes discovery (Phase 37, optional): the API server. A NetworkPolicy
+    # matches the endpoints behind the `kubernetes` Service, usually the
+    # control-plane addresses on 6443 (443 on some managed clusters).
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 6443 }
+    #     - { protocol: TCP, port: 443 }
+    # Kubernetes tools (Phase 40, optional): the API servers of your k8s
+    # targets (6443, or 443 on some managed clusters). Use their addresses.
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 6443 }
+    #     - { protocol: TCP, port: 443 }
+    # db_query on SQL Server (Phase 42, optional): mssql targets' TDS port
+    # (1433, or a named instance's own port; the SQL Server Browser on UDP 1434
+    # is never asked).
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 1433 }
+    # winrm_exec (Phase 41, optional): Windows hosts' WinRM HTTPS listener (5986).
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 5986 }
+    # SIEM streaming (Phase 39, optional): the HTTPS collector (443) or the
+    # syslog-over-TLS receiver (6514). Use your SIEM's address.
+    # - to:
+    #     - ipBlock: { cidr: 10.0.0.0/8 }
+    #   ports:
+    #     - { protocol: TCP, port: 443 }
+    #     - { protocol: TCP, port: 6514 }

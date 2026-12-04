@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: vet
+        run: go vet ./...
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          "$(go env GOPATH)/bin/staticcheck" ./...
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: gosec
+        # Deliberate findings carry `#nosec Gxxx -- reason` inline.
+        #   G104 unhandled errors — best-effort audit/flush on cleanup paths
+        #   G115 integer overflow — safe, bounded conversions
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0   # pinned: a new release adds rules
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./...
+      - name: build
+        run: go build ./...
+      - name: test
+        # -coverpkg=./... because this codebase tests at the integration level:
+        # internal/api's tests drive most other packages, and per-package
+        # accounting would attribute none of that back to them.
+        run: go test -race -coverpkg=./... -coverprofile=coverage.out ./...
+      - name: coverage summary
+        run: go tool cover -func=coverage.out | tail -1
+
+  pgstore:
+    # The store conformance suite against a live PostgreSQL: the only thing
+    # holding memstore and pgstore to identical semantics.
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pamtest
+          POSTGRES_PASSWORD: pamtest
+          POSTGRES_DB: pamvmcp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pamtest -d pamvmcp_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: pgstore contract suite
+        env:
+          PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
+        # -p 1: these packages share one database and each Reset()s it, so they
+        # must not run in parallel processes.
+        run: go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+
+
+  mssql:
+    # db_query's SQL Server leg (Phase 42) against a real server: the server's
+    # own parse, the read-only user, ApplicationIntent and the commit. The
+    # container's certificate is its self-signed fallback, hence require.
+    runs-on: ubuntu-24.04
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Pam-Test-Pa55-2022
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pam-Test-Pa55-2022 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: SQL Server live suites
+        env:
+          PAM_TEST_MSSQL_URL: sqlserver://sa:Pam-Test-Pa55-2022@localhost:1433?database=master&encrypt=true&TrustServerCertificate=true
+          PAM_TEST_MSSQL_TLS: require
+        # -p 1: both packages build the same fixture in the same database.
+        run: go test -race -count=1 -p 1 -v ./internal/mssqlexec ./internal/api -run 'TestMSSQLLive'
+
+
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: docker build
+        run: docker build -f deploy/docker/Dockerfile --build-arg VERSION=${GITHUB_REF_NAME} --build-arg COMMIT=${GITHUB_SHA::7} -t pamvmcp:ci .
+      - name: image smoke
+        # The binary answers -version from inside the distroless image.
+        run: docker run --rm pamvmcp:ci -version
+      - name: image boots
+        # Start it for real on the memory store and let the HEALTHCHECK command
+        # (the binary's own -healthcheck, there is no shell or curl) prove it
+        # serves; then a second exec proves readyz answers.
+        run: |
+          KEY=$(docker run --rm pamvmcp:ci -genkey)
+          CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:ci)
+          for i in $(seq 1 20); do docker exec "$CID" /pamvmcp -healthcheck && break || sleep 1; done
+          docker exec "$CID" /pamvmcp -healthcheck
+          docker logs "$CID" | grep -q "mcp listening"
+          docker rm -f "$CID"
+
+  manifests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: kubeconform
+        # Pinned releases verified by SHA-256: this job used to fetch `latest`
+        # and run an install script from `master`, which is both a supply-chain
+        # exposure and a flake source (it failed once on a docs-only commit).
+        env:
+          KUBECONFORM_VERSION: v0.8.0
+          KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+          KUSTOMIZE_VERSION: v5.8.3
+          KUSTOMIZE_SHA256: cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+        run: |
+          set -euo pipefail
+          curl -sSLo kubeconform.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tgz" | sha256sum -c -
+          tar xzf kubeconform.tgz kubeconform
+          curl -sSLo kustomize.tgz "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          echo "${KUSTOMIZE_SHA256}  kustomize.tgz" | sha256sum -c -
+          tar xzf kustomize.tgz kustomize
+          ./kustomize build deploy/k8s | ./kubeconform -strict -summary
+      - name: compose config
+        run: cd deploy/docker && cp .env.example .env && docker compose config -q
