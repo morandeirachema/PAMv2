@@ -758,7 +758,7 @@ type reconcileResult struct {
 	TargetID     int64  `json:"target_id"`
 	Target       string `json:"target"`
 	Username     string `json:"username"`
-	Status       string `json:"status"` // in_sync | out_of_sync | unsupported
+	Status       string `json:"status"` // in_sync | out_of_sync | unsupported | refused
 	Detail       string `json:"detail,omitempty"`
 	Remediated   bool   `json:"remediated,omitempty"`
 }
@@ -831,6 +831,15 @@ func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, targe
 	if !ok {
 		res.Status = "unsupported"
 		res.Detail = "no verifier for protocol " + target.Protocol
+		return res
+	}
+	// Verifying logs in to the target with the vaulted secret, so the attempt is
+	// recorded durably BEFORE the secret is opened; when it cannot be, nothing is
+	// opened and the credential is reported "refused", not "out_of_sync".
+	if aerr := s.auditAs(ctx, actorFrom(ctx), "credential.reconcile_started",
+		fmt.Sprintf("credential:%d target:%s", cred.ID, target.Name)); aerr != nil {
+		res.Status = "refused"
+		res.Detail = "audit log unavailable; the credential was not used"
 		return res
 	}
 	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
