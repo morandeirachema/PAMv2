@@ -169,7 +169,11 @@ func (s *Server) rotateGroup(ctx context.Context, g *store.CredentialGroup, reco
 	if err != nil {
 		return time.Time{}, err
 	}
-	s.audit(ctx, "credential.group_rotate_started", fmt.Sprintf("group:%s members:%d", auditField(g.Name, 128), len(members)))
+	// Durable, and before any member's password changes (see rotateCredential).
+	if err := s.auditAs(ctx, actorFrom(ctx), "credential.group_rotate_started",
+		fmt.Sprintf("group:%s members:%d", auditField(g.Name, 128), len(members))); err != nil {
+		return time.Time{}, errAuditUnavailable
+	}
 
 	pctx := context.WithoutCancel(ctx)
 	for i, m := range members {
@@ -385,6 +389,8 @@ func writeRotateError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, ErrPrevalidation):
 		writeError(w, http.StatusFailedDependency, err.Error())
+	case errors.Is(err, errAuditUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; rotation refused, no target was touched")
 	default:
 		writeError(w, http.StatusBadGateway, "rotation failed: "+err.Error())
 	}
