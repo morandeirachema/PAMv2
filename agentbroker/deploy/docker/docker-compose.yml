@@ -1,0 +1,115 @@
+# PAMvMCP + hardened PostgreSQL. Copy .env.example to .env and fill the keys,
+# then: docker compose up --build
+#
+# Two listeners: :8080 is administration (REST + console), :8443 is the MCP
+# front door agents speak to. Put them on different networks in production.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pamvmcp
+      POSTGRES_USER: pamvmcp
+      POSTGRES_PASSWORD: ${PAM_DB_PASSWORD:?set PAM_DB_PASSWORD in .env}
+      # scram-sha-256 only; no trust auth anywhere.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    command: >
+      postgres -c password_encryption=scram-sha-256
+               -c log_connections=on
+               -c log_disconnections=on
+               -c statement_timeout=30s
+    volumes:
+      - pamvmcp-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pamvmcp -d pamvmcp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /run, /var/run/postgresql]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+
+  pamvmcp:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: ghcr.io/morandeirachema/pamvmcp:dev
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # sslmode=disable because the bundled Postgres has no certificate; PAMvMCP
+      # warns about it at start. Use verify-full against a real database.
+      PAM_DATABASE_URL: postgres://pamvmcp:${PAM_DB_PASSWORD}@db:5432/pamvmcp?sslmode=disable
+      PAM_MASTER_KEY: ${PAM_MASTER_KEY:?run `pamvmcp -genkey` and set PAM_MASTER_KEY in .env}
+      PAM_API_KEY: ${PAM_API_KEY:?set PAM_API_KEY (>=16 chars) in .env}
+      PAM_LISTEN_ADDR: ":8080"
+      PAM_MCP_ADDR: ":8443"
+      PAM_POLICY_FILE: /etc/pamvmcp/policy.yaml
+      PAM_COMMAND_DENY_FILE: /etc/pamvmcp/command-deny.txt
+      PAM_LOG_FORMAT: json
+      # Uncomment to pin ssh target host keys / upstream and http-target TLS:
+      # PAM_SSH_KNOWN_HOSTS: /etc/pamvmcp/known_hosts
+      # PAM_UPSTREAM_CA: /etc/pamvmcp/upstream-ca.pem
+      # Uncomment to keep every executed result, sealed, for auditors (session recording):
+      # PAM_RESULT_RETENTION_DAYS: "30"
+      # http_call bounds (Phase 33): one request's time and the response bytes read.
+      # PAM_HTTP_TIMEOUT_SEC: "30"
+      # PAM_HTTP_MAX_BYTES: "1048576"
+      # k8s_* tool bounds (Phase 40): one request's time and the answer bytes read.
+      # PAM_K8S_TOOL_TIMEOUT_SEC: "15"
+      # PAM_K8S_TOOL_MAX_BYTES: "1048576"
+      # db_query on SQL Server (Phase 42): verify (default) | strict (TDS 8.0) | require (unverified)
+      # PAM_MSSQL_TLS: verify
+      # winrm_exec (Phase 41): one call's time, shell to output.
+      # PAM_WINRM_TIMEOUT_SEC: "30"
+      # ssh_ca credentials: per-call certificate validity and the address hosts see us from
+      # PAM_SSH_CERT_TTL_SEC: "120"
+      # PAM_SSH_CERT_SOURCE: 203.0.113.10/32
+      # Password rotation on the target: the review period, and the command that
+      # changes an ssh account's password (it reads user:password on stdin)
+      # PAM_ROTATE_AFTER_DAYS: "90"
+      # PAM_ROTATE_SSH_COMMAND: "sudo -n chpasswd"
+      # Kubernetes discovery from outside the cluster: the API server, its CA, a
+      # token allowed to list pods (re-read on every request), the cluster's issuer
+      # PAM_K8S_DISCOVERY: https://api.example:6443
+      # PAM_K8S_CA_FILE: /etc/pamvmcp/k8s-ca.crt
+      # PAM_K8S_TOKEN_FILE: /etc/pamvmcp/k8s-token
+      # PAM_K8S_ISSUER: https://kubernetes.default.svc.cluster.local
+      # Approval channels: alerts as Slack or Teams cards, and one signed single-use
+      # decision link per approver (needs PAM_ALERT_WEBHOOK_URL and the address
+      # approvers reach the administration listener at)
+      # PAM_ALERT_FORMAT: slack
+      # PAM_APPROVAL_LINKS: "true"
+      # PAM_PUBLIC_URL: https://pam.example.com   # also where an OAuth login's callback lands (usable without the links)
+      # PAM_OAUTH_PRIVATE_HOSTS: idp.internal     # private hosts an upstream's OAuth login may name (its authorization server)
+      # The MCP endpoint as agents reach it: what a DPoP proof is held to. Set it as soon
+      # as an agent is bound to a key (dpop), unless PAM_OAUTH_RESOURCE is set
+      # PAM_MCP_URL: https://pam.example.com:8443/mcp
+      # An external decision point (AuthZEN 1.0): every call policy does not deny is
+      # evaluated there too, both must permit, and no answer refuses the call
+      # PAM_AUTHZEN_URL: https://pdp.example.com
+      # PAM_AUTHZEN_TOKEN_FILE: /etc/pamvmcp/pdp-token
+      # SIEM streaming: the trail as OCSF to one sink, at-least-once, from one
+      # replica at a time; the bearer file is re-read for every batch
+      # PAM_SIEM_URL: https://collector.example/ingest
+      # PAM_SIEM_TOKEN_FILE: /etc/pamvmcp/siem-token
+      # PAM_SIEM_SYSLOG: tls://syslog.example:6514
+      # PAM_SIEM_CA: /etc/pamvmcp/siem-ca.pem
+    volumes:
+      # Your policy and deny list replace the shipped examples.
+      - ./policy.yaml:/etc/pamvmcp/policy.yaml:ro
+      - ./command-deny.txt:/etc/pamvmcp/command-deny.txt:ro
+    ports:
+      - "8080:8080"   # administration: REST + console
+      - "8443:8443"   # MCP front door
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+volumes:
+  pamvmcp-db:

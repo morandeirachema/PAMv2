@@ -1,0 +1,40 @@
+# PAMvMCP command deny list (PAM_COMMAND_DENY_FILE). One Go regular expression
+# per line, matched against every ssh_exec, db_query and winrm_exec command
+# BEFORE any credential is opened (winrm_exec also against it lower-cased). A match is refused and audited as command.blocked. This is a tripwire
+# for the obviously destructive shape, not a containment boundary: policy
+# decides who may run what; this refuses what nobody should.
+\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\b
+\bmkfs(\.[a-z0-9]+)?\b
+\bdd\s+.*of=/dev/
+>\s*/dev/sd[a-z]
+\bshutdown\b|\breboot\b|\bhalt\b|\bpoweroff\b
+\bchmod\s+(-R\s+)?0?777\s+/
+\bcurl\b.*\|\s*(ba)?sh\b
+\bwget\b.*\|\s*(ba)?sh\b
+\buserdel\b|\bpasswd\b
+# --- Windows (winrm_exec runs the same list, matched case-insensitively, after
+# PAMvMCP itself refuses cmd's ^ escape outside quotes, %VAR:...% editing,
+# cmd /v, PowerShell -EncodedCommand and backtick escapes, and control
+# characters: the constructs that make what runs differ from what is written) ---
+\bformat(\.com)?\s+[a-z]:
+\b(stop-computer|restart-computer)\b
+\bbcdedit\b|\bdiskpart\b|\bcipher\s+/w\b
+\bvssadmin\b.*\bdelete\b|\bwbadmin\b.*\bdelete\b
+\bnet\s+user\b.*\s/(add|delete)\b|\bnet\s+localgroup\s+administrators\b.*\s/add\b
+\b(iex|invoke-expression)\b|frombase64string
+\breg(\.exe)?\s+(add|delete)\s+hklm\\
+# --- SQL (db_query runs the same list, on postgres and SQL Server alike;
+# PAMvMCP also refuses the server-side escape hatches itself — file/program
+# access, dblink and OPENROWSET, backend signals, role changes — but the real
+# control is a least-privilege role) ---
+(?i)\bDROP\s+(DATABASE|SCHEMA|TABLE|ROLE|USER)\b
+(?i)\bTRUNCATE\b
+(?i)\bGRANT\b.*\b(SUPERUSER|ALL\s+PRIVILEGES)\b
+(?i)\bALTER\s+(ROLE|USER)\b.*\b(SUPERUSER|PASSWORD)\b
+(?i)\bCREATE\s+(ROLE|USER)\b
+# --- Credential harvesting (the 2026 incidents' payload; MITRE ATLAS AML.T0083
+# and AML.T0098): reading private keys and the credential files agents, clouds
+# and tools keep, whatever a poisoned result or description asks for ---
+\.ssh/(id_[A-Za-z0-9_]+|[A-Za-z0-9_]*_key)\b|/etc/ssh/ssh_host_[a-z0-9_]+_key\b
+\.aws/credentials\b|\.kube/config\b|\.config/gcloud/|\.azure/
+\.docker/config\.json\b|\.netrc\b|\.git-credentials\b

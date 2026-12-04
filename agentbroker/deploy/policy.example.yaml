@@ -1,0 +1,325 @@
+# PAMvMCP broker policy — the ONLY thing standing between an agent's tool call
+# and a privileged action. Rules are evaluated top to bottom; the first match
+# wins; no match is an implicit DENY. Every value operator requires the argument
+# to be PRESENT, so a rule can never be defeated by omitting the argument it
+# names; `present: false` is the one way to speak about absence.
+#
+# A rule may name WHO it applies to (`agents:` — the presenting identity) as
+# well as WHAT (`tool:` + `when:` over the arguments). An `allow` with no
+# `agents:` applies to every agent that can authenticate — write one on purpose.
+rules:
+  # Inventory is cheap to grant: the tools answer only for targets the calling
+  # agent has been granted, so they reveal nothing it could not already reach.
+  - id: inventory
+    tool: list_targets
+    effect: allow
+  - id: inventory-creds
+    tool: list_credentials
+    effect: allow
+
+  # Read-only commands on the staging fleet run without a human.
+  - id: staging-readonly
+    tool: ssh_exec
+    agents: [ci-runner, sre-copilot]
+    when:
+      args.target: { in: [stg-web-01, stg-web-02] }
+      args.command: { in: ["uptime", "df -h", "systemctl status nginx"] }
+    effect: allow
+    scope: "ssh:{target}"
+
+  # Anything else over SSH on a production host parks for an approver. The
+  # approver must belong to one of the named groups AND must not be the human
+  # who owns the agent (four-eyes). The window is narrowed to five minutes.
+  # The agent fetches the outcome with the `collect_result` tool (or cancels
+  # with `withdraw_call`). Those two need no rule and may not have one: a
+  # policy that names either does not load.
+  - id: prod-ssh-approval
+    tool: ssh_exec
+    when:
+      args.target: { in: [prd-db-01, prd-web-01] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    ttl_seconds: 300
+    reason: "production change — human sign-off"
+
+  # Databases: reads run without a human (the server enforces READ ONLY);
+  # a write parks for the on-call DBA. Policy never parses SQL — it reads
+  # the mode the agent asked for, and the server holds it to that.
+  #
+  # Two rules for reads, on purpose. `mode` is optional and defaults to
+  # read_only, but a condition such as `{ not: read_write }` only matches
+  # when the argument is PRESENT — that is what stops a block list being
+  # defeated by sending less data — so the omitted form needs its own rule.
+  - id: billing-reads-default
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: billing-db
+      args.mode: { present: false }
+    effect: allow
+  - id: billing-reads-explicit
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: billing-db
+      args.mode: read_only
+    effect: allow
+  - id: billing-writes
+    tool: db_query
+    when:
+      args.target: billing-db
+      args.mode: read_write
+    effect: require_approval
+    approvers: [dba-oncall, admin]
+    ttl_seconds: 600
+
+  # SQL Server (Phase 42): the same tool, the same shape. read_only runs as
+  # the credential's read-only user and must be one SELECT by the server's
+  # own parse; a write parks. (A delegated or JIT grant changes nothing here:
+  # the grant decides reach, the rule decides what runs.)
+  - id: erp-reads-default
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: erp-sql
+      args.mode: { present: false }
+    effect: allow
+  - id: erp-reads-explicit
+    tool: db_query
+    agents: [finance-analyst]
+    when:
+      args.target: erp-sql
+      args.mode: read_only
+    effect: allow
+  - id: erp-writes
+    tool: db_query
+    when:
+      args.target: erp-sql
+      args.mode: read_write
+    effect: require_approval
+    approvers: [dba-oncall, admin]
+    ttl_seconds: 600
+
+  # Upstream MCP servers are brokered tool by tool: <target>__<tool>.
+  - id: billing-mcp-reads
+    tool: billing-mcp__query
+    agents: [finance-analyst]
+    when:
+      args.sql: { present: true }
+    effect: allow
+
+  # HTTP APIs (Phase 33): http_call reaches an http target only inside the
+  # allow list its administrator registered; policy decides on top of that.
+  # Reads run without a human; anything that changes state parks for one.
+  - id: crm-reads
+    tool: http_call
+    agents: [support-agent]
+    when:
+      args.target: crm
+      args.method: { in: [GET, HEAD] }
+    effect: allow
+    scope: "http:{target}"
+  - id: crm-writes
+    tool: http_call
+    when:
+      args.target: crm
+      args.method: { in: [POST, PUT, PATCH, DELETE] }
+    effect: require_approval
+    approvers: [support-leads, admin]
+    reason: "a change through the CRM API — human sign-off"
+    scope: "http:{target}"
+
+  # Kubernetes (Phase 40): the k8s_* tools reach a k8s target only in the
+  # namespaces the agent's grant names, only for the kinds in their table
+  # (never secrets, never exec, attach or port-forward). Reading objects and
+  # logs runs without a human; a restart in production parks for one.
+  - id: cluster-reads
+    tool: k8s_get
+    agents: [sre-copilot]
+    when:
+      args.target: prod-cluster
+    effect: allow
+    scope: "k8s:{target}/{namespace}"
+  - id: cluster-logs
+    tool: k8s_logs
+    agents: [sre-copilot]
+    when:
+      args.target: prod-cluster
+    effect: allow
+    scope: "k8s:{target}/{namespace}"
+  - id: cluster-restarts
+    tool: k8s_rollout_restart
+    when:
+      args.target: prod-cluster
+      args.kind: { in: [deployments, statefulsets] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    reason: "a production rollout — human sign-off"
+    scope: "k8s:{target}/{namespace}"
+
+  # Windows (Phase 41): winrm_exec runs one command through cmd.exe over
+  # WinRM/HTTPS. The guard refuses Windows evasions and the deny list before
+  # any credential opens; policy is the real boundary: name the commands an
+  # agent may send, and park anything that changes the host.
+  - id: win-diagnostics
+    tool: winrm_exec
+    agents: [sre-copilot]
+    when:
+      args.target: { in: [win-app-01, win-app-02] }
+      args.command: { in: ["hostname", "ipconfig /all", "sc query spooler", "whoami /groups"] }
+    effect: allow
+    scope: "winrm:{target}"
+  - id: win-service-restarts
+    tool: winrm_exec
+    when:
+      args.target: { in: [win-app-01, win-app-02] }
+      args.command: { in: ["net stop spooler", "net start spooler"] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    reason: "a change on a Windows host — human sign-off"
+    scope: "winrm:{target}"
+
+  # The registry's context (Phase 19): caller.agent_kind and caller.environment
+  # are what an administrator recorded for the agent, never what it declares.
+  # Both are ABSENT on an agent with no context, so this rule never admits one.
+  - id: prod-reads-from-prod-agents
+    tool: ssh_exec
+    when:
+      caller.environment: prod
+      caller.agent_kind: { in: [claude-code, cursor] }
+      args.target: { in: [prd-web-01] }
+      args.command: { in: ["uptime", "df -h"] }
+    effect: allow
+    scope: "ssh:{target}"
+
+  # Just-in-time access (Phase 23). request_access needs no grant — that is
+  # the point — so policy alone decides who may ask for what, for how long.
+  # Staging: up to an hour without a human; the grant expires on its own.
+  # Production: parks for the on-call, who sizes the window by approving or
+  # not. release_access hands a grant back early and is always safe to allow.
+  - id: staging-jit
+    tool: request_access
+    when:
+      args.target: { in: [stg-web-01, stg-web-02] }
+      args.minutes: { lte: 60 }
+    effect: allow
+    scope: "jit:{target}"
+  - id: prod-jit-approval
+    tool: request_access
+    when:
+      args.target: { in: [prd-db-01, prd-web-01] }
+    effect: require_approval
+    approvers: [sre-oncall, admin]
+    reason: "time-bound production access — human sign-off"
+    scope: "jit:{target}"
+  # On a k8s target a request names the one namespace it is for, and the
+  # grant it yields covers exactly that namespace.
+  - id: staging-cluster-jit
+    tool: request_access
+    when:
+      args.target: stage-cluster
+      args.namespace: { in: [web, batch] }
+      args.minutes: { lte: 60 }
+    effect: allow
+    scope: "jit:{target}/{namespace}"
+  - id: release
+    tool: release_access
+    effect: allow
+
+  # Plans (Phase 58). request_plan states exact calls and why; each step is
+  # judged by the rules above as its call would be, the steps that need a
+  # human are approved together, once, and each then runs once in the same
+  # run inside the plan's window. Allowing the request is safe: a plan never
+  # widens what the other rules allow.
+  - id: plans
+    tool: request_plan
+    effect: allow
+
+  # A secret must never leave as data. Default-deny already covers this; the
+  # explicit rule makes the intent visible in a policy review.
+  - id: never-reveal
+    tool: reveal_credential
+    effect: deny
+    reason: "agents receive results, never credentials"
+
+  # Workload identity (Phase 26): an agent bound to a trusted issuer authenticates
+  # with that issuer's token and policy sees caller.identity_kind: jwt, so a
+  # production rule can insist on an attested identity rather than a key that
+  # could have been copied. (Commented out: enable once you have bound agents.)
+  # - id: prod-needs-attested-identity
+  #   tool: ssh_exec
+  #   when:
+  #     args.target: { in: [prd-db-01, prd-web-01] }
+  #     caller.identity_kind: { not: jwt }
+  #   effect: deny
+
+  # Delegation chains (Phase 31): an orchestrator hands a sub-agent a short-lived
+  # bearer narrowed to tools it may call itself; the sub-agent reaches only
+  # targets both hold, and its rows carry actor_chain. Policy decides who may
+  # delegate, to whom and for how long; caller.delegator lets a rule speak about
+  # calls made under a delegation. (Commented out: enable for your orchestrators.)
+  # - id: orchestrator-delegates
+  #   tool: delegate
+  #   agents: [sre-copilot]
+  #   when:
+  #     args.agent: { in: [sre-worker-1, sre-worker-2] }
+  #     args.minutes: { lte: 30 }
+  #   effect: allow
+  # - id: delegated-reads
+  #   tool: list_targets
+  #   when: { caller.delegator: sre-copilot }
+  #   effect: allow
+
+  # Policy across calls (Phase 64). Each of these narrows; none widens a rule.
+  # (Commented out: adapt the tool names to yours. An `after` rule goes BEFORE
+  # the rule that allows its tool.)
+  #
+  # Separation of duties: whoever created an order does not approve one, and
+  # what a run approved it does not pay without a second human. `same: user` is
+  # the person behind the session (for an agent on its own, the agent);
+  # `same: run` is the MCP session or run.
+  # - id: no-self-approval
+  #   tool: erp__approve_po
+  #   after: { tool: erp__create_po, same: user, within_minutes: 1440 }
+  #   effect: deny
+  #   reason: "whoever created an order does not approve one"
+  # - id: second-look
+  #   tool: erp__pay_po
+  #   after: { tool: erp__approve_po, same: run, within_minutes: 60 }
+  #   effect: require_approval
+  #   approvers: [finance]
+  #
+  # A rule on trial: recorded and alerted as policy.monitor_matched, decides
+  # nothing. Remove `monitor` to enforce it.
+  # - id: freeze-on-trial
+  #   tool: ssh_exec
+  #   when: { args.target: { in: [prd-db-01, prd-web-01] } }
+  #   monitor: true
+  #   effect: deny
+  #
+  # A budget for a rule (`of: rule`, the default) or a tool (`of: tool`, on
+  # every rule that allows the tool), per agent.
+  # - id: restarts
+  #   tool: k8s_rollout_restart
+  #   effect: allow
+  #   budget: { calls: 5, per_minutes: 60 }
+
+  # Proof of possession (Phase 65): an agent bound to a key proves it on every
+  # request (DPoP), and policy sees caller.proof: dpop. A copied key or token
+  # cannot make that proof. (Commented out: enable once your agents are bound.)
+  # - id: prod-needs-a-proven-caller
+  #   tool: ssh_exec
+  #   when:
+  #     args.target: { in: [prd-db-01, prd-web-01] }
+  #     caller.proof: { not: dpop }
+  #   effect: deny
+
+# A run that has executed a tool whose output nobody vouches for makes its
+# privileged calls only with a human (Phase 64). Every upstream tool
+# (<target>__<tool>) is untrusted unless listed under `trusted`; `delegate` is
+# always privileged. A rule can also read caller.run_tainted ("true"/"false").
+# taint:
+#   approvers: [sre-oncall]
+#   untrusted: [http_call, k8s_logs]
+#   trusted: [wiki__search]
+#   privileged: [ssh_exec, db_query, k8s_rollout_restart]

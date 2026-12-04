@@ -1,0 +1,20 @@
+title: "PAMvMCP agent suspended for its risk score"
+id: 1ab92d4e-2426-4110-a31e-a5fe0f3619ec
+status: experimental
+description: "An agent's denials, blocked commands, redactions and first uses crossed the configured threshold, and PAMvMCP suspended it and withdrew its parked calls."
+references:
+  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+author: PAMvMCP
+date: 2026-12-01
+tags:
+  - attack.privilege-escalation
+logsource:
+  product: pamvmcp
+  service: ocsf
+detection:
+  selection:
+    api.operation: "agent.suspended"
+  condition: selection
+falsepositives:
+  - "A threshold set too low for the fleet"
+level: high

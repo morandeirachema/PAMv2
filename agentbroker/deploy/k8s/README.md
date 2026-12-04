@@ -1,0 +1,39 @@
+# PAMvMCP on Kubernetes
+
+```bash
+kubectl apply -k deploy/k8s                       # namespace, policy ConfigMap, Deployment, two Services, NetworkPolicy
+kubectl -n pamvmcp create secret generic pamvmcp-secrets \
+  --from-literal=PAM_MASTER_KEY="$(pamvmcp -genkey)" \
+  --from-literal=PAM_API_KEY='change-me-to-16-plus-chars' \
+  --from-literal=PAM_DATABASE_URL='postgres://pamvmcp:PASSWORD@postgres.pamvmcp.svc:5432/pamvmcp?sslmode=require'
+kubectl -n pamvmcp rollout status deploy/pamvmcp
+```
+
+- **Two Services.** `pamvmcp-admin:8080` (REST + console) and `pamvmcp-mcp:8443` (the agent
+  front door). Expose them through different ingresses; the NetworkPolicy admits agents from
+  namespaces labelled `pamvmcp.io/agents=true` and administrators from `pamvmcp.io/admin=true`.
+- **PostgreSQL** is yours to provide (an operator such as CloudNativePG, or a managed
+  instance); point `PAM_DATABASE_URL` at it with `sslmode=require`. PAMvMCP migrates at start.
+- **Policy and deny list** live in the `pamvmcp-policy` ConfigMap. A bad policy stops the pod
+  with the rule id in the log; an empty deny list is fatal too.
+- **Network.** The NetworkPolicy is default-deny with explicit egress: edit its two CIDR blocks
+  for your control-plane database (when managed outside the cluster) and your targets (ssh 22,
+  postgres 5432, upstream MCP 443). A PodDisruptionBudget keeps one replica through drains and
+  the two replicas spread across nodes.
+- **Probes.** `/healthz` is liveness; `/readyz` also pings the database, so a pod whose store is gone leaves the Service. With native TLS set `scheme: HTTPS` on both probes.
+- **Scale freely.** Replicas share nothing but the database: the chain keys are under custody there, parked calls and sealed outcomes are rows, the chain append is advisory-locked, MCP session ids are signed under a shared key so any pod accepts any other pod's session, and the upstream tool registry follows the store's pin set at every request. No session affinity is needed.
+- The pod runs as `nonroot`, read-only root filesystem, no capabilities, `restricted`
+  Pod Security.
+- **Agent discovery (optional).** `discovery-rbac.yaml` gives PAMvMCP a service account that
+  may `get`/`list` pods, so it can find the workloads labelled `pamvmcp.io/agent` and bind them
+  to agents (MANUAL §6.3.3). It is not in the kustomization by default: uncomment it there, set
+  `serviceAccountName: pamvmcp` and `automountServiceAccountToken: true` in the Deployment, set
+  `PAM_K8S_DISCOVERY=in-cluster` and `PAM_K8S_ISSUER`, and allow egress to the API server.
+- **Kubernetes tools (optional).** `target-rbac.example.yaml` is for a cluster you register as
+  a `k8s` target (MANUAL §6.15), not for this one: a service account with get/list on the kinds
+  `k8s_get` reads, `get` on `pods/log` and `patch` on the workloads `k8s_rollout_restart`
+  restarts, one RoleBinding per namespace you grant, and no right to secrets, exec, attach,
+  port-forward or proxy. Its token is vaulted as the target's credential, never mounted. Allow
+  egress to those API servers in `networkpolicy.yaml`.
+
+Validate the manifests offline: `kustomize build deploy/k8s | kubeconform -strict`.

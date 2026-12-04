@@ -1,0 +1,22 @@
+title: "PAMvMCP audit chain failed verification"
+id: 92e6b91a-8acb-4bce-874f-1c0baa1e4347
+status: experimental
+description: "A verification of the hash-chained audit trail found a row that does not link: history was changed, or rows were removed from its tail."
+references:
+  - https://github.com/morandeirachema/PAMvMCP/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+author: PAMvMCP
+date: 2026-12-01
+tags:
+  - attack.defense-evasion
+  - attack.t1070
+logsource:
+  product: pamvmcp
+  service: ocsf
+detection:
+  selection:
+    api.operation: "audit.verify"
+    unmapped.detail|contains: "ok:false"
+  condition: selection
+falsepositives:
+  - "None expected"
+level: critical

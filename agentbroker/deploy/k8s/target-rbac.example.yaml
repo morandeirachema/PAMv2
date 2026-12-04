@@ -1,0 +1,115 @@
+# EXAMPLE — apply this to a CLUSTER YOU REGISTER AS A k8s TARGET (Phase 40), not
+# to the one PAMvMCP runs in (unless it is the same cluster). It creates the
+# service account whose token you vault as the target's bearer credential, with
+# exactly what the k8s_* tools can use: get/list on the kinds k8s_get reads,
+# get on pods/log, and patch on the workloads k8s_rollout_restart restarts.
+# No secrets, no pods/exec, pods/attach, pods/portforward or */proxy: the tools
+# have no path to them, and the token should hold no right to them either.
+#
+# One Role + RoleBinding per namespace you will grant (here: payments); the
+# grant's namespaces in PAMvMCP should match the RoleBindings. Split reader and
+# restarter into two service accounts (two credentials, picked with the tools'
+# username argument) if only some agents may restart.
+#
+# Mint a token with a bounded life and vault it:
+#   kubectl -n pamvmcp-tools create token pamvmcp-tools --duration=720h
+# then POST /api/targets/<id>/credentials {"username":"pamvmcp-tools","secret":"<token>"}.
+# Re-mint and replace the credential before it expires; the review's
+# credential_old finding counts its age.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pamvmcp-tools
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pamvmcp-tools
+  namespace: pamvmcp-tools
+automountServiceAccountToken: false # its token is vaulted in PAMvMCP, never mounted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pamvmcp-tools
+  namespace: payments
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, configmaps, events, endpoints, persistentvolumeclaims, serviceaccounts, resourcequotas]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [patch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pamvmcp-tools
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pamvmcp-tools
+subjects:
+  - kind: ServiceAccount
+    name: pamvmcp-tools
+    namespace: pamvmcp-tools
+---
+# Phase 60 — no standing token. Instead of vaulting pamvmcp-tools' token, vault
+# the token of a minting service account whose only right is to create tokens
+# for pamvmcp-tools; PAMvMCP then mints pamvmcp-tools' token per call, for ten
+# minutes, and never stores it:
+#   kubectl -n pamvmcp-tools create token pamvmcp-minter --duration=720h
+#   POST /api/targets/<id>/credentials {"kind":"k8s_token_request","username":"pamvmcp-minter",
+#     "template":"pamvmcp-tools/pamvmcp-tools","secret":"<token>"}
+# The minter's token reads nothing: a leak of it is a leak of the right to ask
+# for tokens of this one account, which the cluster's audit log shows.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pamvmcp-minter
+  namespace: pamvmcp-tools
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pamvmcp-minter
+  namespace: pamvmcp-tools
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [pamvmcp-tools]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pamvmcp-minter
+  namespace: pamvmcp-tools
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pamvmcp-minter
+subjects:
+  - kind: ServiceAccount
+    name: pamvmcp-minter
+    namespace: pamvmcp-tools

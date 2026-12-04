@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAMVMCP — Privileged Access Management for AI agents</title>
+<style nonce="__CSP_NONCE__">
+  :root {
+    color-scheme: dark;
+    --bg: #050705; --fg: #2eff7b; --fg-glow: rgba(46,255,123,.35);
+    --fg-white: #eaffea; --fg-white-glow: rgba(234,255,234,.35);
+    --fg-cyan: #4be0e0; --fg-cyan-glow: rgba(75,224,224,.35);
+    --fg-red: #ff4d4d; --fg-red-glow: rgba(255,77,77,.45);
+    --fg-amber: #ffcf55; --fg-amber-glow: rgba(255,207,85,.4);
+    --rule: #123c1f; --input-bg: #041407; --focus-bg: #0a2a12; --fg-dim: #2f7d4a;
+    --scanline: rgba(0,0,0,.22);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.35 "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+    text-shadow: 0 0 5px var(--fg-glow); display: flex; justify-content: center;
+  }
+  body::after { content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg, var(--scanline) 0 1px, transparent 1px 3px); }
+  #term { width: 100%; max-width: 980px; padding: 12px 16px; white-space: pre-wrap; }
+  a, .green { color: var(--fg); }
+  .white { color: var(--fg-white); text-shadow: 0 0 5px var(--fg-white-glow); }
+  .cyan  { color: var(--fg-cyan); text-shadow: 0 0 5px var(--fg-cyan-glow); }
+  .red   { color: var(--fg-red); text-shadow: 0 0 5px var(--fg-red-glow); }
+  .amber { color: var(--fg-amber); text-shadow: 0 0 5px var(--fg-amber-glow); }
+  .dim   { color: var(--fg-dim); }
+  .blink { animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .row { display: flex; justify-content: space-between; }
+  hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 1px 8px 1px 0; font-weight: normal; white-space: nowrap; vertical-align: top; }
+  th { color: var(--fg-white); }
+  td.detail { white-space: normal; word-break: break-word; }
+  tr.sel td { background: var(--focus-bg); }
+  input, select, textarea {
+    font: inherit; color: var(--fg); background: var(--input-bg);
+    border: 0; border-bottom: 1px solid var(--fg); outline: none; padding: 0 2px;
+    text-shadow: inherit; caret-color: var(--fg);
+  }
+  textarea { border: 1px solid var(--rule); width: 100%; height: 6em; }
+  select { border: 1px solid var(--rule); }
+  input:focus, select:focus, textarea:focus { background: var(--focus-bg); outline: 1px solid var(--fg-cyan); }
+  input.opt { width: 3ch; text-align: center; text-transform: uppercase; }
+  .fkeys { color: var(--fg-cyan); margin-top: 8px; }
+  .khint { color: var(--fg-dim); margin-top: 2px; font-size: .9em; }
+  .msg { min-height: 1.3em; color: var(--fg-white); margin-top: 6px; }
+  .msg.err { color: var(--fg-red); }
+  label { display: block; }
+  .indent { margin-left: 4ch; }
+  .once { border: 1px dashed var(--fg-amber); padding: 4px 8px; margin: 6px 0; word-break: break-all; }
+  .scroll { max-height: 55vh; overflow: auto; border: 1px solid var(--rule); padding: 4px 8px; margin: 6px 0; word-break: break-word; }
+</style>
+</head>
+<body>
+<div id="term" tabindex="-1"></div>
+<script nonce="__CSP_NONCE__">
+'use strict';
+// ---------------------------------------------------------------------------
+// PAMvMCP console — an AS/400 / 5250-style terminal over the REST API.
+// Everything here is a screen: render() paints the current one, keys() routes
+// Enter / Esc / F-keys / arrows. The key never leaves sessionStorage; every
+// API call carries it as X-API-Key. Secrets are typed into password fields
+// and never displayed back; a token the server returns ONCE is shown once.
+// ---------------------------------------------------------------------------
+const term = document.getElementById('term');
+const S = { key: sessionStorage.getItem('pam.key') || '', me: null, screen: 'signon', stack: [], msg: '', err: false, data: {}, sel: 0, once: null, kill: null };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = (s, n) => { s = String(s ?? ''); return s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length); };
+const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
+const can = c => !!(S.me && S.me.capabilities && S.me.capabilities.includes(c));
+
+async function api(method, path, body) {
+  // Relative to the page (gap G65): behind a proxy that serves PAMvMCP under a
+  // path, '/api/…' would leave the prefix; 'api/…' keeps it.
+  const r = await fetch(path.replace(/^\//, ''), { method, headers: Object.assign({ 'X-API-Key': S.key }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  let j = null; try { j = await r.json(); } catch (_) { j = null; }
+  if (!r.ok) { const e = new Error((j && j.error) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+function say(m, err) { S.msg = m; S.err = !!err; render(); }
+function go(screen, data) { S.stack.push({ screen: S.screen, data: S.data, sel: S.sel }); S.screen = screen; S.data = data || {}; S.sel = 0; S.msg = ''; S.err = false; S.once = null; load(); }
+function back() { const p = S.stack.pop(); if (!p) { S.screen = 'menu'; S.data = {}; } else { S.screen = p.screen; S.data = p.data; S.sel = p.sel; } S.msg = ''; S.err = false; S.once = null; load(); }
+
+// --- screens: load fetches, render paints ----------------------------------
+const screens = {
+  signon: {
+    load() { render(); },
+    render() {
+      return header('Sign On') + `
+
+                 <span class="white">PAMvMCP — Privileged Access Management for AI agents</span>
+                 <span class="dim">Humans administer, approve and audit. Agents connect elsewhere.</span>
+
+                 Access key . . . . . . <input type="password" id="f-key" size="44" autocomplete="off">
+
+                 <span class="dim">Your PAM_API_KEY, or the token an administrator minted for you.</span>
+` + msg() + fkeys('Enter=Sign on');
+    },
+    enter() { const k = document.getElementById('f-key').value.trim(); if (!k) return say('Key required', true); S.key = k; sessionStorage.setItem('pam.key', k); api('GET', '/api/me').then(me => { S.me = me; S.stack = []; S.screen = 'menu'; S.data = {}; load(); }).catch(() => { S.key = ''; sessionStorage.removeItem('pam.key'); say('Sign on failed: not authorized', true); }); }
+  },
+
+  menu: {
+    // The menu refreshes the kill-switch state so the banner is current on
+    // every return to it; the state is read, never assumed.
+    async load() { try { S.kill = await api('GET', '/api/killswitch'); } catch (_) { S.kill = null; } render(); },
+    items() {
+      const it = [];
+      if (can('read_inventory')) it.push(['1', 'Work with Targets', 'targets']);
+      if (can('manage_agents')) it.push(['2', 'Work with Agents', 'agents']);
+      if (can('manage_users')) it.push(['3', 'Work with Users', 'users']);
+      if (can('approve')) it.push(['4', 'Approve Agent Tool Calls', 'approvals']);
+      if (can('read_audit')) it.push(['5', 'Display Audit Trail', 'audit']);
+      if (can('read_audit')) it.push(['6', 'Display Agent Runs', 'runs']);
+      if (can('read_audit')) it.push(['7', 'Evaluate Policy', 'evalpolicy']);
+      if (can('approve')) it.push(['8', 'Emergency Stop', 'killswitch']);
+      if (can('read_audit')) it.push(['9', 'Display Agent Risk', 'risk']);
+      if (can('read_audit')) it.push(['10', 'Access Reviews', 'reviews']);
+      if (can('manage_agents')) it.push(['11', 'Discover Agents (Kubernetes)', 'discovery']);
+      if (can('read_audit')) it.push(['12', 'Display SIEM Export', 'siem']);
+      if (can('read_audit')) it.push(['13', 'Posture and Evidence Packs', 'posture']);
+      if (can('read_audit')) it.push(['16', 'Display Agent Activity', 'activity']);
+      // Phase 52: a human proves who they are at an issuer that declares
+      // sign-in, in this browser. The bootstrap key is offered nothing.
+      if (S.me && (S.me.signin_issuers || []).length) it.push(['14', 'Prove Sign-in', 'prove']);
+      // Phase 53: the logins of one's own, for an account one proved.
+      if (S.me && (S.me.subjects || []).some(b => b.made === 'proven')) it.push(['15', 'Work with My Logins', 'mylogins']);
+      it.push(['90', 'Sign off', 'signoff']);
+      return it;
+    },
+    render() {
+      const rows = this.items().map(([n, t]) => `     ${pad(n, 3)} ${t}`).join('\n');
+      return header('PAMvMCP Main Menu') + `
+ Select one of the following:
+
+${rows}
+
+ Selection or command
+ ===> <input id="f-sel" size="20" autocomplete="off">
+` + msg() + fkeys('F3=Exit   F5=Refresh');
+    },
+    enter() { const v = document.getElementById('f-sel').value.trim(); const hit = this.items().find(i => i[0] === v); if (!hit) return say('Invalid selection', true); if (hit[2] === 'signoff') return signoff(); if (hit[2] === 'prove') return prove(); go(hit[2]); }
+  },
+
+  targets: {
+    async load() { try { S.data.rows = await api('GET', '/api/targets'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((t, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td>${t.disabled_at ? '<span class="red">DISABLED</span>' : 'active'}</td><td class="detail">${esc(t.kind === 'mcp' ? t.url : t.kind === 'http' ? t.url + '  [' + (t.allow || []).join(', ') + ']' : t.kind === 'k8s' || t.kind === 'winrm' ? t.url + (t.ca ? '  [CA pinned]' : '  [system roots]') : t.host + ':' + t.port + (t.database ? '/' + t.database : '') + (t.kind === 'mssql' ? (t.ca ? '  [CA pinned]' : '  [system roots]') : ''))}</td></tr>`).join('');
+      return header('Work with Targets') + `
+ Type options, press Enter.
+   2=Credentials   3=Grants   4=Delete   5=Display   6=OAuth login   7=Upstream tools   8=Pin upstream   9=Disable/Enable
+<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Kind</th><th>State</th><th>Address</th></tr>${rows}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return;
+      const t = S.data.rows[o.i];
+      switch (o.v) {
+        case '2': return go('credentials', { target: t });
+        case '3': return go('grants', { target: t });
+        case '4': if (!can('manage_targets')) return say('Not authorized', true); if (!confirm(`Delete target ${t.name} and its credentials and grants?`)) return; try { await api('DELETE', `/api/targets/${t.id}`); say(`Target ${t.name} deleted`); this.load(); } catch (e) { say(e.message, true); } return;
+        case '5': return go('display', { title: 'Display Target', obj: t });
+        case '7': return go('upstreamtools', { target: t });
+        // A stop for one target (Phase 46): absent for every agent until enabled; nothing is deleted.
+        case '9': {
+          if (!can('approve')) return say('Not authorized', true);
+          const stop = !t.disabled_at;
+          const reason = prompt(stop ? `Reason for disabling ${t.name} (it becomes absent for every agent; nothing is deleted):` : `Reason for enabling ${t.name} (disabled by ${t.disabled_by || '?'}: ${t.disabled_reason || ''}):`);
+          if (reason === null) return;
+          if (stop && !reason.trim()) return say('A reason is required to disable a target', true);
+          try { await api('POST', `/api/targets/${t.id}/${stop ? 'disable' : 'enable'}`, { reason }); say(`Target ${t.name} ${stop ? 'DISABLED' : 'enabled'}`); this.load(); } catch (e) { say(e.message, true); }
+          return;
+        }
+        // An upstream that needs a login (Phase 48): PAMvMCP becomes its OAuth client; a human consents at the URL shown.
+        case '6': {
+          if (!can('manage_targets')) return say('Not authorized', true);
+          if (t.kind !== 'mcp' && t.kind !== 'http') return say('An OAuth login is for an mcp or http target', true);
+          // Phase 53: a per-user login is its human's own act, and a consent
+          // completes only in the browser that started it.
+          if (t.user_login) return say(`${t.name} takes each user's own login: each user connects theirs (main menu 15, Work with My Logins)`, true);
+          const body = {};
+          const cid = prompt('Client id registered at the authorization server (leave empty to let PAMvMCP register itself):', ''); if (cid === null) return;
+          if (cid.trim()) { body.client_id = cid.trim(); const sec = prompt('Client secret (leave empty for a public client):', ''); if (sec === null) return; if (sec) body.client_secret = sec; }
+          try {
+            const r = await api('POST', `/api/targets/${t.id}/oauth/start`, body);
+            if (!confirm(`Consent at ${r.authorization_server} now, in this browser, with the account every agent of ${t.name} will use. The login completes only in this browser.`)) return;
+            location.assign(r.authorization_url);
+          } catch (e) { say(e.message, true); }
+          return;
+        }
+        case '8': { if (t.kind !== 'mcp') return say('Only an mcp target can be pinned', true); const pin = {}; if (t.user_login) { const u = prompt(`${t.name} takes each user's own login. Whose connection lists its tools (the token's sub):`); if (u === null) return; pin.user = u.trim(); const iss = prompt(`Issuer ${pin.user} signs in at (leave blank while only one is declared delegation: user):`, ''); if (iss === null) return; if (iss.trim()) pin.issuer = iss.trim(); } try { const r = await api('POST', `/api/targets/${t.id}/pin`, t.user_login ? pin : undefined); say(`Pinned ${r.pinned.length} tool(s), skipped ${r.skipped}`); } catch (e) { say(e.message, true); } return; }
+        default: say('Invalid option', true);
+      }
+    },
+    create() { if (!can('manage_targets')) return say('Not authorized', true); go('createtarget'); }
+  },
+
+  createtarget: {
+    load() { render(); },
+    render() {
+      return header('Create Target') + `
+ Type choices, press Enter.
+
+   Name . . . . . . . . <input id="f-name" size="30" autocomplete="off">   <span class="dim">lowercase, digits, hyphens</span>
+   Kind . . . . . . . . <select id="f-kind"><option value="ssh">ssh</option><option value="postgres">postgres</option><option value="mssql">mssql</option><option value="mcp">mcp</option><option value="http">http</option><option value="k8s">k8s</option><option value="winrm">winrm</option></select>
+   Host (ssh/pg/mssql)  <input id="f-host" size="40" autocomplete="off">
+   Port (ssh/pg/mssql)  <input id="f-port" size="6" autocomplete="off">   <span class="dim">blank = 22 for ssh, 5432 for postgres, 1433 for mssql</span>
+   Database (pg/mssql)  <input id="f-db" size="30" autocomplete="off">
+   URL (mcp/http/k8s/winrm) <input id="f-url" size="60" autocomplete="off">   <span class="dim">https://…/mcp, an http API's base, a k8s API server https://host:6443, or WinRM https://host:5986/wsman</span>
+   Allow (http) . . . . <textarea id="f-allow" autocomplete="off"></textarea>
+   <span class="dim">One METHOD /path/pattern per line, e.g. GET /v1/items/*   (* = one segment, a final ** = the subtree)</span>
+   CA (k8s/winrm/mssql) <textarea id="f-ca" autocomplete="off"></textarea>
+   <span class="dim">The cluster's, the host's or the database server's CA, PEM; blank trusts the system roots</span>
+` + msg() + fkeys('Enter=Create   F12=Cancel');
+    },
+    async enter() {
+      const kind = v('f-kind'); const body = { name: v('f-name'), kind };
+      if (kind === 'mcp') { body.url = v('f-url'); }
+      else if (kind === 'http') { body.url = v('f-url'); body.allow = document.getElementById('f-allow').value.split('\n').map(s => s.trim()).filter(Boolean); }
+      else if (kind === 'k8s' || kind === 'winrm') { body.url = v('f-url'); const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; }
+      else { body.host = v('f-host'); if (v('f-port')) body.port = parseInt(v('f-port'), 10); if (kind === 'postgres' || kind === 'mssql') body.database = v('f-db'); if (kind === 'mssql') { const ca = document.getElementById('f-ca').value.trim(); if (ca) body.ca = ca + '\n'; } }
+      try { const t = await api('POST', '/api/targets', body); back(); say(`Target ${t.name} created (id ${t.id})`); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  credentials: {
+    async load() { try { S.data.rows = await api('GET', `/api/targets/${S.data.target.id}/credentials`); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((c, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(c.id)}</td><td>${esc(c.username || '—')}</td><td>${esc(c.kind)}</td><td>${esc(c.kind === 'oauth_login' ? (c.connected_at ? 'connected' : 'PENDING') + (c.for_user ? ' for ' + c.for_user : '') : c.header_name || c.template || '')}</td><td>${esc(c.created_at)}</td><td>${esc(c.rotated_at || '—')}</td></tr>`).join('');
+      return header(`Work with Credentials — ${esc(S.data.target.name)}`) + `
+ Type options, press Enter.          <span class="dim">Secrets are vaulted and never displayed.</span>
+   4=Delete (an OAuth login is revoked at its server too)   5=Display   7=Rotate on the target (password only)
+<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Kind</th><th>Header/Template/Login</th><th>Created</th><th>Rotated</th></tr>${rows}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const c = S.data.rows[o.i];
+      if (o.v === '5') return go('display', { title: `Display Credential ${c.id}`, obj: c });
+      if (o.v === '7') {
+        if (!can('manage_credentials')) return say('Not authorized', true);
+        if (!confirm(`Rotate the password of ${c.username} on ${S.data.target.name}? The target and the vault both change; the new password is never shown.`)) return;
+        try { await api('POST', `/api/credentials/${c.id}/rotate`); say(`Password of ${c.username} rotated and verified`); this.load(); } catch (e) { say(e.message, true); }
+        return;
+      }
+      if (o.v !== '4') return say('Invalid option', true); if (!can('manage_credentials')) return say('Not authorized', true); if (!confirm(`Delete credential ${c.id}?`)) return; try { await api('DELETE', `/api/credentials/${c.id}`); say('Credential deleted'); this.load(); } catch (e) { say(e.message, true); }
+    },
+    create() { if (!can('manage_credentials')) return say('Not authorized', true); go('createcred', { target: S.data.target }); }
+  },
+
+  createcred: {
+    load() { render(); },
+    render() {
+      const t = S.data.target;
+      const kinds = t.kind === 'ssh' ? '<option value="password">password</option><option value="ssh_key">ssh_key</option><option value="ssh_ca">ssh_ca</option>'
+        : t.kind === 'postgres' ? '<option value="password">password</option><option value="ephemeral_role">ephemeral_role</option>'
+        : t.kind === 'k8s' ? '<option value="bearer">bearer</option>'
+        : t.kind === 'winrm' || t.kind === 'mssql' ? '<option value="password">password</option>'
+        : '<option value="bearer">bearer</option><option value="header">header</option>';
+      return header(`Create Credential — ${esc(t.name)}`) + `
+ Type choices, press Enter.
+
+   Kind . . . . . . . . <select id="f-kind">${kinds}</select>
+   Username . . . . . . <input id="f-user" size="30" autocomplete="off">   <span class="dim">the account (ssh), the database role (postgres), the service account (k8s), a local Windows account (winrm), or a SQL login (mssql)</span>
+   Header name  . . . . <input id="f-hdr" size="30" autocomplete="off">   <span class="dim">header kind only, e.g. X-Api-Key</span>
+   Template . . . . . . <input id="f-tpl" size="30" autocomplete="off">   <span class="dim">ephemeral_role: the role each call's login joins; mssql: the read-only user read_only runs as</span>
+   Secret . . . . . . . <textarea id="f-secret" autocomplete="off"></textarea>
+   <span class="dim">Paste a password, a PEM private key, or a bearer (for k8s, the service account's token). It is sealed in the vault on Enter.</span>
+   <span class="dim">ssh_ca: the certificate authority's private key; Username is the principal. Hosts trust its public key.</span>
+` + msg() + fkeys('Enter=Create   F12=Cancel');
+    },
+    async enter() {
+      const body = { kind: v('f-kind'), secret: document.getElementById('f-secret').value };
+      if (v('f-user')) body.username = v('f-user'); if (v('f-hdr')) body.header_name = v('f-hdr'); if (v('f-tpl')) body.template = v('f-tpl');
+      try {
+        const c = await api('POST', `/api/targets/${S.data.target.id}/credentials`, body); back();
+        if (c && c.public_key) return go('display', { title: 'CA Public Key — install on hosts as TrustedUserCAKeys', obj: { id: c.id, principal: c.username, public_key: c.public_key } });
+        say('Credential created');
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
+  grants: {
+    async load() { try { S.data.rows = await api('GET', `/api/targets/${S.data.target.id}/grants`); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const k8s = S.data.target.kind === 'k8s';
+      const rows = (S.data.rows || []).map((g, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(g.id)}</td><td>${esc(g.agent)}</td>${k8s ? `<td>${esc((g.namespaces || []).join(','))}</td>` : ''}<td class="${g.expires_at ? 'amber' : ''}">${esc(g.expires_at || 'standing')}</td><td>${esc(g.granted_by || '—')}</td><td>${esc(g.last_used_at || '—')}</td><td>${esc(g.created_at)}</td></tr>`).join('');
+      return header(`Work with Grants — ${esc(S.data.target.name)}`) + `
+ Type options, press Enter.          <span class="dim">A grant is the only path from an agent to this target.</span>
+   4=Delete   5=Display
+<table><tr><th>Opt</th><th>Id</th><th>Agent</th>${k8s ? '<th>Namespaces</th>' : ''}<th>Expires</th><th>Granted by</th><th>Last used</th><th>Created</th></tr>${rows}</table>
+
+   Grant agent . . . . . <input id="f-agent" size="30" autocomplete="off">   <span class="dim">F6 to add</span>
+   Minutes . . . . . . . <input id="f-minutes" size="6" value="0" autocomplete="off">   <span class="dim">0 = standing; otherwise the grant expires on its own</span>
+   Justification . . . . <input id="f-just" size="50" autocomplete="off">${k8s ? `
+   Namespaces . . . . . <input id="f-ns" size="50" autocomplete="off">   <span class="dim">required for k8s: comma-separated; the only namespaces the agent may reach</span>` : ''}
+` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Add grant   F12=Cancel') + hint();
+    },
+    async enter() { const o = opts(); if (!o) return this.create(); const g = S.data.rows[o.i]; try { switch (o.v) { case '4': await api('DELETE', `/api/grants/${g.id}`); say('Grant deleted'); break; case '5': return go('display', { title: 'Display Grant', obj: g }); default: return say('Invalid option', true); } this.load(); } catch (e) { say(e.message, true); } },
+    async create() { const a = v('f-agent'); if (!a) return say('Agent name required', true); if (!can('manage_agents')) return say('Not authorized', true); const m = parseInt(v('f-minutes') || '0', 10); if (isNaN(m) || m < 0) return say('Minutes must be 0 or more', true); const body = { agent: a, expires_in_minutes: m, justification: v('f-just') }; if (S.data.target.kind === 'k8s') body.namespaces = v('f-ns').split(/[\s,]+/).filter(Boolean); try { await api('POST', `/api/targets/${S.data.target.id}/grants`, body); say(m > 0 ? `Granted ${a} for ${m} minutes` : `Granted ${a}`); this.load(); } catch (e) { say(e.message, true); } }
+  },
+
+  upstreamtools: {
+    async load() { try { S.data.rows = await api('GET', `/api/targets/${S.data.target.id}/tools`); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map(p => `<tr><td>${esc(S.data.target.name)}__${esc(p.tool_name)}</td><td>${esc(p.hash.slice(0, 16))}</td><td>${esc(p.pinned_at)}</td><td>${esc(p.pinned_by)}</td><td class="detail">${esc(p.description)}</td></tr>`).join('');
+      return header(`Upstream Tools — ${esc(S.data.target.name)}`) + `
+ <span class="dim">Pinned as approved. A tool the upstream changes afterwards is hidden until re-pinned (option 8 on Targets).</span>
+<table><tr><th>Brokered name</th><th>Pin</th><th>Pinned at</th><th>By</th><th>Description</th></tr>${rows || '<tr><td colspan="5" class="dim">No pinned tools. Add a credential, then pin.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() {}
+  },
+
+  agents: {
+    async load() { try { S.data.rows = await api('GET', '/api/agents'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((a, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(a.id)}</td><td>${esc(a.name)}</td><td>${esc(a.owner)}</td><td>${esc((a.issuer ? 'jwt' : 'key') + (a.dpop_required ? '+dpop' : ''))}</td><td>${esc(a.kind || '—')}</td><td>${esc(a.environment || '—')}</td><td class="${a.status !== 'active' ? 'red' : ''}">${esc((a.status || 'active').toUpperCase())}</td><td>${esc(a.expires_at || 'never')}</td><td>${esc(a.last_used_at || '—')}</td></tr>`).join('');
+      return header('Work with Agents') + `
+ Type options, press Enter.
+   2=Change owner   3=Kill   4=Delete   5=Display   6=Rotate key   7=Retire   8=Disable   9=Enable
+<table><tr><th>Opt</th><th>Id</th><th>Name</th><th>Owner</th><th>Identity</th><th>Kind</th><th>Env</th><th>State</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
+` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const a = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '2': return go('agentowner', { agent: a });
+          case '3': { const reason = prompt(`Kill agent ${a.name}? Its key stops at once on every replica and its parked calls are withdrawn. Reason:`); if (reason === null) return; if (!reason.trim()) return say('Reason required', true); const r = await api('POST', `/api/agents/${a.id}/kill`, { reason }); say(`Agent ${a.name} killed — ${r.parked_withdrawn} parked calls withdrawn`); break; }
+          case '4': if (!confirm(`Delete agent ${a.name}? Prefer Disable while investigating.`)) return; await api('DELETE', `/api/agents/${a.id}`); say(`Agent ${a.name} deleted`); break;
+          case '5': return go('display', { title: 'Display Agent', obj: a });
+          case '6': { if (!confirm(`Rotate the key of ${a.name}? The current key stops working at once.`)) return; const r = await api('POST', `/api/agents/${a.id}/rotate`); S.once = { label: `New key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; break; }
+          case '7': { if (!confirm(`Retire agent ${a.name}? This is final: its key dies, its grants and parked calls go, the name is never reused.`)) return; const r = await api('POST', `/api/agents/${a.id}/retire`); say(`Agent ${a.name} retired — ${r.grants_removed} grants removed, ${r.parked_withdrawn} parked calls withdrawn`); break; }
+          case '8': await api('POST', `/api/agents/${a.id}/disable`); say(`Agent ${a.name} disabled — its next call is refused`); break;
+          case '9': await api('POST', `/api/agents/${a.id}/enable`); say(`Agent ${a.name} enabled`); break;
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    },
+    create() { go('createagent'); }
+  },
+
+  createagent: {
+    load() { render(); },
+    render() {
+      return header('Create Agent') + `
+ Type choices, press Enter.
+
+   Name . . . . . . . . <input id="f-name" size="30" autocomplete="off">   <span class="dim">lowercase, digits, hyphens</span>
+   Owner  . . . . . . . <input id="f-owner" size="30" autocomplete="off">   <span class="dim">an existing user; may never approve this agent's calls</span>
+   Expires in days  . . <input id="f-days" size="5" value="90" autocomplete="off">   <span class="dim">0 = never</span>
+   Purpose  . . . . . . <input id="f-purpose" size="50" autocomplete="off">   <span class="dim">what it is for (shown in listings)</span>
+   Kind . . . . . . . . <input id="f-kind" size="20" autocomplete="off">   <span class="dim">client family: claude-code, cursor, custom … (policy: caller.agent_kind)</span>
+   Environment  . . . . <input id="f-env" size="20" autocomplete="off">   <span class="dim">prod, staging … (policy: caller.environment)</span>
+   Issuer . . . . . . . <input id="f-issuer" size="50" autocomplete="off">   <span class="dim">optional: bind to a workload identity instead of a key (a configured issuer)</span>
+   Subject  . . . . . . <input id="f-subject" size="50" autocomplete="off">   <span class="dim">the token's sub, e.g. system:serviceaccount:agents:deployer</span>
+   Client . . . . . . . <input id="f-client" size="50" autocomplete="off">   <span class="dim">instead of Subject, for an issuer declared delegation: user (the tokens are a human's; this is the client they are issued to)</span>
+   Actor issuer . . . . <input id="f-actor-issuer" size="50" autocomplete="off">   <span class="dim">with Client, when the tokens name the agent at another issuer (act.iss); blank when it is the issuer's own</span>
+   DPoP key (jkt) . . . <input id="f-dpop-jkt" size="50" autocomplete="off">   <span class="dim">optional: the RFC 7638 thumbprint of the agent's proof key; every request must then prove it (a bound agent proves the key its token names: type "token")</span>
+` + msg() + fkeys('Enter=Create   F12=Cancel');
+    },
+    async enter() {
+      try { const r = await api('POST', '/api/agents', { name: v('f-name'), owner: v('f-owner'), expires_in_days: parseInt(v('f-days') || '0', 10), purpose: v('f-purpose'), kind: v('f-kind'), environment: v('f-env'), identity: v('f-issuer') ? { issuer: v('f-issuer'), subject: v('f-subject'), client: v('f-client'), actor_issuer: v('f-actor-issuer') } : undefined, dpop: v('f-dpop-jkt') ? (v('f-dpop-jkt') === 'token' ? { required: true } : { required: true, jkt: v('f-dpop-jkt') }) : undefined }); back(); if (r.key) { S.once = { label: `Agent key for ${r.agent.name} — shown ONCE, hand it to the agent now`, value: r.key }; } else { say(`Agent ${r.agent.name} bound to ${r.agent.issuer} — it authenticates with that issuer's tokens; there is no key`); } render(); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  agentowner: {
+    load() { render(); },
+    render() {
+      const a = S.data.agent || {};
+      return header('Change Agent Owner') + `
+ Type choices, press Enter.
+
+   Agent  . . . . . . . ${esc(a.name)}
+   Current owner  . . . ${esc(a.owner)}
+   New owner  . . . . . <input id="f-owner" size="30" autocomplete="off">   <span class="dim">an existing user; four-eyes follows the new owner</span>
+` + msg() + fkeys('Enter=Change   F12=Cancel');
+    },
+    async enter() {
+      const a = S.data.agent || {};
+      try { await api('POST', `/api/agents/${a.id}/owner`, { owner: v('f-owner') }); back(); say(`Owner of ${a.name} changed`); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  users: {
+    async load() { try { S.data.rows = await api('GET', '/api/users'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((u, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(','))}</td><td class="detail">${esc((u.subjects || []).map(b => `${b.subject} (${b.made || 'stated'})`).join(', ') || '—')}</td><td>${esc(u.created_at)}</td></tr>`).join('');
+      return header('Work with Users') + `
+ Type options, press Enter.          <span class="dim">A human bound to the subject they sign in with may not approve the calls made for them. (proven) = they signed in as it; (stated) = an administrator said so.</span>
+   4=Delete   5=Display   6=Rotate token   7=Bind subject   8=Unbind subject
+<table><tr><th>Opt</th><th>Id</th><th>Username</th><th>Role</th><th>Groups</th><th>Signs in as</th><th>Created</th></tr>${rows}</table>
+` + once() + msg() + fkeys('F3=Exit   F5=Refresh   F6=Create   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const u = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '4': { if (!confirm(`Delete user ${u.username}? The agents they own are suspended.`)) return; const r = await api('DELETE', `/api/users/${u.id}`); say(`User deleted; ${r.agents_suspended} agent(s) suspended`); break; }
+          case '5': return go('display', { title: `Display User — ${u.username}`, obj: u });
+          case '6': { if (!confirm(`Rotate the token of ${u.username}? The current token stops working at once.`)) return; const r = await api('POST', `/api/users/${u.id}/rotate`); S.once = { label: `New token for ${r.user.username} — shown ONCE`, value: r.token }; break; }
+          case '7': {
+            const known = (u.subjects || [])[0];
+            const issuer = prompt(`Issuer ${u.username} signs in at (one declared delegation: user):`, known ? known.issuer : ''); if (issuer === null) return; if (!issuer.trim()) return say('An issuer is required', true);
+            const subject = prompt(`Subject (the token's sub) of ${u.username} at that issuer, exactly as issued:`); if (subject === null) return; if (!subject) return say('A subject is required', true);
+            await api('POST', `/api/users/${u.id}/subjects`, { issuer: issuer.trim(), subject }); say(`${u.username} is bound to that subject; they may not approve the calls made for it`); break;
+          }
+          case '8': {
+            const bound = u.subjects || []; if (!bound.length) return say(`${u.username} is bound to no subject`, true);
+            let b = bound[0];
+            if (bound.length > 1) { const id = prompt(`Binding to remove (${bound.map(x => `${x.id}=${x.subject}`).join('   ')}):`); if (id === null) return; b = bound.find(x => String(x.id) === id.trim()); if (!b) return say('No such binding of this user', true); }
+            if (!confirm(`Unbind ${u.username} from ${b.subject} at ${b.issuer}? They may again approve calls made for that subject.`)) return;
+            await api('DELETE', `/api/users/${u.id}/subjects/${b.id}`); say('Unbound'); break;
+          }
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    },
+    create() { go('createuser'); }
+  },
+
+  createuser: {
+    load() { render(); },
+    render() {
+      return header('Create User') + `
+ Type choices, press Enter.
+
+   Username . . . . . . <input id="f-name" size="30" autocomplete="off">
+   Role . . . . . . . . <select id="f-role"><option>approver</option><option>auditor</option><option>admin</option></select>
+   Groups . . . . . . . <input id="f-groups" size="40" autocomplete="off">   <span class="dim">comma-separated approver groups, e.g. sre-oncall</span>
+` + msg() + fkeys('Enter=Create   F12=Cancel');
+    },
+    async enter() {
+      const groups = v('f-groups').split(',').map(s => s.trim()).filter(Boolean);
+      try { const r = await api('POST', '/api/users', { username: v('f-name'), role: v('f-role'), groups }); back(); S.once = { label: `Token for ${r.user.username} — shown ONCE`, value: r.token }; render(); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  approvals: {
+    async load() { try { S.data.rows = await api('GET', '/api/approvals'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((p, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(p.call_id.slice(0, 12))}</td><td>${esc(p.agent)}</td><td>${esc(p.owner)}</td><td>${esc(p.user ? p.user + (p.user_account ? ` (${p.user_account})` : '') : '—')}</td><td>${esc(p.tool)}</td><td class="detail">${esc(p.plan ? `PLAN, in the agent's words: "${p.plan.purpose}" · ${p.plan.steps.length} step(s), ${p.plan.steps.filter(x => x.needs_approval).length} covered by this approval, for ${p.plan.minutes} min · 5=Display shows every step` : JSON.stringify(p.args))}${p.agent_purpose ? `<br><span class="dim">registered purpose: "${esc(p.agent_purpose)}"</span>` : ''}</td><td>${esc((p.approvers || []).join(','))}</td><td class="amber">${esc(p.expires_at)}</td></tr>`).join('');
+      return header('Approve Agent Tool Calls') + `
+ Type options, press Enter.          <span class="dim">You may not approve a call from an agent you own, nor one made for you.</span>
+   1=Approve   2=Deny   5=Display
+<table><tr><th>Opt</th><th>Call</th><th>Agent</th><th>Owner</th><th>For user</th><th>Tool</th><th>Arguments</th><th>Approvers</th><th>Expires</th></tr>${rows || '<tr><td colspan="9" class="dim">Nothing is waiting for a human.</td></tr>'}</table>
+
+   Reason . . . . . . . <input id="f-reason" size="60" autocomplete="off">   <span class="dim">the agent reads this on a deny</span>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const p = S.data.rows[o.i]; const reason = v('f-reason');
+      try {
+        switch (o.v) {
+          case '1': { const r = await api('POST', `/api/approvals/${p.call_id}/approve`, { reason }); say(`Approved — executed as ${r.status}; the agent collects the result`); break; }
+          case '2': await api('POST', `/api/approvals/${p.call_id}/deny`, { reason }); say('Denied'); break;
+          case '5': return go('display', { title: 'Display Pending Call', obj: p });
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
+  audit: {
+    async load() { try { S.data.rows = await api('GET', '/api/audit?limit=200'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const f = (S.data.filter || '').toLowerCase();
+      const rows = (S.data.rows || []).filter(e => !f || (e.actor + ' ' + e.action + ' ' + e.detail).toLowerCase().includes(f)).map(e => `<tr><td>${esc(e.ts.slice(0, 19).replace('T', ' '))}</td><td class="${/denied|refused|blocked|drifted|failed/.test(e.action) ? 'red' : ''}">${esc(e.action)}</td><td>${esc(e.actor)}</td><td class="detail">${esc(e.detail)}</td></tr>`).join('');
+      return header('Display Audit Trail') + `
+   Filter . . . . . . . <input id="f-filter" size="40" value="${esc(S.data.filter || '')}" autocomplete="off">   <span class="dim">Enter to apply; newest first, last 200</span>
+<table><tr><th>Time</th><th>Action</th><th>Actor</th><th>Detail</th></tr>${rows}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() { S.data.filter = v('f-filter'); render(); }
+  },
+
+  runs: {
+    async load() { try { S.data.rows = await api('GET', '/api/runs?limit=100'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.session_id.slice(0, 12))}</td><td>${esc(r.agent)}</td><td>${esc(r.owner)}</td><td>${esc(r.client || '—')}</td><td>${esc(r.events)}</td><td>${esc(r.executed)}</td><td class="${r.denied ? 'red' : ''}">${esc(r.denied)}</td><td class="${r.pending ? 'amber' : ''}">${esc(r.pending)}</td><td>${esc(r.last_at.slice(0, 19).replace('T', ' '))}</td></tr>`).join('');
+      return header('Display Agent Runs') + `
+ Type options, press Enter.          <span class="dim">One run = one MCP session or one credential's run (run.…), from the hash chain.</span>
+   5=Display
+<table><tr><th>Opt</th><th>Run</th><th>Agent</th><th>Owner</th><th>Client</th><th>Events</th><th>Ran</th><th>Denied</th><th>Pending</th><th>Last activity</th></tr>${rows || '<tr><td colspan="10" class="dim">No agent has called yet.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() { const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true); go('run', { run: S.data.rows[o.i] }); }
+  },
+
+  risk: {
+    async load() { try { S.data.rows = await api('GET', '/api/risk'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const top = r => (r.signals || []).slice(0, 3).map(s => `${s.action.split('.').pop()}×${s.count}`).join('  ') || '—';
+      const cls = l => l === 'high' ? 'red' : l === 'elevated' ? 'amber' : '';
+      const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.agent)}</td><td class="${cls(r.level)}">${esc(r.level)}</td><td>${esc(r.score)}</td><td>${esc(top(r))}</td></tr>`).join('');
+      return header('Display Agent Risk') + `
+ Type options, press Enter.          <span class="dim">Score over the rolling window: denials, failures, blocked commands, refusals, redactions.</span>
+   5=Display
+<table><tr><th>Opt</th><th>Agent</th><th>Level</th><th>Score</th><th>Top signals</th></tr>${rows || '<tr><td colspan="5" class="dim">No agents.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const r = S.data.rows[o.i];
+      const signals = (r.signals || []).map(s => `${s.action} ×${s.count} (weight ${s.weight}) = ${s.points}`).join('; ') || 'none';
+      go('display', { title: `Display Agent Risk — ${r.agent}`, obj: { agent: r.agent, level: r.level, score: r.score, since: r.since, signals } });
+    }
+  },
+
+  activity: {
+    async load() { try { S.data.act = await api('GET', '/api/activity'); S.data.rows = S.data.act.agents || []; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const a = S.data.act || {};
+      const cls = p => p === 'highest' ? 'red' : (p === 'high' || p === 'undetermined') ? 'amber' : '';
+      const rows = (S.data.rows || []).map((r, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(r.agent)}</td><td class="${cls(r.privilege)}">${esc(r.privilege)}</td><td>${esc(r.calls)}</td><td>${esc(r.calls ? r.last : '—')}</td><td>${esc((r.users || []).join(',') || '—')}</td><td class="detail">${esc((r.unused_tools || []).join(', ') || '—')}</td></tr>`).join('');
+      return header('Display Agent Activity') + `
+ Type options, press Enter.          <span class="dim">From the record, ${esc((a.since || '').slice(0, 10))} to ${esc((a.until || '').slice(0, 10))}: ${esc(a.calls || 0)} call(s).</span>
+   5=Display
+<table><tr><th>Opt</th><th>Agent</th><th>Privilege</th><th>Calls</th><th>Last use</th><th>For users</th><th>May call, did not</th></tr>${rows || '<tr><td colspan="7" class="dim">No agents.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F6=Least policy   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const r = S.data.rows[o.i];
+      const uses = (r.uses || []).map(u => `${u.tool}${u.target ? ' on ' + u.target : ''}${u.user ? ' for ' + u.user : ''}: ${u.outcome} x${u.calls}${u.rule ? ' (rule ' + u.rule + ')' : ''}`).join('; ') || 'none';
+      go('display', { title: `Display Agent Activity - ${r.agent}`, obj: { agent: r.agent, owner: r.owner || '', privilege: r.privilege, calls: r.calls, may_call: (r.may_call || []).join(', '), unused_tools: (r.unused_tools || []).join(', '), uses } });
+    },
+    async create() {
+      try {
+        const p = await api('GET', '/api/activity/policy');
+        go('display', { title: 'Least Policy - proposed, never applied', obj: { calls: p.calls, narrowed: p.narrowed, refused: p.refused, rehearsal: `${p.rehearsal.rows} row(s) replayed, ${p.rehearsal.changed} decision(s) changed`, policy: '\n' + p.policy.split('\n').map(l => ' '.repeat(21) + l).join('\n') } });
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
+  run: {
+    async load() { try { S.data.detail = await api('GET', `/api/runs/${encodeURIComponent(S.data.run.session_id)}`); S.data.rows = S.data.detail.events || []; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((e, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(e.ts.slice(11, 19))}</td><td class="${/denied|refused|expired/.test(e.action) ? 'red' : /pending/.test(e.action) ? 'amber' : ''}">${esc(e.action.replace('broker.', ''))}</td><td class="detail">${esc(e.detail)}</td><td>${esc(e.scope || '')}</td></tr>`).join('');
+      return header('Display Agent Run') + `
+   Run . . . . . . . ${esc(S.data.run.session_id)}
+   Agent . . . . . . ${esc(S.data.run.agent)}   owner ${esc(S.data.run.owner)}   client ${esc(S.data.run.client || '—')}
+   For user  . . . . ${esc((S.data.detail || {}).user || '— (the agent acted on its own)')}
+ Type options, press Enter.
+   5=Display result (an executed call, when session recording kept it)
+<table><tr><th>Opt</th><th>Time</th><th>Event</th><th>Detail</th><th>Scope</th></tr>${rows}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; if (o.v !== '5') return say('Invalid option', true);
+      const e = (S.data.rows || [])[o.i]; const m = e && /(?:^| )call:([0-9a-f]+)/.exec(e.detail || '');
+      if (!e || e.action !== 'broker.tool_call.executed' || !m) return say('Only an executed call has a recorded result', true);
+      go('result', { session: S.data.run.session_id, call: m[1] });
+    }
+  },
+
+  // One retained result (Phase 32): what the agent received, redacted and
+  // capped as it was, checked against the executed chain row. Every read is
+  // recorded under the reader.
+  result: {
+    async load() {
+      try { S.data.rec = await api('GET', `/api/runs/${encodeURIComponent(S.data.session)}/results/${encodeURIComponent(S.data.call)}`); S.data.miss = null; }
+      catch (e) { S.data.rec = null; S.data.miss = { status: e.status, msg: e.message }; }
+      render();
+    },
+    render() {
+      const r = S.data.rec;
+      const top = `
+   Run . . . . . . . ${esc(S.data.session)}
+   Call  . . . . . . ${esc(S.data.call)}`;
+      if (!r) {
+        const m = S.data.miss || {};
+        const refused = m.status === 409;
+        return header('Display Call Result') + top + `
+
+   <span class="${refused ? 'red' : 'amber'}">${refused ? 'RECORDING REFUSED' : 'NOT RECORDED'}</span>
+   <span class="dim">${esc(m.msg || '')}</span>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+      }
+      return header('Display Call Result') + top + `   tool ${esc(r.tool)}   agent ${esc(r.agent)}
+   Recorded  . . . . ${esc(String(r.recorded_at).slice(0, 19).replace('T', ' '))}   expires ${esc(String(r.expires_at).slice(0, 19).replace('T', ' '))}
+   Digest  . . . . . ${esc(r.result_sha256.slice(0, 16))}…  ${esc(r.result_bytes)} bytes  chain row ${esc(r.chain_id || '—')}   <span class="${r.verified ? 'white' : 'red'}">${r.verified ? 'VERIFIED' : 'NOT VERIFIED'}</span>
+<div class="scroll">${esc(resultText(r.result))}</div>
+<span class="dim">As the agent received it: redacted and capped. This read is recorded in the audit trail.</span>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() { back(); }
+  },
+
+  evalpolicy: {
+    load() { render(); },
+    render() {
+      const r = S.data.result;
+      const res = r ? `
+   Effect . . . . . . . <span class="${r.effect === 'allow' ? 'white' : 'red'}">${esc(r.effect)}</span>
+   Rule . . . . . . . . ${esc(r.rule_id || '—')}
+   Scope  . . . . . . . ${esc(r.scope || '—')}
+   Reason . . . . . . . ${esc(r.reason || '—')}
+` : '';
+      return header('Evaluate Policy') + `
+ Type choices, press Enter. Nothing runs: the verdict is the live policy's, as the broker would decide it.
+
+   Agent  . . . . . . . <input id="f-agent" size="30" value="${esc(S.data.agent || '')}" autocomplete="off">
+   Tool . . . . . . . . <input id="f-tool" size="30" value="${esc(S.data.tool || '')}" autocomplete="off">
+   Arguments (JSON) . . <input id="f-args" size="60" value="${esc(S.data.args || '{}')}" autocomplete="off">
+${res}` + msg() + fkeys('Enter=Evaluate   F12=Cancel');
+    },
+    async enter() {
+      S.data.agent = v('f-agent'); S.data.tool = v('f-tool'); S.data.args = v('f-args') || '{}';
+      let args; try { args = JSON.parse(S.data.args); } catch (_) { return say('Arguments must be a JSON object', true); }
+      if (!args || typeof args !== 'object' || Array.isArray(args)) return say('Arguments must be a JSON object', true);
+      try { S.data.result = await api('POST', '/api/policy/evaluate', { agent: S.data.agent, tool: S.data.tool, args }); say('Evaluated under the live policy; nothing ran'); } catch (e) { S.data.result = null; say(e.message, true); }
+    }
+  },
+
+  // Emergency Stop (Phase 22): one cluster-wide switch. STOP refuses every
+  // agent call, collection, withdrawal and decision on every replica within a
+  // second; RELEASE is a second, audited act. Both need a reason on record.
+  mylogins: {
+    async load() {
+      try {
+        const [targets, me] = await Promise.all([api('GET', '/api/targets'), api('GET', '/api/me')]);
+        S.me = me;
+        S.data.rows = targets.filter(t => t.user_login).map(t => ({ t, mine: (me.logins || []).find(l => l.target_id === t.id) }));
+        render();
+      } catch (e) { say(e.message, true); }
+    },
+    render() {
+      const rows = (S.data.rows || []).map(({ t, mine }, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(t.name)}</td><td>${esc(t.kind)}</td><td>${mine ? (mine.connected ? 'connected' : '<span class="amber">PENDING</span>') : '—'}</td><td class="detail">${esc(mine ? `${mine.subject} at ${mine.issuer}` : '')}</td></tr>`).join('');
+      return header('Work with My Logins') + `
+ Type options, press Enter.          <span class="dim">These targets take each user's own login. Yours is for the account you proved (Prove Sign-in) and completes only in this browser.</span>
+   1=Connect   4=Disconnect
+<table><tr><th>Opt</th><th>Target</th><th>Kind</th><th>My login</th><th>Account</th></tr>${rows || '<tr><td colspan="5" class="dim">No target takes each user\'s own login.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const { t, mine } = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '1': {
+            const proven = (S.me.subjects || []).filter(b => b.made === 'proven');
+            const body = { target: t.name };
+            if (proven.length > 1) { const pick = prompt(`The account this login is for:\n${proven.map((b, n) => `${n + 1}=${b.subject} at ${b.issuer}`).join('\n')}`, '1'); if (pick === null) return; const b = proven[Number(pick) - 1]; if (!b) return say('No such account', true); body.issuer = b.issuer; body.subject = b.subject; }
+            const r = await api('POST', '/api/me/logins', body);
+            if (!confirm(`Consent at ${r.authorization_server} now, in this browser, with your own account. Your agents' calls to ${t.name} will use it.`)) return;
+            return location.assign(r.authorization_url);
+          }
+          case '4': { if (!mine) return say('You have no login on this target', true); if (!confirm(`Disconnect your login on ${t.name}? It is revoked at its server.`)) return; await api('DELETE', `/api/me/logins/${mine.id}`); say('Disconnected'); break; }
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
+  killswitch: {
+    async load() { try { S.kill = await api('GET', '/api/killswitch'); } catch (e) { S.kill = null; say(e.message, true); return; } render(); },
+    render() {
+      const k = S.kill || {};
+      const state = k.engaged
+        ? `<span class="red">ENGAGED</span> by ${esc(k.by || '?')} at ${esc(k.at || '?')} — ${esc(k.reason || '')}`
+        : `released${k.by ? ` <span class="dim">(last released by ${esc(k.by)} at ${esc(k.at)} — ${esc(k.reason || '')})</span>` : ''}`;
+      return header('Emergency Stop') + `
+ Kill switch . . . . : ${state}
+
+ While engaged, every agent tool call is denied before policy, no parked call
+ can be collected or withdrawn, and no approval can be decided — on every
+ replica, within one second. Sessions and tool listings keep answering so the
+ agents fail legibly. Releasing is recorded under your name as well.
+
+   Action . . . . . . . <input id="f-action" size="8" autocomplete="off">   <span class="dim">STOP or RELEASE</span>
+   Reason . . . . . . . <input id="f-reason" size="60" autocomplete="off">
+` + msg() + fkeys('Enter=Apply   F5=Refresh   F12=Cancel');
+    },
+    async enter() {
+      const action = v('f-action').toUpperCase(); const reason = v('f-reason');
+      if (action !== 'STOP' && action !== 'RELEASE') return say('Action must be STOP or RELEASE', true);
+      const engaged = action === 'STOP';
+      if (engaged && !reason) return say('Reason required', true);
+      if (!confirm(engaged ? 'ENGAGE the kill switch? Every agent call is refused on every replica until it is released.' : 'Release the kill switch? Agents resume at once.')) return;
+      try { S.kill = await api('POST', '/api/killswitch', { engaged, reason }); say(engaged ? 'Kill switch ENGAGED' : 'Kill switch released'); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  reviews: {
+    async load() { try { const r = await api('GET', '/api/reviews'); S.data.rows = r.findings || []; S.data.certified = r.certified || 0; S.data.idle = r.idle_days; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const manage = can('manage_agents');
+      const rows = (S.data.rows || []).map((f, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td>${esc(f.kind)}</td><td>${esc(f.subject)}</td><td>${esc(f.evidence)}</td><td>${esc(f.suggest)}</td></tr>`).join('');
+      return header('Access Reviews') + `
+ Type options, press Enter.          <span class="dim">Computed now from the inventory; ${esc(S.data.certified || 0)} certified finding(s) hidden for ${esc(S.data.idle || '')} days.</span>
+   ${manage ? '1=Certify   4=Revoke   ' : ''}5=Display
+<table><tr><th>Opt</th><th>Kind</th><th>Subject</th><th>Evidence</th><th>Suggest</th></tr>${rows || '<tr><td colspan="5" class="dim">Nothing to review.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    async enter() {
+      const o = opts(); if (!o) return; const f = S.data.rows[o.i];
+      try {
+        switch (o.v) {
+          case '1': { if (!can('manage_agents')) return say('Not authorized', true); const note = prompt(`Certify ${f.kind} on ${f.subject} (keep it as it is for the review period). Note:`, ''); if (note === null) return; await api('POST', `/api/reviews/${f.kind}/${f.id}/certify`, { note }); say(`Certified ${f.subject}`); break; }
+          case '4': { if (!can('manage_agents')) return say('Not authorized', true); if (!confirm(`Revoke ${f.kind} on ${f.subject}? This will: ${f.suggest}.`)) return; const r = await api('POST', `/api/reviews/${f.kind}/${f.id}/revoke`); say(`Revoked ${f.subject}: ${r.action}`); break; }
+          case '5': return go('display', { title: `Display Finding — ${f.subject}`, obj: f });
+          default: return say('Invalid option', true);
+        }
+        this.load();
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
+  // Kubernetes discovery (Phase 37): workloads labelled pamvmcp.io/agent, set
+  // against the registry; an unregistered one is bound to a new agent here.
+  discovery: {
+    async load() { try { const r = await api('GET', '/api/discovery/k8s'); S.data.rows = r.items || []; S.data.info = r; render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const rows = (S.data.rows || []).map((d, i) => `<tr class="${i === S.sel ? 'sel' : ''}"><td><input class="opt" data-i="${i}" size="2" autocomplete="off"></td><td class="${d.class === 'registered' ? '' : 'red'}">${esc(d.class.toUpperCase())}</td><td>${esc(d.namespace)}</td><td>${esc(d.service_account)}</td><td>${esc(d.label || '—')}</td><td>${esc(d.agent ? d.agent.name : '—')}</td><td>${esc(d.pods)}</td><td class="detail">${esc(d.problem || (d.workloads || []).join(', '))}</td></tr>`).join('');
+      const info = S.data.info || {}; const c = info.counts || {};
+      return header('Discover Agents — Kubernetes') + `
+ Type options, press Enter.          <span class="dim">Issuer ${esc(info.issuer || '')} · ${esc(c.unregistered || 0)} unregistered, ${esc(c.stale || 0)} stale, ${esc(c.mismatch || 0)} mismatched</span>
+   1=Register   5=Display
+<table><tr><th>Opt</th><th>Class</th><th>Namespace</th><th>Service account</th><th>Label</th><th>Agent</th><th>Pods</th><th>Workloads / problem</th></tr>${rows || '<tr><td colspan="8" class="dim">No workload carries the pamvmcp.io/agent label.</td></tr>'}</table>
+` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel') + hint();
+    },
+    enter() {
+      const o = opts(); if (!o) return; const d = S.data.rows[o.i];
+      switch (o.v) {
+        case '1': if (d.class !== 'unregistered') return say('Only an unregistered workload can be registered', true); return go('discregister', { item: d });
+        case '5': return go('display', { title: `Display Workload — ${d.namespace}/${d.service_account}`, obj: d });
+        default: return say('Invalid option', true);
+      }
+    }
+  },
+
+  discregister: {
+    load() { render(); },
+    render() {
+      const d = S.data.item || {};
+      return header('Register Discovered Agent') + `
+ Type choices, press Enter.
+
+   Workload . . . . . . ${esc(d.namespace)}/${esc(d.service_account)}   <span class="dim">${esc((d.workloads || []).join(', '))}</span>
+   Subject  . . . . . . ${esc(d.subject)}
+   Name . . . . . . . . <input id="f-name" size="30" value="${esc(d.problem ? '' : d.label)}" autocomplete="off">   <span class="dim">defaults to the label</span>
+   Owner  . . . . . . . <input id="f-owner" size="30" autocomplete="off">   <span class="dim">an existing user; may never approve this agent's calls</span>
+   Purpose  . . . . . . <input id="f-purpose" size="50" autocomplete="off">
+   Environment  . . . . <input id="f-env" size="20" autocomplete="off">   <span class="dim">prod, staging … (policy: caller.environment)</span>
+` + msg() + fkeys('Enter=Register   F12=Cancel');
+    },
+    async enter() {
+      const d = S.data.item;
+      try { const r = await api('POST', '/api/discovery/k8s/register', { namespace: d.namespace, service_account: d.service_account, name: v('f-name'), owner: v('f-owner'), purpose: v('f-purpose'), environment: v('f-env') }); back(); say(`Agent ${r.agent.name} bound to ${r.agent.subject} — it authenticates with its own service-account token; there is no key`); } catch (e) { say(e.message, true); }
+    }
+  },
+
+  // The SIEM export (Phase 39): where the cursor stands against the head,
+  // who leads, and this replica's last success and error. Read-only.
+  siem: {
+    async load() { try { S.data.st = await api('GET', '/api/siem/status'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const s = S.data.st || {};
+      const line = (k, v) => `   ${pad(k, 16)} ${esc(v === undefined || v === null || v === '' ? '-' : v)}`;
+      const body = !s.enabled
+        ? '   The export is OFF: set PAM_SIEM_URL or PAM_SIEM_SYSLOG.'
+        : [line('Sink', `${s.sink} ${s.target}`), line('Leader', s.leader || 'none (lease free or lapsed)'), line('This replica', s.replica + (s.leading ? '  (leading)' : '')),
+          line('Cursor', s.cursor), line('Head', s.head), line('Rows behind', s.lag + (s.lag_capped ? '+' : '')), line('Shipped here', s.shipped),
+          line('Last success', s.last_success), line('Failures', s.failures), line('Last error', s.last_error)].join('\n');
+      return header('Display SIEM Export') + `\n${s.enabled && s.lag > 0 && s.failures > 0 ? ' <span class="red">EXPORT FAILING: the cursor is not moving</span>\n' : ''}${body}\n` + msg() + fkeys('F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    enter() { back(); }
+  },
+
+  posture: {
+    async load() { try { S.data.p = await api('GET', '/api/posture'); render(); } catch (e) { say(e.message, true); } },
+    render() {
+      const p = S.data.p || {}; const a = p.agents || {}; const g = p.grants || {}; const r = p.reviews || {};
+      const line = (k, v) => `   ${pad(k, 24)} ${esc(v)}`;
+      const pct = x => Math.round(100 * (x || 0)) + '%';
+      const kinds = Object.entries(r.by_kind || {}).map(([k, c]) => `${k} ${c.open}/${c.certified}`).join(', ');
+      const targets = Object.entries(p.targets_by_kind || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+      return header('Posture and Evidence Packs') + `
+${line('Agents', `${a.active || 0} active, ${a.suspended || 0} suspended, ${a.retired || 0} retired (${a.total || 0})`)}
+${line('  workload-bound', a.workload_bound || 0)}
+${line('  keys never expiring', a.keys_without_expiry || 0)}
+${line('Grants live', `${g.live || 0}: ${g.standing || 0} standing, ${g.time_bound || 0} time-bound (${pct(g.standing_share)} standing)`)}
+${line('  lapsed, not yet swept', g.lapsed || 0)}
+${line('Review coverage', `${pct(r.coverage)}: ${r.certified || 0} certified, ${r.open || 0} open`)}
+${line('  open/certified by kind', kinds || '-')}
+${line('Targets', targets || '-')}
+${line('  disabled', p.targets_disabled || 0)}
+
+ Export an evidence pack: the period's chain, arguments and trail, signed;
+ check it anywhere with  pamvmcp -verify-export FILE -trust <key you archived>
+
+   From . . . . . . . . <input id="f-from" size="26" autocomplete="off">   <span class="dim">RFC 3339, e.g. 2026-10-01T00:00:00Z</span>
+   To . . . . . . . . . <input id="f-to" size="26" autocomplete="off">   <span class="dim">blank = now</span>
+` + msg() + fkeys('Enter=Export   F3=Exit   F5=Refresh   F12=Cancel');
+    },
+    async enter() {
+      const q = new URLSearchParams({ from: v('f-from') }); if (v('f-to')) q.set('to', v('f-to'));
+      try {
+        const r = await fetch('api/audit/export?' + q, { headers: { 'X-API-Key': S.key } });
+        if (!r.ok) { let j = null; try { j = await r.json(); } catch (_) { j = null; } return say((j && j.error) || ('HTTP ' + r.status), true); }
+        const blob = await r.blob(); const name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'pamvmcp-evidence.json';
+        const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(link.href);
+        say(`Evidence pack ${name} saved — sha256 ${r.headers.get('X-Evidence-SHA256')} is in the audit trail`);
+      } catch (e) { say(e.message, true); }
+    }
+  },
+
+  display: {
+    load() { render(); },
+    render() {
+      const rows = Object.entries(S.data.obj || {}).map(([k, val]) => `   ${pad(k, 16)} ${esc(typeof val === 'object' ? JSON.stringify(val) : val)}`).join('\n');
+      return header(S.data.title) + `\n${rows}\n` + msg() + fkeys('F3=Exit   F12=Cancel');
+    },
+    enter() { back(); }
+  }
+};
+
+// --- chrome ------------------------------------------------------------------
+function header(title) {
+  const who = S.me ? `${S.me.name} (${S.me.role})` : '';
+  // While the kill switch holds, every screen says so (Phase 22).
+  const stop = (S.kill && S.kill.engaged) ? `<div class="row"><span class="red">*** KILL SWITCH ENGAGED *** ${esc(S.kill.reason || '')}</span><span class="red">by ${esc(S.kill.by || '?')}</span></div>` : '';
+  return `<div class="row"><span class="white">PAMVMCP</span><span class="white">${esc(title)}</span><span class="dim">${esc(who)}</span></div><div class="row"><span class="dim">${now()}</span><span class="dim">System: PAMVMCP</span></div>${stop}<hr>`;
+}
+function msg() { return `<div class="msg ${S.err ? 'err' : ''}">${esc(S.msg)}</div>`; }
+function fkeys(s) { return `<hr><div class="fkeys">${esc(s)}</div>`; }
+function hint() { return `<div class="khint">↑/↓ move  ·  type an option in Opt and press Enter  ·  Esc = F12</div>`; }
+function once() {
+  if (!S.once) return '';
+  return `<div class="once amber">${esc(S.once.label)}\n<span class="white">${esc(S.once.value)}</span>\n<span class="dim">Only its hash is stored. It cannot be shown again.</span></div>`;
+}
+function v(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+// resultText lays a result out for reading: multi-line strings (command
+// output) as they are, everything else as indented JSON.
+function resultText(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return JSON.stringify(r, null, 2);
+  return Object.entries(r).map(([k, x]) => (typeof x === 'string' && x.includes('\n')) ? `${k}:\n${x}` : `${k}: ${JSON.stringify(x, null, 2)}`).join('\n');
+}
+// opts reads the Opt column: the row whose Opt field holds a value, else the
+// highlighted row if its field has a value. Returns {i, v} or null.
+function opts() {
+  const inputs = Array.from(document.querySelectorAll('input.opt'));
+  const hit = inputs.find(x => x.value.trim());
+  if (!hit) return null;
+  return { i: parseInt(hit.dataset.i, 10), v: hit.value.trim() };
+}
+// prove starts a sign-in at the identity provider for the signed-on human
+// (Phase 52). The answer sets a cookie on this browser; the provider sends this
+// same browser back, and the sign-in completes only here.
+async function prove() {
+  const list = (S.me && S.me.signin_issuers) || [];
+  let issuer = list[0];
+  if (list.length > 1) { issuer = prompt(`Issuer to prove your sign-in at:\n${list.join('\n')}`, list[0]); if (issuer === null) return; issuer = issuer.trim(); }
+  const mine = ((S.me && S.me.subjects) || []).filter(b => b.issuer === issuer).map(b => `${b.subject} (${b.made})`).join(', ');
+  if (!confirm(`Sign in at ${issuer} as yourself, in this browser. The account you sign in with is bound to you, ${S.me.name}, as proven, and you may not approve the calls made for it.${mine ? '\nBound now: ' + mine : ''}`)) return;
+  try { const r = await api('POST', '/api/me/subjects/prove', { issuer }); location.assign(r.authorization_url); } catch (e) { say(e.message, true); }
+}
+
+function signoff() { S.key = ''; S.me = null; sessionStorage.removeItem('pam.key'); S.stack = []; S.screen = 'signon'; S.data = {}; load(); }
+
+function load() { const sc = screens[S.screen]; if (sc && sc.load) sc.load(); else render(); }
+function render() {
+  const sc = screens[S.screen];
+  term.innerHTML = sc.render.call(sc);
+  const first = term.querySelector('input.opt[data-i="' + S.sel + '"]') || term.querySelector('input, select, textarea');
+  if (first) first.focus();
+}
+
+// --- keyboard: keyboard-first, the mouse is optional -------------------------
+document.addEventListener('keydown', e => {
+  const sc = screens[S.screen];
+  const inText = e.target && e.target.tagName === 'TEXTAREA';
+  if (e.key === 'Enter' && !inText) { e.preventDefault(); if (sc.enter) sc.enter.call(sc); return; }
+  if (e.key === 'Escape' || e.key === 'F12') { e.preventDefault(); if (S.screen !== 'signon') back(); return; }
+  if (e.key === 'F3') { e.preventDefault(); if (S.screen !== 'signon') { S.stack = []; S.screen = 'menu'; S.data = {}; load(); } return; }
+  if (e.key === 'F5') { e.preventDefault(); load(); return; }
+  if (e.key === 'F6') { e.preventDefault(); if (sc.create) sc.create.call(sc); return; }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !inText) {
+    const n = (S.data.rows || []).length; if (!n) return;
+    e.preventDefault(); S.sel = (S.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    const el = term.querySelector('input.opt[data-i="' + S.sel + '"]'); if (el) el.focus();
+    term.querySelectorAll('tr.sel').forEach(r => r.classList.remove('sel'));
+    const row = el && el.closest('tr'); if (row) row.classList.add('sel');
+  }
+});
+
+// --- boot: a remembered key signs on silently --------------------------------
+if (S.key) {
+  api('GET', '/api/me').then(me => { S.me = me; S.screen = 'menu'; load(); }).catch(() => { S.key = ''; sessionStorage.removeItem('pam.key'); load(); });
+} else {
+  load();
+}
+</script>
+</body>
+</html>
