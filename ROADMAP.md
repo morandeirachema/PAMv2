@@ -8,7 +8,7 @@ Phases are listed **newest first**, from the latest release down to Phase 0; wha
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](docs/README.md)).
 
-**Phases 0–227 and 229–315 are shipped** (Phase 228 recorded an open flake
+**Phases 0–227 and 229–316 are shipped** (Phase 228 recorded an open flake
 investigation with no code change — see §3d below — so it does not count
 toward "shipped" per this doc's own guiding principle above; it is
 superseded by whichever phase actually closes that flake). Phases 96–108 are a refactor, security-hardening
@@ -146,6 +146,51 @@ the headline deferrals are:
 - **Kerberos WinRM auth** (Phase 4) — needs a KDC + an AD-joined host.
 - **Serial (RS-232 / terminal-server) connectors** (Phase 8) — needs serial hardware.
 - **The remaining three Tier-3 gaps** — connector/plugin breadth, cloud CIEM, and web/SaaS session proxying — each need a real device, cloud account, or browser/SaaS console to build honestly.
+
+---
+
+## Phase 316 — v0.0.82 ✅
+
+Releases **Phases 292–315**: README Tiers 11–14 against the 2026 Magic
+Quadrant Leaders, and the audit of them (308–310). **Seven migrations**
+(`0069`–`0075`; high-water `0068` -> `0075`), routes **240 -> 265**,
+`store.Store` **244 -> 265**, nine new environment variables.
+
+*Why now.* `main` carried twenty-four phases on no tag. Among them are
+fixes to what v0.0.81 does today — a DoubleLocked secret handed to any
+agent or application it was granted to, a delegated user-admin able to end
+an administrator's logins, a vaulted file offered to a target as a password
+— and every manifest still pinned the build that has them.
+
+- [ ] **v0.0.82** through the test-gated pipeline; image
+  `ghcr.io/morandeirachema/pamv1:0.0.82`, digest `TBD` until the digest PR
+- [x] All pins via the sweep — exactly one release under `deploy/`. Helm
+  chart `version` 0.0.81 -> **0.0.82**, tracking the app version
+- [x] Every `Reflects:` header, both READMEs' ranges, `docs/README.md`'s
+  release token, the NIS2 evidence row, this banner and CHANGELOG's
+  `[Unreleased]` link — `TestDocHeadersAgree` and `TestReleaseDigestsAgree`
+  enforced; README's status digest reads `TBD`
+- [x] **Both READMEs restated.** Their "what is left" paragraph listed
+  follow-ons struck months ago and said "every phase through 283"; the
+  Spanish README's tier summary stopped at Tier 12. Both are current
+- [x] **A correction to Phase 315.** It recorded brokered access to
+  third-party MCP servers as an open Tier 14 row. "What is left" §3b has
+  ruled that egress-proxy shape out of scope since August; the row is gone
+  and both documents point at the standing decision
+- [x] `CHANGELOG.md` `[0.0.82]` carries the four things to know on upgrade:
+  DoubleLocked secrets and programs, the delegated user-admin, two risk
+  signals on by default, and `session:<id>` at the end of session audit
+  rows. It also says which Fixed and Security entries correct features this
+  same release adds
+- [x] **Dependabot's #493, #494 and #496** landed as the maintainer's
+  commits: `anchore/sbom-action` 0.24.4 and `sigstore/cosign-installer`
+  4.1.4 (each pin checked against the commit its tag names upstream), and
+  the AWS SDK modules. The module bump was verified by CI, not locally: the
+  new versions were not in the local module cache. **#495** (PostgreSQL
+  18 -> 19 in the compose file) stays open — a major version an existing
+  data volume cannot start under, for a phase of its own
+- [ ] The tag is pushed only **after** this PR is merged, with the
+  operator's go-ahead
 
 ---
 

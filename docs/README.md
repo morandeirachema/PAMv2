@@ -1,6 +1,6 @@
 # PAMv1 — documentation
 
-> Last updated: 2026-12-03 · Reflects: Phases 0–227 and 229–315, and release v0.0.81 (see [CHANGELOG.md](../CHANGELOG.md)).
+> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [CHANGELOG.md](../CHANGELOG.md)).
 
 > **Living docs, kept in step with the code.** Nearly every doc here carries a
 > `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
@@ -108,6 +108,7 @@ linked to them until now:
 
 | Date | Change |
 |---|---|
+| 2026-12-04 | Phase 316 (v0.0.82): every `Reflects:` header, both READMEs' ranges and the banner through 316; the release token above; both READMEs' "what is left" restated and the Spanish tier summary brought through Tier 14; README Tier 14 corrected (the MCP gateway is a standing scope decision, not a row). |
 | 2026-12-03 | Phase 315 (Idira, shared secrets) documented: README Tier 14, ADMIN-GUIDE §7, ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, BACKUP-AND-RESTORE (`0075`), CONTRIBUTING, CHANGELOG. |
 | 2026-12-02 | Phase 314 (Workload Credentials) documented: README Tier 11 row 9 and Tier 13 row 2, ADMIN-GUIDE §4 and §7, ARCHITECTURE-LOW-LEVEL (§4, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, BACKUP-AND-RESTORE (`0074`), deploy examples, CHANGELOG. |
 | 2026-12-02 | Phase 313 (Pathfinder 26.09) documented: README Tier 13 row 3, ADMIN-GUIDE §4 and §7, ARCHITECTURE-LOW-LEVEL (§4, §5, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, deploy examples, CHANGELOG. |
