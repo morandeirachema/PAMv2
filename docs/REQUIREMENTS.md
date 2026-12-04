@@ -194,7 +194,7 @@ Volumes:
   `/data`, and genuinely write-once if the archive is to mean anything. The
   retention sweep moves aged recordings there and writes aged audit rows as
   digest-stamped JSON Lines; a backup scoped only to `/data` loses them.
-- PostgreSQL `/var/lib/postgresql` — the database (a named volume/PVC; PostgreSQL 18 images keep the cluster in `18/docker` beneath it).
+- PostgreSQL `/var/lib/postgresql` — the database (a named volume/PVC; PostgreSQL 18+ images keep the cluster in `<major>/docker` beneath it).
 
 The image has **no shell** and runs read-only as non-root; write paths are limited
 to the mounted `/data` volume.
@@ -293,5 +293,6 @@ and rotate/archive it per your retention policy (see [NIS2-COMPLIANCE.md](NIS2-C
 
 | Date | Change |
 |---|---|
+| 2026-12-04 | **PostgreSQL 19.** Both composes and the CI services move to 19 (the broker's compose also mounts its volume at `/var/lib/postgresql` now); a 17 or 18 volume is refused and moves by dump/restore, see `deploy/docker/README.md`. |
 | 2026-10-17 | **Container base images on Debian 13.** distroless stopped updating its debian12 images; both Dockerfiles now pin `static-debian13`/`base-debian13`, and the PKCS#11 build stage moves to `golang:1.27-trixie` with them. This doc also gains the change-log table it lacked: the Phase 192 row below had landed inside the Sizing table. **PostgreSQL 18.** Compose ships 18, and its data volume mounts at `/var/lib/postgresql` (the 18 image's layout). |
 | 2026-08-25 | Phase 192: the build/test toolchain is Go **1.27** (CI and `release.yml`); `go.mod`'s `go 1.26` stays as the minimum a consumer of the module needs, so "Go 1.26+" above is still the requirement to build from source |

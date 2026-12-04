@@ -206,7 +206,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: pam
           POSTGRES_PASSWORD: pam
@@ -408,7 +408,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: pamtest
           POSTGRES_PASSWORD: pamtest

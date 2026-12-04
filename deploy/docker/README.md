@@ -31,10 +31,10 @@ go run ./cmd/pam-server -genkey      # PAM_MASTER_KEY (32-byte urlsafe base64)
 openssl rand -base64 24              # PAM_API_KEY — must be ≥16 chars on a real database
 ```
 
-### Upgrading from PostgreSQL 17
+### Upgrading from PostgreSQL 17 or 18
 
-The stack moved from PostgreSQL 17 to 18. A major version cannot read the
-other's data directory, and the 18 image also stores its cluster at a new path,
+The stack moved from PostgreSQL 17 (then 18) to 19. A major version cannot read the
+other's data directory, and the 18+ images also store the cluster at a new path,
 so an existing `pgdata` volume is **refused** on start (the image says why)
 rather than silently replaced by an empty database. Move the data across with a
 dump, the same way [BACKUP-AND-RESTORE.md](../../docs/BACKUP-AND-RESTORE.md)
