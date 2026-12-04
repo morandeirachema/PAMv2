@@ -2,9 +2,34 @@
 
 > Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [PAMv1's changelog](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
 
-## Where everything is
+> ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha. The server is feature-complete
+> against PAMv1's [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own
+> security self-audit, and the agent broker has done the same against PAMvMCP's; but
+> [PAMv2](../ROADMAP.md) is still merging the two, nobody outside the project has audited
+> either, and it is not production-ready.
 
-PAMv2 is two programs in one repository, and its documentation is in four places:
+**New here?** Read the [README](../README.md), then take the [wiki's guided tour](https://github.com/morandeirachema/PAMv2/wiki).
+Come back to this page when you need a reference document.
+
+## The map
+
+PAMv2 is two programs in one repository, so its documentation is in four places:
+
+```mermaid
+flowchart TB
+    you(["You"])
+    you --> product["<b>The product</b><br/>README · ROADMAP · CHANGELOG<br/>SECURITY · CONTRIBUTING"]
+    you --> wiki["<b>The wiki</b><br/>a guided tour:<br/>start, concepts, architecture"]
+    you --> server["<b>The server's reference</b><br/>this directory<br/>(pam-server, written as PAMv1)"]
+    you --> broker["<b>The agent broker's reference</b><br/>agentbroker/docs/<br/>(pamvmcp, written as PAMvMCP)"]
+
+    server --> sg["Guides<br/>sysadmin · user · admin"]
+    server --> sa["Architecture<br/>high level · low level · code guide"]
+    server --> sd["Deploy and operate<br/>requirements · ports · backup"]
+    server --> ss["Security and compliance<br/>gaps · crypto · NIS2 · OT"]
+    broker --> bm["Manual · How it works"]
+    broker --> ba["Architecture · threat model"]
+```
 
 | What | Where | For |
 |---|---|---|
@@ -13,51 +38,15 @@ PAMv2 is two programs in one repository, and its documentation is in four places
 | **The server** (`pam-server`) | This directory, starting at [SERVER.md](SERVER.md) | Reference documents for the half people use. Written while it was PAMv1, and still under that name |
 | **The agent broker** (`pamvmcp`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use. Written while it was PAMvMCP, and still under that name |
 
-The agent broker's documents, for reference from here:
-
-- **[Manual](../agentbroker/docs/MANUAL.md)** — install, configure, onboard, write policy, connect, approve, audit.
-- **[How it works](../agentbroker/docs/HOW-IT-WORKS.md)** — one tool call gate by gate, written from the code.
-- **[High-level](../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md)** and **[low-level](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) architecture** — components and trust zones; packages, wire formats, every setting, the audit vocabulary.
-- **[Agent threat model](../agentbroker/docs/AGENT-THREAT-MODEL.md)** and **[security gaps](../agentbroker/docs/SECURITY-GAPS.md)** — the threats mapped to controls, and the self-audit.
-
-Everything below this line is the server's documentation hub, as PAMv1 wrote it. Its rules
-(living documents, the house style) hold for the whole repository.
-
-In the documents of this directory, and in their change-log tables, **README**, **ROADMAP**
-and **CHANGELOG** without a path mean PAMv1's: [SERVER.md](SERVER.md),
-[history/PAMv1-ROADMAP.md](history/PAMv1-ROADMAP.md) and
-[history/PAMv1-CHANGELOG.md](history/PAMv1-CHANGELOG.md). A phase number without a project
-is a PAMv1 phase.
-
-> **Living docs, kept in step with the code.** Nearly every doc here carries a
-> `Last updated · Reflects Phases 0–N` line and, where it tracks change, a
-> change-log table at the foot. Two are exempt by nature:
-> [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md) is code-generated, and
-> [RELATED-PROJECTS.md](RELATED-PROJECTS.md) tracks the outside world rather than
-> this repo. New to the project? Read the
-> [main README](SERVER.md) first, then follow your audience path below.
->
-> 🟢 **These are living documents — updated in the same change as the code, automatically.**
-> Whenever a change touches structure, packages, schema, wire formats, env vars, the
-> audit vocabulary, deploy manifests, ports/flows, or user-visible behavior, the affected
-> living documents (and the two shareable overview artifacts, below) are updated in the
-> **same** change — no separate approval step, no waiting to be asked. The full set is
-> **every file listed under [Every document](#every-document)** plus [SERVER.md](SERVER.md) /
-> [SERVER.es.md](SERVER.es.md) (PAMv1's README, until PAMv2), and the product's own documents:
-> the root `README.md` / `README.es.md`, `ROADMAP.md`, `CHANGELOG.md` and the wiki pages under
-> `wiki/`. The two overview artifacts
-> ([English](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) ·
-> [Español](https://claude.ai/code/artifact/b9f19443-5ad1-42d2-955f-e43ca17ac542)) describe
-> PAMv1 as of its last release, v0.0.82, and are not part of the living set since PAMv2.
-> `ARCHITECTURE-DIAGRAMS.md` is **code-generated** (`go run ./cmd/archgen`, CI-enforced) — never hand-edited.
-
-> ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha. The server is feature-complete
-> against PAMv1's [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own
-> security self-audit, and the agent broker has done the same against PAMvMCP's; but
-> [PAMv2](../ROADMAP.md) is still merging the two, nobody outside the project has audited
-> either, and it is not production-ready.
+> **Reading the server's documents.** In this directory, and in the change-log tables at the
+> foot of each document, **README**, **ROADMAP** and **CHANGELOG** without a path mean PAMv1's:
+> [SERVER.md](SERVER.md), [history/PAMv1-ROADMAP.md](history/PAMv1-ROADMAP.md) and
+> [history/PAMv1-CHANGELOG.md](history/PAMv1-CHANGELOG.md). A phase number without a project is a
+> PAMv1 phase.
 
 ## Pick your path
+
+**For the server (people):**
 
 | You are… | Read, in order |
 |---|---|
@@ -68,38 +57,91 @@ is a PAMv1 phase.
 | **Auditor / compliance** | [NIS2 Compliance](NIS2-COMPLIANCE.md) → [Protocols & Crypto](PROTOCOLS-AND-CRYPTO.md) → [Security Gaps](SECURITY-GAPS.md) → [User Guide (auditor)](USER-GUIDE.md) → [Admin Guide (audit)](ADMIN-GUIDE.md#92-audit-trail-database) |
 | **OT / industrial operator** | [OT Deployment](OT-DEPLOYMENT.md) → [NIS2 Compliance](NIS2-COMPLIANCE.md) → [Ports & Flows](PORTS-AND-FLOWS.md) → [Admin Guide](ADMIN-GUIDE.md) |
 
+**For the agent broker (AI agents):**
+
+| You are… | Read, in order |
+|---|---|
+| **New / evaluating** | [Its README](../agentbroker/README.md) → [How it works](../agentbroker/docs/HOW-IT-WORKS.md) |
+| **Operator / administrator** | [Manual](../agentbroker/docs/MANUAL.md) |
+| **Developer / contributor** | [Low-level architecture](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) → [High-level architecture](../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md) |
+| **Security reviewer** | [Agent threat model](../agentbroker/docs/AGENT-THREAT-MODEL.md) → [Security gaps](../agentbroker/docs/SECURITY-GAPS.md) |
+
 ## Every document
 
-### Guides (task-oriented)
-- **[SYSADMIN-GUIDE.md](SYSADMIN-GUIDE.md)** — the mental model + a `curl`/`ssh` runbook; the best first read for a shell-native admin.
-- **[USER-GUIDE.md](USER-GUIDE.md)** — for operators, auditors and approvers: sign in, connect through the proxy, per-role abilities.
-- **[ADMIN-GUIDE.md](ADMIN-GUIDE.md)** — the full reference: deploy, every `PAM_*` flag, manage targets/credentials/users/roles, break-glass, logging & audit.
+### Guides: do a task
 
-### Architecture & code
-- **[ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md)** — conceptual view: components, trust zones, data flows.
-- **[ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md)** — the engineer's map: packages, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants. Read it first as a contributor.
-- **[ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md)** — code-generated package graph, data model and REST-surface map (CI-enforced current; do not hand-edit).
-- **[CODE-GUIDE.md](CODE-GUIDE.md)** — a narrative walkthrough of how the code actually runs, package by package and flow by flow — opens with a *Reading Go when you write Python* primer (§0.1), so you can follow it without writing Go.
+| Document | What it is |
+|---|---|
+| [SYSADMIN-GUIDE.md](SYSADMIN-GUIDE.md) | The mental model and a `curl`/`ssh` runbook; the best first read for a shell-native admin |
+| [USER-GUIDE.md](USER-GUIDE.md) | For operators, auditors and approvers: sign in, connect through the proxy, what each role can do |
+| [ADMIN-GUIDE.md](ADMIN-GUIDE.md) | The full reference: deploy, every `PAM_*` flag, targets, credentials, users, roles, break-glass, logging and audit |
 
-### Deploy & operate
-- **[REQUIREMENTS.md](REQUIREMENTS.md)** — run specs: ports, resource requests/limits, versions, rough sizing.
-- **[PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md)** — the listener/egress matrix for firewalls, security groups, NetworkPolicies and OT segmentation.
-- **[VNC-TESTING.md](VNC-TESTING.md)** — run the in-portal VNC viewer end to end against a real TigerVNC desktop with the bundled demo stack.
-- **[PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md)** — every protocol PAMv1 speaks or brokers and every cryptographic mechanism it relies on, with where each is implemented and where verification is opt-in.
-- **[BACKUP-AND-RESTORE.md](BACKUP-AND-RESTORE.md)** — runbook for backing up the database and the vault KEK *separately*.
-- **[EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)** — what needs a real host/account to verify honestly before you rely on it.
-- **[RDP-TESTING.md](RDP-TESTING.md)** — the procedure to verify the RDP path end to end: automated tests, a local runbook, and troubleshooting.
+### Architecture and code: understand it
 
-### Security, compliance & OT
-- **[PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md)** — every protocol PAMv1 speaks or brokers and every cryptographic mechanism it relies on: the vault envelope and its KEK providers, the audit chains, key custody, per-protocol TLS posture, and a single table of where verification is opt-in.
-- **[SECURITY-GAPS.md](SECURITY-GAPS.md)** — a security self-audit: every gap found, and whether it was fixed, mitigated or deferred.
-- **[SECURITY-AUDIT-2026-08-26.md](SECURITY-AUDIT-2026-08-26.md)** and **[SECURITY-AUDIT-2026-08-27.md](SECURITY-AUDIT-2026-08-27.md)** — the two dated, redacted audit reports (five read-only passes each, every finding re-verified by hand): what was found, where, and how it was closed.
-- **[AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md)** — the AI-agent access broker's threat model: OWASP LLM Top 10 & MITRE ATLAS mapped to broker controls.
-- **[NIS2-COMPLIANCE.md](NIS2-COMPLIANCE.md)** — maps PAMv1 features to Directive (EU) 2022/2555 (NIS2) Art. 21/23.
-- **[OT-DEPLOYMENT.md](OT-DEPLOYMENT.md)** — the IEC 62443 / Purdue-model deployment pattern and OT-specific controls.
+| Document | What it is |
+|---|---|
+| [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md) | The conceptual view: components, trust zones, data flows |
+| [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) | The engineer's map: packages, schema, wire formats, the full `PAM_*` table, the audit vocabulary, the invariants. Read it first as a contributor |
+| [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md) | The package graph, data model and REST surface, generated from the code and checked by CI (never hand-edited) |
+| [CODE-GUIDE.md](CODE-GUIDE.md) | A narrative walkthrough of how the code runs, package by package. Opens with *Reading Go when you write Python* (§0.1), so you can follow it without writing Go |
+
+### Deploy and operate: run it
+
+| Document | What it is |
+|---|---|
+| [REQUIREMENTS.md](REQUIREMENTS.md) | Run specs: ports, resource requests and limits, versions, rough sizing |
+| [PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md) | The listener and egress matrix for firewalls, security groups, NetworkPolicies and OT segmentation |
+| [BACKUP-AND-RESTORE.md](BACKUP-AND-RESTORE.md) | Backing up the database and the vault KEK *separately*, and restoring them |
+| [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) | What needs a real host or account to verify honestly before you rely on it |
+| [RDP-TESTING.md](RDP-TESTING.md) · [VNC-TESTING.md](VNC-TESTING.md) | Verify the in-portal RDP and VNC viewers end to end against a real desktop |
+
+### Security, compliance and OT: judge it
+
+| Document | What it is |
+|---|---|
+| [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md) | Every protocol brokered and every cryptographic mechanism relied on: the vault envelope and its KEK providers, the audit chains, key custody, per-protocol TLS posture, and where verification is opt-in |
+| [SECURITY-GAPS.md](SECURITY-GAPS.md) | The security self-audit: every gap found, and whether it was fixed, mitigated or deferred |
+| [SECURITY-AUDIT-2026-08-26.md](SECURITY-AUDIT-2026-08-26.md) · [SECURITY-AUDIT-2026-08-27.md](SECURITY-AUDIT-2026-08-27.md) | Two dated, redacted audit reports (five read-only passes each, every finding re-verified by hand) |
+| [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The server's smaller AI-agent broker: OWASP LLM Top 10 and MITRE ATLAS mapped to controls |
+| [NIS2-COMPLIANCE.md](NIS2-COMPLIANCE.md) | Maps features to Directive (EU) 2022/2555 (NIS2) Art. 21 and 23 |
+| [OT-DEPLOYMENT.md](OT-DEPLOYMENT.md) | The IEC 62443 / Purdue-model deployment pattern and the OT-specific controls |
 
 ### Landscape
-- **[RELATED-PROJECTS.md](RELATED-PROJECTS.md)** — where PAMv1 sits among open-source projects and commercial PAM vendors.
+
+| Document | What it is |
+|---|---|
+| [RELATED-PROJECTS.md](RELATED-PROJECTS.md) | Where the server sits among open-source projects and commercial PAM vendors |
+
+### Deploy directories
+
+Each carries its own README:
+
+| Directory | What it is |
+|---|---|
+| [`deploy/docker/`](../deploy/docker/README.md) | The local full stack (hardened PostgreSQL 19, guacd, pam-server) and the throwaway RDP and VNC demos |
+| [`deploy/ova/`](../deploy/ova/README.md) | The virtual appliance: one importable VM, built with QEMU and no root, generating its own keys on first boot |
+| [`deploy/k8s/`](../deploy/k8s/README.md) | The raw Kubernetes manifests, and the ConfigMap and Secret pair that is the twin of `.env.example` |
+| [`deploy/k8s/sops/`](../deploy/k8s/sops/README.md) | SOPS and age encrypted secrets, and the CI check that proves the committed example is encrypted |
+| [`deploy/k8s/conjur/`](../deploy/k8s/conjur/README.md) | Sourcing bootstrap secrets from CyberArk Conjur instead of environment variables |
+
+## Keeping these documents current
+
+> 🟢 **Living documents, updated in the same change as the code.** Nearly every document here
+> carries a `Last updated · Reflects Phases 0–N` line and, where it tracks change, a change-log
+> table at the foot. Whenever a change touches structure, packages, schema, wire formats, env
+> vars, the audit vocabulary, deploy manifests, ports and flows, or user-visible behavior, the
+> affected documents are updated in the **same** change, with no separate approval step.
+
+The set covers every file listed under [Every document](#every-document), plus
+[SERVER.md](SERVER.md) / [SERVER.es.md](SERVER.es.md) (PAMv1's README, until PAMv2), and the
+product's own documents: the root `README.md` / `README.es.md`, `ROADMAP.md`, `CHANGELOG.md` and
+the wiki pages under `wiki/`. Two are exempt by nature:
+[ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md) is generated (`go run ./cmd/archgen`,
+CI-enforced, never hand-edited) and [RELATED-PROJECTS.md](RELATED-PROJECTS.md) tracks the outside
+world rather than this repository. The two shareable overview artifacts
+([English](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) ·
+[Español](https://claude.ai/code/artifact/b9f19443-5ad1-42d2-955f-e43ca17ac542)) describe PAMv1 as
+of its last release, v0.0.82, and are not part of the living set since PAMv2.
 
 ## House style (for doc authors)
 
@@ -116,29 +158,11 @@ Keep the set reading as one product:
 9. **No doc is a dead end** — every reader-facing doc links onward, back to this hub or the [README](SERVER.md), or to the next doc in its path. Reference docs that are always reached *from* somewhere may rely on their inbound links instead.
 10. **Update the doc in the same commit as the code it describes** — that is what keeps this set trustworthy.
 
-## Deploy references
-
-The deployment directories carry their own READMEs, and nothing in this hub
-linked to them until now:
-
-- **[../deploy/docker/README.md](../deploy/docker/README.md)** — the local full
-  stack (hardened PostgreSQL, guacd, pam-server) and the throwaway RDP demo.
-- **[../deploy/ova/README.md](../deploy/ova/README.md)** — the **virtual
-  appliance**: one importable VM (Debian 13 + PostgreSQL + the binary + the full
-  source), built with QEMU and no root, generating its own keys on first boot.
-- **[../deploy/k8s/README.md](../deploy/k8s/README.md)** — the raw Kubernetes
-  manifests, and the ConfigMap/Secret pair that is the Kubernetes twin of
-  `.env.example`.
-- **[../deploy/k8s/sops/README.md](../deploy/k8s/sops/README.md)** — SOPS + age
-  encrypted secrets, and the CI check that proves the committed example really is
-  encrypted.
-- **[../deploy/k8s/conjur/README.md](../deploy/k8s/conjur/README.md)** — sourcing
-  bootstrap secrets from CyberArk Conjur instead of env vars.
-
 ## Change log
 
 | Date | Change |
 |---|---|
+| 2026-12-04 | **Hub restructured to be read, not studied.** A map of the four places the documentation lives (Mermaid), the path picker first and now for both programs, every document in a table, the deploy directories folded into "Every document", and the living-documents rules moved under "Keeping these documents current" ahead of the house style. No rule changed and the house-style numbering is the same. |
 | 2026-12-04 | **PAMv2, Phase 0.** This hub now covers the repository PAMv1 became: a "Where everything is" section (the product's documents at the root, the wiki, the server's documents here, the agent broker's under `agentbroker/docs/`). PAMv1's README, roadmap and changelog moved to `SERVER.md` / `SERVER.es.md` and `history/`; every link was rewritten and `TestMarkdownLinksResolve` now follows them all. House style: rule 1 (a new document is `# PAMv2 — …`), rule 7 (where the roadmaps are; the wiki's links), rule 8 (the name is PAMv2; `TestProjectNameCasing` gates `pamv2` and `pamv1`). The two overview artifacts describe PAMv1 at v0.0.82 and left the living set. Maturity: PAMv2 is **alpha**, so this hub's banner and rule 4 say Alpha (they said Beta since 2026-07-28); `TestMaturityIsAlpha` holds every banner to it. A note under "Where everything is" says what a bare README, ROADMAP, CHANGELOG or phase number means in these documents. |
 | 2026-12-04 | Phase 316 (v0.0.82): every `Reflects:` header, both READMEs' ranges and the banner through 316; the release token above; both READMEs' "what is left" restated and the Spanish tier summary brought through Tier 14; README Tier 14 corrected (the MCP gateway is a standing scope decision, not a row). |
 | 2026-12-03 | Phase 315 (Idira, shared secrets) documented: README Tier 14, ADMIN-GUIDE §7, ARCHITECTURE-LOW-LEVEL (§5, change log), ARCHITECTURE-HIGH-LEVEL, CODE-GUIDE, BACKUP-AND-RESTORE (`0075`), CONTRIBUTING, CHANGELOG. |
