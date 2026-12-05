@@ -70,10 +70,10 @@ and the binary are last because they are the surface over all of it.
   [Docker deployment notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
 - One finding of the December 2026 review of the server is open (CX in its
   [self-audit](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md)):
-  a grant is matched to a person by the exact spelling of a name, and a directory sign-in is
-  always lower-case. Locks, deactivations and deny rules ignore the spelling already. Until
-  user names are stored in one canonical form (a migration), type them in lower case in
-  grants and safe memberships.
+  a grant, and what is kept per user such as a second factor, is matched by the exact spelling
+  of a name, and a directory sign-in is always lower-case. Locks, deactivations, deny rules
+  and four-eyes ignore the spelling already. Until every sign-in source names people in one
+  canonical form (a migration), type names in lower case in grants and safe memberships.
 - The server's own backlog: feature rows not yet built in its comparison with commercial
   products, and one flaky test under investigation.
 - The agent broker's strictest SQL Server TLS modes have not been run against a real server.

@@ -213,12 +213,13 @@ its part of the code is next touched, or as a phase of its own.
   ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)); the agent broker's
   compose also mounts its volume at `/var/lib/postgresql`, as the 18+ images require.
 - **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX):
-  one person can still be two names. Everything that refuses someone now ignores how their
-  name is spelled; a grant or a safe membership is still matched exactly, two local rows may
-  differ only in case, and a directory that matches names more loosely than case and spaces
-  is not covered. The fix is one decision (user names are case-insensitive identities, stored
-  in one canonical form and unique in it, taken from the directory's own entry where there is
-  one), and it renames existing rows: a migration, so a phase.
+  one person can still be two names in two places. Everything that refuses someone, four-eyes
+  included, now ignores how their name is spelled, and no two local users can be created that
+  differ only in case. What is left: a grant or a safe membership is matched exactly, and what
+  is kept per user (a second factor, a session limit) is looked up exactly, so a person who
+  signs in through two sources that spell them differently has two of each. Closing it means
+  every sign-in source names its principal in canonical form, which renames single-sign-on
+  users with capitals: a migration, so a phase.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
