@@ -582,6 +582,13 @@ func (s *Server) checkoutCredential(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.underLease(w, r, cred.ID, func() { s.issueLease(w, r, cred, target, in) })
+}
+
+// issueLease is the part of a checkout that changes things: it invalidates an
+// expired lease if there is one, creates the new lease, and hands over the
+// secret. It runs under the credential's lease lock (underLease): see returnLease.
+func (s *Server) issueLease(w http.ResponseWriter, r *http.Request, cred *store.Credential, target *store.Target, in checkoutIn) {
 	now := time.Now()
 	// If a previous lease on this credential expired without a check-in, rotate the
 	// secret its holder saw before issuing a new lease. The store auto-closes an
@@ -727,6 +734,16 @@ func (s *Server) checkinCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only the checkout holder may check this credential in")
 		return
 	}
+	s.underLease(w, r, cred.ID, func() { s.returnLease(w, r, cred, target, co) })
+}
+
+// returnLease is the part of a check-in that changes things: it claims the
+// lease, rotates the secret its holder saw, and answers. It runs under the
+// credential's lease lock (underLease), so a checkout that arrives while the
+// rotation is still running is told to try again instead of being handed the
+// secret that is about to die, or, if the rotation fails, the one its previous
+// holder still knows.
+func (s *Server) returnLease(w http.ResponseWriter, r *http.Request, cred *store.Credential, target *store.Target, co *store.Checkout) {
 	// Closing the lease is the claim to rotate its secret (see invalidateCheckout):
 	// a second check-in, or the sweep, finds it returned and stands aside.
 	if err := s.store.CheckinCheckout(r.Context(), co.ID, time.Now()); err != nil {
