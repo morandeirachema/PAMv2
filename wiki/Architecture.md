@@ -75,7 +75,7 @@ sequenceDiagram
     V-->>G: secret (in memory only)
     G->>T: connect as root, with the secret
     T-->>G: shell
-    G-->>O: shell (recorded; the secret never crosses this line)
+    G-->>O: shell (recorded, and the secret never crosses this line)
     G->>G: audit the session's end, with the recording's hash
 ```
 
@@ -94,7 +94,7 @@ sequenceDiagram
     opt the rule requires approval
         B->>B: record the pending call in the hash chain
         B-->>A: parked, here is a handle
-        H->>B: approve (recorded; policy is asked again)
+        H->>B: approve (recorded, and policy is asked again)
     end
     B->>B: write the intent to the hash chain (or refuse)
     B->>T: run the command with the vaulted credential
