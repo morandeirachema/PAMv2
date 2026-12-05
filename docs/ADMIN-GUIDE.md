@@ -1538,9 +1538,22 @@ credential IDs to use come from the portal or `GET /api/credentials`, a
 normal admin/reveal-capable action, not something the extension itself
 can discover).
 
+**When it fills.** Four things must hold, and the first three are decided by
+the extension's background script from what the browser reports about the page,
+never by the page: the page's site is one the user mapped; the page was loaded
+over **https** (a cleartext site fills only when it was mapped as `http://…` on
+purpose); it is the page itself and not a frame inside it; and the button was
+clicked by a person (a click the page's own script makes is ignored). Until the
+2026-12 review the page-side script named the credential and any click was
+answered, so a script on a mapped site could take the password with nobody at
+the keyboard (self-audit finding DG). A mapping for an http site made before
+that must be entered again with `http://` in front.
+
 > ⚠️ **Not interactively verified against a real browser in this
 > environment** — no GUI browser was available to load the unpacked
-> extension. Every JS file is syntax-checked and `manifest.json` is
+> extension. Every JS file is syntax-checked, the decisions above are
+> tested under node with a stand-in browser
+> (`go test ./internal/web -run TestExtension`), `manifest.json` is
 > JSON-validated, and the code follows well-established Manifest V3
 > password-manager patterns, but treat this the same way as any
 > unverified-infrastructure finding elsewhere in this project (see
@@ -6624,6 +6637,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **The browser extension fills only for a person, on the mapped site, over https.** §6 *Browser-extension password autofill*: the four conditions, and that an http mapping must be re-entered with `http://`. |
 | 2026-12-05 | **Sections 5 to 7 are grouped by subject, each with an overview.** Nothing was rewritten and every link still lands: subsections were moved whole. §5 now holds everything about a kind of target (Windows, desktops, databases, telnet, Kubernetes, endpoint agents, session probes, the in-portal terminal, host keys), which had sat under §6 and §7. §6 holds everything about a credential, now with both zero-standing-privilege kinds, credential groups and dependent accounts. §7 is in five parts: 7.1 people and roles, 7.2 signing in, 7.3 who may reach what, 7.4 approvals and reasons, 7.5 vendors, AI agents and applications. Each of the three opens with what the thing is and a diagram: the door each protocol comes in through, what can happen to a credential and what the trail says, and how a sign-in becomes a principal. Seven section numbers in the configuration table pointed at the wrong section and are corrected; earlier rows of this log name sections as they were numbered when written. One line of a code sample had been sitting in the middle of this table since Phase 187, which ended the table there for anyone reading it rendered: it is back in the DoubleLock sample it was written for. |
 | 2026-12-05 | **A person's name: one rule, sign-ins included; and who a single sign-on user is.** §5: nobody is called what PAMv1 acts under, and a name that arrives by signing in is held to the naming rule. §7.2 *OIDC single sign-on*: which claim names a person, and what to require of the provider. §11: `INVALID_NAME`. |
 | 2026-12-05 | **Joining and observing are held to what a session is held to.** §9.4c: a join needs a full sign-in (second factor given) from an address the invitee may connect from, and says which refusal is which. §7: an observer session keeps the target's rights. |
