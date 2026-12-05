@@ -2275,6 +2275,31 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if _, err := st.GetUserByUsername(ctx, "nope"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("GetUserByUsername missing: want ErrNotFound, got %v", err)
 	}
+	// ListUsersNamed: every row equal ignoring case, in id order. Usernames are
+	// unique exactly, so two rows that differ only in case can both exist, and
+	// a control that restricts a person must find both.
+	foldA := &store.User{Username: "Fold.Person@Corp.Example", Role: "user", TokenHash: "tokhash-fold-a"}
+	foldB := &store.User{Username: "fold.person@corp.example", Role: "user", TokenHash: "tokhash-fold-b"}
+	for _, fu := range []*store.User{foldA, foldB} {
+		if err := st.CreateUser(ctx, fu); err != nil {
+			t.Fatalf("CreateUser(%s): %v", fu.Username, err)
+		}
+	}
+	named, err := st.ListUsersNamed(ctx, "FOLD.PERSON@corp.example")
+	if err != nil || len(named) != 2 || named[0].ID != foldA.ID || named[1].ID != foldB.ID {
+		t.Fatalf("ListUsersNamed(ignoring case) = %+v err %v; want both rows, in id order", named, err)
+	}
+	if one, err := st.ListUsersNamed(ctx, "U1"); err != nil || len(one) != 1 || one[0].ID != u.ID {
+		t.Fatalf("ListUsersNamed(U1) = %+v err %v; want the one row named u1", one, err)
+	}
+	if none, err := st.ListUsersNamed(ctx, "nobody-by-this-name"); err != nil || len(none) != 0 {
+		t.Fatalf("ListUsersNamed(unknown) = %+v, %v; want empty, nil", none, err)
+	}
+	for _, fu := range []*store.User{foldA, foldB} {
+		if err := st.DeleteUser(ctx, fu.ID); err != nil {
+			t.Fatalf("DeleteUser(%s): %v", fu.Username, err)
+		}
+	}
 	// A fresh user's ExternalID is empty, and empty must never resolve —
 	// every non-SCIM user shares that same default, so it must not be a
 	// usable lookup key.

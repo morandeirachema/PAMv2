@@ -1996,6 +1996,21 @@ func (m *Memstore) GetUserByUsername(_ context.Context, username string) (*store
 	return nil, store.ErrNotFound
 }
 
+// ListUsersNamed returns every user whose username equals username ignoring
+// case, in id order.
+func (m *Memstore) ListUsersNamed(_ context.Context, username string) ([]store.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []store.User
+	for _, u := range m.users {
+		if strings.EqualFold(u.Username, username) {
+			out = append(out, u)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 // GetUserByExternalID returns the user with the given SCIM externalId, or
 // ErrNotFound. An empty externalID always misses, matching pgstore.
 func (m *Memstore) GetUserByExternalID(_ context.Context, externalID string) (*store.User, error) {
