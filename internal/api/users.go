@@ -132,7 +132,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := store.User{Username: in.Username, Role: in.Role, IPAllowlist: in.IPAllowlist, DeviceFingerprint: in.DeviceFingerprint, SlackUserID: in.SlackUserID, Manager: in.Manager, TokenHash: hashHex(token), TokenExpiresAt: s.tokenExpiry(in.TokenTTLHours)}
-	if err := s.store.CreateUser(r.Context(), &u); err != nil {
+	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		storeError(w, err)
 		return
 	}
@@ -199,7 +199,7 @@ func (s *Server) lockUser(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	if u.Username == actorFrom(r.Context()) {
+	if auth.SamePerson(u.Username, actorFrom(r.Context())) {
 		writeError(w, http.StatusForbidden, "you cannot lock your own identity")
 		return
 	}
@@ -860,7 +860,7 @@ func (s *Server) validManager(w http.ResponseWriter, r *http.Request, manager, s
 	if manager == "" {
 		return true
 	}
-	if strings.EqualFold(manager, self) {
+	if auth.SamePerson(manager, self) {
 		writeError(w, http.StatusUnprocessableEntity, "an identity cannot be its own manager")
 		return false
 	}
@@ -884,3 +884,20 @@ func generateToken() (string, error) {
 
 // listSessions returns the live proxy/RDP sessions, or an empty list when no
 // session registry is wired.
+
+// createLocalUser is the one way a local user row is made: by an
+// administrator, by SCIM, or for a vendor. A name that an existing row already
+// has, ignoring case, is a conflict. Two rows that differ only in case are two
+// spellings every rule about a person would have to choose between (the store
+// itself keeps names unique only exactly), and SCIM defines userName as
+// case-insensitive in any case.
+func (s *Server) createLocalUser(ctx context.Context, u *store.User) error {
+	taken, err := s.store.ListUsersNamed(ctx, u.Username)
+	if err != nil {
+		return err
+	}
+	if len(taken) > 0 {
+		return store.ErrConflict
+	}
+	return s.store.CreateUser(ctx, u)
+}

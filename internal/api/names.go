@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"unicode"
 )
 
@@ -42,6 +43,12 @@ func validName(s string) error {
 	}
 	if len(s) > nameMaxLen {
 		return fmt.Errorf("must be at most %d bytes (got %d)", nameMaxLen, len(s))
+	}
+	// A space inside a name is fine ("Prod DB 01"). One at either end makes two
+	// names that look the same on every screen and are different rows: a second
+	// "carol" that a lock on the first does not name.
+	if strings.TrimSpace(s) != s {
+		return fmt.Errorf("must not begin or end with white space")
 	}
 	for _, r := range s {
 		switch {

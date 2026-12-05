@@ -76,7 +76,7 @@ func (s *Server) notifySlackAccessRequest(w http.ResponseWriter, r *http.Request
 	// requester delegating their own decision to whoever is in the Slack
 	// channel is the same self-approval hole a magic-link invite would open,
 	// closed the same way — before any message is ever posted.
-	if ar.Requester == actorFrom(r.Context()) {
+	if auth.SamePerson(ar.Requester, actorFrom(r.Context())) {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:self-approval-slack", ar.ID))
 		writeError(w, http.StatusForbidden, "four-eyes: you cannot notify Slack about your own access request")
 		return

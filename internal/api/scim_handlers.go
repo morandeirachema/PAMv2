@@ -239,7 +239,10 @@ func (s *Server) listScimUsers(w http.ResponseWriter, r *http.Request, _ *store.
 		var err error
 		switch attr {
 		case "username":
-			u, err = s.store.GetUserByUsername(r.Context(), value)
+			// RFC 7643 defines userName as case-insensitive, and creation now
+			// refuses a name that differs from an existing one only in case: a
+			// provider that asks before it creates must be told the user is there.
+			u, err = s.userNamed(r.Context(), value)
 		case "externalid":
 			u, err = s.store.GetUserByExternalID(r.Context(), value)
 		default:
@@ -364,7 +367,7 @@ func (s *Server) createScimUser(w http.ResponseWriter, r *http.Request, key *sto
 		return
 	}
 	u := store.User{Username: in.UserName, Role: string(auth.RoleUser), ExternalID: in.ExternalID, TokenHash: hashHex(token), Manager: mgr}
-	if err := s.store.CreateUser(r.Context(), &u); err != nil {
+	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		scimStoreError(w, err)
 		return
 	}
@@ -638,4 +641,23 @@ func (s *Server) deleteScimUser(w http.ResponseWriter, r *http.Request, key *sto
 	}
 	_ = s.auditAs(r.Context(), "scim:"+key.Name, "scim.user_deactivate", fmt.Sprintf("username:%s via:delete", auditField(u.Username, 128)))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// userNamed returns the local user named username ignoring case: the row
+// spelled exactly so if there is one, otherwise the oldest that differs only in
+// case, otherwise store.ErrNotFound.
+func (s *Server) userNamed(ctx context.Context, username string) (*store.User, error) {
+	rows, err := s.store.ListUsersNamed(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if rows[i].Username == username {
+			return &rows[i], nil
+		}
+	}
+	if len(rows) > 0 {
+		return &rows[0], nil
+	}
+	return nil, store.ErrNotFound
 }
