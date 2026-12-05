@@ -66,7 +66,7 @@ func (s *Server) createApprovalInvite(w http.ResponseWriter, r *http.Request) {
 	// way. What actually closes the loophole is refusing the requester the
 	// ability to create a delegation for their own request in the first
 	// place, mirroring the exact rule decideAccessRequest enforces.
-	if ar.Requester == actorFrom(r.Context()) {
+	if auth.SamePerson(ar.Requester, actorFrom(r.Context())) {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:self-approval-invite", ar.ID))
 		writeError(w, http.StatusForbidden, "four-eyes: you cannot create an approval invite for your own access request")
 		return

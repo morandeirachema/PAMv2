@@ -147,7 +147,7 @@ func (s *Server) decideShareInvite(w http.ResponseWriter, r *http.Request, decis
 		return
 	}
 	approver := actorFrom(r.Context())
-	if inv.Requester == approver {
+	if auth.SamePerson(inv.Requester, approver) {
 		s.audit(r.Context(), "session.share_denied", fmt.Sprintf("invite:%d reason:self-approval", inv.ID))
 		writeError(w, http.StatusForbidden, "four-eyes: you cannot decide your own share invite")
 		return

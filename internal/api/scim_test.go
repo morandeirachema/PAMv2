@@ -129,6 +129,21 @@ func TestScimUserCreateAndFilter(t *testing.T) {
 		t.Fatalf("filter by userName found %v results, want 1: %s", n, data)
 	}
 
+	// userName is case-insensitive (RFC 7643): a provider that spells the name
+	// with capitals is told the user exists, and creating that spelling is a
+	// conflict rather than a second user every rule about alice would have to
+	// choose between.
+	status, data = scimDo(t, srv, http.MethodGet, `/scim/v2/Users?filter=userName+eq+"Alice"`, scimTok, nil)
+	if status != http.StatusOK || jsonMap(t, data)["totalResults"] != float64(1) {
+		t.Fatalf("filter by userName in another case: %d %s; want the one user", status, data)
+	}
+	status, data = scimDo(t, srv, http.MethodPost, "/scim/v2/Users", scimTok, map[string]any{
+		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": "ALICE",
+	})
+	if status != http.StatusConflict {
+		t.Fatalf("create a user that differs from alice only in case: %d %s; want 409", status, data)
+	}
+
 	status, data = scimDo(t, srv, http.MethodGet, `/scim/v2/Users?filter=externalId+eq+"okta-001"`, scimTok, nil)
 	if status != http.StatusOK || jsonMap(t, data)["totalResults"] != float64(1) {
 		t.Fatalf("filter by externalId: %d %s", status, data)

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/morandeirachema/pamv2/internal/analytics"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/report"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
@@ -217,7 +218,7 @@ func (s *Server) reviewRisk(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	// Nobody reviews a finding about themselves. Checked before the finding
 	// is looked up, so the refusal does not say whether there is one.
-	if p := principalFrom(ctx); p != nil && seen[p.Name] {
+	if p := principalFrom(ctx); p != nil && namesPerson(seen, p.Name) {
 		s.audit(ctx, "analytics.review_denied", "actor:"+auditField(p.Name, maxReviewActorBytes)+" reason:self")
 		writeError(w, http.StatusForbidden, "a finding about you is reviewed by someone else")
 		return
@@ -279,4 +280,16 @@ func (s *Server) reviewRisk(w http.ResponseWriter, r *http.Request) {
 type reviewedOut struct {
 	Actor string `json:"actor"`
 	riskReview
+}
+
+// namesPerson reports whether any name in set is name's person
+// (auth.SamePerson): the finding names an actor as the audit trail spelled
+// them, which need not be how the reviewer signed in.
+func namesPerson(set map[string]bool, name string) bool {
+	for n := range set {
+		if auth.SamePerson(n, name) {
+			return true
+		}
+	}
+	return false
 }

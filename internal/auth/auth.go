@@ -338,7 +338,7 @@ func DeniedByLabelRule(p *Principal, grants []store.TargetGrant, now time.Time) 
 // access to another that differs only in case.
 func denyNames(p *Principal, subjectType, subject string) bool {
 	if subjectType == "user" {
-		return sameUser(subject, p.Name)
+		return SamePerson(subject, p.Name)
 	}
 	return SubjectMatches(p, subjectType, subject)
 }
@@ -1202,7 +1202,15 @@ func rowFor(rows []store.User, username string) *store.User {
 	return nil
 }
 
-// sameUser reports whether two spellings name one person for the purpose of
-// REFUSING them: equal once each is in its canonical form (CanonicalName).
-// It is deliberately not what an allow is matched with.
-func sameUser(a, b string) bool { return CanonicalName(a) == CanonicalName(b) }
+// SamePerson reports whether two names are one person: equal once each is in
+// its canonical form (CanonicalName). It is the comparison for every rule that
+// REFUSES someone because of who they are: a lock, a deactivation, a deny rule,
+// and every four-eyes check ("the requester cannot be the approver"). One
+// person reaches PAMv1 under more than one spelling: a directory sign-in is
+// lower-case, single sign-on and provisioning keep an address's capitals.
+// Compared as text, those rules were kept by changing a capital letter.
+//
+// It is deliberately not what an allow is matched with (SubjectMatches): while
+// two local rows may still differ only in case, reading a grant this way would
+// give one of them the other's access.
+func SamePerson(a, b string) bool { return CanonicalName(a) == CanonicalName(b) }
