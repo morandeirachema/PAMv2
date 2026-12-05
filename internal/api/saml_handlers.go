@@ -129,6 +129,10 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
 		s.redirectPortal(w, r, "pam_error=login_failed")
 		return
 	}
+	if s.signInNameRefused(r.Context(), claims.Name, "saml", r.RemoteAddr) {
+		s.redirectPortal(w, r, "pam_error=invalid_name")
+		return
+	}
 	principal := &auth.Principal{Name: claims.Name, Role: role, Roles: roles}
 	token, _, err := s.issueSession(r.Context(), principal, "")
 	if err != nil {

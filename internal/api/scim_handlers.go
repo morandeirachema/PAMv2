@@ -346,7 +346,7 @@ func (s *Server) createScimUser(w http.ResponseWriter, r *http.Request, key *sto
 	if !scimReadJSON(w, r, &in) {
 		return
 	}
-	if err := validName(in.UserName); err != nil {
+	if err := validPersonName(in.UserName); err != nil {
 		scimWriteError(w, http.StatusBadRequest, "userName "+err.Error())
 		return
 	}
