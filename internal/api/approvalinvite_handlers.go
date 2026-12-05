@@ -49,6 +49,14 @@ func (s *Server) createApprovalInvite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "email is required")
 		return
 	}
+	// The address is who the decision will be recorded as (magiclink:<address>
+	// is the actor of the access request's own rows), so it is held to the
+	// one email rule here, where it is typed. It was only required to be
+	// non-empty (2026-12 review).
+	if !validEmail(in.Email) {
+		writeError(w, http.StatusUnprocessableEntity, "email must be one bare address, like name@example.com")
+		return
+	}
 	if !s.shareEmailEnabled() {
 		writeError(w, http.StatusServiceUnavailable, "approval invites need PAM_ALERT_EMAIL_* and an absolute PAM_PORTAL_URL configured")
 		return
@@ -205,6 +213,13 @@ func (s *Server) redeemApprovalInvite(w http.ResponseWriter, r *http.Request) {
 	inv, err := s.store.ConsumeApprovalInviteByTokenHash(r.Context(), auth.TokenHash(token), time.Now())
 	if err != nil {
 		s.authFailed(w, r, "approval-link", "invalid, expired, revoked, or already-used invite link")
+		return
+	}
+	// An invite made before addresses were validated can still carry one that
+	// is not: it decides nothing. The token is spent either way.
+	if !validEmail(inv.Email) {
+		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d invite:%d reason:invalid-email", inv.AccessRequestID, inv.ID))
+		writeError(w, http.StatusForbidden, "this invite's address is not valid; ask for a new invite")
 		return
 	}
 	actor := magicLinkPrefix + inv.Email

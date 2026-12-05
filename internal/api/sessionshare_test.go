@@ -699,3 +699,52 @@ func auditActions(events []store.AuditEvent) []string {
 	}
 	return out
 }
+
+// TestShareInviteNamesAreValidated proves the two names a share invite carries
+// are held to a rule when the invite is made. Neither was: an external
+// invite's email was stored as typed, and on redemption it becomes the actor
+// of audit rows (`guest:<email>`) and a line printed into the operator's own
+// terminal ("PAMv1: guest:… joined this session"). So whoever files the invite
+// could put fields into the trail and escape sequences into a privileged
+// terminal, behind an approver who sees an address. Found by the 2026-12
+// review reading the routes that carry no key.
+func TestShareInviteNamesAreValidated(t *testing.T) {
+	smtpAddr, _ := fakeSMTP(t)
+	reg, hub, shares := shareTestRegs()
+	srv, _ := newTestServerOpts(t, nil, api.Options{
+		Sessions: reg, Live: hub, Shares: shares,
+		ShareSMTPAddr: smtpAddr, ShareSMTPFrom: "pam@example.com", PortalURL: "https://pam.example.com",
+	})
+	sid := reg.Register(session.Info{Actor: "alice", Target: "web-01", Protocol: "ssh"}, func() {})
+	aliceTok := seedUser(t, srv, "alice", "user")
+
+	for _, email := range []string{
+		"vendor@example.com action:approved",       // a second field in every row the guest causes
+		"vendor@example.com\nactor=admin",          // a second line
+		"\x1b]0;owned\x07vendor@example.com",       // an escape sequence, for the operator's terminal
+		"Vendor Person <vendor@example.com>",       // a display name is not an address
+		"vendor@example.com, other@elsewhere.test", // two addresses
+		"not-an-address",
+		strings.Repeat("a", 250) + "@example.com",
+	} {
+		if code, data := do(t, srv, http.MethodPost, "/api/sessions/"+sid+"/share", aliceTok,
+			map[string]any{"mode": "view_only", "kind": "external", "email": email}); code != http.StatusUnprocessableEntity {
+			t.Errorf("external invite to %q: %d %s, want 422", email, code, data)
+		}
+	}
+	for _, invitee := range []string{"carol action:approved", "carol\n", " carol"} {
+		if code, data := do(t, srv, http.MethodPost, "/api/sessions/"+sid+"/share", aliceTok,
+			map[string]any{"mode": "view_only", "kind": "internal", "invitee": invitee}); code != http.StatusUnprocessableEntity {
+			t.Errorf("internal invite to %q: %d %s, want 422", invitee, code, data)
+		}
+	}
+	// The contrast: ordinary ones are still made.
+	if code, data := do(t, srv, http.MethodPost, "/api/sessions/"+sid+"/share", aliceTok,
+		map[string]any{"mode": "view_only", "kind": "external", "email": "first.last+pam@sub.example.co.uk"}); code != http.StatusCreated {
+		t.Errorf("an ordinary address was refused: %d %s", code, data)
+	}
+	if code, data := do(t, srv, http.MethodPost, "/api/sessions/"+sid+"/share", aliceTok,
+		map[string]any{"mode": "view_only", "kind": "internal", "invitee": "CORP\\carol"}); code != http.StatusCreated {
+		t.Errorf("an ordinary invitee was refused: %d %s", code, data)
+	}
+}
