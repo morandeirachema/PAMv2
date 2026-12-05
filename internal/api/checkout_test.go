@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -253,5 +254,100 @@ func TestCheckinOfANonRotatableCredentialStillReturns(t *testing.T) {
 	}
 	if _, err := st.GetActiveCheckout(context.Background(), credID, time.Now()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("the lease must be closed: %v", err)
+	}
+}
+
+// slowConnector is a target whose password change takes as long as the test
+// says: Rotate reports that it has started and then waits to be released.
+type slowConnector struct {
+	fakeConnector
+	started chan struct{}
+	release chan struct{}
+	fail    atomic.Bool
+}
+
+// Rotate signals that the change is in flight, waits, and then succeeds or,
+// when told to, fails without changing anything.
+func (s *slowConnector) Rotate(ctx context.Context, t store.Target, user, oldSecret, newSecret string) error {
+	s.started <- struct{}{}
+	<-s.release
+	if s.fail.Load() {
+		return errors.New("the target refused the change")
+	}
+	return s.fakeConnector.Rotate(ctx, t, user, oldSecret, newSecret)
+}
+
+// TestCheckoutWaitsForARotationInFlight proves a credential is not leased while
+// the secret behind it is being rotated for a lease that just ended. A check-in
+// claims the lease by closing it and only then rotates, which takes as long as
+// the target takes. A checkout arriving in that window used to find nothing in
+// its way and was handed the secret as it stood: useless if the rotation then
+// succeeded, and, if it failed, the very secret the previous holder still knew.
+func TestCheckoutWaitsForARotationInFlight(t *testing.T) {
+	for _, rotationFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rotation fails=%v", rotationFails), func(t *testing.T) {
+			sc := &slowConnector{started: make(chan struct{}, 1), release: make(chan struct{})}
+			sc.fail.Store(rotationFails)
+			// Whatever this test concludes, the rotation it parked is let go: a
+			// failed assertion must fail, not leave a request the server waits for.
+			var letGo sync.Once
+			release := func() { letGo.Do(func() { close(sc.release) }) }
+			defer release()
+			srv, _ := newTestServerOpts(t, nil, api.Options{
+				Rotators:  map[string]rotate.Rotator{"ssh": sc},
+				Verifiers: map[string]rotate.Verifier{"ssh": sc},
+			})
+			credID := seedTargetCred(t, srv, "ssh", "", "original-secret")
+			checkout := fmt.Sprintf("/api/credentials/%d/checkout", credID)
+			checkin := fmt.Sprintf("/api/credentials/%d/checkin", credID)
+			if status, data := do(t, srv, http.MethodPost, checkout, testAPIKey, nil); status != http.StatusCreated {
+				t.Fatalf("checkout: %d %s", status, data)
+			}
+
+			// The check-in runs until its rotation is in flight, and stays there.
+			done := make(chan int, 1)
+			go func() {
+				status, _ := do(t, srv, http.MethodPost, checkin, testAPIKey, nil)
+				done <- status
+			}()
+			select {
+			case <-sc.started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the check-in never reached its rotation")
+			}
+
+			status, data := do(t, srv, http.MethodPost, checkout, testAPIKey, nil)
+			if status != http.StatusServiceUnavailable {
+				// Checked with Errorf and a return: the deferred release must run
+				// before the server is closed, which Fatalf's exit order does not promise.
+				t.Errorf("a checkout while the rotation is in flight: %d %s; want 503 (busy), not a lease on the secret being rotated", status, data)
+				release()
+				<-done
+				return
+			}
+
+			release()
+			checkinStatus := <-done
+			status, data = do(t, srv, http.MethodPost, checkout, testAPIKey, nil)
+			if rotationFails {
+				// The lease is open again and its holder's secret still works.
+				if checkinStatus != http.StatusBadGateway {
+					t.Fatalf("check-in whose rotation failed: %d, want 502", checkinStatus)
+				}
+				if status != http.StatusConflict {
+					t.Fatalf("checkout after a failed check-in: %d %s; want 409, the first lease is still open", status, data)
+				}
+				return
+			}
+			if checkinStatus != http.StatusOK {
+				t.Fatalf("check-in: %d, want 200", checkinStatus)
+			}
+			if status != http.StatusCreated {
+				t.Fatalf("checkout once the rotation is done: %d %s", status, data)
+			}
+			if got := jsonMap(t, data)["secret"].(string); got == "original-secret" || got != sc.newSecret() {
+				t.Fatalf("checkout handed out %q; want the rotated secret %q", got, sc.newSecret())
+			}
+		})
 	}
 }
