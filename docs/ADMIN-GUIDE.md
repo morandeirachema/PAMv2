@@ -5244,7 +5244,8 @@ deny-pattern match in the same audit query.
 Interactive SSH **shells** stream a raw terminal and are *not* parsed, so this is
 **not a containment boundary**: use read-only observer sessions
 (`ssh <cred>@<target>+observe@pam`) or restrict shell access where you need that
-guarantee.
+guarantee. An observer session is held to the target's rights like any other:
+where `ssh_shell` is not granted there is no shell to watch either.
 
 **The discrete-command paths above (SSH `exec`, WinRM, both database proxies) are
 best-effort too, not a hard boundary.** The guard matches your regexes against
@@ -5554,13 +5555,19 @@ ssh -p 2222 join:7f3a9c...@pam.example
 ```
 
 PAMv1 authenticates that password first — the same resolution an ordinary
-connection goes through, so an enroll-only or tunnel-only principal is refused
-here too — and only then checks the invite: `invitee` must equal Carol
+connection goes through — and a join needs a **full sign-in from an address
+Carol may connect from**: a session that has not given its second factor, an
+unfinished MFA enrolment and every single-purpose token are refused
+(`session.share_join_denied reason:mfa-pending`, `enrollment-incomplete`, …), and
+so is a join from outside her own `ip_allowlist` or the deployment's
+`PAM_SOURCE_ALLOWLIST` (`reason:source-ip-not-allowed`,
+`source-network-not-allowed`). Those refusals come before the invite is read,
+so they do not spend it. Only then does PAMv1 check the invite: `invitee` must equal Carol
 (case-insensitive), and `kind` must be `internal` (an external invite redeemed
 this way is refused: *"PAMv1: this invite must be redeemed via its emailed
 link"*). `view_control` additionally needs Carol to hold `connect` herself. A
-join skips the ordinary connect-admission gates (safe membership, grants,
-ticket, approval) by design — it "creates no new access," in the code's own
+join skips the ordinary connect-admission gates that are about the target
+(safe membership, grants, ticket, approval, device posture, on-call) by design — it "creates no new access," in the code's own
 words, only a seat on a session the primary operator already opened
 legitimately.
 
@@ -6466,6 +6473,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **Joining and observing are held to what a session is held to.** §9.4c: a join needs a full sign-in (second factor given) from an address the invitee may connect from, and says which refusal is which. §7: an observer session keeps the target's rights. |
 | 2026-12-05 | **Four diagrams.** §1: how a session is admitted, the gateway's checks in the order the code makes them. §6: the life of a checkout lease. §8: a quorum unseal. §9: what ends up as evidence and where it lives. |
 | 2026-12-05 | **Four-eyes ignores how a name is spelled; a local name is taken whatever its capitals.** §7: the requester-is-not-the-approver rules compare people, not text; creating a user whose name differs from an existing one only in case is a `409`; a name with a space at either end is a `422`. |
 | 2026-12-05 | **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.** §7: the table of what is matched ignoring case (everything that refuses) and what is matched exactly (everything that admits). |
