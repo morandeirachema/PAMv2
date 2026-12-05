@@ -116,6 +116,10 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectPortal(w, r, "pam_error=invalid_name")
 		return
 	}
+	if s.ssoNameRefused(r.Context(), "oidc", claims.Issuer, claims.Subject, name, r.RemoteAddr) {
+		s.redirectPortal(w, r, "pam_error=name_taken")
+		return
+	}
 	principal := &auth.Principal{Name: name, Role: role, Roles: roles}
 	token, _, err := s.issueSession(r.Context(), principal, "")
 	if err != nil {
