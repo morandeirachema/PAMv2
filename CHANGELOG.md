@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to DH; CX is the one still open, and DF is closed for OIDC with its SAML half stated) and, for the
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DI; CX is the one still open, and DF is closed for OIDC with its SAML half stated) and, for the
 agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both closed).
 
 **Security**
@@ -38,6 +38,11 @@ agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both
   in as `mallory action:approved`. And a person could be created, or signed in, as `break-glass`
   or `system`, whose rows then read as the emergency key's or PAMv1's own. Both are refused now,
   at creation and at every sign-in route.
+- **An application's grant is undone only by somebody who could make it.** Revoking an
+  application's grant on a vaulted credential, or changing its alias, asked only for the
+  `reveal_secret` capability, so a person whose reach stops at their own safe could take any
+  application's access away; behind External Secrets Operator that deletes the workload's
+  Secret. Both routes now ask whether the caller may retrieve that credential.
 - **An OIDC name belongs to the subject that signed in under it first.** An OIDC user is named
   by `preferred_username`, which a provider need not keep unique and some let people edit, and
   the name is who the person is here. A second person who took a first person's name at the
@@ -119,6 +124,8 @@ agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both
 - A session-share join (`ssh join:<token>@pam`) is refused for a session that has not given its
   second factor and from outside the account's or the deployment's source allowlist; `+observe`
   opens no shell where the target's rights grant none.
+- `DELETE /v1/apps/{id}/grants/{gid}` and `POST /v1/apps/{id}/grants/{gid}/alias` answer `403`
+  to a caller who may not retrieve the grant's credential.
 - New table `sso_subjects` (migration `0077`, applied at start; nothing existing is changed) and
   routes `GET /api/sso-subjects`, `DELETE /api/sso-subjects/{id}`. An OIDC sign-in under a name
   another subject holds returns to the portal with `pam_error=name_taken`; an ID token with no

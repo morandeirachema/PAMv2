@@ -4272,7 +4272,10 @@ A credential the app was **not** granted returns 403 (`app.secret_denied`); a
 disabled/unknown app returns 401; every successful retrieval is audited
 `app.secret_retrieved` (never the secret). Revoke an app (`DELETE /v1/apps/{id}`)
 or a single grant (`DELETE /v1/apps/{id}/grants/{gid}`); both cascade. This path
-delivers **plaintext** to machines, so run it only over HTTPS and grant narrowly.
+delivers **plaintext** to machines, so run it only over HTTPS and grant narrowly. Making a grant, revoking one and
+changing its alias each need the caller to be allowed to retrieve that credential
+themselves, not only to hold `reveal_secret`: somebody whose reach stops at their
+own safe cannot touch another team's grant.
 
 In the **portal**, this is menu **15** (*Work with application secrets*): mint or
 revoke applications (the bearer token is shown once), and option **5** on an app
@@ -6665,6 +6668,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **An application's grant: who may undo it.** §7.5 *Application-secrets API*: revoking a grant or changing its alias needs the same access to the credential as making it. |
 | 2026-12-05 | **An OIDC name belongs to the subject that signed in under it first.** §7.2 *OIDC single sign-on*: the pin, the two calls that list and release a held name, what it does not cover (SAML, names in dispute before the update). §11: `NAME_TAKEN`. |
 | 2026-12-05 | **An invite's address must be one bare address.** §9.4c and §9.6d: the email of an external share invite and of a magic-link approval invite is validated when the invite is made (`422`), because it becomes the actor of what the holder does; an internal `invitee` follows the naming rule. |
 | 2026-12-05 | **The browser extension fills only for a person, on the mapped site, over https.** §6 *Browser-extension password autofill*: the four conditions, and that an http mapping must be re-entered with `http://`. |
