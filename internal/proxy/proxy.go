@@ -605,21 +605,32 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 	// joining principal authenticated with their OWN password above (the
 	// resolver call is unconditional), so ext["principal"] is their real
 	// identity, not a token-derived one — every action they take joined is
-	// attributed to a real, accountable actor. An enroll-only principal
-	// (MFA policy requires enrollment, not yet completed) is refused here,
-	// same as it would be refused doing anything else privileged.
+	// attributed to a real, accountable actor.
+	//
+	// A join needs a full sign-in, and asks the one question every session
+	// door asks (Principal.NarrowScope) instead of naming scopes. It named
+	// two — an unfinished enrolment, and a session-MFA ticket, which opens one
+	// session and is spent by admit() — and a join never runs admit(), which
+	// is where the gateway refuses the rest. So the token issued after a
+	// correct password and before the second factor, which the callback above
+	// lets through for admit() to refuse, joined: a stolen password and an
+	// invite were enough to watch, or type into, a live privileged session
+	// (found by the 2026-12 review). No narrow token is for joining, so none
+	// is served here, including one added after this was written. Refused
+	// before the invite is read, so a refused sign-in spends nothing.
 	if token, ok := strings.CutPrefix(c.User(), "join:"); ok {
-		if principal.EnrollOnly {
+		if scope := principal.NarrowScope(); scope != auth.ScopeNone {
+			reason := "narrow-scoped-token"
+			switch scope {
+			case auth.ScopeEnrollOnly:
+				reason = "enrollment-incomplete"
+			case auth.ScopeMFAPending:
+				reason = "mfa-pending"
+			case auth.ScopeSessionMFA:
+				reason = "session-mfa-ticket"
+			}
 			p.audit(context.Background(), principal.Name, "session.share_join_denied",
-				"reason:enrollment-incomplete")
-			return nil, fmt.Errorf("PAMv1: authentication failed")
-		}
-		// A session-MFA ticket (Phase 244) opens one session to the target it
-		// was minted for and is spent by admit(). A join never runs admit(), so
-		// accepting one here would leave a "single-use" ticket unspent.
-		if principal.SessionMFATicket {
-			p.audit(context.Background(), principal.Name, "session.share_join_denied",
-				"reason:session-mfa-ticket")
+				"reason:"+reason+" remote:"+c.RemoteAddr().String())
 			return nil, fmt.Errorf("PAMv1: authentication failed")
 		}
 		ext := map[string]string{
