@@ -66,7 +66,11 @@ func (s *Server) analyzeBlast(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "target is not a principal in the graph")
 		return
 	}
-	findings, err := in.Graph.Findings()
+	// The analysis is bounded by its own rules (blast.MaxHops, a work budget,
+	// blast.MaxFindings), not by the graph it is sent: a graph too dense to
+	// analyse in one request is a 422 naming that, and a result cut at the
+	// limit says so.
+	findings, truncated, err := in.Graph.FindingsLimited(blast.MaxFindings)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -77,6 +81,9 @@ func (s *Server) analyzeBlast(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"summary":  in.Graph.Summary(),
 		"findings": findings,
+	}
+	if truncated {
+		resp["findings_truncated"] = true
 	}
 	if in.Terraform {
 		resp["remediation_terraform"] = blast.Terraform(findings, &in.Graph)
