@@ -62,6 +62,7 @@ type Memstore struct {
 	campaignItems    map[int64]store.CampaignItem
 	shareInvites     map[int64]store.SessionShareInvite
 	approvalInvites  map[int64]store.ApprovalInvite
+	ssoSubjects      map[int64]store.SSOSubject
 	pwHistory        map[int64][]pwHistoryEntry // credentialID -> hashes, oldest first
 	secretVersions   map[int64]store.CredentialSecretVersion
 	credGroups       map[int64]store.CredentialGroup
@@ -122,6 +123,7 @@ func New() *Memstore {
 		campaignItems:    make(map[int64]store.CampaignItem),
 		shareInvites:     make(map[int64]store.SessionShareInvite),
 		approvalInvites:  make(map[int64]store.ApprovalInvite),
+		ssoSubjects:      make(map[int64]store.SSOSubject),
 		pwHistory:        make(map[int64][]pwHistoryEntry),
 		secretVersions:   make(map[int64]store.CredentialSecretVersion),
 		credGroups:       make(map[int64]store.CredentialGroup),
@@ -2879,6 +2881,53 @@ func (m *Memstore) ConsumeSessionShareInviteByTokenHash(_ context.Context, token
 		return &out, nil
 	}
 	return nil, store.ErrNotFound
+}
+
+// BindSSOSubject records that a name is one single-sign-on subject's: taken
+// when nobody holds it, refreshed when the same subject does, ErrConflict when
+// another does. One lock makes the check and the write one step.
+func (m *Memstore) BindSSOSubject(_ context.Context, b *store.SSOSubject, at time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at = at.UTC()
+	for id, held := range m.ssoSubjects {
+		if !strings.EqualFold(held.Username, b.Username) {
+			continue
+		}
+		if held.Source != b.Source || held.Issuer != b.Issuer || held.Subject != b.Subject {
+			return false, store.ErrConflict
+		}
+		held.LastSeen = at
+		m.ssoSubjects[id] = held
+		*b = held
+		return false, nil
+	}
+	b.ID, b.FirstSeen, b.LastSeen = m.id(), at, at
+	m.ssoSubjects[b.ID] = *b
+	return true, nil
+}
+
+// ListSSOSubjects returns every held name, oldest first.
+func (m *Memstore) ListSSOSubjects(_ context.Context) ([]store.SSOSubject, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]store.SSOSubject, 0, len(m.ssoSubjects))
+	for _, b := range m.ssoSubjects {
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// DeleteSSOSubject releases one held name, or ErrNotFound.
+func (m *Memstore) DeleteSSOSubject(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.ssoSubjects[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.ssoSubjects, id)
+	return nil
 }
 
 // CreateApprovalInvite records a new magic-link invite; the caller has
