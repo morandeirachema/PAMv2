@@ -212,13 +212,12 @@ its part of the code is next touched, or as a phase of its own.
   volume cannot start under the new major version and moves by dump and restore
   ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)); the agent broker's
   compose also mounts its volume at `/var/lib/postgresql`, as the 18+ images require.
-- **Three findings of the 2026-12 review are open**, each because closing it changes a schema
-  or the audit vocabulary and so wants a phase, not a patch
-  ([self-audit](docs/SECURITY-GAPS.md), CU, CX and CY): a checkout that arrives while another
-  request is rotating the same credential; a directory that matches sign-in names more loosely
-  than case and spaces; and three brokered paths (a WinRM command and a Kubernetes operation
-  over the REST API, a desktop in the console) that reach the target before their record is
-  written.
+- **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX): a
+  directory or RADIUS server that matches sign-in names more loosely than case and surrounding
+  spaces (an accent-insensitive collation, say) would still let one account be several users.
+  Whether a given directory does is not something this repository's CI can check, and closing
+  it for good means naming a person from the directory's own entry instead of from what was
+  typed, which renames existing users and needs a migration.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
