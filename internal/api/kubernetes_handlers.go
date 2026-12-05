@@ -145,6 +145,9 @@ func (s *Server) runKubectl(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errRecordingRequired):
 		writeError(w, http.StatusServiceUnavailable, "recording is required but no recording directory is configured")
 		return
+	case errors.Is(err, errNotRecorded):
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; the operation was not run")
+		return
 	case errors.Is(err, errAuditUnavailable):
 		// The operation already ran against the cluster; the record of it did
 		// not. Withhold the result rather than hand back something the system
@@ -214,6 +217,12 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 		_ = s.auditAs(ctx, actor, "k8s.refused", "target:"+target.Name+" reason:recording-required")
 		s.live.Publish(sid, []byte("PAMv1: recording is required but unavailable; command refused\r\n"))
 		return k8s.Result{}, errRecordingRequired
+	}
+	// Recorded before the token is opened: k8s.run below can only say what
+	// happened, and by then the operation has reached the cluster.
+	if err := s.recordUse(ctx, actor, cred, target.Name, "kubectl"); err != nil {
+		s.live.Publish(sid, []byte("PAMv1: audit log unavailable; command refused\r\n"))
+		return k8s.Result{}, err
 	}
 	token, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
