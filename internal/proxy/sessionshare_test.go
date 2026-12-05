@@ -700,3 +700,62 @@ func TestSessionShareJoinNeedsAFullSignIn(t *testing.T) {
 		})
 	}
 }
+
+// TestSessionShareJoinKeepsTheSourceLists proves a join comes from where its
+// account, and the deployment, may connect from. The guide says both lists
+// hold on "every session-proxy connect"; admit() is where the gateway checks
+// them, and a join never runs admit(), so until the 2026-12 review an invitee
+// confined to an office network joined a live session from anywhere.
+func TestSessionShareJoinKeepsTheSourceLists(t *testing.T) {
+	for _, tc := range []struct {
+		name, account, deployment, reason string
+	}{
+		{"the account's list", "10.99.0.0/16", "", "reason:source-ip-not-allowed"},
+		{"the deployment's list", "", "10.99.0.0/16", "reason:source-network-not-allowed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+			st := memstore.New()
+			v := mustVault(t)
+			seedTarget(t, st, v, host, port)
+			seedUserTokenAllowlisted(t, st, "bob", "bobs-own-token", tc.account)
+
+			resolver, err := auth.NewResolver(st, proxyAPIKey, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The primary's session exists before the deployment's list does:
+			// the test dials from loopback, which the list is there to refuse.
+			reg, hub, shares := session.NewRegistry(), session.NewHub(), session.NewShareRegistry()
+			sid := reg.Register(session.Info{ID: session.NewID(), Actor: "admin", Target: "web-01", Protocol: "ssh", Started: time.Now()}, func() {})
+			px, err := proxy.New(st, v, resolver, proxy.Config{
+				HostKey: mustSigner(t), RecordingDir: t.TempDir(), DialTimeout: 5 * time.Second,
+				Sessions: reg, Live: hub, Shares: shares, SourceAllowlist: tc.deployment,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := serveProxy(t, px)
+
+			const rawToken = "bobs-share-token"
+			approvedInvite(t, st, sid, "view_only", "internal", "bob", rawToken, time.Minute)
+
+			joiner, err := dialProxy(t, addr, "join:"+rawToken, "bobs-own-token")
+			if err == nil {
+				defer joiner.Close()
+				if _, err := joiner.NewSession(); err == nil {
+					t.Fatal("a join from outside the list was admitted")
+				}
+			}
+			if auditHas(t, st, "session.share_joined") {
+				t.Fatal("the join was recorded as made")
+			}
+			if !hasAuditReason(t, st, "session.share_join_denied", tc.reason) {
+				t.Errorf("the refusal was not audited as session.share_join_denied … %s", tc.reason)
+			}
+			if _, err := st.ConsumeSessionShareInviteByTokenHash(context.Background(), auth.TokenHash(rawToken), time.Now()); err != nil {
+				t.Errorf("the invite was spent by a join refused for where it came from: %v", err)
+			}
+		})
+	}
+}
