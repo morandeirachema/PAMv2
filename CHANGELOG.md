@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to DG; CX and DF are the two still open) and, for the
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DH; CX and DF are the two still open) and, for the
 agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both closed).
 
 **Security**
@@ -38,6 +38,10 @@ agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both
   in as `mallory action:approved`. And a person could be created, or signed in, as `break-glass`
   or `system`, whose rows then read as the emergency key's or PAMv1's own. Both are refused now,
   at creation and at every sign-in route.
+- **An invite's address is validated.** The email on a session-share invite and on a magic-link
+  approval invite was taken as typed, and on redemption it is the actor of audit rows
+  (`guest:…`, `magiclink:…`) and, for a share, part of a line printed into the operator's
+  terminal. It is now held to one bare address, and join notices reach a terminal as text only.
 - **The browser extension fills only for a person, on the mapped site, over https.** Its
   button is part of the page and answered any click, a script's included, and its background
   revealed whichever credential the page named: a script on a mapped site could read the
@@ -110,6 +114,10 @@ agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both
 - A session-share join (`ssh join:<token>@pam`) is refused for a session that has not given its
   second factor and from outside the account's or the deployment's source allowlist; `+observe`
   opens no shell where the target's rights grant none.
+- `POST /api/sessions/{id}/share` and `POST /api/access-requests/{id}/invite` answer `422` for
+  an email that is not one bare address, and the first for an `invitee` that breaks the naming
+  rule. An invite stored earlier with such an address is refused when redeemed. A vendor's
+  contact email is held to the same, slightly stricter, rule.
 - Browser extension 1.1.0: a site is filled over https only; to allow a cleartext site, map it
   as `http://host`. A mapping made earlier for an http site must be entered again that way.
   Reload the unpacked extension to pick up the change.
