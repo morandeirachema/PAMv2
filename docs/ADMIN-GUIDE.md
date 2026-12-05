@@ -2646,9 +2646,32 @@ this on:
   for break-glass-style service use and name them so no directory person could
   share the name.
 
-This is finding DF in the [self-audit](SECURITY-GAPS.md), open until a person is
-bound to the provider's (issuer, subject) pair; the roles a person gets always
-come from the provider's groups, whatever their name.
+**An OIDC name belongs to whoever signed in under it first.** PAMv1 remembers
+which provider subject (`iss` and `sub`) first signed in under each name, and
+refuses anybody else who presents it: the portal shows `SSO FAILED: NAME_TAKEN`
+and the trail records `login.failed reason:name-held-by-another-subject`. A
+rename at the provider gives the same person a second name; the first stays
+theirs. Names are compared ignoring case.
+
+```bash
+# Who holds which name (needs manage_users)
+curl -s -H "X-API-Key: $PAM_API_KEY" https://pam.example.com/api/sso-subjects
+# → [{"id":3,"username":"alice@contoso.com","source":"oidc","issuer":"https://…","subject":"…","first_seen":"…","last_seen":"…"}]
+
+# Release a name: the next subject to sign in under it takes it
+curl -s -X DELETE -H "X-API-Key: $PAM_API_KEY" https://pam.example.com/api/sso-subjects/3
+```
+
+Release a name when an account was deleted and made again at the provider: to
+PAMv1 that is a new subject, and only a person can say it is the same human.
+The release is audited (`sso.subject_released`) before it happens. There is no
+console screen for this yet; it is these two calls.
+
+What this does not do: it starts from the first sign-in after you update, so
+look at the list once people have signed in; a SAML user has no such pin (a
+NameID may be transient by design), so for SAML the two requirements above are
+all there is; and the roles a person gets always come from the provider's
+groups, whatever their name. Finding DF in the [self-audit](SECURITY-GAPS.md).
 
 #### SAML 2.0 single sign-on (Phase 151 — ADFS, Okta, OneLogin, Entra SAML apps)
 
@@ -6632,6 +6655,7 @@ entitlement.
 | `PAM_API_KEY must be at least 16 characters` at startup | Strengthen the key (or set `PAM_ALLOW_WEAK_API_KEY=true` for a demo). |
 | `PAM_MASTER_KEY is required` at startup | Env var unset — generate with `-genkey`. |
 | Portal shows empty panels for a non-admin | Expected: panels the role can't read stay empty (403s are tolerated). |
+| `SSO FAILED: NAME_TAKEN` | Another OIDC subject already signed in under this name (`login.failed reason:name-held-by-another-subject`). If it is the same person with a new account at the provider, release the name: `GET` then `DELETE /api/sso-subjects/{id}` (§7.2). If it is not, somebody gave themselves another person's name. |
 | `SSO FAILED: INVALID_NAME`, or `403 this account's name cannot be used with PAMv1` at sign-in | The name the directory or the provider signs this person in under has a colon or a control character, or is one PAMv1 acts under itself (`system`, `break-glass`, …). The audit row is `login.failed reason:invalid-name`. Change the attribute at the provider (§5, the naming rule). |
 
 ---
@@ -6640,6 +6664,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **An OIDC name belongs to the subject that signed in under it first.** §7.2 *OIDC single sign-on*: the pin, the two calls that list and release a held name, what it does not cover (SAML, names in dispute before the update). §11: `NAME_TAKEN`. |
 | 2026-12-05 | **An invite's address must be one bare address.** §9.4c and §9.6d: the email of an external share invite and of a magic-link approval invite is validated when the invite is made (`422`), because it becomes the actor of what the holder does; an internal `invitee` follows the naming rule. |
 | 2026-12-05 | **The browser extension fills only for a person, on the mapped site, over https.** §6 *Browser-extension password autofill*: the four conditions, and that an http mapping must be re-entered with `http://`. |
 | 2026-12-05 | **Sections 5 to 7 are grouped by subject, each with an overview.** Nothing was rewritten and every link still lands: subsections were moved whole. §5 now holds everything about a kind of target (Windows, desktops, databases, telnet, Kubernetes, endpoint agents, session probes, the in-portal terminal, host keys), which had sat under §6 and §7. §6 holds everything about a credential, now with both zero-standing-privilege kinds, credential groups and dependent accounts. §7 is in five parts: 7.1 people and roles, 7.2 signing in, 7.3 who may reach what, 7.4 approvals and reasons, 7.5 vendors, AI agents and applications. Each of the three opens with what the thing is and a diagram: the door each protocol comes in through, what can happen to a credential and what the trail says, and how a sign-in becomes a principal. Seven section numbers in the configuration table pointed at the wrong section and are corrected; earlier rows of this log name sections as they were numbered when written. One line of a code sample had been sitting in the middle of this table since Phase 187, which ended the table there for anyone reading it rendered: it is back in the DoubleLock sample it was written for. |

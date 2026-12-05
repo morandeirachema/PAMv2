@@ -539,6 +539,15 @@ erDiagram
     ptr_time_Time RevokedAt
     string RevokedBy
   }
+  SSOSubject {
+    int64 ID
+    string Username
+    string Source
+    string Issuer
+    string Subject
+    time_Time FirstSeen
+    time_Time LastSeen
+  }
   Safe {
     int64 ID
     string Name
@@ -733,7 +742,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 265 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 267 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -909,6 +918,8 @@ The 265 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/api/share/stream` | token (single-use link) |
 | POST | `/api/slack/interactivity` | Slack request signature (HMAC) |
 | POST | `/api/ssh-token` | CapConnect |
+| GET | `/api/sso-subjects` | CapManageUsers |
+| DELETE | `/api/sso-subjects/{id}` | CapManageUsers |
 | GET | `/api/targets` | CapReadInventory |
 | POST | `/api/targets` | CapManageTargets |
 | DELETE | `/api/targets/{id}` | CapManageTargets |
