@@ -3513,6 +3513,51 @@ func (s *PGStore) ConsumeSessionShareInviteByTokenHash(ctx context.Context, toke
 }
 
 // scanApprovalInvite maps one approval_invites row into a store.ApprovalInvite.
+const ssoSubjectCols = `id, username, source, issuer, subject, first_seen, last_seen`
+
+func scanSSOSubject(row pgx.CollectableRow) (store.SSOSubject, error) {
+	var b store.SSOSubject
+	err := row.Scan(&b.ID, &b.Username, &b.Source, &b.Issuer, &b.Subject, &b.FirstSeen, &b.LastSeen)
+	return b, err
+}
+
+// BindSSOSubject records that a name is one single-sign-on subject's. One
+// statement does it: the insert takes a free name; on the unique index over
+// lower(username) the update fires only when the row's subject is the same,
+// so a name another subject holds returns no row, which is the conflict. Two
+// first sign-ins under one name cannot both win.
+func (s *PGStore) BindSSOSubject(ctx context.Context, b *store.SSOSubject, at time.Time) (bool, error) {
+	var created bool
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO sso_subjects (username, source, issuer, subject, first_seen, last_seen)
+		 VALUES ($1, $2, $3, $4, $5, $5)
+		 ON CONFLICT (lower(username)) DO UPDATE SET last_seen = EXCLUDED.last_seen
+		   WHERE sso_subjects.source = EXCLUDED.source
+		     AND sso_subjects.issuer = EXCLUDED.issuer
+		     AND sso_subjects.subject = EXCLUDED.subject
+		 RETURNING `+ssoSubjectCols+`, (xmax = 0)`,
+		b.Username, b.Source, b.Issuer, b.Subject, at.UTC(),
+	).Scan(&b.ID, &b.Username, &b.Source, &b.Issuer, &b.Subject, &b.FirstSeen, &b.LastSeen, &created)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, store.ErrConflict
+	}
+	return created, err
+}
+
+// ListSSOSubjects returns every held name, oldest first.
+func (s *PGStore) ListSSOSubjects(ctx context.Context) ([]store.SSOSubject, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+ssoSubjectCols+` FROM sso_subjects ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanSSOSubject)
+}
+
+// DeleteSSOSubject releases one held name, or ErrNotFound.
+func (s *PGStore) DeleteSSOSubject(ctx context.Context, id int64) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM sso_subjects WHERE id = $1`, id)
+}
+
 func scanApprovalInvite(row pgx.CollectableRow) (store.ApprovalInvite, error) {
 	var inv store.ApprovalInvite
 	err := row.Scan(&inv.ID, &inv.AccessRequestID, &inv.Email, &inv.CreatedBy, &inv.TokenHash,
