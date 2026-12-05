@@ -285,12 +285,16 @@ the counterpart of DE: an agent could be given a human's name or the system's);
 its usernames are lower-case by rule and unique ignoring case, so it does not
 have the server's two-spellings defect. Its MCP request dispatch, OAuth login and sign-in
 flows were not re-read; its own self-audit covers them
-through its Phase 69. Later in the same review two more of its pieces were
+through its Phase 69. Later in the same review three more of its pieces were
 read and found sound: the MCP session token (a keyed hash over a nonce, an
-expiry and the subject, compared in constant time) and the signed approval
-links (bound to the call, stored hashed, single-use, a decision only on POST,
-and the human's standing resolved again before the same decision path runs).
-Its OAuth login and sign-in flows remain unread by this review.
+expiry and the subject, compared in constant time); the signed approval links
+(bound to the call, stored hashed, single-use, a decision only on POST, and the
+human's standing resolved again before the same decision path runs); and the
+OAuth login callback (a signed state spent once, the issuer checked before
+anything else, the consent tied to the browser that started it, the PKCE
+verifier derived on the server, and the login undone when the audit trail
+cannot be written). Its human sign-in and back-channel approval flows, and the
+token refresh behind a completed login, remain unread by this review.
 
 The same review then read the sign-in sources it had skipped the day before.
 LDAP held: an empty password is refused before any bind, the user filter is
