@@ -118,11 +118,16 @@ Each carries its own README:
 
 | Directory | What it is |
 |---|---|
+| [`deploy/`](../deploy/README.md) | **Start here:** every way to run the server, how to choose, and what each one needs |
 | [`deploy/docker/`](../deploy/docker/README.md) | The local full stack (hardened PostgreSQL 19, guacd, pam-server) and the throwaway RDP and VNC demos |
 | [`deploy/ova/`](../deploy/ova/README.md) | The virtual appliance: one importable VM, built with QEMU and no root, generating its own keys on first boot |
 | [`deploy/k8s/`](../deploy/k8s/README.md) | The raw Kubernetes manifests, and the ConfigMap and Secret pair that is the twin of `.env.example` |
 | [`deploy/k8s/sops/`](../deploy/k8s/sops/README.md) | SOPS and age encrypted secrets, and the CI check that proves the committed example is encrypted |
 | [`deploy/k8s/conjur/`](../deploy/k8s/conjur/README.md) | Sourcing bootstrap secrets from CyberArk Conjur instead of environment variables |
+| [`deploy/k8s/eso/`](../deploy/k8s/eso/README.md) | The other direction: PAMv1 as the source of a workload's secret, through External Secrets Operator |
+| [`deploy/helm/pamv1/`](../deploy/helm/pamv1/README.md) | The Helm chart: install, the values most installs touch, and a checklist |
+| [`deploy/terraform/`](../deploy/terraform/README.md) | The two Terraform modules: the server's Kubernetes objects, and an example managed database |
+| [`extension/`](../extension/README.md) | The browser extension that fills a login form from the vault |
 
 ## Keeping these documents current
 

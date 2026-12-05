@@ -375,9 +375,13 @@ point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <
 | Option | For | Where |
 |---|---|---|
 | **In-memory demo** | Trying it in a minute, no database | The development block above |
-| **Docker Compose** | One host, hardened PostgreSQL 19, the admin listener on `:8080` and the MCP front door on `:8443` | [`deploy/docker/`](deploy/docker) |
+| **Docker Compose** | One host, hardened PostgreSQL 19, the admin listener on `:8080` and the MCP front door on `:8443` | [`deploy/docker/`](deploy/docker/README.md) |
 | **Kubernetes** | A cluster: namespace, deployment, service, network policy and disruption budget, validated with `kubeconform` in CI | [`deploy/k8s/`](deploy/k8s/README.md) |
 | **Optional stores** | PostgreSQL for the primary store; SQL Server targets for `db_query` | [Manual](docs/MANUAL.md) |
+
+How to choose, what every deployment needs and a checklist before agents use it:
+[`deploy/`](deploy/README.md). Sigma rules for the audit stream:
+[`deploy/detections/`](deploy/detections/README.md).
 
 Every manifest is code and is checked in CI: the `broker-image`, `broker-manifests`,
 `broker-pgstore` and `broker-mssql` jobs. A deployment that predates PostgreSQL 19 must move its

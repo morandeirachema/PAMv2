@@ -175,12 +175,14 @@ Everything is infrastructure as code: nothing is hand-applied.
 | Option | For | Where |
 |---|---|---|
 | **In-memory demo** | Trying it, in a minute, with no database | [Quick start](#quick-start) |
-| **Docker Compose** | A single host with a hardened PostgreSQL | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker) |
-| **Kubernetes** | A cluster, with manifests validated in CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s) |
-| **Helm** | The server, as a chart | [`deploy/helm/`](deploy/helm) |
-| **Terraform** | The server on Kubernetes, as a module, and an example module for a managed PostgreSQL | [`deploy/terraform/`](deploy/terraform) |
+| **Docker Compose** | A single host with a hardened PostgreSQL | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker/README.md) |
+| **Kubernetes** | A cluster, with manifests validated in CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s/README.md) |
+| **Helm** | The server, as a chart | [`deploy/helm/pamv1/`](deploy/helm/pamv1/README.md) |
+| **Terraform** | The server on Kubernetes, as a module, and an example module for a managed PostgreSQL | [`deploy/terraform/`](deploy/terraform/README.md) |
 | **Virtual appliance** | A VM to import, built unattended with no secrets baked in | [`deploy/ova/`](deploy/ova/README.md) |
 
+How to choose between them, and what every deployment needs: [`deploy/`](deploy/README.md) for
+the server and [`agentbroker/deploy/`](agentbroker/deploy/README.md) for the agent broker.
 Step by step: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** in the
 wiki. Upgrading a deployment that predates PostgreSQL 19:
 [`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
@@ -213,8 +215,9 @@ export PAM_MASTER_KEY=$(./pam-server -genkey) PAM_API_KEY=demo-key PAM_DATABASE_
 ./pam-server        # console and REST API on :8080, SSH gateway on :2222
 ```
 
-Open `http://localhost:8080/`, sign on with `demo-key`, onboard a target and a credential, then
-connect through the gateway with the API key as the SSH password:
+`curl http://localhost:8080/healthz` says whether it is up. Open `http://localhost:8080/`, sign
+on with `demo-key`, onboard a target and a credential, then connect through the gateway with
+the API key as the SSH password:
 
 ```bash
 ssh -p 2222 root@web-01@localhost

@@ -138,3 +138,13 @@ create. That is a safety default, not a contradiction: it stops a *half-finished
 secrets file being committed before you have confirmed it is sealed. Once you
 have run `verify.sh`-style checks on your own file and want GitOps to see it,
 commit it explicitly with `git add -f`, or drop the ignore rule.
+
+## Status and limits
+
+Alpha. What CI proves is that the committed example is really encrypted and
+decrypts with its demo key. It does not prove your recipients: sealing for a
+real age, PGP or cloud-KMS key, and Flux decrypting in a real cluster, are yours
+to run once ([EXTERNAL-INFRA-GAPS](../../../docs/EXTERNAL-INFRA-GAPS.md)). The
+demo key in this directory is public: never seal anything real with it. Other
+sources of the bootstrap secrets:
+[`deploy/`](../../README.md#where-the-secrets-come-from).

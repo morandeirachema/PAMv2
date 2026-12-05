@@ -179,12 +179,14 @@ Todo es infraestructura como código: nada se aplica a mano.
 | Opción | Para | Dónde |
 |---|---|---|
 | **Demo en memoria** | Probarlo en un minuto, sin base de datos | [Inicio rápido](#inicio-rápido) |
-| **Docker Compose** | Un solo equipo con un PostgreSQL endurecido | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker) |
-| **Kubernetes** | Un clúster, con manifiestos validados en la CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s) |
-| **Helm** | El servidor, como chart | [`deploy/helm/`](deploy/helm) |
-| **Terraform** | El servidor en Kubernetes, como módulo, y un módulo de ejemplo para un PostgreSQL gestionado | [`deploy/terraform/`](deploy/terraform) |
+| **Docker Compose** | Un solo equipo con un PostgreSQL endurecido | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker/README.md) |
+| **Kubernetes** | Un clúster, con manifiestos validados en la CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s/README.md) |
+| **Helm** | El servidor, como chart | [`deploy/helm/pamv1/`](deploy/helm/pamv1/README.md) |
+| **Terraform** | El servidor en Kubernetes, como módulo, y un módulo de ejemplo para un PostgreSQL gestionado | [`deploy/terraform/`](deploy/terraform/README.md) |
 | **Appliance virtual** | Una máquina virtual para importar, construida sin intervención y sin secretos incluidos | [`deploy/ova/`](deploy/ova/README.md) |
 
+Cómo elegir entre ellas, y qué necesita cualquier despliegue: [`deploy/`](deploy/README.md) para
+el servidor y [`agentbroker/deploy/`](agentbroker/deploy/README.md) para el broker de agentes.
 Paso a paso: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** en la
 wiki. Si actualizas un despliegue anterior a PostgreSQL 19:
 [`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
@@ -217,8 +219,9 @@ export PAM_MASTER_KEY=$(./pam-server -genkey) PAM_API_KEY=demo-key PAM_DATABASE_
 ./pam-server        # consola y API REST en :8080, pasarela SSH en :2222
 ```
 
-Abre `http://localhost:8080/`, entra con `demo-key`, da de alta un destino y una credencial, y
-conéctate a través de la pasarela usando la clave de la API como contraseña de SSH:
+`curl http://localhost:8080/healthz` dice si está en marcha. Abre `http://localhost:8080/`,
+entra con `demo-key`, da de alta un destino y una credencial, y conéctate a través de la
+pasarela usando la clave de la API como contraseña de SSH:
 
 ```bash
 ssh -p 2222 root@web-01@localhost
