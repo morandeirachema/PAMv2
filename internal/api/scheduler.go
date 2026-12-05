@@ -146,9 +146,13 @@ func (s *Server) sweepExpiredCheckouts(ctx context.Context, now time.Time) int {
 					s.log.Error("lifecycle: panic sweeping checkout", "checkout", co.ID, "panic", p)
 				}
 			}()
-			if ok, _ := s.invalidateCheckout(ctx, co, now); ok {
-				rotated++
-			}
+			// Under the credential's lease lock, like a checkout and a check-in.
+			// A credential that is busy is left for the next pass.
+			_, _ = s.withLease(ctx, co.CredentialID, func() {
+				if ok, _ := s.invalidateCheckout(ctx, co, now); ok {
+					rotated++
+				}
+			})
 		}()
 	}
 	return rotated

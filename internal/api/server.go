@@ -581,6 +581,10 @@ type Options struct {
 }
 
 type Server struct {
+	// leaseLocks holds one mutex per credential id (int64 -> *sync.Mutex): this
+	// replica's half of the lease lock (withLease). Entries are never removed;
+	// there is at most one per credential ever leased.
+	leaseLocks                                 sync.Map
 	store                                      store.Store
 	vault                                      *vault.Vault
 	resolver                                   *auth.Resolver
