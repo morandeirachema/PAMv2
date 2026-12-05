@@ -9,6 +9,17 @@
 > Last updated: 2026-12-04 · Reflects: Phases 0–69 shipped (v0.1.70), and PAMv2's Phase 0, which moved this tree and changed nothing it describes. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
+**On this page**
+
+- [1. Language, layout, dependencies](#1-language-layout-dependencies)
+- [2. Package contracts](#2-package-contracts)
+- [3. Front-door wire flow (per tool call)](#3-front-door-wire-flow-per-tool-call)
+- [4. Configuration (env `PAM_*`)](#4-configuration-env-pam_)
+- [5. Audit action vocabulary](#5-audit-action-vocabulary)
+- [6. Security-relevant invariants (do not regress)](#6-security-relevant-invariants-do-not-regress)
+- [7. Testing](#7-testing)
+- [8. Change log](#8-change-log)
+
 ## 1. Language, layout, dependencies
 
 - **Go** (module `github.com/morandeirachema/pamv2`, shared with the server since PAMv2, so this tree's packages are `github.com/morandeirachema/pamv2/agentbroker/...` and `go.mod` is at the repository root; `go 1.26`; `toolchain go1.27.4` pins the compiler every build uses, bumped as standard-library advisories land, G38).

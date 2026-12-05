@@ -35,6 +35,25 @@
 > **Review of 2026-12-01:** a code review of Phases 55–60 (`v0.1.55..v0.1.61`) by the same
 > method, with the 2026 incidents replayed as probes (G69–G73).
 
+**On this page**
+
+- [How to read this](#how-to-read-this)
+- [Summary of the 2026-10-19 audit](#summary-of-the-2026-10-19-audit)
+- [High](#high)
+- [Medium](#medium)
+- [Low](#low)
+- [Hardening](#hardening)
+- [Second audit (2026-10-21)](#second-audit-2026-10-21)
+- [Review of Phases 19–30 (2026-10-22)](#review-of-phases-1930-2026-10-22)
+- [Review of Phases 31–43 (2026-11-28)](#review-of-phases-3143-2026-11-28)
+- [Review of Phases 45–48 (2026-11-28)](#review-of-phases-4548-2026-11-28)
+- [Review of Phase 50 (2026-11-30)](#review-of-phase-50-2026-11-30)
+- [Review of Phases 52–53 (2026-11-30)](#review-of-phases-5253-2026-11-30)
+- [Review of Phases 55–60 (2026-12-01)](#review-of-phases-5560-2026-12-01)
+- [Found while building Phase 62 (2026-12-01)](#found-while-building-phase-62-2026-12-01)
+- [Review of Phases 62–68 (2026-12-01)](#review-of-phases-6268-2026-12-01)
+- [Change log](#change-log)
+
 ## How to read this
 
 - **Severity** is about consequence in a real deployment, not exploit difficulty. *High* means
