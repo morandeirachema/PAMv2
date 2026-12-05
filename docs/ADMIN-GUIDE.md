@@ -2664,8 +2664,9 @@ curl -s -X DELETE -H "X-API-Key: $PAM_API_KEY" https://pam.example.com/api/sso-s
 
 Release a name when an account was deleted and made again at the provider: to
 PAMv1 that is a new subject, and only a person can say it is the same human.
-The release is audited (`sso.subject_released`) before it happens. There is no
-console screen for this yet; it is these two calls.
+The release is audited (`sso.subject_released`) before it happens. In the
+console: main menu **42 — Work with single sign-on names**, option **4** to
+release one.
 
 What this does not do: it starts from the first sign-in after you update, so
 look at the list once people have signed in; a SAML user has no such pin (a
