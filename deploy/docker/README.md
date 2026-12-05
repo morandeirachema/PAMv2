@@ -123,3 +123,12 @@ The compose file sets `build.context: ../..` (the repo root) and
 and honors the root `.dockerignore`. CI builds with
 `docker build -f deploy/docker/Dockerfile .` and the release workflow passes
 `file: ./deploy/docker/Dockerfile`.
+
+## Status and limits
+
+Alpha, for learning: not production-hardened and not audited by an outside
+party. CI builds both images on every change. It does not start the stack, so
+starting it, the two desktop demos and the move from PostgreSQL 17 or 18 are
+things to run on a machine with Docker before you rely on them;
+[EXTERNAL-INFRA-GAPS](../../docs/EXTERNAL-INFRA-GAPS.md) lists what only a real
+target can show. Other ways to run the server: [`deploy/`](../README.md).

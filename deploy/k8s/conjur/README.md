@@ -223,3 +223,12 @@ Pushing PAMv1's *managed* secrets out to Conjur (Secrets-Hub-style sync) remains
 a documented follow-on. Runtime secret refresh and the per-variable override map
 **shipped in Phase 78** and were rebuilt in Phase 80 — see "Rotating without a
 restart" above.
+
+## Status and limits
+
+Alpha. The Conjur client is tested against an in-process stand-in for Conjur;
+it has not been run against a real Conjur appliance, with an API key or with
+`authn-jwt`, by this project. Both are rows in
+[EXTERNAL-INFRA-GAPS](../../../docs/EXTERNAL-INFRA-GAPS.md), with what to check
+when you do. Other sources of the bootstrap secrets:
+[`deploy/`](../../README.md#where-the-secrets-come-from).
