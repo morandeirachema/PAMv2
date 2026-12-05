@@ -532,7 +532,10 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 	}
 	if err != nil {
 		remote := c.RemoteAddr().String()
-		p.log.Warn("authentication failed", "login", c.User(), "remote", remote)
+		// Bounded here as it is two lines down and in the throttled branch
+		// above: the login is whatever an unauthenticated peer sent, up to the
+		// size of an SSH packet, and a log line is no place for all of it.
+		p.log.Warn("authentication failed", "login", auditField(c.User(), 64), "remote", remote)
 		// Record failed proxy auth in the audit store (not just the log), so
 		// credential-stuffing against the proxy is visible in the system-of-record.
 		//
