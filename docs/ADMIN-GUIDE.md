@@ -3018,11 +3018,18 @@ local user row keeps the capitals it was created with (SCIM, `POST /api/users`).
 | | Matched | So |
 |---|---|---|
 | A lock, a deactivation (SCIM `active:false`), a deny rule, a restriction rule | ignoring case | Locking the row `Alice@Corp.Example` ends the directory session `alice@corp.example` and refuses the next sign-in |
+| Four-eyes: the requester cannot be the approver, the owner of an agent cannot approve its call, nobody reviews a finding about themselves | ignoring case | A request filed as `alice@corp.example` cannot be approved by `Alice@Corp.Example` |
 | A grant or a safe membership (an allow) | exactly | A grant for `Alice` does **not** admit the directory user `alice`: write the name in lower case |
 
 Type user names in lower case in grants and safe memberships. An allow is read
-exactly on purpose: two local rows may differ only in case, and reading an allow
-loosely would give one of them the other's access (SECURITY-GAPS, CX).
+exactly on purpose (SECURITY-GAPS, CX).
+
+A local user cannot be created with a name an existing user already has in
+another case (`409`), through the API, SCIM or the vendor route, and no name of
+any kind may begin or end with a space (`422`). Rows that already differ only
+in case are left as they are: find them with
+`SELECT lower(username), count(*) FROM users GROUP BY 1 HAVING count(*) > 1`
+and rename or remove one of each pair.
 
 Every reply is verified under the shared secret (a datagram that fails the
 Response Authenticator or carries a wrong Message-Authenticator is ignored, as
@@ -6372,6 +6379,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **Four-eyes ignores how a name is spelled; a local name is taken whatever its capitals.** §7: the requester-is-not-the-approver rules compare people, not text; creating a user whose name differs from an existing one only in case is a `409`; a name with a space at either end is a `422`. |
 | 2026-12-05 | **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.** §7: the table of what is matched ignoring case (everything that refuses) and what is matched exactly (everything that admits). |
 | 2026-12-05 | **Find it by what you are doing.** Under *Contents*: every subsection of the guide, once, grouped by the task it serves rather than by the section it happens to sit in (ten groups). Nothing was moved or renamed, so every existing link still lands. |
 | 2026-12-05 | **A checkout during a rotation waits.** §7: a checkout or check-in that arrives while the same credential is being rotated for a lease answers `503` with `Retry-After`. |
