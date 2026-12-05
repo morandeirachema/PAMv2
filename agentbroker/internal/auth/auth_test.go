@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
@@ -59,5 +62,39 @@ func TestResolver(t *testing.T) {
 		if _, err := r.Resolve(ctx, bad); err == nil {
 			t.Fatalf("key %q accepted", bad)
 		}
+	}
+}
+
+// TestResolverKeepsNoBootstrapKey proves the resolver holds the bootstrap
+// key's digest and not the key: nothing it retains contains the key's text,
+// and a presented key is still recognised exactly. Comparing the keys
+// themselves took a different time for a guess of the right length than for
+// one of the wrong length; two digests are always the same length.
+func TestResolverKeepsNoBootstrapKey(t *testing.T) {
+	const key = "bootstrap-key-0123456789"
+	r := NewResolver(key, nil)
+	if held := fmt.Sprintf("%+v %s", r, r.apiKeyHash); strings.Contains(held, key) {
+		t.Fatalf("the resolver still holds the bootstrap key in the clear: %q", held)
+	}
+	if len(r.apiKeyHash) != sha256.Size {
+		t.Fatalf("the resolver holds %d bytes for the key, want a SHA-256 digest", len(r.apiKeyHash))
+	}
+	ctx := context.Background()
+	if p, err := r.Resolve(ctx, key); err != nil || !p.Bootstrap {
+		t.Fatalf("the right key: %+v err %v", p, err)
+	}
+	for _, wrong := range []string{
+		"bootstrap-key-012345678X",  // the right length
+		"bootstrap-key-0123456789X", // one longer
+		"bootstrap-key-012345678",   // one shorter
+		"",
+	} {
+		if p, err := r.Resolve(ctx, wrong); err == nil {
+			t.Fatalf("a wrong key %q resolved to %+v", wrong, p)
+		}
+	}
+	// No key configured: nothing is the bootstrap key, the empty string least of all.
+	if p, err := NewResolver("", nil).Resolve(ctx, ""); err == nil {
+		t.Fatalf("a resolver with no bootstrap key accepted the empty key: %+v", p)
 	}
 }
