@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316 + the 2026-07 hardening passes.
+> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316 + the 2026-07 hardening passes.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -598,9 +598,9 @@ sequenceDiagram
   participant S as store
   participant V as vault
   participant U as upstream sshd
-  C->>P: SSH handshake; user="root@web-01", password=PAM key
+  C->>P: SSH handshake, user="root@web-01", password=PAM key
   P->>R: authenticate() resolve password → Principal
-  Note over P: username selects the target (splitLogin);<br/>Principal + target stashed in ssh.Permissions
+  Note over P: username selects the target (splitLogin)<br/>Principal + target stashed in ssh.Permissions
   P->>P: gates: enroll? CapConnect? protocol allowlist?
   P->>S: EffectiveTargetGrants → CanConnectTarget?
   P->>S: approval gate (HasActiveApproval) if required
@@ -949,7 +949,7 @@ sequenceDiagram
   participant CA as sshca CA
   participant U as target sshd (TrustedUserCAKeys = PAMv1 CA)
   Op->>P: ssh root@web-01@pam (PAM key as password)
-  Note over P: gates pass; cred.SecretType == "ssh_ca"
+  Note over P: gates pass, cred.SecretType == "ssh_ca"
   P->>CA: IssueUser("root", 2m, "pamv1:op@web-01")
   CA-->>P: cert signer (fresh ephemeral key, ~2m validity)
   P->>U: dial as root, authenticate with the certificate
@@ -1295,6 +1295,7 @@ phase-by-phase status.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **Two sequence diagrams render** (the SSH login and the zero-standing-privilege flow): a semicolon in a message or a note ended the statement for Mermaid, and GitHub showed an error box in their place. `TestSequenceDiagramsHaveNoBareSemicolon` holds the rule. |
 | 2026-12-03 | Phase 315 (Idira): `api/credential_groups.go` (`rotateGroup`, `loadGroupMembers`, `groupPassword`, `vaultGroupSecret`, `groupOf`, `gateGroup`); `store.CredentialGroupStore`; migration `0075`. |
 | 2026-12-02 | Phase 314 (Workload Credentials): `api.appOIDCSet` (`first`, `state`, `issuerOf`), `unverifiedIssuer`; `store.AppKey.OIDCIssuer`; migration `0074`. |
 | 2026-12-02 | Phase 313 (Pathfinder 26.09): `api/source_allowlist.go`; `proxy` gate `gateSourceNetwork`; `config.SourceAllowlist`. |
