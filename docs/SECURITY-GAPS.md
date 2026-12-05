@@ -268,9 +268,9 @@ by a walk through every file, and the next reviewer should know where it stopped
 |---|---|---|
 | Every `vault.Decrypt` in `internal/api` and the path around it (17 functions, now listed in `TestVaultOpensAreRecordedFirst`) | The database proxies' bounds on what each reads from a client and from the upstream | The SFTP guard's and the content capture's packet handling beyond the dispatch |
 | Sign-in: the LDAP, RADIUS and Entra sources, the chain, the login handler, OIDC verification and its handlers, the SAML provider's settings, the key resolver, per-session MFA; and what each source names a person by (DE, DF) | SFTP: how capture files are named and where the guard normalises paths | SFTP content capture and the guard's packet handling beyond that |
-| The gateway's admission function (`gates.admit`, eighteen checks), its SSH authentication callback and connection handler, the whole of an interactive session (`handleSession`: supervision, recording, rights, the exec guard, subsystems, the pumps), port forwarding, the session-share join, the WinRM-over-SSH session, and both database proxies' statement loops (every way to send SQL is guarded and audited; an unreadable request is refused when a guard is set). Three findings below (DB, DC, DD) came from the doors that do not go through `admit()` or do not use its hooks | Telnet: the session entry and its right checks. SFTP: how capture files are named, where the guard normalises paths, and its per-packet dispatch | The portal's JavaScript; the reports, analytics and blast-radius engines. (The browser extension's three scripts were read in full: DG) |
+| The gateway's admission function (`gates.admit`, eighteen checks), its SSH authentication callback and connection handler, the whole of an interactive session (`handleSession`: supervision, recording, rights, the exec guard, subsystems, the pumps), port forwarding, the session-share join, the WinRM-over-SSH session, and both database proxies' statement loops (every way to send SQL is guarded and audited; an unreadable request is refused when a guard is set). Three findings below (DB, DC, DD) came from the doors that do not go through `admit()` or do not use its hooks | Telnet: the session entry and its right checks. SFTP: how capture files are named, where the guard normalises paths, and its per-packet dispatch. The portal's script, for one property: every value it writes into the page goes through its escape helper, nothing is evaluated, and the page's content security policy admits no inline script without the nonce. The four CSV exports: each cell passes the formula defuser | The logic of the reports, analytics and blast-radius engines; the SFTP content capture's chunk handling. (The browser extension's three scripts were read in full: DG) |
 | Checkout, check-in, the lease sweep; rotation, group rotation, reconcile, account discovery, the forensics pull. Every route registered without a key-checking wrapper (thirty-four of 265: probes, static files, sign-in, the token doors, the invite links, the Slack callback, the guest share), each read for what it accepts instead (DH) | The endpoint-agent login | Most API handlers that neither open a secret nor sign anybody in |
-| Every comparison of two user names that decides something (ten four-eyes checks, grants, deny rules, locks) | | Deployment manifests, beyond the two compose files and what CI validates |
+| Every comparison of two user names that decides something (ten four-eyes checks, grants, deny rules, locks). The capability each of the 201 guarded routes asks for: seven that change something ask only for a read capability, and each of those authorises inside its handler | | Most API handlers' own logic, beyond their authorisation and the secret, sign-in and naming paths above. Deployment manifests were read to document them (the chart's values and helpers, both Terraform modules, the compose files), not audited |
 
 The agent broker was read with the same three questions (where is a secret
 opened before anything durable says so, how are keys compared, what names a
@@ -283,9 +283,14 @@ injection and pin check, the outbound network guard, rotation, the reading of a
 sealed result, and its key resolver. One finding, small and closed (its G80,
 the counterpart of DE: an agent could be given a human's name or the system's);
 its usernames are lower-case by rule and unique ignoring case, so it does not
-have the server's two-spellings defect. Its MCP transport, OAuth login and sign-in
-flows and signed approval links were not re-read; its own self-audit covers them
-through its Phase 69.
+have the server's two-spellings defect. Its MCP request dispatch, OAuth login and sign-in
+flows were not re-read; its own self-audit covers them
+through its Phase 69. Later in the same review two more of its pieces were
+read and found sound: the MCP session token (a keyed hash over a nonce, an
+expiry and the subject, compared in constant time) and the signed approval
+links (bound to the call, stored hashed, single-use, a decision only on POST,
+and the human's standing resolved again before the same decision path runs).
+Its OAuth login and sign-in flows remain unread by this review.
 
 The same review then read the sign-in sources it had skipped the day before.
 LDAP held: an empty password is refused before any bind, the user filter is
