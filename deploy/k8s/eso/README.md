@@ -70,6 +70,9 @@ named explicitly. That is a property of the provider, not a gap here.
         https://pamv1/v1/apps/$APP_ID/grants/$GRANT_ID/alias
    ```
 
+   Whoever makes, revokes or renames a grant must be allowed to retrieve that
+   credential themselves: the `reveal_secret` capability alone is not enough.
+
    An alias may contain letters, digits, dot, dash and underscore — it travels in
    a URL path segment, and a name that needs escaping is a name that will
    eventually be addressed wrongly.
