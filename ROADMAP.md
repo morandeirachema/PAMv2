@@ -212,13 +212,13 @@ its part of the code is next touched, or as a phase of its own.
   volume cannot start under the new major version and moves by dump and restore
   ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)); the agent broker's
   compose also mounts its volume at `/var/lib/postgresql`, as the 18+ images require.
-- **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX): a
-  person is identified by the exact text of a name, and the places that write that text do
-  not agree on its spelling. A directory or RADIUS sign-in arrives in lower case; a local or
-  SCIM-created user row, a grant, a deny grant and a restriction rule keep whatever capitals
-  they were typed with, and then do not match it. The fix is one decision (user names are
-  case-insensitive identities, stored in one canonical form, taken from the directory's own
-  entry where there is one), and it renames existing rows: a migration, so a phase.
+- **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX):
+  one person can still be two names. Everything that refuses someone now ignores how their
+  name is spelled; a grant or a safe membership is still matched exactly, two local rows may
+  differ only in case, and a directory that matches names more loosely than case and spaces
+  is not covered. The fix is one decision (user names are case-insensitive identities, stored
+  in one canonical form and unique in it, taken from the directory's own entry where there is
+  one), and it renames existing rows: a migration, so a phase.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
