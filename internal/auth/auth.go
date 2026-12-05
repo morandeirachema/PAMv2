@@ -324,11 +324,23 @@ func DeniedByLabelRule(p *Principal, grants []store.TargetGrant, now time.Time) 
 		return false
 	}
 	for _, g := range grants {
-		if g.IsDeny() && store.GrantLive(g.ExpiresAt, g.TimeFrame, now) && SubjectMatches(p, g.SubjectType, g.Subject) {
+		if g.IsDeny() && store.GrantLive(g.ExpiresAt, g.TimeFrame, now) && denyNames(p, g.SubjectType, g.Subject) {
 			return true
 		}
 	}
 	return false
+}
+
+// denyNames is SubjectMatches for a deny row, read the one way a refusal must
+// be: a "user" subject names the person ignoring case and surrounding spaces,
+// so a deny typed "Alice" refuses the directory user alice. An allow is still
+// matched exactly (SubjectMatches); read loosely it would give one identity's
+// access to another that differs only in case.
+func denyNames(p *Principal, subjectType, subject string) bool {
+	if subjectType == "user" {
+		return sameUser(subject, p.Name)
+	}
+	return SubjectMatches(p, subjectType, subject)
 }
 
 // PersonalOverrideUsed reports whether p's access to a personal-safe target
@@ -827,13 +839,17 @@ func ParseCapabilities(names []string) (CapSet, error) {
 type Directory interface {
 	GetUserByTokenHash(ctx context.Context, tokenHashHex string) (*store.User, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHashHex string) (*store.Session, error)
-	// GetUserByUsername returns the LOCAL user row behind a username, or
-	// store.ErrNotFound for an identity that has none (a directory login).
-	// Resolve consults it for a session token (2026-08-27 audit) so a
-	// deactivated local user's still-live sessions stop resolving the moment
-	// the row says so, and so the row's IP allowlist and device binding apply
-	// to those sessions exactly as they apply to the per-user token.
-	GetUserByUsername(ctx context.Context, username string) (*store.User, error)
+	// ListUsersNamed returns the LOCAL user rows that name a person, ignoring
+	// case; none for an identity that has no row (a directory login nobody
+	// provisioned). Resolve consults it for a session token (2026-08-27 audit)
+	// so a deactivated local user's still-live sessions stop resolving the
+	// moment the row says so, and so the row's IP allowlist and device binding
+	// apply to those sessions exactly as they apply to the per-user token.
+	// Ignoring case since the 2026-12 review: a directory sign-in is named in
+	// lower case and a row keeps the capitals it was created with, so the exact
+	// lookup this replaced found no row for exactly the people an administrator
+	// most needs to be able to lock.
+	ListUsersNamed(ctx context.Context, username string) ([]store.User, error)
 }
 
 // ProfileSource looks up a custom permission profile by name. Optional: nil
@@ -1075,18 +1091,19 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 			// fail closed on a lookup error, and carry the row's restrictions. A
 			// directory identity has no local row (ErrNotFound) and is governed by
 			// its session's own TTL and POST /api/login-sessions/revoke, as before.
-			switch u, uerr := r.dir.GetUserByUsername(ctx, s.Username); {
-			case uerr == nil:
+			rows, uerr := r.dir.ListUsersNamed(ctx, s.Username)
+			if uerr != nil {
+				return nil, ErrUnauthorized
+			}
+			if refusedByRow(rows, time.Now()) {
 				// A lock (Phase 242) binds the identity however it
 				// authenticated: a session minted before the lock stops
 				// resolving the moment the lock is placed.
-				if !u.Active || u.LockedAt(time.Now()) {
-					return nil, ErrUnauthorized
-				}
+				return nil, ErrUnauthorized
+			}
+			if u := rowFor(rows, s.Username); u != nil {
 				p.IPAllowlist = u.IPAllowlist
 				p.DeviceFingerprint = u.DeviceFingerprint
-			case !errors.Is(uerr, store.ErrNotFound):
-				return nil, ErrUnauthorized
 			}
 			return p, nil
 		}
@@ -1156,3 +1173,36 @@ func TerminalRemoteFromVersion(version string) string {
 	}
 	return host
 }
+
+// refusedByRow reports whether any local row that names a person, whatever
+// its capitals, is deactivated or locked at now. Any, not the one spelled the
+// same: a refusal is the one thing that must not depend on how a name was
+// typed when the row was created.
+func refusedByRow(rows []store.User, now time.Time) bool {
+	for i := range rows {
+		if !rows[i].Active || rows[i].LockedAt(now) {
+			return true
+		}
+	}
+	return false
+}
+
+// rowFor picks the local row whose source-address allowlist and device binding
+// apply to a session named username: the row spelled exactly so if there is
+// one, otherwise the oldest of those that differ only in case, otherwise none.
+func rowFor(rows []store.User, username string) *store.User {
+	for i := range rows {
+		if rows[i].Username == username {
+			return &rows[i]
+		}
+	}
+	if len(rows) > 0 {
+		return &rows[0]
+	}
+	return nil
+}
+
+// sameUser reports whether two spellings name one person for the purpose of
+// REFUSING them: equal once each is in its canonical form (CanonicalName).
+// It is deliberately not what an allow is matched with.
+func sameUser(a, b string) bool { return CanonicalName(a) == CanonicalName(b) }

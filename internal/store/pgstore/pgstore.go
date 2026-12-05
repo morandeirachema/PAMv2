@@ -1832,6 +1832,18 @@ func (s *PGStore) GetUserByUsername(ctx context.Context, username string) (*stor
 		`SELECT id, username, role, ip_allowlist, device_fingerprint, external_id, slack_user_id, active, token_hash, created_at, locked_reason, locked_until, token_expires_at, manager FROM users WHERE username = $1`, username)
 }
 
+// ListUsersNamed returns every user whose username equals username ignoring
+// case, in id order (users_username_lower_idx, migration 0076).
+func (s *PGStore) ListUsersNamed(ctx context.Context, username string) ([]store.User, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, username, role, ip_allowlist, device_fingerprint, external_id, slack_user_id, active, token_hash, created_at, locked_reason, locked_until, token_expires_at, manager FROM users WHERE lower(username) = lower($1) ORDER BY id`,
+		username)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanUser)
+}
+
 // GetUserByExternalID returns the user with the given SCIM externalId, or
 // ErrNotFound. An empty externalID always misses — WHERE excludes it
 // explicitly rather than relying on callers to never pass "", since the

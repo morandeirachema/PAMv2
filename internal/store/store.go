@@ -2047,6 +2047,14 @@ type UserStore interface {
 	// `filter=userName eq "..."`) needs, the same attribute an IdP checks
 	// before deciding whether to POST a create or treat a user as existing.
 	GetUserByUsername(ctx context.Context, username string) (*User, error)
+	// ListUsersNamed returns every user whose username equals username
+	// ignoring case, in id order; none is an empty slice, not an error. It is
+	// how a control that restricts a person (a lock, a deactivation, an IP
+	// allowlist) finds the row for a session: a directory sign-in is named in
+	// lower case and a row keeps the capitals it was created with, so an exact
+	// lookup finds nothing and the control binds nobody. More than one row can
+	// come back, because usernames are unique exactly, not ignoring case.
+	ListUsersNamed(ctx context.Context, username string) ([]User, error)
 	// GetUserByExternalID returns one user by their IdP-assigned ExternalID
 	// (Phase 149), or ErrNotFound. An empty externalID always misses — the
 	// column's own default, shared by every non-SCIM user, must never
