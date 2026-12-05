@@ -6515,6 +6515,14 @@ severity derived, critical when both), each with a **remediation** naming the
 earliest pivot edge to cut — the least-disruptive break — plus the `source`
 principal's blast radius. Pass `target` instead to ask *who can reach* it.
 
+**Limits.** One request takes a graph of up to 20,000 principals and 100,000
+edges (4 MiB). A path is followed for at most **64 hops**: anything further from
+its source is not reported as reachable. At most **10,000 findings** come back;
+when there were more, the response carries `"findings_truncated": true`. A graph
+in which nearly everything reaches nearly everything is refused with `422`
+("too densely connected to analyse in one request") rather than worked on:
+send one account or one provider at a time.
+
 Two properties worth knowing when you read the output: an edge exists only where
 the permission **really holds** (the AWS evaluator applies the real order —
 explicit `Deny` wins, then SCP and permission-boundary ceilings, then an identity
@@ -6668,6 +6676,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **Blast radius: its limits.** §9.8: the hop limit, the findings limit and its flag, and the refusal of a graph too dense to analyse in one request. |
 | 2026-12-05 | **An application's grant: who may undo it.** §7.5 *Application-secrets API*: revoking a grant or changing its alias needs the same access to the credential as making it. |
 | 2026-12-05 | **An OIDC name belongs to the subject that signed in under it first.** §7.2 *OIDC single sign-on*: the pin, the two calls that list and release a held name, what it does not cover (SAML, names in dispute before the update). §11: `NAME_TAKEN`. |
 | 2026-12-05 | **An invite's address must be one bare address.** §9.4c and §9.6d: the email of an external share invite and of a magic-link approval invite is validated when the invite is made (`422`), because it becomes the actor of what the holder does; an internal `invitee` follows the naming rule. |

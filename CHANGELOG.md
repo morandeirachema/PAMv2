@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to DI; CX is the one still open, and DF is closed for OIDC with its SAML half stated) and, for the
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DJ; CX is the one still open, and DF is closed for OIDC with its SAML half stated) and, for the
 agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both closed).
 
 **Security**
@@ -38,6 +38,11 @@ agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both
   in as `mallory action:approved`. And a person could be created, or signed in, as `break-glass`
   or `system`, whose rows then read as the emergency key's or PAMv1's own. Both are refused now,
   at creation and at every sign-in route.
+- **The blast-radius analysis cannot be made to cost what the caller likes.** Anybody who may
+  read the audit trail can send it a graph, and its cost grew with the cube of the longest
+  chain in it: a graph within the accepted size could occupy the server for hours and
+  gigabytes. It now follows a path for at most 64 hops, does a bounded amount of work per
+  request, and returns at most 10,000 findings.
 - **An application's grant is undone only by somebody who could make it.** Revoking an
   application's grant on a vaulted credential, or changing its alias, asked only for the
   `reveal_secret` capability, so a person whose reach stops at their own safe could take any
@@ -124,6 +129,9 @@ agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both
 - A session-share join (`ssh join:<token>@pam`) is refused for a session that has not given its
   second factor and from outside the account's or the deployment's source allowlist; `+observe`
   opens no shell where the target's rights grant none.
+- `POST /api/blast/analyze` no longer reports a principal more than 64 hops from its source,
+  answers `422` for a graph too densely connected to analyse in one request, and adds
+  `"findings_truncated": true` when more than 10,000 findings exist.
 - `DELETE /v1/apps/{id}/grants/{gid}` and `POST /v1/apps/{id}/grants/{gid}/alias` answer `403`
   to a caller who may not retrieve the grant's credential.
 - New table `sso_subjects` (migration `0077`, applied at start; nothing existing is changed) and
