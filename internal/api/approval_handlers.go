@@ -403,7 +403,7 @@ func (s *Server) cancelAccessRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	approver := actorFrom(r.Context())
-	if ar.Requester == approver {
+	if auth.SamePerson(ar.Requester, approver) {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:self-cancel", ar.ID))
 		writeError(w, http.StatusForbidden, "four-eyes: you cannot cancel your own approved request")
 		return
@@ -518,7 +518,7 @@ func (s *Server) decideAccessRequestWith(w http.ResponseWriter, r *http.Request,
 		storeError(w, err)
 		return false
 	}
-	if ar.Requester == approver {
+	if auth.SamePerson(ar.Requester, approver) {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:self-approval", ar.ID))
 		writeError(w, http.StatusForbidden, "four-eyes: you cannot decide your own access request")
 		return false

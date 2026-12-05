@@ -13,6 +13,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agentid"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/broker"
 	"github.com/morandeirachema/pamv2/internal/posture"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -627,7 +628,7 @@ func (s *Server) decideBrokerApproval(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, owner := range owners {
-			if strings.EqualFold(owner, approver) {
+			if auth.SamePerson(owner, approver) {
 				writeError(w, http.StatusForbidden, "cannot approve a call for an agent you own (four-eyes)")
 				return
 			}

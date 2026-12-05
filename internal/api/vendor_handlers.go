@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -55,7 +56,7 @@ func (s *Server) createVendor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := store.User{Username: in.Username, Role: "user", TokenHash: hashHex(token)}
-	if err := s.store.CreateUser(r.Context(), &u); err != nil {
+	if err := s.createLocalUser(r.Context(), &u); err != nil {
 		storeError(w, err)
 		return
 	}
@@ -207,7 +208,7 @@ func (s *Server) approveVendorGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	approver := actorFrom(r.Context())
-	if strings.EqualFold(approver, v.Username) {
+	if auth.SamePerson(approver, v.Username) {
 		s.audit(r.Context(), "vendor.grant_decision_denied", fmt.Sprintf("grant:%d reason:self-approval", gid))
 		writeError(w, http.StatusForbidden, "four-eyes: a vendor cannot approve their own contract grant")
 		return
