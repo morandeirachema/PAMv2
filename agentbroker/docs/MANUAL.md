@@ -2009,6 +2009,29 @@ for the OCSF stream (§8.2). They key on `api.operation`, PAMvMCP's action name,
 is a deny**. The shipped [`deploy/policy.example.yaml`](../deploy/policy.example.yaml) is a
 complete, commented example.
 
+How one call is decided. Everything in the picture is explained below it: `after` and
+`monitor` in §7.2, budgets and taint with them, and the external decision point, which can
+only turn an answer that is not a deny into a refusal, in §7.3.
+
+```mermaid
+flowchart TB
+    c(["A call: the verified caller, the tool, its arguments"]) --> r{"The next rule,<br/>top to bottom"}
+    r -- "no rule is left" --> d1["Deny"]
+    r --> m{"Do its tool, its caller and<br/>every condition match?"}
+    m -- "no" --> r
+    m -- "yes" --> a{"Does it say after: …?"}
+    a -- "yes, and the record<br/>cannot be read" --> d2["Deny"]
+    a -- "yes, and that did<br/>not happen" --> r
+    a -- "no, or it happened" --> mo{"monitor: true?"}
+    mo -- "yes: noted on the call,<br/>decides nothing" --> r
+    mo -- "no" --> e{"effect"}
+    e -- "deny" --> d3["Deny"]
+    e -- "require_approval" --> p1["Parked for the rule's approvers"]
+    e -- "allow" --> t{"A tainted run calling<br/>a privileged tool?"}
+    t -- "yes" --> p2["Parked for the taint section's approvers"]
+    t -- "no" --> ok["Allowed; a budget on the rule<br/>is spent before the call runs"]
+```
+
 ```yaml
 rules:
   - id: staging-readonly
@@ -3242,6 +3265,28 @@ PAMvMCP enforces that schema before policy runs (an undeclared, missing or misty
 refused), then forwards the arguments to the upstream with the credential injected. The agent
 gets the upstream's answer, including the upstream's own `is_error`, and never the credential.
 
+What happens on every such call, after the checks any call passes (§1):
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant P as PAMvMCP
+    participant U as Upstream MCP server
+    A->>P: tools/call billing-db__query
+    P->>P: open the vaulted credential, or mint a token from it
+    P->>U: tools/list, with the credential
+    U-->>P: its tools as they are now
+    alt the tool no longer matches what was pinned
+        P->>P: hide the tool, alert, record upstream.tools_drifted
+        P-->>A: refused: an administrator must re-pin
+    else it matches
+        P->>U: tools/call query
+        U-->>P: the result
+        P->>P: scrub the credential from the result, record upstream.call
+        P-->>A: the result
+    end
+```
+
 **Secretless upstreams (`oauth_client`).** With an `oauth_client` credential the static secret
 never reaches the MCP server. Inside each call PAMvMCP presents it to `token_url` (HTTP Basic
 client authentication, `grant_type=client_credentials`, plus `scope` when set) and injects the
@@ -3685,6 +3730,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | Two more diagrams, each drawn from the code it describes: how policy decides one call (§7) and what happens on a call to an upstream tool (§11). |
 | 2026-12-05 | §5 and §6.3: an agent cannot take a reserved name or a user's, nor a user an agent's; `anonymous` is reserved (gap G80). |
 | 2026-12-05 | Three diagrams: one call from start to finish (§1), what is related to what in the inventory (§6), and the approval of a parked call (§10). |
 | 2026-12-05 | A map of the manual at its head: every section and subsection on one screen, each a link. The manual had no table of contents. Nothing else changed. |
