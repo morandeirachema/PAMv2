@@ -5693,7 +5693,8 @@ principal **decides**.
 # 1. Request a share on a live session (needs `connect` — the operator
 #    running it). mode: view_only | view_control. kind: internal (a named
 #    PAMv1 user, by username) or external (an email address — no account
-#    needed).
+#    needed). The email must be one bare address (422 otherwise): it is the
+#    name the guest's audit rows carry, guest:<address>.
 curl -sX POST https://pam.example/api/sessions/<id>/share -H "X-API-Key: $OPERATOR" \
   -d '{"mode":"view_control","kind":"internal","invitee":"carol"}'
 # → {"id":9,"status":"pending",...}
@@ -6201,6 +6202,8 @@ no separate approval step of its own: creating it already requires
 curl -sX POST https://pam.example/api/access-requests/42/invite -H "X-API-Key: $APPROVER" \
   -d '{"email":"oncall-lead@example.com"}'
 # → 201, and an email goes out with a link to /approve.html?token=...
+# The email must be one bare address (422 otherwise): the decision is
+# recorded as made by magiclink:<address>.
 
 curl -s https://pam.example/api/access-requests/42/invites -H "X-API-Key: $APPROVER"
 # → lists every invite for this request: outstanding, consumed, revoked
@@ -6637,6 +6640,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **An invite's address must be one bare address.** §9.4c and §9.6d: the email of an external share invite and of a magic-link approval invite is validated when the invite is made (`422`), because it becomes the actor of what the holder does; an internal `invitee` follows the naming rule. |
 | 2026-12-05 | **The browser extension fills only for a person, on the mapped site, over https.** §6 *Browser-extension password autofill*: the four conditions, and that an http mapping must be re-entered with `http://`. |
 | 2026-12-05 | **Sections 5 to 7 are grouped by subject, each with an overview.** Nothing was rewritten and every link still lands: subsections were moved whole. §5 now holds everything about a kind of target (Windows, desktops, databases, telnet, Kubernetes, endpoint agents, session probes, the in-portal terminal, host keys), which had sat under §6 and §7. §6 holds everything about a credential, now with both zero-standing-privilege kinds, credential groups and dependent accounts. §7 is in five parts: 7.1 people and roles, 7.2 signing in, 7.3 who may reach what, 7.4 approvals and reasons, 7.5 vendors, AI agents and applications. Each of the three opens with what the thing is and a diagram: the door each protocol comes in through, what can happen to a credential and what the trail says, and how a sign-in becomes a principal. Seven section numbers in the configuration table pointed at the wrong section and are corrected; earlier rows of this log name sections as they were numbered when written. One line of a code sample had been sitting in the middle of this table since Phase 187, which ended the table there for anyone reading it rendered: it is back in the DoubleLock sample it was written for. |
 | 2026-12-05 | **A person's name: one rule, sign-ins included; and who a single sign-on user is.** §5: nobody is called what PAMv1 acts under, and a name that arrives by signing in is held to the naming rule. §7.2 *OIDC single sign-on*: which claim names a person, and what to require of the provider. §11: `INVALID_NAME`. |
