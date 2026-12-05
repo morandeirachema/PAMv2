@@ -3011,15 +3011,18 @@ signed in with, in lower case and without surrounding spaces: `Rae`, `RAE` and
 restriction follow the account rather than the spelling; a directory sign-in
 follows the same rule.
 
-**Write user names in lower case, everywhere.** PAMv1 matches a person to a
-grant, a deny grant, a safe membership, a restriction rule and a local user row
-by the exact text of the name, and a directory or RADIUS sign-in always arrives
-in lower case. A grant for `Alice` therefore never matches the directory user
-`alice`, and, more to the point, neither does a **deny** grant, a lock, or a
-SCIM deactivation of a row created as `Alice@corp.example`. Create local users
-and SCIM users with lower-case names, and type lower-case names in grants and
-rules. This is a known limit of the current identity model (SECURITY-GAPS, CX),
-not a setting.
+**What refuses someone ignores how their name is spelled; what admits them
+does not.** A directory or RADIUS sign-in always arrives in lower case, and a
+local user row keeps the capitals it was created with (SCIM, `POST /api/users`).
+
+| | Matched | So |
+|---|---|---|
+| A lock, a deactivation (SCIM `active:false`), a deny rule, a restriction rule | ignoring case | Locking the row `Alice@Corp.Example` ends the directory session `alice@corp.example` and refuses the next sign-in |
+| A grant or a safe membership (an allow) | exactly | A grant for `Alice` does **not** admit the directory user `alice`: write the name in lower case |
+
+Type user names in lower case in grants and safe memberships. An allow is read
+exactly on purpose: two local rows may differ only in case, and reading an allow
+loosely would give one of them the other's access (SECURITY-GAPS, CX).
 
 Every reply is verified under the shared secret (a datagram that fails the
 Response Authenticator or carries a wrong Message-Authenticator is ignored, as
@@ -6369,6 +6372,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.** §7: the table of what is matched ignoring case (everything that refuses) and what is matched exactly (everything that admits). |
 | 2026-12-05 | **The whole guide on one screen.** Under *Contents*: every subsection, by section, each a link. Nothing was moved. |
 | 2026-12-05 | **A checkout during a rotation waits.** §7: a checkout or check-in that arrives while the same credential is being rotated for a lease answers `503` with `Retry-After`. |
 | 2026-12-05 | **`credential.use`: every use of a vaulted credential against a host, recorded first.** §7: one row, written before the secret is opened, for a brokered WinRM command, a Kubernetes operation, a desktop, a rotation and its checks, a reconcile, an account scan and a forensics pull; each refuses with `503` (reconcile: `"status":"refused"`) when it cannot be written. It replaces the two start actions of 2026-12-04. |

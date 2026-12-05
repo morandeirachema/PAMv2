@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to CY; CX is the one still open).
+[self-audit](docs/SECURITY-GAPS.md) (CQ to CZ; CX is the one still open).
 
 **Security**
 
@@ -31,6 +31,12 @@ updates that were waiting. Several entries change what a deployment sees: read *
   `rae`, signing in as `RAE` skipped it. RADIUS and directory sign-ins are now named in lower
   case without surrounding spaces. A RADIUS user who enrolled a factor under a spelling with
   capitals must enrol again.
+- **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.**
+  A directory sign-in is lower-case; a row created by SCIM or `POST /api/users` keeps its
+  capitals, and the lock was looked up by the exact text. Locking or deactivating
+  `Alice@Corp.Example` did not end the session `alice@corp.example` had, nor stop the next
+  sign-in; a deny typed `Alice` did not refuse alice. They do now. Grants and safe memberships
+  are still matched exactly.
 - **A checked-out secret is not leased again until it has been rotated.** When the rotation
   after a lease failed (an unreachable target was enough), the lease was closed anyway, nothing
   retried, and the next checkout was handed the secret the previous holder still knew. The
