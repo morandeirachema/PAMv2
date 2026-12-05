@@ -15,13 +15,11 @@ else it does.
    excluded from every API response. The server's reveal and check-out are separate paths for a
    person with that right: each is audited, refuses if the audit record cannot be written, and
    `PAM_REVEAL_DISABLED` restricts reveal to break-glass.
-2. **Every use of a secret is recorded**, with who used it. A session, an agent's tool call, a
-   rotation, a reconcile and an account scan are recorded *before* the secret is opened, and do
-   not happen when that record cannot be written. A single command brokered over the REST API
-   (WinRM, a Kubernetes operation) and a desktop opened in the console are recorded as they
-   complete or connect: if that record cannot be written the result is withheld and the
-   desktop is closed, but the target has been reached. Moving those three to "recorded first"
-   is an open item in the server's self-audit.
+2. **Every use of a secret is recorded before the secret is opened**, with who is using it and
+   for what: a session, an agent's tool call, a single brokered command, a desktop, a rotation,
+   a reconcile, an account scan. Where the record cannot be written, it does not happen. In the
+   server a test lists every place a vaulted secret is opened and fails when a new one is not
+   accounted for.
 3. **Authorization is enforced at the chokepoint**, never delegated to the client.
 4. **Secrets at rest are useless without the key.** Each is encrypted with AES-256-GCM, bound to
    the row it belongs to: a ciphertext copied to another row does not open.

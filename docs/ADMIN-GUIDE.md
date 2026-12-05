@@ -764,16 +764,24 @@ curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/reconcile
 # → {"checked":12,"out_of_sync":1,"results":[...]}
 ```
 
-**Recorded first, or not done.** A rotation changes a privileged password and a
-reconcile logs in with the vaulted one, so each writes its start to the audit
-trail (`credential.rotate_started`, `credential.reconcile_started`) *before* it
-opens the secret. When that row cannot be written, nothing reaches the target:
+**Recorded first, or not done.** Whenever PAMv1 itself uses a vaulted credential
+against a host, it first writes a `credential.use` row that names the
+credential, the target, the account and the purpose (`op:rotate`,
+`op:reconcile`, `op:winrm` and so on). When that row cannot be written, the
+secret is not opened and nothing reaches the target:
 
 | Call | Answer when the audit trail cannot be written |
 |---|---|
-| `POST /api/credentials/{id}/rotate`, `POST /api/credential-groups/{id}/rotate` | `503`; the target's password is unchanged |
+| `POST /api/credentials/{id}/rotate`, `POST /api/credential-groups/{id}/rotate` | `503`; no target's password is changed, and no dependent host is logged in to |
 | `POST /api/credentials/{id}/reconcile`, `GET /api/reconcile` | `200` with `"status":"refused"` for that credential (not counted as `out_of_sync`); the target was not contacted |
 | `POST /api/targets/{id}/discover-accounts` | `503`; the credential was not used |
+| `POST /api/targets/{id}/winrm`, `POST /api/targets/{id}/kubectl` | `503` "the command was not run" |
+| A desktop in the console (RDP, VNC) | `503` "the desktop was not opened" |
+
+`credential.use` is the one row to search for every use of a credential outside
+an interactive session: `GET /api/audit` filtered on it and on `credential:<id>`.
+A session through the SSH or database gateway is recorded by its own
+`session.start`, written before the secret is opened in the same way.
 
 To automate it, enable the background lifecycle worker: it reconciles every
 credential on each pass and rotates password credentials older than a max age.
@@ -882,6 +890,11 @@ that credential answers `503`. Each failed attempt is a
 retried, so repeated rows for one credential are worth an alert: fix what their
 `error:` names. Brokered sessions and an audited reveal are not affected.
 
+While a credential's secret is being rotated for a lease (at check-in, or for a
+lease that expired), a checkout or check-in of the same credential answers `503`
+with `Retry-After`: it would otherwise be handed a secret that is about to
+change. Ask again a moment later.
+
 The one lease that closes without a rotation belongs to a credential nothing can
 rotate (no rotator for its protocol, or a kind of secret rotation does not
 cover). Retrying could never succeed, so the check-in returns `200` with
@@ -931,7 +944,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/1/di
 ```
 
 The scan logs in with a vaulted credential, so it is recorded
-(`target.accounts_scan_started`) before the credential is opened and answers
+(`credential.use op:discovery`) before the credential is opened and answers
 `503` without touching the target when that row cannot be written. A listing cut
 short at the output cap comes back with `"partial":true`: treat its account list
 as incomplete.
@@ -6327,6 +6340,8 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **A checkout during a rotation waits.** §7: a checkout or check-in that arrives while the same credential is being rotated for a lease answers `503` with `Retry-After`. |
+| 2026-12-05 | **`credential.use`: every use of a vaulted credential against a host, recorded first.** §7: one row, written before the secret is opened, for a brokered WinRM command, a Kubernetes operation, a desktop, a rotation and its checks, a reconcile, an account scan and a forensics pull; each refuses with `503` (reconcile: `"status":"refused"`) when it cannot be written. It replaces the two start actions of 2026-12-04. |
 | 2026-12-05 | **One account is one user, however its name is typed.** §6: a RADIUS or directory sign-in is named in lower case without surrounding spaces whatever was typed, so a second factor, grants and restrictions follow the account. **On upgrade**, a RADIUS user who enrolled a factor under a spelling with capitals must enrol again (`SELECT username FROM mfa_enrollments WHERE username <> lower(btrim(username))` lists them). |
 | 2026-12-05 | **RADIUS: the server must answer with a Message-Authenticator.** §6: every request is signed with one, every answer's is verified, and an answer without one is refused (CVE-2024-3596); `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` is the opt-out for a server that cannot send it. |
 | 2026-12-05 | **Secrets recorded before use; a lease that outlives a failed rotation.** §7: rotation, reconcile and account discovery write their start to the audit trail before opening the vaulted secret and refuse (`503`, or `"status":"refused"` for reconcile) when they cannot; a check-in whose rotation fails is refused and keeps the lease open, and an expired lease is retried by the sweep until its secret is rotated (`credential.checkin_rotate_failed … lease:kept-open`). |
