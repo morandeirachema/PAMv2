@@ -2732,6 +2732,45 @@ type ShareInviteStore interface {
 	ConsumeSessionShareInviteByTokenHash(ctx context.Context, tokenHash string, now time.Time) (*SessionShareInvite, error)
 }
 
+// SSOSubject pins a name to the single-sign-on identity that first signed in
+// under it (2026-12 review, finding DF). An OIDC user is named by the ID
+// token's `preferred_username`, and OpenID Connect Core tells a relying party
+// not to rely on that claim being unique (§5.1): only `iss` and `sub` together
+// identify a person (§5.7). The name is still the identity everywhere else in
+// PAMv1 (grants, four-eyes, the actor of the audit trail), so the first
+// (source, issuer, subject) to sign in under a name holds it, and anybody
+// else presenting it is refused until an administrator releases it.
+//
+// It renames nobody and it is not a user row: a name is held whether or not a
+// local row of that name exists. One subject may hold several names, which is
+// what a rename at the provider leaves behind; the old name stays its own.
+type SSOSubject struct {
+	ID        int64     `json:"id"`
+	Username  string    `json:"username"` // as first presented; compared ignoring case
+	Source    string    `json:"source"`   // "oidc"
+	Issuer    string    `json:"issuer"`
+	Subject   string    `json:"subject"`
+	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
+}
+
+// SSOSubjectStore keeps which single-sign-on subject holds which name.
+type SSOSubjectStore interface {
+	// BindSSOSubject records that b.Username is (b.Source, b.Issuer,
+	// b.Subject)'s, as of at. A name nobody holds is taken (created is true and
+	// b gains its ID and times); a name the same subject holds has its LastSeen
+	// moved; a name ANOTHER subject holds is ErrConflict and nothing changes.
+	// Names are compared ignoring case; source, issuer and subject exactly.
+	// The check and the write are one step, so two first sign-ins under one
+	// name cannot both win.
+	BindSSOSubject(ctx context.Context, b *SSOSubject, at time.Time) (created bool, err error)
+	// ListSSOSubjects returns every held name, oldest first (by id).
+	ListSSOSubjects(ctx context.Context) ([]SSOSubject, error)
+	// DeleteSSOSubject releases one held name, or ErrNotFound. The next
+	// subject to sign in under it takes it.
+	DeleteSSOSubject(ctx context.Context, id int64) error
+}
+
 // ApprovalInviteStore is the create/preview/redeem lifecycle for magic-link
 // access-request approval (Phase 137). See ApprovalInvite's doc comment for
 // the shape.
@@ -2901,6 +2940,7 @@ type Store interface {
 	VendorStore
 	ShareInviteStore
 	ApprovalInviteStore
+	SSOSubjectStore
 	SSHCertStore
 	KeyMaterialStore
 	SettingStore

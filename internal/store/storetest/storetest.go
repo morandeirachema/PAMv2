@@ -5064,6 +5064,48 @@ func aliasContract(t *testing.T, st store.Store, grants []store.AppSecretGrant) 
 	if err := st.SetAppGrantAlias(ctx, 0, "orphan"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("aliasing a grant that does not exist: %v, want ErrNotFound", err)
 	}
+
+	// SSOSubjectStore: a name is held by the first single-sign-on subject to
+	// sign in under it, whatever its capitals; the same subject again only
+	// moves LastSeen; another subject is a conflict and changes nothing; one
+	// subject may hold several names; releasing a name frees it.
+	t0 := time.Now().UTC().Truncate(time.Millisecond)
+	first := store.SSOSubject{Username: "Held.Name@corp.example", Source: "oidc", Issuer: "https://idp.example", Subject: "sub-1"}
+	if created, err := st.BindSSOSubject(ctx, &first, t0); err != nil || !created || first.ID == 0 || !first.FirstSeen.Equal(t0) {
+		t.Fatalf("first bind = created %v, %+v, err %v; want a new row dated t0", created, first, err)
+	}
+	again := store.SSOSubject{Username: "held.name@CORP.example", Source: "oidc", Issuer: "https://idp.example", Subject: "sub-1"}
+	if created, err := st.BindSSOSubject(ctx, &again, t0.Add(time.Hour)); err != nil || created || again.ID != first.ID ||
+		again.Username != "Held.Name@corp.example" || !again.FirstSeen.Equal(t0) || !again.LastSeen.Equal(t0.Add(time.Hour)) {
+		t.Fatalf("same subject again = created %v, %+v, err %v; want the first row with LastSeen moved", created, again, err)
+	}
+	for _, other := range []store.SSOSubject{
+		{Username: "held.name@corp.example", Source: "oidc", Issuer: "https://idp.example", Subject: "sub-2"},
+		{Username: "HELD.NAME@CORP.EXAMPLE", Source: "oidc", Issuer: "https://other-idp.example", Subject: "sub-1"},
+		{Username: "held.name@corp.example", Source: "saml", Issuer: "https://idp.example", Subject: "sub-1"},
+	} {
+		if _, err := st.BindSSOSubject(ctx, &other, t0.Add(2*time.Hour)); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("another subject under a held name (%+v): %v, want ErrConflict", other, err)
+		}
+	}
+	renamed := store.SSOSubject{Username: "new.name@corp.example", Source: "oidc", Issuer: "https://idp.example", Subject: "sub-1"}
+	if created, err := st.BindSSOSubject(ctx, &renamed, t0.Add(3*time.Hour)); err != nil || !created || renamed.ID == first.ID {
+		t.Fatalf("one subject taking a second name = created %v, %+v, err %v; want a second row", created, renamed, err)
+	}
+	held, err := st.ListSSOSubjects(ctx)
+	if err != nil || len(held) != 2 || held[0].ID != first.ID || held[1].ID != renamed.ID || !held[0].LastSeen.Equal(t0.Add(time.Hour)) {
+		t.Fatalf("ListSSOSubjects = %+v err %v; want the two rows oldest first, the refused binds having changed nothing", held, err)
+	}
+	if err := st.DeleteSSOSubject(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteSSOSubject(ctx, first.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("releasing a name twice: %v, want ErrNotFound", err)
+	}
+	taken := store.SSOSubject{Username: "held.name@corp.example", Source: "oidc", Issuer: "https://idp.example", Subject: "sub-2"}
+	if created, err := st.BindSSOSubject(ctx, &taken, t0.Add(4*time.Hour)); err != nil || !created {
+		t.Fatalf("a released name = created %v err %v; want the next subject to take it", created, err)
+	}
 }
 
 // itoaTest is a tiny local helper so the fixture can build distinct token hashes.

@@ -108,9 +108,10 @@ import (
 // rotation fails, so the credential is not leased again while the secret
 // its holder saw still works. The same review added UserStore.ListUsersNamed
 // (1) — the rows that name a person ignoring case, for the controls that
-// restrict one.
+// restrict one — and SSOSubjectStore (3) — which single-sign-on subject holds
+// which name, so that a second person presenting it is refused.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 267
+	const want = 270
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)
