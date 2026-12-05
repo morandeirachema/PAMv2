@@ -275,10 +275,11 @@ by a walk through every file, and the next reviewer should know where it stopped
 The agent broker was read with the same three questions (where is a secret
 opened before anything durable says so, how are keys compared, what names a
 person): all seventeen of its `vault.Decrypt` sites, its call-processing function,
-the policy engine's decision and loader, rotation, the reading of a sealed
-result, and its key resolver. Its token verification, MCP transport, OAuth
-login flows and upstream gateway were not re-read; its own self-audit covers
-them through its Phase 69.
+the policy engine's decision and loader, the verification of an agent's token
+(algorithm, key, issuer, audience and lifetime checks), rotation, the reading of
+a sealed result, and its key resolver. Its MCP transport, OAuth login flows,
+upstream gateway and the proof-of-possession check were not re-read; its own
+self-audit covers them through its Phase 69.
 
 The same review then read the sign-in sources it had skipped the day before.
 LDAP held: an empty password is refused before any bind, the user filter is
