@@ -349,7 +349,8 @@ func (s *Server) grantAppSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 // ownedAppGrant resolves the {id}/{gid} pair of a grant route and refuses a
-// grant that is not the named application's, writing the error itself. The
+// grant that is not the named application's, or one whose credential the
+// caller may not retrieve, writing the error itself. The
 // route names an application, so the grant must be that application's:
 // without this the {id} segment is decorative. setAppGrantAlias once lacked it
 // while deleteAppSecretGrant had it — naming grant 14 under app 7 renamed app
@@ -371,8 +372,31 @@ func (s *Server) ownedAppGrant(w http.ResponseWriter, r *http.Request) (appID, g
 		storeError(w, err)
 		return 0, 0, false
 	}
-	if !slices.ContainsFunc(grants, func(g store.AppSecretGrant) bool { return g.ID == gid }) {
+	i := slices.IndexFunc(grants, func(g store.AppSecretGrant) bool { return g.ID == gid })
+	if i < 0 {
 		writeError(w, http.StatusNotFound, "grant not found for this application")
+		return 0, 0, false
+	}
+	// And the caller must be somebody who could have made it. Making a grant
+	// is gated on retrieving the credential (grantAppSecret); undoing one, or
+	// renaming it, asked only for the reveal_secret capability, so a person
+	// whose reach stops at their own safe could take any application's access
+	// to any credential away — and behind External Secrets a revoked grant or
+	// a cleared alias is a 404 that deletes the workload's Secret (2026-12
+	// review). It is the authorization half of the gate only: a revocation
+	// does not wait for somebody's approval.
+	cred, target, ok := s.loadCredentialTarget(w, r, grants[i].CredentialID)
+	if !ok {
+		return 0, 0, false
+	}
+	allowed, err := s.authorizedForCredential(r.Context(), target, &cred.ID, auth.ActionRetrieve)
+	if err != nil {
+		storeError(w, err)
+		return 0, 0, false
+	}
+	if !allowed {
+		s.audit(r.Context(), "app.grant_denied", fmt.Sprintf("app:%d grant:%d target:%s reason:target-policy", appID, gid, target.Name))
+		writeError(w, http.StatusForbidden, "not authorized for this grant's credential")
 		return 0, 0, false
 	}
 	return appID, gid, true
