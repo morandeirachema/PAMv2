@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to CX).
+[self-audit](docs/SECURITY-GAPS.md) (CQ to CY; CX is the one still open).
 
 **Security**
 
@@ -35,10 +35,16 @@ updates that were waiting. Several entries change what a deployment sees: read *
   after a lease failed (an unreachable target was enough), the lease was closed anyway, nothing
   retried, and the next checkout was handed the secret the previous holder still knew. The
   lease now stays open, the background sweep retries until the rotation succeeds, and a
-  checkout of that credential answers 503 until then.
-- **Recorded first, or not done.** Rotation, reconcile and account discovery opened a vaulted
-  secret and acted on the target with only a best-effort record. Each now writes its start to
-  the audit trail before the secret is opened and refuses when it cannot.
+  checkout of that credential answers 503 until then. A checkout that arrives while the
+  rotation is still running is told to try again (503 with `Retry-After`) instead of being
+  handed the secret that is about to change.
+- **Recorded first, or not done.** Nine paths in the server opened a vaulted secret and reached
+  a host before any durable record: a rotation and the checks before it, a group rotation's
+  check of each member, a reconcile, an account scan, a WinRM command and a Kubernetes
+  operation over the REST API, a desktop in the console, a management credential on a
+  dependent host, and the forensics pull after a session. Each now writes a `credential.use`
+  row before the secret is opened and does not proceed when it cannot. A test lists every
+  place the server opens a vaulted secret and fails when a new one is not accounted for.
 
 **Changed**
 
@@ -49,12 +55,14 @@ updates that were waiting. Several entries change what a deployment sees: read *
 - **Check-in** answers `502`, `424` or `503` and keeps the lease when the secret could not be
   rotated for a reason that can pass. It used to answer `200` with `"rotated": false`. A
   credential nothing can rotate still returns `200` with that warning.
-- **Rotate** (`POST /api/credentials/{id}/rotate`, and the group route) and **account
-  discovery** answer `503` when the audit trail cannot be written; **reconcile** reports the
-  credential as `"status": "refused"`, a new value beside `in_sync`, `out_of_sync` and
-  `unsupported`.
-- New audit actions: `target.accounts_scan_started`, `credential.reconcile_started`.
-  `credential.checkin_rotate_failed` carries `lease:kept-open` or `lease:closed`.
+- **Rotate** (`POST /api/credentials/{id}/rotate`, and the group route), **account
+  discovery**, a **WinRM command**, a **Kubernetes operation** and a **desktop** answer `503`
+  and do nothing when the audit trail cannot be written; **reconcile** reports the credential
+  as `"status": "refused"`, a new value beside `in_sync`, `out_of_sync` and `unsupported`. A
+  WinRM command and a Kubernetes operation used to run and have their result withheld.
+- New audit action: `credential.use`, written before a vaulted credential is used against a
+  host, with `op:` saying what for. `credential.checkin_rotate_failed` carries
+  `lease:kept-open` or `lease:closed`.
 - New setting: `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` (default `true`).
 - Dependencies: the AWS SDK for Go v2 modules and `go-mssqldb` 1.12.0; the Go build image and
   both distroless base images by digest; `softprops/action-gh-release` 3.0.5.
