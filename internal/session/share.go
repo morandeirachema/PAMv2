@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // errUnavailable is returned by ShareRegistry methods that mint state (rather
@@ -396,6 +398,15 @@ func (r *ShareRegistry) Notify(sid, msg string) {
 	if ss == nil {
 		return
 	}
+	// A notice names whoever joined, and it is written into the operator's
+	// terminal. Whatever that name is, it arrives as text: a control character
+	// in it would be an instruction to a privileged person's terminal.
+	msg = strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) {
+			return -1
+		}
+		return c
+	}, msg)
 	ss.mu.Lock()
 	fn := ss.notify
 	ss.mu.Unlock()

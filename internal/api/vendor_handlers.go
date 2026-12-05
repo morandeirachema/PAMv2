@@ -374,7 +374,17 @@ func (s *Server) vendorGate(w http.ResponseWriter, r *http.Request, target *stor
 // Deliberately the only email validation in PAMv1: an address is checked where
 // it is EDITED, not where it is sent, so a typo is caught by the person making
 // it rather than discovered when an invite silently goes nowhere.
+//
+// It is also held to the naming rule (validName) and to carrying no white
+// space or list punctuation. An address is not only sent to: a session-share
+// invite's becomes the actor of its guest's audit rows (`guest:<address>`) and
+// part of a line printed into the operator's terminal, and that route did not
+// call this at all until the 2026-12 review. A quoted local part can hold a
+// space or a colon and still parse, so parsing alone is not the rule.
 func validEmail(addr string) bool {
+	if validName(addr) != nil || strings.ContainsAny(addr, " \t,;<>\"") {
+		return false
+	}
 	parsed, err := mail.ParseAddress(addr)
 	return err == nil && parsed.Address == addr
 }

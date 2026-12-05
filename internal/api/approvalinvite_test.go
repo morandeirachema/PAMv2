@@ -263,3 +263,37 @@ func TestApprovalInviteCountsAsItsCreator(t *testing.T) {
 		t.Fatalf("dave's direct approval: %d %v, want approved", code, m)
 	}
 }
+
+// TestApprovalInviteEmailIsValidated proves the address a decision is
+// delegated to is held to the one email rule. It was only required to be
+// non-empty, and on redemption it becomes the actor of the decision
+// (`magiclink:<address>` in the access request's own rows): an address typed as
+// `carol@example.com action:approved` wrote those words into the record of who
+// approved what. Found with its sibling on session-share invites.
+func TestApprovalInviteEmailIsValidated(t *testing.T) {
+	smtpAddr, _ := fakeSMTP(t)
+	srv, _ := newTestServerOpts(t, nil, api.Options{
+		ShareSMTPAddr: smtpAddr, ShareSMTPFrom: "pam@example.com", PortalURL: "https://pam.example.com",
+		ApprovalInviteTTL: time.Hour,
+	})
+	alice := seedUser(t, srv, "alice", "user")
+	bob := seedUser(t, srv, "bob", "approver")
+	_, reqID := seedPendingRequest(t, srv, alice)
+
+	for _, email := range []string{
+		"carol@example.com action:approved",
+		"carol@example.com\nactor=admin",
+		"Carol <carol@example.com>",
+		"carol@example.com, eve@elsewhere.test",
+		"carol",
+	} {
+		if status, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/access-requests/%d/invite", reqID), bob,
+			map[string]any{"email": email}); status != http.StatusUnprocessableEntity {
+			t.Errorf("invite to %q: %d %s, want 422", email, status, data)
+		}
+	}
+	if status, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/access-requests/%d/invite", reqID), bob,
+		map[string]any{"email": "carol.o'neil+pam@example.co.uk"}); status != http.StatusCreated {
+		t.Errorf("an ordinary address was refused: %d %s", status, data)
+	}
+}
