@@ -566,3 +566,19 @@ func TestTrackIsSharedAcrossConnections(t *testing.T) {
 		t.Fatalf("roster after kick = %v", r.Roster("s1"))
 	}
 }
+
+// TestNotifyWritesTextOnly proves a join notice reaches the operator's
+// terminal as text whatever the name in it: the notice is built from the name
+// of whoever joined, and a control character in one is an instruction to a
+// privileged person's terminal.
+func TestNotifyWritesTextOnly(t *testing.T) {
+	r := NewShareRegistry()
+	r.Open("s1")
+	defer r.Close("s1")
+	var got string
+	r.SetNotifier("s1", func(msg string) { got = msg })
+	r.Notify("s1", "PAMv1: guest:\x1b]0;owned\x07eve@example.com\r\njoined")
+	if want := "PAMv1: guest:]0;ownedeve@example.comjoined"; got != want {
+		t.Fatalf("notice = %q, want %q", got, want)
+	}
+}

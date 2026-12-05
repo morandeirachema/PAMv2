@@ -59,16 +59,30 @@ func (s *Server) createShareInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Kind {
+	// The two names an invite carries are held to a rule here, where it is
+	// made (2026-12 review). Neither was: the invitee is shown to the approver
+	// who decides, and an external invite's address becomes the actor of the
+	// guest's audit rows and a line in the operator's terminal when it is
+	// redeemed. Only the one the kind uses is kept.
 	case "internal":
 		if in.Invitee == "" {
 			writeError(w, http.StatusUnprocessableEntity, "invitee is required for an internal invite")
 			return
 		}
+		if !checkName(w, "invitee", in.Invitee) {
+			return
+		}
+		in.Email = ""
 	case "external":
 		if in.Email == "" {
 			writeError(w, http.StatusUnprocessableEntity, "email is required for an external invite")
 			return
 		}
+		if !validEmail(in.Email) {
+			writeError(w, http.StatusUnprocessableEntity, "email must be one bare address, like name@example.com")
+			return
+		}
+		in.Invitee = ""
 		if !s.shareEmailEnabled() {
 			writeError(w, http.StatusServiceUnavailable, "external session-share invites need PAM_ALERT_EMAIL_* and an absolute PAM_PORTAL_URL configured")
 			return
@@ -348,6 +362,13 @@ func (s *Server) redeemShareInvite(w http.ResponseWriter, r *http.Request) {
 		// attempt, distinct from a merely-invalid token.
 		s.audit(r.Context(), "session.share_join_denied", fmt.Sprintf("invite:%d reason:wrong-surface remote:%s", inv.ID, r.RemoteAddr))
 		writeError(w, http.StatusForbidden, "this invite is not redeemable on the web")
+		return
+	}
+	// An invite made before addresses were validated can still carry one that
+	// is not: it is not turned into an actor. The token is spent either way.
+	if !validEmail(inv.Email) {
+		s.audit(r.Context(), "session.share_join_denied", fmt.Sprintf("invite:%d reason:invalid-email remote:%s", inv.ID, r.RemoteAddr))
+		writeError(w, http.StatusForbidden, "this invite's address is not valid; ask for a new invite")
 		return
 	}
 	actor := "guest:" + inv.Email
