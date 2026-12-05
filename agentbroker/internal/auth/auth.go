@@ -165,8 +165,13 @@ const (
 
 // Resolver resolves human keys.
 type Resolver struct {
-	apiKey []byte
-	users  store.UserStore
+	// apiKeyHash is the SHA-256 of the bootstrap key, nil when there is none.
+	// The key itself is not kept: a presented key is hashed and the two digests
+	// compared, so the comparison takes the same time whatever was presented.
+	// Comparing the keys themselves told a caller, by how long it took, whether
+	// their guess had the right length.
+	apiKeyHash []byte
+	users      store.UserStore
 	// The bootstrap-only gate (Phase 29): once an administrator exists the
 	// bootstrap key is refused. The answer is re-read at most every five
 	// seconds per replica; a refusal is written to the trail at most once a
@@ -183,7 +188,12 @@ type Resolver struct {
 // NewResolver builds a resolver over the bootstrap key and the user store. The
 // key is accepted unconditionally until BootstrapOnly is set.
 func NewResolver(apiKey string, users store.UserStore) *Resolver {
-	return &Resolver{apiKey: []byte(apiKey), users: users, now: time.Now}
+	r := &Resolver{users: users, now: time.Now}
+	if apiKey != "" {
+		sum := sha256.Sum256([]byte(apiKey))
+		r.apiKeyHash = sum[:]
+	}
+	return r
 }
 
 // BootstrapOnly makes the bootstrap key valid only while no user with the
@@ -205,7 +215,7 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 	if key == "" {
 		return nil, ErrUnauthorized
 	}
-	if len(r.apiKey) > 0 && subtle.ConstantTimeCompare([]byte(key), r.apiKey) == 1 {
+	if sum := sha256.Sum256([]byte(key)); len(r.apiKeyHash) > 0 && subtle.ConstantTimeCompare(sum[:], r.apiKeyHash) == 1 {
 		if r.only && r.adminExists(ctx) {
 			r.refuseBootstrap(ctx)
 			return nil, ErrUnauthorized
