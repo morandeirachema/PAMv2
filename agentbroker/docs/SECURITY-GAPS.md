@@ -5,7 +5,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-05 · Reflects: Phases 0–69 (v0.1.70); G79, found reading the tree after the merge into PAMv2, closed in the same change; G74, found while building Phase 62, shipped with it; the review of Phases 62–68 found G75–G78, closed in Phase 69; every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-05 · Reflects: Phases 0–69 (v0.1.70); G79 and G80, found reading the tree after the merge into PAMv2, each closed in the same change; G74, found while building Phase 62, shipped with it; the review of Phases 62–68 found G75–G78, closed in Phase 69; every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1765,10 +1765,31 @@ digest, not the key, and compares the digest of what is presented
 failed authentication (G5) were already what stood between a caller and the key; this removes
 the one thing the comparison itself gave away.
 
+### G80. An agent could carry a human's name, or the system's — closed (PAMv2, after Phase 0)
+
+Low. A row of the trail is (actor, action, detail), and the actor column is shared: a human's
+rows, an agent's and PAMvMCP's own all name who acted there and nothing says which kind it
+was. G12 reserved the names that already mean something (`admin`, the role names, `system`,
+`bootstrap`) and refused them as **usernames**. An agent's name was held to its shape and
+nothing else, and neither kind was checked against the other. So an administrator, or a
+Kubernetes registration, could make an agent called `system`, `admin` or `anonymous` (what the
+trail calls a caller nobody identified), or one called `alice` beside the approver `alice`, and
+a user could be given an existing agent's name. No decision reads the actor column (four-eyes
+compares owners and approvers, policy reads `caller.*`), so nothing was admitted that should
+not have been; what suffered is the question the trail exists to answer, "everything alice
+did". Found by asking of this tree what the server's review had just found in its own
+(its finding DE). **Closed:** `addAgent`, the one path that creates an agent, refuses a
+reserved name and a name a user has; `createUser` refuses a name an agent has, a retired one
+included since its rows remain; `anonymous` joins the reserved names
+(`TestAnAgentCannotCarryAHumansOrTheSystemsName`, where all seven were created before).
+**Residual, stated:** the check is against the rows that exist, so a name freed by deleting a
+user or an agent can be taken by the other kind, and rows made before this are not renamed.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | G80 (Low), closed in the same change: an agent's name is refused the reserved names and a human's, and a username an agent's. Found by asking of this tree what the server's review found about actor names in its own. |
 | 2026-12-05 | Reading the tree after the merge into PAMv2: G79 (Low), closed in the same change. Nothing else found by the three questions the server's review had just asked of itself. |
 | 2026-12-01 | Review of Phases 62–68 (Phase 69, v0.1.70): G75 (Medium), G78 (Low), G76 and G77 (Hardening), each reproduced by a probe and closed in a commit of its own. |
 | 2026-12-01 | Phase 68 (v0.1.69) records no gap; Phases 62–68 have had no review, which is Phase 69's. |
