@@ -584,7 +584,11 @@ type Server struct {
 	// leaseLocks holds one mutex per credential id (int64 -> *sync.Mutex): this
 	// replica's half of the lease lock (withLease). Entries are never removed;
 	// there is at most one per credential ever leased.
-	leaseLocks                                 sync.Map
+	leaseLocks sync.Map
+	// leaseSlots bounds the lease operations that hold the store's lock at once
+	// (leaseConcurrency); made on first use.
+	leaseSlots                                 chan struct{}
+	leaseSlotsOnce                             sync.Once
 	store                                      store.Store
 	vault                                      *vault.Vault
 	resolver                                   *auth.Resolver
