@@ -645,6 +645,675 @@ with the class and the row counts. Console: main menu **37**.
   quote removed.
 - A label key that appears twice in one cell fails the row.
 
+### Windows targets (WinRM)
+
+Create a Windows target (`os_type=windows`, `protocol=winrm`, port `5986` for
+HTTPS) with a credential (an AD-joined domain account like `CONTOSO\\svc-admin`
+works). Users with the connect capability run commands through PAMv1 — the
+credential is injected just-in-time and never shown:
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/1/winrm \
+  -d '{"command":"whoami; hostname"}'
+# → {"target":"win-01","exit_code":0,"stdout":"contoso\\svc-admin\r\n...","stderr":""}
+```
+
+Every run is recorded (a `.winrm.log` transcript with its SHA-256 in the audit as
+`winrm.run`). WinRM uses HTTPS by default (`PAM_WINRM_HTTPS`); only set
+`PAM_WINRM_INSECURE_SKIP_VERIFY=true` in isolated dev. Most AD-joined hosts
+disable basic auth — set `PAM_WINRM_AUTH=ntlm` for NTLMv2.
+
+### RDP (via Apache Guacamole)
+
+PAMv1 brokers RDP through [Apache Guacamole](https://guacamole.apache.org/)'s
+`guacd` daemon so the operator sees the desktop but never the password — PAMv1 is
+a **client** of guacd, not a Guacamole server.
+
+**guacd now ships with the deploys.** The Docker compose (`deploy/docker/`) runs a
+hardened `guacd` service and wires `PAM_GUACD_ADDR=guacd:4822` for you; the raw
+Kubernetes manifests include `deploy/k8s/guacd.yaml` (`kubectl apply -f deploy/k8s/`
+picks it up); and the Helm chart adds it when you set `guacd.enabled=true`. In all
+cases guacd is **internal-only** (no external port) and reached on `:4822`. To use
+your own daemon instead, point `PAM_GUACD_ADDR` at it:
+
+```bash
+PAM_GUACD_ADDR=guacd:4822       # bundled; or host:port of your own guacd
+```
+
+By default guacd **verifies the RDP server certificate** and negotiates the
+security mode. For self-signed or legacy hosts, opt out or pin the mode:
+
+```bash
+PAM_GUACD_RDP_SECURITY=nla     # force a mode (nla|tls|rdp); empty = negotiate
+PAM_GUACD_IGNORE_CERT=true     # dev only — skip RDP server-cert verification
+```
+
+**Clipboard control (Phase 33).** Guacamole leaves the RDP clipboard on in both
+directions by default — an operator can copy data out of, or paste into, a
+recorded session with no gate. `PAM_RDP_CLIPBOARD` restricts it (drive
+redirection is *always* disabled, so no file can be exfiltrated via a mounted
+client drive):
+
+```bash
+PAM_RDP_CLIPBOARD=allow        # copy + paste both on (default)
+PAM_RDP_CLIPBOARD=readonly     # block paste INTO the target (no clipboard injection); copy-out stays on
+PAM_RDP_CLIPBOARD=deny         # clipboard off in both directions
+```
+
+**Per-target tightening** (Phase 33 follow-on): a target's `rdp_clipboard`
+field (portal *Change Target*, or the create/update API) overrides the global
+for that one target, and the **stricter** policy always wins
+(`allow < readonly < deny`) — a high-sensitivity target can deny what the fleet
+allows, but no target row can loosen a global `deny`. The same shape applies to
+`rdp_clipboard_audit` (whichever records more wins; remember `full` records
+clipboard *content*, which is an exposure to choose deliberately).
+
+The active — effective — mode is recorded in the `rdp.connect` audit event
+(`clipboard:<mode>`).
+
+**Clipboard auditing (Phase 50).** Gating says what *may* cross; auditing says
+what *did*. `PAM_RDP_CLIPBOARD_AUDIT` records each transfer as an
+`rdp.clipboard` event:
+
+```bash
+PAM_RDP_CLIPBOARD_AUDIT=off    # no clipboard auditing (default)
+PAM_RDP_CLIPBOARD_AUDIT=meta   # direction, mimetype, byte count, SHA-256
+PAM_RDP_CLIPBOARD_AUDIT=full   # the above plus the content (truncated)
+```
+
+`direction:out` is data copied **from** the target to the operator;
+`direction:in` is data pasted **into** the target. The SHA-256 lets you match
+two transfers (the same secret copied twice, or leaving one host and arriving
+on another) without recording either.
+
+**Think before choosing `full`.** A privileged desktop's clipboard routinely
+holds a password the operator just copied out of the vault, and the audit trail
+is readable by every auditor — recording content can create exactly the exposure
+this system exists to prevent. Use `meta` unless a specific regulatory
+requirement demands the content, and if you do use `full`, treat the audit trail
+as secret material (it is capped at 4 KiB per transfer, and 1 MiB is buffered
+for the digest, flagged `truncated:true` past that).
+
+Auditing never blocks or alters a transfer — that is the `PAM_RDP_CLIPBOARD`
+gate's job. It observes the same stream the viewer sees.
+
+Create the target with `protocol=rdp`, port `3389`, and a credential. The
+WebSocket endpoint `GET /api/targets/{id}/rdp?token=<token>` decrypts the
+credential just-in-time, injects it into the guacd handshake, and tunnels the
+Guacamole protocol to the browser (`rdp.connect` / `rdp.end` in the audit).
+
+**The in-portal viewer is built in.** The portal vendors the Apache Guacamole
+JavaScript client ([guacamole-common-js](https://guacamole.apache.org/), served
+same-origin from `/static/guacamole-common.min.js`; see the repo `NOTICE`) and
+renders the desktop on a canvas:
+
+- An operator opens *Work with Targets*, types option **7** on an RDP target, and
+  the viewer fills the screen; `Ctrl+Alt+Q` disconnects.
+- The browser first `POST`s `/api/rdp-token` (requires **connect**) for a
+  **60-second** token — browsers can't set headers on a WebSocket handshake, so
+  this keeps the operator's long-lived key out of the URL. Minting is audited as
+  `rdp.token`.
+- The credential still only ever reaches guacd; the browser receives pixels.
+
+The tunnel remains usable by any Guacamole-compatible client too. For the full
+verification procedure (automated tests + a manual runbook) see
+[RDP-TESTING.md](RDP-TESTING.md).
+
+### Database targets (PostgreSQL)
+
+The database session proxy (Phase 15) extends the same JIT chokepoint to
+**PostgreSQL**: an operator connects with `psql` and their PAM token, the proxy
+injects the vaulted database credential, and **every SQL statement is audited**
+(`db.query`) and recorded. The operator never sees the database password. Enable
+the listener:
+
+```bash
+PAM_DB_ADDR=:5433     # off by default
+```
+
+Create a `postgres` target and a credential for the database login:
+
+```bash
+curl -sX POST https://pam.example/api/targets -H "X-API-Key: $PAM_API_KEY" \
+  -d '{"name":"appdb","host":"10.0.0.20","port":5432,"os_type":"linux","protocol":"postgres"}'
+# then POST /api/credentials with its target_id and the DB username + password
+```
+
+Operators then connect through the proxy — the username selects the credential
+and target, the password is their PAM token (or per-user token):
+
+```bash
+psql "host=pam.example port=5433 user=dbuser@appdb dbname=orders"
+# Password: <your PAM token>
+```
+
+The proxy runs the same authorization gates as the SSH proxy (role capability,
+per-target grants, protocol allowlist, the 4-eyes/approval gate, **and the MFA
+enrollment gate** — an enroll-only session can't open a DB session either), then
+authenticates upstream with the vaulted secret — supporting **SCRAM-SHA-256**
+(PostgreSQL 14+ default, with the server signature verified), MD5, and cleartext.
+
+**Harden both legs of the proxy:**
+
+- *Upstream (target) leg* — set `PAM_DB_UPSTREAM_CA` (a pinned CA bundle) or
+  `PAM_DB_UPSTREAM_TLS_VERIFY=true` to **verify the database's TLS certificate**,
+  so the JIT-injected credential can't be harvested by a MITM. Left unset, the
+  upstream connection is trust-any (logged loudly at startup).
+- *Operator-facing leg* — set `PAM_TLS_CERT`/`PAM_TLS_KEY` to encrypt it (or
+  terminate TLS at the ingress); the PAM key would otherwise travel in cleartext.
+  Set `PAM_REQUIRE_DB_CLIENT_TLS=true` to refuse to start without it.
+
+Sessions appear in *Work with active sessions* (protocol `postgres`) and can be
+killed like any other. MySQL/MSSQL/Oracle are follow-on connectors on the same
+pattern.
+
+### Database targets (SQL Server)
+
+Phase 53 adds the TDS sibling of the PostgreSQL proxy. Same gates, same guards,
+same recording and live monitoring — a different wire protocol.
+
+```bash
+PAM_MSSQL_ADDR=:1433   # off by default
+PAM_TLS_CERT=/etc/pamv1/tls.crt   # strongly recommended: modern TDS clients
+PAM_TLS_KEY=/etc/pamv1/tls.key    # REQUIRE encryption and refuse a plaintext proxy
+```
+
+Create the target with `protocol: "mssql"` (port 1433) and a password credential
+holding the SQL login. Operators then connect:
+
+```bash
+sqlcmd -S pam.example,1433 -U 'sql_svc@sql-01' -P "$PAM_TOKEN" -d orders -N -C
+# URL-style clients must percent-encode the '@':
+#   sqlserver://sql_svc%40sql-01:$PAM_TOKEN@pam.example:1433?database=orders
+```
+
+- **Every statement is audited** as `db.query … via:mssql`, including statements
+  drivers send through `sp_executesql` — command control and step-up see through
+  that wrapper, so a denylist is not bypassed by using a parameterised client.
+- **Both legs are encrypted** when TLS is configured; `PAM_DB_UPSTREAM_CA` /
+  `PAM_DB_UPSTREAM_TLS_VERIFY` make the target leg fail-closed, which matters
+  more here than anywhere: TDS password "obfuscation" is a keyless nibble swap.
+- **A statement the proxy cannot read is refused** when `PAM_COMMAND_DENY_FILE`
+  is set (audited `command.blocked … pattern:unreadable-parameters`). Command
+  control that cannot see a statement is not command control, so it fails
+  closed; without a deny file configured the call is audited and forwarded.
+- **SQL authentication only.** Integrated/Windows auth is refused with a clear
+  message — brokering means swapping the operator's PAM key for a vaulted SQL
+  login, which SSPI cannot express; federated-auth tokens in the login's feature
+  extension are stripped for the same reason. TDS 8.0 *strict* encryption is
+  also refused (use `Encrypt=Mandatory`).
+- **The target leg must be encrypted.** If the SQL Server declines encryption the
+  session is refused rather than sending the vaulted credential under TDS's
+  keyless "obfuscation". Every supported SQL Server offers encryption.
+- **Interop caveat:** the proxy is proven against a hand-rolled fake upstream and
+  a spec-pinned codec, but **has not been tested against a real SQL Server**.
+  Treat the first deployment as a pilot — see
+  [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
+
+### Telnet targets and startup scenarios (Phase 279)
+
+Some devices only offer telnet: switches, routers, serial-console servers,
+older appliances. PAMv1 brokers them through the same SSH gateway as an SSH
+target, and logs in for the operator with the vaulted password, so the
+operator never learns it.
+
+**Telnet is cleartext.** The operator's leg to PAMv1 is SSH, but the leg from
+PAMv1 to the device carries the password and the whole session unencrypted.
+Telnet targets are therefore refused until you set `PAM_TELNET_ENABLED=true`.
+Keep that hop inside a segment you trust, as with VNC.
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets -d '{
+  "name": "core-sw-01", "host": "10.20.0.2", "os_type": "linux", "protocol": "telnet",
+  "scenario": "expect Username:\nsend ${login}\nexpect Password:\nsend ${password}\nexpect #"
+}'
+```
+
+The port defaults to 23. Add a **password** credential as for any target.
+The operator connects exactly as to an SSH target, with a terminal:
+
+```bash
+ssh -p 2222 core-sw-01@pam-host
+```
+
+**The startup scenario** is a short script, one step per line:
+
+- `expect TEXT` waits for TEXT in the device's output, up to ten seconds.
+- `send TEXT` types TEXT and presses Enter.
+- `${login}` and `${password}` are the credential's username and secret, and
+  only a `send` may use them.
+- Quote a text (`expect "Password: "`) to keep leading or trailing spaces.
+- At most 32 steps. Lines starting with `#` are comments.
+
+A telnet target without a scenario runs the usual dialogue: wait for
+`login:`, send the username, wait for `Password:`, send the password.
+
+**On an SSH target**, a scenario is a scripted first step. It runs in every
+shell opened to the target, before the operator's first keystroke reaches
+it. A typical use is to become root, or to enter a device's privileged mode:
+
+```text
+expect $
+send sudo -i
+expect password for
+send ${password}
+expect #
+```
+
+An `ssh target command` (exec) or SFTP is not a shell, so it runs unscripted.
+
+What the operator and the auditor see:
+
+- The scenario's dialogue never reaches the operator or the recording,
+  because a device may echo what was typed. The operator starts at whatever
+  the device printed after the last expected prompt. The recording notes that
+  the scenario ran.
+- Each run is audited `session.scenario` with the number of steps and the
+  outcome: `ok`, `timeout`, `closed` or `failed`. A failed scenario ends the
+  session, and the operator is told which step failed and what it was
+  waiting for. What was sent is never shown or logged.
+- Setting or clearing a scenario is on the target's audit row, by its digest.
+
+The vaulted password normally exists in memory only while PAMv1 dials the
+target. A scenario that types `${password}` keeps it for as long as the
+scenario runs, and no longer. A scenario that needs the password on a
+credential without one, such as an SSH certificate credential, is refused
+when the session opens.
+
+**Since the review of 274–280 (Phase 281):**
+
+- A scenario that types `${password}` can be set or changed only by someone
+  with the reveal capability. Whoever writes it decides what is typed with
+  the secret, and `send echo ${password}` would print it.
+- A telnet session is a shell: it needs the `ssh_shell` right where a
+  target's or grant's sub-protocol set is narrowed, and it waits for a
+  supervisor under `PAM_REQUIRE_LIVE_SUPERVISION`.
+- `outcome:ok` means every step of the scenario ran. The default login ends
+  with sending the password, so a wrong password still shows `ok`; end a
+  scenario with an `expect` for the device's prompt to make a failed login
+  fail the scenario.
+
+### Kubernetes clusters (Phase 155)
+
+A `kubernetes` target is a cluster's **API server**, not a host: there is no
+session to proxy, so PAMv1 brokers **discrete, audited kubectl-shaped
+operations** over `POST /api/targets/{id}/kubectl` — the same shape as the WinRM
+REST endpoint, and gated the same way. The vaulted credential is a **service-account
+bearer token** (`k8s_token`), injected just-in-time as the `Authorization` header
+of ONE API call and never handed to the operator.
+
+```bash
+# 1. The cluster as a target (port defaults to 6443 for this protocol).
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
+  -d '{"name":"prod-cluster","host":"api.k8s.example","port":6443,"os_type":"linux","protocol":"kubernetes"}'
+
+# 2. Its service-account token, vaulted. `username` is the account the token
+#    belongs to — it is what the audit trail and the vendor gate record.
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/credentials \
+  -d '{"target_id":42,"username":"pam-broker","secret_type":"k8s_token","secret":"eyJhbGci..."}'
+
+# 3. One brokered operation.
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/kubectl \
+  -d '{"verb":"get","resource":"pods","namespace":"prod"}'
+# → {"target":"prod-cluster","command":"kubectl get pods -n prod","status":200,
+#    "method":"GET","path":"/api/v1/namespaces/prod/pods","body":"{\"kind\":\"PodList\",…}"}
+```
+
+**The request is a vocabulary, not a passthrough** — every operation has to be
+nameable in a command string that command control can match and the audit trail
+can carry:
+
+| Field | Verbs | Meaning |
+|---|---|---|
+| `verb` | — | `get`, `logs`, `apply`, `delete` |
+| `api_version` | all | `v1` (default, the core group) or `group/version` — e.g. `apps/v1`, `example.com/v1alpha1` for a CRD |
+| `resource` | get/apply/delete | the lowercase plural (`pods`, `deployments`); implied `pods` for `logs` |
+| `name` | logs/delete required | the object; blank on `get` lists the collection |
+| `namespace` | all | blank means the cluster-scoped path — for a namespaced resource that is Kubernetes' own across-all-namespaces collection |
+| `selector` | get | label selector (`app=web,tier!=db`) |
+| `container` / `tail_lines` | logs | one container of many; how many lines (default 200, max 10000) |
+| `manifest` | apply | the YAML or JSON, sent verbatim as a **server-side apply** patch with `fieldManager=pamv1` |
+
+**What the cluster decides, and what PAMv1 decides.** PAMv1 does not
+re-implement Kubernetes RBAC: what the token may do is the cluster's business,
+and a cluster-side refusal comes back as its own `403` inside the envelope (with
+`status:403` on the audit row) — an answer, not a PAMv1 error, exactly as a
+non-zero exit code is on the WinRM endpoint. PAMv1 decides everything else: the
+protocol policy (`PAM_ALLOWED_PROTOCOLS`), per-target grants and safes, the
+four-eyes approval gate, the vendor contract gate, the concurrent-session cap,
+the source-IP allowlist and device/posture checks (they ride the ordinary `authz`
+middleware), **command control**, recording and the audit trail.
+
+**Command control covers it.** The canonical `kubectl …` line is what your deny
+patterns (`PAM_COMMAND_DENY_FILE`) and, if set, your allow-list
+(`PAM_COMMAND_ALLOW_FILE`) match — so `^kubectl delete` can be forbidden
+fleet-wide, or a read-only site can permit only `^kubectl (get|logs)`, with the
+same file that governs SSH and WinRM. A blocked operation never reaches the
+cluster, is audited as `command.blocked … path:kubernetes`, and still leaves a
+transcript: the attempt is evidence.
+
+**Recording, monitoring and limits** work as they do for WinRM: every operation
+is registered in the live-session registry (listed by `GET /api/sessions`,
+killable, watchable — a supervisor sees `kubectl> …` and then the result), the
+transcript lands in `PAM_RECORDING_DIR` as a `.k8s.log` whose SHA-256 is on the
+audit row, and `PAM_REQUIRE_RECORDING` refuses the operation *before* it runs if
+no transcript can be written. If the audit write fails after the call reached the
+cluster, the result is **withheld** (503) rather than returned unaccounted for.
+
+**TLS.** The API server's certificate is verified against `PAM_K8S_CA_FILE`, or
+the system roots when it is unset — there is no trust-any fallback, because every
+request carries a bearer token. `PAM_K8S_INSECURE_SKIP_VERIFY=true` exists for
+demos and is logged loudly at startup.
+
+**Console:** *Work with Targets* → option **6** (`Run kubectl`) opens the
+operation form and shows the cluster's answer.
+
+**Deliberate boundaries (v1):**
+
+- **`exec`, `attach` and `port-forward` are not brokered.** kubectl upgrades
+  those to a multiplexed SPDY/WebSocket stream; auditing what crosses it needs a
+  stream parser this codebase has no precedent for, so they are documented as
+  out of scope rather than half-built. Use the SSH proxy to reach a node, or a
+  cluster-side break-glass procedure, when you need an interactive shell in a pod.
+- **Bearer tokens only.** Client-certificate credentials are a keypair, not a
+  string, and a cluster cannot revoke one — which conflicts with PAMv1's
+  revoke-and-rotate model. Use a service-account token (ideally short-lived and
+  re-issued by your own automation into the vault).
+- **No discovery.** The API version is explicit (defaulting to `v1`) rather than
+  resolved from the cluster's discovery endpoints, so one operation is one
+  request, nothing caches staleness, and CRDs work immediately.
+- **One `k8s_token` per target** is what the broker uses; a target may still hold
+  `file` credentials (a kubeconfig kept for humans, a CA bundle) — they are never
+  sent as a bearer token.
+- **Not verified against a real cluster** in this environment — the mechanism is
+  proven end to end against an in-process API server that accepts only the
+  vaulted token; see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
+
+Audit: `k8s.run` (target, service account, the command, the cluster's status,
+the transcript + its hash), `k8s.denied` (target policy / vendor contract),
+`k8s.refused` (recording required), `k8s.error` (the call never got an answer),
+plus `command.blocked` and the usual `access.denied` from the shared gates.
+
+### Outbound-only endpoint agents — reaching targets PAMv1 cannot dial (Phase 153)
+
+Every session path above has PAMv1 **dialing out** to the target. For a target
+that has no reachable listening port at all — a NAT'd branch box, a CGNAT'd
+contractor laptop, an unattended host behind a firewall that admits nothing
+inbound, a machine on a network where "open 22 from the PAM" is not an option
+— that model cannot work, and a jump host (`PAM_SSH_JUMP_*`) does not help
+either: the bastion still has to be able to reach the target. Phase 153
+inverts the direction for exactly that endpoint (BeyondTrust "Jump
+Client"-style): a small **`pam-agent`** binary on the endpoint dials **out** to
+PAMv1's existing SSH listener (`:2222`), authenticates as
+`endpoint-agent:<name>` with its own bearer key, requests a **reverse tunnel**
+(RFC 4254 `tcpip-forward`, the mechanism behind `ssh -R`), and holds it open.
+From then on, when an operator connects to that target, the proxy opens a
+stream **back through the agent's connection** instead of dialing the target,
+and runs its ordinary upstream SSH handshake over it — JIT credential
+injection, recording, live monitoring, command control and every admission
+gate are exactly as for a directly dialed target. The operator's experience
+is unchanged (`ssh -p 2222 root@branch-box@pam-host`).
+
+**Turn it on** with `PAM_ENDPOINT_AGENTS_ENABLED=true` (default off, the same
+posture as `PAM_SCIM_ENABLED`: a new bearer-key identity on a public listener
+is not accepted by default). Then, per endpoint:
+
+1. Create the target as usual (menu 1 / `POST /api/targets`, protocol `ssh`)
+   with the host:port **as seen from the endpoint itself** — normally
+   `127.0.0.1:22`, since the agent delivers each tunneled stream to its own
+   local sshd. That address is what PAMv1 pins in `PAM_SSH_KNOWN_HOSTS` and
+   writes in the audit trail; it is never dialed by PAMv1.
+2. Register the agent — menu **28** (*Work with endpoint agents*), F6, or:
+
+   ```bash
+   curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/endpoint-agents \
+     -d '{"name":"branch-agent","target_id":42}'
+   # → {"id":7,"name":"branch-agent","target_id":42,"key":"<shown once>","login":"endpoint-agent:branch-agent",...}
+   ```
+
+   The key is shown **once**; only its SHA-256 hash is stored. **One live agent
+   per target**: a second registration is refused (409) until the first is
+   revoked, and while an unrevoked agent exists the target is reached **only**
+   through it — an offline agent means "target unreachable" (`session.error
+   … endpoint agent "branch-agent": endpoint agent is not connected`), never a
+   silent fallback to a direct dial. SSH targets only in v1.
+3. On the endpoint, run `pam-agent` (a static binary from the GitHub Release
+   assets — `pam-agent_linux_amd64` / `_arm64` with `SHA256SUMS` — or `go
+   build ./cmd/pam-agent`), configured by environment:
+
+   ```bash
+   PAM_AGENT_SERVERS=pam.example.com:2222        # comma-separated; HA: list EVERY replica (one tunnel each)
+   PAM_AGENT_NAME=branch-agent
+   PAM_AGENT_KEY=<the key shown once>
+   PAM_AGENT_LOCAL_ADDR=127.0.0.1:22             # the ONE address tunneled streams are delivered to (default)
+   PAM_AGENT_SERVER_HOST_KEY="$(ssh-keyscan -p 2222 pam.example.com 2>/dev/null | cut -d' ' -f2-)"
+   ./pam-agent
+   ```
+
+   `PAM_AGENT_SERVER_HOST_KEY` is **required**: the agent verifies PAMv1's SSH
+   host key (one key cluster-wide, under shared custody, so a single value
+   covers every replica) and refuses to run without it — a network attacker
+   who could impersonate pam-server would otherwise harvest the agent key.
+   `PAM_AGENT_INSECURE_SKIP_HOST_KEY=true` exists for demos only and is
+   logged loudly. The agent reconnects with exponential backoff (1 s → 60 s)
+   after any failure, sends `keepalive@openssh.com` every 30 s so a silently
+   dropped NAT mapping is noticed, and logs to stdout
+   (`PAM_AGENT_LOG_LEVEL`/`_FORMAT`, like pam-server).
+
+Menu 28 lists every agent with **this replica's** live view — `connected`
+(with remote address and since-when), `offline`, or `revoked` — plus last-seen.
+`GET /api/endpoint-agents` returns the same (never a key hash). **Revoke** with
+option 4 / `DELETE /api/endpoint-agents/{id}`: the key stops authenticating,
+the live tunnel on this replica is dropped at once (not left to linger until
+the next reconnect), and the target is free to bind a fresh agent — or, once
+no unrevoked agent remains, is dialed directly again. Revocation is a
+soft-delete (history is kept); deleting the target cascades to its agents.
+
+What the design guarantees, and what it does not:
+
+- **The agent is the authority on what it exposes.** pam-server never tells it
+  where to dial; it can only open a stream that lands on the agent's own
+  `PAM_AGENT_LOCAL_ADDR`. A compromised pam-server therefore cannot use an
+  agent as a pivot into the endpoint's network.
+- **The agent's connection carries nothing toward PAMv1.** It may open no
+  channels (a session or `direct-tcpip` attempt is refused), may request only
+  one `tcpip-forward` (a second is refused), `cancel-tcpip-forward` and
+  keepalives; it holds no capability set and is never an `auth.Principal`.
+  Conversely an operator's connection cannot register a forward — its global
+  requests are discarded as before.
+- **The credential never reaches the agent.** The tunnel carries the proxy's
+  own encrypted SSH handshake to the local sshd; the vaulted secret is inside
+  it. `PAM_SSH_KNOWN_HOSTS` still pins the target's host key by the address on
+  the target row.
+- **Per replica.** An agent's TCP connection terminates on one process, so a
+  replica the agent is not connected to reports it offline and cannot reach
+  it — which is why `PAM_AGENT_SERVERS` takes a list. Point every agent at
+  every replica.
+- Not an "endpoint privilege management" agent (PAMv1's documented non-goal):
+  it elevates nothing, installs nothing, and does nothing on the endpoint but
+  pipe bytes to one local port. Not to be confused with the AI-agent broker's
+  agent keys (menu 26) either.
+- Not verified against a real NAT/CGNAT path in this environment — the whole
+  mechanism is proven in-process against a real upstream sshd (see
+  [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)).
+
+Audit: `endpoint_agent.create` / `endpoint_agent.revoke` (admin actions),
+`endpoint_agent.connected` / `endpoint_agent.disconnected` /
+`endpoint_agent.auth_failed` (the agent's own connection, actor
+`endpoint-agent:<name>`, with `reason:` unknown-key / name-mismatch / revoked /
+disabled on a refusal), and the operator's `session.start` row gains
+`via:endpoint-agent:<name>` when the session rode a tunnel.
+
+### Windows session probes — telemetry and blocking inside an RDP session (Phase 266)
+
+A brokered RDP desktop is recorded and watchable, but nothing on the PAMv1
+side knows which programs the operator started on the server or where those
+programs connected. The **session probe** closes that from the only vantage
+point that can see it — the server itself — using the same `pam-agent`
+binary as above in a second mode. It is launched **inside the operator's
+logon session, as that user**, and from there it:
+
+- reports the session's **processes** (PID, image, path, command line) and
+  **network connections** (per owning process) to pam-server every few
+  seconds — menu **34** (*Work with session probes*), or from *Work with
+  Active Sessions* option **8** on the RDP session itself;
+- **ends what the block rules match**: a *process* rule is an image name or
+  path glob (`psexec*`, `*\mimikatz.exe`); a *connection* rule is a remote
+  IP/CIDR and/or port (and optionally `tcp`/`udp`) — the session process
+  holding such a connection is ended. Rules are global or per target, take
+  effect on every connected probe's next scan, and every termination is
+  audited (`probe.process_killed`, `probe.connection_blocked`) against the
+  agent, target, account and Windows session;
+- accepts an administrator's **End process** (option 4 on the probe's detail
+  screen, `POST /api/probes/{key}/kill`), audited as `probe.kill`.
+
+**Same permissions as the user, deliberately.** The probe runs with the
+session user's token and nothing more: it can end only what that user could
+end (Windows refuses the rest, and the refusal is what the audit row says),
+it installs no firewall rules (those need an administrator, which a brokered
+operator is not), and the operator can end the probe. It is the desktop twin
+of the command denylist — visibility and a tripwire — and, like it, **not a
+containment boundary**. pam-server, for its part, can tell a probe nothing
+but the rule set and a PID: the command vocabulary is closed, so a
+compromised pam-server cannot run anything on the server through it.
+
+Setup:
+
+1. Register a **probe**-kind agent for the RDP target — menu 28, F6, kind
+   `probe` (or `POST /api/endpoint-agents` with `"kind":"probe"`). The key is
+   shown once. A target may carry a tunnel agent and a probe agent at once
+   (one live agent per kind); a probe never changes how the target is
+   reached.
+2. Install `pam-agent_windows_amd64.exe` (a Release asset, or
+   `GOOS=windows go build ./cmd/pam-agent`) on the server and launch it **at
+   log on of any user, running as the logged-on user** — a scheduled task
+   with the "At log on" trigger and "Run only when user is logged on", or a
+   `Run` key — with:
+
+   ```
+   PAM_AGENT_MODE=probe
+   PAM_AGENT_SERVERS=pam.example.com:2222     # HA: list every replica
+   PAM_AGENT_NAME=win-probe
+   PAM_AGENT_KEY=<the key shown once>
+   PAM_AGENT_SERVER_HOST_KEY=<pam-server's host key line>   # required, as for a tunnel
+   PAM_AGENT_PROBE_INTERVAL=5                 # seconds between scans (optional)
+   ```
+
+   Every operator session on the server then runs its own probe under its
+   own account; menu 28 shows the agent as connected with the number of
+   sessions probing.
+3. Add block rules — menu 34, F10, F6 (`POST /api/probe-rules`). A rule's
+   **action** is `kill` (end the process — the default) or `notify` (Phase
+   271: report the match as `probe.rule_notified` and leave the process
+   running — the tripwire without the trip, for tools you want to see used
+   rather than stop).
+
+**What the session did, on record (Phase 271).** Beside the desktop
+recording, every probe session writes a **metadata artifact**
+(`<timestamp>_<target>_<account>.probe.log` in the recording directory):
+one JSON line per event — each process that started (with its command
+line) or ended, each change of the foreground window (title and owning
+process), and each rule match. It is sealed under the recording key when
+recordings are, hashed and appended to the recording hash chain, and
+audited `probe.record file:… sha256:… chain:…` when the probe leaves.
+*Session recordings* (menu 19) lists it as kind `probe`, option 5 shows it
+as text, and the content search (F4) finds it — "which session ran
+`psexec`" is one query across desktops and terminals alike. A probe whose
+artifact cannot be opened is refused: telemetry that leaves no record is
+what this exists to prevent. The metadata events are not audit rows (a
+busy desktop starts hundreds of processes); only enforcements and notify
+matches are.
+
+The probe matches a brokered session by target and by the account the
+session was opened as (`cred_user`), ignoring a `DOMAIN\` prefix; two
+simultaneous sessions of one account on one server share the answer. The
+enumeration uses PowerShell (`Get-CimInstance Win32_Process`,
+`Get-NetTCPConnection`/`Get-NetUDPEndpoint`), present on every supported
+Windows Server; telemetry is held in memory on the replica the probe is
+connected to and is not persisted — the audit trail carries the
+enforcements. Reading telemetry takes `read_audit`; rules and kills take
+`manage_targets`.
+
+### In-portal SSH terminal (Phase 254)
+
+*Work with Targets* → **11=Open terminal** opens an SSH session to the
+target in the browser — the third in-portal session type after RDP and VNC.
+It is **the same session an operator gets from `ssh -p 2222
+creduser@target pam-host`**: the API server is an SSH client of the session
+proxy on the operator's behalf, so every gate (grants, safes, labels,
+credential scope, approval, vendor contract, on-call, posture, per-session
+MFA), the recording, the live-session list, sharing, suspend, kill and the
+idle clock all apply unchanged. Nothing about the browser decides access.
+
+What is new is the door, and its three rules:
+
+- **A terminal token is minted for one target and one use.** `POST
+  /api/ssh-token` (`connect`) names the target — and, optionally, the
+  `credential_id` to log in as; the target's first credential otherwise —
+  and refuses here what the proxy would refuse, so the browser gets a
+  reason rather than a closed socket. The token lives **60 seconds**, opens
+  **that target only**, is **spent** by the session it opens, and is refused
+  as an API key on every route (`reason:terminal-only-token`), exactly as a
+  viewer token is: it travels in a WebSocket URL.
+- **The proxy accepts it only over loopback.** The only party that can
+  present a terminal token to the SSH proxy is the API server on the same
+  machine, which has already run the source gates (IP allowlist, device,
+  posture) against the browser's real address — at mint and again when the
+  WebSocket opened. From anywhere else the token is refused
+  (`session.denied reason:terminal-token-off-loopback`). The proxy must be
+  reachable on loopback: with `PAM_SSH_ADDR` bound to one non-loopback
+  address the terminal is disabled and the log says so.
+- **The session is recorded under the operator's address.** The API server
+  puts the browser's address in its SSH client-version string, and the
+  proxy — only for a terminal token, only over loopback — records it as the
+  session's remote, so *Work with active sessions* and the audit trail show
+  the operator's machine, not `127.0.0.1`.
+
+If the target requires per-session MFA (Phase 244), the console asks for
+the code itself and sends the ticket beside the token as the SSH password —
+the proxy spends it at its own gate, as it would from `ssh`. Audited
+`ssh.terminal_token`, `terminal.open`, `terminal.end` and, when the proxy
+refuses the dial, `terminal.refused`, all carrying the browser's address;
+the proxy's own `session.*` rows for the same session carry it too.
+**Ctrl+Alt+Q** disconnects. SSH targets only; the terminal renderer is
+xterm.js, vendored (see `NOTICE`) and served from the portal itself.
+
+### Host keys pinned on first contact (Phase 272)
+
+Unless `PAM_SSH_KNOWN_HOSTS` pins them from a file, PAMv1 now remembers the
+SSH host key each target presents the **first** time the proxy reaches it
+and checks every later connection against it — WALLIX's "server pubkey
+store" with its check modes, and OpenSSH's own trust-on-first-use, applied
+per target row:
+
+- **The first contact pins.** `target.hostkey_saved` records the key type
+  and SHA256 fingerprint, and the alerter (webhook/syslog/email) receives
+  `hostkey.saved`. Compare it with the host's own
+  `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub` if you want the first contact
+  verified by hand.
+- **A different key refuses the session.** The operator's connection fails
+  with `host key mismatch for <target>: presented …, pinned …`, the trail
+  records `target.hostkey_mismatch` with both fingerprints under the
+  operator's actor, and the alerter receives `hostkey.mismatch`. The pin is
+  **never re-learned** from a mismatch: that is the whole point.
+- **A re-keyed host is reset on purpose.** *Work with Targets* → **12**
+  shows the pin (type, fingerprint, first and last seen, the public key
+  line); **F6** resets it, or `DELETE /api/targets/{id}/host-key`. The reset
+  is audited with the fingerprint it dropped (`target.hostkey_reset`), and
+  the next connection pins the key it sees.
+- **`PAM_SSH_HOST_KEY_CHECK=strict`** refuses a target with no pin at all
+  (`target.hostkey_unknown`) — seed pins by connecting once under `tofu`,
+  or through the API, then switch.
+- **`off`** restores the pre-272 trust-any behaviour, with a loud warning.
+
+Scope: the proxied SSH sessions (including those through an endpoint
+agent's tunnel — the pin is the endpoint's own sshd key). The management
+connections PAMv1 makes itself — password rotation, account discovery,
+post-session forensics — keep the known_hosts-or-trust-any rule. RDP cannot
+be pinned this way: the Guacamole daemon terminates the RDP TLS and PAMv1
+never sees the server certificate (`PAM_GUACD_IGNORE_CERT` governs guacd's
+own verification).
+
 ## 6. Managing credentials
 
 ```bash
@@ -1192,469 +1861,6 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/ca/ssh/krl -o pamv1-ssh.krl   # install as
 Audit: `ssh.cert_issued` / `ssh.cert_denied` (bad proof of possession) /
 `ssh.cert_revoked`.
 
-### Kubernetes clusters (Phase 155)
-
-A `kubernetes` target is a cluster's **API server**, not a host: there is no
-session to proxy, so PAMv1 brokers **discrete, audited kubectl-shaped
-operations** over `POST /api/targets/{id}/kubectl` — the same shape as the WinRM
-REST endpoint, and gated the same way. The vaulted credential is a **service-account
-bearer token** (`k8s_token`), injected just-in-time as the `Authorization` header
-of ONE API call and never handed to the operator.
-
-```bash
-# 1. The cluster as a target (port defaults to 6443 for this protocol).
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
-  -d '{"name":"prod-cluster","host":"api.k8s.example","port":6443,"os_type":"linux","protocol":"kubernetes"}'
-
-# 2. Its service-account token, vaulted. `username` is the account the token
-#    belongs to — it is what the audit trail and the vendor gate record.
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/credentials \
-  -d '{"target_id":42,"username":"pam-broker","secret_type":"k8s_token","secret":"eyJhbGci..."}'
-
-# 3. One brokered operation.
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/kubectl \
-  -d '{"verb":"get","resource":"pods","namespace":"prod"}'
-# → {"target":"prod-cluster","command":"kubectl get pods -n prod","status":200,
-#    "method":"GET","path":"/api/v1/namespaces/prod/pods","body":"{\"kind\":\"PodList\",…}"}
-```
-
-**The request is a vocabulary, not a passthrough** — every operation has to be
-nameable in a command string that command control can match and the audit trail
-can carry:
-
-| Field | Verbs | Meaning |
-|---|---|---|
-| `verb` | — | `get`, `logs`, `apply`, `delete` |
-| `api_version` | all | `v1` (default, the core group) or `group/version` — e.g. `apps/v1`, `example.com/v1alpha1` for a CRD |
-| `resource` | get/apply/delete | the lowercase plural (`pods`, `deployments`); implied `pods` for `logs` |
-| `name` | logs/delete required | the object; blank on `get` lists the collection |
-| `namespace` | all | blank means the cluster-scoped path — for a namespaced resource that is Kubernetes' own across-all-namespaces collection |
-| `selector` | get | label selector (`app=web,tier!=db`) |
-| `container` / `tail_lines` | logs | one container of many; how many lines (default 200, max 10000) |
-| `manifest` | apply | the YAML or JSON, sent verbatim as a **server-side apply** patch with `fieldManager=pamv1` |
-
-**What the cluster decides, and what PAMv1 decides.** PAMv1 does not
-re-implement Kubernetes RBAC: what the token may do is the cluster's business,
-and a cluster-side refusal comes back as its own `403` inside the envelope (with
-`status:403` on the audit row) — an answer, not a PAMv1 error, exactly as a
-non-zero exit code is on the WinRM endpoint. PAMv1 decides everything else: the
-protocol policy (`PAM_ALLOWED_PROTOCOLS`), per-target grants and safes, the
-four-eyes approval gate, the vendor contract gate, the concurrent-session cap,
-the source-IP allowlist and device/posture checks (they ride the ordinary `authz`
-middleware), **command control**, recording and the audit trail.
-
-**Command control covers it.** The canonical `kubectl …` line is what your deny
-patterns (`PAM_COMMAND_DENY_FILE`) and, if set, your allow-list
-(`PAM_COMMAND_ALLOW_FILE`) match — so `^kubectl delete` can be forbidden
-fleet-wide, or a read-only site can permit only `^kubectl (get|logs)`, with the
-same file that governs SSH and WinRM. A blocked operation never reaches the
-cluster, is audited as `command.blocked … path:kubernetes`, and still leaves a
-transcript: the attempt is evidence.
-
-**Recording, monitoring and limits** work as they do for WinRM: every operation
-is registered in the live-session registry (listed by `GET /api/sessions`,
-killable, watchable — a supervisor sees `kubectl> …` and then the result), the
-transcript lands in `PAM_RECORDING_DIR` as a `.k8s.log` whose SHA-256 is on the
-audit row, and `PAM_REQUIRE_RECORDING` refuses the operation *before* it runs if
-no transcript can be written. If the audit write fails after the call reached the
-cluster, the result is **withheld** (503) rather than returned unaccounted for.
-
-**TLS.** The API server's certificate is verified against `PAM_K8S_CA_FILE`, or
-the system roots when it is unset — there is no trust-any fallback, because every
-request carries a bearer token. `PAM_K8S_INSECURE_SKIP_VERIFY=true` exists for
-demos and is logged loudly at startup.
-
-**Console:** *Work with Targets* → option **6** (`Run kubectl`) opens the
-operation form and shows the cluster's answer.
-
-**Deliberate boundaries (v1):**
-
-- **`exec`, `attach` and `port-forward` are not brokered.** kubectl upgrades
-  those to a multiplexed SPDY/WebSocket stream; auditing what crosses it needs a
-  stream parser this codebase has no precedent for, so they are documented as
-  out of scope rather than half-built. Use the SSH proxy to reach a node, or a
-  cluster-side break-glass procedure, when you need an interactive shell in a pod.
-- **Bearer tokens only.** Client-certificate credentials are a keypair, not a
-  string, and a cluster cannot revoke one — which conflicts with PAMv1's
-  revoke-and-rotate model. Use a service-account token (ideally short-lived and
-  re-issued by your own automation into the vault).
-- **No discovery.** The API version is explicit (defaulting to `v1`) rather than
-  resolved from the cluster's discovery endpoints, so one operation is one
-  request, nothing caches staleness, and CRDs work immediately.
-- **One `k8s_token` per target** is what the broker uses; a target may still hold
-  `file` credentials (a kubeconfig kept for humans, a CA bundle) — they are never
-  sent as a bearer token.
-- **Not verified against a real cluster** in this environment — the mechanism is
-  proven end to end against an in-process API server that accepts only the
-  vaulted token; see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
-
-Audit: `k8s.run` (target, service account, the command, the cluster's status,
-the transcript + its hash), `k8s.denied` (target policy / vendor contract),
-`k8s.refused` (recording required), `k8s.error` (the call never got an answer),
-plus `command.blocked` and the usual `access.denied` from the shared gates.
-
-### Outbound-only endpoint agents — reaching targets PAMv1 cannot dial (Phase 153)
-
-Every session path above has PAMv1 **dialing out** to the target. For a target
-that has no reachable listening port at all — a NAT'd branch box, a CGNAT'd
-contractor laptop, an unattended host behind a firewall that admits nothing
-inbound, a machine on a network where "open 22 from the PAM" is not an option
-— that model cannot work, and a jump host (`PAM_SSH_JUMP_*`) does not help
-either: the bastion still has to be able to reach the target. Phase 153
-inverts the direction for exactly that endpoint (BeyondTrust "Jump
-Client"-style): a small **`pam-agent`** binary on the endpoint dials **out** to
-PAMv1's existing SSH listener (`:2222`), authenticates as
-`endpoint-agent:<name>` with its own bearer key, requests a **reverse tunnel**
-(RFC 4254 `tcpip-forward`, the mechanism behind `ssh -R`), and holds it open.
-From then on, when an operator connects to that target, the proxy opens a
-stream **back through the agent's connection** instead of dialing the target,
-and runs its ordinary upstream SSH handshake over it — JIT credential
-injection, recording, live monitoring, command control and every admission
-gate are exactly as for a directly dialed target. The operator's experience
-is unchanged (`ssh -p 2222 root@branch-box@pam-host`).
-
-**Turn it on** with `PAM_ENDPOINT_AGENTS_ENABLED=true` (default off, the same
-posture as `PAM_SCIM_ENABLED`: a new bearer-key identity on a public listener
-is not accepted by default). Then, per endpoint:
-
-1. Create the target as usual (menu 1 / `POST /api/targets`, protocol `ssh`)
-   with the host:port **as seen from the endpoint itself** — normally
-   `127.0.0.1:22`, since the agent delivers each tunneled stream to its own
-   local sshd. That address is what PAMv1 pins in `PAM_SSH_KNOWN_HOSTS` and
-   writes in the audit trail; it is never dialed by PAMv1.
-2. Register the agent — menu **28** (*Work with endpoint agents*), F6, or:
-
-   ```bash
-   curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/endpoint-agents \
-     -d '{"name":"branch-agent","target_id":42}'
-   # → {"id":7,"name":"branch-agent","target_id":42,"key":"<shown once>","login":"endpoint-agent:branch-agent",...}
-   ```
-
-   The key is shown **once**; only its SHA-256 hash is stored. **One live agent
-   per target**: a second registration is refused (409) until the first is
-   revoked, and while an unrevoked agent exists the target is reached **only**
-   through it — an offline agent means "target unreachable" (`session.error
-   … endpoint agent "branch-agent": endpoint agent is not connected`), never a
-   silent fallback to a direct dial. SSH targets only in v1.
-3. On the endpoint, run `pam-agent` (a static binary from the GitHub Release
-   assets — `pam-agent_linux_amd64` / `_arm64` with `SHA256SUMS` — or `go
-   build ./cmd/pam-agent`), configured by environment:
-
-   ```bash
-   PAM_AGENT_SERVERS=pam.example.com:2222        # comma-separated; HA: list EVERY replica (one tunnel each)
-   PAM_AGENT_NAME=branch-agent
-   PAM_AGENT_KEY=<the key shown once>
-   PAM_AGENT_LOCAL_ADDR=127.0.0.1:22             # the ONE address tunneled streams are delivered to (default)
-   PAM_AGENT_SERVER_HOST_KEY="$(ssh-keyscan -p 2222 pam.example.com 2>/dev/null | cut -d' ' -f2-)"
-   ./pam-agent
-   ```
-
-   `PAM_AGENT_SERVER_HOST_KEY` is **required**: the agent verifies PAMv1's SSH
-   host key (one key cluster-wide, under shared custody, so a single value
-   covers every replica) and refuses to run without it — a network attacker
-   who could impersonate pam-server would otherwise harvest the agent key.
-   `PAM_AGENT_INSECURE_SKIP_HOST_KEY=true` exists for demos only and is
-   logged loudly. The agent reconnects with exponential backoff (1 s → 60 s)
-   after any failure, sends `keepalive@openssh.com` every 30 s so a silently
-   dropped NAT mapping is noticed, and logs to stdout
-   (`PAM_AGENT_LOG_LEVEL`/`_FORMAT`, like pam-server).
-
-Menu 28 lists every agent with **this replica's** live view — `connected`
-(with remote address and since-when), `offline`, or `revoked` — plus last-seen.
-`GET /api/endpoint-agents` returns the same (never a key hash). **Revoke** with
-option 4 / `DELETE /api/endpoint-agents/{id}`: the key stops authenticating,
-the live tunnel on this replica is dropped at once (not left to linger until
-the next reconnect), and the target is free to bind a fresh agent — or, once
-no unrevoked agent remains, is dialed directly again. Revocation is a
-soft-delete (history is kept); deleting the target cascades to its agents.
-
-What the design guarantees, and what it does not:
-
-- **The agent is the authority on what it exposes.** pam-server never tells it
-  where to dial; it can only open a stream that lands on the agent's own
-  `PAM_AGENT_LOCAL_ADDR`. A compromised pam-server therefore cannot use an
-  agent as a pivot into the endpoint's network.
-- **The agent's connection carries nothing toward PAMv1.** It may open no
-  channels (a session or `direct-tcpip` attempt is refused), may request only
-  one `tcpip-forward` (a second is refused), `cancel-tcpip-forward` and
-  keepalives; it holds no capability set and is never an `auth.Principal`.
-  Conversely an operator's connection cannot register a forward — its global
-  requests are discarded as before.
-- **The credential never reaches the agent.** The tunnel carries the proxy's
-  own encrypted SSH handshake to the local sshd; the vaulted secret is inside
-  it. `PAM_SSH_KNOWN_HOSTS` still pins the target's host key by the address on
-  the target row.
-- **Per replica.** An agent's TCP connection terminates on one process, so a
-  replica the agent is not connected to reports it offline and cannot reach
-  it — which is why `PAM_AGENT_SERVERS` takes a list. Point every agent at
-  every replica.
-- Not an "endpoint privilege management" agent (PAMv1's documented non-goal):
-  it elevates nothing, installs nothing, and does nothing on the endpoint but
-  pipe bytes to one local port. Not to be confused with the AI-agent broker's
-  agent keys (menu 26) either.
-- Not verified against a real NAT/CGNAT path in this environment — the whole
-  mechanism is proven in-process against a real upstream sshd (see
-  [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)).
-
-Audit: `endpoint_agent.create` / `endpoint_agent.revoke` (admin actions),
-`endpoint_agent.connected` / `endpoint_agent.disconnected` /
-`endpoint_agent.auth_failed` (the agent's own connection, actor
-`endpoint-agent:<name>`, with `reason:` unknown-key / name-mismatch / revoked /
-disabled on a refusal), and the operator's `session.start` row gains
-`via:endpoint-agent:<name>` when the session rode a tunnel.
-
-### Windows session probes — telemetry and blocking inside an RDP session (Phase 266)
-
-A brokered RDP desktop is recorded and watchable, but nothing on the PAMv1
-side knows which programs the operator started on the server or where those
-programs connected. The **session probe** closes that from the only vantage
-point that can see it — the server itself — using the same `pam-agent`
-binary as above in a second mode. It is launched **inside the operator's
-logon session, as that user**, and from there it:
-
-- reports the session's **processes** (PID, image, path, command line) and
-  **network connections** (per owning process) to pam-server every few
-  seconds — menu **34** (*Work with session probes*), or from *Work with
-  Active Sessions* option **8** on the RDP session itself;
-- **ends what the block rules match**: a *process* rule is an image name or
-  path glob (`psexec*`, `*\mimikatz.exe`); a *connection* rule is a remote
-  IP/CIDR and/or port (and optionally `tcp`/`udp`) — the session process
-  holding such a connection is ended. Rules are global or per target, take
-  effect on every connected probe's next scan, and every termination is
-  audited (`probe.process_killed`, `probe.connection_blocked`) against the
-  agent, target, account and Windows session;
-- accepts an administrator's **End process** (option 4 on the probe's detail
-  screen, `POST /api/probes/{key}/kill`), audited as `probe.kill`.
-
-**Same permissions as the user, deliberately.** The probe runs with the
-session user's token and nothing more: it can end only what that user could
-end (Windows refuses the rest, and the refusal is what the audit row says),
-it installs no firewall rules (those need an administrator, which a brokered
-operator is not), and the operator can end the probe. It is the desktop twin
-of the command denylist — visibility and a tripwire — and, like it, **not a
-containment boundary**. pam-server, for its part, can tell a probe nothing
-but the rule set and a PID: the command vocabulary is closed, so a
-compromised pam-server cannot run anything on the server through it.
-
-Setup:
-
-1. Register a **probe**-kind agent for the RDP target — menu 28, F6, kind
-   `probe` (or `POST /api/endpoint-agents` with `"kind":"probe"`). The key is
-   shown once. A target may carry a tunnel agent and a probe agent at once
-   (one live agent per kind); a probe never changes how the target is
-   reached.
-2. Install `pam-agent_windows_amd64.exe` (a Release asset, or
-   `GOOS=windows go build ./cmd/pam-agent`) on the server and launch it **at
-   log on of any user, running as the logged-on user** — a scheduled task
-   with the "At log on" trigger and "Run only when user is logged on", or a
-   `Run` key — with:
-
-   ```
-   PAM_AGENT_MODE=probe
-   PAM_AGENT_SERVERS=pam.example.com:2222     # HA: list every replica
-   PAM_AGENT_NAME=win-probe
-   PAM_AGENT_KEY=<the key shown once>
-   PAM_AGENT_SERVER_HOST_KEY=<pam-server's host key line>   # required, as for a tunnel
-   PAM_AGENT_PROBE_INTERVAL=5                 # seconds between scans (optional)
-   ```
-
-   Every operator session on the server then runs its own probe under its
-   own account; menu 28 shows the agent as connected with the number of
-   sessions probing.
-3. Add block rules — menu 34, F10, F6 (`POST /api/probe-rules`). A rule's
-   **action** is `kill` (end the process — the default) or `notify` (Phase
-   271: report the match as `probe.rule_notified` and leave the process
-   running — the tripwire without the trip, for tools you want to see used
-   rather than stop).
-
-**What the session did, on record (Phase 271).** Beside the desktop
-recording, every probe session writes a **metadata artifact**
-(`<timestamp>_<target>_<account>.probe.log` in the recording directory):
-one JSON line per event — each process that started (with its command
-line) or ended, each change of the foreground window (title and owning
-process), and each rule match. It is sealed under the recording key when
-recordings are, hashed and appended to the recording hash chain, and
-audited `probe.record file:… sha256:… chain:…` when the probe leaves.
-*Session recordings* (menu 19) lists it as kind `probe`, option 5 shows it
-as text, and the content search (F4) finds it — "which session ran
-`psexec`" is one query across desktops and terminals alike. A probe whose
-artifact cannot be opened is refused: telemetry that leaves no record is
-what this exists to prevent. The metadata events are not audit rows (a
-busy desktop starts hundreds of processes); only enforcements and notify
-matches are.
-
-The probe matches a brokered session by target and by the account the
-session was opened as (`cred_user`), ignoring a `DOMAIN\` prefix; two
-simultaneous sessions of one account on one server share the answer. The
-enumeration uses PowerShell (`Get-CimInstance Win32_Process`,
-`Get-NetTCPConnection`/`Get-NetUDPEndpoint`), present on every supported
-Windows Server; telemetry is held in memory on the replica the probe is
-connected to and is not persisted — the audit trail carries the
-enforcements. Reading telemetry takes `read_audit`; rules and kills take
-`manage_targets`.
-
-### Windows targets (WinRM)
-
-Create a Windows target (`os_type=windows`, `protocol=winrm`, port `5986` for
-HTTPS) with a credential (an AD-joined domain account like `CONTOSO\\svc-admin`
-works). Users with the connect capability run commands through PAMv1 — the
-credential is injected just-in-time and never shown:
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/1/winrm \
-  -d '{"command":"whoami; hostname"}'
-# → {"target":"win-01","exit_code":0,"stdout":"contoso\\svc-admin\r\n...","stderr":""}
-```
-
-Every run is recorded (a `.winrm.log` transcript with its SHA-256 in the audit as
-`winrm.run`). WinRM uses HTTPS by default (`PAM_WINRM_HTTPS`); only set
-`PAM_WINRM_INSECURE_SKIP_VERIFY=true` in isolated dev. Most AD-joined hosts
-disable basic auth — set `PAM_WINRM_AUTH=ntlm` for NTLMv2.
-
-### RDP (via Apache Guacamole)
-
-PAMv1 brokers RDP through [Apache Guacamole](https://guacamole.apache.org/)'s
-`guacd` daemon so the operator sees the desktop but never the password — PAMv1 is
-a **client** of guacd, not a Guacamole server.
-
-**guacd now ships with the deploys.** The Docker compose (`deploy/docker/`) runs a
-hardened `guacd` service and wires `PAM_GUACD_ADDR=guacd:4822` for you; the raw
-Kubernetes manifests include `deploy/k8s/guacd.yaml` (`kubectl apply -f deploy/k8s/`
-picks it up); and the Helm chart adds it when you set `guacd.enabled=true`. In all
-cases guacd is **internal-only** (no external port) and reached on `:4822`. To use
-your own daemon instead, point `PAM_GUACD_ADDR` at it:
-
-```bash
-PAM_GUACD_ADDR=guacd:4822       # bundled; or host:port of your own guacd
-```
-
-By default guacd **verifies the RDP server certificate** and negotiates the
-security mode. For self-signed or legacy hosts, opt out or pin the mode:
-
-```bash
-PAM_GUACD_RDP_SECURITY=nla     # force a mode (nla|tls|rdp); empty = negotiate
-PAM_GUACD_IGNORE_CERT=true     # dev only — skip RDP server-cert verification
-```
-
-**Clipboard control (Phase 33).** Guacamole leaves the RDP clipboard on in both
-directions by default — an operator can copy data out of, or paste into, a
-recorded session with no gate. `PAM_RDP_CLIPBOARD` restricts it (drive
-redirection is *always* disabled, so no file can be exfiltrated via a mounted
-client drive):
-
-```bash
-PAM_RDP_CLIPBOARD=allow        # copy + paste both on (default)
-PAM_RDP_CLIPBOARD=readonly     # block paste INTO the target (no clipboard injection); copy-out stays on
-PAM_RDP_CLIPBOARD=deny         # clipboard off in both directions
-```
-
-**Per-target tightening** (Phase 33 follow-on): a target's `rdp_clipboard`
-field (portal *Change Target*, or the create/update API) overrides the global
-for that one target, and the **stricter** policy always wins
-(`allow < readonly < deny`) — a high-sensitivity target can deny what the fleet
-allows, but no target row can loosen a global `deny`. The same shape applies to
-`rdp_clipboard_audit` (whichever records more wins; remember `full` records
-clipboard *content*, which is an exposure to choose deliberately).
-
-The active — effective — mode is recorded in the `rdp.connect` audit event
-(`clipboard:<mode>`).
-
-**Clipboard auditing (Phase 50).** Gating says what *may* cross; auditing says
-what *did*. `PAM_RDP_CLIPBOARD_AUDIT` records each transfer as an
-`rdp.clipboard` event:
-
-```bash
-PAM_RDP_CLIPBOARD_AUDIT=off    # no clipboard auditing (default)
-PAM_RDP_CLIPBOARD_AUDIT=meta   # direction, mimetype, byte count, SHA-256
-PAM_RDP_CLIPBOARD_AUDIT=full   # the above plus the content (truncated)
-```
-
-`direction:out` is data copied **from** the target to the operator;
-`direction:in` is data pasted **into** the target. The SHA-256 lets you match
-two transfers (the same secret copied twice, or leaving one host and arriving
-on another) without recording either.
-
-**Think before choosing `full`.** A privileged desktop's clipboard routinely
-holds a password the operator just copied out of the vault, and the audit trail
-is readable by every auditor — recording content can create exactly the exposure
-this system exists to prevent. Use `meta` unless a specific regulatory
-requirement demands the content, and if you do use `full`, treat the audit trail
-as secret material (it is capped at 4 KiB per transfer, and 1 MiB is buffered
-for the digest, flagged `truncated:true` past that).
-
-Auditing never blocks or alters a transfer — that is the `PAM_RDP_CLIPBOARD`
-gate's job. It observes the same stream the viewer sees.
-
-Create the target with `protocol=rdp`, port `3389`, and a credential. The
-WebSocket endpoint `GET /api/targets/{id}/rdp?token=<token>` decrypts the
-credential just-in-time, injects it into the guacd handshake, and tunnels the
-Guacamole protocol to the browser (`rdp.connect` / `rdp.end` in the audit).
-
-**The in-portal viewer is built in.** The portal vendors the Apache Guacamole
-JavaScript client ([guacamole-common-js](https://guacamole.apache.org/), served
-same-origin from `/static/guacamole-common.min.js`; see the repo `NOTICE`) and
-renders the desktop on a canvas:
-
-- An operator opens *Work with Targets*, types option **7** on an RDP target, and
-  the viewer fills the screen; `Ctrl+Alt+Q` disconnects.
-- The browser first `POST`s `/api/rdp-token` (requires **connect**) for a
-  **60-second** token — browsers can't set headers on a WebSocket handshake, so
-  this keeps the operator's long-lived key out of the URL. Minting is audited as
-  `rdp.token`.
-- The credential still only ever reaches guacd; the browser receives pixels.
-
-The tunnel remains usable by any Guacamole-compatible client too. For the full
-verification procedure (automated tests + a manual runbook) see
-[RDP-TESTING.md](RDP-TESTING.md).
-
-### Database targets (PostgreSQL)
-
-The database session proxy (Phase 15) extends the same JIT chokepoint to
-**PostgreSQL**: an operator connects with `psql` and their PAM token, the proxy
-injects the vaulted database credential, and **every SQL statement is audited**
-(`db.query`) and recorded. The operator never sees the database password. Enable
-the listener:
-
-```bash
-PAM_DB_ADDR=:5433     # off by default
-```
-
-Create a `postgres` target and a credential for the database login:
-
-```bash
-curl -sX POST https://pam.example/api/targets -H "X-API-Key: $PAM_API_KEY" \
-  -d '{"name":"appdb","host":"10.0.0.20","port":5432,"os_type":"linux","protocol":"postgres"}'
-# then POST /api/credentials with its target_id and the DB username + password
-```
-
-Operators then connect through the proxy — the username selects the credential
-and target, the password is their PAM token (or per-user token):
-
-```bash
-psql "host=pam.example port=5433 user=dbuser@appdb dbname=orders"
-# Password: <your PAM token>
-```
-
-The proxy runs the same authorization gates as the SSH proxy (role capability,
-per-target grants, protocol allowlist, the 4-eyes/approval gate, **and the MFA
-enrollment gate** — an enroll-only session can't open a DB session either), then
-authenticates upstream with the vaulted secret — supporting **SCRAM-SHA-256**
-(PostgreSQL 14+ default, with the server signature verified), MD5, and cleartext.
-
-**Harden both legs of the proxy:**
-
-- *Upstream (target) leg* — set `PAM_DB_UPSTREAM_CA` (a pinned CA bundle) or
-  `PAM_DB_UPSTREAM_TLS_VERIFY=true` to **verify the database's TLS certificate**,
-  so the JIT-injected credential can't be harvested by a MITM. Left unset, the
-  upstream connection is trust-any (logged loudly at startup).
-- *Operator-facing leg* — set `PAM_TLS_CERT`/`PAM_TLS_KEY` to encrypt it (or
-  terminate TLS at the ingress); the PAM key would otherwise travel in cleartext.
-  Set `PAM_REQUIRE_DB_CLIENT_TLS=true` to refuse to start without it.
-
-Sessions appear in *Work with active sessions* (protocol `postgres`) and can be
-killed like any other. MySQL/MSSQL/Oracle are follow-on connectors on the same
-pattern.
-
 ### Zero Standing Privilege: ephemeral database roles (Phase 129)
 
 Extends Phase 22's SSH-only ZSP to **PostgreSQL**: instead of a stored,
@@ -1698,1119 +1904,6 @@ Guacamole's RDP implementation has no certificate/smartcard authentication
 parameter for the RDP protocol itself (confirmed against its own
 documentation) — a permanent limitation of guacd/FreeRDP, not an
 infrastructure gap more hardware would resolve.
-
-### Telnet targets and startup scenarios (Phase 279)
-
-Some devices only offer telnet: switches, routers, serial-console servers,
-older appliances. PAMv1 brokers them through the same SSH gateway as an SSH
-target, and logs in for the operator with the vaulted password, so the
-operator never learns it.
-
-**Telnet is cleartext.** The operator's leg to PAMv1 is SSH, but the leg from
-PAMv1 to the device carries the password and the whole session unencrypted.
-Telnet targets are therefore refused until you set `PAM_TELNET_ENABLED=true`.
-Keep that hop inside a segment you trust, as with VNC.
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets -d '{
-  "name": "core-sw-01", "host": "10.20.0.2", "os_type": "linux", "protocol": "telnet",
-  "scenario": "expect Username:\nsend ${login}\nexpect Password:\nsend ${password}\nexpect #"
-}'
-```
-
-The port defaults to 23. Add a **password** credential as for any target.
-The operator connects exactly as to an SSH target, with a terminal:
-
-```bash
-ssh -p 2222 core-sw-01@pam-host
-```
-
-**The startup scenario** is a short script, one step per line:
-
-- `expect TEXT` waits for TEXT in the device's output, up to ten seconds.
-- `send TEXT` types TEXT and presses Enter.
-- `${login}` and `${password}` are the credential's username and secret, and
-  only a `send` may use them.
-- Quote a text (`expect "Password: "`) to keep leading or trailing spaces.
-- At most 32 steps. Lines starting with `#` are comments.
-
-A telnet target without a scenario runs the usual dialogue: wait for
-`login:`, send the username, wait for `Password:`, send the password.
-
-**On an SSH target**, a scenario is a scripted first step. It runs in every
-shell opened to the target, before the operator's first keystroke reaches
-it. A typical use is to become root, or to enter a device's privileged mode:
-
-```text
-expect $
-send sudo -i
-expect password for
-send ${password}
-expect #
-```
-
-An `ssh target command` (exec) or SFTP is not a shell, so it runs unscripted.
-
-What the operator and the auditor see:
-
-- The scenario's dialogue never reaches the operator or the recording,
-  because a device may echo what was typed. The operator starts at whatever
-  the device printed after the last expected prompt. The recording notes that
-  the scenario ran.
-- Each run is audited `session.scenario` with the number of steps and the
-  outcome: `ok`, `timeout`, `closed` or `failed`. A failed scenario ends the
-  session, and the operator is told which step failed and what it was
-  waiting for. What was sent is never shown or logged.
-- Setting or clearing a scenario is on the target's audit row, by its digest.
-
-The vaulted password normally exists in memory only while PAMv1 dials the
-target. A scenario that types `${password}` keeps it for as long as the
-scenario runs, and no longer. A scenario that needs the password on a
-credential without one, such as an SSH certificate credential, is refused
-when the session opens.
-
-**Since the review of 274–280 (Phase 281):**
-
-- A scenario that types `${password}` can be set or changed only by someone
-  with the reveal capability. Whoever writes it decides what is typed with
-  the secret, and `send echo ${password}` would print it.
-- A telnet session is a shell: it needs the `ssh_shell` right where a
-  target's or grant's sub-protocol set is narrowed, and it waits for a
-  supervisor under `PAM_REQUIRE_LIVE_SUPERVISION`.
-- `outcome:ok` means every step of the scenario ran. The default login ends
-  with sending the password, so a wrong password still shows `ok`; end a
-  scenario with an `expect` for the device's prompt to make a failed login
-  fail the scenario.
-
-### Database targets (SQL Server)
-
-Phase 53 adds the TDS sibling of the PostgreSQL proxy. Same gates, same guards,
-same recording and live monitoring — a different wire protocol.
-
-```bash
-PAM_MSSQL_ADDR=:1433   # off by default
-PAM_TLS_CERT=/etc/pamv1/tls.crt   # strongly recommended: modern TDS clients
-PAM_TLS_KEY=/etc/pamv1/tls.key    # REQUIRE encryption and refuse a plaintext proxy
-```
-
-Create the target with `protocol: "mssql"` (port 1433) and a password credential
-holding the SQL login. Operators then connect:
-
-```bash
-sqlcmd -S pam.example,1433 -U 'sql_svc@sql-01' -P "$PAM_TOKEN" -d orders -N -C
-# URL-style clients must percent-encode the '@':
-#   sqlserver://sql_svc%40sql-01:$PAM_TOKEN@pam.example:1433?database=orders
-```
-
-- **Every statement is audited** as `db.query … via:mssql`, including statements
-  drivers send through `sp_executesql` — command control and step-up see through
-  that wrapper, so a denylist is not bypassed by using a parameterised client.
-- **Both legs are encrypted** when TLS is configured; `PAM_DB_UPSTREAM_CA` /
-  `PAM_DB_UPSTREAM_TLS_VERIFY` make the target leg fail-closed, which matters
-  more here than anywhere: TDS password "obfuscation" is a keyless nibble swap.
-- **A statement the proxy cannot read is refused** when `PAM_COMMAND_DENY_FILE`
-  is set (audited `command.blocked … pattern:unreadable-parameters`). Command
-  control that cannot see a statement is not command control, so it fails
-  closed; without a deny file configured the call is audited and forwarded.
-- **SQL authentication only.** Integrated/Windows auth is refused with a clear
-  message — brokering means swapping the operator's PAM key for a vaulted SQL
-  login, which SSPI cannot express; federated-auth tokens in the login's feature
-  extension are stripped for the same reason. TDS 8.0 *strict* encryption is
-  also refused (use `Encrypt=Mandatory`).
-- **The target leg must be encrypted.** If the SQL Server declines encryption the
-  session is refused rather than sending the vaulted credential under TDS's
-  keyless "obfuscation". Every supported SQL Server offers encryption.
-- **Interop caveat:** the proxy is proven against a hand-rolled fake upstream and
-  a spec-pinned codec, but **has not been tested against a real SQL Server**.
-  Treat the first deployment as a pilot — see
-  [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
-
-## 7. Managing users & roles
-
-Only `admin` may manage users. Creating a user returns the access token **once** —
-store it immediately; it cannot be retrieved again (only its hash is kept).
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
-  -d '{"username":"alice","role":"user"}'
-# → {"id":1,"username":"alice","role":"user","token":"pamt_…"}
-
-curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/users          # list (no tokens)
-curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/users/1
-```
-
-**Revoking active logins.** Deleting a user removes their local token, but
-directory (AD/SSO/OIDC) logins create short-lived *login sessions*, not user
-rows — so disabling someone upstream leaves their session valid until it expires.
-List and force-revoke those (admin / `CapManageUsers`):
-
-```bash
-# See who is currently logged in (never shows token hashes)
-curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/login-sessions
-
-# Force-invalidate every active login session for a user (e.g. a compromised or
-# deprovisioned account) — takes effect immediately, not at TTL expiry
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/login-sessions/revoke \
-  -d '{"username":"bob"}'
-# → {"username":"bob","revoked":2}
-```
-
-**One login, not all of them (Phase 294).** The list shows where each login was
-made from — `remote`, the client address as PAMv1 resolved it, and `user_agent`,
-what the client called itself — and one login can be ended by its `id`:
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/login-sessions/17
-# → {"id":17,"username":"bob","revoked":1}        (404 if it is gone or expired)
-```
-
-A delegated user-admin — a permission profile with `manage_users` — can end
-only the logins of identities whose capabilities it holds itself, on both
-routes (Phase 308), as it can lock or delete only those accounts (Phase 290).
-Ending an administrator's logins is refused with `403` and
-`authz.denied reason:revoke-beyond-caps`. So is ending the sessions of a
-username PAMv1 has nothing to judge by — no login and no local account, as for
-a directory user who connected straight through the SSH proxy — because the
-bulk route also cuts that username's live sessions (Phase 310); a built-in
-administrator may.
-
-Use this for the stolen laptop, the browser-extension token or the login from
-an address nobody recognises; it is audited `session.revoked user:bob login:17
-scope:full`. Unlike the username route it leaves bob's other logins **and his
-live target sessions** alone — if the person is the problem rather than the
-login, use the username route. Console: *Work with Login Sessions* (menu 25),
-option **5**.
-
-People can do this for themselves. Anyone signed in with a portal login sees
-their own logins and can end one (`GET` / `DELETE /api/me/login-sessions`,
-console menu **38**), which is how a login they did not make gets noticed by
-the one person who can tell. It is audited the same way with `by:self`. Two
-things to know before relying on the columns: `remote` is only as good as
-`PAM_TRUSTED_PROXY_HOPS` (behind an unconfigured reverse proxy every login
-shows the proxy's address), and `user_agent` is the client's own claim —
-stored as printable ASCII, at most 200 bytes, and proof of nothing. Logins
-made before the upgrade show neither.
-
-`POST /api/identity/reconcile` also revokes the login sessions of any directory
-user it finds disabled/absent, so a scheduled reconcile deprovisions logins too.
-
-Revocation now also **terminates in-flight target sessions**, not just login
-tokens: revoking a user's login (or disabling them in the directory) kills their
-live SSH/DB/RDP sessions, and deleting a *user* grant to a target kills that
-user's session to that target (sessions to still-authorized targets keep running).
-Deleting a *role* grant only affects new connections. In a multi-replica
-deployment the kill is broadcast over the store's kill bus (Phase 34), so it cuts
-the session on whichever replica hosts it (see the HA notes in
-[SECURITY-GAPS.md](SECURITY-GAPS.md)).
-
-### Locking an identity and rotating its token (Phase 242)
-
-An administrator can stop an identity **now**, and make its token stop **by
-itself**:
-
-```bash
-# lock: the token and every login session stop resolving at once, live
-# sessions are cut, no new login is issued (SSO included), Slack clicks are
-# refused. reason is mandatory; until (RFC 3339) lifts the lock by itself.
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/lock \
-  -d '{"reason":"suspected credential theft","until":"2026-09-05T09:00:00Z"}'
-curl -X DELETE -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/lock   # unlock
-
-# rotate: a fresh token, shown once; the old one dies at that instant and
-# everything it authenticated is cut. token_ttl_hours is optional.
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/token \
-  -d '{"token_ttl_hours":168}'
-```
-
-`POST /api/users` also takes `token_ttl_hours`; without it the deployment's
-`PAM_USER_TOKEN_TTL_HOURS` applies (0 = never, which is what every token
-minted before Phase 242 has). An expired token is refused like an unknown
-one, and the user row — role, grants, Slack link, history — is untouched:
-rotate it rather than delete and re-create. You cannot lock the identity you
-are calling with, and **you cannot rotate the token of an identity whose
-capabilities you do not hold** (Phase 248): rotation returns a working token
-for that identity, so it takes the same escalation guard as creating or
-promoting a user — without it a delegated user-admin, a custom profile
-carrying `manage_users`, could mint itself an administrator's token. Refused
-403, audited `authz.denied reason:rotate-beyond-caps`, and the target
-identity's existing token keeps working. The same rule covers every other
-write on an existing identity (Phase 290): updating it, locking it,
-unlocking it and deleting it each need the caller to hold every capability
-that identity holds, refused 403 and audited `authz.denied
-reason:update-beyond-caps` (or `lock-`, `unlock-`, `delete-`). A built-in
-administrator is never refused. Audited `user.lock` / `user.unlock` / `user.token_rotate`,
-with the `session.revoked` cascade (`reason:locked` / `token-rotated`); a
-locked identity's login attempt is `login.failed reason:locked`. In the
-console: *Work with Users* → **6=Lock**, **7=Unlock**, **8=Rotate token**,
-with *Lock* and *Token* columns.
-
-### Roles at a glance
-
-| Role | Manage targets/creds/users | Reveal secret | Connect via proxy | Read audit | Approve requests* |
-|---|:--:|:--:|:--:|:--:|:--:|
-| `admin` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `user` | — | — | ✅ | — | — |
-| `auditor` | — | — | — | ✅ | — |
-| `approver` | — | — | — | ✅ | ✅ |
-
-`*` the `approver` role wields the 4-eyes access-request approval workflow (shipped in Phase 8).
-
-Give the user their token; they use it in the portal Sign On or as the SSH proxy
-password (see the [User Guide](USER-GUIDE.md)).
-
-### Custom permission profiles (Phase 12)
-
-Beyond the four built-in roles you can define **named capability sets** and assign
-them to users exactly like a role. Manage them under **menu 12 — Work with
-permission profiles** (or `POST/GET /api/profiles`, `DELETE /api/profiles/{id}`;
-`manage_users`). A profile is a name plus any subset of the capability vocabulary
-— `read_inventory`, `manage_targets`, `manage_credentials`, `reveal_secret`,
-`connect`, `read_audit`, `manage_users`, `approve`, `call_tool`. A profile name may
-not collide with a built-in role. When adding a user, the role/profile picker lists
-the built-in roles followed by your custom profiles; the built-in roles are
-unchanged, so existing users are unaffected.
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/profiles \
-  -d '{"name":"ops-readonly","capabilities":["read_inventory","read_audit"]}'
-# then assign it:
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
-  -d '{"username":"dana","role":"ops-readonly"}'
-```
-
-### CIDR/network source-address allowlist (Phase 118)
-
-Restrict a local user (bearer-token) principal to connecting only from chosen
-networks — set at creation or update time as a comma-separated list of CIDR
-blocks. Empty (the default) means unrestricted. It's enforced everywhere that
-principal authenticates: every REST call — including the authenticated-only
-routes (`/api/me`, MFA enrollment) and the RDP/VNC viewer tunnel, which ran
-no source check until v0.58.2 — every session-proxy connect
-(SSH/PostgreSQL/SQL Server), and every **session token** minted for the user
-(a browser-extension or viewer token inherits the list; before v0.58.2 it
-carried none) — a refusal there fails the *session*, not just the login,
-matching the enforcement point CyberArk/Wallix call "network
-areas"/`ip_source`.
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
-  -d '{"username":"alice","role":"user","ip_allowlist":"10.0.0.0/8, 192.168.1.0/24"}'
-
-# Update later — omit ip_allowlist to leave it untouched (e.g. a role-only
-# change); send it explicitly, even as "", to change or clear it:
-curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/1 \
-  -d '{"role":"user","ip_allowlist":""}'   # clears the restriction
-```
-
-Break-glass access is exempt, like every other admission gate — an emergency
-login is already loudly audited on its own. Directory (AD/SSO/OIDC) logins
-have no backing local-user row to hold a list, so they are unaffected in v1.
-If you sit behind a reverse proxy, `PAM_TRUSTED_PROXY_HOPS` must already be
-set correctly (§3.6) or the resolved source address will be the proxy's, not
-the operator's.
-
-**For the whole deployment (Phase 313).** `PAM_SOURCE_ALLOWLIST` bounds every
-caller, not one account: a request or session from outside it is refused
-whoever makes it — the bootstrap key included — and on every route, sign-in and
-the `/v1` machine APIs too, so a network that may not reach PAMv1 cannot even
-try a password. Both lists apply: an account's own allowlist and the
-deployment's must each admit the address.
-
-```bash
-export PAM_SOURCE_ALLOWLIST=10.0.0.0/8,192.0.2.0/24   # restart to change
-```
-
-- **Exempt**: `/healthz` and `/readyz` (a load balancer or kubelet probes from
-  wherever it runs), and the break-glass key, which may come from anywhere and
-  is audited loudly on its own.
-- **Refusals**: `403 this network may not reach PAMv1` on the API, audited
-  `access.source_denied` at most once a minute per source address so a scan
-  cannot fill the trail; on the proxies, `session.denied` /
-  `db.session.denied reason:source-network-not-allowed`.
-- **Mind the guests.** People outside your networks reach PAMv1 through
-  approval links, session-share QR links and vendor logins. Under this setting
-  they cannot, by design; list their networks, or leave it unset and use
-  per-user lists.
-- A malformed entry stops the server at startup rather than being skipped.
-- A self-hosted install can do the same with a firewall; this is for when the
-  rule should live with PAMv1 and be audited by it.
-
-### Device-aware access control (Phase 133)
-
-Two independent, opt-in checks close StrongDM's live EDR-posture gate and a
-rescoped Teleport device-identity binding — both re-checked on **every**
-connect and every authenticated call, not just at login, since either can
-change mid-session.
-
-**Live device posture.** Set `PAM_POSTURE_ATTEST_URL` to your EDR/posture
-system's webhook (CrowdStrike, Defender, SentinelOne, or anything that
-answers HTTP). PAMv1 `POST`s `{"user":"<username>"}` and requires a `2xx` for
-the device to be considered healthy; anything else refuses the request. Unset
-(the default), no check ever runs. Because this is a live outbound endpoint,
-it also joins the `PAM_OT_AIRGAP` conflict list — an air-gapped deployment
-that sets it without adding it to `PAM_OT_AIRGAP_ALLOW` is refused at
-startup, the same as every other webhook this guide documents.
-
-**Device-identity binding.** Set `PAM_DEVICE_HEADER` to the name of a header
-your TLS-terminating reverse proxy injects with the client certificate's
-fingerprint (nginx's `$ssl_client_fingerprint`, or your ingress's equivalent)
-— **only if that proxy performs real mTLS and strips any client-supplied
-copy of the header first**; PAMv1 trusts the value verbatim. Enroll a user's
-fingerprint the same way you set their IP allowlist:
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
-  -d '{"username":"alice","role":"user","device_fingerprint":"AA:BB:CC:..."}'
-
-# Update later — omit device_fingerprint to leave it untouched; send it
-# explicitly, even as "", to change or clear it:
-curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/1 \
-  -d '{"role":"user","device_fingerprint":""}'   # clears the binding
-```
-
-A user with no enrolled fingerprint is unaffected even when
-`PAM_DEVICE_HEADER` is set deployment-wide. This check reaches every REST
-call (RDP/VNC token minting, WinRM exec, account discovery, and every
-`authz`-gated route) but **not** a raw `ssh`/`psql`/`sqlcmd` connection —
-the session proxies are wire-protocol listeners with no HTTP layer for a
-reverse proxy to inject a header into, a permanent limitation of the
-approach, not a missing feature. Posture has no such gap: it covers the
-session proxies too.
-
-Break-glass is exempt from both, like every other admission gate. Neither
-check ever applies to the AI-agent broker's own tool calls (§7's
-"AI-agent access broker" below), which authenticate on a separate path.
-
-### On-call / schedule-aware access gating (Phase 232)
-
-An identity's standing access can be gated on whether it is currently on
-call — [HashiCorp Boundary's](https://developer.hashicorp.com/boundary/docs/overview/pam)
-context-based access control, adapted to PAMv1's webhook-attestation shape.
-
-Set `PAM_ONCALL_ATTEST_URL` to your on-call scheduler's webhook (PagerDuty,
-Opsgenie, or an internal roster endpoint — anything that answers HTTP).
-PAMv1 `POST`s `{"user":"<username>"}` and requires a `2xx` for the user to
-be considered on call; anything else refuses the request. Unset (the
-default), no check ever runs. Checked on every connect and every
-authenticated call, not just at login, since shift status can change
-mid-session — the same shape and same reasoning as live device posture
-above. Because this is a live outbound endpoint, it also joins the
-`PAM_OT_AIRGAP` conflict list.
-
-**Human operators only.** Unlike device posture, this check is never
-extended to the AI-agent broker's own tool calls — "on call" describes a
-person's shift, not something a non-human identity has, so there is no
-`PAM_BROKER_ONCALL_REQUIRED` knob to reach for. Break-glass is exempt, like
-every other admission gate.
-
-### Slack chat-ops access-request approval (Phase 234)
-
-An approver can decide a pending access request from Slack — approve or
-deny with a button click, no PAMv1 login needed — Britive's chat-ops
-finding, built on the exact same delegation shape as the magic-link
-approval invite (§ above): posting the notification already requires
-`CapApprove`, so it IS the delegation.
-
-**Setup** (once, at [api.slack.com/apps](https://api.slack.com/apps)):
-
-1. Create an app "from scratch" in your workspace.
-2. **Incoming Webhooks** — turn it on, "Add New Webhook to Workspace",
-   choose the channel approvers watch. Copy the webhook URL into
-   `PAM_SLACK_WEBHOOK_URL`.
-3. **Interactivity & Shortcuts** — turn it on, set the Request URL to
-   `https://<your-portal-host>/api/slack/interactivity`.
-4. **Basic Information → App Credentials** — copy the **Signing Secret**
-   into `PAM_SLACK_SIGNING_SECRET`. This is what proves a button click
-   really came from Slack; there is no PAMv1 credential on that route at
-   all.
-
-5. **Link each approver to their Slack account** (Phase 236). A button
-   click is honoured only from a Slack member whose id is linked to an
-   **active PAMv1 user holding `CapApprove`**; anyone else in the channel
-   gets an ephemeral "not linked" note and nothing is decided. The id is
-   the stable workspace member id (`U…` — Slack profile → **⋯** → *Copy
-   member ID*), never the display handle, which a member can change at
-   will. Set it on the user (`manage_users`), or in the console's **Add
-   User** / **Change User Role** screens:
-
-   ```bash
-   curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/7 \
-     -d '{"role":"approver","slack_user_id":"U0123456789"}'
-   # omit slack_user_id to leave it untouched; "" clears the link
-   ```
-
-   One member id links to at most one user (409 otherwise).
-
-Both env vars are required together — set one without the other and
-PAMv1 refuses to start.
-
-**Use it**: `POST /api/access-requests/{id}/slack-notify` (`CapApprove`,
-the same requester-cannot-notify-about-their-own-request check the
-magic-link invite enforces) — or console menu **Work with Access
-Requests**, option **8=Notify Slack**. The message posts with Approve and
-Deny buttons; clicking either decides the request **as the linked PAMv1
-user**, through the same path an authenticated approve/deny call uses — so
-the requester cannot approve their own request from the channel, and a
-two-person floor needs two distinct linked approvers, exactly as it would
-from the API. A recorded decision replaces the message for everyone; a
-refusal (expired buttons, already decided, not linked, wrong role,
-four-eyes) is an ephemeral note only the clicker sees, and the buttons
-stay for the others. Every Slack decision is audited as
-`access.slack_decision`, naming both the PAMv1 user and the member id, and
-the decision's own rows (`access.approve`, `access.deny`,
-`access.approve_partial`) carry the linked PAMv1 user as actor, exactly as
-an API decision's do (Phase 238). A click passes the **user-keyed** gates
-an API call passes — device posture and on-call attestation, refused with
-the same `authz.denied` reason — but **not** the two bound to the caller's
-origin: the request reaches PAMv1 from Slack's servers, so the approver's
-**IP allowlist and enrolled device cannot apply** to a Slack decision. If
-either of those is what protects an approver's account, do not link that
-account to Slack. Buttons posted by a PAMv1 older than 0.65.0 no longer
-verify (the token MAC is domain-separated since then): re-run
-`slack-notify` for any request still pending across that upgrade.
-
-There is no per-request Slack channel routing in v1 — every notification
-goes to the one channel the incoming webhook was created for.
-
-### SCIM 2.0 user provisioning (Phase 149)
-
-`POST /api/identity/reconcile` is **pull**: PAMv1 asks your directory who's
-still enabled, on your schedule. SCIM is the **push** complement — your IdP
-tells PAMv1 the moment a user is created, renamed, or deprovisioned, without
-waiting for the next reconcile. Both mechanisms can run side by side.
-
-**Turn it on.** Set `PAM_SCIM_ENABLED=true` (default off — this is a new
-bearer-key surface most deployments have no IdP to speak it, so it stays
-opt-in like `PAM_APP_SECRETS_ENABLED`). Then mint a SCIM client key
-(`manage_users`, the token is shown once):
-
-```bash
-# console menu 29 mints, lists and revokes these (Phase 187)
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/v1/scim-keys \
-  -d '{"name":"okta","owner":"identity-team"}'
-# → {"id":1,"name":"okta","owner":"identity-team","token":"pamt_…"}
-```
-
-Give the token to your IdP's SCIM connector as an **OAuth Bearer Token**
-(the auth scheme `GET /scim/v2/ServiceProviderConfig` advertises), and point
-it at `https://your-pamv1-host/scim/v2` as the base URL — most IdPs append
-`/Users` themselves. Revoke with `DELETE /v1/scim-keys/{id}`, the same as
-revoking an app key.
-
-**What a SCIM key can and cannot do.** It authenticates outside PAMv1's
-normal RBAC entirely — it is not an `admin`/`user`/`auditor`/`approver`
-principal and holds none of their capabilities, only the ability to
-create/read/update/deactivate the user roster over `/scim/v2/Users`. Every
-user it provisions gets the fixed, least-privileged built-in `user` role;
-there is no way for a SCIM payload to request `admin` or any other role —
-promote a SCIM-provisioned user the normal way afterward
-(`PUT /api/users/{id}`) if they need more.
-
-**Deactivation actually cuts access.** `PATCH .../active:false` (or
-`DELETE`, which does the same thing — see below) immediately blocks that
-user's own local PAMv1 token: their next authenticated call gets a plain
-401, exactly like an unknown token, not just a cosmetic flag flip — **and,
-since v0.58.2, every session that user already held** (a browser-extension
-token, a viewer token) is revoked and their live proxied sessions killed,
-audited as `session.revoked reason:deactivated`. Until then those sessions
-ran on until they expired. `DELETE /api/users/{id}` and a role change do the
-same (`reason:user-deleted` / `reason:role-changed`). Directory
-(AD/SSO/OIDC) logins are unaffected by this switch — govern those the way
-you already do, with `POST /api/identity/reconcile` or upstream directory
-disablement. Reactivating (`active:true`) restores access on the **same**
-token — nothing is ever re-minted, so there's nothing new to hand back to
-the user.
-
-`DELETE /scim/v2/Users/{id}` is a **soft** delete — it sets `active:false`
-exactly like a PATCH, never removing the row. This is deliberately
-different from `DELETE /api/users/{id}`, which still hard-deletes: SCIM's
-whole provisioning model expects a deprovisioned identity to be
-reactivatable later, which a hard delete would foreclose.
-
-**A SCIM-provisioned user's local PAMv1 token is never handed back over
-SCIM.** One is minted internally (every user row needs one), but SCIM's
-schema has no field for a bearer secret, and the realistic expectation is
-that this user signs in through the same IdP doing the provisioning
-(AD/Entra/OIDC), not a standalone PAMv1 credential. If you specifically need
-one, mint it the normal way instead: delete and re-create the user via
-`POST /api/users`.
-
-**Idempotent provisioning.** Before creating a user, a well-behaved IdP
-checks whether one already exists — `GET /scim/v2/Users?filter=userName eq
-"alice"` (or `externalId`) — and PAMv1 answers with an empty result set
-(`totalResults:0`), not an error, when there's no match. This is the one
-filter shape this server understands; it does not implement SCIM's full
-filter grammar.
-
-> ⚠️ **Not interactively verified against a real IdP in this environment**
-> (no Okta/Azure AD/OneLogin account available). The wire behavior — both
-> RFC 7644's standard `PATCH` shape and Azure AD's documented "no path,
-> attributes directly in `value`" variant — is implemented and tested
-> against a hand-rolled fake, per [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
-> Test your own IdP's connector against a non-production PAMv1 instance
-> before relying on it.
-
-### Safes: delegated-access containers (Phase 17)
-
-A **safe** groups targets and delegates who may reach them — the container model
-CyberArk builds its authorization around. A member of a safe may connect to
-**every target in the safe**, an authorization path alongside per-target grants;
-a `can_manage` member is a **delegated safe administrator** who can add/remove
-members of that safe without being a global target manager.
-
-```bash
-# create a safe, add a role member, and place a target in it
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/safes \
-  -d '{"name":"prod-linux","description":"production Linux estate"}'      # → {"id":1,...}
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/safes/1/members \
-  -d '{"subject_type":"role","subject":"user","can_manage":false}'
-curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/targets/7/safe \
-  -d '{"safe_id":1}'      # target 7 is now reachable only by safe members
-```
-
-All of this is also operable from the console: **Work with Safes** (menu 16)
-lists/creates/deletes safes and manages members, and **Work with Targets**
-option **8** assigns a target to (or clears it from) a safe.
-
-Placing a target in a safe **restricts** it to the safe's members (plus any
-direct grants) — an empty safe leaves its targets open. Clear a target's safe
-with `{"safe_id":null}`. Delegate ownership by adding a `can_manage` member; they
-can then manage that safe's membership (`POST`/`DELETE /api/safes/{id}/members`)
-even as a non-admin.
-
-**Safe-scoped approval policy (Phase 58).** A safe also carries its own access
-policy, binding **every target in it** — so "everything in the production safe
-needs two approvers" is one setting rather than a flag on each target that the
-next onboarding forgets:
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/safes/1 \
-  -d '{"name":"prod-linux","require_approval":true,"min_approvers":2}'
-```
-
-- `require_approval` — every target in the safe needs an approved access
-  request, whatever the target's own flag says.
-- `min_approvers` — **dual control**: that many *distinct* approvers must sign
-  a request before it is granted (0 = no safe floor; the maximum is 10).
-  Setting a floor implies `require_approval`.
-
-Two properties worth knowing:
-
-- **Strictest wins.** A safe can only *tighten* the global `PAM_REQUIRE_APPROVAL`
-  and the per-target flag. There is deliberately no way for a safe to exempt a
-  target the global policy gates.
-- **The floor is re-read as each approval is cast**, not fixed when the request
-  was filed. Raising a safe's floor therefore binds requests that are already
-  waiting — otherwise anyone could file early and collect the old number of
-  approvals afterwards. The floor also applies at request time, so a requester
-  cannot ask for fewer approvers than the safe demands.
-
-Both fields are on the console's **Work with Safes** add and change screens, and
-the list shows an **Approval** column. Changing them is audited (`safe.update`
-records the policy), because it changes who may reach everything inside.
-
-### Safe permission sets (Phase 246)
-
-A membership names what it confers on every target in the safe:
-
-| Permission | What it lets the member do |
-|---|---|
-| `use` | open sessions through any proxy and the RDP/VNC viewer, run the WinRM and kubectl endpoints, get an operator SSH certificate |
-| `retrieve` | reveal or check out the secret itself, set or clear its DoubleLock, grant it to an application |
-| `approve` | list, approve and deny access requests for the safe's targets — without the global approver role |
-
-`can_manage` stays separate: the right to add and remove members. Rotate,
-reconcile and dependencies need either `use` or `retrieve` (with the global
-capability they always needed).
-
-```bash
-# a DBA who may connect but never see the password
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
-  -d '{"subject_type":"user","subject":"dana","permissions":["use"]}'
-# a team lead who approves this safe's requests and touches nothing
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
-  -d '{"subject_type":"user","subject":"lee","permissions":["approve"]}'
-```
-
-Omit `permissions` and the member gets `use` + `retrieve` — what every
-membership conferred before Phase 246, and what every existing member keeps
-after the upgrade. An empty list is accepted only for a member who manages the
-safe. Membership never widens a global capability: `use` needs `connect`,
-`retrieve` needs `reveal_secret`. A direct target grant still confers use and
-retrieve. A target whose only members may approve stays **gated**, not open.
-
-A scoped approver sees the *Work with Access Requests* screen with approve /
-deny for the safe's targets only; four-eyes and the safe's dual-control floor
-bind them like any approver. Invites, Slack notification, stopping a
-recurrence, step-up decisions, broker approvals and certification campaigns
-still need the global approve capability. A refused decision outside the safe is
-audited `access.decision_denied reason:not-an-approver`; `safe.member.add`
-records `permissions:`. There is no safe-scoped audit reading yet.
-
-**Delegated management is bounded twice (Phase 248).** `can_manage` is the
-right to edit the safe's roster, and the roster is the one thing that can
-rewrite its own limits, so two rules apply to a member who holds it — never to
-a global target manager, who is unconstrained:
-
-- A membership **manages only while it is live**. An expired `expires_at` or a
-  moment outside the membership's `time_frame` stops it managing, exactly as it
-  stops it opening a session. (A `time_frame` row is never deleted — only its
-  effect is periodic — so without this a nine-to-five delegate could rewrite
-  the roster at 03:00 on a Sunday.)
-- A delegate **grants only what it holds**. Adding a member with `retrieve`
-  requires the caller's own live membership to carry `retrieve`; the same for
-  `approve`, and for a `role:` membership, which can cover the caller
-  themselves. Refused 403, audited `authz.denied reason:grant-beyond-own-membership`.
-  This is the safe-level form of the rule that already stops a delegated
-  user-admin minting a user more capable than itself.
-
-So "manages the member list but may not read the passwords" is now a state the
-system enforces, not merely one the API can express.
-
-### Approver comment, granted duration, cancel and timeout (Phase 274)
-
-What an approver can say and do beyond yes/no — WALLIX's approval tab,
-minus nothing that a proxy can honour:
-
-- **A comment.** `POST /api/access-requests/{id}/approve` and `/deny` take
-  an optional body `{"comment": "…"}`; the console prompts for it on options
-  5 and 6. It is kept on the request (`notes`, one line per approver) and
-  written to the audit row. `PAM_APPROVAL_COMMENT_REQUIRED=true` makes it
-  mandatory everywhere.
-- **A shorter grant.** `{"duration_min": 15}` on the approve that completes
-  the chain grants fifteen minutes from now — **capped at what was
-  requested**: an approver can shorten a window, never extend it. The audit
-  row carries `granted_until:`.
-- **Cancel an approved request.** `POST /api/access-requests/{id}/cancel`
-  (`approve` capability; console option **9**) with a mandatory reason: the
-  request becomes `cancelled`, admits nothing further, and **every live
-  session the requester holds on that target is ended** (the trail says how
-  many, `access.cancel … sessions_killed:`; the alerter is told). Four-eyes
-  applies: the requester cannot cancel their own approval.
-- **A timeout.** `PAM_APPROVAL_TIMEOUT_MIN=120` expires any request still
-  pending two hours after it was filed (`access.expired`, actor `system`,
-  alerted), so an unanswered request does not sit open for days. Approved
-  requests are unaffected — their own window governs.
-
-**Since the review of 274–280 (Phase 281):**
-
-- A granted duration counts from the start of the requested window when that
-  is later than the approval, so approving tomorrow's window today grants the
-  first part of tomorrow's window.
-- Every approver's duration narrows the window, partial approvers' too; the
-  shortest wins.
-- With `PAM_APPROVAL_COMMENT_REQUIRED`, Slack buttons and magic links are
-  refused too (`access.decision_denied reason:comment-required`); decide in
-  the portal, where a comment can be typed.
-
-**Since Phase 290:** a magic link is the approval of the approver who
-created it, given by someone else. It does not add an approver. Where two
-approvals are required, the link's creator cannot also approve directly, in
-either order, and a second link from the same creator is refused
-(`access.decision_denied reason:delegated-double-approval`). Two approvers
-may each send a link.
-
-### Level-tiered and direct-manager approval (Phase 256)
-
-Until now an access request needed *N distinct approvers* — any N. A target
-or a safe can now carry an **ordered approval chain** that says *who* must
-approve, and in what order — CyberArk's multi-level confirmation:
-
-```bash
-# level 1: the requester's direct manager; level 2: any two approvers; level 3: an admin
-curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12 \
-  -d '{"name":"prod-db","host":"10.0.0.7","port":22,"os_type":"linux","protocol":"ssh",
-       "approval_tiers":"manager; approver:2; admin"}'
-# the same on a safe binds every target in it that sets no chain of its own
-curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3 \
-  -d '{"name":"prod","approval_tiers":"manager; approver"}'
-# the direct manager an identity's "manager" tier accepts
-curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7 \
-  -d '{"role":"user","manager":"mia"}'
-```
-
-A chain is tiers separated by `;`, each `subject[:count]`: `manager` (the
-requester's direct manager — `users.manager`, set on `POST`/`PUT
-/api/users` or by SCIM's enterprise `manager` attribute), `user=<name>`
-(one named identity), or a role / custom-profile name (anyone holding it),
-with a count of distinct approvers (default 1). A bad chain is refused on
-write with the parser's reason. A target's own chain wins over its safe's;
-a chain implies `require_approval`. The `min_approvers` floor and the
-request's own ask still apply on top, as a total.
-
-**How it decides.** Each approval counts only toward the **first
-unsatisfied tier** the approver qualifies for. An approver who does not
-satisfy the current tier is refused (`access.decision_denied
-reason:not-in-current-tier tier:N`) and nothing is recorded — a level-2
-approver cannot pre-approve past level 1. The request is granted only when
-every tier is satisfied, in order, and the distinct-approver count is met.
-The chain is re-read from the policy in force at every decision, exactly
-as the dual-control floor is (Phase 58), so raising it binds requests
-already waiting. A request against a chain with a `manager` tier is refused
-at creation, answerably, when the requester has no manager — rather than
-left waiting for an approval nobody can give. Four-eyes and scoped
-approvers (Phase 246) are unchanged: a scoped approver must still hold the
-safe's `approve`, *and* satisfy the tier.
-
-The request list and every decision response carry `tiers` — each level's
-kind, count, who has approved it, whether it is satisfied and which one is
-current — and *Work with Access Requests* shows the chain (✓ satisfied, ◀
-current). The target and safe forms gain *Approval tiers*; the user forms
-gain *Manager*. No new route or env var.
-
-### In-portal SSH terminal (Phase 254)
-
-*Work with Targets* → **11=Open terminal** opens an SSH session to the
-target in the browser — the third in-portal session type after RDP and VNC.
-It is **the same session an operator gets from `ssh -p 2222
-creduser@target pam-host`**: the API server is an SSH client of the session
-proxy on the operator's behalf, so every gate (grants, safes, labels,
-credential scope, approval, vendor contract, on-call, posture, per-session
-MFA), the recording, the live-session list, sharing, suspend, kill and the
-idle clock all apply unchanged. Nothing about the browser decides access.
-
-What is new is the door, and its three rules:
-
-- **A terminal token is minted for one target and one use.** `POST
-  /api/ssh-token` (`connect`) names the target — and, optionally, the
-  `credential_id` to log in as; the target's first credential otherwise —
-  and refuses here what the proxy would refuse, so the browser gets a
-  reason rather than a closed socket. The token lives **60 seconds**, opens
-  **that target only**, is **spent** by the session it opens, and is refused
-  as an API key on every route (`reason:terminal-only-token`), exactly as a
-  viewer token is: it travels in a WebSocket URL.
-- **The proxy accepts it only over loopback.** The only party that can
-  present a terminal token to the SSH proxy is the API server on the same
-  machine, which has already run the source gates (IP allowlist, device,
-  posture) against the browser's real address — at mint and again when the
-  WebSocket opened. From anywhere else the token is refused
-  (`session.denied reason:terminal-token-off-loopback`). The proxy must be
-  reachable on loopback: with `PAM_SSH_ADDR` bound to one non-loopback
-  address the terminal is disabled and the log says so.
-- **The session is recorded under the operator's address.** The API server
-  puts the browser's address in its SSH client-version string, and the
-  proxy — only for a terminal token, only over loopback — records it as the
-  session's remote, so *Work with active sessions* and the audit trail show
-  the operator's machine, not `127.0.0.1`.
-
-If the target requires per-session MFA (Phase 244), the console asks for
-the code itself and sends the ticket beside the token as the SSH password —
-the proxy spends it at its own gate, as it would from `ssh`. Audited
-`ssh.terminal_token`, `terminal.open`, `terminal.end` and, when the proxy
-refuses the dial, `terminal.refused`, all carrying the browser's address;
-the proxy's own `session.*` rows for the same session carry it too.
-**Ctrl+Alt+Q** disconnects. SSH targets only; the terminal renderer is
-xterm.js, vendored (see `NOTICE`) and served from the portal itself.
-
-### Credential-level grants (Phase 252)
-
-A target grant may name **one credential** on its target — CyberArk's
-object-level access control. The subject may then use or retrieve that
-credential and no other: the DBA who may log in as `deploy` does not thereby
-get `root`.
-
-```bash
-# alice may use and retrieve ONLY the deploy credential (id 41) on target 12
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12/grants \
-  -d '{"subject_type":"user","subject":"alice","credential_id":41}'
-```
-
-`credential_id` must name a credential on **this** target (422 otherwise).
-Omit it and the grant covers every credential on the target, which is what
-every grant before this phase does. A whole-target grant and a scoped one
-for the same subject are different rows; the same scope twice is a 409.
-`expires_at`, `time_frame` and the rest of a grant's shape are unchanged, and
-a scoped grant's edge is the deadline only of a session on *its* credential.
-
-Two things to know:
-
-- **A scoped grant still gates the target.** Alice, granted `deploy`, finds
-  `root` **refused** — not open, as it would be if her grant were simply
-  ignored for it. And bob, named by nothing, is refused both.
-- **Every door reads it.** The SSH, PostgreSQL and SQL Server proxies decide
-  for the credential the operator names (`deploy@target`); reveal, checkout,
-  DoubleLock and application grants for the credential in the URL; the
-  in-portal RDP/VNC viewer, the WinRM and kubectl endpoints and the AI-agent
-  broker for the credential they pick. A refusal past the target gate is
-  audited `reason:credential-scope`. Rotation and reconciliation take the
-  same scope, and so — since the review of 250–262 (Phase 264) — do operator
-  SSH certificates (for the credential the requested principal names) and a
-  dependency's management credential. A refusal for the credential is
-  decided before a session-MFA ticket or a one-time approval is spent.
-
-`grant.create` records `cred:<id> cred_user:<name>` on a scoped grant, and
-*What can this subject reach?* lists `credential_ids` when every grant
-admitting a target is scoped. Deleting the credential deletes the grants
-scoped to it. Console: *Work with Target Grants* → **F6=Add grant** offers
-the target's credentials as the scope, and the list shows it.
-
-### Host keys pinned on first contact (Phase 272)
-
-Unless `PAM_SSH_KNOWN_HOSTS` pins them from a file, PAMv1 now remembers the
-SSH host key each target presents the **first** time the proxy reaches it
-and checks every later connection against it — WALLIX's "server pubkey
-store" with its check modes, and OpenSSH's own trust-on-first-use, applied
-per target row:
-
-- **The first contact pins.** `target.hostkey_saved` records the key type
-  and SHA256 fingerprint, and the alerter (webhook/syslog/email) receives
-  `hostkey.saved`. Compare it with the host's own
-  `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub` if you want the first contact
-  verified by hand.
-- **A different key refuses the session.** The operator's connection fails
-  with `host key mismatch for <target>: presented …, pinned …`, the trail
-  records `target.hostkey_mismatch` with both fingerprints under the
-  operator's actor, and the alerter receives `hostkey.mismatch`. The pin is
-  **never re-learned** from a mismatch: that is the whole point.
-- **A re-keyed host is reset on purpose.** *Work with Targets* → **12**
-  shows the pin (type, fingerprint, first and last seen, the public key
-  line); **F6** resets it, or `DELETE /api/targets/{id}/host-key`. The reset
-  is audited with the fingerprint it dropped (`target.hostkey_reset`), and
-  the next connection pins the key it sees.
-- **`PAM_SSH_HOST_KEY_CHECK=strict`** refuses a target with no pin at all
-  (`target.hostkey_unknown`) — seed pins by connecting once under `tofu`,
-  or through the API, then switch.
-- **`off`** restores the pre-272 trust-any behaviour, with a loud warning.
-
-Scope: the proxied SSH sessions (including those through an endpoint
-agent's tunnel — the pin is the endpoint's own sshd key). The management
-connections PAMv1 makes itself — password rotation, account discovery,
-post-session forensics — keep the known_hosts-or-trust-any rule. RDP cannot
-be pinned this way: the Guacamole daemon terminates the RDP TLS and PAMv1
-never sees the server certificate (`PAM_GUACD_IGNORE_CERT` governs guacd's
-own verification).
-
-### Sub-protocol rights — what a session may do inside its protocol (Phase 270)
-
-A grant says *who* may reach a target; **rights** say *what they may do once
-there*, the way WALLIX's per-service proxy options and per-authorization
-sub-protocol lists do. Nine names:
-
-| Right | Protocol | Allows |
-|---|---|---|
-| `ssh_shell` | SSH | an interactive shell |
-| `ssh_exec` | SSH | a remote command (`ssh host cmd`; SCP rides on it) |
-| `ssh_sftp` | SSH | the SFTP subsystem |
-| `ssh_forward` | SSH | client-initiated port forwarding (`ssh -L`, to the target's own host) |
-| `ssh_x11` | SSH | X11 forwarding |
-| `rdp_drive` | RDP | drive redirection (files through the desktop) |
-| `rdp_printer` | RDP | printer redirection |
-| `rdp_audio` | RDP | audio output |
-| `rdp_audio_in` | RDP | audio input (microphone) |
-
-- **On a target** (`rights` on *Work with Targets* → F6/2, or `POST/PUT
-  /api/targets`): a comma list; blank means everything the deployment allows,
-  which is what every existing target has. `ssh_shell,ssh_sftp` on a
-  file server means nobody runs commands there, whatever their grant says.
-- **On a grant** (`rights` on *Work with grants* → F6, or `POST
-  /api/targets/{id}/grants`): narrows the target's set for that subject.
-  Several admitting grants add up; a matching grant with no set leaves the
-  target's set as it is. A grant that narrows to nothing the target allows
-  admits the session to nothing (an explicit refusal, never "everything").
-- **The deployment's switches are ceilings.** `PAM_SSH_PORT_FORWARD=false`,
-  `PAM_SSH_SFTP=deny` and the four new desktop ceilings —
-  `PAM_RDP_DRIVE`, `PAM_RDP_PRINTER` (both default `false`, as drive
-  redirection always was: a file through a redirected drive leaves no
-  record, SFTP is the audited path), `PAM_RDP_AUDIO` (`true`),
-  `PAM_RDP_AUDIO_IN` (`false`) — cannot be turned on by a row. A right only
-  narrows.
-
-A refused request answers the client with failure, writes `PAMv1: <right> is
-not granted for this target` into the recording, and audits
-`session.right_denied target:… cred_user:… right:…`. The desktop viewer
-sends every guacd redirection switch explicitly from the same decision.
-Clipboard keeps its own per-target policy (`rdp_clipboard`); the command
-denylist still applies to an admitted exec.
-
-### Target labels and label rules (Phase 250)
-
-A grant names a target, a safe membership names a safe. A **label rule**
-names neither: it applies to every target whose labels match its selector,
-so "the DBAs may reach anything labelled `tier=db`" and "contractors may
-reach nothing labelled `env=prod`" are one row each, and a target joins or
-leaves the policy by being labelled — Teleport's allow/deny over resource
-labels.
-
-**Labels** are `key=value` pairs on a target (`POST`/`PUT /api/targets`,
-or the *Labels* field on *Work with Targets*). They are stored in canonical
-form — sorted by key, one value per key — and they are an **authorization
-input**, so a PUT that omits `labels` clears the set and is audited
-`labels:-`: dropping the label a deny rule matched on widens access, and
-that must never be invisible.
-
-```bash
-curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12 \
-  -d '{"name":"db-01","host":"10.0.0.9","port":22,"os_type":"linux","protocol":"ssh",
-       "labels":{"env":"prod","tier":"db"}}'
-```
-
-**A selector** is a comma-separated conjunction — every term must match —
-of `key=value`, or `key=*` for "carries the key, any value". There is no OR,
-no negation and no empty selector: a rule that matches everything by
-accident is the failure that matters here, because these rules can deny.
-
-```bash
-# the DBAs (a role) may use and retrieve anything labelled tier=db
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/label-rules \
-  -d '{"selector":"tier=db","subject_type":"role","subject":"dba","effect":"allow"}'
-# nobody holding the contractor profile reaches prod, whatever else grants it
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/label-rules \
-  -d '{"selector":"env=prod","subject_type":"role","subject":"contractor","effect":"deny"}'
-# review the policy (auditors can read it; only target managers write it)
-curl -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/label-rules
-```
-
-An allow rule takes `permissions` (`use`, `retrieve` — default both, as a
-direct grant), `expires_at` and `time_frame`, exactly as a grant does, and
-its bound becomes the session deadline. A deny rule takes the lifetime but
-no permissions: it refuses every action.
-
-**Three rules to know before writing a deny.**
-
-1. **Deny wins, and binds administrators.** A live deny rule naming the
-   caller — by username or by any role they hold — refuses the target ahead
-   of every other reading, including the built-in admin bypass. A "no" an
-   administrator can step around is not one. The single exemption is
-   **break-glass**, the deployment's declared emergency path, which is
-   already loudly audited and already exempt from the CIDR allowlist for the
-   same reason: a policy nobody can override in an incident turns the
-   incident into an outage.
-2. **Deny never gates.** A deny rule subtracts one subject's access; it does
-   not turn an open target into a gated one. So "exclude the contractors
-   from prod" leaves prod exactly as reachable as before for everyone else —
-   it cannot quietly close prod to the whole estate. An **allow** rule does
-   gate, as a direct grant does.
-3. **Relabelling is revocation.** The rule follows the label, not the
-   target: remove `tier=db` from a target and the deny stops applying to it,
-   with the rule itself untouched. Watch `target.update … labels:` in the
-   trail for exactly that.
-
-Routes are `POST /api/label-rules` and `DELETE /api/label-rules/{id}`
-(`manage_targets`) and `GET /api/label-rules` (`read_inventory`). Audited
-`labelrule.create` / `labelrule.delete` with the selector, subject and effect
-— deleting a deny rule is what widens access, so the detail says what it
-matched. Console: menu **32**, *Work with Label Rules*. The reach view
-(menu 31) reports a target admitted this way as `via: label` and omits any a
-deny rule refuses, so the entitlement review and the connect gate cannot
-disagree.
-
-### Personal/private safes (Phase 139)
-
-A safe can be marked **personal** — private even from admins by default,
-Delinea's personal-folders model. This changes a real invariant: every
-*other* safe still admits any admin unconditionally, exactly as before;
-a personal one does not.
-
-```bash
-# Creating a personal safe REQUIRES an owner — they are seeded as its
-# first can_manage member in the same call, so the safe is never created
-# in an unmanageable, memberless state.
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/safes \
-  -d '{"name":"alice-personal","personal":true,"owner":"alice"}'
-
-# alice now owns it and manages her own roster like any can_manage member
-# — no different capability needed for that part.
-curl -H "X-API-Key: $ALICE_TOKEN" -X POST http://localhost:8080/api/safes/9/members \
-  -d '{"subject_type":"user","subject":"bob"}'
-
-# A plain admin key, with no membership and no override, is refused —
-# both to CONNECT to a target in the safe and to REVEAL/checkout a
-# credential in it:
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/42/reveal
-# → 403 not authorized for this target
-```
-
-- **Writes are bounded too** (v0.58.2): a plain `manage_targets` /
-  `manage_credentials` profile can neither add a credential to, delete a
-  credential of, nor delete a target that sits in someone else's personal
-  safe — the owner, a `can_manage` member, the override, or a built-in admin
-  (who provisions personal safes in the first place) can. A write reveals
-  nothing, which is why the admin is admitted here and refused at reveal.
-- **`personal` is set only at creation and cannot be changed afterward** —
-  `PUT /api/safes/{id}` never touches it, at the store layer, regardless
-  of what the request body says. A rename or approval-policy edit can
-  never accidentally un-personalize a safe.
-- **The override is a named, narrow capability, not a role.**
-  `unlimited_vault_access` lets its holder reach a personal safe as if
-  they were a member — but it is deliberately **not** part of the built-in
-  `admin` role. Grant it through a [custom permission
-  profile](#custom-permission-profiles-phase-12) to a specific person (a
-  security lead, an incident responder), the same way you would grant any
-  other narrow capability:
-  ```bash
-  curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/profiles \
-    -d '{"name":"vault-override","capabilities":["read_inventory","connect","reveal_secret","unlimited_vault_access"]}'
-  curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
-    -d '{"username":"security-lead","role":"vault-override"}'
-  ```
-  Using it is **audited loudly** — `safe.personal_override_used`, naming
-  the target — mirroring how break-glass access is always loudly audited.
-  In v1 that extra audit line covers the REST paths (reveal, checkout, the
-  RDP/VNC token mint); the raw SSH/PostgreSQL/SQL Server proxy connect
-  path enforces the identical denial/admission but does not yet add the
-  same audit line — see Phase 139 in [PAMv1's roadmap](history/PAMv1-ROADMAP.md) for why.
-- **Managing a personal safe's own roster also needs the override** (or
-  being an existing `can_manage` member) — `manage_targets` alone, enough
-  for any *ordinary* safe, is deliberately not enough here. Otherwise a
-  target manager could simply add themselves as a member and connect
-  normally, defeating the protection through a side door.
-- **What stays unaffected.** Inventory listing (`GET /api/targets`,
-  `GET /api/credentials`) is unchanged — a personal safe's target and
-  credential *metadata* (name, username, that it exists) is visible to
-  any `read_inventory` holder exactly like any other safe's; only the
-  paths that actually hand back or use the secret are gated. Deleting or
-  renaming the safe itself (`DELETE`/`PUT /api/safes/{id}`) stays a plain
-  `manage_targets` action, unchanged from before — a lifecycle action, not
-  a confidentiality one.
-- API/curl-only in v1, not yet on the **Work with Safes** console screens
-  — matching `ssh_ca`/`db_zsp`/DoubleLock's own precedent of not adding
-  every new concept to the 5250 UI immediately.
-
-### Grant lifetime: expiry and time frames (Phase 240)
-
-A standing target grant or safe membership can carry an **expiry** and/or a
-**time frame**. Both are optional; a row with neither is what every grant
-before Phase 240 was — unbounded.
-
-```bash
-# a two-week grant, usable on weekdays during Madrid office hours
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/7/grants \
-  -d '{"subject_type":"user","subject":"alice",
-       "expires_at":"2026-09-17T18:00:00Z",
-       "time_frame":"Mon-Fri 08:00-18:00 Europe/Madrid"}'
-# the same two fields on a safe membership
-curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
-  -d '{"subject_type":"role","subject":"user","time_frame":"Sat,Sun 00:00-24:00"}'
-```
-
-`expires_at` must be in the future (RFC 3339). `time_frame` is
-`<days> <HH:MM-HH:MM> [zone]`: day names or ranges (`Mon-Fri`, `Sat,Sun`,
-`Fri-Mon` wraps the week, `*` is every day), a clock window whose end is
-exclusive (`00:00-24:00` is a whole day), an **overnight** window when the end
-is at or before the start (`Mon-Fri 22:00-06:00` runs each listed evening into
-the next morning), and an IANA zone, UTC by default. Both are refused with
-422 when malformed. The console's *Add grant* and *Add member* screens carry
-the same two fields, and the lists show them.
-
-What they do:
-
-- **Outside its bounds a grant does not admit** — the connect gate, the RDP/VNC
-  viewer, the agent broker and the reachability report all read it the same
-  way. It still *counts* as a grant: a target whose last grant has expired
-  stays closed to everyone but administrators rather than falling open.
-- **A session cannot outlive its grant.** A session admitted under a bounded
-  grant is given the grant's edge — the expiry, or the end of the current
-  time-frame window — as its deadline (visible as `deadline` in *Work with
-  Active Sessions*), and is ended there, audited `session.killed` with
-  `reason:grant-expiry` or `reason:time-frame`. A subject two grants admit
-  keeps access while either still does.
-- **Expired rows are swept** once a minute and audited `grant.expired` /
-  `safe.member.expired`; a time-framed row persists, only its effect is
-  periodic.
-
-Together with `PAM_SESSION_MAX_MIN` / `PAM_SESSION_IDLE_MIN` (§4) this is the
-"session ends when the authorization ends" control CyberArk, WALLIX and
-Teleport each ship under their own names.
 
 ### Accounts that share a secret: credential groups (Phase 315)
 
@@ -2959,65 +2052,579 @@ rotating *because* the account is broken.
 - *Work with Dependent Accounts* in the console shows a **Managed via** column;
   anything reading `this account` in amber is still on the old path.
 
-### Third-party vendor access (Phase 29)
+## 7. Managing users & roles
 
-A **vendor** is an external technician who needs narrow, time-boxed access to
-specific targets, revocable in one action. They log in like any `user` (local
-token or directory), but a vendor's connection is additionally gated by a
-**contract grant**: which target, as which account, and for how long. A grant
-starts **pending** and grants nothing until the *customer* approves it.
+Only `admin` may manage users. Creating a user returns the access token **once** —
+store it immediately; it cannot be retrieved again (only its hash is kept).
 
 ```bash
-# 1. Register the vendor (manage_users). This also mints their `user`-role login —
-#    the token is returned ONCE, like POST /api/users.
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendors \
-  -d '{"username":"acme-tech1","org":"ACME Robotics"}'
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
+  -d '{"username":"alice","role":"user"}'
+# → {"id":1,"username":"alice","role":"user","token":"pamt_…"}
 
-# 2. File a contract grant: target NAME, the account they may log in as, and the
-#    window (manage_targets). not_after is required; not_before defaults to now.
-#    $VID is the id returned in step 1.
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendors/$VID/grants \
-  -d '{"target":"plc-gateway","principal":"svc-maint","not_before":"2026-08-01T08:00:00Z","not_after":"2026-08-01T18:00:00Z"}'
-
-# 3. The customer approves it — $GID is the grant id from step 2 (approve
-#    capability; four-eyes, so a vendor can never approve their own grant).
-curl -H "X-API-Key: $APPROVER" -X POST http://localhost:8080/api/vendor-grants/$GID/approve
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/users          # list (no tokens)
+curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/users/1
 ```
 
-Approval runs the **employment attestation** webhook when `PAM_VENDOR_ATTEST_URL`
-is set: the vendor-management system answers `2xx` only for a currently-employed
-technician, so access is refused the moment their own employer offboards them
-(`vendor.attestation_failed`).
-
-The gate is enforced on **every** connect path — SSH proxy, PostgreSQL proxy,
-RDP, WinRM runs, and reveal/checkout — so a vendor reaches nothing outside their
-contract, and non-vendor users are unaffected. A grant's `principal` binds it to
-one login account on the target; omit it for any account.
-
-Ending access:
+**Revoking active logins.** Deleting a user removes their local token, but
+directory (AD/SSO/OIDC) logins create short-lived *login sessions*, not user
+rows — so disabling someone upstream leaves their session valid until it expires.
+List and force-revoke those (admin / `CapManageUsers`):
 
 ```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendor-grants/$GID/revoke
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendors/$VID/offboard   # everything, at once
+# See who is currently logged in (never shows token hashes)
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/login-sessions
+
+# Force-invalidate every active login session for a user (e.g. a compromised or
+# deprovisioned account) — takes effect immediately, not at TTL expiry
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/login-sessions/revoke \
+  -d '{"username":"bob"}'
+# → {"username":"bob","revoked":2}
 ```
 
-**Offboard** disables the vendor, revokes every grant atomically, and kills all
-their live sessions — persisted, so a revoked technician can't return after a
-restart. Set `PAM_VENDOR_SWEEP_INTERVAL_MIN` so a session is also cut *mid-flight*
-when its window closes (`vendor.session_expired`) rather than merely refused at
-the next connect.
+**One login, not all of them (Phase 294).** The list shows where each login was
+made from — `remote`, the client address as PAMv1 resolved it, and `user_agent`,
+what the client called itself — and one login can be ended by its `id`:
 
-For an auditor, `GET /api/vendors/{id}/evidence` (`read_audit`) bundles the
-vendor's grants with the audit slice attributable to them plus a SHA-256 digest —
-a per-vendor SOC 2 / DORA record. Audit vocabulary: `vendor.create` ·
-`vendor.grant_created` · `vendor.grant_approved` · `vendor.grant_revoked` ·
-`vendor.grant_decision_denied` · `vendor.attestation_failed` · `vendor.offboard` ·
-`vendor.session_expired` · `vendor.evidence_export`.
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/login-sessions/17
+# → {"id":17,"username":"bob","revoked":1}        (404 if it is gone or expired)
+```
 
-*(The API is complete; a dedicated 5250 console screen is a documented
-follow-on — drive it from the REST API for now.)*
+A delegated user-admin — a permission profile with `manage_users` — can end
+only the logins of identities whose capabilities it holds itself, on both
+routes (Phase 308), as it can lock or delete only those accounts (Phase 290).
+Ending an administrator's logins is refused with `403` and
+`authz.denied reason:revoke-beyond-caps`. So is ending the sessions of a
+username PAMv1 has nothing to judge by — no login and no local account, as for
+a directory user who connected straight through the SSH proxy — because the
+bulk route also cuts that username's live sessions (Phase 310); a built-in
+administrator may.
 
-### RADIUS login or second factor (optional, Phase 269)
+Use this for the stolen laptop, the browser-extension token or the login from
+an address nobody recognises; it is audited `session.revoked user:bob login:17
+scope:full`. Unlike the username route it leaves bob's other logins **and his
+live target sessions** alone — if the person is the problem rather than the
+login, use the username route. Console: *Work with Login Sessions* (menu 25),
+option **5**.
+
+People can do this for themselves. Anyone signed in with a portal login sees
+their own logins and can end one (`GET` / `DELETE /api/me/login-sessions`,
+console menu **38**), which is how a login they did not make gets noticed by
+the one person who can tell. It is audited the same way with `by:self`. Two
+things to know before relying on the columns: `remote` is only as good as
+`PAM_TRUSTED_PROXY_HOPS` (behind an unconfigured reverse proxy every login
+shows the proxy's address), and `user_agent` is the client's own claim —
+stored as printable ASCII, at most 200 bytes, and proof of nothing. Logins
+made before the upgrade show neither.
+
+`POST /api/identity/reconcile` also revokes the login sessions of any directory
+user it finds disabled/absent, so a scheduled reconcile deprovisions logins too.
+
+Revocation now also **terminates in-flight target sessions**, not just login
+tokens: revoking a user's login (or disabling them in the directory) kills their
+live SSH/DB/RDP sessions, and deleting a *user* grant to a target kills that
+user's session to that target (sessions to still-authorized targets keep running).
+Deleting a *role* grant only affects new connections. In a multi-replica
+deployment the kill is broadcast over the store's kill bus (Phase 34), so it cuts
+the session on whichever replica hosts it (see the HA notes in
+[SECURITY-GAPS.md](SECURITY-GAPS.md)).
+
+### 7.1 People and roles
+
+Who exists, what their role lets them do, and the conditions an account can carry: where it may connect from, on which device, and when.
+
+#### Roles at a glance
+
+| Role | Manage targets/creds/users | Reveal secret | Connect via proxy | Read audit | Approve requests* |
+|---|:--:|:--:|:--:|:--:|:--:|
+| `admin` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `user` | — | — | ✅ | — | — |
+| `auditor` | — | — | — | ✅ | — |
+| `approver` | — | — | — | ✅ | ✅ |
+
+`*` the `approver` role wields the 4-eyes access-request approval workflow (shipped in Phase 8).
+
+Give the user their token; they use it in the portal Sign On or as the SSH proxy
+password (see the [User Guide](USER-GUIDE.md)).
+
+#### Custom permission profiles (Phase 12)
+
+Beyond the four built-in roles you can define **named capability sets** and assign
+them to users exactly like a role. Manage them under **menu 12 — Work with
+permission profiles** (or `POST/GET /api/profiles`, `DELETE /api/profiles/{id}`;
+`manage_users`). A profile is a name plus any subset of the capability vocabulary
+— `read_inventory`, `manage_targets`, `manage_credentials`, `reveal_secret`,
+`connect`, `read_audit`, `manage_users`, `approve`, `call_tool`. A profile name may
+not collide with a built-in role. When adding a user, the role/profile picker lists
+the built-in roles followed by your custom profiles; the built-in roles are
+unchanged, so existing users are unaffected.
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/profiles \
+  -d '{"name":"ops-readonly","capabilities":["read_inventory","read_audit"]}'
+# then assign it:
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
+  -d '{"username":"dana","role":"ops-readonly"}'
+```
+
+#### Locking an identity and rotating its token (Phase 242)
+
+An administrator can stop an identity **now**, and make its token stop **by
+itself**:
+
+```bash
+# lock: the token and every login session stop resolving at once, live
+# sessions are cut, no new login is issued (SSO included), Slack clicks are
+# refused. reason is mandatory; until (RFC 3339) lifts the lock by itself.
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/lock \
+  -d '{"reason":"suspected credential theft","until":"2026-09-05T09:00:00Z"}'
+curl -X DELETE -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/lock   # unlock
+
+# rotate: a fresh token, shown once; the old one dies at that instant and
+# everything it authenticated is cut. token_ttl_hours is optional.
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/token \
+  -d '{"token_ttl_hours":168}'
+```
+
+`POST /api/users` also takes `token_ttl_hours`; without it the deployment's
+`PAM_USER_TOKEN_TTL_HOURS` applies (0 = never, which is what every token
+minted before Phase 242 has). An expired token is refused like an unknown
+one, and the user row — role, grants, Slack link, history — is untouched:
+rotate it rather than delete and re-create. You cannot lock the identity you
+are calling with, and **you cannot rotate the token of an identity whose
+capabilities you do not hold** (Phase 248): rotation returns a working token
+for that identity, so it takes the same escalation guard as creating or
+promoting a user — without it a delegated user-admin, a custom profile
+carrying `manage_users`, could mint itself an administrator's token. Refused
+403, audited `authz.denied reason:rotate-beyond-caps`, and the target
+identity's existing token keeps working. The same rule covers every other
+write on an existing identity (Phase 290): updating it, locking it,
+unlocking it and deleting it each need the caller to hold every capability
+that identity holds, refused 403 and audited `authz.denied
+reason:update-beyond-caps` (or `lock-`, `unlock-`, `delete-`). A built-in
+administrator is never refused. Audited `user.lock` / `user.unlock` / `user.token_rotate`,
+with the `session.revoked` cascade (`reason:locked` / `token-rotated`); a
+locked identity's login attempt is `login.failed reason:locked`. In the
+console: *Work with Users* → **6=Lock**, **7=Unlock**, **8=Rotate token**,
+with *Lock* and *Token* columns.
+
+#### SCIM 2.0 user provisioning (Phase 149)
+
+`POST /api/identity/reconcile` is **pull**: PAMv1 asks your directory who's
+still enabled, on your schedule. SCIM is the **push** complement — your IdP
+tells PAMv1 the moment a user is created, renamed, or deprovisioned, without
+waiting for the next reconcile. Both mechanisms can run side by side.
+
+**Turn it on.** Set `PAM_SCIM_ENABLED=true` (default off — this is a new
+bearer-key surface most deployments have no IdP to speak it, so it stays
+opt-in like `PAM_APP_SECRETS_ENABLED`). Then mint a SCIM client key
+(`manage_users`, the token is shown once):
+
+```bash
+# console menu 29 mints, lists and revokes these (Phase 187)
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/v1/scim-keys \
+  -d '{"name":"okta","owner":"identity-team"}'
+# → {"id":1,"name":"okta","owner":"identity-team","token":"pamt_…"}
+```
+
+Give the token to your IdP's SCIM connector as an **OAuth Bearer Token**
+(the auth scheme `GET /scim/v2/ServiceProviderConfig` advertises), and point
+it at `https://your-pamv1-host/scim/v2` as the base URL — most IdPs append
+`/Users` themselves. Revoke with `DELETE /v1/scim-keys/{id}`, the same as
+revoking an app key.
+
+**What a SCIM key can and cannot do.** It authenticates outside PAMv1's
+normal RBAC entirely — it is not an `admin`/`user`/`auditor`/`approver`
+principal and holds none of their capabilities, only the ability to
+create/read/update/deactivate the user roster over `/scim/v2/Users`. Every
+user it provisions gets the fixed, least-privileged built-in `user` role;
+there is no way for a SCIM payload to request `admin` or any other role —
+promote a SCIM-provisioned user the normal way afterward
+(`PUT /api/users/{id}`) if they need more.
+
+**Deactivation actually cuts access.** `PATCH .../active:false` (or
+`DELETE`, which does the same thing — see below) immediately blocks that
+user's own local PAMv1 token: their next authenticated call gets a plain
+401, exactly like an unknown token, not just a cosmetic flag flip — **and,
+since v0.58.2, every session that user already held** (a browser-extension
+token, a viewer token) is revoked and their live proxied sessions killed,
+audited as `session.revoked reason:deactivated`. Until then those sessions
+ran on until they expired. `DELETE /api/users/{id}` and a role change do the
+same (`reason:user-deleted` / `reason:role-changed`). Directory
+(AD/SSO/OIDC) logins are unaffected by this switch — govern those the way
+you already do, with `POST /api/identity/reconcile` or upstream directory
+disablement. Reactivating (`active:true`) restores access on the **same**
+token — nothing is ever re-minted, so there's nothing new to hand back to
+the user.
+
+`DELETE /scim/v2/Users/{id}` is a **soft** delete — it sets `active:false`
+exactly like a PATCH, never removing the row. This is deliberately
+different from `DELETE /api/users/{id}`, which still hard-deletes: SCIM's
+whole provisioning model expects a deprovisioned identity to be
+reactivatable later, which a hard delete would foreclose.
+
+**A SCIM-provisioned user's local PAMv1 token is never handed back over
+SCIM.** One is minted internally (every user row needs one), but SCIM's
+schema has no field for a bearer secret, and the realistic expectation is
+that this user signs in through the same IdP doing the provisioning
+(AD/Entra/OIDC), not a standalone PAMv1 credential. If you specifically need
+one, mint it the normal way instead: delete and re-create the user via
+`POST /api/users`.
+
+**Idempotent provisioning.** Before creating a user, a well-behaved IdP
+checks whether one already exists — `GET /scim/v2/Users?filter=userName eq
+"alice"` (or `externalId`) — and PAMv1 answers with an empty result set
+(`totalResults:0`), not an error, when there's no match. This is the one
+filter shape this server understands; it does not implement SCIM's full
+filter grammar.
+
+> ⚠️ **Not interactively verified against a real IdP in this environment**
+> (no Okta/Azure AD/OneLogin account available). The wire behavior — both
+> RFC 7644's standard `PATCH` shape and Azure AD's documented "no path,
+> attributes directly in `value`" variant — is implemented and tested
+> against a hand-rolled fake, per [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
+> Test your own IdP's connector against a non-production PAMv1 instance
+> before relying on it.
+
+#### CIDR/network source-address allowlist (Phase 118)
+
+Restrict a local user (bearer-token) principal to connecting only from chosen
+networks — set at creation or update time as a comma-separated list of CIDR
+blocks. Empty (the default) means unrestricted. It's enforced everywhere that
+principal authenticates: every REST call — including the authenticated-only
+routes (`/api/me`, MFA enrollment) and the RDP/VNC viewer tunnel, which ran
+no source check until v0.58.2 — every session-proxy connect
+(SSH/PostgreSQL/SQL Server), and every **session token** minted for the user
+(a browser-extension or viewer token inherits the list; before v0.58.2 it
+carried none) — a refusal there fails the *session*, not just the login,
+matching the enforcement point CyberArk/Wallix call "network
+areas"/`ip_source`.
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
+  -d '{"username":"alice","role":"user","ip_allowlist":"10.0.0.0/8, 192.168.1.0/24"}'
+
+# Update later — omit ip_allowlist to leave it untouched (e.g. a role-only
+# change); send it explicitly, even as "", to change or clear it:
+curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/1 \
+  -d '{"role":"user","ip_allowlist":""}'   # clears the restriction
+```
+
+Break-glass access is exempt, like every other admission gate — an emergency
+login is already loudly audited on its own. Directory (AD/SSO/OIDC) logins
+have no backing local-user row to hold a list, so they are unaffected in v1.
+If you sit behind a reverse proxy, `PAM_TRUSTED_PROXY_HOPS` must already be
+set correctly (§3.6) or the resolved source address will be the proxy's, not
+the operator's.
+
+**For the whole deployment (Phase 313).** `PAM_SOURCE_ALLOWLIST` bounds every
+caller, not one account: a request or session from outside it is refused
+whoever makes it — the bootstrap key included — and on every route, sign-in and
+the `/v1` machine APIs too, so a network that may not reach PAMv1 cannot even
+try a password. Both lists apply: an account's own allowlist and the
+deployment's must each admit the address.
+
+```bash
+export PAM_SOURCE_ALLOWLIST=10.0.0.0/8,192.0.2.0/24   # restart to change
+```
+
+- **Exempt**: `/healthz` and `/readyz` (a load balancer or kubelet probes from
+  wherever it runs), and the break-glass key, which may come from anywhere and
+  is audited loudly on its own.
+- **Refusals**: `403 this network may not reach PAMv1` on the API, audited
+  `access.source_denied` at most once a minute per source address so a scan
+  cannot fill the trail; on the proxies, `session.denied` /
+  `db.session.denied reason:source-network-not-allowed`.
+- **Mind the guests.** People outside your networks reach PAMv1 through
+  approval links, session-share QR links and vendor logins. Under this setting
+  they cannot, by design; list their networks, or leave it unset and use
+  per-user lists.
+- A malformed entry stops the server at startup rather than being skipped.
+- A self-hosted install can do the same with a firewall; this is for when the
+  rule should live with PAMv1 and be audited by it.
+
+#### Device-aware access control (Phase 133)
+
+Two independent, opt-in checks close StrongDM's live EDR-posture gate and a
+rescoped Teleport device-identity binding — both re-checked on **every**
+connect and every authenticated call, not just at login, since either can
+change mid-session.
+
+**Live device posture.** Set `PAM_POSTURE_ATTEST_URL` to your EDR/posture
+system's webhook (CrowdStrike, Defender, SentinelOne, or anything that
+answers HTTP). PAMv1 `POST`s `{"user":"<username>"}` and requires a `2xx` for
+the device to be considered healthy; anything else refuses the request. Unset
+(the default), no check ever runs. Because this is a live outbound endpoint,
+it also joins the `PAM_OT_AIRGAP` conflict list — an air-gapped deployment
+that sets it without adding it to `PAM_OT_AIRGAP_ALLOW` is refused at
+startup, the same as every other webhook this guide documents.
+
+**Device-identity binding.** Set `PAM_DEVICE_HEADER` to the name of a header
+your TLS-terminating reverse proxy injects with the client certificate's
+fingerprint (nginx's `$ssl_client_fingerprint`, or your ingress's equivalent)
+— **only if that proxy performs real mTLS and strips any client-supplied
+copy of the header first**; PAMv1 trusts the value verbatim. Enroll a user's
+fingerprint the same way you set their IP allowlist:
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
+  -d '{"username":"alice","role":"user","device_fingerprint":"AA:BB:CC:..."}'
+
+# Update later — omit device_fingerprint to leave it untouched; send it
+# explicitly, even as "", to change or clear it:
+curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/1 \
+  -d '{"role":"user","device_fingerprint":""}'   # clears the binding
+```
+
+A user with no enrolled fingerprint is unaffected even when
+`PAM_DEVICE_HEADER` is set deployment-wide. This check reaches every REST
+call (RDP/VNC token minting, WinRM exec, account discovery, and every
+`authz`-gated route) but **not** a raw `ssh`/`psql`/`sqlcmd` connection —
+the session proxies are wire-protocol listeners with no HTTP layer for a
+reverse proxy to inject a header into, a permanent limitation of the
+approach, not a missing feature. Posture has no such gap: it covers the
+session proxies too.
+
+Break-glass is exempt from both, like every other admission gate. Neither
+check ever applies to the AI-agent broker's own tool calls (§7's
+"AI-agent access broker" below), which authenticate on a separate path.
+
+#### On-call / schedule-aware access gating (Phase 232)
+
+An identity's standing access can be gated on whether it is currently on
+call — [HashiCorp Boundary's](https://developer.hashicorp.com/boundary/docs/overview/pam)
+context-based access control, adapted to PAMv1's webhook-attestation shape.
+
+Set `PAM_ONCALL_ATTEST_URL` to your on-call scheduler's webhook (PagerDuty,
+Opsgenie, or an internal roster endpoint — anything that answers HTTP).
+PAMv1 `POST`s `{"user":"<username>"}` and requires a `2xx` for the user to
+be considered on call; anything else refuses the request. Unset (the
+default), no check ever runs. Checked on every connect and every
+authenticated call, not just at login, since shift status can change
+mid-session — the same shape and same reasoning as live device posture
+above. Because this is a live outbound endpoint, it also joins the
+`PAM_OT_AIRGAP` conflict list.
+
+**Human operators only.** Unlike device posture, this check is never
+extended to the AI-agent broker's own tool calls — "on call" describes a
+person's shift, not something a non-human identity has, so there is no
+`PAM_BROKER_ONCALL_REQUIRED` knob to reach for. Break-glass is exempt, like
+every other admission gate.
+
+### 7.2 Signing in
+
+The sources a person can sign in through, and the second factor. A password sign-in tries the directory, then Entra ID, then RADIUS; single sign-on goes to the provider and comes back.
+
+#### Active Directory login (optional)
+
+Instead of (or alongside) local tokens, users can sign in with their **AD
+username + password**. Set `PAM_LDAP_URL` (use **LDAPS**) and map AD groups to
+the four roles:
+
+```bash
+PAM_LDAP_URL=ldaps://dc.example.com:636
+PAM_LDAP_BIND_DN=CN=svc-pam,OU=Service,DC=example,DC=com
+PAM_LDAP_BIND_PASSWORD=…            # service account for user search
+PAM_LDAP_BASE_DN=DC=example,DC=com
+PAM_LDAP_USER_FILTER=(sAMAccountName=%s)
+PAM_LDAP_GROUP_ADMIN=CN=PAM-Admins,OU=Groups,DC=example,DC=com
+PAM_LDAP_GROUP_USER=CN=PAM-Users,OU=Groups,DC=example,DC=com
+PAM_LDAP_GROUP_AUDITOR=CN=PAM-Auditors,OU=Groups,DC=example,DC=com
+PAM_LDAP_GROUP_APPROVER=CN=PAM-Approvers,OU=Groups,DC=example,DC=com
+```
+
+`PAM_LDAP_INSECURE_SKIP_VERIFY=true` disables LDAPS certificate verification.
+It exists for a lab with a self-signed DC certificate and **must never be set in
+production** — it would let anything that can answer on port 636 harvest the
+credentials PAMv1 binds with. It is deliberately *not* overridable from the
+runtime configuration console (§4.1): turning it on requires a restart with a
+changed environment, which is auditable at the deployment layer.
+
+How it works: pam-server binds the service account, finds the user, verifies the
+password by binding as them, and derives roles from group membership. A user in
+several mapped groups keeps **all** of them and is granted the **union** of their
+capabilities (not just the single highest role) — e.g. someone in both PAM-Users
+and PAM-Auditors can connect *and* read the audit trail. `POST /api/login` then
+returns a **session token** (12h) that works in the portal and the SSH proxy
+exactly like a per-user token. A user in no mapped group is rejected. Keep the bootstrap `PAM_API_KEY` and break-glass key as
+the local emergency path if AD is unreachable.
+
+**Identity reconciliation.** With LDAP configured, revoke PAMv1 access for users
+the directory has **disabled** (AD `userAccountControl`), and surface local-only
+accounts:
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST "http://localhost:8080/api/identity/reconcile?dry_run=true"
+# → {"checked":12,"disabled":1,"dry_run":true,"results":[{"username":"bob","status":"disabled"},…]}
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/identity/reconcile   # actually revoke
+```
+
+Disabled directory users are deleted (`user.revoked`); users absent from the
+directory are reported `not_in_directory` but **never auto-revoked** (they may be
+local service accounts). A directory error never revokes.
+
+#### Microsoft Entra ID (Azure AD) login (optional)
+
+For cloud identities, enable Entra ID login alongside or instead of on-prem AD.
+PAMv1 uses the OAuth2 **resource-owner-password** grant against your tenant and
+reads the user's **app roles** (or group ids) from the token to derive roles —
+several matched app-roles/groups grant the **union** of their capabilities, the
+same as on-prem AD.
+
+```bash
+PAM_ENTRA_TENANT_ID=<tenant-guid>
+PAM_ENTRA_CLIENT_ID=<app-registration-client-id>
+PAM_ENTRA_CLIENT_SECRET=<client-secret>
+# PAM_ENTRA_SCOPE defaults to "<client-id>/.default"
+# PAM_ENTRA_AUTHORITY_HOST=login.microsoftonline.com   # sovereign clouds differ
+PAM_ENTRA_ROLE_ADMIN=pam.admin      # app role value (or a group object id)
+PAM_ENTRA_ROLE_USER=pam.user
+PAM_ENTRA_ROLE_AUDITOR=pam.auditor
+PAM_ENTRA_ROLE_APPROVER=pam.approver
+```
+
+Setup in Azure: create an **app registration**, define **app roles** (e.g.
+`pam.admin`) and assign users/groups to them, add a **client secret**, and enable
+the ROPC (password) grant for the app. If both LDAP and Entra are configured,
+PAMv1 tries each (chain). **Caveats:** ROPC does not trigger Entra Conditional
+Access or IdP-side MFA — layer PAMv1's own TOTP MFA on top; the OIDC auth-code
+flow is the production-recommended upgrade (roadmap). Always use HTTPS.
+
+#### OIDC single sign-on (recommended for Entra)
+
+The **Authorization Code + PKCE** flow is the production-grade alternative to
+ROPC: the user authenticates *at the IdP* (so its MFA and Conditional Access
+apply) and PAMv1 validates the returned ID token's **RS256 signature** against
+the IdP's JWKS. Enable it:
+
+```bash
+PAM_OIDC_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
+PAM_OIDC_CLIENT_ID=<app-client-id>
+PAM_OIDC_CLIENT_SECRET=<client-secret>
+PAM_OIDC_REDIRECT_URL=https://pam.example.com/api/auth/oidc/callback
+PAM_OIDC_ROLE_ADMIN=pam.admin   # app role value / group id -> role
+PAM_OIDC_ROLE_USER=pam.user
+PAM_OIDC_ROLE_AUDITOR=pam.auditor     # optional, same mapping for the other two roles
+PAM_OIDC_ROLE_APPROVER=pam.approver
+```
+
+Register `PAM_OIDC_REDIRECT_URL` as a redirect URI in the app registration. The
+authorize/token/JWKS endpoints are auto-discovered from the issuer — override
+them with `PAM_OIDC_AUTH_URL` / `PAM_OIDC_TOKEN_URL` / `PAM_OIDC_JWKS_URL` only
+for an IdP without a discovery document. `PAM_OIDC_SCOPES` replaces the requested
+scopes (default `openid profile`) when your IdP needs an extra one to emit the
+role or group claim. Users click
+**Single sign-on** on the portal (or hit `/api/auth/oidc/start`); after the IdP,
+the callback issues a PAMv1 session and returns to the portal. Note: PAMv1's own
+TOTP is not layered on OIDC (the IdP owns MFA there). The OIDC login state is
+held in a shared store (Phase 10), so the callback can land on any replica in HA.
+
+**Who a single sign-on user is.** PAMv1 names an OIDC user by the ID token's
+`preferred_username`, and by its `sub` only when that claim is absent; a SAML
+user by `PAM_SAML_NAME_ATTR` when set, else the assertion's NameID. That name
+*is* the person here: grants and safe memberships to a user, four-eyes, locks
+and the actor on every audit row are keyed by it, and a local user of the same
+name is the same person. So require two things of the provider before you turn
+this on:
+
+- **People cannot choose or change that attribute**, at sign-up or later, and a
+  departed account's name is not handed to somebody new. OpenID Connect itself
+  warns that `preferred_username` need not be unique. Entra's UPN and a
+  directory's account name are assigned by an administrator; some providers
+  can be set to let users edit their own username, so check that yours is not.
+- **Its names cannot collide with your local users' names.** Keep local accounts
+  for break-glass-style service use and name them so no directory person could
+  share the name.
+
+This is finding DF in the [self-audit](SECURITY-GAPS.md), open until a person is
+bound to the provider's (issuer, subject) pair; the roles a person gets always
+come from the provider's groups, whatever their name.
+
+#### SAML 2.0 single sign-on (Phase 151 — ADFS, Okta, OneLogin, Entra SAML apps)
+
+For an IdP that speaks **SAML 2.0 but not OIDC** — on-prem **AD FS** being the
+canonical case — PAMv1 can act as a SAML **Service Provider** (Web Browser SSO
+profile, **SP-initiated** flow). The user authenticates *at the IdP*; the IdP
+posts a signed `<Response>` back to PAMv1's Assertion Consumer Service (ACS),
+PAMv1 verifies the **XML-DSig signature** against the certificate in the IdP's
+metadata, checks the audience, destination, issuer, timing and request binding,
+maps the group/role attribute to a PAMv1 role and issues a session — the same
+landing the OIDC callback uses, so the console needs nothing SAML-specific.
+Enable it:
+
+```bash
+PAM_SAML_SP_URL=https://pam.example.com                 # PAMv1's PUBLIC base URL (presence enables SAML)
+PAM_SAML_IDP_METADATA_URL=https://adfs.corp.example/FederationMetadata/2007-06/FederationMetadata.xml
+#   …or, air-gapped / metadata endpoint unreachable from PAMv1:
+# PAM_SAML_IDP_METADATA_FILE=/etc/pamv1/idp-metadata.xml
+PAM_SAML_ROLE_ADMIN=PAM-Admins                          # group / role attribute VALUE -> role
+PAM_SAML_ROLE_USER=PAM-Users
+PAM_SAML_ROLE_AUDITOR=PAM-Auditors                      # optional, same mapping for the other two roles
+PAM_SAML_ROLE_APPROVER=PAM-Approvers
+```
+
+Then register PAMv1 at the IdP by importing its SP metadata from
+**`https://pam.example.com/api/auth/saml/metadata`** (ADFS: *Add Relying Party
+Trust → Import data about the relying party published online*; Okta/Entra:
+upload the metadata file, or enter the values by hand — entity ID
+`https://pam.example.com/api/auth/saml/metadata`, ACS URL
+`https://pam.example.com/api/auth/saml/acs`, HTTP-POST binding). Configure the
+IdP to emit a **group or role claim**: PAMv1 reads, by default, any attribute
+named `groups`, `memberOf`, `role`, ADFS's Token-Groups
+(`http://schemas.xmlsoap.org/claims/Group`) or Role
+(`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) claim types,
+or Entra's SAML `…/claims/groups`; set `PAM_SAML_GROUP_ATTR` (comma-separated
+attribute names, matched by `Name` or `FriendlyName`) to be explicit. The
+username defaults to the assertion's **NameID**; `PAM_SAML_NAME_ATTR` names an
+attribute to use instead (e.g. ADFS's UPN claim
+`http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn`). Users open
+**Single sign-on (SAML)** on the sign-on screen (or hit `/api/auth/saml/start`).
+
+Options and boundaries:
+
+- **`PAM_SAML_SP_ENTITY_ID`** overrides the SP entity ID (default: the metadata
+  URL, the SAML convention). **`PAM_SAML_SP_KEY_FILE` + `PAM_SAML_SP_CERT_FILE`**
+  (an RSA key pair, PEM, set together) make PAMv1 **sign its AuthnRequests**
+  (RSA-SHA256, for an IdP configured to require signed requests) and **publish
+  the certificate for encryption**, so an IdP that encrypts assertions to the SP
+  works; without them the SP still verifies every IdP signature — the pair only
+  adds those two SP-side operations.
+- The IdP metadata is fetched **once** at startup (and again on every hot-swap
+  of a `PAM_SAML_*` setting); that fetch is the SP's **only outbound call** —
+  the login itself is browser-mediated (HTTP-Redirect out, HTTP-POST back).
+  `PAM_OT_AIRGAP` therefore refuses `PAM_SAML_IDP_METADATA_URL` and expects the
+  `_FILE` form. Metadata is not auto-refreshed: when the IdP rotates its signing
+  certificate, restart (or re-save the SAML config in the console).
+- **SP-initiated only.** An unsolicited (IdP-initiated) `<Response>` is refused:
+  it carries no `InResponseTo` to bind to the browser that started the login,
+  which is exactly the login-CSRF hole the state cookie closes. Single Logout,
+  the artifact binding and IdP-initiated SSO are not implemented.
+- The ACS is a **cross-site POST** from the IdP's page, so the state cookie is
+  `SameSite=None; Secure` — which browsers only honour over **HTTPS**. Over
+  plain HTTP (dev only) the attribute is left unset and the browser's default
+  handling applies; every real deployment terminates TLS anyway.
+- Like OIDC, a SAML identity has **no local user row**: no per-user IP
+  allowlist, no local TOTP/WebAuthn (the IdP owns MFA), and a login whose
+  attributes map to **no role is refused** (`no_role`) — there is no default.
+- The three `_FILE` settings are **env/IaC-only** (not hot-swappable): a stored
+  console override must never be able to point the server at a file on its host.
+- **Encrypted assertions** (with an SP key pair): the SP metadata offers
+  AES-GCM ahead of AES-CBC since Phase 288, so re-import it at the IdP to get
+  authenticated encryption. Key transport must be **RSA-OAEP**; an IdP set to
+  RSA-1.5 (`rsa-1_5`) is refused.
+- **What an assertion must carry** (Phase 288): an `AuthnStatement`, a
+  Subject identifier, and a bearer `SubjectConfirmation` addressed to the ACS
+  URL. Every mainstream IdP's login assertion does; an attribute-only
+  assertion is not a login and is refused.
+- Verification: the SP is proven against a **real in-process SAML IdP** in the
+  test suite (signed and encrypted assertions accepted; tampered attributes,
+  swapped subjects, stripped signatures, wrong audience/issuer, expired
+  conditions and signature-wrapping decoys refused; replay and cross-browser
+  posts refused). **Interop with a live ADFS/Okta/Entra tenant is not
+  verified in this environment** — see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
+
+#### RADIUS login or second factor (optional, Phase 269)
 
 A **RADIUS** server (RFC 2865: FreeRADIUS, Microsoft NPS, a token vendor's
 gateway) can be an identity source in one of two ways, chosen by
@@ -3108,215 +2715,7 @@ code; `login.failed reason:radius-unavailable` when the server is down in
 second-factor mode. Interop with a real RADIUS server is not verified in this
 repository's CI — the client is proven against an in-process server.
 
-### Active Directory login (optional)
-
-Instead of (or alongside) local tokens, users can sign in with their **AD
-username + password**. Set `PAM_LDAP_URL` (use **LDAPS**) and map AD groups to
-the four roles:
-
-```bash
-PAM_LDAP_URL=ldaps://dc.example.com:636
-PAM_LDAP_BIND_DN=CN=svc-pam,OU=Service,DC=example,DC=com
-PAM_LDAP_BIND_PASSWORD=…            # service account for user search
-PAM_LDAP_BASE_DN=DC=example,DC=com
-PAM_LDAP_USER_FILTER=(sAMAccountName=%s)
-PAM_LDAP_GROUP_ADMIN=CN=PAM-Admins,OU=Groups,DC=example,DC=com
-PAM_LDAP_GROUP_USER=CN=PAM-Users,OU=Groups,DC=example,DC=com
-PAM_LDAP_GROUP_AUDITOR=CN=PAM-Auditors,OU=Groups,DC=example,DC=com
-PAM_LDAP_GROUP_APPROVER=CN=PAM-Approvers,OU=Groups,DC=example,DC=com
-```
-
-`PAM_LDAP_INSECURE_SKIP_VERIFY=true` disables LDAPS certificate verification.
-It exists for a lab with a self-signed DC certificate and **must never be set in
-production** — it would let anything that can answer on port 636 harvest the
-credentials PAMv1 binds with. It is deliberately *not* overridable from the
-runtime configuration console (§4.1): turning it on requires a restart with a
-changed environment, which is auditable at the deployment layer.
-
-How it works: pam-server binds the service account, finds the user, verifies the
-password by binding as them, and derives roles from group membership. A user in
-several mapped groups keeps **all** of them and is granted the **union** of their
-capabilities (not just the single highest role) — e.g. someone in both PAM-Users
-and PAM-Auditors can connect *and* read the audit trail. `POST /api/login` then
-returns a **session token** (12h) that works in the portal and the SSH proxy
-exactly like a per-user token. A user in no mapped group is rejected. Keep the bootstrap `PAM_API_KEY` and break-glass key as
-the local emergency path if AD is unreachable.
-
-**Identity reconciliation.** With LDAP configured, revoke PAMv1 access for users
-the directory has **disabled** (AD `userAccountControl`), and surface local-only
-accounts:
-
-```bash
-curl -H "X-API-Key: $PAM_API_KEY" -X POST "http://localhost:8080/api/identity/reconcile?dry_run=true"
-# → {"checked":12,"disabled":1,"dry_run":true,"results":[{"username":"bob","status":"disabled"},…]}
-curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/identity/reconcile   # actually revoke
-```
-
-Disabled directory users are deleted (`user.revoked`); users absent from the
-directory are reported `not_in_directory` but **never auto-revoked** (they may be
-local service accounts). A directory error never revokes.
-
-### Microsoft Entra ID (Azure AD) login (optional)
-
-For cloud identities, enable Entra ID login alongside or instead of on-prem AD.
-PAMv1 uses the OAuth2 **resource-owner-password** grant against your tenant and
-reads the user's **app roles** (or group ids) from the token to derive roles —
-several matched app-roles/groups grant the **union** of their capabilities, the
-same as on-prem AD.
-
-```bash
-PAM_ENTRA_TENANT_ID=<tenant-guid>
-PAM_ENTRA_CLIENT_ID=<app-registration-client-id>
-PAM_ENTRA_CLIENT_SECRET=<client-secret>
-# PAM_ENTRA_SCOPE defaults to "<client-id>/.default"
-# PAM_ENTRA_AUTHORITY_HOST=login.microsoftonline.com   # sovereign clouds differ
-PAM_ENTRA_ROLE_ADMIN=pam.admin      # app role value (or a group object id)
-PAM_ENTRA_ROLE_USER=pam.user
-PAM_ENTRA_ROLE_AUDITOR=pam.auditor
-PAM_ENTRA_ROLE_APPROVER=pam.approver
-```
-
-Setup in Azure: create an **app registration**, define **app roles** (e.g.
-`pam.admin`) and assign users/groups to them, add a **client secret**, and enable
-the ROPC (password) grant for the app. If both LDAP and Entra are configured,
-PAMv1 tries each (chain). **Caveats:** ROPC does not trigger Entra Conditional
-Access or IdP-side MFA — layer PAMv1's own TOTP MFA on top; the OIDC auth-code
-flow is the production-recommended upgrade (roadmap). Always use HTTPS.
-
-### OIDC single sign-on (recommended for Entra)
-
-The **Authorization Code + PKCE** flow is the production-grade alternative to
-ROPC: the user authenticates *at the IdP* (so its MFA and Conditional Access
-apply) and PAMv1 validates the returned ID token's **RS256 signature** against
-the IdP's JWKS. Enable it:
-
-```bash
-PAM_OIDC_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
-PAM_OIDC_CLIENT_ID=<app-client-id>
-PAM_OIDC_CLIENT_SECRET=<client-secret>
-PAM_OIDC_REDIRECT_URL=https://pam.example.com/api/auth/oidc/callback
-PAM_OIDC_ROLE_ADMIN=pam.admin   # app role value / group id -> role
-PAM_OIDC_ROLE_USER=pam.user
-PAM_OIDC_ROLE_AUDITOR=pam.auditor     # optional, same mapping for the other two roles
-PAM_OIDC_ROLE_APPROVER=pam.approver
-```
-
-Register `PAM_OIDC_REDIRECT_URL` as a redirect URI in the app registration. The
-authorize/token/JWKS endpoints are auto-discovered from the issuer — override
-them with `PAM_OIDC_AUTH_URL` / `PAM_OIDC_TOKEN_URL` / `PAM_OIDC_JWKS_URL` only
-for an IdP without a discovery document. `PAM_OIDC_SCOPES` replaces the requested
-scopes (default `openid profile`) when your IdP needs an extra one to emit the
-role or group claim. Users click
-**Single sign-on** on the portal (or hit `/api/auth/oidc/start`); after the IdP,
-the callback issues a PAMv1 session and returns to the portal. Note: PAMv1's own
-TOTP is not layered on OIDC (the IdP owns MFA there). The OIDC login state is
-held in a shared store (Phase 10), so the callback can land on any replica in HA.
-
-**Who a single sign-on user is.** PAMv1 names an OIDC user by the ID token's
-`preferred_username`, and by its `sub` only when that claim is absent; a SAML
-user by `PAM_SAML_NAME_ATTR` when set, else the assertion's NameID. That name
-*is* the person here: grants and safe memberships to a user, four-eyes, locks
-and the actor on every audit row are keyed by it, and a local user of the same
-name is the same person. So require two things of the provider before you turn
-this on:
-
-- **People cannot choose or change that attribute**, at sign-up or later, and a
-  departed account's name is not handed to somebody new. OpenID Connect itself
-  warns that `preferred_username` need not be unique. Entra's UPN and a
-  directory's account name are assigned by an administrator; some providers
-  can be set to let users edit their own username, so check that yours is not.
-- **Its names cannot collide with your local users' names.** Keep local accounts
-  for break-glass-style service use and name them so no directory person could
-  share the name.
-
-This is finding DF in the [self-audit](SECURITY-GAPS.md), open until a person is
-bound to the provider's (issuer, subject) pair; the roles a person gets always
-come from the provider's groups, whatever their name.
-
-### SAML 2.0 single sign-on (Phase 151 — ADFS, Okta, OneLogin, Entra SAML apps)
-
-For an IdP that speaks **SAML 2.0 but not OIDC** — on-prem **AD FS** being the
-canonical case — PAMv1 can act as a SAML **Service Provider** (Web Browser SSO
-profile, **SP-initiated** flow). The user authenticates *at the IdP*; the IdP
-posts a signed `<Response>` back to PAMv1's Assertion Consumer Service (ACS),
-PAMv1 verifies the **XML-DSig signature** against the certificate in the IdP's
-metadata, checks the audience, destination, issuer, timing and request binding,
-maps the group/role attribute to a PAMv1 role and issues a session — the same
-landing the OIDC callback uses, so the console needs nothing SAML-specific.
-Enable it:
-
-```bash
-PAM_SAML_SP_URL=https://pam.example.com                 # PAMv1's PUBLIC base URL (presence enables SAML)
-PAM_SAML_IDP_METADATA_URL=https://adfs.corp.example/FederationMetadata/2007-06/FederationMetadata.xml
-#   …or, air-gapped / metadata endpoint unreachable from PAMv1:
-# PAM_SAML_IDP_METADATA_FILE=/etc/pamv1/idp-metadata.xml
-PAM_SAML_ROLE_ADMIN=PAM-Admins                          # group / role attribute VALUE -> role
-PAM_SAML_ROLE_USER=PAM-Users
-PAM_SAML_ROLE_AUDITOR=PAM-Auditors                      # optional, same mapping for the other two roles
-PAM_SAML_ROLE_APPROVER=PAM-Approvers
-```
-
-Then register PAMv1 at the IdP by importing its SP metadata from
-**`https://pam.example.com/api/auth/saml/metadata`** (ADFS: *Add Relying Party
-Trust → Import data about the relying party published online*; Okta/Entra:
-upload the metadata file, or enter the values by hand — entity ID
-`https://pam.example.com/api/auth/saml/metadata`, ACS URL
-`https://pam.example.com/api/auth/saml/acs`, HTTP-POST binding). Configure the
-IdP to emit a **group or role claim**: PAMv1 reads, by default, any attribute
-named `groups`, `memberOf`, `role`, ADFS's Token-Groups
-(`http://schemas.xmlsoap.org/claims/Group`) or Role
-(`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) claim types,
-or Entra's SAML `…/claims/groups`; set `PAM_SAML_GROUP_ATTR` (comma-separated
-attribute names, matched by `Name` or `FriendlyName`) to be explicit. The
-username defaults to the assertion's **NameID**; `PAM_SAML_NAME_ATTR` names an
-attribute to use instead (e.g. ADFS's UPN claim
-`http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn`). Users open
-**Single sign-on (SAML)** on the sign-on screen (or hit `/api/auth/saml/start`).
-
-Options and boundaries:
-
-- **`PAM_SAML_SP_ENTITY_ID`** overrides the SP entity ID (default: the metadata
-  URL, the SAML convention). **`PAM_SAML_SP_KEY_FILE` + `PAM_SAML_SP_CERT_FILE`**
-  (an RSA key pair, PEM, set together) make PAMv1 **sign its AuthnRequests**
-  (RSA-SHA256, for an IdP configured to require signed requests) and **publish
-  the certificate for encryption**, so an IdP that encrypts assertions to the SP
-  works; without them the SP still verifies every IdP signature — the pair only
-  adds those two SP-side operations.
-- The IdP metadata is fetched **once** at startup (and again on every hot-swap
-  of a `PAM_SAML_*` setting); that fetch is the SP's **only outbound call** —
-  the login itself is browser-mediated (HTTP-Redirect out, HTTP-POST back).
-  `PAM_OT_AIRGAP` therefore refuses `PAM_SAML_IDP_METADATA_URL` and expects the
-  `_FILE` form. Metadata is not auto-refreshed: when the IdP rotates its signing
-  certificate, restart (or re-save the SAML config in the console).
-- **SP-initiated only.** An unsolicited (IdP-initiated) `<Response>` is refused:
-  it carries no `InResponseTo` to bind to the browser that started the login,
-  which is exactly the login-CSRF hole the state cookie closes. Single Logout,
-  the artifact binding and IdP-initiated SSO are not implemented.
-- The ACS is a **cross-site POST** from the IdP's page, so the state cookie is
-  `SameSite=None; Secure` — which browsers only honour over **HTTPS**. Over
-  plain HTTP (dev only) the attribute is left unset and the browser's default
-  handling applies; every real deployment terminates TLS anyway.
-- Like OIDC, a SAML identity has **no local user row**: no per-user IP
-  allowlist, no local TOTP/WebAuthn (the IdP owns MFA), and a login whose
-  attributes map to **no role is refused** (`no_role`) — there is no default.
-- The three `_FILE` settings are **env/IaC-only** (not hot-swappable): a stored
-  console override must never be able to point the server at a file on its host.
-- **Encrypted assertions** (with an SP key pair): the SP metadata offers
-  AES-GCM ahead of AES-CBC since Phase 288, so re-import it at the IdP to get
-  authenticated encryption. Key transport must be **RSA-OAEP**; an IdP set to
-  RSA-1.5 (`rsa-1_5`) is refused.
-- **What an assertion must carry** (Phase 288): an `AuthnStatement`, a
-  Subject identifier, and a bearer `SubjectConfirmation` addressed to the ACS
-  URL. Every mainstream IdP's login assertion does; an attribute-only
-  assertion is not a login and is refused.
-- Verification: the SP is proven against a **real in-process SAML IdP** in the
-  test suite (signed and encrypted assertions accepted; tampered attributes,
-  swapped subjects, stripped signatures, wrong audience/issuer, expired
-  conditions and signature-wrapping decoys refused; replay and cross-browser
-  posts refused). **Interop with a live ADFS/Okta/Entra tenant is not
-  verified in this environment** — see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
-
-### Multi-factor authentication (TOTP)
+#### Multi-factor authentication (TOTP)
 
 PAMv1 offers two independent second-factor types, TOTP and (Phase 124)
 WebAuthn — either one alone satisfies MFA at login; a user is never required
@@ -3361,131 +2760,7 @@ call the `/api/mfa/*` **and** `/api/webauthn/register/*` endpoints (everything
 else, including the SSH proxy, is refused) until the user enrolls and
 confirms **either** factor, then logs in again.
 
-### A justification before connecting (Phase 301)
-
-The audit trail says who connected to what, and when. For a target that needs
-no approval it has never said **why** — and that is the one thing nobody can
-reconstruct a month later. A target can require a typed reason before any
-session to it starts:
-
-```bash
-# On one target (console: Change Target → Require reason)
-curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/targets/3 \
-  -d '{"name":"db-admin-01","host":"10.0.0.12","port":22,"os_type":"linux","protocol":"ssh","require_reason":true}'
-
-# Or on every target
-export PAM_REQUIRE_CONNECT_REASON=true    # restart to change
-```
-
-A reason is 8 to 500 characters once control characters are dropped and
-whitespace is collapsed. PAMv1 does not judge whether it is a *good* reason —
-nothing can. It makes the operator say something, and makes it legible.
-
-How each way in gives one:
-
-| Door | How the reason is given | Where it is recorded |
-|---|---|---|
-| `ssh` through the proxy (also telnet and WinRM-shell targets) | the proxy **asks**: after the password, and any one-time code, the client shows `Reason for access:` | on `session.start`, as `reason:"…"` |
-| Browser terminal, desktop viewer (console) | the console prompts before opening | `session.start` (terminal) · `session.reason` (desktop) |
-| `POST /api/targets/{id}/winrm`, `…/kubectl` | the `X-PAM-Reason` header | `session.reason` |
-| `POST /api/ca/ssh/sign` — an operator certificate, which logs in to the target **directly**, off-proxy (since Phase 308) | the `X-PAM-Reason` header, when the certificate is issued | `ssh.cert_issued`, as `reason:"…"` |
-| `psql` / SQL Server clients through the database proxies | **cannot** — a database client has no channel to be asked through | refused |
-| An AI agent's tool call | **cannot** — nobody is there to type | refused, unless a person approved that call |
-
-```bash
-ssh -p 2222 root@db-admin-01@pam.example
-# root@db-admin-01@pam.example's password:
-# PAMv1: this target requires a justification, which is recorded with the session.
-# Reason for access: CHG-4411 rotate the replication certificate
-
-curl -H "X-API-Key: $TOKEN" -H "X-PAM-Reason: INC-2207 restart the spooler" \
-  -X POST https://pam.example/api/targets/7/winrm -d '{"command":"Restart-Service Spooler"}'
-```
-
-Things to know before you turn it on:
-
-- **Non-interactive SSH stops working against such a target.** `scp`, `ansible`
-  and anything run with `BatchMode=yes` cannot answer a prompt, and is
-  refused (`session.denied reason:justification-required`). That is the
-  control doing its job; set the flag on the targets where a person should be
-  present, not on the ones your automation needs.
-- **`PAM_REQUIRE_CONNECT_REASON` makes database targets unreachable** through
-  the PostgreSQL and SQL Server proxies, because they cannot be asked. If you
-  broker databases, use the per-target flag — which the API refuses to set on
-  a database target for the same reason.
-- **A refusal is the door's own denial**: `session.denied`, `winrm.denied`,
-  `k8s.denied`, `rdp.refused`, `terminal.denied`, `db.session.denied`, each
-  with `reason:justification-required`. A session that got as far as being
-  asked has already passed authorization and per-session MFA, and has not yet
-  spent a single-use approval.
-- **Break-glass is not asked.** The emergency key is audited loudly on its own
-  account and must work when nothing else does.
-- **It is about sessions.** Revealing or checking out a credential is not
-  covered: a checkout takes a reason of its own, and a reveal is governed by
-  grants, approval and `PAM_REVEAL_DISABLED`.
-- A reason given where none is required is still recorded.
-- With session ids on the trail (Phases 297 and 300) the reason is one of the
-  rows a recording's summary lists for its session.
-
-### Per-session MFA (Phase 244)
-
-Login MFA proves a factor **once**; after that a token or a login session opens
-every session its role allows until it expires. To demand a **fresh second
-factor for every session** instead, require it for the whole deployment, for one
-target, or for every target in a safe — strictest wins, so neither a target nor a
-safe can switch off what the deployment requires:
-
-```bash
-export PAM_SESSION_MFA=true    # every target; restart to change
-```
-
-Per target or safe it is the **Session MFA** checkbox on *Add/Change Target* and
-*Add/Change Safe* (API: `require_session_mfa` on `POST`/`PUT /api/targets` and
-`/api/safes` — a `PUT` replaces every editable field, so send the whole object).
-
-**What it covers:** sessions through the SSH proxy (WinRM included), the
-PostgreSQL and SQL Server proxies and the RDP/VNC viewer; the WinRM and kubectl
-REST endpoints; and the paths that hand over access itself — reveal, checkout and
-operator SSH certificates. Break-glass bypasses it, as it bypasses every gate. The
-bootstrap `PAM_API_KEY` has no second factor and is refused. AI-agent broker
-tools, the application-secrets API and external share guests are not human
-sessions and are unaffected; a share-join attaches to a session that already
-passed. The browser extension cannot carry a ticket — its token reaches exactly one
-route, so it can never call `POST /api/session-mfa` — so its reveal is refused
-on a target that requires one, with reason
-`session-mfa-extension-unsupported` and an instruction to reveal in the portal
-instead (Phase 248 corrected a refusal that had told it to call a route that
-refuses that very token).
-
-**How an operator proves it:**
-
-- **SSH** — the proxy prompts `One-time code:` right after the token (an SSH
-  keyboard-interactive step) and accepts a current TOTP code or a recovery code,
-  each once. Every answer counts against `PAM_PROXY_AUTH_RATE_LIMIT`, exactly
-  like a password guess.
-- **Everything else** — a **session-MFA ticket**: `POST /api/session-mfa` with
-  `{"target","otp"}`, or `POST /api/session-mfa/webauthn/begin` then
-  `/finish?target=` for a security key. A ticket is single-use, lives two
-  minutes and is bound to one target; it is the password for `psql` or `sqlcmd`,
-  the viewer's token, or the `X-PAM-Session-MFA` header beside the caller's own
-  `X-API-Key`. It is spent the moment a gate reads it, burned if shown to another
-  target, and refused as an API key everywhere. The console does all of this
-  itself, and *Work with Targets* option **10** shows a ticket for a client that
-  cannot be prompted.
-
-A user with no confirmed factor cannot open these sessions at all — pair it with
-`PAM_MFA_REQUIRED=true` so everyone enrolls. There is no re-prompt window: every
-session proves a factor.
-
-**Audit:** `session.mfa_ticket` (a ticket minted — target, factor, TTL),
-`session.mfa_verified` (a gate satisfied — target, factor `totp` / `recovery` /
-`ticket`, path), `session.mfa_failed` (a wrong code or ceremony). A refusal is
-written under the path's own action — `session.denied`, `db.session.denied`,
-`rdp.refused`, `credential.reveal_denied`, `winrm.denied`, … — with
-`reason:session-mfa-required`, `session-mfa-ticket-target`,
-`session-mfa-ticket-used` or, on the REST paths, `session-mfa-ticket-invalid`.
-
-### Multi-factor authentication (WebAuthn, Phase 124)
+#### Multi-factor authentication (WebAuthn, Phase 124)
 
 FIDO2/WebAuthn is the second second-factor type: a hardware security key
 (YubiKey, etc.) or a platform authenticator (Touch ID, Windows Hello). Like
@@ -3555,7 +2830,752 @@ A few things worth knowing:
 - Recovery codes (above) work identically regardless of which factor type
   they're backing up.
 
-### AI-agent access broker (Phase 13)
+#### Per-session MFA (Phase 244)
+
+Login MFA proves a factor **once**; after that a token or a login session opens
+every session its role allows until it expires. To demand a **fresh second
+factor for every session** instead, require it for the whole deployment, for one
+target, or for every target in a safe — strictest wins, so neither a target nor a
+safe can switch off what the deployment requires:
+
+```bash
+export PAM_SESSION_MFA=true    # every target; restart to change
+```
+
+Per target or safe it is the **Session MFA** checkbox on *Add/Change Target* and
+*Add/Change Safe* (API: `require_session_mfa` on `POST`/`PUT /api/targets` and
+`/api/safes` — a `PUT` replaces every editable field, so send the whole object).
+
+**What it covers:** sessions through the SSH proxy (WinRM included), the
+PostgreSQL and SQL Server proxies and the RDP/VNC viewer; the WinRM and kubectl
+REST endpoints; and the paths that hand over access itself — reveal, checkout and
+operator SSH certificates. Break-glass bypasses it, as it bypasses every gate. The
+bootstrap `PAM_API_KEY` has no second factor and is refused. AI-agent broker
+tools, the application-secrets API and external share guests are not human
+sessions and are unaffected; a share-join attaches to a session that already
+passed. The browser extension cannot carry a ticket — its token reaches exactly one
+route, so it can never call `POST /api/session-mfa` — so its reveal is refused
+on a target that requires one, with reason
+`session-mfa-extension-unsupported` and an instruction to reveal in the portal
+instead (Phase 248 corrected a refusal that had told it to call a route that
+refuses that very token).
+
+**How an operator proves it:**
+
+- **SSH** — the proxy prompts `One-time code:` right after the token (an SSH
+  keyboard-interactive step) and accepts a current TOTP code or a recovery code,
+  each once. Every answer counts against `PAM_PROXY_AUTH_RATE_LIMIT`, exactly
+  like a password guess.
+- **Everything else** — a **session-MFA ticket**: `POST /api/session-mfa` with
+  `{"target","otp"}`, or `POST /api/session-mfa/webauthn/begin` then
+  `/finish?target=` for a security key. A ticket is single-use, lives two
+  minutes and is bound to one target; it is the password for `psql` or `sqlcmd`,
+  the viewer's token, or the `X-PAM-Session-MFA` header beside the caller's own
+  `X-API-Key`. It is spent the moment a gate reads it, burned if shown to another
+  target, and refused as an API key everywhere. The console does all of this
+  itself, and *Work with Targets* option **10** shows a ticket for a client that
+  cannot be prompted.
+
+A user with no confirmed factor cannot open these sessions at all — pair it with
+`PAM_MFA_REQUIRED=true` so everyone enrolls. There is no re-prompt window: every
+session proves a factor.
+
+**Audit:** `session.mfa_ticket` (a ticket minted — target, factor, TTL),
+`session.mfa_verified` (a gate satisfied — target, factor `totp` / `recovery` /
+`ticket`, path), `session.mfa_failed` (a wrong code or ceremony). A refusal is
+written under the path's own action — `session.denied`, `db.session.denied`,
+`rdp.refused`, `credential.reveal_denied`, `winrm.denied`, … — with
+`reason:session-mfa-required`, `session-mfa-ticket-target`,
+`session-mfa-ticket-used` or, on the REST paths, `session-mfa-ticket-invalid`.
+
+### 7.3 Who may reach what
+
+A role says what kind of thing a person may do. These say which targets and credentials, for how long, and what they may do once inside.
+
+#### Safes: delegated-access containers (Phase 17)
+
+A **safe** groups targets and delegates who may reach them — the container model
+CyberArk builds its authorization around. A member of a safe may connect to
+**every target in the safe**, an authorization path alongside per-target grants;
+a `can_manage` member is a **delegated safe administrator** who can add/remove
+members of that safe without being a global target manager.
+
+```bash
+# create a safe, add a role member, and place a target in it
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/safes \
+  -d '{"name":"prod-linux","description":"production Linux estate"}'      # → {"id":1,...}
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/safes/1/members \
+  -d '{"subject_type":"role","subject":"user","can_manage":false}'
+curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/targets/7/safe \
+  -d '{"safe_id":1}'      # target 7 is now reachable only by safe members
+```
+
+All of this is also operable from the console: **Work with Safes** (menu 16)
+lists/creates/deletes safes and manages members, and **Work with Targets**
+option **8** assigns a target to (or clears it from) a safe.
+
+Placing a target in a safe **restricts** it to the safe's members (plus any
+direct grants) — an empty safe leaves its targets open. Clear a target's safe
+with `{"safe_id":null}`. Delegate ownership by adding a `can_manage` member; they
+can then manage that safe's membership (`POST`/`DELETE /api/safes/{id}/members`)
+even as a non-admin.
+
+**Safe-scoped approval policy (Phase 58).** A safe also carries its own access
+policy, binding **every target in it** — so "everything in the production safe
+needs two approvers" is one setting rather than a flag on each target that the
+next onboarding forgets:
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/safes/1 \
+  -d '{"name":"prod-linux","require_approval":true,"min_approvers":2}'
+```
+
+- `require_approval` — every target in the safe needs an approved access
+  request, whatever the target's own flag says.
+- `min_approvers` — **dual control**: that many *distinct* approvers must sign
+  a request before it is granted (0 = no safe floor; the maximum is 10).
+  Setting a floor implies `require_approval`.
+
+Two properties worth knowing:
+
+- **Strictest wins.** A safe can only *tighten* the global `PAM_REQUIRE_APPROVAL`
+  and the per-target flag. There is deliberately no way for a safe to exempt a
+  target the global policy gates.
+- **The floor is re-read as each approval is cast**, not fixed when the request
+  was filed. Raising a safe's floor therefore binds requests that are already
+  waiting — otherwise anyone could file early and collect the old number of
+  approvals afterwards. The floor also applies at request time, so a requester
+  cannot ask for fewer approvers than the safe demands.
+
+Both fields are on the console's **Work with Safes** add and change screens, and
+the list shows an **Approval** column. Changing them is audited (`safe.update`
+records the policy), because it changes who may reach everything inside.
+
+#### Safe permission sets (Phase 246)
+
+A membership names what it confers on every target in the safe:
+
+| Permission | What it lets the member do |
+|---|---|
+| `use` | open sessions through any proxy and the RDP/VNC viewer, run the WinRM and kubectl endpoints, get an operator SSH certificate |
+| `retrieve` | reveal or check out the secret itself, set or clear its DoubleLock, grant it to an application |
+| `approve` | list, approve and deny access requests for the safe's targets — without the global approver role |
+
+`can_manage` stays separate: the right to add and remove members. Rotate,
+reconcile and dependencies need either `use` or `retrieve` (with the global
+capability they always needed).
+
+```bash
+# a DBA who may connect but never see the password
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
+  -d '{"subject_type":"user","subject":"dana","permissions":["use"]}'
+# a team lead who approves this safe's requests and touches nothing
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
+  -d '{"subject_type":"user","subject":"lee","permissions":["approve"]}'
+```
+
+Omit `permissions` and the member gets `use` + `retrieve` — what every
+membership conferred before Phase 246, and what every existing member keeps
+after the upgrade. An empty list is accepted only for a member who manages the
+safe. Membership never widens a global capability: `use` needs `connect`,
+`retrieve` needs `reveal_secret`. A direct target grant still confers use and
+retrieve. A target whose only members may approve stays **gated**, not open.
+
+A scoped approver sees the *Work with Access Requests* screen with approve /
+deny for the safe's targets only; four-eyes and the safe's dual-control floor
+bind them like any approver. Invites, Slack notification, stopping a
+recurrence, step-up decisions, broker approvals and certification campaigns
+still need the global approve capability. A refused decision outside the safe is
+audited `access.decision_denied reason:not-an-approver`; `safe.member.add`
+records `permissions:`. There is no safe-scoped audit reading yet.
+
+**Delegated management is bounded twice (Phase 248).** `can_manage` is the
+right to edit the safe's roster, and the roster is the one thing that can
+rewrite its own limits, so two rules apply to a member who holds it — never to
+a global target manager, who is unconstrained:
+
+- A membership **manages only while it is live**. An expired `expires_at` or a
+  moment outside the membership's `time_frame` stops it managing, exactly as it
+  stops it opening a session. (A `time_frame` row is never deleted — only its
+  effect is periodic — so without this a nine-to-five delegate could rewrite
+  the roster at 03:00 on a Sunday.)
+- A delegate **grants only what it holds**. Adding a member with `retrieve`
+  requires the caller's own live membership to carry `retrieve`; the same for
+  `approve`, and for a `role:` membership, which can cover the caller
+  themselves. Refused 403, audited `authz.denied reason:grant-beyond-own-membership`.
+  This is the safe-level form of the rule that already stops a delegated
+  user-admin minting a user more capable than itself.
+
+So "manages the member list but may not read the passwords" is now a state the
+system enforces, not merely one the API can express.
+
+#### Personal/private safes (Phase 139)
+
+A safe can be marked **personal** — private even from admins by default,
+Delinea's personal-folders model. This changes a real invariant: every
+*other* safe still admits any admin unconditionally, exactly as before;
+a personal one does not.
+
+```bash
+# Creating a personal safe REQUIRES an owner — they are seeded as its
+# first can_manage member in the same call, so the safe is never created
+# in an unmanageable, memberless state.
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/safes \
+  -d '{"name":"alice-personal","personal":true,"owner":"alice"}'
+
+# alice now owns it and manages her own roster like any can_manage member
+# — no different capability needed for that part.
+curl -H "X-API-Key: $ALICE_TOKEN" -X POST http://localhost:8080/api/safes/9/members \
+  -d '{"subject_type":"user","subject":"bob"}'
+
+# A plain admin key, with no membership and no override, is refused —
+# both to CONNECT to a target in the safe and to REVEAL/checkout a
+# credential in it:
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/42/reveal
+# → 403 not authorized for this target
+```
+
+- **Writes are bounded too** (v0.58.2): a plain `manage_targets` /
+  `manage_credentials` profile can neither add a credential to, delete a
+  credential of, nor delete a target that sits in someone else's personal
+  safe — the owner, a `can_manage` member, the override, or a built-in admin
+  (who provisions personal safes in the first place) can. A write reveals
+  nothing, which is why the admin is admitted here and refused at reveal.
+- **`personal` is set only at creation and cannot be changed afterward** —
+  `PUT /api/safes/{id}` never touches it, at the store layer, regardless
+  of what the request body says. A rename or approval-policy edit can
+  never accidentally un-personalize a safe.
+- **The override is a named, narrow capability, not a role.**
+  `unlimited_vault_access` lets its holder reach a personal safe as if
+  they were a member — but it is deliberately **not** part of the built-in
+  `admin` role. Grant it through a [custom permission
+  profile](#custom-permission-profiles-phase-12) to a specific person (a
+  security lead, an incident responder), the same way you would grant any
+  other narrow capability:
+  ```bash
+  curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/profiles \
+    -d '{"name":"vault-override","capabilities":["read_inventory","connect","reveal_secret","unlimited_vault_access"]}'
+  curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
+    -d '{"username":"security-lead","role":"vault-override"}'
+  ```
+  Using it is **audited loudly** — `safe.personal_override_used`, naming
+  the target — mirroring how break-glass access is always loudly audited.
+  In v1 that extra audit line covers the REST paths (reveal, checkout, the
+  RDP/VNC token mint); the raw SSH/PostgreSQL/SQL Server proxy connect
+  path enforces the identical denial/admission but does not yet add the
+  same audit line — see Phase 139 in [PAMv1's roadmap](history/PAMv1-ROADMAP.md) for why.
+- **Managing a personal safe's own roster also needs the override** (or
+  being an existing `can_manage` member) — `manage_targets` alone, enough
+  for any *ordinary* safe, is deliberately not enough here. Otherwise a
+  target manager could simply add themselves as a member and connect
+  normally, defeating the protection through a side door.
+- **What stays unaffected.** Inventory listing (`GET /api/targets`,
+  `GET /api/credentials`) is unchanged — a personal safe's target and
+  credential *metadata* (name, username, that it exists) is visible to
+  any `read_inventory` holder exactly like any other safe's; only the
+  paths that actually hand back or use the secret are gated. Deleting or
+  renaming the safe itself (`DELETE`/`PUT /api/safes/{id}`) stays a plain
+  `manage_targets` action, unchanged from before — a lifecycle action, not
+  a confidentiality one.
+- API/curl-only in v1, not yet on the **Work with Safes** console screens
+  — matching `ssh_ca`/`db_zsp`/DoubleLock's own precedent of not adding
+  every new concept to the 5250 UI immediately.
+
+#### Credential-level grants (Phase 252)
+
+A target grant may name **one credential** on its target — CyberArk's
+object-level access control. The subject may then use or retrieve that
+credential and no other: the DBA who may log in as `deploy` does not thereby
+get `root`.
+
+```bash
+# alice may use and retrieve ONLY the deploy credential (id 41) on target 12
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12/grants \
+  -d '{"subject_type":"user","subject":"alice","credential_id":41}'
+```
+
+`credential_id` must name a credential on **this** target (422 otherwise).
+Omit it and the grant covers every credential on the target, which is what
+every grant before this phase does. A whole-target grant and a scoped one
+for the same subject are different rows; the same scope twice is a 409.
+`expires_at`, `time_frame` and the rest of a grant's shape are unchanged, and
+a scoped grant's edge is the deadline only of a session on *its* credential.
+
+Two things to know:
+
+- **A scoped grant still gates the target.** Alice, granted `deploy`, finds
+  `root` **refused** — not open, as it would be if her grant were simply
+  ignored for it. And bob, named by nothing, is refused both.
+- **Every door reads it.** The SSH, PostgreSQL and SQL Server proxies decide
+  for the credential the operator names (`deploy@target`); reveal, checkout,
+  DoubleLock and application grants for the credential in the URL; the
+  in-portal RDP/VNC viewer, the WinRM and kubectl endpoints and the AI-agent
+  broker for the credential they pick. A refusal past the target gate is
+  audited `reason:credential-scope`. Rotation and reconciliation take the
+  same scope, and so — since the review of 250–262 (Phase 264) — do operator
+  SSH certificates (for the credential the requested principal names) and a
+  dependency's management credential. A refusal for the credential is
+  decided before a session-MFA ticket or a one-time approval is spent.
+
+`grant.create` records `cred:<id> cred_user:<name>` on a scoped grant, and
+*What can this subject reach?* lists `credential_ids` when every grant
+admitting a target is scoped. Deleting the credential deletes the grants
+scoped to it. Console: *Work with Target Grants* → **F6=Add grant** offers
+the target's credentials as the scope, and the list shows it.
+
+#### Target labels and label rules (Phase 250)
+
+A grant names a target, a safe membership names a safe. A **label rule**
+names neither: it applies to every target whose labels match its selector,
+so "the DBAs may reach anything labelled `tier=db`" and "contractors may
+reach nothing labelled `env=prod`" are one row each, and a target joins or
+leaves the policy by being labelled — Teleport's allow/deny over resource
+labels.
+
+**Labels** are `key=value` pairs on a target (`POST`/`PUT /api/targets`,
+or the *Labels* field on *Work with Targets*). They are stored in canonical
+form — sorted by key, one value per key — and they are an **authorization
+input**, so a PUT that omits `labels` clears the set and is audited
+`labels:-`: dropping the label a deny rule matched on widens access, and
+that must never be invisible.
+
+```bash
+curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12 \
+  -d '{"name":"db-01","host":"10.0.0.9","port":22,"os_type":"linux","protocol":"ssh",
+       "labels":{"env":"prod","tier":"db"}}'
+```
+
+**A selector** is a comma-separated conjunction — every term must match —
+of `key=value`, or `key=*` for "carries the key, any value". There is no OR,
+no negation and no empty selector: a rule that matches everything by
+accident is the failure that matters here, because these rules can deny.
+
+```bash
+# the DBAs (a role) may use and retrieve anything labelled tier=db
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/label-rules \
+  -d '{"selector":"tier=db","subject_type":"role","subject":"dba","effect":"allow"}'
+# nobody holding the contractor profile reaches prod, whatever else grants it
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/label-rules \
+  -d '{"selector":"env=prod","subject_type":"role","subject":"contractor","effect":"deny"}'
+# review the policy (auditors can read it; only target managers write it)
+curl -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/label-rules
+```
+
+An allow rule takes `permissions` (`use`, `retrieve` — default both, as a
+direct grant), `expires_at` and `time_frame`, exactly as a grant does, and
+its bound becomes the session deadline. A deny rule takes the lifetime but
+no permissions: it refuses every action.
+
+**Three rules to know before writing a deny.**
+
+1. **Deny wins, and binds administrators.** A live deny rule naming the
+   caller — by username or by any role they hold — refuses the target ahead
+   of every other reading, including the built-in admin bypass. A "no" an
+   administrator can step around is not one. The single exemption is
+   **break-glass**, the deployment's declared emergency path, which is
+   already loudly audited and already exempt from the CIDR allowlist for the
+   same reason: a policy nobody can override in an incident turns the
+   incident into an outage.
+2. **Deny never gates.** A deny rule subtracts one subject's access; it does
+   not turn an open target into a gated one. So "exclude the contractors
+   from prod" leaves prod exactly as reachable as before for everyone else —
+   it cannot quietly close prod to the whole estate. An **allow** rule does
+   gate, as a direct grant does.
+3. **Relabelling is revocation.** The rule follows the label, not the
+   target: remove `tier=db` from a target and the deny stops applying to it,
+   with the rule itself untouched. Watch `target.update … labels:` in the
+   trail for exactly that.
+
+Routes are `POST /api/label-rules` and `DELETE /api/label-rules/{id}`
+(`manage_targets`) and `GET /api/label-rules` (`read_inventory`). Audited
+`labelrule.create` / `labelrule.delete` with the selector, subject and effect
+— deleting a deny rule is what widens access, so the detail says what it
+matched. Console: menu **32**, *Work with Label Rules*. The reach view
+(menu 31) reports a target admitted this way as `via: label` and omits any a
+deny rule refuses, so the entitlement review and the connect gate cannot
+disagree.
+
+#### Sub-protocol rights — what a session may do inside its protocol (Phase 270)
+
+A grant says *who* may reach a target; **rights** say *what they may do once
+there*, the way WALLIX's per-service proxy options and per-authorization
+sub-protocol lists do. Nine names:
+
+| Right | Protocol | Allows |
+|---|---|---|
+| `ssh_shell` | SSH | an interactive shell |
+| `ssh_exec` | SSH | a remote command (`ssh host cmd`; SCP rides on it) |
+| `ssh_sftp` | SSH | the SFTP subsystem |
+| `ssh_forward` | SSH | client-initiated port forwarding (`ssh -L`, to the target's own host) |
+| `ssh_x11` | SSH | X11 forwarding |
+| `rdp_drive` | RDP | drive redirection (files through the desktop) |
+| `rdp_printer` | RDP | printer redirection |
+| `rdp_audio` | RDP | audio output |
+| `rdp_audio_in` | RDP | audio input (microphone) |
+
+- **On a target** (`rights` on *Work with Targets* → F6/2, or `POST/PUT
+  /api/targets`): a comma list; blank means everything the deployment allows,
+  which is what every existing target has. `ssh_shell,ssh_sftp` on a
+  file server means nobody runs commands there, whatever their grant says.
+- **On a grant** (`rights` on *Work with grants* → F6, or `POST
+  /api/targets/{id}/grants`): narrows the target's set for that subject.
+  Several admitting grants add up; a matching grant with no set leaves the
+  target's set as it is. A grant that narrows to nothing the target allows
+  admits the session to nothing (an explicit refusal, never "everything").
+- **The deployment's switches are ceilings.** `PAM_SSH_PORT_FORWARD=false`,
+  `PAM_SSH_SFTP=deny` and the four new desktop ceilings —
+  `PAM_RDP_DRIVE`, `PAM_RDP_PRINTER` (both default `false`, as drive
+  redirection always was: a file through a redirected drive leaves no
+  record, SFTP is the audited path), `PAM_RDP_AUDIO` (`true`),
+  `PAM_RDP_AUDIO_IN` (`false`) — cannot be turned on by a row. A right only
+  narrows.
+
+A refused request answers the client with failure, writes `PAMv1: <right> is
+not granted for this target` into the recording, and audits
+`session.right_denied target:… cred_user:… right:…`. The desktop viewer
+sends every guacd redirection switch explicitly from the same decision.
+Clipboard keeps its own per-target policy (`rdp_clipboard`); the command
+denylist still applies to an admitted exec.
+
+#### Grant lifetime: expiry and time frames (Phase 240)
+
+A standing target grant or safe membership can carry an **expiry** and/or a
+**time frame**. Both are optional; a row with neither is what every grant
+before Phase 240 was — unbounded.
+
+```bash
+# a two-week grant, usable on weekdays during Madrid office hours
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/7/grants \
+  -d '{"subject_type":"user","subject":"alice",
+       "expires_at":"2026-09-17T18:00:00Z",
+       "time_frame":"Mon-Fri 08:00-18:00 Europe/Madrid"}'
+# the same two fields on a safe membership
+curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
+  -d '{"subject_type":"role","subject":"user","time_frame":"Sat,Sun 00:00-24:00"}'
+```
+
+`expires_at` must be in the future (RFC 3339). `time_frame` is
+`<days> <HH:MM-HH:MM> [zone]`: day names or ranges (`Mon-Fri`, `Sat,Sun`,
+`Fri-Mon` wraps the week, `*` is every day), a clock window whose end is
+exclusive (`00:00-24:00` is a whole day), an **overnight** window when the end
+is at or before the start (`Mon-Fri 22:00-06:00` runs each listed evening into
+the next morning), and an IANA zone, UTC by default. Both are refused with
+422 when malformed. The console's *Add grant* and *Add member* screens carry
+the same two fields, and the lists show them.
+
+What they do:
+
+- **Outside its bounds a grant does not admit** — the connect gate, the RDP/VNC
+  viewer, the agent broker and the reachability report all read it the same
+  way. It still *counts* as a grant: a target whose last grant has expired
+  stays closed to everyone but administrators rather than falling open.
+- **A session cannot outlive its grant.** A session admitted under a bounded
+  grant is given the grant's edge — the expiry, or the end of the current
+  time-frame window — as its deadline (visible as `deadline` in *Work with
+  Active Sessions*), and is ended there, audited `session.killed` with
+  `reason:grant-expiry` or `reason:time-frame`. A subject two grants admit
+  keeps access while either still does.
+- **Expired rows are swept** once a minute and audited `grant.expired` /
+  `safe.member.expired`; a time-framed row persists, only its effect is
+  periodic.
+
+Together with `PAM_SESSION_MAX_MIN` / `PAM_SESSION_IDLE_MIN` (§4) this is the
+"session ends when the authorization ends" control CyberArk, WALLIX and
+Teleport each ship under their own names.
+
+### 7.4 Approvals and reasons
+
+When access needs somebody else to agree, or the person asking to say why. The access-request workflow itself is in §9.6.
+
+#### Level-tiered and direct-manager approval (Phase 256)
+
+Until now an access request needed *N distinct approvers* — any N. A target
+or a safe can now carry an **ordered approval chain** that says *who* must
+approve, and in what order — CyberArk's multi-level confirmation:
+
+```bash
+# level 1: the requester's direct manager; level 2: any two approvers; level 3: an admin
+curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12 \
+  -d '{"name":"prod-db","host":"10.0.0.7","port":22,"os_type":"linux","protocol":"ssh",
+       "approval_tiers":"manager; approver:2; admin"}'
+# the same on a safe binds every target in it that sets no chain of its own
+curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3 \
+  -d '{"name":"prod","approval_tiers":"manager; approver"}'
+# the direct manager an identity's "manager" tier accepts
+curl -X PUT -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7 \
+  -d '{"role":"user","manager":"mia"}'
+```
+
+A chain is tiers separated by `;`, each `subject[:count]`: `manager` (the
+requester's direct manager — `users.manager`, set on `POST`/`PUT
+/api/users` or by SCIM's enterprise `manager` attribute), `user=<name>`
+(one named identity), or a role / custom-profile name (anyone holding it),
+with a count of distinct approvers (default 1). A bad chain is refused on
+write with the parser's reason. A target's own chain wins over its safe's;
+a chain implies `require_approval`. The `min_approvers` floor and the
+request's own ask still apply on top, as a total.
+
+**How it decides.** Each approval counts only toward the **first
+unsatisfied tier** the approver qualifies for. An approver who does not
+satisfy the current tier is refused (`access.decision_denied
+reason:not-in-current-tier tier:N`) and nothing is recorded — a level-2
+approver cannot pre-approve past level 1. The request is granted only when
+every tier is satisfied, in order, and the distinct-approver count is met.
+The chain is re-read from the policy in force at every decision, exactly
+as the dual-control floor is (Phase 58), so raising it binds requests
+already waiting. A request against a chain with a `manager` tier is refused
+at creation, answerably, when the requester has no manager — rather than
+left waiting for an approval nobody can give. Four-eyes and scoped
+approvers (Phase 246) are unchanged: a scoped approver must still hold the
+safe's `approve`, *and* satisfy the tier.
+
+The request list and every decision response carry `tiers` — each level's
+kind, count, who has approved it, whether it is satisfied and which one is
+current — and *Work with Access Requests* shows the chain (✓ satisfied, ◀
+current). The target and safe forms gain *Approval tiers*; the user forms
+gain *Manager*. No new route or env var.
+
+#### Approver comment, granted duration, cancel and timeout (Phase 274)
+
+What an approver can say and do beyond yes/no — WALLIX's approval tab,
+minus nothing that a proxy can honour:
+
+- **A comment.** `POST /api/access-requests/{id}/approve` and `/deny` take
+  an optional body `{"comment": "…"}`; the console prompts for it on options
+  5 and 6. It is kept on the request (`notes`, one line per approver) and
+  written to the audit row. `PAM_APPROVAL_COMMENT_REQUIRED=true` makes it
+  mandatory everywhere.
+- **A shorter grant.** `{"duration_min": 15}` on the approve that completes
+  the chain grants fifteen minutes from now — **capped at what was
+  requested**: an approver can shorten a window, never extend it. The audit
+  row carries `granted_until:`.
+- **Cancel an approved request.** `POST /api/access-requests/{id}/cancel`
+  (`approve` capability; console option **9**) with a mandatory reason: the
+  request becomes `cancelled`, admits nothing further, and **every live
+  session the requester holds on that target is ended** (the trail says how
+  many, `access.cancel … sessions_killed:`; the alerter is told). Four-eyes
+  applies: the requester cannot cancel their own approval.
+- **A timeout.** `PAM_APPROVAL_TIMEOUT_MIN=120` expires any request still
+  pending two hours after it was filed (`access.expired`, actor `system`,
+  alerted), so an unanswered request does not sit open for days. Approved
+  requests are unaffected — their own window governs.
+
+**Since the review of 274–280 (Phase 281):**
+
+- A granted duration counts from the start of the requested window when that
+  is later than the approval, so approving tomorrow's window today grants the
+  first part of tomorrow's window.
+- Every approver's duration narrows the window, partial approvers' too; the
+  shortest wins.
+- With `PAM_APPROVAL_COMMENT_REQUIRED`, Slack buttons and magic links are
+  refused too (`access.decision_denied reason:comment-required`); decide in
+  the portal, where a comment can be typed.
+
+**Since Phase 290:** a magic link is the approval of the approver who
+created it, given by someone else. It does not add an approver. Where two
+approvals are required, the link's creator cannot also approve directly, in
+either order, and a second link from the same creator is refused
+(`access.decision_denied reason:delegated-double-approval`). Two approvers
+may each send a link.
+
+#### Slack chat-ops access-request approval (Phase 234)
+
+An approver can decide a pending access request from Slack — approve or
+deny with a button click, no PAMv1 login needed — Britive's chat-ops
+finding, built on the exact same delegation shape as the magic-link
+approval invite (§ above): posting the notification already requires
+`CapApprove`, so it IS the delegation.
+
+**Setup** (once, at [api.slack.com/apps](https://api.slack.com/apps)):
+
+1. Create an app "from scratch" in your workspace.
+2. **Incoming Webhooks** — turn it on, "Add New Webhook to Workspace",
+   choose the channel approvers watch. Copy the webhook URL into
+   `PAM_SLACK_WEBHOOK_URL`.
+3. **Interactivity & Shortcuts** — turn it on, set the Request URL to
+   `https://<your-portal-host>/api/slack/interactivity`.
+4. **Basic Information → App Credentials** — copy the **Signing Secret**
+   into `PAM_SLACK_SIGNING_SECRET`. This is what proves a button click
+   really came from Slack; there is no PAMv1 credential on that route at
+   all.
+
+5. **Link each approver to their Slack account** (Phase 236). A button
+   click is honoured only from a Slack member whose id is linked to an
+   **active PAMv1 user holding `CapApprove`**; anyone else in the channel
+   gets an ephemeral "not linked" note and nothing is decided. The id is
+   the stable workspace member id (`U…` — Slack profile → **⋯** → *Copy
+   member ID*), never the display handle, which a member can change at
+   will. Set it on the user (`manage_users`), or in the console's **Add
+   User** / **Change User Role** screens:
+
+   ```bash
+   curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/users/7 \
+     -d '{"role":"approver","slack_user_id":"U0123456789"}'
+   # omit slack_user_id to leave it untouched; "" clears the link
+   ```
+
+   One member id links to at most one user (409 otherwise).
+
+Both env vars are required together — set one without the other and
+PAMv1 refuses to start.
+
+**Use it**: `POST /api/access-requests/{id}/slack-notify` (`CapApprove`,
+the same requester-cannot-notify-about-their-own-request check the
+magic-link invite enforces) — or console menu **Work with Access
+Requests**, option **8=Notify Slack**. The message posts with Approve and
+Deny buttons; clicking either decides the request **as the linked PAMv1
+user**, through the same path an authenticated approve/deny call uses — so
+the requester cannot approve their own request from the channel, and a
+two-person floor needs two distinct linked approvers, exactly as it would
+from the API. A recorded decision replaces the message for everyone; a
+refusal (expired buttons, already decided, not linked, wrong role,
+four-eyes) is an ephemeral note only the clicker sees, and the buttons
+stay for the others. Every Slack decision is audited as
+`access.slack_decision`, naming both the PAMv1 user and the member id, and
+the decision's own rows (`access.approve`, `access.deny`,
+`access.approve_partial`) carry the linked PAMv1 user as actor, exactly as
+an API decision's do (Phase 238). A click passes the **user-keyed** gates
+an API call passes — device posture and on-call attestation, refused with
+the same `authz.denied` reason — but **not** the two bound to the caller's
+origin: the request reaches PAMv1 from Slack's servers, so the approver's
+**IP allowlist and enrolled device cannot apply** to a Slack decision. If
+either of those is what protects an approver's account, do not link that
+account to Slack. Buttons posted by a PAMv1 older than 0.65.0 no longer
+verify (the token MAC is domain-separated since then): re-run
+`slack-notify` for any request still pending across that upgrade.
+
+There is no per-request Slack channel routing in v1 — every notification
+goes to the one channel the incoming webhook was created for.
+
+#### A justification before connecting (Phase 301)
+
+The audit trail says who connected to what, and when. For a target that needs
+no approval it has never said **why** — and that is the one thing nobody can
+reconstruct a month later. A target can require a typed reason before any
+session to it starts:
+
+```bash
+# On one target (console: Change Target → Require reason)
+curl -H "X-API-Key: $PAM_API_KEY" -X PUT http://localhost:8080/api/targets/3 \
+  -d '{"name":"db-admin-01","host":"10.0.0.12","port":22,"os_type":"linux","protocol":"ssh","require_reason":true}'
+
+# Or on every target
+export PAM_REQUIRE_CONNECT_REASON=true    # restart to change
+```
+
+A reason is 8 to 500 characters once control characters are dropped and
+whitespace is collapsed. PAMv1 does not judge whether it is a *good* reason —
+nothing can. It makes the operator say something, and makes it legible.
+
+How each way in gives one:
+
+| Door | How the reason is given | Where it is recorded |
+|---|---|---|
+| `ssh` through the proxy (also telnet and WinRM-shell targets) | the proxy **asks**: after the password, and any one-time code, the client shows `Reason for access:` | on `session.start`, as `reason:"…"` |
+| Browser terminal, desktop viewer (console) | the console prompts before opening | `session.start` (terminal) · `session.reason` (desktop) |
+| `POST /api/targets/{id}/winrm`, `…/kubectl` | the `X-PAM-Reason` header | `session.reason` |
+| `POST /api/ca/ssh/sign` — an operator certificate, which logs in to the target **directly**, off-proxy (since Phase 308) | the `X-PAM-Reason` header, when the certificate is issued | `ssh.cert_issued`, as `reason:"…"` |
+| `psql` / SQL Server clients through the database proxies | **cannot** — a database client has no channel to be asked through | refused |
+| An AI agent's tool call | **cannot** — nobody is there to type | refused, unless a person approved that call |
+
+```bash
+ssh -p 2222 root@db-admin-01@pam.example
+# root@db-admin-01@pam.example's password:
+# PAMv1: this target requires a justification, which is recorded with the session.
+# Reason for access: CHG-4411 rotate the replication certificate
+
+curl -H "X-API-Key: $TOKEN" -H "X-PAM-Reason: INC-2207 restart the spooler" \
+  -X POST https://pam.example/api/targets/7/winrm -d '{"command":"Restart-Service Spooler"}'
+```
+
+Things to know before you turn it on:
+
+- **Non-interactive SSH stops working against such a target.** `scp`, `ansible`
+  and anything run with `BatchMode=yes` cannot answer a prompt, and is
+  refused (`session.denied reason:justification-required`). That is the
+  control doing its job; set the flag on the targets where a person should be
+  present, not on the ones your automation needs.
+- **`PAM_REQUIRE_CONNECT_REASON` makes database targets unreachable** through
+  the PostgreSQL and SQL Server proxies, because they cannot be asked. If you
+  broker databases, use the per-target flag — which the API refuses to set on
+  a database target for the same reason.
+- **A refusal is the door's own denial**: `session.denied`, `winrm.denied`,
+  `k8s.denied`, `rdp.refused`, `terminal.denied`, `db.session.denied`, each
+  with `reason:justification-required`. A session that got as far as being
+  asked has already passed authorization and per-session MFA, and has not yet
+  spent a single-use approval.
+- **Break-glass is not asked.** The emergency key is audited loudly on its own
+  account and must work when nothing else does.
+- **It is about sessions.** Revealing or checking out a credential is not
+  covered: a checkout takes a reason of its own, and a reveal is governed by
+  grants, approval and `PAM_REVEAL_DISABLED`.
+- A reason given where none is required is still recorded.
+- With session ids on the trail (Phases 297 and 300) the reason is one of the
+  rows a recording's summary lists for its session.
+
+### 7.5 Vendors, AI agents and applications
+
+Identities that are not employees at a keyboard: a third party under contract, an AI agent calling brokered tools, and an application fetching a secret.
+
+#### Third-party vendor access (Phase 29)
+
+A **vendor** is an external technician who needs narrow, time-boxed access to
+specific targets, revocable in one action. They log in like any `user` (local
+token or directory), but a vendor's connection is additionally gated by a
+**contract grant**: which target, as which account, and for how long. A grant
+starts **pending** and grants nothing until the *customer* approves it.
+
+```bash
+# 1. Register the vendor (manage_users). This also mints their `user`-role login —
+#    the token is returned ONCE, like POST /api/users.
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendors \
+  -d '{"username":"acme-tech1","org":"ACME Robotics"}'
+
+# 2. File a contract grant: target NAME, the account they may log in as, and the
+#    window (manage_targets). not_after is required; not_before defaults to now.
+#    $VID is the id returned in step 1.
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendors/$VID/grants \
+  -d '{"target":"plc-gateway","principal":"svc-maint","not_before":"2026-08-01T08:00:00Z","not_after":"2026-08-01T18:00:00Z"}'
+
+# 3. The customer approves it — $GID is the grant id from step 2 (approve
+#    capability; four-eyes, so a vendor can never approve their own grant).
+curl -H "X-API-Key: $APPROVER" -X POST http://localhost:8080/api/vendor-grants/$GID/approve
+```
+
+Approval runs the **employment attestation** webhook when `PAM_VENDOR_ATTEST_URL`
+is set: the vendor-management system answers `2xx` only for a currently-employed
+technician, so access is refused the moment their own employer offboards them
+(`vendor.attestation_failed`).
+
+The gate is enforced on **every** connect path — SSH proxy, PostgreSQL proxy,
+RDP, WinRM runs, and reveal/checkout — so a vendor reaches nothing outside their
+contract, and non-vendor users are unaffected. A grant's `principal` binds it to
+one login account on the target; omit it for any account.
+
+Ending access:
+
+```bash
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendor-grants/$GID/revoke
+curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/vendors/$VID/offboard   # everything, at once
+```
+
+**Offboard** disables the vendor, revokes every grant atomically, and kills all
+their live sessions — persisted, so a revoked technician can't return after a
+restart. Set `PAM_VENDOR_SWEEP_INTERVAL_MIN` so a session is also cut *mid-flight*
+when its window closes (`vendor.session_expired`) rather than merely refused at
+the next connect.
+
+For an auditor, `GET /api/vendors/{id}/evidence` (`read_audit`) bundles the
+vendor's grants with the audit slice attributable to them plus a SHA-256 digest —
+a per-vendor SOC 2 / DORA record. Audit vocabulary: `vendor.create` ·
+`vendor.grant_created` · `vendor.grant_approved` · `vendor.grant_revoked` ·
+`vendor.grant_decision_denied` · `vendor.attestation_failed` · `vendor.offboard` ·
+`vendor.session_expired` · `vendor.evidence_export`.
+
+*(The API is complete; a dedicated 5250 console screen is a documented
+follow-on — drive it from the REST API for now.)*
+
+#### AI-agent access broker (Phase 13)
 
 The broker extends the "trust the chokepoint, not the agent" model to AI agents:
 an agent holds only an identity key, a **policy** decides `allow` / `require_approval`
@@ -3825,7 +3845,7 @@ unpinned past the first hop.
 `GET /v1/token/jwks` (needs `read_audit`) publishes the signing key, so an
 auditor holding a delegated token from the trail can confirm which key signed it.
 
-### Agent identity lifecycle and the stop button (Phase 159)
+#### Agent identity lifecycle and the stop button (Phase 159)
 
 Everything above governs what an agent may *do*. This governs the identity
 itself — how long it lives, whether anyone still uses it, and how you stop it at
@@ -3902,7 +3922,7 @@ is gone, so the agent must stop — but the record must not. Since Phase 170 the
 cascade also **quarantines every SPIFFE identity** that person owned — an
 attested agent has no key to suspend, so quarantine is the stop it has.
 
-### Who owns a SPIFFE agent (Phase 170)
+#### Who owns a SPIFFE agent (Phase 170)
 
 An agent that authenticates with a SPIFFE SVID is admitted by your trust domain,
 not minted here, so PAMv1 had nowhere to record the human accountable for it.
@@ -3978,7 +3998,7 @@ trust domain already decided that — and proves nothing about the process holdi
 the SVID. Cryptographic workload attestation (SPIRE) stays external; see
 [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
-#### Binding a delegated token to a key (proof of possession)
+##### Binding a delegated token to a key (proof of possession)
 
 A token the broker mints is, by default, a **bearer** credential: whoever holds
 the string is that sub-agent until it expires. If one leaks — a log line, a
@@ -4050,7 +4070,7 @@ Audit: `agent.disable` · `agent.enable` · `agent.quarantine` ·
 `agent.quarantine_release` · `agent.quarantine_refused` (plus the existing
 `agent.create` / `agent.revoke`).
 
-### Watching an agent run (Phase 161)
+#### Watching an agent run (Phase 161)
 
 Phase 159 gave you the stop button. This is how you see whether you need it.
 
@@ -4088,7 +4108,7 @@ hash-chained broker audit — the authoritative record used to end at the human'
 decision, which meant the moment a `reveal_credential` result actually left PAMv1
 was recorded only in the ordinary trail.
 
-### Application-secrets API (Phase 24, Tier-4)
+#### Application-secrets API (Phase 24, Tier-4)
 
 For a **non-agent application** (a CI job, a legacy service) that just needs to
 fetch a secret at startup — not an operator through the proxy, not the AI-agent
