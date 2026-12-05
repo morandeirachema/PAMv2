@@ -910,7 +910,10 @@ retried, so repeated rows for one credential are worth an alert: fix what their
 While a credential's secret is being rotated for a lease (at check-in, or for a
 lease that expired), a checkout or check-in of the same credential answers `503`
 with `Retry-After`: it would otherwise be handed a secret that is about to
-change. Ask again a moment later.
+change. Ask again a moment later. The same answer is given when two other
+checkouts or check-ins are already running on that replica: each holds a
+database connection while it rotates, and the limit keeps them from taking
+them all.
 
 The one lease that closes without a rotation belongs to a credential nothing can
 rotate (no rotator for its protocol, or a kind of secret rotation does not
