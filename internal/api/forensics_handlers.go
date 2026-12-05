@@ -89,6 +89,13 @@ func (s *Server) CollectSessionForensics(ctx context.Context, in SessionForensic
 		fail("command-blocked")
 		return
 	}
+	if err := s.recordUse(ctx, actor, cred, target.Name, "forensics"); err != nil {
+		// Nothing can be written to the trail right now, this refusal included,
+		// so it is said where an operator will still see it.
+		s.log.Error("session forensics not collected: the use of the credential could not be recorded", "target", target.Name, "actor", actor)
+		fail("audit-unavailable")
+		return
+	}
 	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:forensics", cred.ID, target.Name))

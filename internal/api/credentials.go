@@ -390,6 +390,10 @@ func (s *Server) runWinRM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "recording is required but no recording directory is configured")
 		return
 	}
+	if errors.Is(err, errNotRecorded) {
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; the command was not run")
+		return
+	}
 	if errors.Is(err, errAuditUnavailable) {
 		// The command ran; the record of it did not. Withhold the output rather
 		// than hand back a result the system of record cannot account for.
@@ -530,6 +534,12 @@ func (s *Server) execWinRM(ctx context.Context, target *store.Target, cred *stor
 		_ = s.auditAs(ctx, actor, "winrm.refused", "target:"+target.Name+" reason:recording-required")
 		s.live.Publish(sid, []byte("PAMv1: recording is required but unavailable; command refused\r\n"))
 		return winrm.Result{}, errRecordingRequired
+	}
+	// Recorded before the secret is opened: winrm.run below can only say what
+	// happened, and by then the command has run.
+	if err := s.recordUse(ctx, actor, cred, target.Name, "winrm"); err != nil {
+		s.live.Publish(sid, []byte("PAMv1: audit log unavailable; command refused\r\n"))
+		return winrm.Result{}, err
 	}
 	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {

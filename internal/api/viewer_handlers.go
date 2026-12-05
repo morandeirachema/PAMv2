@@ -385,13 +385,6 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 		writeError(w, http.StatusTooManyRequests, "session limit reached")
 		return
 	}
-	secret, err := s.vault.Decrypt(r.Context(), cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
-	if err != nil {
-		s.audit(withPrincipal(r.Context(), principal), "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:%s", cred.ID, target.Name, proto.name))
-		writeError(w, http.StatusInternalServerError, "decryption failed")
-		return
-	}
-
 	// Cancelable so a kill (or the handler returning) unblocks both bridge pumps:
 	// they read/write the WebSocket with this ctx, and closing gconn alone does not
 	// unblock a pump parked in ws.Read/ws.Write on a stalled browser.
@@ -434,6 +427,22 @@ func (s *Server) viewerTunnel(w http.ResponseWriter, r *http.Request, proto view
 	// the grants that admitted this principal; the deployment ceilings are
 	// applied when it becomes guacd parameters (rdpRedirectionParams).
 	rights := auth.EffectiveRights(principal, target, grants, time.Now())
+
+	// Recorded before the secret is opened, under the session's own id. The
+	// connect row further down is written once guacd has reached the target,
+	// and by then the logon has happened: this is the row that says it is about
+	// to. The secret is opened here, after every refusal above, so a desktop
+	// that was never going to be opened never causes one to exist.
+	if err := s.recordUse(ctx, actorFrom(ctx), &cred, target.Name, proto.name); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "audit log unavailable; the desktop was not opened")
+		return
+	}
+	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
+	if err != nil {
+		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:%s", cred.ID, target.Name, proto.name))
+		writeError(w, http.StatusInternalServerError, "decryption failed")
+		return
+	}
 
 	gconn, err := guacd.Connect(ctx, s.guacdAddr, guacd.Params{
 		Protocol: proto.name, Hostname: target.Host, Port: strconv.Itoa(port),

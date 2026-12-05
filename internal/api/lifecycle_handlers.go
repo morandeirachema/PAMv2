@@ -139,6 +139,11 @@ func (s *Server) rotateCredential(ctx context.Context, cred *store.Credential, t
 	if !ok {
 		return time.Time{}, fmt.Errorf("%w: no rotator for protocol %q", ErrUnsupported, target.Protocol)
 	}
+	// Before the secret is opened, and so before pre-validation logs in to the
+	// hosts that depend on it: rotate_started below marks the change itself.
+	if err := s.recordUse(ctx, actorFrom(ctx), cred, target.Name, "rotate"); err != nil {
+		return time.Time{}, err
+	}
 	oldSecret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		return time.Time{}, fmt.Errorf("vault decrypt failed")
@@ -489,6 +494,11 @@ func (s *Server) dependencyLogin(ctx context.Context, cred *store.Credential, ne
 	// nothing and discloses everything, so it never leaves.
 	if mc.SecretType != "" && mc.SecretType != "password" {
 		return "", "", "", errManagementCredential(fmt.Sprintf("management-credential-not-a-password id:%d type:%s", mc.ID, mc.SecretType))
+	}
+	// A second credential is about to be used, on a host that is not its own
+	// target: that is its own row, or it does not happen.
+	if rerr := s.recordUse(ctx, actorFrom(ctx), mc, auditField(d.Host, 128), "dependency"); rerr != nil {
+		return "", "", "", errManagementCredential(fmt.Sprintf("management-credential-use-not-recorded id:%d", mc.ID))
 	}
 	plain, derr := s.vault.Decrypt(ctx, mc.SecretEnc, store.CredentialAAD(mc.TargetID, mc.ID))
 	if derr != nil {
@@ -859,8 +869,7 @@ func (s *Server) reconcileOne(ctx context.Context, cred *store.Credential, targe
 	// Verifying logs in to the target with the vaulted secret, so the attempt is
 	// recorded durably BEFORE the secret is opened; when it cannot be, nothing is
 	// opened and the credential is reported "refused", not "out_of_sync".
-	if aerr := s.auditAs(ctx, actorFrom(ctx), "credential.reconcile_started",
-		fmt.Sprintf("credential:%d target:%s", cred.ID, target.Name)); aerr != nil {
+	if aerr := s.recordUse(ctx, actorFrom(ctx), cred, target.Name, "reconcile"); aerr != nil {
 		res.Status = "refused"
 		res.Detail = "audit log unavailable; the credential was not used"
 		return res
