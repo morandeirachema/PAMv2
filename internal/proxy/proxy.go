@@ -1955,6 +1955,20 @@ func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel,
 		rejectAll(chans, ssh.Prohibited, "PAMv1: session sharing is not configured on this server")
 		return
 	}
+	// Where the joiner connects from is held to the same two lists as any
+	// session (gates.sourceRefusal), and before the invite is read: a refusal
+	// for the address spends nothing, and the invitee can join from where
+	// they may.
+	switch p.gate.sourceRefusal(principal, remote) {
+	case gateIPAllowlist:
+		p.audit(ctx, principal.Name, "session.share_join_denied", "reason:source-ip-not-allowed remote:"+remote)
+		rejectAll(chans, ssh.Prohibited, "PAMv1: this account may not connect from this network")
+		return
+	case gateSourceNetwork:
+		p.audit(ctx, principal.Name, "session.share_join_denied", "reason:source-network-not-allowed remote:"+remote)
+		rejectAll(chans, ssh.Prohibited, "PAMv1: this network may not reach PAMv1")
+		return
+	}
 	// Consume the token FIRST (atomically single-use), before any further
 	// validation — a token that fails a later check (wrong invitee, no
 	// CapConnect) is still burned, exactly like a single-use approval token

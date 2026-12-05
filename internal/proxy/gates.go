@@ -284,6 +284,31 @@ func sessionMFARefusal(reason string, prompt bool) string {
 // or detail differs between proxies (session.denied vs db.session.denied, the
 // deny-row wording, …) is left to the caller, which maps the returned
 // outcome/gate/reason to its own protocol.
+// sourceRefusal says which source-address list, if either, refuses this
+// principal connecting from remoteAddr: the account's own (Phase 118,
+// gateIPAllowlist) or the deployment's (Phase 313, gateSourceNetwork);
+// gateNone when both admit it. Break-glass bypasses both — an emergency may
+// come from anywhere, loudly.
+//
+// It is a function of its own because the lists are about who connects and
+// from where, not about a target, and admit() is not the only door: a
+// session-share join attaches to a session somebody else was admitted to and
+// never runs admit(). Until the 2026-12 review the lists were written inside
+// admit() only, so a join was held to neither.
+func (g *gates) sourceRefusal(principal *auth.Principal, remoteAddr string) admitGate {
+	if principal.BreakGlass {
+		return gateNone
+	}
+	host := ratelimit.Host(remoteAddr)
+	if !auth.IPAllowed(principal.IPAllowlist, host) {
+		return gateIPAllowlist
+	}
+	if !auth.IPAllowed(g.sourceAllow, host) {
+		return gateSourceNetwork
+	}
+	return gateNone
+}
+
 func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	principal := req.principal
 	actor := principal.Name
@@ -327,14 +352,12 @@ func (g *gates) admit(ctx context.Context, req admitRequest) admitResult {
 	// matching every other gate break-glass already bypasses (emergency
 	// access is already loud on its own). Cheap and principal-only (no store
 	// lookup), so it stays grouped with gates 1-3 ahead of target resolution.
-	if !principal.BreakGlass && !auth.IPAllowed(principal.IPAllowlist, ratelimit.Host(req.remoteAddr)) {
-		return admitResult{outcome: admitDenied, gate: gateIPAllowlist}
-	}
-	// The deployment's own allowlist (Phase 313), on top of the account's:
-	// both must admit the address. Break-glass bypasses it as it bypasses
-	// the per-user one — an emergency may come from anywhere, loudly.
-	if !principal.BreakGlass && !auth.IPAllowed(g.sourceAllow, ratelimit.Host(req.remoteAddr)) {
-		return admitResult{outcome: admitDenied, gate: gateSourceNetwork}
+	// The deployment's own allowlist (Phase 313) comes on top of the
+	// account's: both must admit the address. Both live in sourceRefusal,
+	// which the one door that never reaches admit() — a session-share join —
+	// asks too.
+	if gate := g.sourceRefusal(principal, req.remoteAddr); gate != gateNone {
+		return admitResult{outcome: admitDenied, gate: gate}
 	}
 
 	// 6. Live device posture (Phase 133): re-checked on every connect, not
