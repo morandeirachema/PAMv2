@@ -1372,10 +1372,10 @@ the audit trail before the secret is opened, or it does not happen:
 ```mermaid
 flowchart LR
     v[("Vaulted")]
-    v -- "a session starts" --> s["Injected just in time<br/>the operator never sees it<br/><i>session.start</i>"]
-    v -- "reveal" --> r["Shown to a person who may see it<br/><i>credential.reveal</i>"]
-    v -- "checkout" --> c["Leased until check-in or expiry<br/><i>credential.checkout</i>"]
-    v -- "schedule, or on demand" --> rot["Rotated on the target,<br/>then vaulted again<br/><i>credential.rotate</i>"]
+    v -- "a session starts" --> s["Injected just in time<br/>the operator never sees it<br/>audit: session.start"]
+    v -- "reveal" --> r["Shown to a person who may see it<br/>audit: credential.reveal"]
+    v -- "checkout" --> c["Leased until check-in or expiry<br/>audit: credential.checkout"]
+    v -- "schedule, or on demand" --> rot["Rotated on the target,<br/>then vaulted again<br/>audit: credential.rotate"]
     c -- "check-in" --> rot
     s -. "PAM_ROTATE_AFTER_SESSION" .-> rot
     rot --> v
