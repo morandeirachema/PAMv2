@@ -351,3 +351,62 @@ func TestCheckoutWaitsForARotationInFlight(t *testing.T) {
 		})
 	}
 }
+
+// TestLeaseOperationsCannotTakeEveryDatabaseConnection proves the bound that
+// keeps the lease lock from starving the store's connection pool. Each lease
+// operation holds one pooled connection for its lock and needs others for its
+// work; with a pool of four, unbounded checkouts would take them all and then
+// wait for each other. So only two may run at once on a replica: with two
+// check-ins parked in their rotations, a third lease operation, on a credential
+// nobody else is touching, is told to try again rather than started.
+func TestLeaseOperationsCannotTakeEveryDatabaseConnection(t *testing.T) {
+	sc := &slowConnector{started: make(chan struct{}, 2), release: make(chan struct{})}
+	srv, _ := newTestServerOpts(t, nil, api.Options{
+		Rotators:  map[string]rotate.Rotator{"ssh": sc},
+		Verifiers: map[string]rotate.Verifier{"ssh": sc},
+	})
+	var letGo sync.Once
+	release := func() { letGo.Do(func() { close(sc.release) }) }
+	defer release()
+
+	creds := []int64{
+		seedTargetCred(t, srv, "ssh", "", "secret-one"),
+		seedTargetCred(t, srv, "ssh", "", "secret-two"),
+		seedTargetCred(t, srv, "ssh", "", "secret-three"),
+	}
+	for _, c := range creds[:2] {
+		if status, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkout", c), testAPIKey, nil); status != http.StatusCreated {
+			t.Fatalf("checkout %d: %d %s", c, status, data)
+		}
+	}
+	done := make(chan int, 2)
+	for _, c := range creds[:2] {
+		go func(c int64) {
+			status, _ := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkin", c), testAPIKey, nil)
+			done <- status
+		}(c)
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-sc.started:
+		case <-time.After(5 * time.Second):
+			t.Errorf("check-in %d never reached its rotation", i+1)
+			return
+		}
+	}
+
+	status, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkout", creds[2]), testAPIKey, nil)
+	if status != http.StatusServiceUnavailable {
+		t.Errorf("a third lease operation while two are running: %d %s; want 503 (busy)", status, data)
+	}
+
+	release()
+	for i := 0; i < 2; i++ {
+		if got := <-done; got != http.StatusOK {
+			t.Errorf("check-in %d: %d, want 200", i+1, got)
+		}
+	}
+	if status, data := do(t, srv, http.MethodPost, fmt.Sprintf("/api/credentials/%d/checkout", creds[2]), testAPIKey, nil); status != http.StatusCreated {
+		t.Errorf("the third credential once the others are done: %d %s", status, data)
+	}
+}
