@@ -57,9 +57,11 @@ func (s *Server) storeErrorMessage(err error, prefix string) string {
 // maxAgentKeyDays bounds an agent key's lifetime (ten years).
 const maxAgentKeyDays = 3650
 
-// reservedNames cannot be usernames: they collide with the bootstrap
-// principal, a role name an `approvers:` list resolves by role, or a system actor.
-var reservedNames = map[string]bool{"admin": true, "approver": true, "auditor": true, "agent": true, "system": true, "bootstrap": true}
+// reservedNames cannot be usernames, nor (gap G80) agent names: they collide
+// with the bootstrap principal, a role name an `approvers:` list resolves by
+// role, or an actor PAMvMCP writes rows under itself: the sweeper's, and
+// `anonymous`, which is what the trail calls a caller nobody identified.
+var reservedNames = map[string]bool{"admin": true, "approver": true, "auditor": true, "agent": true, "system": true, "bootstrap": true, "anonymous": true}
 
 // usernameRE is the shape of a human username.
 var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -871,6 +873,22 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	if !nameRE.MatchString(in.Name) {
 		return nil, "", http.StatusBadRequest, "name must match ^[a-z0-9][a-z0-9-]{0,62}$"
 	}
+	// The actor of a row names one thing (gap G80). A row is (actor, action,
+	// detail), and nothing in it says whether `alice` is the approver or an
+	// agent somebody called alice, nor whether `system` is PAMvMCP or an
+	// agent. A username was refused the reserved names since G12; an agent's
+	// name was held to its shape and nothing else. So an agent takes neither
+	// a name that already means something nor a human's, and createUser
+	// refuses an agent's name, the other way round.
+	if reservedNames[in.Name] {
+		return nil, "", http.StatusBadRequest, "name is reserved"
+	}
+	switch _, err := s.store.GetUserByName(ctx, in.Name); {
+	case err == nil:
+		return nil, "", http.StatusBadRequest, "name is a user's: an agent and a person cannot share a name"
+	case !errors.Is(err, store.ErrNotFound):
+		return nil, "", storeStatus(err), "store error"
+	}
 	if err := in.agentContext.validate(); err != nil {
 		return nil, "", http.StatusBadRequest, err.Error()
 	}
@@ -1115,6 +1133,16 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	// non-human role and the sweeper's actor.
 	if reservedNames[in.Username] {
 		writeError(w, http.StatusBadRequest, "username is reserved")
+		return
+	}
+	// Nor an agent's (gap G80): an agent's rows and a person's carry the same
+	// actor column. A retired agent's name stays taken, because its rows stay.
+	switch _, err := s.store.GetAgentKeyByName(r.Context(), in.Username); {
+	case err == nil:
+		writeError(w, http.StatusBadRequest, "username is an agent's: a person and an agent cannot share a name")
+		return
+	case !errors.Is(err, store.ErrNotFound):
+		writeError(w, storeStatus(err), "store error")
 		return
 	}
 	for _, g := range in.Groups {
