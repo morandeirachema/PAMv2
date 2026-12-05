@@ -506,6 +506,19 @@ that includes it).
 > exempt** (an IPv6 literal legitimately contains colons) and are quoted in the
 > audit trail instead. Names created before this rule are **not** rejected
 > retroactively; only a create or an update is checked.
+>
+> **A person's name has one more rule, and it holds for sign-ins too.** Nobody
+> can be called what PAMv1 itself acts under in the audit trail:
+> `bootstrap-admin`, `break-glass`, `system`, anything beginning `system-`,
+> `kek-rotation`, `relay` or `unknown`, in any capitals. A row by `break-glass`
+> has to mean the emergency key. Creating such a user is a `422` (`400` over
+> SCIM). And the name a directory, a RADIUS server or an identity provider signs
+> somebody in under is held to the whole rule: a name with a colon, a control
+> character or one of those names is refused with `403` (single sign-on returns
+> to the portal with `SSO FAILED: INVALID_NAME`) and audited
+> `login.failed reason:invalid-name`. Fix the attribute at the provider. To find
+> rows made before this rule:
+> `SELECT username FROM users WHERE lower(username) IN ('bootstrap-admin','break-glass','system','kek-rotation','relay','unknown') OR lower(username) LIKE 'system-%';`
 
 ```bash
 # Create a target
@@ -3198,6 +3211,27 @@ role or group claim. Users click
 the callback issues a PAMv1 session and returns to the portal. Note: PAMv1's own
 TOTP is not layered on OIDC (the IdP owns MFA there). The OIDC login state is
 held in a shared store (Phase 10), so the callback can land on any replica in HA.
+
+**Who a single sign-on user is.** PAMv1 names an OIDC user by the ID token's
+`preferred_username`, and by its `sub` only when that claim is absent; a SAML
+user by `PAM_SAML_NAME_ATTR` when set, else the assertion's NameID. That name
+*is* the person here: grants and safe memberships to a user, four-eyes, locks
+and the actor on every audit row are keyed by it, and a local user of the same
+name is the same person. So require two things of the provider before you turn
+this on:
+
+- **People cannot choose or change that attribute**, at sign-up or later, and a
+  departed account's name is not handed to somebody new. OpenID Connect itself
+  warns that `preferred_username` need not be unique. Entra's UPN and a
+  directory's account name are assigned by an administrator; some providers
+  can be set to let users edit their own username, so check that yours is not.
+- **Its names cannot collide with your local users' names.** Keep local accounts
+  for break-glass-style service use and name them so no directory person could
+  share the name.
+
+This is finding DF in the [self-audit](SECURITY-GAPS.md), open until a person is
+bound to the provider's (issuer, subject) pair; the roles a person gets always
+come from the provider's groups, whatever their name.
 
 ### SAML 2.0 single sign-on (Phase 151 — ADFS, Okta, OneLogin, Entra SAML apps)
 
@@ -6466,6 +6500,7 @@ entitlement.
 | `PAM_API_KEY must be at least 16 characters` at startup | Strengthen the key (or set `PAM_ALLOW_WEAK_API_KEY=true` for a demo). |
 | `PAM_MASTER_KEY is required` at startup | Env var unset — generate with `-genkey`. |
 | Portal shows empty panels for a non-admin | Expected: panels the role can't read stay empty (403s are tolerated). |
+| `SSO FAILED: INVALID_NAME`, or `403 this account's name cannot be used with PAMv1` at sign-in | The name the directory or the provider signs this person in under has a colon or a control character, or is one PAMv1 acts under itself (`system`, `break-glass`, …). The audit row is `login.failed reason:invalid-name`. Change the attribute at the provider (§5, the naming rule). |
 
 ---
 
@@ -6473,6 +6508,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **A person's name: one rule, sign-ins included; and who a single sign-on user is.** §5: nobody is called what PAMv1 acts under, and a name that arrives by signing in is held to the naming rule. §6 *OIDC single sign-on*: which claim names a person, and what to require of the provider. §11: `INVALID_NAME`. |
 | 2026-12-05 | **Joining and observing are held to what a session is held to.** §9.4c: a join needs a full sign-in (second factor given) from an address the invitee may connect from, and says which refusal is which. §7: an observer session keeps the target's rights. |
 | 2026-12-05 | **Four diagrams.** §1: how a session is admitted, the gateway's checks in the order the code makes them. §6: the life of a checkout lease. §8: a quorum unseal. §9: what ends up as evidence and where it lives. |
 | 2026-12-05 | **Four-eyes ignores how a name is spelled; a local name is taken whatever its capitals.** §7: the requester-is-not-the-approver rules compare people, not text; creating a user whose name differs from an existing one only in case is a `409`; a name with a space at either end is a `422`. |

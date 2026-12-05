@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to DD; CX is the one still open).
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DF; CX and DF are the two still open).
 
 **Security**
 
@@ -31,6 +31,12 @@ updates that were waiting. Several entries change what a deployment sees: read *
   `rae`, signing in as `RAE` skipped it. RADIUS and directory sign-ins are now named in lower
   case without surrounding spaces. A RADIUS user who enrolled a factor under a spelling with
   capitals must enrol again.
+- **A name that arrives by signing in is held to the naming rule, and nobody is called what
+  PAMv1 acts under.** The rule that keeps a name from forging audit fields was on every route
+  that creates a name and on no sign-in: a directory or an identity provider could sign somebody
+  in as `mallory action:approved`. And a person could be created, or signed in, as `break-glass`
+  or `system`, whose rows then read as the emergency key's or PAMv1's own. Both are refused now,
+  at creation and at every sign-in route.
 - **Joining a shared session needs a full sign-in.** `ssh join:<token>@pam` attaches to a live
   session without passing the gateway's admission, and its own checks did not name the token
   issued after a password and before the second factor. A password and an invite were enough
@@ -84,6 +90,15 @@ updates that were waiting. Several entries change what a deployment sees: read *
 - Creating a local user (API, SCIM, vendor) whose name differs from an existing user's only in
   case answers `409`; SCIM's `userName eq` filter ignores case. A name of any kind (user,
   target, safe) that begins or ends with white space answers `422`.
+- A user cannot be created as `bootstrap-admin`, `break-glass`, `system`, `system-…`,
+  `kek-rotation`, `relay` or `unknown` (`422`; `400` over SCIM). A sign-in whose name is one
+  of those, or carries a colon or a control character, is refused: `403` from
+  `POST /api/login`, `pam_error=invalid_name` from single sign-on, audited
+  `login.failed reason:invalid-name`. A directory account so named must be renamed at the
+  directory to sign in. Existing rows are left alone.
+- A session-share join (`ssh join:<token>@pam`) is refused for a session that has not given its
+  second factor and from outside the account's or the deployment's source allowlist; `+observe`
+  opens no shell where the target's rights grant none.
 - New setting: `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` (default `true`).
 - Dependencies: the AWS SDK for Go v2 modules and `go-mssqldb` 1.12.0; the Go build image and
   both distroless base images by digest; `softprops/action-gh-release` 3.0.5.
