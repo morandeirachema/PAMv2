@@ -106,9 +106,11 @@ import (
 // After PAMv2's Phase 0 (2026-12-05), CheckoutStore.ReopenCheckout (1) — a
 // lease closed as the claim to rotate its secret is put back when that
 // rotation fails, so the credential is not leased again while the secret
-// its holder saw still works.
+// its holder saw still works. The same review added UserStore.ListUsersNamed
+// (1) — the rows that name a person ignoring case, for the controls that
+// restrict one.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 266
+	const want = 267
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

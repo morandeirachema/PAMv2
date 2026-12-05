@@ -225,9 +225,26 @@ func (s *Server) issueSessionBound(ctx context.Context, p *auth.Principal, scope
 	// audited as a failed login, rather than minting a token the resolver
 	// would refuse on its first use. A directory identity with no local row
 	// is not lockable and passes.
-	if u, uerr := s.store.GetUserByUsername(ctx, p.Name); uerr == nil && u.LockedAt(time.Now()) {
-		s.auditAs(ctx, p.Name, "login.failed", "reason:locked")
-		return "", store.Session{}, errIdentityLocked
+	// Looked up ignoring case, as the resolver does: a directory sign-in is
+	// named in lower case and a row keeps the capitals it was created with. A
+	// deactivated row refuses here too, for the same reason a locked one does:
+	// the resolver would refuse the token on its first use.
+	rows, uerr := s.store.ListUsersNamed(ctx, p.Name)
+	if uerr != nil {
+		return "", store.Session{}, uerr
+	}
+	for i := range rows {
+		reason := ""
+		switch {
+		case rows[i].LockedAt(time.Now()):
+			reason = "locked"
+		case !rows[i].Active:
+			reason = "deactivated"
+		}
+		if reason != "" {
+			s.auditAs(ctx, p.Name, "login.failed", "reason:"+reason)
+			return "", store.Session{}, errIdentityLocked
+		}
 	}
 	token, err := generateToken()
 	if err != nil {

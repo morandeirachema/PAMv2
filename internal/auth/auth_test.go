@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,14 +181,15 @@ func (f fakeDir) GetUserByTokenHash(_ context.Context, h string) (*store.User, e
 	return nil, store.ErrNotFound
 }
 
-// GetUserByUsername returns the seeded user with that username, or store.ErrNotFound.
-func (f fakeDir) GetUserByUsername(_ context.Context, username string) (*store.User, error) {
+// ListUsersNamed returns the seeded users named username, ignoring case.
+func (f fakeDir) ListUsersNamed(_ context.Context, username string) ([]store.User, error) {
+	var out []store.User
 	for _, u := range f.users {
-		if u.Username == username {
-			return u, nil
+		if strings.EqualFold(u.Username, username) {
+			out = append(out, *u)
 		}
 	}
-	return nil, store.ErrNotFound
+	return out, nil
 }
 
 // GetSessionByTokenHash returns the seeded session for hash h, or store.ErrNotFound.
