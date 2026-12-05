@@ -6,6 +6,38 @@ provider. ESO templates a request, PAMv1 authenticates the application key,
 checks the grant, audits the retrieval fail-closed, and answers JSON; ESO reads
 `$.secret` out of it and writes a Kubernetes `Secret`.
 
+## At a glance
+
+| | |
+|---|---|
+| **Direction** | PAMv1 → your workloads. A secret vaulted in PAMv1 becomes a Kubernetes `Secret` that External Secrets Operator keeps in step |
+| **You need** | External Secrets Operator in the cluster; `PAM_APP_SECRETS_ENABLED=true` on the server; an application key and a grant |
+| **Route** | `GET /v1/app-secrets/by-alias/{alias}`, with the application key as a bearer |
+| **Every retrieval** | Is checked against the grant and written to the audit trail first (`app.secret_retrieved`), or it is refused |
+| **Revoking the grant** | Removes the Kubernetes `Secret`. That is intended; plan for it |
+| **Verified** | The response contract, by tests against an in-process server. **Not** against a real cluster with the operator running |
+
+```mermaid
+sequenceDiagram
+    participant E as External Secrets Operator
+    participant P as PAMv1
+    participant K as Kubernetes API
+    loop every refreshInterval
+        E->>P: GET /v1/app-secrets/by-alias/prod-db-password (Bearer: application key)
+        P->>P: is this key granted this credential? then audit, fail closed
+        alt granted
+            P-->>E: 200, the secret at $.secret
+            E->>K: create or update the Secret
+        else the alias is gone, or the grant was revoked
+            P-->>E: 404
+            E->>K: delete the Secret
+        else refused for another reason
+            P-->>E: 401 or 403
+            Note over E,K: the Secret keeps its last value
+        end
+    end
+```
+
 ## What this is, and what it is not
 
 This makes PAMv1 a **source** of secrets for workloads. It does not make PAMv1
@@ -90,3 +122,9 @@ rest of the infra-bound items. When you do test it, this is what to check:
       `ExternalSecret` should go to `SecretSyncedError` and the Kubernetes Secret
       must **still exist** with its last value. If it disappears, PAMv1 answered
       404 where it must answer 403 — please report that.
+
+## Status
+
+Alpha, like the rest of PAMv1: not production-hardened and not audited by an
+outside party. The contract with the operator is tested; the round trip in a
+cluster is yours to run, with the list above.

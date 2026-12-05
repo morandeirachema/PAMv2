@@ -72,3 +72,11 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
 - [ ] The policy ConfigMap is reviewed: no rule you did not write
 
 Validate the manifests offline: `kustomize build deploy/k8s | kubeconform -strict`.
+
+## Status and limits
+
+Alpha, for learning: not production-hardened and not audited by an outside
+party. CI builds the kustomization and validates it against the Kubernetes
+schemas; it does not apply it to a cluster. Running it in one is among the
+things listed in [MAC-MINI.md](../../MAC-MINI.md). Other ways to run PAMvMCP,
+and a checklist before agents use it: [`deploy/`](../README.md).

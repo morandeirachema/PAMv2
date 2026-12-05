@@ -34,6 +34,9 @@ and Kubernetes manifests.
 | Terraform | [`deploy/terraform/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/terraform) | The same, driven from Terraform |
 | Virtual appliance | [`deploy/ova/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/ova) | A lab without containers: one importable VM |
 
+Each directory has a README with the details; [`deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/deploy/README.md) says how
+to choose between them and what every one of them needs.
+
 **Docker Compose**
 
 ```bash
@@ -95,6 +98,9 @@ tag can be pushed again and a digest cannot, so pin the digest: it is recorded i
 |---|---|
 | Docker Compose | [`agentbroker/deploy/docker/`](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/docker) |
 | Kubernetes manifests | [`agentbroker/deploy/k8s/`](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/k8s) |
+
+[`agentbroker/deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/README.md) has what both need, a checklist
+before agents use it, and the Sigma rules for its audit stream.
 
 There is no published image yet. Compose builds it for you; for Kubernetes, build and push it to
 your own registry and set the image in the manifests. The build context is the repository root:

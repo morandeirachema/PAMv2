@@ -31,6 +31,8 @@ flowchart LR
 | `networkpolicy.yaml` | Default-deny with explicit egress. **Scope the target CIDRs to your own networks before applying** |
 | `sops/` | SOPS + age encryption of the Secret, so it can live encrypted in the IaC repo (Phase 14) |
 | `conjur/` | Optional: source the bootstrap secrets from CyberArk Conjur at startup instead of a Kubernetes Secret (Phase 18) |
+| `flux/` | The Flux `GitRepository` and `Kustomization` that apply this directory from git and decrypt the SOPS secret |
+| `eso/` | The other direction: PAMv1 as the source of a workload's secret, through [External Secrets Operator](eso/README.md) |
 
 ## Install
 
@@ -105,3 +107,13 @@ use a ReadWriteMany volume if you need one view across replicas. Full HA notes:
   wrapping key never enters the cluster.
 - [ ] Enable the audit chain (`PAM_AUDIT_HMAC_KEY` + `PAM_AUDIT_SIGN_SEED`) and back
   those keys up as carefully as the KEK.
+
+## Status and limits
+
+Alpha, for learning: not production-hardened and not audited by an outside
+party. CI validates every manifest here against the Kubernetes schemas
+(`kubeconform`); the CloudNativePG cluster and other custom resources have no
+upstream schema and are skipped. Nothing here is applied to a cluster by CI:
+what only a real cluster can show is in
+[EXTERNAL-INFRA-GAPS](../../docs/EXTERNAL-INFRA-GAPS.md). Other ways to run the
+server: [`deploy/`](../README.md).

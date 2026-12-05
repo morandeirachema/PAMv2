@@ -173,3 +173,10 @@ instead.
   reachable by anyone but you.
 - **Any target to connect to.** Add your own via the portal; the Docker demos
   include throwaway RDP and VNC targets if you want something to point at.
+
+## Status
+
+Alpha, for learning: not production-hardened and not audited by an outside
+party. What the build verifies and what it does not is
+[above](#what-the-build-verifies-and-what-it-does-not). Other ways to run the
+server: [`deploy/`](../README.md).
