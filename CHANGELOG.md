@@ -17,7 +17,8 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to DF; CX and DF are the two still open).
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DF; CX and DF are the two still open) and, for the
+agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both closed).
 
 **Security**
 
@@ -37,6 +38,11 @@ updates that were waiting. Several entries change what a deployment sees: read *
   in as `mallory action:approved`. And a person could be created, or signed in, as `break-glass`
   or `system`, whose rows then read as the emergency key's or PAMv1's own. Both are refused now,
   at creation and at every sign-in route.
+- **Agent broker: one name is one actor.** An agent could be created as `system`, `admin` or
+  `anonymous`, or with the name of a human user, and a user with an agent's name; the audit
+  trail's actor column does not say which kind acted. Both directions are refused now. The
+  broker's bootstrap key is also held and compared as a digest, so a comparison no longer
+  shows its length.
 - **Joining a shared session needs a full sign-in.** `ssh join:<token>@pam` attaches to a live
   session without passing the gateway's admission, and its own checks did not name the token
   issued after a password and before the second factor. A password and an invite were enough
@@ -99,6 +105,8 @@ updates that were waiting. Several entries change what a deployment sees: read *
 - A session-share join (`ssh join:<token>@pam`) is refused for a session that has not given its
   second factor and from outside the account's or the deployment's source allowlist; `+observe`
   opens no shell where the target's rights grant none.
+- Agent broker: `POST /api/agents` answers `400` for a reserved name or a name a user has;
+  `POST /api/users` answers `400` for `anonymous` and for a name an agent has.
 - New setting: `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` (default `true`).
 - Dependencies: the AWS SDK for Go v2 modules and `go-mssqldb` 1.12.0; the Go build image and
   both distroless base images by digest; `softprops/action-gh-release` 3.0.5.
