@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+
+	"github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // nameMaxLen bounds every human-chosen name the API accepts.
@@ -66,6 +68,65 @@ func validName(s string) error {
 //
 // Empty is rejected here too, which means it also replaces the "X is required"
 // check at every call site rather than sitting behind one.
+// builtInActors are the names PAMv1 itself acts under in the audit trail: the
+// bootstrap key and the emergency key (auth.Resolver), the scheduler and the
+// other background jobs, and the placeholder for a caller nobody identified.
+// Every name of a background job added since the first is "system-<job>", so
+// that prefix is reserved whole and a new one needs no entry here.
+var builtInActors = map[string]bool{
+	"bootstrap-admin": true,
+	"break-glass":     true,
+	"system":          true,
+	"kek-rotation":    true,
+	"relay":           true,
+	"unknown":         true,
+}
+
+// builtInActor reports whether name is one PAMv1 acts under, in whatever
+// capitals: an actor is compared as a person is (auth.CanonicalName), because
+// "Break-Glass" on a screen is read as the emergency key by whoever reads it.
+func builtInActor(name string) bool {
+	n := auth.CanonicalName(name)
+	return builtInActors[n] || strings.HasPrefix(n, "system-")
+}
+
+// validPersonName is validName for the name of a person: a local user, or the
+// name a directory, a RADIUS server or an identity provider signs somebody in
+// under. On top of the naming rule it refuses the names PAMv1 itself acts
+// under.
+//
+// The actor of an audit row is its whole answer to "who did this", and two of
+// those names have nobody behind them: a row by `break-glass` is the emergency
+// key's and one by `system` is PAMv1's own. A person carrying one of them puts
+// what they do on that account — the SIEM export classifies their rows as
+// emergency access, the hygiene report counts them as the bootstrap key's, and
+// "the system expired this request" is something a person can now have done.
+// No capability follows the name (the emergency key's exemptions ride on
+// Principal.BreakGlass), which is why this went unnoticed: it is the record
+// that is wrong, not the access.
+//
+// Found by the 2026-12 review together with its other half: the naming rule
+// (Phase 77) was put on every route that CREATES a name, and a sign-in creates
+// nothing. See signInNameRefused.
+func validPersonName(s string) error {
+	if err := validName(s); err != nil {
+		return err
+	}
+	if builtInActor(s) {
+		return fmt.Errorf("is a name PAMv1 itself acts under in the audit trail")
+	}
+	return nil
+}
+
+// checkPersonName is checkName for a person's name.
+func checkPersonName(w http.ResponseWriter, field, value string) bool {
+	if err := validPersonName(value); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, field+" "+err.Error())
+		return false
+	}
+	return true
+}
+
 func checkName(w http.ResponseWriter, field, value string) bool {
 	if err := validName(value); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, field+" "+err.Error())
