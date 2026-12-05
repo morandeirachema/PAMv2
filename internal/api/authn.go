@@ -239,6 +239,45 @@ func (s *Server) signInNameRefused(ctx context.Context, name, source, remote str
 	return true
 }
 
+// ssoNameRefused pins the name a single-sign-on user arrives under to the
+// subject the provider says they are, and reports whether this sign-in must be
+// refused: the name is held by another subject, or the pin could not be read
+// or written. A refusal is audited here; so is a name's first holder.
+//
+// The name is the person everywhere else in PAMv1 (grants, four-eyes, the
+// actor of the trail), and OIDC's `preferred_username` is a claim the provider
+// does not promise is unique and some let people edit. So without this, a
+// second person who gave themselves a first person's name at the provider
+// signed in as them (2026-12 review, finding DF). The first (issuer, subject)
+// to sign in under a name holds it; an administrator releases it
+// (DELETE /api/sso-subjects/{id}) when an account was made again at the
+// provider, which is a new subject and only a person can say is the same human.
+func (s *Server) ssoNameRefused(ctx context.Context, source, issuer, subject, name, remote string) bool {
+	who := fmt.Sprintf("source:%s issuer:%s sub:%s", source, auditField(issuer, 255), auditField(subject, 128))
+	if subject == "" {
+		// Nothing to pin to, and nothing that says who this is.
+		s.log.Warn("sign-in refused: the provider named no subject", "user", name, "source", source, "remote", remote)
+		s.auditAs(ctx, name, "login.failed", "reason:no-subject "+who+" remote:"+remote)
+		return true
+	}
+	b := store.SSOSubject{Username: name, Source: source, Issuer: issuer, Subject: subject}
+	created, err := s.store.BindSSOSubject(ctx, &b, time.Now())
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		s.log.Warn("sign-in refused: the name is held by another subject", "user", name, "source", source, "remote", remote)
+		s.auditAs(ctx, name, "login.failed", "reason:name-held-by-another-subject "+who+" remote:"+remote)
+		return true
+	case err != nil:
+		// It cannot be told whose name this is: nobody is waved through.
+		s.log.Error("sign-in refused: the subject pin is unavailable", "user", name, "source", source, "err", err)
+		s.auditAs(ctx, name, "login.failed", "reason:subject-pin-unavailable "+who+" remote:"+remote)
+		return true
+	case created:
+		s.auditAs(ctx, name, "sso.subject_bound", who+" remote:"+remote)
+	}
+	return false
+}
+
 // errIdentityLocked is returned by issueSessionTTL for a locked local user
 // (Phase 242); storeError maps it to 403.
 var errIdentityLocked = errors.New("identity is locked")

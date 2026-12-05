@@ -113,6 +113,9 @@ func (p *Provider) AuthCodeURL(state, nonce, challenge string) string {
 
 // Claims are the validated fields PAMv1 reads from the ID token.
 type Claims struct {
+	// Issuer is the verified `iss`: with Subject it is the one identifier of
+	// a person that OpenID Connect promises is stable and unique (Core §5.7).
+	Issuer            string
 	Subject           string
 	PreferredUsername string
 	Roles             []string
@@ -207,7 +210,7 @@ func (p *Provider) verifyIDToken(ctx context.Context, idToken, nonce string) (*C
 	case time.Now().After(time.Unix(c.Exp, 0).Add(60 * time.Second)):
 		return nil, errors.New("oidc: id_token expired")
 	}
-	return &Claims{Subject: c.Sub, PreferredUsername: c.PreferredUsername, Roles: c.Roles, Groups: c.Groups}, nil
+	return &Claims{Issuer: c.Iss, Subject: c.Sub, PreferredUsername: c.PreferredUsername, Roles: c.Roles, Groups: c.Groups}, nil
 }
 
 // publicKey fetches the provider's JWKS and returns the RSA public key whose kid

@@ -394,6 +394,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/users", s.authz(auth.CapManageUsers, pagedList(s.store.ListUsers)))
 	s.mux.Handle("PUT /api/users/{id}", s.authz(auth.CapManageUsers, s.updateUser))
 	s.mux.Handle("DELETE /api/users/{id}", s.authz(auth.CapManageUsers, s.deleteUser))
+	// Which single-sign-on subject holds which name (finding DF): read it, and
+	// release a name when an account was made again at the provider.
+	s.mux.Handle("GET /api/sso-subjects", s.authz(auth.CapManageUsers, s.listSSOSubjects))
+	s.mux.Handle("DELETE /api/sso-subjects/{id}", s.authz(auth.CapManageUsers, s.releaseSSOSubject))
 	// Identity lock and token rotation (Phase 242).
 	s.mux.Handle("POST /api/users/{id}/lock", s.authz(auth.CapManageUsers, s.lockUser))
 	s.mux.Handle("DELETE /api/users/{id}/lock", s.authz(auth.CapManageUsers, s.unlockUser))
