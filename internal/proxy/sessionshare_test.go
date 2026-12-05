@@ -623,3 +623,80 @@ func TestSessionShareJoinRefusesDesktop(t *testing.T) {
 	}
 	t.Fatal("the refusal was not audited with reason:graphical-session")
 }
+
+// TestSessionShareJoinNeedsAFullSignIn proves the join door asks what every
+// other session door asks: is this a full sign-in. A session token issued
+// after a correct password and before the second factor is "nothing else"
+// everywhere; a join never runs admit(), which is where the gateway refuses
+// such a token, and until the 2026-12 review the join's own checks named an
+// unfinished enrolment and a session-MFA ticket and not this one. So a stolen
+// password and an invite were enough to watch, or type into, somebody's live
+// privileged session, with no second factor. The unfinished enrolment is here
+// too: it was refused already, by a check no test held.
+func TestSessionShareJoinNeedsAFullSignIn(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, reason string
+	}{
+		{"the second factor was never given", auth.SessionScopeMFAPending, "reason:mfa-pending"},
+		{"enrolment was never finished", auth.SessionScopeEnroll, "reason:enrollment-incomplete"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+			st := memstore.New()
+			v := mustVault(t)
+			seedTarget(t, st, v, host, port)
+
+			const narrowToken = "bobs-password-only-session"
+			sum := sha256.Sum256([]byte(narrowToken))
+			if err := st.CreateSession(context.Background(), &store.Session{
+				Username: "bob", Role: "user", Scope: tc.scope,
+				TokenHash: hex.EncodeToString(sum[:]), ExpiresAt: time.Now().Add(time.Hour).UTC(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			resolver, err := auth.NewResolver(st, proxyAPIKey, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg, hub, shares := session.NewRegistry(), session.NewHub(), session.NewShareRegistry()
+			px, err := proxy.New(st, v, resolver, proxy.Config{
+				HostKey: mustSigner(t), RecordingDir: t.TempDir(), DialTimeout: 5 * time.Second,
+				Sessions: reg, Live: hub, Shares: shares,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := serveProxy(t, px)
+
+			primary, err := dialProxy(t, addr, "web-01", proxyAPIKey)
+			if err != nil {
+				t.Fatalf("dial proxy (primary): %v", err)
+			}
+			defer primary.Close()
+			go func() { s, _ := primary.NewSession(); s.Output("run") }()
+			sid := waitForSession(t, reg)
+
+			const rawToken = "bobs-share-token"
+			approvedInvite(t, st, sid, "view_control", "internal", "bob", rawToken, time.Minute)
+
+			joiner, err := dialProxy(t, addr, "join:"+rawToken, narrowToken)
+			if err == nil {
+				defer joiner.Close()
+				if _, err := joiner.NewSession(); err == nil {
+					t.Fatal("a session that is not a full sign-in joined a live session")
+				}
+			}
+			if auditHas(t, st, "session.share_joined") {
+				t.Fatal("the join was recorded as made")
+			}
+			if !hasAuditReason(t, st, "session.share_join_denied", tc.reason) {
+				t.Errorf("the refusal was not audited as session.share_join_denied … %s", tc.reason)
+			}
+			// The invite is still good: a refused sign-in spends nothing of bob's.
+			if _, err := st.ConsumeSessionShareInviteByTokenHash(context.Background(), auth.TokenHash(rawToken), time.Now()); err != nil {
+				t.Errorf("the invite was spent by a refused sign-in: %v", err)
+			}
+		})
+	}
+}
