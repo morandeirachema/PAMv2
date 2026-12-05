@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/k8s"
 	"github.com/morandeirachema/pamv2/internal/rotate"
 	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // brokenAudit is a store whose audit trail can be switched off after a test
@@ -130,6 +132,61 @@ func TestAUseThatCannotBeRecordedDoesNotHappen(t *testing.T) {
 		}
 		if fc.newSecret() != "" {
 			t.Fatal("the target's password was changed")
+		}
+	})
+
+	t.Run("the forensics pull after a session", func(t *testing.T) {
+		now := time.Now()
+		up := startAccountScanSSHServer(t, "root", "s3cret", forensicFixture(now))
+		fs := &failAuditStore{Store: memstore.New()}
+		masterKey, err := vault.GenerateMasterKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := vault.New(masterKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := auth.NewResolver(fs, testAPIKey, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := api.New(fs, v, resolver, nil, api.Options{
+			RecordingDir: t.TempDir(), SessionForensics: true, SessionForensicsTimeout: 10 * time.Second,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		target := &store.Target{Name: "web-01", Host: up.host, Port: up.port, OSType: "linux", Protocol: "ssh"}
+		if err := fs.CreateTarget(ctx, target); err != nil {
+			t.Fatal(err)
+		}
+		cred := &store.Credential{TargetID: target.ID, Username: "root", SecretType: store.SecretTypePassword}
+		if err := fs.CreateCredential(ctx, cred); err != nil {
+			t.Fatal(err)
+		}
+		enc, err := v.Encrypt(ctx, "s3cret", store.CredentialAAD(target.ID, cred.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fs.UpdateCredentialSecretEnc(ctx, cred.ID, enc); err != nil {
+			t.Fatal(err)
+		}
+		req := api.SessionForensicsRequest{TargetID: target.ID, CredentialID: cred.ID, Actor: "alice",
+			SessionID: "sess-1", Started: now.Add(-time.Minute), Ended: now}
+
+		fs.fail = true
+		srv.CollectSessionForensics(ctx, req)
+		if n := up.conns.Load(); n != 0 {
+			t.Fatalf("the target was connected to %d time(s) although the use could not be recorded", n)
+		}
+		// With the trail back the pull does happen: the check above is not
+		// satisfied by a pull that never works.
+		fs.fail = false
+		srv.CollectSessionForensics(ctx, req)
+		if up.conns.Load() == 0 {
+			t.Fatal("with the audit trail writable the forensics pull never reached the target")
 		}
 	})
 

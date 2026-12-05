@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -28,6 +29,9 @@ import (
 type accountScanSSHServer struct {
 	host string
 	port int
+	// conns counts the TCP connections the server accepted: how a test asks
+	// whether the target was contacted at all.
+	conns atomic.Int32
 }
 
 func startAccountScanSSHServer(t *testing.T, wantUser, wantPass, passwdOutput string) *accountScanSSHServer {
@@ -54,18 +58,20 @@ func startAccountScanSSHServer(t *testing.T, wantUser, wantPass, passwdOutput st
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
+	h, p, _ := net.SplitHostPort(ln.Addr().String())
+	port, _ := strconv.Atoi(p)
+	srv := &accountScanSSHServer{host: h, port: port}
 	go func() {
 		for {
 			conn, aerr := ln.Accept()
 			if aerr != nil {
 				return
 			}
+			srv.conns.Add(1)
 			go serveAccountScanSSH(conn, cfg, passwdOutput)
 		}
 	}()
-	h, p, _ := net.SplitHostPort(ln.Addr().String())
-	port, _ := strconv.Atoi(p)
-	return &accountScanSSHServer{host: h, port: port}
+	return srv
 }
 
 func serveAccountScanSSH(conn net.Conn, cfg *ssh.ServerConfig, passwdOutput string) {
