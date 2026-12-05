@@ -50,6 +50,19 @@ may reach, write policy, connect a client.
   `allow`, `deny` or `require_approval` (a human decides; the agent collects the result later).
 - **Everything is audited**, with an actor, and the broker's events are hash-chained.
 
+One call, start to finish:
+
+```mermaid
+flowchart LR
+    ag["Agent<br/>any MCP client"] --> o["Origin allowed"] --> au["Agent verified<br/>from its own key"] --> sc["Arguments match<br/>the tool's schema"] --> po{"Policy"}
+    po -- "deny, or no rule matches" --> x["Refused, and recorded"]
+    po -- "require approval" --> pk["Parked<br/>a human decides"]
+    po -- "allow" --> ch["Intent written to the hash chain<br/>(or the call does not run)"]
+    pk -- "approved" --> ch
+    ch --> ex["Executed by PAMvMCP<br/>credential opened just in time"]
+    ex --> rs["Result bounded and recorded,<br/>returned to the agent"]
+```
+
 ## 2. Install and run
 
 **PAMvMCP runs as a container, under Docker or Kubernetes.** Those are the only supported
@@ -421,6 +434,19 @@ holds the PAMvMCP key. And a proof binds an account at the provider to a PAMvMCP
 not make that human's sessions anyone else's business.
 
 ## 6. Inventory: targets, credentials, agents, grants
+
+Four kinds of thing, and how they hang together. An agent reaches a target only
+through a grant, never sees its credential, and always has a human who answers
+for it:
+
+```mermaid
+flowchart LR
+    h["Human<br/>admin · approver · auditor"] -- "owns, and answers for" --> a["Agent"]
+    a -- "grant<br/>(no grant: the target is invisible)" --> t["Target<br/>ssh · postgres · mssql · http<br/>k8s · winrm · mcp"]
+    t -- "has" --> c["Credential<br/>vaulted, never returned"]
+    p["Policy rule"] -. "decides every call<br/>the agent makes" .-> a
+    h -. "approves what a rule<br/>sends to a human<br/>(never the owner)" .-> p
+```
 
 ### 6.1 Targets
 
@@ -2784,6 +2810,26 @@ ever elicited, and never an approval.
 
 ## 10. Approving a parked call
 
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant P as PAMvMCP
+    participant H as Approver (not the agent's owner)
+    A->>P: tools/call, and a rule says require_approval
+    P->>P: the pending call goes into the hash chain
+    P-->>A: pending_approval, a call id and a resume token
+    H->>P: approve or deny, from the console, the API or a signed link
+    P->>P: policy is asked again, then the decision is recorded
+    alt approved
+        P->>P: intent to the chain, then the call runs
+        A->>P: collect_result with the resume token
+        P-->>A: the result
+    else denied or expired
+        A->>P: collect_result
+        P-->>A: refused, with the reason
+    end
+```
+
 ```bash
 curl -s -H "X-API-Key: $ALICE" $PAM/api/approvals
 curl -s -XPOST -H "X-API-Key: $ALICE" $PAM/api/approvals/<call_id>/approve
@@ -3635,6 +3681,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | Three diagrams: one call from start to finish (§1), what is related to what in the inventory (§6), and the approval of a parked call (§10). |
 | 2026-12-05 | A map of the manual at its head: every section and subsection on one screen, each a link. The manual had no table of contents. Nothing else changed. |
 | 2026-12-04 | PAMv2, Phase 0: the development build clones PAMv2 and works from `agentbroker/` (§1). Nothing else in the manual changes: every path and command in it is relative to `agentbroker/`, and `docker compose up --build` already builds with the repository root as its context. |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |

@@ -66,6 +66,48 @@ flowchart LR
     PAM -->|"JIT credential"| T["Target (SSH / WinRM / RDP / PostgreSQL)"]
 ```
 
+**How a session is admitted.** Every session through the gateway, whatever the
+protocol, passes the same checks in the same order and stops at the first that
+says no. Each refusal is written to the audit trail with the name of the check
+that made it, and a check that cannot be made (a lookup fails) refuses too.
+
+```mermaid
+flowchart TB
+    start(["An operator connects<br/>ssh · psql · sqlcmd"]) --> who
+    subgraph who["1 · Who are you"]
+        direction LR
+        a1["A token made for something else<br/>is refused"] --> a2["Your role may connect"] --> a3["Source address"] --> a4["Device posture"] --> a5["On call,<br/>if required"]
+    end
+    who --> what
+    subgraph what["2 · What are you reaching"]
+        direction LR
+        b1["Target and credential found<br/>(nothing decrypted yet)"] --> b2["The protocol is this gateway's,<br/>and allowed"]
+    end
+    what --> may
+    subgraph may["3 · May you"]
+        direction LR
+        c1["Grants and safe membership;<br/>a deny rule wins"] --> c2["Per-session MFA,<br/>if required"] --> c3["A typed reason,<br/>if required"] --> c4["Somebody else's approval,<br/>if required"] --> c5["A vendor's contract"]
+    end
+    may --> d1["4 · Session limit"]
+    d1 --> e1["5 · The session's start is written to the audit trail<br/>(or the session is refused)"]
+    e1 --> f1["6 · The credential is decrypted and injected"]
+    f1 --> done(["A session, recorded"])
+```
+
+The emergency key (§8) skips the source-address, device-posture and on-call
+checks, per-session MFA, the typed reason and the approval, and is never named by
+a deny rule; it still needs the session's start on the audit trail, and every use
+of it is audited as break-glass. The sections
+that configure each check: [source address](#cidrnetwork-source-address-allowlist-phase-118),
+[device posture](#device-aware-access-control-phase-133),
+[on call](#on-call--schedule-aware-access-gating-phase-232),
+[safes](#safes-delegated-access-containers-phase-17) and
+[grants](#credential-level-grants-phase-252),
+[per-session MFA](#per-session-mfa-phase-244),
+[a reason](#a-justification-before-connecting-phase-301),
+[approval](#level-tiered-and-direct-manager-approval-phase-256),
+[vendors](#third-party-vendor-access-phase-29).
+
 ---
 
 ## 2. Prerequisites
@@ -914,6 +956,16 @@ change. Ask again a moment later. The same answer is given when two other
 checkouts or check-ins are already running on that replica: each holds a
 database connection while it rotates, and the limit keeps them from taking
 them all.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Leased: checkout, audited before the secret is handed over
+    Leased --> Leased: extend, up to the ceiling
+    Leased --> Rotating: check-in, or the lease expires
+    Rotating --> Returned: the secret is rotated
+    Rotating --> Leased: rotation failed, so the lease stays open and is retried
+    Returned --> [*]
+```
 
 The one lease that closes without a rotation belongs to a credential nothing can
 rotate (no rotator for its protocol, or a kind of secret rotation does not
@@ -4155,6 +4207,23 @@ curl -X POST https://PAM_HOST/api/breakglass/unseal -d '{"share":"<hex-share>"}'
 # → {"token":"pamt_…","role":"admin","expires_at":"…"}
 ```
 
+```mermaid
+sequenceDiagram
+    participant C1 as Custodian 1
+    participant C2 as Custodian 2
+    participant C3 as Custodian 3
+    participant P as pam-server
+    Note over P: holds only the SHA-256 of the key
+    C1->>P: POST /api/breakglass/unseal with a share
+    P-->>C1: collected 1, needed 3
+    C2->>P: a share
+    P-->>C2: collected 2, needed 3
+    C3->>P: a share
+    P->>P: rebuild the key and compare its hash
+    P-->>C3: an administrator session that expires by itself
+    Note over P: every unseal and every request after it is audited, and alerted
+```
+
 The reconstructed key is verified against the configured hash; a valid quorum
 yields a **short-lived admin session** (`PAM_BREAK_GLASS_TTL_MIN`, default 15 min)
 that auto-expires. Every unseal and every subsequent break-glass request is
@@ -4280,6 +4349,24 @@ confidentiality of the data keys.
 ## 9. Logs & audit
 
 PAMv1 produces **two** independent streams — keep them both:
+
+Around those two streams, this is everything that ends up as evidence and where
+it lives:
+
+```mermaid
+flowchart LR
+    s["A session<br/>SSH · database · desktop"] --> rec["Recording<br/>a file in PAM_RECORDING_DIR"]
+    c["A brokered command<br/>WinRM · Kubernetes"] --> tr["Transcript<br/>same directory"]
+    s --> au
+    c --> au
+    m["Anything an administrator<br/>or the system changes"] --> au[("Audit trail<br/>in the database")]
+    rec -. "its SHA-256" .-> au
+    tr -. "its SHA-256" .-> au
+    au --> chain["Hash chain and signed head<br/>when PAM_AUDIT_HMAC_KEY is set"]
+    au --> siem["Your SIEM<br/>syslog, or OCSF export"]
+    au --> rep["Reports · the NIS2 report ·<br/>certification campaigns"]
+    p["The process itself"] --> log["Operational log<br/>stdout"]
+```
 
 ### 9.1a Login banner and recording consent (Phase 276)
 
@@ -6379,6 +6466,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **Four diagrams.** §1: how a session is admitted, the gateway's checks in the order the code makes them. §6: the life of a checkout lease. §8: a quorum unseal. §9: what ends up as evidence and where it lives. |
 | 2026-12-05 | **Four-eyes ignores how a name is spelled; a local name is taken whatever its capitals.** §7: the requester-is-not-the-approver rules compare people, not text; creating a user whose name differs from an existing one only in case is a `409`; a name with a space at either end is a `422`. |
 | 2026-12-05 | **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.** §7: the table of what is matched ignoring case (everything that refuses) and what is matched exactly (everything that admits). |
 | 2026-12-05 | **Find it by what you are doing.** Under *Contents*: every subsection of the guide, once, grouped by the task it serves rather than by the section it happens to sit in (ten groups). Nothing was moved or renamed, so every existing link still lands. |
