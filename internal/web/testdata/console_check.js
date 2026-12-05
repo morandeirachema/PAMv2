@@ -517,6 +517,18 @@ const screens = [
     }),
   },
   {
+    // Which single sign-on subject holds which name: every cell is bounded,
+    // an issuer URL and a subject included, since neither has a natural limit.
+    name: "ssosubjects",
+    src: /\n {6}ssosubjects\(\) \{\n[\s\S]*?\n {6}\},\n/,
+    state: (long) => ({
+      ssoSubjects: [
+        { id: long ? BIG : 1, username: long ? LONGNAME : "alice@contoso.com", source: "oidc", issuer: long ? LONG : "https://login.example/v2.0", subject: long ? LONG : "u-1", first_seen: "2026-12-05T09:00:00Z", last_seen: "2026-12-05T10:00:00Z" },
+        { id: long ? BIG : 2, username: long ? LONGNAME : "bob@contoso.com", source: "oidc", issuer: long ? LONG : "https://login.example/v2.0", subject: long ? LONG : "u-2", first_seen: "2026-12-05T09:00:00Z", last_seen: "2026-12-05T10:00:00Z" },
+      ],
+    }),
+  },
+  {
     // Phase 275: restriction rules. The pattern is class="detail" (a regex
     // can be anything); every other cell is bounded.
     name: "restrictions",

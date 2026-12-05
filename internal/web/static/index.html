@@ -465,6 +465,7 @@
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
+  let ssoSubjects = [];  // which single sign-on subject holds which name (menu 42)
   let restrictions = []; // Phase 275: per-subject restriction rules (command patterns, transfer sizes)
   let banners = { login: "", session: "" }; // Phase 276: the login banner (sign-on) and the session notice (desktop consent)
   let quarantine = []; // Phase 159: quarantined agent identities (agent-key name, or a full SPIFFE ID)
@@ -1129,6 +1130,12 @@
     try { [endpointAgents, targets] = await Promise.all([api("GET", "/api/endpoint-agents"), apiAll("/api/targets").catch(() => targets)]); }
     catch (e) { if (e.status === 404) say("ENDPOINT AGENTS ARE DISABLED (set PAM_ENDPOINT_AGENTS_ENABLED=true)."); }
     go("endpointagents");
+  }
+  // Which single sign-on subject holds which name (menu 42).
+  async function openSSOSubjects() {
+    ssoSubjects = [];
+    try { ssoSubjects = await api("GET", "/api/sso-subjects"); } catch (e) { say("CPF9999: " + e.message, true); }
+    go("ssosubjects");
   }
   // Phase 275: per-subject restriction rules (menu 35).
   async function openRestrictions() {
@@ -2034,6 +2041,7 @@ ${fkeys("")}
           line(39, can("read_audit"), "Work with recording collections (evidence for a case)") +
           line(40, true, "My recording collections (recordings shared with you)") +
           line(41, can("read_inventory"), "Work with credential groups (one shared secret, rotated together)") +
+          line(42, can("manage_users"), "Work with single sign-on names (who holds which)") +
           "90. Sign off\n";
         term.innerHTML = `${head("PAMMAIN", "PAMV1 Main Menu")}
 Select one of the following:
@@ -2066,6 +2074,7 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "39": openRecCollections,
             "40": openMyCollections,
             "41": openCredGroups,
+            "42": openSSOSubjects,
             "90": signoff,
           };
           if (routes[c]) { try { await routes[c](); } catch (e) { say("CPF9999: " + e.message, true); render(); } }
@@ -3388,6 +3397,35 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
       // Menu 35 — restriction rules (Phase 275): what a user or role may not
       // do inside a session, per sub-protocol — a regex over the command, or
       // an SFTP size rule; kill ends the session, notify records the match.
+      ssosubjects() {
+        back = "main";
+        const canManage = can("manage_users");
+        term.innerHTML = `${head("PAMWRKSSO", "Work with Single Sign-On Names")}
+An OIDC user is named by a claim the provider does not promise is unique. The first provider
+subject to sign in under a name holds it; anybody else presenting it is refused (NAME_TAKEN).
+Release a name when an account was made again at the provider: the next subject to sign in
+under it takes it. A release is recorded in the audit trail before it is made.
+Type options, press Enter.  <span class="cyan">${canManage ? "4=Release" : "(read-only role)"}</span>
+
+<form id="f-list"><table>
+<tr><th>Opt</th><th>ID</th><th>Name</th><th>Source</th><th>Issuer</th><th>Subject</th><th>First seen</th><th>Last seen</th></tr>
+${ssoSubjects.map((b) => `<tr><td>${canManage ? opt(b.id) : "  "}</td><td>${cell(String(b.id), 5)}</td><td class="white">${cell(b.username, 26)}</td><td>${cell(b.source, 6)}</td><td>${cell(b.issuer, 28)}</td><td>${cell(b.subject, 22)}</td><td class="cyan">${fmtTime(b.first_seen)}</td><td class="cyan">${fmtTime(b.last_seen)}</td></tr>`).join("")}
+</table>${ssoSubjects.length ? "" : `<div class="cyan indent">(No name is held yet. A name is taken at its first OIDC sign-in.)</div>`}
+<input type="submit" hidden></form>
+${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
+        document.getElementById("f-list").onsubmit = async (ev) => {
+          ev.preventDefault();
+          try {
+            for (const b of ssoSubjects) {
+              const o = optVal(ev.target, b.id);
+              if (o === "4" && canManage) { await api("DELETE", `/api/sso-subjects/${b.id}`); say(`NAME ${b.id} RELEASED.`); }
+              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
+            }
+            await openSSOSubjects();
+          } catch (e) { say("CPF9999: " + e.message, true); render(); }
+        };
+      },
+
       restrictions() {
         back = "main";
         const canManage = can("manage_users");
@@ -5947,7 +5985,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
