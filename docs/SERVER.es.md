@@ -84,6 +84,27 @@ ejecútalo, aprende de él, pero no le confíes secretos reales.
 
 🔎 **Resumen interactivo:** [página del proyecto](https://claude.ai/code/artifact/b9f19443-5ad1-42d2-955f-e43ca17ac542) — qué funciona, arquitectura y hoja de ruta de un vistazo &nbsp;·&nbsp; 📖 **[Read it in English →](SERVER.md)**
 
+**En esta página**
+
+- [TL;DR](#tldr)
+- [Documentación](#documentación)
+- [Arquitectura](#arquitectura)
+- [Cómo funciona la inyección just-in-time](#cómo-funciona-la-inyección-just-in-time)
+- [Qué funciona hoy](#qué-funciona-hoy)
+- [Roles, usuarios y perfiles](#roles-usuarios-y-perfiles)
+- [Conectar por el proxy (inyección JIT)](#conectar-por-el-proxy-inyección-jit)
+- [Hoja de ruta](#hoja-de-ruta)
+- [Cobertura frente al PAM comercial (CyberArk, Wallix, …)](#cobertura-frente-al-pam-comercial-cyberark-wallix-)
+- [Inicio rápido](#inicio-rápido)
+- [Configuración](#configuración)
+- [Verificar una release](#verificar-una-release)
+- [Procedimiento break-glass](#procedimiento-break-glass)
+- [Modelo de seguridad y endurecimiento](#modelo-de-seguridad-y-endurecimiento)
+- [Entornos OT / industriales](#entornos-ot--industriales)
+- [NIS2](#nis2)
+- [Desarrollo](#desarrollo)
+- [Licencia](#licencia)
+
 ## Documentación
 
 **[📚 Centro de documentación](README.md)** — documentos vivos con rutas de

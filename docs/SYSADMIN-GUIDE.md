@@ -28,6 +28,19 @@ api() { curl -fsS -H "X-API-Key: $KEY" "$@"; }   # tiny helper used below
 
 ---
 
+**On this page**
+
+- [1. The problem PAM solves](#1-the-problem-pam-solves)
+- [2. The one big idea: the operator never holds the credential](#2-the-one-big-idea-the-operator-never-holds-the-credential)
+- [3. The parts of the system](#3-the-parts-of-the-system)
+- [4. How a privileged session actually works](#4-how-a-privileged-session-actually-works)
+- [5. Under the hood — ciphering, connections & the target handshake](#5-under-the-hood--ciphering-connections--the-target-handshake)
+- [6. Day-to-day operations (the runbook)](#6-day-to-day-operations-the-runbook)
+- [7. The safety nets (know these exist)](#7-the-safety-nets-know-these-exist)
+- [8. Running it for real — the short version](#8-running-it-for-real--the-short-version)
+- [9. Mental-model cheat-sheet](#9-mental-model-cheat-sheet)
+- [10. Change log](#10-change-log)
+
 ## 1. The problem PAM solves
 
 Think about how privileged access usually works without a PAM:

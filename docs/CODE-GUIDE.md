@@ -17,6 +17,29 @@
 
 ---
 
+**On this page**
+
+- [0. How to read this guide](#0-how-to-read-this-guide)
+- [0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
+- [1. The big picture](#1-the-big-picture)
+- [2. Bootstrapping — `cmd/pam-server/main.go`](#2-bootstrapping--cmdpam-servermaingo)
+- [3. Cross-cutting foundations](#3-cross-cutting-foundations)
+- [4. The REST API & portal (`internal/api`, `internal/web`)](#4-the-rest-api--portal-internalapi-internalweb)
+- [5. The session proxy — the heart of the system (`internal/proxy`)](#5-the-session-proxy--the-heart-of-the-system-internalproxy)
+- [6. Identity & authentication](#6-identity--authentication)
+- [7. Credential lifecycle (`internal/rotate`, `lifecycle_handlers.go`, `scheduler.go`)](#7-credential-lifecycle-internalrotate-lifecycle_handlersgo-schedulergo)
+- [8. Zero Standing Privilege (Phase 22 — `internal/sshca`)](#8-zero-standing-privilege-phase-22--internalsshca)
+- [9. Privileged threat analytics (Phase 23 — `internal/analytics`)](#9-privileged-threat-analytics-phase-23--internalanalytics)
+- [10. The AI-agent access broker (Phase 13 — `internal/{policy,broker,agentid,auditchain,mcp}`)](#10-the-ai-agent-access-broker-phase-13--internalpolicybrokeragentidauditchainmcp)
+- [10a. Application-secrets API (Phase 24, Tier-4 — `app_secrets_handlers.go`)](#10a-application-secrets-api-phase-24-tier-4--app_secrets_handlersgo)
+- [11. Break-glass (Phase 1 + Phase 6)](#11-break-glass-phase-1--phase-6)
+- [12. Secret sourcing & the KEK backends](#12-secret-sourcing--the-kek-backends)
+- [13. Compliance & governance](#13-compliance--governance)
+- [14. Testing philosophy](#14-testing-philosophy)
+- [15. Security invariants (do not regress)](#15-security-invariants-do-not-regress)
+- [16. Build / run / deploy quick reference](#16-build--run--deploy-quick-reference)
+- [17. Change log](#17-change-log)
+
 ## 0. How to read this guide
 
 If you are new to the codebase, read §1 (the big picture) and §2 (bootstrapping),

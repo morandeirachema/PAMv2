@@ -14,6 +14,17 @@ review activity. If you deploy or administer PAMv1, see the
 
 ---
 
+**On this page**
+
+- [1. What PAMv1 does for you](#1-what-pamv1-does-for-you)
+- [2. Your role decides what you can do](#2-your-role-decides-what-you-can-do)
+- [3. How you sign in](#3-how-you-sign-in)
+- [4. Using the portal](#4-using-the-portal)
+- [5. Connecting to a target (the main event)](#5-connecting-to-a-target-the-main-event)
+- [6. Reviewing activity (auditor / approver)](#6-reviewing-activity-auditor--approver)
+- [7. Troubleshooting](#7-troubleshooting)
+- [8. Change log](#8-change-log)
+
 ## 1. What PAMv1 does for you
 
 PAMv1 lets you connect to a server **without ever holding its password**. You

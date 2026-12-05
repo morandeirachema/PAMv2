@@ -80,6 +80,27 @@ with real secrets.
 
 🔎 **Live overview:** [interactive project page](https://claude.ai/code/artifact/a1b34e5b-cd84-4fc7-8389-ebb1897495f7) — what works, architecture and roadmap at a glance &nbsp;·&nbsp; 📖 **[Léelo en español →](SERVER.es.md)**
 
+**On this page**
+
+- [TL;DR](#tldr)
+- [Documentation](#documentation)
+- [Architecture](#architecture)
+- [How just-in-time injection works](#how-just-in-time-injection-works)
+- [What works today](#what-works-today)
+- [Roles, users & profiles](#roles-users--profiles)
+- [Connect through the proxy (JIT injection)](#connect-through-the-proxy-jit-injection)
+- [Roadmap](#roadmap)
+- [Coverage vs. commercial PAM (CyberArk, Wallix, …)](#coverage-vs-commercial-pam-cyberark-wallix-)
+- [Quickstart](#quickstart)
+- [Configuration](#configuration)
+- [Verifying a release](#verifying-a-release)
+- [Break-glass procedure](#break-glass-procedure)
+- [Security model & hardening](#security-model--hardening)
+- [OT / industrial environments](#ot--industrial-environments)
+- [NIS2](#nis2)
+- [Development](#development)
+- [License](#license)
+
 ## Documentation
 
 **[📚 Documentation hub](README.md)** — living docs with reading paths by

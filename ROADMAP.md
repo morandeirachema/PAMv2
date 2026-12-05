@@ -213,11 +213,12 @@ its part of the code is next touched, or as a phase of its own.
   ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)); the agent broker's
   compose also mounts its volume at `/var/lib/postgresql`, as the 18+ images require.
 - **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX): a
-  directory or RADIUS server that matches sign-in names more loosely than case and surrounding
-  spaces (an accent-insensitive collation, say) would still let one account be several users.
-  Whether a given directory does is not something this repository's CI can check, and closing
-  it for good means naming a person from the directory's own entry instead of from what was
-  typed, which renames existing users and needs a migration.
+  person is identified by the exact text of a name, and the places that write that text do
+  not agree on its spelling. A directory or RADIUS sign-in arrives in lower case; a local or
+  SCIM-created user row, a grant, a deny grant and a restriction rule keep whatever capitals
+  they were typed with, and then do not match it. The fix is one decision (user names are
+  case-insensitive identities, stored in one canonical form, taken from the directory's own
+  entry where there is one), and it renames existing rows: a migration, so a phase.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).

@@ -10,6 +10,18 @@
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
+**On this page**
+
+- [1. Purpose and the one idea](#1-purpose-and-the-one-idea)
+- [2. Actors and trust zones](#2-actors-and-trust-zones)
+- [3. Components (responsibility view)](#3-components-responsibility-view)
+- [4. Identities and roles](#4-identities-and-roles)
+- [5. The two brokering modes](#5-the-two-brokering-modes)
+- [6. Data flows](#6-data-flows)
+- [7. Policy model](#7-policy-model)
+- [8. Deployment shapes](#8-deployment-shapes)
+- [9. Change log](#9-change-log)
+
 ## 1. Purpose and the one idea
 
 PAMvMCP is a Privileged Access Management system whose **only requesters are AI agents**. An

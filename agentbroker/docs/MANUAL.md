@@ -4,7 +4,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-04 · Reflects: Phases 0–69 (v0.1.70), and PAMv2's Phase 0. Every section is live. Paths and commands are relative to `agentbroker/`.
+> Last updated: 2026-12-05 · Reflects: Phases 0–69 (v0.1.70), and PAMv2's Phase 0. Every section is live. Paths and commands are relative to `agentbroker/`.
 
 This is the administrator's and operator's manual: how to install PAMvMCP, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -12,6 +12,28 @@ decides what the agent may do, point an MCP client at it, approve what needs a h
 the audit trail. For *why* it is built this way read the
 [High-Level Architecture](ARCHITECTURE-HIGH-LEVEL.md); for the engineer's map read the
 [Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md).
+
+## The whole manual on one screen
+
+Thirteen sections; the long ones are listed by what is in them. In order, they are also the
+order to do things in the first time: install, configure, sign in, add people, add what agents
+may reach, write policy, connect a client.
+
+| Section | In it |
+|---|---|
+| [1. The mental model in one minute](#1-the-mental-model-in-one-minute) | (one section) |
+| [2. Install and run](#2-install-and-run) | (one section) |
+| [3. Configuration](#3-configuration) | (one section) |
+| [4. Authenticating as a human](#4-authenticating-as-a-human) | [The console](#41-the-console) |
+| [5. Humans: users, roles, approver groups](#5-humans-users-roles-approver-groups) | [The subjects a human signs in with](#51-the-subjects-a-human-signs-in-with) · [Proving a binding by signing in](#52-proving-a-binding-by-signing-in) |
+| [6. Inventory: targets, credentials, agents, grants](#6-inventory-targets-credentials-agents-grants) | [Targets](#61-targets) · [Credentials](#62-credentials) · [Agents](#63-agents) · [Workload identity: agents without a key](#631-workload-identity-agents-without-a-key) · [OAuth 2.1 for MCP clients](#632-oauth-21-for-mcp-clients) · [Discovering agents on Kubernetes](#633-discovering-agents-on-kubernetes) · [The human behind a session: `delegation: user`](#634-the-human-behind-a-session-delegation-user) · [Signals from the identity provider: OpenID Shared Signals](#635-signals-from-the-identity-provider-openid-shared-signals) · [Credentials that are not bearers: DPoP](#636-credentials-that-are-not-bearers-dpop) · [Grants](#64-grants) · [Running a command: `ssh_exec`](#65-running-a-command-ssh_exec) · [Hosts without passwords: SSH certificates](#651-hosts-without-passwords-ssh-certificates) · [Querying a database: `db_query`](#66-querying-a-database-db_query) · [What comes back is scrubbed: result redaction](#67-what-comes-back-is-scrubbed-result-redaction) · [Just-in-time access: `request_access` and `release_access`](#68-just-in-time-access-request_access-and-release_access) · [Risk signals and automatic suspension](#69-risk-signals-and-automatic-suspension) · [Access reviews](#610-access-reviews) · [Delegation chains: `delegate`](#611-delegation-chains-delegate) · [Calling an HTTP API: `http_call`](#612-calling-an-http-api-http_call) · [Ephemeral database roles: no standing login](#613-ephemeral-database-roles-no-standing-login) · [Rotating a password on the target](#614-rotating-a-password-on-the-target) · [Kubernetes: `k8s_get`, `k8s_logs`, `k8s_rollout_restart`](#615-kubernetes-k8s_get-k8s_logs-k8s_rollout_restart) · [Windows: `winrm_exec`](#616-windows-winrm_exec) · [SQL Server: `db_query` on an `mssql` target](#617-sql-server-db_query-on-an-mssql-target) · [What each agent uses: activity, least privilege, idle agents](#618-what-each-agent-uses-activity-least-privilege-idle-agents) |
+| [7. Policy](#7-policy) | [Rehearsing a policy change](#71-rehearsing-a-policy-change) · [Policy across calls](#72-policy-across-calls) · [An external decision point](#73-an-external-decision-point) |
+| [8. Audit](#8-audit) | [Session recording: what the agent was shown](#81-session-recording-what-the-agent-was-shown) · [Streaming the trail to a SIEM](#82-streaming-the-trail-to-a-siem) · [Evidence packs and posture](#83-evidence-packs-and-posture) |
+| [9. Connecting an MCP client](#9-connecting-an-mcp-client) | [Your assistant on PAMvMCP: the read-only administration MCP](#91-your-assistant-on-pamvmcp-the-read-only-administration-mcp) · [What a standard client can and cannot do](#92-what-a-standard-client-can-and-cannot-do) · [A client that speaks Tasks, and one that can open a URL](#93-a-client-that-speaks-tasks-and-one-that-can-open-a-url) |
+| [10. Approving a parked call](#10-approving-a-parked-call) | [Stopping everything: the kill switch](#101-stopping-everything-the-kill-switch) · [Deciding from chat: cards and decision links](#102-deciding-from-chat-cards-and-decision-links) · [Stopping one target](#103-stopping-one-target) · [Stopping one run](#104-stopping-one-run) · [Approving a plan, not each call](#105-approving-a-plan-not-each-call) · [Asking an approver on their authenticator](#106-asking-an-approver-on-their-authenticator) |
+| [11. Fronting an upstream MCP server](#11-fronting-an-upstream-mcp-server) | [An upstream that needs a login: `oauth_login`](#111-an-upstream-that-needs-a-login-oauth_login) |
+| [12. Operations](#12-operations) | (one section) |
+| [13. Troubleshooting](#13-troubleshooting) | (one section) |
 
 ## 1. The mental model in one minute
 
@@ -3613,6 +3635,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | A map of the manual at its head: every section and subsection on one screen, each a link. The manual had no table of contents. Nothing else changed. |
 | 2026-12-04 | PAMv2, Phase 0: the development build clones PAMv2 and works from `agentbroker/` (§1). Nothing else in the manual changes: every path and command in it is relative to `agentbroker/`, and `docker compose up --build` already builds with the repository root as its context. |
 | 2026-12-01 | Phase 60 (v0.1.61): §6.15 no standing token (`k8s_token_request`: a minting service account's token, a token per call through TokenRequest, `k8s.token_issued`); §6.17 a login per call on SQL Server (`ephemeral_role`, pending drops and their sweep, `db.login_dropped`). |
 | 2026-12-01 | Phase 69 (v0.1.70), the review of Phases 62–68: `PAM_MCP_URL` (§3, §6.3.6: the address a proof of possession is held to, never the `Host` header, gap G78); §7.3 a call the decision point gave no answer about is recorded as stopped and no risk score counts it (G75); §11.1 the IPv6 ranges the fetch guard refuses (G77). |
