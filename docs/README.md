@@ -1,6 +1,6 @@
 # PAMv2 — documentation
 
-> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [PAMv1's changelog](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
+> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [PAMv1's changelog](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha. The server is feature-complete
 > against PAMv1's [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own
@@ -167,6 +167,7 @@ Keep the set reading as one product:
 
 | Date | Change |
 |---|---|
+| 2026-12-05 | **Every README is held to one standard, by a test.** `TestEveryREADMEIsAProductPage` (`internal/releasedocs`): at a glance, a diagram, the status said plainly, a way to check or a checklist; and the sixteen directories people start from each have one. Four were missing and are written (`deploy/`, the Helm chart, the Terraform modules, the agent broker's `deploy/`); the deploy table above lists them. |
 | 2026-12-04 | **Hub restructured to be read, not studied.** A map of the four places the documentation lives (Mermaid), the path picker first and now for both programs, every document in a table, the deploy directories folded into "Every document", and the living-documents rules moved under "Keeping these documents current" ahead of the house style. No rule changed and the house-style numbering is the same. |
 | 2026-12-04 | **PAMv2, Phase 0.** This hub now covers the repository PAMv1 became: a "Where everything is" section (the product's documents at the root, the wiki, the server's documents here, the agent broker's under `agentbroker/docs/`). PAMv1's README, roadmap and changelog moved to `SERVER.md` / `SERVER.es.md` and `history/`; every link was rewritten and `TestMarkdownLinksResolve` now follows them all. House style: rule 1 (a new document is `# PAMv2 — …`), rule 7 (where the roadmaps are; the wiki's links), rule 8 (the name is PAMv2; `TestProjectNameCasing` gates `pamv2` and `pamv1`). The two overview artifacts describe PAMv1 at v0.0.82 and left the living set. Maturity: PAMv2 is **alpha**, so this hub's banner and rule 4 say Alpha (they said Beta since 2026-07-28); `TestMaturityIsAlpha` holds every banner to it. A note under "Where everything is" says what a bare README, ROADMAP, CHANGELOG or phase number means in these documents. |
 | 2026-12-04 | Phase 316 (v0.0.82): every `Reflects:` header, both READMEs' ranges and the banner through 316; the release token above; both READMEs' "what is left" restated and the Spanish tier summary brought through Tier 14; README Tier 14 corrected (the MCP gateway is a standing scope decision, not a row). |
