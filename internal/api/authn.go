@@ -86,6 +86,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.signInNameRefused(r.Context(), principal.Name, "password", r.RemoteAddr) {
+		writeError(w, http.StatusForbidden, "this account's name cannot be used with PAMv1; ask an administrator")
+		return
+	}
+
 	enr, mfaErr := s.store.GetMFAEnrollment(r.Context(), principal.Name)
 	if mfaErr != nil && !errors.Is(mfaErr, store.ErrNotFound) {
 		// A store error must not silently downgrade a confirmed-MFA user to
@@ -200,6 +205,38 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		"role":       principal.Role,
 		"expires_at": sess.ExpiresAt,
 	})
+}
+
+// signInNameRefused reports whether the name a sign-in source handed over is
+// one no person may have (validPersonName), and if so records the refusal. It
+// is asked by every route that turns an outside name into a session: the
+// password sign-in (a directory, Entra, RADIUS), the OIDC callback and the SAML
+// consumer.
+//
+// Phase 77 put the naming rule on every route that creates a name, because a
+// colon or a control character in one becomes forged fields in the audit rows
+// that mention it. A sign-in creates nothing and was held to nothing: the name
+// came from the directory's attribute or the provider's claim as it was, became
+// the actor of everything the person did, and was written into other people's
+// rows as `requester:`, `approver:`, `invitee:`. Whoever controls that
+// attribute at the provider controlled those rows; and a person the provider
+// calls `break-glass` or `system` acted under PAMv1's own names. Refused here,
+// before anything is minted.
+//
+// It is not in issueSessionBound, where every session passes, because that
+// also mints for the two built-in principals themselves: an unsealed
+// emergency session, and a ticket or a terminal token the bootstrap key asks
+// for.
+func (s *Server) signInNameRefused(ctx context.Context, name, source, remote string) bool {
+	err := validPersonName(name)
+	if err == nil {
+		return false
+	}
+	s.log.Warn("sign-in refused: the name cannot be used", "user", auditField(name, 64), "source", source, "why", err.Error(), "remote", remote)
+	// The name is the thing being refused, so it is bounded and quoted on its
+	// way into the row, as a failed login's is.
+	s.auditAs(ctx, auditField(name, 64), "login.failed", "reason:invalid-name source:"+source+" remote:"+remote)
+	return true
 }
 
 // errIdentityLocked is returned by issueSessionTTL for a locked local user

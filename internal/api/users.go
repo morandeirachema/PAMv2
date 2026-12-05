@@ -105,7 +105,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "cannot assign a role or profile with capabilities you do not hold")
 		return
 	}
-	if !checkName(w, "username", in.Username) {
+	if !checkPersonName(w, "username", in.Username) {
 		return
 	}
 	if err := auth.ValidateCIDRList(in.IPAllowlist); err != nil {
