@@ -6,7 +6,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-04 · Reflects: Phases 0–69 shipped (v0.1.70), and PAMv2's Phase 0, which moved this tree and changed nothing it describes. Items marked
+> Last updated: 2026-12-05 · Reflects: Phases 0–69 shipped (v0.1.70), and PAMv2's Phase 0, which moved this tree and changed nothing it describes. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 **On this page**
@@ -2997,6 +2997,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | **The bootstrap key is held and compared as a digest (G79).** `auth.Resolver` kept `PAM_API_KEY` and compared a presented key to it byte for byte, which returns at once on a different length. It now keeps the key's SHA-256 and compares digests, as the server's resolver does. No setting, schema, wire format or audit action changed. |
 | 2026-12-04 | **PAMv2, Phase 0 — this tree joins PAMv2.** No package, schema, wire format, setting or audit action changed. PAMvMCP is now the `agentbroker/` tree of PAMv2: its packages are `github.com/morandeirachema/pamv2/agentbroker/internal/…` in one module with the server, `go.mod` is at the repository root (§1), the image builds with the repository root as context, and its CI jobs are `broker-test`, `broker-pgstore`, `broker-mssql`, `broker-image` and `broker-manifests` in the root workflow. `internal/repodocs` finds this tree's documents under `agentbroker/`. |
 | 2026-12-01 | **Phase 69 (v0.1.70).** The review of Phases 62–68, gaps G75–G78, one commit each. `broker.unjudged` records a call nobody could judge as stopped (§2.42, §2.46); `broker.NeedsLogin`/`LoginNeeded` replace the reading of a reason's text (§2.44); `netguard.Class` classes five IPv6 ranges as reserved (§2.41); `doorURL` is `PAM_OAUTH_RESOURCE`, `PAM_MCP_URL` or a loopback request's own address, and one new variable, `PAM_MCP_URL` (§2.43, invariant 57). No migration (`0053` unused), no route, no action. |
 | 2026-12-01 | **Phase 68 (v0.1.69).** An external decision point (§2.46, §5 `policy.pdp_denied`/`policy.pdp_unreachable`, `pdp:` and `pdp_request:` on chain rows, §6 invariant 60, five `PAM_AUTHZEN_*` variables). New `internal/authzen` (`Client.Evaluate`, `ValidURL`, metadata), `broker/external.go` (`WithDecisionPoint`, `external`, `question`, `ErrDecisionPoint`, `refusalOf`), `policy.Decision.External`, `refusedNow` returns the second answer. No migration. |

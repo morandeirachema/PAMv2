@@ -5,7 +5,7 @@
 > 🟢 **Living document** — a finding is added when it is found and marked closed in the same
 > change that closes it (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–69 (v0.1.70); G74, found while building Phase 62, shipped with it; the review of Phases 62–68 found G75–G78, closed in Phase 69; every finding below is closed. **Audit of 2026-10-19:** two
+> Last updated: 2026-12-05 · Reflects: Phases 0–69 (v0.1.70); G79, found reading the tree after the merge into PAMv2, closed in the same change; G74, found while building Phase 62, shipped with it; the review of Phases 62–68 found G75–G78, closed in Phase 69; every finding below is closed. **Audit of 2026-10-19:** two
 > independent read-only reviews (the agent-facing path; persistence, HA, operations and the
 > administration surface) plus tooling (`govulncheck`, `gosec` at every confidence,
 > per-function coverage). Every finding below was verified against the code before it was
@@ -1744,10 +1744,32 @@ name, and sets neither variable must set `PAM_MCP_URL`. Proof:
 with the address set, a proof for it is good whatever the request says of itself, and one for
 where the request arrived is not) and `config.TestMCPURL`. The first fails on the code before.
 
+## Found reading the tree after the merge (2026-12-05)
+
+The first reading of this tree as part of PAMv2, with the questions that had just found nine
+defects in the server: where is a vaulted secret opened and used before anything durable says
+so, how are keys compared, and what names a person. Every place this tree opens a secret is
+already inside a tool call whose intent is in the chain first, behind `mustAudit`, behind a
+row in a queue, or is the custody of a key that reaches no target; a human is named by a local row or by an issuer and subject, never by typed
+text. One comparison did not hold.
+
+### G79. The bootstrap key was compared as it stood, and the comparison showed its length — closed (PAMv2, after Phase 0)
+
+Low. `auth.Resolver` kept `PAM_API_KEY` in memory and compared a presented key to it with
+`subtle.ConstantTimeCompare`, which is constant in the *contents* of two equal-length inputs
+and returns at once when their lengths differ. A caller could therefore tell, by timing,
+whether a guess had the right length. The server's resolver had met this already and compares
+SHA-256 digests; of two copies the stronger wins. **Closed:** the resolver keeps the key's
+digest, not the key, and compares the digest of what is presented
+(`TestResolverKeepsNoBootstrapKey`). The floor of sixteen characters and the throttle on
+failed authentication (G5) were already what stood between a caller and the key; this removes
+the one thing the comparison itself gave away.
+
 ## Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | Reading the tree after the merge into PAMv2: G79 (Low), closed in the same change. Nothing else found by the three questions the server's review had just asked of itself. |
 | 2026-12-01 | Review of Phases 62–68 (Phase 69, v0.1.70): G75 (Medium), G78 (Low), G76 and G77 (Hardening), each reproduced by a probe and closed in a commit of its own. |
 | 2026-12-01 | Phase 68 (v0.1.69) records no gap; Phases 62–68 have had no review, which is Phase 69's. |
 | 2026-12-01 | Phase 67 (v0.1.68) records no gap; Phases 62–67 have had no review, which is Phase 69's. |

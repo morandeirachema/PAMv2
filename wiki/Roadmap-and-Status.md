@@ -69,10 +69,11 @@ and the binary are last because they are the surface over all of it.
   moves by dump and restore; the procedure is in the
   [Docker deployment notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
 - One finding of the December 2026 review of the server is open (CX in its
-  [self-audit](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md)): a
-  person is matched to grants, locks and rules by the exact spelling of a name, and a
-  directory sign-in is always lower-case. Until user names are stored in one canonical form
-  (a migration), write them in lower case everywhere.
+  [self-audit](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md)):
+  a grant is matched to a person by the exact spelling of a name, and a directory sign-in is
+  always lower-case. Locks, deactivations and deny rules ignore the spelling already. Until
+  user names are stored in one canonical form (a migration), type them in lower case in
+  grants and safe memberships.
 - The server's own backlog: feature rows not yet built in its comparison with commercial
   products, and one flaky test under investigation.
 - The agent broker's strictest SQL Server TLS modes have not been run against a real server.
