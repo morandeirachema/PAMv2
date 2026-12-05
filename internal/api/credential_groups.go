@@ -68,6 +68,11 @@ func (s *Server) loadGroupMembers(ctx context.Context, g *store.CredentialGroup)
 		if co, err := s.store.GetActiveCheckout(ctx, c.ID, now); err == nil && co != nil {
 			return nil, fmt.Errorf("%w: %s@%s is checked out until %s", ErrPrevalidation, c.Username, t.Name, co.ExpiresAt.UTC().Format(time.RFC3339))
 		}
+		// Each member's secret is about to be opened, checked against its
+		// target and then changed there.
+		if err := s.recordUse(ctx, actorFrom(ctx), c, t.Name, "group-rotate"); err != nil {
+			return nil, err
+		}
 		old, err := s.vault.Decrypt(ctx, c.SecretEnc, store.CredentialAAD(t.ID, c.ID))
 		if err != nil {
 			s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:group-rotate", c.ID, t.Name))

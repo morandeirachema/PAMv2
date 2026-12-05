@@ -152,7 +152,7 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 		if err := s.guardCommand(ctx, actor, target.Name, "discovery", cmd); err != nil {
 			return nil, false, err
 		}
-		if err := s.auditScanStart(ctx, actor, target, cred); err != nil {
+		if err := s.recordUse(ctx, actor, cred, target.Name, "discovery"); err != nil {
 			return nil, false, err
 		}
 		secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
@@ -175,7 +175,7 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 	if err := s.guardCommand(ctx, actor, target.Name, "discovery", cmdAdmins); err != nil {
 		return nil, false, err
 	}
-	if err := s.auditScanStart(ctx, actor, target, cred); err != nil {
+	if err := s.recordUse(ctx, actor, cred, target.Name, "discovery"); err != nil {
 		return nil, false, err
 	}
 	secret, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
@@ -196,17 +196,4 @@ func (s *Server) runAccountScan(ctx context.Context, target *store.Target, cred 
 	// is read, not the marker in the text, which the host itself could print.
 	partial := users.Truncated || admins.Truncated
 	return accountscan.ParseWindowsAccounts(users.Stdout, admins.Stdout), partial, nil
-}
-
-// auditScanStart records, durably and BEFORE the vaulted secret is opened, that
-// this actor is about to use cred against target. A scan that used a credential
-// and left no record would break the invariant that every secret use appends an
-// audit event, so a failed append refuses the scan (the proxy's session-start
-// event and the Kubernetes run event hold the same line).
-func (s *Server) auditScanStart(ctx context.Context, actor string, target *store.Target, cred *store.Credential) error {
-	if err := s.auditAs(ctx, actor, "target.accounts_scan_started",
-		fmt.Sprintf("target:%s protocol:%s cred_user:%s", target.Name, target.Protocol, cred.Username)); err != nil {
-		return errAuditUnavailable
-	}
-	return nil
 }
