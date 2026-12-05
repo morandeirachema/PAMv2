@@ -68,8 +68,10 @@ and the binary are last because they are the surface over all of it.
 - Both compose files and CI are on PostgreSQL 19. A deployment with a 17 or 18 data volume
   moves by dump and restore; the procedure is in the
   [Docker deployment notes](https://github.com/morandeirachema/PAMv2/blob/main/deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
-- One finding of the December 2026 review of the server is open (CX in its
-  [self-audit](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md)):
+- Two findings of the December 2026 review of the server are open (CX and DF in its
+  [self-audit](https://github.com/morandeirachema/PAMv2/blob/main/docs/SECURITY-GAPS.md)).
+  DF: a single sign-on user is named by a claim the identity provider need not keep unique, so
+  use a provider where people cannot choose or change it. CX:
   a grant, and what is kept per user such as a second factor, is matched by the exact spelling
   of a name, and a directory sign-in is always lower-case. Locks, deactivations, deny rules
   and four-eyes ignore the spelling already. Until every sign-in source names people in one

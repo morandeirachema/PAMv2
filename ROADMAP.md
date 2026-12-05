@@ -212,7 +212,12 @@ its part of the code is next touched, or as a phase of its own.
   volume cannot start under the new major version and moves by dump and restore
   ([procedure](deploy/docker/README.md#upgrading-from-postgresql-17-or-18)); the agent broker's
   compose also mounts its volume at `/var/lib/postgresql`, as the 18+ images require.
-- **One finding of the 2026-12 review is open** ([self-audit](docs/SECURITY-GAPS.md), CX):
+- **Two findings of the 2026-12 review are open** ([self-audit](docs/SECURITY-GAPS.md), CX and
+  DF), and one phase closes both: a person is bound to who their sign-in source says they are,
+  and the name becomes a label. DF: a single sign-on user is named by a claim
+  (`preferred_username`) that a provider need not keep unique, so where the provider lets
+  people choose it, a person can take another's name; until then it is a requirement on the
+  provider, stated in the admin guide. CX:
   one person can still be two names in two places. Everything that refuses someone, four-eyes
   included, now ignores how their name is spelled, and no two local users can be created that
   differ only in case. What is left: a grant or a safe membership is matched exactly, and what
