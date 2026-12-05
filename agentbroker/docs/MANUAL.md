@@ -284,8 +284,10 @@ approver set is their username, their role name and their groups.
 List, rotate and delete: `GET /api/users`, `POST /api/users/{id}/rotate` (new token, shown once;
 the old one stops at once), `DELETE /api/users/{id}`. Deleting a user **suspends every
 agent they own** (the accountable human is gone, so the agents stop; the rows stay for the
-record) and the response says how many. `admin`, `approver`, `auditor`, `agent`, `system` and
-`bootstrap` are reserved and cannot be usernames.
+record) and the response says how many. `admin`, `approver`, `auditor`, `agent`, `system`,
+`bootstrap` and `anonymous` are reserved and cannot be usernames, and neither can a name an
+agent has (§6.3): a row of the trail names its actor and nothing else, so one name is one
+thing.
 
 ### 5.1 The subjects a human signs in with
 
@@ -565,7 +567,9 @@ the new one: `POST /api/credentials/{id}/rotate` (§6.14). Listings show `rotate
 
 ### 6.3 Agents
 
-An agent key is the agent's identity. It needs a **name** (same shape as a target name) and an
+An agent key is the agent's identity. It needs a **name** (same shape as a target name; not a
+reserved name of §5, and not a user's, since an agent's rows and a person's share the actor
+column of the trail) and an
 **owner**, an existing user who is held accountable and who may not approve this agent's own
 calls; it is stored as that user's username whatever case you type, so policy's
 `caller.on_behalf_of` and `not_agents` match it exactly. The key is returned once.
@@ -3681,6 +3685,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | §5 and §6.3: an agent cannot take a reserved name or a user's, nor a user an agent's; `anonymous` is reserved (gap G80). |
 | 2026-12-05 | Three diagrams: one call from start to finish (§1), what is related to what in the inventory (§6), and the approval of a parked call (§10). |
 | 2026-12-05 | A map of the manual at its head: every section and subsection on one screen, each a link. The manual had no table of contents. Nothing else changed. |
 | 2026-12-04 | PAMv2, Phase 0: the development build clones PAMv2 and works from `agentbroker/` (§1). Nothing else in the manual changes: every path and command in it is relative to `agentbroker/`, and `docker compose up --build` already builds with the repository root as its context. |

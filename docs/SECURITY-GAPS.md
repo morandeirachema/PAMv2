@@ -280,9 +280,10 @@ the policy engine's decision and loader, the verification of an agent's token
 check and how a call is held to it, the four-eyes rule and the decision of a
 parked call, the collection of its result, the upstream gateway's credential
 injection and pin check, the outbound network guard, rotation, the reading of a
-sealed result, and its key resolver. None of these led to a finding; its
-usernames are lower-case by rule and unique ignoring case, so it does not have
-the server's two-spellings defect. Its MCP transport, OAuth login and sign-in
+sealed result, and its key resolver. One finding, small and closed (its G80,
+the counterpart of DE: an agent could be given a human's name or the system's);
+its usernames are lower-case by rule and unique ignoring case, so it does not
+have the server's two-spellings defect. Its MCP transport, OAuth login and sign-in
 flows and signed approval links were not re-read; its own self-audit covers them
 through its Phase 69.
 
