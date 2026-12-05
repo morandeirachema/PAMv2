@@ -1,14 +1,32 @@
 // content.js — runs on every page. It does two things only: look for a
-// password field, and (only if this hostname has a configured credential
-// mapping) offer a button that asks the background script to reveal and
-// fill it. It never reads or writes anything except the form fields it
+// password field, and (only if this site has a configured credential
+// mapping) offer a button that, when a person clicks it, asks the background
+// script to reveal and fill it. It never reads or writes anything except the form fields it
 // itself fills, and never sends page content anywhere.
 
 const PROCESSED_ATTR = "data-pamv1-autofill-processed";
 
-async function credentialIdForThisSite() {
+// siteIsMapped reports whether this page has a credential mapped to it. The
+// rule is background.js's siteKey: the hostname for an https page,
+// "http://<hostname>" for a cleartext one. It only decides whether to SHOW the
+// button; which credential is revealed is the background's decision, made from
+// the browser's account of this page, not from anything this script says.
+async function siteIsMapped() {
+  if (window.top !== window) {
+    return false; // a frame inside somebody else's page is never filled
+  }
+  const host = location.hostname.toLowerCase();
+  let key = null;
+  if (location.protocol === "https:") {
+    key = host;
+  } else if (location.protocol === "http:") {
+    key = "http://" + host;
+  }
+  if (!key) {
+    return false;
+  }
   const { siteMappings } = await chrome.storage.local.get("siteMappings");
-  return (siteMappings || {})[location.hostname.toLowerCase()] || null;
+  return Boolean((siteMappings || {})[key]);
 }
 
 // findUsernameField looks near a password field for the username input a
@@ -43,7 +61,7 @@ function setFieldValue(field, value) {
   field.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function makeAutofillButton(passwordField, credentialId) {
+function makeAutofillButton(passwordField) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "🔑 PAMv1";
@@ -62,11 +80,19 @@ function makeAutofillButton(passwordField, credentialId) {
   window.addEventListener("scroll", place, true);
 
   button.addEventListener("click", async (ev) => {
+    // The button is an element of the page, so the page's own script can
+    // reach it and call click() on it. Only a click the browser saw a person
+    // make is answered (isTrusted): otherwise any script on a mapped site,
+    // the site's own or one injected into it, could add a password field,
+    // press this and read the vaulted password with nobody at the keyboard.
+    if (!ev.isTrusted) {
+      return;
+    }
     ev.preventDefault();
     button.disabled = true;
     button.textContent = "…";
     try {
-      const result = await chrome.runtime.sendMessage({ type: "reveal", credentialId });
+      const result = await chrome.runtime.sendMessage({ type: "reveal" });
       if (!result?.ok) {
         throw new Error(result?.error || "reveal failed");
       }
@@ -92,14 +118,13 @@ function makeAutofillButton(passwordField, credentialId) {
 }
 
 async function scan() {
-  const credentialId = await credentialIdForThisSite();
-  if (!credentialId) {
+  if (!(await siteIsMapped())) {
     return; // no mapping for this site — nothing to offer
   }
   const passwordFields = document.querySelectorAll(`input[type="password"]:not([${PROCESSED_ATTR}])`);
   for (const field of passwordFields) {
     field.setAttribute(PROCESSED_ATTR, "1");
-    makeAutofillButton(field, credentialId);
+    makeAutofillButton(field);
   }
 }
 

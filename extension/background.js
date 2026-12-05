@@ -8,15 +8,65 @@ chrome.action.onClicked.addListener(() => {
   chrome.runtime.openOptionsPage();
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+// A page asks for "the credential of this site" and nothing more. WHICH
+// credential that is is decided here, from the browser's own account of who is
+// asking (sender), never from the message: the message is written by a script
+// that runs inside the page's process. Until the 2026-12 review the message
+// named the credential id and this listener revealed whatever it named, to any
+// page the content script ran on.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== "reveal") {
     return false; // not ours; let another listener (if any) handle it
   }
-  revealCredential(message.credentialId)
+  credentialIdFor(sender)
+    .then((credentialId) => revealCredential(credentialId))
     .then((result) => sendResponse({ ok: true, ...result }))
     .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
   return true; // keep the message channel open for the async response above
 });
+
+// siteKey is the key a page's mapping is stored under: its hostname when it
+// was loaded over https, "http://<hostname>" when it was loaded in cleartext,
+// and null for anything else (a file, an extension page). So a credential
+// mapped to a site is offered to that site over https only, and a cleartext
+// site gets one only when somebody mapped it as http:// on purpose: a network
+// that can answer for a hostname over http must not be handed its password.
+// content.js holds the same rule, for deciding whether to show the button.
+function siteKey(protocol, hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host) {
+    return null;
+  }
+  if (protocol === "https:") {
+    return host;
+  }
+  if (protocol === "http:") {
+    return "http://" + host;
+  }
+  return null;
+}
+
+// credentialIdFor answers which credential the sender's site is mapped to, or
+// throws. Only a tab's top frame may ask: a frame inside a page is somebody
+// else's content under the page's address bar.
+async function credentialIdFor(sender) {
+  if (!sender?.tab || sender.frameId !== 0) {
+    throw new Error("Only a page's own top frame can be filled.");
+  }
+  let page;
+  try {
+    page = new URL(sender.url);
+  } catch {
+    throw new Error("The page asking has no address.");
+  }
+  const key = siteKey(page.protocol, page.hostname);
+  const { siteMappings } = await chrome.storage.local.get("siteMappings");
+  const credentialId = key ? (siteMappings || {})[key] : null;
+  if (!credentialId) {
+    throw new Error("No credential is mapped to this site — add it in the extension's settings.");
+  }
+  return credentialId;
+}
 
 // revealCredential calls the existing, already-audited
 // POST /api/credentials/{id}/reveal — the extension holds a narrowly-scoped
