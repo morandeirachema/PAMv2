@@ -1,8 +1,12 @@
 package proxy_test
 
 import (
+	"context"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
+	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
@@ -78,4 +82,38 @@ func TestInteractiveSessionStillRuns(t *testing.T) {
 	if err != nil || string(out) != targetOutput {
 		t.Fatalf("interactive exec: out=%q err=%v", out, err)
 	}
+}
+
+// TestObserverSessionKeepsTheTargetsRights proves a read-only session is held
+// to the target's rights like any other: against a target that allows only
+// SFTP, "+observe" opens no shell, and the refusal is audited with the right it
+// lacked. Until the 2026-12 review the observer's hooks refused exec and
+// subsystems and checked nothing else, so the shell the target's rights
+// withheld from everybody was opened for whoever asked to watch.
+func TestObserverSessionKeepsTheTargetsRights(t *testing.T) {
+	host, port := startUpstream(t, upstreamUser, upstreamSecret, targetOutput)
+	st := memstore.New()
+	v := mustVault(t)
+	target := seedTarget(t, st, v, host, port)
+	target.Rights = store.RightSSHSFTP
+	if err := st.UpdateTarget(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	addr := startProxy(t, st, v, t.TempDir())
+
+	client, err := dialProxy(t, addr, "web-01+observe", proxyAPIKey)
+	if err != nil {
+		t.Fatalf("auth should pass: %v", err)
+	}
+	defer client.Close()
+	ch, reqs, err := client.OpenChannel("session", nil)
+	if err != nil {
+		t.Fatalf("open channel: %v", err)
+	}
+	defer ch.Close()
+	go ssh.DiscardRequests(reqs)
+	if ok, err := ch.SendRequest("shell", true, nil); err == nil && ok {
+		t.Fatal("an observer was given the shell the target's rights withhold")
+	}
+	waitForAuditDetail(t, st, "session.right_denied", "target:web-01 cred_user:"+upstreamUser+" right:"+store.RightSSHShell)
 }
