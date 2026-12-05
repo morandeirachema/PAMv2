@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to CZ; CX is the one still open).
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DA; CX is the one still open).
 
 **Security**
 
@@ -31,6 +31,10 @@ updates that were waiting. Several entries change what a deployment sees: read *
   `rae`, signing in as `RAE` skipped it. RADIUS and directory sign-ins are now named in lower
   case without surrounding spaces. A RADIUS user who enrolled a factor under a spelling with
   capitals must enrol again.
+- **Four-eyes names a person, not a spelling.** "The requester cannot be the approver" compared
+  two names as text in seven places. A directory sign-in is lower-case and a provisioned row
+  keeps its capitals, so a request filed as `alice@corp.example` could be approved by
+  `Alice@Corp.Example`: the same person. All ten such checks now compare people.
 - **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.**
   A directory sign-in is lower-case; a row created by SCIM or `POST /api/users` keeps its
   capitals, and the lock was looked up by the exact text. Locking or deactivating
@@ -69,6 +73,9 @@ updates that were waiting. Several entries change what a deployment sees: read *
 - New audit action: `credential.use`, written before a vaulted credential is used against a
   host, with `op:` saying what for. `credential.checkin_rotate_failed` carries
   `lease:kept-open` or `lease:closed`.
+- Creating a local user (API, SCIM, vendor) whose name differs from an existing user's only in
+  case answers `409`; SCIM's `userName eq` filter ignores case. A name of any kind (user,
+  target, safe) that begins or ends with white space answers `422`.
 - New setting: `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR` (default `true`).
 - Dependencies: the AWS SDK for Go v2 modules and `go-mssqldb` 1.12.0; the Go build image and
   both distroless base images by digest; `softprops/action-gh-release` 3.0.5.
