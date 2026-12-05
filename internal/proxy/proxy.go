@@ -1680,7 +1680,13 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 	go func() {
 		defer clientReqPump.Done()
 		if observe {
-			pumpRequests(clientReqs, upChan, clientReqDone, observerHooks)
+			// A read-only session is held to the target's rights like any
+			// other. Its hooks refused exec and subsystems and asked nothing
+			// else, so the shell (and X11) a target's rights withheld from
+			// everybody were opened for whoever asked to watch.
+			h := observerHooks
+			h.onRequest = onRequest
+			pumpRequests(clientReqs, upChan, clientReqDone, h)
 		} else {
 			pumpRequests(clientReqs, upChan, clientReqDone, reqHooks{onExec: onExec, onSubsystem: onSubsystem, onRequest: onRequest})
 		}
@@ -2591,7 +2597,8 @@ type reqHooks struct {
 
 // observerHooks are a read-only session's: anything that would run a command
 // (exec, subsystem) is refused, so the operator may open a shell/pty and
-// watch, nothing more.
+// watch, nothing more. The session adds its own rights gate (onRequest) to
+// them: an observer is still held to what the target allows.
 var observerHooks = reqHooks{
 	onExec:      func([]byte) bool { return false },
 	onSubsystem: func([]byte) bool { return false },
