@@ -17,7 +17,7 @@ kept as it was written:
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
-[self-audit](docs/SECURITY-GAPS.md) (CQ to DA; CX is the one still open).
+[self-audit](docs/SECURITY-GAPS.md) (CQ to DD; CX is the one still open).
 
 **Security**
 
@@ -31,6 +31,14 @@ updates that were waiting. Several entries change what a deployment sees: read *
   `rae`, signing in as `RAE` skipped it. RADIUS and directory sign-ins are now named in lower
   case without surrounding spaces. A RADIUS user who enrolled a factor under a spelling with
   capitals must enrol again.
+- **Joining a shared session needs a full sign-in.** `ssh join:<token>@pam` attaches to a live
+  session without passing the gateway's admission, and its own checks did not name the token
+  issued after a password and before the second factor. A password and an invite were enough
+  to watch, or with a `view_control` invite type into, a live privileged session. The join now
+  refuses every token that is not a full sign-in, and is held to the account's `ip_allowlist`
+  and to `PAM_SOURCE_ALLOWLIST`, which it was not.
+- **A read-only session keeps the target's rights.** `+observe` opened a shell on a target
+  whose rights grant none. It could not be typed into; it showed what a login prints.
 - **Four-eyes names a person, not a spelling.** "The requester cannot be the approver" compared
   two names as text in seven places. A directory sign-in is lower-case and a provisioned row
   keeps its capitals, so a request filed as `alice@corp.example` could be approved by
