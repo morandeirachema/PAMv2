@@ -465,19 +465,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: docker build
-        run: docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=${GITHUB_REF_NAME} --build-arg COMMIT=${GITHUB_SHA::7} -t pamvmcp:ci .
+        run: docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=${GITHUB_REF_NAME} --build-arg COMMIT=${GITHUB_SHA::7} -t pam-broker:ci .
       - name: image smoke
         # The binary answers -version from inside the distroless image.
-        run: docker run --rm pamvmcp:ci -version
+        run: docker run --rm pam-broker:ci -version
       - name: image boots
         # Start it for real on the memory store and let the HEALTHCHECK command
         # (the binary's own -healthcheck, there is no shell or curl) prove it
         # serves; then the log proves the MCP listener came up.
         run: |
-          KEY=$(docker run --rm pamvmcp:ci -genkey)
-          CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:ci)
-          for i in $(seq 1 20); do docker exec "$CID" /pamvmcp -healthcheck && break || sleep 1; done
-          docker exec "$CID" /pamvmcp -healthcheck
+          KEY=$(docker run --rm pam-broker:ci -genkey)
+          CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory pam-broker:ci)
+          for i in $(seq 1 20); do docker exec "$CID" /pam-broker -healthcheck && break || sleep 1; done
+          docker exec "$CID" /pam-broker -healthcheck
           docker logs "$CID" | grep -q "mcp listening"
           docker rm -f "$CID"
 

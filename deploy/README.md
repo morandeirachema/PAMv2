@@ -4,7 +4,7 @@ Every supported way to run `pam-server`, and how to choose between them. All of
 it is infrastructure as code: nothing here asks you to click through a console
 or apply something by hand that is not in a file.
 
-The agent broker (`pamvmcp`) is a separate program and deploys from
+The agent broker (`pam-broker`) is a separate program and deploys from
 [`agentbroker/deploy/`](../agentbroker/deploy/README.md).
 
 ## At a glance

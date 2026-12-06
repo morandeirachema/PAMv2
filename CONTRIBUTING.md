@@ -40,7 +40,7 @@ PAMv2 is the merge of two projects, and for now two programs:
 
 - **The server** (`pam-server`, the code that was PAMv1) is the trunk: `cmd/`,
   `internal/`, `deploy/` and `docs/` at the repository root.
-- **The agent broker** (`pamvmcp`, the code that was PAMvMCP) is under
+- **The agent broker** (`pam-broker`, the code that was PAMvMCP) is under
   [`agentbroker/`](agentbroker), with its own `cmd/`, `internal/`, `deploy/`
   and `docs/`.
 
@@ -109,11 +109,11 @@ export PAM_DATABASE_URL=memory
 And the agent broker (its commands and paths are relative to `agentbroker/`):
 
 ```bash
-cd agentbroker && go build ./cmd/pamvmcp
-export PAM_MASTER_KEY=$(./pamvmcp -genkey)
+cd agentbroker && go build ./cmd/pam-broker
+export PAM_MASTER_KEY=$(./pam-broker -genkey)
 export PAM_API_KEY=$(openssl rand -hex 24)
 export PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
-./pamvmcp                     # console, REST API and the MCP front door on :8080
+./pam-broker                     # console, REST API and the MCP front door on :8080
 ```
 
 ## Keeping up with the market

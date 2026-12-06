@@ -20,8 +20,8 @@ pam-server
 **/*_key
 **/*.agekey
 **/recordings/
-agentbroker/pamvmcp
-pamvmcp
+agentbroker/pam-broker
+pam-broker
 # Docs and deploy manifests are not needed to build the binary.
 docs/
 deploy/

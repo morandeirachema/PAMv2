@@ -37,7 +37,7 @@ type Config struct {
 	// DatabaseURL is a postgres:// URL, or "memory" for the in-memory store
 	// (demo and tests; nothing survives a restart).
 	DatabaseURL string
-	// MasterKey is the local KEK (PAM_MASTER_KEY, from `pamvmcp -genkey`).
+	// MasterKey is the local KEK (PAM_MASTER_KEY, from `pam-broker -genkey`).
 	MasterKey string
 	// APIKey is the bootstrap administrator key presented as X-API-Key.
 	APIKey string

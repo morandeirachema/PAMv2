@@ -32,10 +32,10 @@
   including the MCP/JSON-RPC implementation, which is hand-rolled and small on purpose.
 
 ```
-cmd/pamvmcp/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
-cmd/pamvmcp/custody.go    # chain HMAC key + signer seed under vault-sealed custody in the store
-cmd/pamvmcp/discovery.go  # the Kubernetes discovery connector from PAM_K8S_* (Phase 37)
-cmd/pamvmcp/siem.go       # the SIEM exporter and its sink from PAM_SIEM_* (Phase 39)
+cmd/pam-broker/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
+cmd/pam-broker/custody.go    # chain HMAC key + signer seed under vault-sealed custody in the store
+cmd/pam-broker/discovery.go  # the Kubernetes discovery connector from PAM_K8S_* (Phase 37)
+cmd/pam-broker/siem.go       # the SIEM exporter and its sink from PAM_SIEM_* (Phase 39)
 internal/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
@@ -345,7 +345,7 @@ wraps `Options.Agents` with it whenever the front door is on.
 `HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written before Phase 11 keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered predates Phase 12 and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`, Phase 8);
 `Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
-come from custody (`cmd/pamvmcp/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
+come from custody (`cmd/pam-broker/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
 **Signer rotation (Phase 29).** `SetSignKey` switches the head signer under the chain's lock (rows and the HMAC key are untouched);
 `SignHandover(next)` is the current signer's ed25519 signature over `"pamvmcp-signer-handover\x00" || next`, checked by `VerifyHandover(prev, next, sig)`.
 `api/signer.go` drives it: `POST /api/audit/signer/rotate` seals a fresh seed as `KeyMaterial` `audit_sign_seed.<kid>`, appends the chain row
@@ -752,7 +752,7 @@ token)` is the explicit form. `ServiceAccountSubject`, `ParseServiceAccountSubje
 `ValidNamespace` (RFC 1123 label), `ValidServiceAccount` (RFC 1123 subdomain).
 
 `api.Discovery{Client, Issuer, Namespaces}` is `Options.K8sDiscovery` (nil → both routes 404 with
-the variable's name), built by `cmd/pamvmcp/discovery.go` (`k8sDiscovery`: the client from
+the variable's name), built by `cmd/pam-broker/discovery.go` (`k8sDiscovery`: the client from
 `PAM_K8S_*`, and the issuer checked against the loaded issuers, else the process stops).
 `discoveryRoutes` registers both routes under `manage_agents`. `listDiscovery` runs `discover`
 (`ListPods` per scanned namespace, or once cluster-wide, with the selector `pamvmcp.io/agent`;
@@ -873,7 +873,7 @@ PARAM-VALUE escaped (`"`, `\`, `]`).
 **Wiring.** `config` (`validateSIEM`): one of `PAM_SIEM_URL` / `PAM_SIEM_SYSLOG`; the URL https
 (http only on a loopback host and never with `PAM_REQUIRE_HTTPS`); syslog exactly `tls://host:port`;
 `PAM_SIEM_TOKEN_FILE` and `PAM_SIEM_SECRET` only with the URL; `PAM_SIEM_CA` only with a sink;
-bounds on batch, interval, timeout and lag. `cmd/pamvmcp/siem.go` (`siemExporter`) reads the CA
+bounds on batch, interval, timeout and lag. `cmd/pam-broker/siem.go` (`siemExporter`) reads the CA
 bundle and checks the token file at start (fail loud), builds the sink and the exporter;
 `main` sets `Options.SIEM` and runs it after `api.New`, on administration-only instances too.
 `api/siem.go`: `GET /api/siem/status` (`read_audit`; off → `{"enabled": false}`; 503 when the store
@@ -1137,7 +1137,7 @@ attachment; filename="pamvmcp-evidence-<from>-<to>.json"`, `X-Evidence-SHA256`. 
 grants{live, standing, time_bound, lapsed, standing_share, standing_by_environment},
 reviews{open, certified, coverage, by_kind}, targets_by_kind}` from `ListAgentKeys`
 (`AgentKey.Status`), `ListGrants` (`TargetGrant.Live`), `reviewFindings` (coverage = certified /
-all, 1 when none) and `ListTargets`. **`pamvmcp -verify-export FILE`** (`cmd/pamvmcp/verifyexport.go`)
+all, 1 when none) and `ListTargets`. **`pam-broker -verify-export FILE`** (`cmd/pam-broker/verifyexport.go`)
 with `-trust` (repeatable, comma-separated), `-head` (the body of `GET /api/audit/head` or a bare
 signed head; repeatable), `-previous`, `-allow-unanchored`: prints every check, the warnings and
 the posture, exits 0 only when every check passed. Console menu 13. No migration (`0027` stays
@@ -2358,7 +2358,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Browser origins allowed to speak to `/mcp` and `/admin/mcp`; any other `Origin` is 403 (Phase 55; `mcp.NormalizeOrigin`, a bad entry refuses to start) |
 | `PAM_OAUTH_PRIVATE_HOSTS` | *(empty)* | Hosts on a private network that a URL named by an upstream or its authorization server may reach (Phase 63, §2.41; `netguard.NormalizeHost`, a bad entry refuses to start) |
 | `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
-| `PAM_MASTER_KEY` | — (required) | Local KEK, from `pamvmcp -genkey` |
+| `PAM_MASTER_KEY` | — (required) | Local KEK, from `pam-broker -genkey` |
 | `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
 | `PAM_POLICY_FILE` | — (required unless MCP off) | Broker policy YAML |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands |

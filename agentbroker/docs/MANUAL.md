@@ -72,7 +72,7 @@ deployments; there is no virtual appliance and no host installation.
 
 ```bash
 cd deploy/docker
-cp .env.example .env            # set PAM_DB_PASSWORD, PAM_API_KEY, and PAM_MASTER_KEY from `pamvmcp -genkey`
+cp .env.example .env            # set PAM_DB_PASSWORD, PAM_API_KEY, and PAM_MASTER_KEY from `pam-broker -genkey`
 $EDITOR policy.yaml command-deny.txt
 docker compose up --build       # console + REST on :8080, MCP front door on :8443
 ```
@@ -82,7 +82,7 @@ docker compose up --build       # console + REST on :8080, MCP front door on :84
 ```bash
 kubectl apply -k deploy/k8s
 kubectl -n pamvmcp create secret generic pamvmcp-secrets \
-  --from-literal=PAM_MASTER_KEY="$(pamvmcp -genkey)" --from-literal=PAM_API_KEY='…' \
+  --from-literal=PAM_MASTER_KEY="$(pam-broker -genkey)" --from-literal=PAM_API_KEY='…' \
   --from-literal=PAM_DATABASE_URL='postgres://…?sslmode=require'
 ```
 
@@ -95,19 +95,19 @@ Two Services come out: `pamvmcp-admin:8080` and `pamvmcp-mcp:8443`. Read
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH      # wherever your Go lives
 git clone https://github.com/morandeirachema/PAMv2 && cd PAMv2/agentbroker
-go build ./cmd/pamvmcp
+go build ./cmd/pam-broker
 
-export PAM_MASTER_KEY=$(./pamvmcp -genkey)   # keep this: it is the vault's root key
+export PAM_MASTER_KEY=$(./pam-broker -genkey)   # keep this: it is the vault's root key
 export PAM_API_KEY=change-me-to-16-plus-chars # the bootstrap administrator key
 export PAM_DATABASE_URL=memory               # demo store; nothing survives a restart
 export PAM_POLICY_FILE=deploy/policy.example.yaml
-./pamvmcp
+./pam-broker
 ```
 
 Check it is alive and ready:
 
 ```bash
-./pamvmcp -healthcheck && echo healthy     # liveness, works under native TLS too
+./pam-broker -healthcheck && echo healthy     # liveness, works under native TLS too
 curl -s localhost:8080/readyz              # liveness plus a database ping; 503 when the store is gone
 ```
 
@@ -134,7 +134,7 @@ message naming the variable.
 | `PAM_MASTER_KEY` | — | Vault root key from `-genkey`. Back it up separately from the database |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
 | `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose (Phase 29) |
-| `PAM_MASTER_KEY_OLD` | — | Read only by `pamvmcp -rewrap`: the key the tokens are sealed under today, while `PAM_MASTER_KEY` is the new one (§12) |
+| `PAM_MASTER_KEY_OLD` | — | Read only by `pam-broker -rewrap`: the key the tokens are sealed under today, while `PAM_MASTER_KEY` is the new one (§12) |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`, which since v0.1.62 also refuses reading private keys and cloud and tool credential files. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
@@ -2149,7 +2149,7 @@ longer stored. `changes` itemises each call whose **effect** would differ (at mo
 reached, which is how a dead or mistyped rule shows itself. The replay judges every recorded
 call as a key-authenticated agent, which every agent is today.
 
-**In CI**, `pamvmcp -checkpolicy deploy/policy.yaml` loads a file with the same loader, prints
+**In CI**, `pam-broker -checkpolicy deploy/policy.yaml` loads a file with the same loader, prints
 `ok: N rules`, and otherwise exits 1 with the rule id and the problem.
 
 ### 7.2 Policy across calls
@@ -2524,7 +2524,7 @@ never reach the trail or the chain, and the arguments are what agents sent.
 image):
 
 ```bash
-pamvmcp -verify-export pack.json -trust <public key or kid you archived>
+pam-broker -verify-export pack.json -trust <public key or kid you archived>
 docker run --rm -v "$PWD:/w:ro" pamvmcp:local -verify-export /w/pack.json -trust 9f8e…   # the same, from an image built with deploy/docker/Dockerfile
 #   ok    lineage          2 signer(s) from root kid 7752a3713f6496a1 to kid 70983939215e17c1, each endorsed by the one before it
 #   ok    signature        the body is signed by kid 70983939215e17c1, the lineage's signer in force
@@ -2570,7 +2570,7 @@ and reach nothing until the sweep removes them. Review coverage is the certified
 access-review findings (§6.10); 1 when there is nothing to review. `targets_disabled` counts the
 targets a human has stopped (§10.3); they are counted by kind as well. Every pack carries the
 posture at its export, so a pack cut by v0.1.47 or later holds `targets_disabled` and is verified
-with a `pamvmcp` of v0.1.47 or later: an older verifier refuses a pack with a field it does not
+with a verifier (`pamvmcp`, now `pam-broker`) of v0.1.47 or later: an older verifier refuses a pack with a field it does not
 know, rather than skip it. Console menu 13 shows it and exports a pack for a period; administration
 MCP clients read it with `pam___posture` (§9.1).
 
@@ -3580,7 +3580,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
   stopped (Kubernetes: a one-off Job or `kubectl exec` into a replica with both variables):
 
   ```bash
-  PAM_MASTER_KEY=$(pamvmcp -genkey) PAM_MASTER_KEY_OLD=$CURRENT pamvmcp -rewrap
+  PAM_MASTER_KEY=$(pam-broker -genkey) PAM_MASTER_KEY_OLD=$CURRENT pam-broker -rewrap
   # rewrapped: 17 kept: 0
   ```
 
@@ -3621,7 +3621,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `leader` empty in `/api/siem/status` with the export on | No replica holds the lease right now (one just stopped, or every replica fails to reach the database); it is taken on the next turn. `last_error` on the replica that answered names a database problem |
 | Duplicate records in the SIEM | Expected after a lost acknowledgement or a leader change: delivery is at-least-once. Deduplicate on `metadata.uid` (the trail row id) |
 | `401` with the bootstrap `PAM_API_KEY` after it worked | An `admin` user exists and `PAM_API_KEY_MODE` is `bootstrap` (the default): use that user's token, or set `PAM_API_KEY_MODE=always` on purpose (§12) |
-| Startup error `vault: N tokens do not open under PAM_MASTER_KEY` | The store holds envelopes sealed under another master key: run `pamvmcp -rewrap` with `PAM_MASTER_KEY_OLD` set to the previous key (§12) |
+| Startup error `vault: N tokens do not open under PAM_MASTER_KEY` | The store holds envelopes sealed under another master key: run `pam-broker -rewrap` with `PAM_MASTER_KEY_OLD` set to the previous key (§12) |
 | `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
@@ -3723,7 +3723,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | An agent that had a grant gets `failed: agent not authorized for target`, or an upstream's tools are gone from its `tools/list` | The grant expired or was revoked, **or the target is disabled** (§10.3): `GET /api/targets` shows `disabled_at`, and the call's row is `broker.tool_call.stopped` with the reason |
 | An approved call answers `failed: target … is disabled: …` | The target was disabled while the call was parked (§10.3); the call is spent. Enable the target and have the agent ask again |
 | `409 target is already disabled` / `target is not disabled` | Someone got there first, or the target is already in the state you asked for |
-| `pamvmcp -verify-export` refuses a pack with `unknown field "targets_disabled"` | The pack was cut by v0.1.47 or later; verify it with a `pamvmcp` at least as new (§8.3) |
+| `pam-broker -verify-export` refuses a pack with `unknown field "targets_disabled"` | The pack was cut by v0.1.47 or later; verify it with a `pam-broker` at least as new (§8.3) |
 | `400 plaintext http:// upstream refused` | Use `https://`, or `PAM_UPSTREAM_ALLOW_HTTP=true` in a lab |
 
 ## Change log
