@@ -1,4 +1,4 @@
-# Detection rules for PAMvMCP's SIEM stream
+# Detection rules for the agent broker's SIEM stream
 
 > 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository: paths and commands here are relative to `agentbroker/`.
 
@@ -11,14 +11,14 @@ tool, a burst of denials, a human approving their own agent's call.
 | | |
 |---|---|
 | **Format** | Sigma, one rule per file; `pamvmcp_burst_of_denials` is a correlation over a base rule |
-| **Reads** | The OCSF records PAMvMCP streams when `PAM_SIEM_URL` or `PAM_SIEM_SYSLOG` is set ([manual, §8](../../docs/MANUAL.md#8-audit)) |
+| **Reads** | The OCSF records the agent broker streams when `PAM_SIEM_URL` or `PAM_SIEM_SYSLOG` is set ([manual, §8](../../docs/MANUAL.md#8-audit)) |
 | **Log source** | `product: pamvmcp`, `service: ocsf`: map it to the index or table the stream lands in |
-| **Status** | Every rule is `experimental` (Phase 59). Tune thresholds to your own traffic |
-| **Kept honest by** | `go test ./internal/repodocs`: every action a rule names is one PAMvMCP writes |
+| **Status** | Every rule is `experimental`. Tune thresholds to your own traffic |
+| **Kept honest by** | `go test ./internal/repodocs`: every action a rule names is one the agent broker writes |
 
 ```mermaid
 flowchart LR
-    p["PAMvMCP<br/>audit trail"] -- "OCSF over HTTPS<br/>or syslog over TLS" --> s["Your SIEM"]
+    p["the agent broker<br/>audit trail"] -- "OCSF over HTTPS<br/>or syslog over TLS" --> s["Your SIEM"]
     r["These rules"] -- "sigma convert -t your-backend" --> q["Queries and alerts<br/>in your SIEM"]
     q -.-> s
 ```
@@ -41,7 +41,7 @@ flowchart LR
 
 ## How a rule reads a record
 
-Each rule keys on `api.operation`, which is PAMvMCP's action name exactly as the
+Each rule keys on `api.operation`, which is the agent broker's action name exactly as the
 [audit vocabulary](../../docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary)
 spells it, and where it needs more on `unmapped.detail`, the row's `key:value`
 detail. The actor is `actor.user.name`. Actions shaped like a refusal arrive as
@@ -61,5 +61,5 @@ test event: stop a run from the console and `pamvmcp_run_stopped` should fire.
 ## Limits
 
 CI holds the rules to the audit vocabulary, so a rule cannot key on an action
-PAMvMCP does not write. It does not convert them or load them into a SIEM:
+The agent broker does not write. It does not convert them or load them into a SIEM:
 do that once against your own backend before relying on an alert.

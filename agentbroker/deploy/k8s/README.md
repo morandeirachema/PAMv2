@@ -1,4 +1,4 @@
-# PAMvMCP on Kubernetes
+# The agent broker on Kubernetes
 
 > 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository. Paths and commands here are relative to `agentbroker/`, unless they say otherwise.
 
@@ -22,7 +22,7 @@ flowchart LR
 | **You provide** | The image, PostgreSQL, and the Secret (the example one is deliberately not applied) |
 | **Validated in CI** | `kustomize build deploy/k8s \| kubeconform -strict`, the `broker-manifests` job |
 
-No image is published yet (PAMv2's first release, roadmap Phase 1, publishes one): build it
+No image is published yet (PAMv2's first release, roadmap PAMvMCP Phase 1, publishes one): build it
 from the repository root with `docker build -f agentbroker/deploy/docker/Dockerfile .`, push
 it to a registry of yours, and set it in `deployment.yaml`, which names the image the first
 release will replace.
@@ -40,7 +40,7 @@ kubectl -n pamv2-broker rollout status deploy/pam-broker
   front door). Expose them through different ingresses; the NetworkPolicy admits agents from
   namespaces labelled `pamvmcp.io/agents=true` and administrators from `pamvmcp.io/admin=true`.
 - **PostgreSQL** is yours to provide (an operator such as CloudNativePG, or a managed
-  instance); point `PAM_DATABASE_URL` at it with `sslmode=require`. PAMvMCP migrates at start.
+  instance); point `PAM_DATABASE_URL` at it with `sslmode=require`. The agent broker migrates at start.
 - **Policy and deny list** live in the `pam-broker-policy` ConfigMap. A bad policy stops the pod
   with the rule id in the log; an empty deny list is fatal too.
 - **Network.** The NetworkPolicy is default-deny with explicit egress: edit its two CIDR blocks
@@ -51,7 +51,7 @@ kubectl -n pamv2-broker rollout status deploy/pam-broker
 - **Scale freely.** Replicas share nothing but the database: the chain keys are under custody there, parked calls and sealed outcomes are rows, the chain append is advisory-locked, MCP session ids are signed under a shared key so any pod accepts any other pod's session, and the upstream tool registry follows the store's pin set at every request. No session affinity is needed.
 - The pod runs as `nonroot`, read-only root filesystem, no capabilities, `restricted`
   Pod Security.
-- **Agent discovery (optional).** `discovery-rbac.yaml` gives PAMvMCP a service account that
+- **Agent discovery (optional).** `discovery-rbac.yaml` gives the agent broker a service account that
   may `get`/`list` pods, so it can find the workloads labelled `pamvmcp.io/agent` and bind them
   to agents (MANUAL §6.3.3). It is not in the kustomization by default: uncomment it there, set
   `serviceAccountName: pam-broker` and `automountServiceAccountToken: true` in the Deployment, set
@@ -78,5 +78,5 @@ Validate the manifests offline: `kustomize build deploy/k8s | kubeconform -stric
 Alpha, for learning: not production-hardened and not audited by an outside
 party. CI builds the kustomization and validates it against the Kubernetes
 schemas; it does not apply it to a cluster. Running it in one is among the
-things listed in [MAC-MINI.md](../../MAC-MINI.md). Other ways to run PAMvMCP,
+things listed in [MAC-MINI.md](../../MAC-MINI.md). Other ways to run the agent broker,
 and a checklist before agents use it: [`deploy/`](../README.md).

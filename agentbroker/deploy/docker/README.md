@@ -1,8 +1,8 @@
-# PAMvMCP on Docker
+# The agent broker on Docker
 
 > 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository, and the image builds with the repository root as its context.
 
-One host, two containers: PAMvMCP and a hardened PostgreSQL. For a cluster, use
+One host, two containers: The agent broker and a hardened PostgreSQL. For a cluster, use
 the [Kubernetes manifests](../k8s/README.md).
 
 ## At a glance

@@ -1,8 +1,8 @@
 # Research note: the PAM leaders and the MCP standards, late November 2026
 
 > **A dated snapshot, not a living document.** Read on 2026-11-30, two days after
-> [RESEARCH-IDIRA-2026-11.md](RESEARCH-IDIRA-2026-11.md) and
-> [RESEARCH-PAM-AI-2026-11.md](RESEARCH-PAM-AI-2026-11.md), whose findings became Phases 45–53.
+> [RESEARCH-IDIRA-2026-11.md](PAMvMCP-RESEARCH-IDIRA-2026-11.md) and
+> [RESEARCH-PAM-AI-2026-11.md](PAMvMCP-RESEARCH-PAM-AI-2026-11.md), whose findings became Phases 45–53.
 > It covers what those two notes did not: anything the vendors released since, what they had
 > released that the notes missed, and the standards PAMvMCP speaks or could. The phases it led to
 > are in [ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md), "The next run: Phases 55–61". It is not kept in step with

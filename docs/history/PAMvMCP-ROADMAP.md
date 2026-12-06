@@ -518,7 +518,7 @@ standing against time-bound grants, agents by status and review coverage.
 > showed that the approval flow cannot be finished from one: collecting a parked call is a JSON-RPC
 > method of PAMvMCP's own, and a client hands its model the tools a server lists, not its methods.
 > And Idira kept shipping after the plan above was written (its sources were read on 2026-10-22):
-> [docs/RESEARCH-IDIRA-2026-11.md](../../agentbroker/docs/RESEARCH-IDIRA-2026-11.md) records what it released between
+> [docs/RESEARCH-IDIRA-2026-11.md](PAMvMCP-RESEARCH-IDIRA-2026-11.md) records what it released between
 > May and November 2026, with the sources and how far each could be verified, and sets every item
 > against what PAMvMCP does. Four gaps came out of the two. Order is a hard constraint: 47 gives 48
 > the human a per-user connection belongs to. Phase N ships as `v0.1.(N+1)` and keeps migration
@@ -1077,7 +1077,7 @@ leaders and of the standards. What the record says is open:
 
 > Written 2026-11-30, when the maintainer asked for the roadmap to be planned from the latest
 > features of Idira and the other Gartner leaders. The reading is
-> [docs/RESEARCH-LEADERS-MCP-2026-11.md](../../agentbroker/docs/RESEARCH-LEADERS-MCP-2026-11.md), which picks up
+> [docs/RESEARCH-LEADERS-MCP-2026-11.md](PAMvMCP-RESEARCH-LEADERS-MCP-2026-11.md), which picks up
 > where the notes behind Phases 45–53 stopped.
 >
 > No vendor released anything for AI agents in the two days since those notes. The largest
@@ -1542,7 +1542,7 @@ ephemeral credentials for databases and Kubernetes.
 > Written 2026-11-30, after the deep reading the maintainer asked for ("check the new features of
 > idira and gartner leaders on pam and deep research of all new features for mcp and ai agents
 > and implement in this project"). The reading is
-> [docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md](../../agentbroker/docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md); its
+> [docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md](PAMvMCP-RESEARCH-GATEWAYS-STANDARDS-2026-11.md); its
 > ranked plan is followed here, after the run already planned (58–61), which it confirmed and
 > amended.
 >

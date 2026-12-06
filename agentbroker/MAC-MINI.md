@@ -4,16 +4,16 @@
 > are relative to `agentbroker/`, unless they say otherwise; the CI workflow is the
 > repository's, `../.github/workflows/ci.yml`, where this tree's jobs are named `broker-…`.
 
-The maintainer builds PAMvMCP on two machines. The **MacBook** runs Go and node only: no
+The maintainer builds the agent broker on two machines. The **MacBook** runs Go and node only: no
 Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. The **Mac mini**
 is where everything that needs that software is run. This file is the hand-off between them.
 Read `CLAUDE.md` first; this file only lists what is pending here and how to run it.
 
-**State (2026-11-30).** Phases 0–54 shipped on `main` (v0.1.55; Phase 54, a review, changes no store; Phase 53 adds migration `0037_login_browser`, covered by the contract suite's `oauthLogin` case; Phase 52 adds `0036_signin`, covered by `subjectProof` and `signInState`; Phase 49 is the review of Phases 45–48 and changes no store; Phase 50 adds migration `0034_user_subjects`, covered by the contract suite's `userSubject` case, and `0033` names no file; Phase 51, the review of Phase 50, adds `0035_credential_user_issuer`, covered by the `loginIssuer` case); Phase 44 is the review of
-Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `broker-pgstore` job (the list in §2),
-Phase 45 changes no store, Phase 46 adds migration `0030_target_disabled` and
-`TestTargetStopAcrossReplicasPostgres` to the same job, Phase 47 adds migration
-`0031_session_user` (the contract suite's `sessionUser` case covers it), and Phase 48 migration
+**State (2026-11-30).** PAMvMCP Phases 0–54 shipped on `main` (v0.1.55; PAMvMCP Phase 54, a review, changes no store; PAMvMCP Phase 53 adds migration `0037_login_browser`, covered by the contract suite's `oauthLogin` case; PAMvMCP Phase 52 adds `0036_signin`, covered by `subjectProof` and `signInState`; PAMvMCP Phase 49 is the review of PAMvMCP Phases 45–48 and changes no store; PAMvMCP Phase 50 adds migration `0034_user_subjects`, covered by the contract suite's `userSubject` case, and `0033` names no file; PAMvMCP Phase 51, the review of PAMvMCP Phase 50, adds `0035_credential_user_issuer`, covered by the `loginIssuer` case); PAMvMCP Phase 44 is the review of
+PAMvMCP Phases 31–43 and adds `TestRequesterHangsUpPostgres` to the `broker-pgstore` job (the list in §2),
+PAMvMCP Phase 45 changes no store, PAMvMCP Phase 46 adds migration `0030_target_disabled` and
+`TestTargetStopAcrossReplicasPostgres` to the same job, PAMvMCP Phase 47 adds migration
+`0031_session_user` (the contract suite's `sessionUser` case covers it), and PAMvMCP Phase 48 migration
 `0032_oauth_login` (the `oauthLogin` case).
 GitHub Actions did not start a job from v0.1.30 (billing) until **2026-11-16**; since 2026-11-18
 every CI job is green, the PostgreSQL and SQL Server live suites included. **One item is open
@@ -27,7 +27,7 @@ When an item below passes, tick it here and note the date. When it fails, fix it
 follow-up commit (`Phase 42 follow-up: …`) and record it in the repository's root
 `CHANGELOG.md`, under the current PAMv2 phase; the `pamvmcp/v0.1.x` tags are not moved.
 
-## 1. Phase 42 — SQL Server `db_query` (the reason this file exists)
+## 1. PAMvMCP Phase 42 — SQL Server `db_query` (the reason this file exists)
 
 - [x] `api.TestMSSQLLiveDBQuery` passes against a real SQL Server (CI `broker-mssql` job, 2026-11-16).
 - [x] `mssqlexec.TestMSSQLLiveQuery` passes against a real SQL Server (CI `broker-mssql` job,
@@ -47,7 +47,7 @@ follow-up commit (`Phase 42 follow-up: …`) and record it in the repository's r
   certificate of its own: the last paragraph of this section says how.
 
 The connector was built and proven on the MacBook against `mssqltest`, an in-process TDS server
-that proves what PAMvMCP sends and in what order, but not SQL Server's own behaviour. The live
+that proves what the agent broker sends and in what order, but not SQL Server's own behaviour. The live
 run is what checks these, none of which the stub can:
 
 1. The `SHOWPLAN_XML` document's shape: root `ShowPlanXML` in the showplan namespace,
@@ -94,7 +94,7 @@ container a certificate for `127.0.0.1` (`mssql-conf set network.tlscert/tlskey`
 
 - [x] The pgstore conformance suite and every PostgreSQL live test pass (CI `broker-pgstore` job, as it is named since PAMv2; 2026-11-16).
 
-These cover the store contract for every migration since Phase 30 and the live tests of Phases
+These cover the store contract for every migration and the live tests of Phases
 31–41 (delegation, recording, rotation, approval links, SIEM). The database must use password
 authentication (SCRAM), not `trust`, or the wrong-password proofs cannot fail:
 
@@ -112,7 +112,7 @@ docker rm -f pamvmcp-pg
 
 ## 3. The CI jobs that need Docker (unrun from v0.1.30 to 2026-11-16)
 
-- [x] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack (Phase 43) from inside the image (CI `broker-image` job, 2026-11-16).
+- [x] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack from inside the image (CI `broker-image` job, 2026-11-16).
 - [x] The Kubernetes manifests validate (CI `broker-manifests` job, 2026-11-16).
 
 ```bash
@@ -130,7 +130,7 @@ kustomize build deploy/k8s | kubeconform -strict -summary
 (cd deploy/docker && cp .env.example .env && docker compose config -q && rm .env)
 ```
 
-## 4. Phase 60 — per-call tokens on a real cluster (pending, added 2026-12-01)
+## 4. PAMvMCP Phase 60 — per-call tokens on a real cluster (pending, added 2026-12-01)
 
 A `k8s_token_request` credential mints a token per call through the API server's TokenRequest.
 `api.TestKubernetesTokenPerCall` proves it against the in-process API server; CI has no
@@ -149,14 +149,14 @@ cluster, so this runs here, on a kind or k3d cluster:
    token, and the cluster's audit log shows the request as
    `system:serviceaccount:pam-broker-tools:pam-broker-tools` with that credential id.
 5. Ten minutes later the token is refused (`kubectl --token=<it> get pods` → 401, if you copied
-   it from a debug session; PAMvMCP never shows it).
+   it from a debug session; the agent broker never shows it).
 
 - [ ] Steps 1–5 pass.
 
 ## 5. What comes after
 
-Phases 0–69 have shipped (v0.1.70); what comes next is PAMv2's roadmap, `../ROADMAP.md`. The SQL Server half
-of Phase 60 (a login per call) runs in CI's `broker-mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`). Every migration is covered by
+PAMvMCP Phases 0–69 have shipped (v0.1.70); what comes next is PAMv2's roadmap, `../ROADMAP.md`. The SQL Server half
+of PAMvMCP Phase 60 (a login per call) runs in CI's `broker-mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`). Every migration is covered by
 the contract suite in CI's `broker-pgstore` job. With GitHub Actions back, the `broker-pgstore` and `broker-mssql` jobs carry sections 1 and 2 on every push, and sections
 2 and 3 are kept as run instructions only. Once the last box of §1 is ticked this file can shrink
 to whatever still needs a machine of its own. CI moved to `actions/checkout@v7` and

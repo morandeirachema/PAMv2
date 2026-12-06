@@ -1,16 +1,14 @@
-# PAMvMCP — How it works
+# PAMv2 agent broker — How it works
 
 > 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
 
-> 🟢 **Living document.** The mechanism of PAMvMCP end to end, written from the code: what
+> 🟢 **Living document.** The mechanism of the agent broker end to end, written from the code: what
 > happens, in what order, and where it lives. The other documents are references (the
 > [manual](MANUAL.md) for operators, the [high-level](ARCHITECTURE-HIGH-LEVEL.md) and
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-01 · Reflects: Phases 0–69 shipped (v0.1.70). Every statement was read
-> out of the source at that release and names the file and symbol it comes from, so it can be
-> checked. Defaults are the ones `internal/config/config.go` sets.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -43,12 +41,12 @@
 ## 1. The one idea
 
 An AI agent that holds a credential can use it for anything, and the only record of what it did
-is what it chooses to say. PAMvMCP removes the credential from the agent.
+is what it chooses to say. The agent broker removes the credential from the agent.
 
 It is an MCP server. An agent connects to it like to any MCP server and sees tools. Behind each
 tool is something privileged: a command on a machine, a SQL statement, an HTTP request, a
 Kubernetes read or restart, a command on a Windows host, a tool of another MCP server. When the
-agent calls a tool, PAMvMCP:
+agent calls a tool, the agent broker:
 
 1. establishes **who** is calling from a credential it verifies (never from the call's arguments);
 2. decides whether **this caller** may make **this call with these arguments**;
@@ -57,7 +55,7 @@ agent calls a tool, PAMvMCP:
 5. writes each step to a hash-chained record **before** the action runs.
 
 The agent never receives a credential, and nothing runs that cannot be recorded. Humans do not
-connect *through* PAMvMCP to anything: they administer it, approve calls and read the record.
+connect *through* the agent broker to anything: they administer it, approve calls and read the record.
 
 Everything else in this document is how those five steps are made to hold: across replicas,
 under failure, against an agent that is trying to get around them.
@@ -86,8 +84,8 @@ are written on the standard library.
 | `sshexec`, `dbexec`, `mssqlexec`, `httpexec`, `k8s`, `winrmexec` | the connectors: one privileged operation each, bounded |
 | `cmdguard`, `redact` | the deny list on the way in, the scrubber on the way out |
 | `oauthcc` | mints short-lived tokens from a vaulted OAuth client secret, or from a vaulted refresh token |
-| `oauthlogin` | finds an upstream's authorization server and registers PAMvMCP with it as an OAuth client |
-| `signin` | PAMvMCP as an OpenID Connect relying party: a provider's discovery document, the authorization request, the code exchange (Phase 52) |
+| `oauthlogin` | finds an upstream's authorization server and registers the agent broker with it as an OAuth client |
+| `signin` | The agent broker as an OpenID Connect relying party: a provider's discovery document, the authorization request, the code exchange |
 | `risk`, `review`, `evidence`, `ocsf`, `siem`, `alert`, `ratelimit` | scoring, access reviews, evidence packs, SIEM mapping and streaming, webhooks, throttling |
 | `web` | the console: one embedded page in the AS/400 green-screen idiom |
 | `repodocs` | no server code: the test that holds the root README's TL;DR status line to the changelog, the roadmap and the code |
@@ -204,7 +202,7 @@ takes the path of §4.1.1 instead at step 3.
    offers the same tools.
 7. **Dispatch.** One request or a batch of at most 32 (`mcp/jsonrpc.go`). The methods are
    `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, and two
-   PAMvMCP extensions, `broker/resume` and `broker/withdraw` (§11).
+   The agent broker extensions, `broker/resume` and `broker/withdraw` (§11).
 
 #### 4.1.1 A request of MCP 2026-07-28 (`api/mcp_modern.go`, `mcp/modern.go`)
 
@@ -270,7 +268,7 @@ Each gate ends the call. Every outcome is written to the chain by `finish`.
 | 4 | The full arguments are stored under the SHA-256 of their canonical JSON | `failed`: "audit log unavailable; call refused" |
 | 5 | A delegated identity names only tools it was handed | `denied` |
 | 6 | For a registered tool: the arguments match its declared schema, then its own bounds (`ArgChecker`) | `failed` |
-| 7 | `policy.Decide(caller, tool, args, facts)`: the rules, with the record of earlier calls and the run's taint in hand (Phase 64) | `deny` → `denied`; `require_approval` → parked (§11); `allow` → continue; state that cannot be read → `failed` |
+| 7 | `policy.Decide(caller, tool, args, facts)`: the rules, with the record of earlier calls and the run's taint in hand | `deny` → `denied`; `require_approval` → parked (§11); `allow` → continue; state that cannot be read → `failed` |
 | 7a | The deciding rule's `budget`, counted and bounded in one step | `denied`: the budget is spent |
 | 7b | A tool whose output is untrusted marks its run tainted, before it runs | `failed` when the mark cannot be written |
 
@@ -365,7 +363,7 @@ together.
   with 60 seconds of skew.
 - A bound agent has no key at all: its token-hash column holds the sentinel `bound:<id>`, which
   no SHA-256 can equal.
-- A credential may be bound to a key (Phase 65, `internal/dpop`, `api/dpop.go`): an agent
+- A credential may be bound to a key (`internal/dpop`, `api/dpop.go`): an agent
   registered `dpop: required` with a public key, or a token carrying `cnf.jkt`. It then arrives
   as `Authorization: DPoP <credential>` with one `DPoP` header: a JWS typed `dpop+jwt`, signed
   by the key in its own header, naming the method, the URL (`PAM_OAUTH_RESOURCE`, else the
@@ -375,7 +373,7 @@ together.
   twice. Anything else is the opaque 401, recorded as `auth.dpop_refused`. A bound credential
   presented as a bearer is refused even with a proof. The identity is then `Proven`, which
   policy reads as `caller.proof: dpop` and every row of the call records.
-- A bearer is an access token and nothing else its issuer signs (Phase 62, `jwtid/types.go`):
+- A bearer is an access token and nothing else its issuer signs (`jwtid/types.go`):
   its `typ`, when it states one, must be `JWT`, `JOSE` or `at+jwt`. A Security Event Token, a
   workload identity token or proof, a transaction token, an ID-JAG, a client assertion, a
   logout token and any type not on the list are refused whatever their signature; so is any
@@ -423,7 +421,7 @@ its user in, or a service that exchanged the user's token for one naming itself 
   `sub`, and any other issuer's never by a client claim.
 - `Identity.User` is that `sub`, bounded at 255 bytes. When `sub` is the client itself (the
   client's own credentials, nobody signed in) there is no user and the agent acts on its own.
-- `act` is read whole (Phase 62, `jwtid/actors.go`). Where it names the issuer the actor is
+- `act` is read whole (`jwtid/actors.go`). Where it names the issuer the actor is
   known at (`act.iss`) and that is not the token's own, the agent is bound by `(issuer, actor
   issuer, client)`: the same name at the token's issuer is another agent, and its Shared
   Signals are read at the actor's issuer. The actors nested inside, up to eight in all and
@@ -440,11 +438,11 @@ approve the call (§11). A delegation stores it too, so the child acts for the s
 operator declared.
 
 **Who that person is.** A `sub` is whatever the identity provider issues, usually an id that
-is nobody's PAMvMCP username, so comparing it with the approver's name would recognise almost
+is nobody's the agent broker username, so comparing it with the approver's name would recognise almost
 no one. Two things close that. The identity also carries **which issuer named the user**
 (`Identity.UserIssuer`), and it travels wherever the user does: to the parked call
 (`parked_calls.for_user_issuer`), to a delegation and down its chain, and back onto the
-identity an approved call runs under. And an administrator **binds** a PAMvMCP human to the
+identity an approved call runs under. And an administrator **binds** a the agent broker human to the
 (issuer, subject) pairs they sign in with (`user_subjects`, `POST /api/users/{id}/subjects`):
 the issuer must be one declared `delegation: user`, the subject is matched byte for byte, and
 one pair names one human. The decision resolves that binding (§11). Policy and the record do
@@ -452,21 +450,21 @@ not: `caller.user` and `user:` stay the `sub`, so nothing already written change
 Which issuer vouched for it is `caller.user_issuer`, for a rule that must tell two providers'
 users with the same `sub` apart (gap G63).
 
-A binding an administrator states is their word. Where the issuer declares `signin:` (Phase 52),
+A binding an administrator states is their word. Where the issuer declares `signin:`,
 the human **proves** one instead: signed on to the console with their own key, they start a
 sign-in (`POST /api/me/subjects/prove`), which answers the provider's authorization URL and sets
 a cookie on that browser. They sign in at the provider, and it sends the same browser back to
 `/api/signin/callback` with a code and the state. The callback completes only with both: the state
-PAMvMCP signed, spent once inside ten minutes, and the cookie of the browser that started it. It
+The agent broker signed, spent once inside ten minutes, and the cookie of the browser that started it. It
 exchanges the code (PKCE S256; the verifier and the OpenID nonce are derived from the state under
 a key only the servers hold, and stored nowhere), and checks the ID token: signed with the keys
-`jwtid` already holds for the issuer, for PAMvMCP's client, carrying that nonce. Its subject is
+`jwtid` already holds for the issuer, for the agent broker's client, carrying that nonce. Its subject is
 then bound to the human as proven (`user_subjects.proven_at`). This is done in one step that also
 upgrades their own statement, or takes the subject from another human's statement, but never
 from another human's proof. It is recorded (`user.subject_proven`) or undone. With
 `signin: {approvers: proven}` the issuer's users' calls are decided only by humans who have
 proven a subject there (§11, gate 4). The provider's endpoints come from its discovery document,
-read when a sign-in starts and not at startup, so PAMvMCP starts whether or not the provider
+read when a sign-in starts and not at startup, so the agent broker starts whether or not the provider
 answers.
 
 ## 6. Authorization: three layers, all required
@@ -551,7 +549,7 @@ what the live policy would say to one would-be call, and `POST /api/policy/simul
 recorded calls through a candidate file and reports which verdicts would change. Neither runs a
 tool or writes a chain row (`api/simulate.go`).
 
-**Across calls** (Phase 64, `policy/across.go`, `broker/across.go`). Four things a rule says
+**Across calls** (`policy/across.go`, `broker/across.go`). Four things a rule says
 about more than one call, each of which can only narrow:
 
 - `after: {tool, same: run|user, within_minutes}` on a `deny` or `require_approval` rule: the
@@ -571,7 +569,7 @@ about more than one call, each of which can only narrow:
 A what-if and the rehearsal use `Broker.DecideAt`, which judges against the record and the
 taint as they stood at a moment.
 
-**A second opinion, outside** (Phase 68, `broker/external.go` over `internal/authzen`). With
+**A second opinion, outside** (`broker/external.go` over `internal/authzen`). With
 `PAM_AUTHZEN_URL` set, `decide` puts every call the engine did not deny to an AuthZEN policy
 decision point as well: one `POST` of `{subject, action: tools/call, resource: tool, context}`
 with the bearer from its token file and an `X-Request-ID`. A `true` leaves the engine's verdict
@@ -704,7 +702,7 @@ rolled back whatever the statement did. TLS on every byte: `verify` (default), `
 8.0) or `require`; there is no plaintext mode. SQL authentication only: a login containing a
 backslash, which would make the driver attempt NTLM, is refused.
 
-With an `ephemeral_role` credential (Phase 60) no standing login runs the statement. The
+With an `ephemeral_role` credential no standing login runs the statement. The
 vaulted administrative login creates `pam_<call id>` with a random password in the template
 role, the statement runs as it (`read_only` with its own rights, so no impersonation), and the
 login is dropped. SQL Server logins never expire, so each is written down as a pending drop
@@ -732,7 +730,7 @@ cannot travel anywhere else. A non-2xx status is a result. A request outside the
 ### 9.5 The Kubernetes tools (`api/tool_k8s.go`, `k8s/tools.go`)
 
 Three operations with a vaulted service-account token, or, with a `k8s_token_request` credential
-(Phase 60), a token minted for each call: the vaulted token belongs to a service account that
+, a token minted for each call: the vaulted token belongs to a service account that
 may only create tokens for the one the calls run as, and TokenRequest gives each call that
 account's token for ten minutes, recorded (`k8s.token_issued`) before it is used and kept
 nowhere:
@@ -765,9 +763,9 @@ characters. Then the deny list is matched against the command and its lower-case
 
 ### 9.7 The upstream MCP gateway (`api/upstream.go`, `mcp/client.go`)
 
-An `mcp` target is another MCP server. PAMvMCP fronts it tool by tool.
+An `mcp` target is another MCP server. The agent broker fronts it tool by tool.
 
-**Pinning.** An administrator calls `POST /api/targets/{id}/pin`. PAMvMCP connects as a client
+**Pinning.** An administrator calls `POST /api/targets/{id}/pin`. The agent broker connects as a client
 with the vaulted credential, lists the upstream's tools, and stores each one's name, description
 and input schema with a SHA-256 over the three. A tool whose schema uses a JSON Schema keyword
 the argument gate cannot evaluate (`$ref`, `oneOf`, `anyOf`, `not`, `patternProperties` and so
@@ -784,7 +782,7 @@ Otherwise the
 arguments are forwarded with the credential injected as a header, and everything the upstream
 says back passes through a redactor that removes the injected value.
 
-**Either era** (`mcp/client.go`, Phase 55). The first time PAMvMCP reaches an upstream, it asks
+**Either era** (`mcp/client.go`). The first time the agent broker reaches an upstream, it asks
 `server/discover` in MCP 2026-07-28.
 - **Falling back.** A plain 400, 404 or 405, or a JSON-RPC error outside the range the revision
   reserves, is how an earlier server answers. The client then falls back to `initialize`, as
@@ -803,37 +801,37 @@ cached until shortly before it expires. If the upstream answers 401, the token i
 the call is tried once more with a fresh one.
 
 **Upstreams that need a login** (`oauth_login`, `oauthlogin`, `api/oauth_login.go`). A server
-that takes only a user's OAuth login has no secret to vault until somebody consents. PAMvMCP
+that takes only a user's OAuth login has no secret to vault until somebody consents. The agent broker
 becomes its OAuth client:
 
 1. *Start* (`POST /api/targets/{id}/oauth/start`). The target is asked without a credential;
    its 401 names its metadata (RFC 9728), which names its authorization server, whose own
    metadata (RFC 8414) names the endpoints. Each document is held to what was asked: the
-   resource, the issuer, PKCE `S256`. Every one of those URLs is one PAMvMCP was told, so
-   each is fetched behind `netguard` (Phase 63): the host is resolved, an address that is not
+   resource, the issuer, PKCE `S256`. Every one of those URLs is one the agent broker was told, so
+   each is fetched behind `netguard`: the host is resolved, an address that is not
    public is refused unless it is the target's own host, on the target's own private network,
    or listed in `PAM_OAUTH_PRIVATE_HOSTS`, and the connection is made to the address checked.
    The endpoints the server names for later (token, registration, revocation) are asked about
-   now, and the authorization endpoint must be https. PAMvMCP becomes the server's client in the order MCP
-   2026-07-28 prescribes (Phase 56):
+   now, and the authorization endpoint must be https. The agent broker becomes the server's client in the order MCP
+   2026-07-28 prescribes:
    - a client the administrator supplies;
    - the client of the login a start replaces, kept only for that same server (issuer and token
      endpoint);
    - its own Client ID Metadata Document, where the server takes one. The `client_id` is the URL
-     of `<PAM_PUBLIC_URL>/oauth/client.json`, and every token request carries a JWT PAMvMCP signs
+     of `<PAM_PUBLIC_URL>/oauth/client.json`, and every token request carries a JWT the agent broker signs
      for that server with a key under custody (`private_key_jwt`, RFC 10070), so the login holds
      no client secret;
    - dynamic registration (RFC 7591) as a web application, the deprecated fallback.
 
    It then answers the URL a human consents at. It also sets a cookie
-   on the browser that asked, whose hash the login row keeps (Phase 53). A shared login is
+   on the browser that asked, whose hash the login row keeps. A shared login is
    started by an administrator. A per-user one is started only by the human it is for, signed
    on with their own key (`POST /api/me/logins`), for an account they proved (§5.4).
 2. *Callback* (`GET /api/oauth/callback`, administration listener). The authorization server
    sends the browser back with a code and the `state`: a signed bearer for this one completion,
    stored as a hash and spent by one conditional `UPDATE`. Before anything else in the answer is
    read, its `error` included, the `iss` it names must be the server the login was started with,
-   exactly, and must be there if that server promised it (RFC 9207, Phase 56): one server's code
+   exactly, and must be there if that server promised it (RFC 9207): one server's code
    never reaches another's token endpoint. The login completes only if the
    browser also brings the cookie of the start, so a consent URL handed to someone else connects
    nothing; and a per-user login only if its human still holds that account proven. The PKCE verifier is not stored at
@@ -845,7 +843,7 @@ becomes its OAuth client:
    row again first; the next refresh token is swapped into the vault on the envelope read.
 4. *End*. Deleting the credential revokes it at the server (RFC 7009), then here; a human ends
    their own the same way (`DELETE /api/me/logins/{id}`).
-5. *A scope it lacks* (Phase 56, `api/scope_challenge.go`). An upstream may answer that the token
+5. *A scope it lacks* (`api/scope_challenge.go`). An upstream may answer that the token
    lacks a scope: 403, `insufficient_scope`, naming the scopes it needs. The scopes are recorded
    on the login, and the agent is told who must connect again. The next start of that login is a
    step-up: it asks for what the login had and what it lacked, and replaces it.
@@ -858,23 +856,23 @@ the human it is made for, or refuses it; no one else's is a fallback. A session 
 and never rides the connection (gap G61). A login kept from before the issuer was recorded is
 read as the one user issuer while exactly one is declared, and serves nobody while several are.
 
-**Signals from the identity provider** (`api/signals.go`, `jwtid/set.go`, Phase 57). An issuer
+**Signals from the identity provider** (`api/signals.go`, `jwtid/set.go`). An issuer
 that declares `signals:` pushes Security Event Tokens to `/api/signals` when it ends a session,
 sees a credential change, or disables or purges an account. The SET is verified like the
-issuer's other tokens and must be typed `secevent+jwt`, for PAMvMCP's audience, at most a day
+issuer's other tokens and must be typed `secevent+jwt`, for the agent broker's audience, at most a day
 old; its `jti` is spent once. What it says is kept per (issuer, subject): a revoked session
 refuses the tokens issued before it; a disabled account refuses every token until it is
 enabled; a purged one for good. `agentid` reads that state on every token it verifies, so a run
 carried by an earlier token stops at its next request. The person's or agent's parked calls are
 withdrawn and its delegations revoked, and a disabled workload's agent is suspended.
 
-**A stop for one run** (`api/run_stop.go`, Phase 57). An approver names a run and a reason. The
+**A stop for one run** (`api/run_stop.go`). An approver names a run and a reason. The
 broker refuses that run's calls first thing (after the kill switch), and refuses to deliver what
 it was owed. The run's parked calls are withdrawn, and the delegations its `delegate` calls
 minted are revoked with everything below them. It is an operator's stop: no risk score counts
 it.
 
-**A plan approved once** (`broker/plan.go`, `api/tool_plan.go`, Phase 58). `request_plan` names
+**A plan approved once** (`broker/plan.go`, `api/tool_plan.go`). `request_plan` names
 exact calls and why. The broker judges every step as it would judge the call, so one refused
 step refuses the plan, and parks the steps that need a human as one approval, for a group all
 their rules accept. The approver sees every step. Once approved, a call that policy would park
@@ -883,7 +881,7 @@ canonical arguments, rule and approvers, inside the window. It then runs once un
 approver's name, and its rows say which step. The plan keeps its resume token's digest, so the
 agent can end it with `withdraw_call`; a stop of its run ends it too.
 
-**Asked again at the approval** (`Broker.refusedNow`, Phase 58). After a human approves and
+**Asked again at the approval** (`Broker.refusedNow`). After a human approves and
 before the call runs, policy is evaluated again. The revalidator has refreshed the agent from
 the registry, because the parked row keeps no kind, environment or purpose. A deny, or a rule
 that now wants approvers the decider is not one of, wins: the call is `denied`, and nothing runs.
@@ -955,7 +953,7 @@ request.
 ```mermaid
 sequenceDiagram
     participant A as Agent
-    participant P as PAMvMCP
+    participant P as the agent broker
     participant H as Approver
     participant T as Target
     A->>P: tools/call (the rule says require_approval)
@@ -992,7 +990,7 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
    card show. If the binding cannot be read the gate does not open for anyone: the decision
    is refused (`four-eyes-unchecked`, `503`) and the call stays parked. There is no
    administrator exception. Where the user's issuer declares `signin: {approvers: proven}`
-   (Phase 52), the decider must also have proven a subject at that issuer (`Broker.Unproven`,
+, the decider must also have proven a subject at that issuer (`Broker.Unproven`,
    which the minting of links asks too): anyone else is refused (`approver-unproven`, `403`),
    and a proof that cannot be read refuses everyone (`four-eyes-unchecked`);
 5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's
@@ -1002,7 +1000,7 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
 8. the tool is still the one the call was asked against (gap G71): a parked call keeps its
    tool's version, an upstream tool's pin, and a tool re-pinned since refuses the call, which
    never reaches the upstream;
-9. policy, asked again of the agent as it now stands (Phase 58), does not deny the call or want
+9. policy, asked again of the agent as it now stands, does not deny the call or want
    another approver. A refusal at 8 or 9 is recorded as `denied` after the decision.
 
 On approval the call executes now, on the replica that took the decision, through the same
@@ -1057,7 +1055,7 @@ link preview can never decide. The `POST` goes through the same `Decide`, with e
 applied at the moment of the click. A forged, spent or expired link is the same 404, counted
 like a failed authentication.
 
-**As a task** (Phase 66, `api/tasks.go`). A request of MCP 2026-07-28 that declares the Tasks
+**As a task** (`api/tasks.go`). A request of MCP 2026-07-28 that declares the Tasks
 extension gets the parked call as `resultType: "task"`: the `taskId` is the resume token with
 the two moments a task states, so `tasks/get` is the collection above and `tasks/cancel` the
 withdrawal, through the same functions and the same rows. While the call waits the task is
@@ -1066,7 +1064,7 @@ or `cancelled`. Nothing is asked through the task: the decision stays with the h
 rule. The same phase answers a call that failed for a missing per-user login, to a client that
 can open a URL, with `input_required` and the console's address (`api/elicit.go`).
 
-**On the approver's phone** (Phase 67, `api/backchannel.go` over `internal/ciba`). When an
+**On the approver's phone** (`api/backchannel.go` over `internal/ciba`). When an
 issuer declares `signin: {backchannel: …}`, parking a call also queues one row per human a
 decision link would go to who has proven a subject at that issuer. A two-second tick claims
 the rows that are due, one replica each: it asks the provider to have that subject authenticate
@@ -1178,8 +1176,8 @@ down stops the cursor, not the broker.
 - **Failure** backs off (doubling, capped at five minutes, with jitter), writes
   `siem.export_failed` at most once a minute, and alerts when the backlog passes a threshold.
 
-Sigma rules for the stream live in `deploy/detections/` (Phase 59), keyed on `api.operation`,
-PAMvMCP's action name; a test holds every name they use to the audit vocabulary.
+Sigma rules for the stream live in `deploy/detections/`, keyed on `api.operation`,
+The agent broker's action name; a test holds every name they use to the audit vocabulary.
 
 Separately, `internal/alert` posts security events to a webhook (JSON, Slack or Teams), signed
 with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
@@ -1265,13 +1263,13 @@ never reused). Deleting a user suspends every agent that user owned.
 Each of these replaces a standing secret or a standing permission with something minted for the
 call or bounded in time:
 
-| Instead of | PAMvMCP can use | Where |
+| Instead of | The agent broker can use | Where |
 |---|---|---|
 | a standing grant | a grant with an expiry, requested by the agent with a reason | `request_access` |
 | an SSH password on the host | a certificate signed per call, valid for minutes | `ssh_ca` |
 | a standing database login | a role created for the call and dropped after | `ephemeral_role` |
 | an API secret at the upstream | a short-lived token minted from a client secret | `oauth_client` |
-| a token a user pasted from a hosted service | the service's own login, held as a refresh token PAMvMCP alone presents | `oauth_login` |
+| a token a user pasted from a hosted service | the service's own login, held as a refresh token the agent broker alone presents | `oauth_login` |
 | a static agent key | the workload's own attested token | workload identity |
 | a password that never changes | rotation on the target | below |
 
@@ -1300,7 +1298,7 @@ agent, narrowed to tools it may call itself. The rules:
 Ten rules computed on every read, so nothing is scheduled and nothing goes stale. Eight read the
 inventory: an idle agent, an orphaned agent (its owner is gone), a key with no expiry, an unused
 grant, a standing grant, an old credential, an unrotated password, a target no agent can reach.
-Two read the record (Phase 59): a policy rule no call matched, and an agent with tools it may
+Two read the record: a policy rule no call matched, and an agent with tools it may
 call and did not; both are fixed in the policy file.
 A reviewer **certifies** a finding (it is hidden for one period, then returns) or **revokes** it,
 which applies the suggestion through the same code path the inventory uses, so the trail reads
@@ -1318,7 +1316,7 @@ target `high`, an upstream tool `undetermined`, the inventory `low`.
 rule that let calls run is narrowed to the agents and targets it served, and followed by a
 refusal of what it matched beyond them, so no call can fall from it to a wider rule below. A
 rule that let nothing run is refused. Every call is then decided as the policy in force decides
-it, or refused. PAMvMCP rehearses the proposal on the same record and stops there: adopting it
+it, or refused. The agent broker rehearses the proposal on the same record and stops there: adopting it
 is editing the file.
 
 **First use.** Every executed call notes its (agent, tool, target) in `agent_usage`, through a
@@ -1397,9 +1395,9 @@ The rule is in `CLAUDE.md`: *never execute what cannot be audited.* Where it is 
 | Read the pinned upstream tools | the server does not start; later, the request is answered 503 |
 | Store the call's full arguments | the call is refused |
 | Append `requested` to the chain | the call is refused; nothing runs |
-| Read the record a rule's `after` asks about (Phase 64) | the call is denied under that rule |
-| Count a rule's budget, or read or write a run's taint (Phase 64) | the call is refused: `policy state unavailable` |
-| Record a proof of possession as used (Phase 65) | the request is answered 503: a proof that cannot be checked for replay is not accepted |
+| Read the record a rule's `after` asks about | the call is denied under that rule |
+| Count a rule's budget, or read or write a run's taint | the call is refused: `policy state unavailable` |
+| Record a proof of possession as used | the request is answered 503: a proof that cannot be checked for replay is not accepted |
 | Append `pending_approval` | the call is un-parked |
 | Append the human's decision | the approved call is not executed |
 | Record a verdict (a denial) | the agent is told the record is unavailable, not "denied" |
@@ -1456,7 +1454,7 @@ is not in it: a database dump alone opens nothing.
 **Deployment is Docker or Kubernetes only.** The image is a static binary on a distroless,
 non-root base with no shell; its health check is the binary's own `-healthcheck` flag. The
 Compose file runs it beside a PostgreSQL that accepts only SCRAM authentication, both with a
-read-only root filesystem, PAMvMCP itself with every capability dropped. The Kubernetes manifests
+read-only root filesystem, the agent broker itself with every capability dropped. The Kubernetes manifests
 (`deploy/k8s`) run two replicas spread across nodes, non-root with a read-only filesystem, two
 Services (one per listener), a default-deny NetworkPolicy that admits agents to `:8443` and
 administrators to `:8080` by namespace label, and a PodDisruptionBudget. The Secret is created
@@ -1496,7 +1494,7 @@ These are in the source, usually as a comment beside the code that has the limit
   linkage, signatures and digests, and carries the server's own verification, signed.
 - **Session ids and client names are declared, not verified.** They reassemble a run; they
   decide nothing.
-- **An upstream names its own authorization server.** PAMvMCP checks that each document is
+- **An upstream names its own authorization server.** The agent broker checks that each document is
   about what was asked, fetches only https URLs without following redirects, and since Phase
   63 reaches nothing inside the operator's network on the upstream's word; but who holds the
   consent is the upstream's choice; the start answers the server's name so a human reads it
@@ -1541,32 +1539,5 @@ self-audits found.
 ## Change log
 
 | Date | Change |
-| --- | --- |
-| 2026-11-30 | Phase 51 (v0.1.52): §9.7 a per-user connection is chosen by `sub` and issuer (G61); §7 `caller.user_issuer` (G63); §5.4 the issuer for policy. |
-| 2026-12-01 | Phase 69 (v0.1.70), gaps G75–G78: §7 a call nobody could judge is an operator's stop. |
-| 2026-12-01 | Phase 68 (v0.1.69): §7 the external decision point (AuthZEN). |
-| 2026-12-01 | Phase 67 (v0.1.68): §11 a parked call put to an approver's authenticator (CIBA). |
-| 2026-12-01 | Phase 66 (v0.1.67): §11 a parked call as an MCP task; a missing login as a URL elicitation. |
-| 2026-12-01 | Phase 65 (v0.1.66): §5.2 a credential bound to a key and its proof of possession; §16 a proof that cannot be checked for replay. |
-| 2026-12-01 | Phase 64 (v0.1.65): §4.3 gate 7 reads the record and the run's taint, gates 7a (budget) and 7b (taint); §7 policy across calls; §16 what it refuses when it cannot read. |
-| 2026-12-01 | Phase 63 (v0.1.64): §9.7 a login's server-named fetches behind `netguard`, the consent over https, an `oauth_client` that signs instead of holding a secret; §19 the limit restated. |
-| 2026-12-01 | Phase 62 (v0.1.63): §5.2 a bearer is an access token by its type, `crit` refused, `act` refused from an agents' issuer, a SPIFFE trust domain by its bundle; §5.4 an actor bound by its own issuer, and the earlier actors on every row. |
-| 2026-12-01 | Phase 61 (v0.1.62): §11 the decision's gates 8 (the tool asked against, G71) and 9 (policy asked again, Phase 58); collecting names the call's digest (G73) and renews a modern run (G69). |
-| 2026-12-01 | Phase 60 (v0.1.61): §9.3 a login per call on SQL Server; §9.5 a token per call on Kubernetes. |
-| 2026-12-01 | Phase 59 (v0.1.60): §14.4.1 what each agent uses (the activity map, the least policy, first use, idle agents); §14.4 two findings from the record; §13 the first-use weight; §12.5 the detection rules. |
-| 2026-12-01 | Phase 58 (v0.1.59): §9.7 a plan approved once, and policy asked again at the approval. |
-| 2026-11-30 | Phase 57 (v0.1.58): §9.7 signals from the identity provider and a stop for one run. |
-| 2026-11-30 | Phase 56 (v0.1.57): §9.7 how PAMvMCP becomes a server's client (its metadata document, a signed assertion), which server answered (RFC 9207), scope challenges and the step-up. |
-| 2026-11-30 | Phase 55 (v0.1.56): §4.1 both eras, step 0 the `Origin` check, §4.1.1 a request of MCP 2026-07-28 (the checks, the methods, the mirrored arguments, the run); §9.7 an upstream of either era. |
-| 2026-11-30 | Phase 54 (v0.1.55): no change to the mechanism described; the cookies of §5.4 and §9.7 are one per start (G64). |
-| 2026-11-30 | Phase 53 (v0.1.54): §9.7 a login completes only in the browser that started it; a per-user login is started, and ended, by its human, for an account they proved. |
-| 2026-11-30 | Phase 52 (v0.1.53): §5.4 a binding proven by signing in (the start, the cookie, the callback, the ID token, the outcomes); §11 gate 4 the proof an issuer can require; §2 `signin`; the table list gains `signin_states`; §20 the files. |
-| 2026-11-28 | Phase 50 (v0.1.51): §5.4 who the person behind a session is (the issuer beside the `sub`, the binding of a human to the subjects they sign in with); §11 gate 4 resolves it and fails closed; the table list gains `user_subjects`. |
-| 2026-11-28 | Phase 49 (v0.1.50): the review of Phases 45–48; no statement here changed (the lease of §9.7 is now sized from the token request's bound). |
-| 2026-11-28 | Phase 48 (v0.1.49): §9.7 upstreams that need a login (start, callback, the per-call mint with rotation, the end; the pending login as a credential; `user_login`); §2 `oauthlogin`; §9 the credential kinds; §14.2 the table of what replaces what; §16 three rows; §19 two limits; §20 `api/oauth_login.go`. |
-| 2026-11-28 | Phase 47 (v0.1.48): §5.4 the human behind a session (the token of a `delegation: user` issuer, the agent bound by client, the subject, where the user is written); §5.1 the subject with a user; §7 `caller.user`; §11 four eyes over the session's user; §14.3 a delegation carries it. |
-| 2026-11-28 | Phase 46 (v0.1.47): §13 a stop for one target (the state, absence as an ungranted target, `broker.Stopped` and what the record says), retitled for the three stops; §4.1 a disabled upstream's tools leave the listing; §6 the stop is held where the grant is; §16 two rows; §20 `api/target_stop.go`. |
-| 2026-11-28 | Phase 45 (v0.1.46): §4.1 the two tools every caller is listed and where a call for one leaves the path; §9 they are native and not registered; §11 collecting and withdrawing by tool, why neither is a brokered call, what a standard client still cannot do; §19 nothing is pushed to an agent; §20 `api/tool_parked.go`. |
-| 2026-11-28 | After v0.1.45 (released with v0.1.46): §2 names `repodocs`, the test-only package behind the root README's TL;DR. |
-| 2026-11-28 | Phase 44 (v0.1.45): §4.3 the gates in their new order (arguments stored before the delegated subset and the schema) and what happens after an execution when the requester hangs up; §11 an outcome that cannot be stored; §12.1 the bounded summary and the three rows with nothing behind their digest; §16 the rule about the requester. |
-| 2026-11-27 | First version, written from the code at v0.1.44 (`f2a9048`): the start-up order, the life of a tool call gate by gate, identity, the three authorization layers, the policy engine, the vault, each tool, the guardrails, approval, the two trails, containment, lifecycle, the replica model, the fail-closed table, storage, deployment and tests, stated limits, a reading order. |
+|---|---|
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |
