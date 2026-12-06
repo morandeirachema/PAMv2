@@ -680,8 +680,7 @@ checked against the analytics maps, the report package and the store.
 
 **Every row of Tier 12 has shipped**, and Tiers 11 and 12 were audited against these rows:
 each new console screen was driven in a browser, every row was checked against the page it cites,
-and what did not hold was fixed (PAMv1's [roadmap](history/PAMv1-ROADMAP.md), Phases 308–310,
-records each defect).
+and what did not hold was fixed (PAMv1's [roadmap](history/PAMv1-ROADMAP.md) records each defect).
 
 ### Tier 13 — BeyondTrust's monthly changelogs, 2026 (2026-12-02)
 

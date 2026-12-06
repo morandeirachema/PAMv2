@@ -139,7 +139,7 @@ with:
 ```
 
 Two kinds of check. `sources` are single pages a vendor is expected to
-publish next, each asked "does it exist yet?". `indexes` (since Phase 311)
+publish next, each asked "does it exist yet?". `indexes`
 are changelog index pages with the entries already read: any other entry an
 index links to is reported, whatever it is called. The second exists because
 the first missed thirteen BeyondTrust releases whose names nobody could have

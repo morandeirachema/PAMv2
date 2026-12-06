@@ -71,7 +71,7 @@ session path at all. Consequences:
 flowchart TB
     subgraph Z0["Zone 0: agents (untrusted)"]
         AG["AI agent · MCP client<br/>Claude Code, IDE agents, orchestrators"]
-        SUB["Sub-agent<br/>(delegated bearer, Phase 31)"]
+        SUB["Sub-agent<br/>(delegated bearer)"]
     end
 
     subgraph ZH["Zone H: humans (semi-trusted, authenticated)"]

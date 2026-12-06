@@ -2295,7 +2295,7 @@ curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/token \
 
 `POST /api/users` also takes `token_ttl_hours`; without it the deployment's
 `PAM_USER_TOKEN_TTL_HOURS` applies (0 = never, which is what every token
-minted before PAMv1 Phase 242 has). An expired token is refused like an unknown
+minted by a release older than token expiry has). An expired token is refused like an unknown
 one, and the user row — role, grants, Slack link, history — is untouched:
 rotate it rather than delete and re-create. You cannot lock the identity you
 are calling with, and **you cannot rotate the token of an identity whose
@@ -3191,7 +3191,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   In v1 that extra audit line covers the REST paths (reveal, checkout, the
   RDP/VNC token mint); the raw SSH/PostgreSQL/SQL Server proxy connect
   path enforces the identical denial/admission but does not yet add the
-  same audit line — see PAMv1 Phase 139 in [PAMv1's roadmap](history/PAMv1-ROADMAP.md) for why.
+  same audit line; [PAMv1's roadmap](history/PAMv1-ROADMAP.md) records why.
 - **Managing a personal safe's own roster also needs the override** (or
   being an existing `can_manage` member) — `manage_targets` alone, enough
   for any *ordinary* safe, is deliberately not enough here. Otherwise a
@@ -6656,6 +6656,6 @@ entitlement.
 
 | Date | Change |
 |---|---|
-| 2026-12-07 | Audit: sentences that told how something behaved before a PAMv1 phase are gone, and features are named for what they are rather than the phase that built them. Two references stay on purpose: tokens minted before PAMv1 Phase 242 have no expiry (they can still be in a migrated database), and the record of a known gap. |
+| 2026-12-07 | Audit: sentences that told how something behaved before a PAMv1 phase are gone, and features are named for what they are rather than the phase that built them. Two notes stay on purpose: tokens minted by a release older than token expiry have none (they can still be in a migrated database), and a known gap points at the record that explains it. |
 | 2026-12-07 | **What a SIEM rule matches on.** §9: the source every forwarded record and OCSF event names (`PAMv1`, in the CEF and LEEF headers, the syslog APP-NAME and `metadata.product`), and the fields to match an action on. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

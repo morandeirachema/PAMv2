@@ -210,7 +210,7 @@ flowchart TB
   subgraph support["Supporting"]
     session["session — registry + live hub + endpoint-agent registry"]
     endpointagent["endpointagent — outbound-only agent client (cmd/pam-agent)"]
-    probe["probe — session probe: protocol, rules, agent loop, hub (cmd/pam-agent, Phase 266)"]
+    probe["probe — session probe: protocol, rules, agent loop, hub (cmd/pam-agent)"]
     winrm["winrm"]
     guacd["guacd (RDP)"]
     alert["alert"]
@@ -408,8 +408,8 @@ interface — every one of its methods (258 today), which
 implementations (and, in CI, against a live PostgreSQL via
 `PAM_TEST_DATABASE_URL`), so the pgstore SQL is verified, not just assumed. Its
 assertions are written from the interface's doc comments, not from either
-implementation: that is how PAMv1 Phase 217 found four places the two stores
-disagreed. `TestStoreMethodSetIsUnchanged` pins the method count, so a role
+implementation: that is how four places where the two
+stores disagreed were found. `TestStoreMethodSetIsUnchanged` pins the method count, so a role
 dropped from the composition fails loudly rather than compiling away.
 
 ### 3.4 `auth` — RBAC and identity resolution

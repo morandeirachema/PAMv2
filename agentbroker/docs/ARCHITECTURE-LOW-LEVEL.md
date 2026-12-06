@@ -341,7 +341,7 @@ wraps `Options.Agents` with it whenever the front door is on.
 
 ### 2.6 `auditchain` ✅
 
-`HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written before PAMvMCP Phase 11 keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered predates PAMvMCP Phase 12 and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
+`HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written by a release older than the run fields keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered is older than that coverage and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`);
 `Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
 come from custody (`cmd/pam-broker/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.

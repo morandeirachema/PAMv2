@@ -157,289 +157,289 @@ escaped, `ldaps://` is enforced. RADIUS did not:
 
 149 findings, one line each, grouped by the review that found them. Each was closed with a
 test that fails without the fix. The full account of a finding (what it was, why it mattered,
-how it was fixed and proven) is in this file's git history, and the phase named here is in
-[PAMv1's roadmap](history/PAMv1-ROADMAP.md) or PAMv2's [changelog](../CHANGELOG.md).
+how it was fixed and proven) is in this file's git history, and the predecessor's record is
+[PAMv1's roadmap](history/PAMv1-ROADMAP.md).
 
 <a id="tier-1--authorization--audit-integrity-fixed"></a>
 **Tier 1**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| 1 | Empty-safe default-allow | fixed | PAMv1, July 2026 |
-| 2 | DB proxy skipped the MFA enroll-only gate | fixed | PAMv1, July 2026 |
-| 3 | Fail-open auditing | fixed | PAMv1, July 2026 |
-| 4 | Upstream SSH host key / DB TLS unverified by default | fixed | PAMv1 Phase 272 |
-| 5 | No brute-force throttling on the proxy auth paths | fixed | PAMv1, July 2026 |
-| 6 | Rate limiter blind to `X-Forwarded-For` | fixed | PAMv1, July 2026 |
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | Empty-safe default-allow | fixed |
+| 2 | DB proxy skipped the MFA enroll-only gate | fixed |
+| 3 | Fail-open auditing | fixed |
+| 4 | Upstream SSH host key / DB TLS unverified by default | fixed |
+| 5 | No brute-force throttling on the proxy auth paths | fixed |
+| 6 | Rate limiter blind to `X-Forwarded-For` | fixed |
 
 <a id="second-pass-2026-07-26"></a>
 **Second pass (2026-07-26)**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| 24 | Cross-safe member deletion | fixed | PAMv1, 2026-07-26 |
-| 25 | Dependency delete ignored its parent | fixed | PAMv1, 2026-07-26 |
-| 26 | Bearer auth failures neither throttled nor audited | fixed | PAMv1, 2026-07-26 |
+| # | Finding | Outcome |
+|---|---|---|
+| 24 | Cross-safe member deletion | fixed |
+| 25 | Dependency delete ignored its parent | fixed |
+| 26 | Bearer auth failures neither throttled nor audited | fixed |
 
 <a id="tier-2--consistency--hardening-fixed--mitigated"></a>
 **Tier 2**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| 7 | Break-glass not audited on `authenticated`-only endpoints (`/me`, `/logout`, `/mfa/*`) | fixed | PAMv1, July 2026 |
-| 8 | Directory (AD/SSO) login sessions never revoked on disable; no admin session-kill | fixed | PAMv1, July 2026 |
-| 9 | `exportAudit` and `listBrokerAudit` were unbounded (auditor-gated memory exhaustion) | fixed | PAMv1, July 2026 |
-| 10 | App-secret fetch bypassed the reveal-disabled kill switch | fixed | PAMv1, July 2026 |
-| 11 | SCRAM server-signature not verified on the DB upstream (forfeits SCRAM mutual auth) | fixed | PAMv1, July 2026 |
-| 12 | PostgreSQL fast-path (`FunctionCall`) evaded per-statement audit | fixed | PAMv1, July 2026 |
-| 13 | No strength floor on `PAM_API_KEY` (a 1-char admin key started) | mitigated | PAMv1, July 2026 |
-| 14 | `-rotate-kek` only handled local→local master-key rotation; KMS/HSM KEKs had no re-wrap path, and no audit event | fixed | PAMv1, July 2026 |
-| 15 | Plaintext HTTP by default; TLS opt-in | mitigated | PAMv1, July 2026 |
-| 16 | DB proxy operator leg cleartext by default | mitigated | PAMv1, July 2026 |
-| 17 | No K8s NetworkPolicy in any deploy flavor | fixed | PAMv1, July 2026 |
-| 18 | `:latest` image tags in the terraform and conjur manifests | fixed | PAMv1, July 2026 |
-| 19 | Container healthcheck hard-coded `http://`, breaking under native TLS | fixed | PAMv1, July 2026 |
-| 20 | SSH-proxy grant check used a stripped principal (dropped multi-group/custom-profile — fail-closed but denied valid users) | fixed | PAMv1, July 2026 |
-| 21 | Alert webhook accepted `http://` with no warning | mitigated | PAMv1, July 2026 |
-| 22 | Revoking access left in-flight proxied sessions running (grants/users checked only at connect time) | fixed | PAMv1, July 2026 |
-| 23 | No cap on concurrent sessions or recording size (resource-exhaustion DoS; a runaway session could fill the recording disk) | fixed | PAMv1, July 2026 |
+| # | Finding | Outcome |
+|---|---|---|
+| 7 | Break-glass not audited on `authenticated`-only endpoints (`/me`, `/logout`, `/mfa/*`) | fixed |
+| 8 | Directory (AD/SSO) login sessions never revoked on disable; no admin session-kill | fixed |
+| 9 | `exportAudit` and `listBrokerAudit` were unbounded (auditor-gated memory exhaustion) | fixed |
+| 10 | App-secret fetch bypassed the reveal-disabled kill switch | fixed |
+| 11 | SCRAM server-signature not verified on the DB upstream (forfeits SCRAM mutual auth) | fixed |
+| 12 | PostgreSQL fast-path (`FunctionCall`) evaded per-statement audit | fixed |
+| 13 | No strength floor on `PAM_API_KEY` (a 1-char admin key started) | mitigated |
+| 14 | `-rotate-kek` only handled local→local master-key rotation; KMS/HSM KEKs had no re-wrap path, and no audit event | fixed |
+| 15 | Plaintext HTTP by default; TLS opt-in | mitigated |
+| 16 | DB proxy operator leg cleartext by default | mitigated |
+| 17 | No K8s NetworkPolicy in any deploy flavor | fixed |
+| 18 | `:latest` image tags in the terraform and conjur manifests | fixed |
+| 19 | Container healthcheck hard-coded `http://`, breaking under native TLS | fixed |
+| 20 | SSH-proxy grant check used a stripped principal (dropped multi-group/custom-profile — fail-closed but denied valid users) | fixed |
+| 21 | Alert webhook accepted `http://` with no warning | mitigated |
+| 22 | Revoking access left in-flight proxied sessions running (grants/users checked only at connect time) | fixed |
+| 23 | No cap on concurrent sessions or recording size (resource-exhaustion DoS; a runaway session could fill the recording disk) | fixed |
 
 <a id="open-findings-from-the-2026-07-26-sweep"></a>
 **Open findings from the 2026-07-26 sweep**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| A | Session recordings are stored unencrypted | fixed | PAMv1 Phase 41 |
-| B | Per-pod SSH host key and ZSP CA key | fixed | PAMv1 Phase 42 |
-| C | Command control does not cover every path with a discrete command | fixed | PAMv1 Phase 38 |
-| D | The REST WinRM endpoint runs outside the live-session registry | fixed | PAMv1 Phase 40 |
-| E | Step-up decisions are gated on `CapReadAudit` | fixed | PAMv1 Phase 39 |
-| F | Certification decisions have no separation of duties | fixed | PAMv1 Phases 39 |
-| G | Console parity has drifted | fixed | PAMv1 Phases 43 |
-| H | No update endpoints and no pagination | fixed | PAMv1 Phase 44 |
+| # | Finding | Outcome |
+|---|---|---|
+| A | Session recordings are stored unencrypted | fixed |
+| B | Per-pod SSH host key and ZSP CA key | fixed |
+| C | Command control does not cover every path with a discrete command | fixed |
+| D | The REST WinRM endpoint runs outside the live-session registry | fixed |
+| E | Step-up decisions are gated on `CapReadAudit` | fixed |
+| F | Certification decisions have no separation of duties | fixed |
+| G | Console parity has drifted | fixed |
+| H | No update endpoints and no pagination | fixed |
 
 <a id="the-2026-12-0405-review--a-secret-used-or-left-alive-with-nothing-to-show-for-it"></a>
 **The 2026-12-04/05 review**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| CQ | Account discovery used a vaulted credential and recorded it afterwards, best-effort | fixed | PAMv2, December 2026 |
-| CR | Rotation changed a privileged password behind a best-effort start record | fixed | PAMv2, December 2026 |
-| CS | Reconcile logged in with the vaulted secret and audited only the outcome | fixed | PAMv2, December 2026 |
-| CT | A checked-out secret that could not be rotated was leased to the next holder | fixed | PAMv2, December 2026 |
-| CU | A checkout that arrived while another request was rotating the same credential | fixed | PAMv2, December 2026 |
-| CV | A RADIUS answer was believed on its Response Authenticator alone | fixed | PAMv2, December 2026 |
-| CW | One account, as many PAMv2 users as ways to spell its name | fixed | PAMv2, December 2026 |
-| CZ | A lock, a deactivation and a deny rule were looked up by the exact spelling of a name | fixed | PAMv2, December 2026 |
-| DA | Four-eyes compared two names as text | fixed | PAMv2, December 2026 |
-| DB | A join took a sign-in that was only half done | fixed | PAMv2, December 2026 |
-| DC | A join was held to neither source-address list | fixed | PAMv2, December 2026 |
-| DD | A read-only session ignored the target's rights | fixed | PAMv2, December 2026 |
-| DE | A name that arrives by signing in was held to no rule | fixed | PAMv2, December 2026 |
-| DF | A single sign-on user is whoever the provider's claim says | fixed | PAMv2, December 2026 |
-| DG | The browser extension answered any click, and revealed whatever credential a page named | fixed | PAMv2, December 2026 |
-| DH | An invite's address was taken as typed, and it becomes an actor | fixed | PAMv2, December 2026 |
-| DI | An application's grant could be undone by somebody who could not have made it | fixed | PAMv2, December 2026 |
-| DJ | The cost of a blast-radius analysis was the graph's to choose | fixed | PAMv2, December 2026 |
-| CY | Six more paths reached a host before their record was written | fixed | PAMv2, December 2026 |
+| # | Finding | Outcome |
+|---|---|---|
+| CQ | Account discovery used a vaulted credential and recorded it afterwards, best-effort | fixed |
+| CR | Rotation changed a privileged password behind a best-effort start record | fixed |
+| CS | Reconcile logged in with the vaulted secret and audited only the outcome | fixed |
+| CT | A checked-out secret that could not be rotated was leased to the next holder | fixed |
+| CU | A checkout that arrived while another request was rotating the same credential | fixed |
+| CV | A RADIUS answer was believed on its Response Authenticator alone | fixed |
+| CW | One account, as many PAMv2 users as ways to spell its name | fixed |
+| CZ | A lock, a deactivation and a deny rule were looked up by the exact spelling of a name | fixed |
+| DA | Four-eyes compared two names as text | fixed |
+| DB | A join took a sign-in that was only half done | fixed |
+| DC | A join was held to neither source-address list | fixed |
+| DD | A read-only session ignored the target's rights | fixed |
+| DE | A name that arrives by signing in was held to no rule | fixed |
+| DF | A single sign-on user is whoever the provider's claim says | fixed |
+| DG | The browser extension answered any click, and revealed whatever credential a page named | fixed |
+| DH | An invite's address was taken as typed, and it becomes an actor | fixed |
+| DI | An application's grant could be undone by somebody who could not have made it | fixed |
+| DJ | The cost of a blast-radius analysis was the graph's to choose | fixed |
+| CY | Six more paths reached a host before their record was written | fixed |
 
 <a id="the-2026-08-1921-self-sweeps--auditing-the-batchs-own-output"></a>
 **The 2026-08-19/21 self-sweeps**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| CN | A reachability flag claimed a reachability the control does not have | fixed | PAMv1 Phase 176 |
-| CO | Four-eyes could not be verified and did not say so | fixed | PAMv1 Phase 176 |
-| CP | Three refusals that could never fire | fixed | PAMv1 Phase 182 |
+| # | Finding | Outcome |
+|---|---|---|
+| CN | A reachability flag claimed a reachability the control does not have | fixed |
+| CO | Four-eyes could not be verified and did not say so | fixed |
+| CP | Three refusals that could never fire | fixed |
 
 <a id="the-2026-08-1718-ai-agent-broker-research--five-passes-five-findings"></a>
 **The 2026-08-17/18 AI-agent-broker research**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| CI | Four-eyes self-approval prevention was inert on the SPIFFE path | fixed | PAMv1 Phase 170 |
-| CJ | Quarantine was not chain-aware | fixed | PAMv1 Phase 169 |
-| CK | `list_targets` leaked the whole estate | fixed | PAMv1 Phase 169 |
-| CL | `ttl_seconds` and `scope` were advertised controls that constrained nothing | fixed | PAMv1 Phase 171 |
-| CM | Policy was identity-blind, and had no principal side | fixed | PAMv1 Phase 173 |
+| # | Finding | Outcome |
+|---|---|---|
+| CI | Four-eyes self-approval prevention was inert on the SPIFFE path | fixed |
+| CJ | Quarantine was not chain-aware | fixed |
+| CK | `list_targets` leaked the whole estate | fixed |
+| CL | `ttl_seconds` and `scope` were advertised controls that constrained nothing | fixed |
+| CM | Policy was identity-blind, and had no principal side | fixed |
 
 <a id="the-2026-08-12-audit-sweep"></a>
 **The 2026-08-12 audit sweep**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| CG | The PostgreSQL and SQL Server proxies wrote two contradictory `db.session.denied` rows for one refused connection | fixed | PAMv1 Phase 108 |
-| CH | An `ssh_ca` (Zero Standing Privilege) credential could be stranded on a target retargeted away from `ssh` | fixed | PAMv1 Phase 108 |
+| # | Finding | Outcome |
+|---|---|---|
+| CG | The PostgreSQL and SQL Server proxies wrote two contradictory `db.session.denied` rows for one refused connection | fixed |
+| CH | An `ssh_ca` (Zero Standing Privilege) credential could be stranded on a target retargeted away from `ssh` | fixed |
 
 <a id="the-2026-08-10-refactor-hardening-pass"></a>
 **The 2026-08-10 refactor-hardening pass**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| CF | The proxy-family unification introduced a per-connection `sync.Map` that could leak | fixed | PAMv1 Phase 102 |
+| # | Finding | Outcome |
+|---|---|---|
+| CF | The proxy-family unification introduced a per-connection `sync.Map` that could leak | fixed |
 
 <a id="the-2026-08-09-refactor-review--the-same-control-enforced-the-same-way-on-every-path"></a>
 **The 2026-08-09 refactor review**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| CA | The AI-agent broker's exec/credential tools skipped the vendor-contract gate | fixed | PAMv1 Phase 96 |
-| CB | A vendor-contract refusal on the SSH proxy was audited as `session.denied`, not `access.denied` | fixed | PAMv1 Phase 96 |
-| CC | The PostgreSQL and SSH deny/log paths interpolated the operator-supplied login raw into audit details | fixed | PAMv1 Phase 96 |
-| CD | The proxy's WinRM command loop audited `winrm.run` best-effort, after streaming output | fixed | PAMv1 Phase 96 |
-| CE | `pam-server -split-key` silently fell back to a default on an unparsable share/threshold | fixed | PAMv1 Phase 96 |
+| # | Finding | Outcome |
+|---|---|---|
+| CA | The AI-agent broker's exec/credential tools skipped the vendor-contract gate | fixed |
+| CB | A vendor-contract refusal on the SSH proxy was audited as `session.denied`, not `access.denied` | fixed |
+| CC | The PostgreSQL and SSH deny/log paths interpolated the operator-supplied login raw into audit details | fixed |
+| CD | The proxy's WinRM command loop audited `winrm.run` best-effort, after streaming output | fixed |
+| CE | `pam-server -split-key` silently fell back to a default on an unparsable share/threshold | fixed |
 
 <a id="the-2026-08-09-review--the-sftp-read-only-containment-gap"></a>
 **The 2026-08-09 review**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| BZ | The command and step-up gates are regex over un-normalized statement text, but the docs disclaimed only the interactive shell | fixed | PAMv1 Phase 93 |
+| # | Finding | Outcome |
+|---|---|---|
+| BZ | The command and step-up gates are regex over un-normalized statement text, but the docs disclaimed only the interactive shell | fixed |
 
 <a id="the-2026-08-09-review--the-sftp-read-only-containment-gap"></a>
 **The 2026-08-09 review**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| BY | Read-only SFTP forwarded a native mutating op as if it were a read | fixed | PAMv1 Phase 92 |
+| # | Finding | Outcome |
+|---|---|---|
+| BY | Read-only SFTP forwarded a native mutating op as if it were a read | fixed |
 
 <a id="the-2026-08-09-review-of-pamv1-phase-86--the-response-that-could-be-turned-on-a-victim"></a>
-**The 2026-08-09 review of PAMv1 Phase 86**
+**The 2026-08-09 review: the response that could be turned on a victim**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| BX | An automated response could be aimed at any account by an unauthenticated attacker | fixed | PAMv1 Phase 87 |
+| # | Finding | Outcome |
+|---|---|---|
+| BX | An automated response could be aimed at any account by an unauthenticated attacker | fixed |
 
 <a id="a-control-that-proved-the-wrong-thing-closed-in-pamv1-phase-84"></a>
-**A control that proved the wrong thing (closed in PAMv1 Phase 84)**
+**A control that proved the wrong thing**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| BW | The ITSM ticket gate could prove a ticket was valid, never that it was yours | fixed | PAMv1 Phase 84 |
+| # | Finding | Outcome |
+|---|---|---|
+| BW | The ITSM ticket gate could prove a ticket was valid, never that it was yours | fixed |
 
 <a id="the-2026-08-08-review-of-pamv1-phases-7981--a-fix-that-reintroduced-its-own-finding"></a>
-**The 2026-08-08 review of PAMv1 Phases 79–81**
+**The 2026-08-08 review: a fix that reintroduced its own finding**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| BT | A secret pinned in the environment and managed in Conjur was never refreshed | fixed | PAMv1 Phase 82 |
-| BU | Two comments in `config.Load`'s validation had drifted from the statements they document | fixed | PAMv1 Phase 82 |
-| BV | An applier keyed on a name that is not a sourceable secret was a silent no-op | fixed | PAMv1 Phase 82 |
+| # | Finding | Outcome |
+|---|---|---|
+| BT | A secret pinned in the environment and managed in Conjur was never refreshed | fixed |
+| BU | Two comments in `config.Load`'s validation had drifted from the statements they document | fixed |
+| BV | An applier keyed on a name that is not a sourceable secret was a silent no-op | fixed |
 
 <a id="the-2026-08-08-review-of-pamv1-phase-78--a-feature-that-did-not-work-where-it-was-aimed"></a>
-**The 2026-08-08 review of PAMv1 Phase 78**
+**The 2026-08-08 review: a feature that did not work where it was aimed**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| BE | Rotating the break-glass hash inverted the quorum-unseal path | fixed | PAMv1 Phase 80 |
-| BF | On Kubernetes the refresh could never succeed | fixed | PAMv1 Phase 80 |
-| BG | A refreshed `PAM_API_KEY` bypassed the strength check `config.Load` enforces | fixed | PAMv1 Phase 80 |
-| BH | A failed environment write silently reinstated the retired key | fixed | PAMv1 Phase 80 |
-| BI | One malformed value blocked every rotation | fixed | PAMv1 Phase 80 |
-| BJ | The test guarding the phase's headline safety claim could not fail | fixed | PAMv1 Phase 80 |
-| BK | A secret with no consumer could be audited as refreshed | fixed | PAMv1 Phase 80 |
-| BL | The refresh audit was fail-open and written after the fact | fixed | PAMv1 Phase 80 |
-| BM | The startup log promised rotations that every tick then skipped | fixed | PAMv1 Phase 80 |
-| BN | Deleting a variable in Conjur was a silent no-op | fixed | PAMv1 Phase 80 |
-| BO | A permanently failing refresh had no signal beyond a log line | fixed | PAMv1 Phase 80 |
-| BP | `PAM_CONJUR_VARS` validated only the left-hand side | fixed | PAMv1 Phase 80 |
-| BQ | `PAM_CONJUR_REFRESH_MIN` was silently ignored when Conjur was disabled | fixed | PAMv1 Phase 80 |
-| BR | `Actor: "system"` was outside the documented actor vocabulary | fixed | PAMv1 Phase 80 |
-| BS | The Kubernetes Conjur docs and IaC were not updated with the phase | fixed | PAMv1 Phase 80 |
+| # | Finding | Outcome |
+|---|---|---|
+| BE | Rotating the break-glass hash inverted the quorum-unseal path | fixed |
+| BF | On Kubernetes the refresh could never succeed | fixed |
+| BG | A refreshed `PAM_API_KEY` bypassed the strength check `config.Load` enforces | fixed |
+| BH | A failed environment write silently reinstated the retired key | fixed |
+| BI | One malformed value blocked every rotation | fixed |
+| BJ | The test guarding the phase's headline safety claim could not fail | fixed |
+| BK | A secret with no consumer could be audited as refreshed | fixed |
+| BL | The refresh audit was fail-open and written after the fact | fixed |
+| BM | The startup log promised rotations that every tick then skipped | fixed |
+| BN | Deleting a variable in Conjur was a silent no-op | fixed |
+| BO | A permanently failing refresh had no signal beyond a log line | fixed |
+| BP | `PAM_CONJUR_VARS` validated only the left-hand side | fixed |
+| BQ | `PAM_CONJUR_REFRESH_MIN` was silently ignored when Conjur was disabled | fixed |
+| BR | `Actor: "system"` was outside the documented actor vocabulary | fixed |
+| BS | The Kubernetes Conjur docs and IaC were not updated with the phase | fixed |
 
 <a id="the-2026-08-08-sweep--phases-6675-and-one-class-found-three-times"></a>
 **The 2026-08-08 sweep**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| AY | A hostile agent identity forged the actor in the delegation record | fixed | PAMv1 Phase 76 |
-| AZ | A clipboard mimetype off the wire went raw into the record evidencing a copy | fixed | PAMv1 Phase 76 |
-| BA | A reviewer name forged fields into a certification reminder | fixed | PAMv1 Phase 76 |
-| BB | A failing store opened a new campaign every hour, forever | fixed | PAMv1 Phase 76 |
-| BC | `PAM_CERT_REMIND_DAYS` was the one numeric knob with no range check | fixed | PAMv1 Phase 76 |
-| BD | Repo-wide, the same class remains open at roughly 145 sites, one layer up | fixed | PAMv1 Phase 77 |
+| # | Finding | Outcome |
+|---|---|---|
+| AY | A hostile agent identity forged the actor in the delegation record | fixed |
+| AZ | A clipboard mimetype off the wire went raw into the record evidencing a copy | fixed |
+| BA | A reviewer name forged fields into a certification reminder | fixed |
+| BB | A failing store opened a new campaign every hour, forever | fixed |
+| BC | `PAM_CERT_REMIND_DAYS` was the one numeric knob with no range check | fixed |
+| BD | Repo-wide, the same class remains open at roughly 145 sites, one layer up | fixed |
 
 <a id="the-2026-08-07-review-of-6265--reading-the-fixes"></a>
 **The 2026-08-07 review of 62–65**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| AV | The SFTP handle-table bound was nine times what its own comment claimed | fixed | PAMv1 Phase 66 |
-| AW | `release.yml`'s `dry_run` input had become dead | fixed | PAMv1 Phase 66 |
-| AX | The path-derived session id reached three audit details raw | fixed | PAMv1 Phase 66 |
+| # | Finding | Outcome |
+|---|---|---|
+| AV | The SFTP handle-table bound was nine times what its own comment claimed | fixed |
+| AW | `release.yml`'s `dry_run` input had become dead | fixed |
+| AX | The path-derived session id reached three audit details raw | fixed |
 
 <a id="the-2026-08-07-sweep--the-six-phases-nobody-had-read-as-a-whole"></a>
 **The 2026-08-07 sweep**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| AM | A sealed cross-replica step-up decision could be replayed onto the session's NEXT pause | fixed | PAMv1 Phase 62a |
-| AN | Every documented deployment path pinned an image that predated ten security fixes | fixed | PAMv1 Phase 62b |
-| AO | `session.stepup_decided` is written before the outcome is known | fixed | PAMv1 Phase 63 |
-| AP | `session.playback` is best-effort audited | fixed | PAMv1 Phase 63 |
-| AQ | `sftpCapture.required` is dead state | fixed | PAMv1 Phase 63 |
-| AR | The per-session SFTP artifact bound stops counting exactly when a client misbehaves | fixed | PAMv1 Phase 63 |
-| AS | Audit-vocabulary drift, in both directions | fixed | PAMv1 Phase 63 |
-| AT | This document was six phases stale and self-contradictory | fixed | PAMv1 Phase 59a |
-| AU | Deployment reference drift | fixed | PAMv1 Phase 63 |
+| # | Finding | Outcome |
+|---|---|---|
+| AM | A sealed cross-replica step-up decision could be replayed onto the session's NEXT pause | fixed |
+| AN | Every documented deployment path pinned an image that predated ten security fixes | fixed |
+| AO | `session.stepup_decided` is written before the outcome is known | fixed |
+| AP | `session.playback` is best-effort audited | fixed |
+| AQ | `sftpCapture.required` is dead state | fixed |
+| AR | The per-session SFTP artifact bound stops counting exactly when a client misbehaves | fixed |
+| AS | Audit-vocabulary drift, in both directions | fixed |
+| AT | This document was six phases stale and self-contradictory | fixed |
+| AU | Deployment reference drift | fixed |
 
 <a id="the-2026-07-30-sweep--six-parallel-dimensions"></a>
 **The 2026-07-30 sweep**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| AD | A tunnel-scoped viewer token authenticated at all three session proxies | fixed | PAMv1, 2026-07-30 |
-| AE | Break-glass through a session proxy raised no signal | fixed | PAMv1, 2026-07-30 |
-| AG | The kill bus was unauthenticated and bus-applied kills were unaudited | fixed | PAMv1, 2026-07-30 |
-| AF | The cross-replica live bus was unauthenticated | fixed | PAMv1, 2026-07-30 |
+| # | Finding | Outcome |
+|---|---|---|
+| AD | A tunnel-scoped viewer token authenticated at all three session proxies | fixed |
+| AE | Break-glass through a session proxy raised no signal | fixed |
+| AG | The kill bus was unauthenticated and bus-applied kills were unaudited | fixed |
+| AF | The cross-replica live bus was unauthenticated | fixed |
 
 <a id="the-2026-07-27-post-beta-sweep--all-30-findings-now-closed"></a>
 **The 2026-07-27 post-beta sweep**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| I | `-rotate-kek` does not re-wrap the Phase-42 key-custody envelopes, so the documented rotation procedure leaves the server unable to start | fixed | PAMv1 Phase 52a |
-| J | `-rotate-kek` also strands every sealed recording and WinRM transcript | documented | PAMv1 Phase 52a |
-| K | The RDP tunnel is the one HTTP handler that authenticates itself, and it reproduces none of the middleware's failure handling | fixed | PAMv1 Phase 52c |
-| L | In-session step-up is the only decision point with no separation-of-duties check | fixed | PAMv1 Phase 52c |
-| M | The agent broker's `reveal_credential` and `rotate_credential` skip the four-eyes/maintenance-window gate that every other credential path enforces | fixed | PAMv1 Phase 52c |
-| N | No pre-authentication deadline on either proxy listener | fixed | PAMv1 Phase 52d |
-| O | A killed `ssh_exec` keeps running on the target | fixed | PAMv1 Phase 52d |
-| P | A global 30-second `WriteTimeout` caps every server-sent-events stream | fixed | PAMv1 Phase 52d |
-| Q | Expired login sessions are never collected | fixed | PAMv1 Phase 52d |
-| R | A certification revoke does not cut the revoked user's live sessions | fixed | PAMv1 Phase 52e |
-| S | MFA recovery codes are offline-crackable from a database backup | fixed | PAMv1 Phase 52e |
-| T | `createVendor` bypasses the privilege-escalation guard its siblings enforce | fixed | PAMv1 Phase 52c |
-| U | CI ran one of the three live-PostgreSQL tests | fixed | PAMv1, 2026-07-27 |
-| V | The deployment reference env file is five phases stale | fixed | PAMv1, 2026-07-27 |
-| W | Command injection through credential dependencies, on an operator-chosen host, bypassing every session control | fixed | PAMv1 Phase 52 |
-| X | The WinRM rotation username blocklist is incomplete | fixed | PAMv1 Phase 52 |
-| Y | The two newest execution paths run with best-effort auditing only | fixed | PAMv1 Phase 52c |
-| Z | `PAM_REQUIRE_RECORDING` covers two of the four session paths, and this document said otherwise | fixed | PAMv1 Phase 52c |
-| AA | The cluster kill-switch reports success when the broadcast failed | fixed | PAMv1 Phase 52d |
-| AB | A policy file that yields zero usable patterns disables the control and logs that it is enabled | fixed | PAMv1 Phase 52d |
-| AC | The audit trail accepts unauthenticated, unbounded, attacker-shaped input | fixed | PAMv1 Phase 52e |
-| AD | The OIDC JWKS and discovery documents are read unbounded | fixed | PAMv1 Phase 52e |
-| AE | SSE framing escapes LF but not CR | fixed | PAMv1 Phase 52e |
-| AF | PAMv1 Phase 48's metadata lookup is broken on PostgreSQL and works only on the demo store | fixed | PAMv1 Phase 52b |
-| AG | PAMv1 Phase 45 reintroduced a precision hazard the codebase had already identified and fixed elsewhere | fixed | PAMv1 Phase 52b |
-| AH | PAMv1 Phase 49 re-archives the entire aged trail on every tick when the audit chain is enabled | fixed | PAMv1 Phase 52e |
-| AI | A failed source-remove wedges recording archiving permanently | fixed | PAMv1 Phase 52e |
-| AJ | PAMv1 Phase 51 turned a latent SSH-channel write race into one that fires in the default mode | fixed | PAMv1 Phase 52e |
-| AK | Batched Guacamole instructions evade PAMv1 Phase 50's clipboard audit | fixed | PAMv1 Phase 52e |
-| AL | The store-contract suite does not cover limit semantics, which is what let AF ship | fixed | PAMv1 Phase 52b |
+| # | Finding | Outcome |
+|---|---|---|
+| I | `-rotate-kek` does not re-wrap the Phase-42 key-custody envelopes, so the documented rotation procedure leaves the server unable to start | fixed |
+| J | `-rotate-kek` also strands every sealed recording and WinRM transcript | documented |
+| K | The RDP tunnel is the one HTTP handler that authenticates itself, and it reproduces none of the middleware's failure handling | fixed |
+| L | In-session step-up is the only decision point with no separation-of-duties check | fixed |
+| M | The agent broker's `reveal_credential` and `rotate_credential` skip the four-eyes/maintenance-window gate that every other credential path enforces | fixed |
+| N | No pre-authentication deadline on either proxy listener | fixed |
+| O | A killed `ssh_exec` keeps running on the target | fixed |
+| P | A global 30-second `WriteTimeout` caps every server-sent-events stream | fixed |
+| Q | Expired login sessions are never collected | fixed |
+| R | A certification revoke does not cut the revoked user's live sessions | fixed |
+| S | MFA recovery codes are offline-crackable from a database backup | fixed |
+| T | `createVendor` bypasses the privilege-escalation guard its siblings enforce | fixed |
+| U | CI ran one of the three live-PostgreSQL tests | fixed |
+| V | The deployment reference env file is five phases stale | fixed |
+| W | Command injection through credential dependencies, on an operator-chosen host, bypassing every session control | fixed |
+| X | The WinRM rotation username blocklist is incomplete | fixed |
+| Y | The two newest execution paths run with best-effort auditing only | fixed |
+| Z | `PAM_REQUIRE_RECORDING` covers two of the four session paths, and this document said otherwise | fixed |
+| AA | The cluster kill-switch reports success when the broadcast failed | fixed |
+| AB | A policy file that yields zero usable patterns disables the control and logs that it is enabled | fixed |
+| AC | The audit trail accepts unauthenticated, unbounded, attacker-shaped input | fixed |
+| AD | The OIDC JWKS and discovery documents are read unbounded | fixed |
+| AE | SSE framing escapes LF but not CR | fixed |
+| AF | The recording metadata lookup for opaque file names was broken on PostgreSQL and worked only on the demo store | fixed |
+| AG | A change reintroduced a precision hazard the codebase had already fixed elsewhere | fixed |
+| AH | The retention archive re-archived the entire aged trail on every tick when the audit chain was enabled | fixed |
+| AI | A failed source-remove wedges recording archiving permanently | fixed |
+| AJ | A latent SSH-channel write race came to fire in the default mode | fixed |
+| AK | Batched Guacamole instructions evaded the clipboard audit | fixed |
+| AL | The store-contract suite does not cover limit semantics, which is what let AF ship | fixed |
 
 <a id="what-an-adversarial-review-of-the-fixes-then-found-2026-07-28"></a>
 **What an adversarial review of the fixes then found (2026-07-28)**
 
-| # | Finding | Outcome | Where |
-|---|---|---|---|
-| 1 | The dependency allowlist rejected `$`, which Windows requires | fixed | PAMv1, 2026-07-28 |
-| 2 | The new handshake deadline cut off human password entry | fixed | PAMv1, 2026-07-28 |
-| 3 | The clipboard batching fix was incomplete | fixed | PAMv1, 2026-07-28 |
-| 4 | A new test could not fail | fixed | PAMv1, 2026-07-28 |
-| 5 | `auditField` was applied to the log line but not to the actor on the branch that still appends, leaving an unauthenticated, attacker-chosen login going raw into a… | fixed | PAMv1, 2026-07-28 |
-| 6 | `recordingOwners` asked for `MaxAuditPage` (5000) on every console refresh; the early exit only fires when *every* listed name resolves, so one unattributable… | fixed | PAMv1, 2026-07-28 |
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | The dependency allowlist rejected `$`, which Windows requires | fixed |
+| 2 | The new handshake deadline cut off human password entry | fixed |
+| 3 | The clipboard batching fix was incomplete | fixed |
+| 4 | A new test could not fail | fixed |
+| 5 | `auditField` was applied to the log line but not to the actor on the branch that still appends, leaving an unauthenticated, attacker-chosen login going raw into a… | fixed |
+| 6 | `recordingOwners` asked for `MaxAuditPage` (5000) on every console refresh; the early exit only fires when *every* listed name resolves, so one unattributable… | fixed |
 
 ## Change log
 

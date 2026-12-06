@@ -219,8 +219,7 @@ its part of the code is next touched, or as a phase of its own.
 
 **From the server (PAMv1)**
 
-- **A workload sign-in with an Entra-signed token has not been exercised.** PAMv1's Phase 314
-  verified it up to Entra's live discovery document and signing keys, and against a forged
+- **A workload sign-in with an Entra-signed token has not been exercised.** It was verified up to Entra's live discovery document and signing keys, and against a forged
   token. The last step needs a token from a real tenant.
 - **Done, 2026-12-04: PostgreSQL 19 in both compose files and in CI.** An existing 17 or 18 data
   volume cannot start under the new major version and moves by dump and restore

@@ -167,7 +167,7 @@ a stop button that stops working when the database hiccups is not a stop button.
 And every one of these is *suspend*, never *delete*: the accountable human is
 gone or the agent is suspect, so it must stop, but the record must not.
 
-**Narrowed by PAMv1 Phase 169, and stated precisely rather than implied**: a *minted
+**Narrowed, and stated precisely rather than implied**: a *minted
 delegated token* still has no revocation list of its own, but it is
 no longer true that a token already in an agent's hands runs until it expires.
 Because every such token carries its delegation chain in the `act` claim, and
@@ -184,8 +184,7 @@ its other containment.
 ## Seeing what an agent is doing
 
 The controls above decide what an agent *may* do. This section is about noticing
-what it *did* — and it exists because the same 2026-08-17 research pass that
-produced PAMv1 Phase 159 found that an agent's behaviour was invisible to both of
+what it *did* — and it exists because a research pass found that an agent's behaviour was invisible to both of
 PAMv2's detection surfaces at once, for two different reasons that happened to
 compound.
 
@@ -356,7 +355,7 @@ controls**.
 
 ## How much an agent may do in total
 
-PAMv1 Phase 165 bounded how much data one call can return. This bounds how many calls
+The result cap bounds how much data one call can return. This bounds how many calls
 there are.
 
 The only volume control before it was an opt-in per-minute rate limit, and a rate
@@ -405,7 +404,7 @@ the other way:
 **Known limitation, stated rather than hidden**: a SPIFFE/SVID-authenticated
 agent has no local key row, so it inherits the server-wide default and cannot
 carry a per-agent budget. The fix is per-identity budgets keyed on the SPIFFE ID
-— the shape PAMv1 Phase 159's quarantine already uses to cover both identity kinds —
+— the shape the quarantine already uses to cover both identity kinds —
 and it is not built yet.
 
 ## What an agent is allowed to KNOW
@@ -451,8 +450,7 @@ had, and it is not closed here.
 
 Separation of duties in the broker rests on one comparison: the human who owns
 the agent may not approve that agent's parked call. On the static-key path it
-worked — an agent key carries its owner, and PAMv1 Phase 159 made that owner
-mandatory precisely so the comparison could not be defeated by leaving it blank.
+worked — an agent key carries its owner, and that owner is mandatory precisely so the comparison could not be defeated by leaving it blank.
 
 On the SPIFFE path it could not work at all. An SVID's accountable party
 (`Identity.OnBehalfOf`) is the outermost SPIFFE ID in its delegation chain, and
@@ -460,8 +458,7 @@ a SPIFFE ID can never equal a person's username — so `EqualFold(owner, approve
 was always false, and **the human operating an agent could approve their own
 agent's privileged call single-handed**, in the deployment posture this document
 calls the intended one. Nothing in the tree mapped a SPIFFE ID to a person, so
-the comparison had nothing to be right about. It is the PAMv1 Phase 159 defect's shape
-for the third time in this batch: a control written against the identity kind
+the comparison had nothing to be right about. It is a shape seen before: a control written against the identity kind
 PAMv2 issues, silently inert for the kind it merely verifies.
 
 **What is now recorded.** `agent_identities` maps a SPIFFE ID to an accountable
@@ -477,8 +474,7 @@ who does PAMv2 hold responsible.
 **How the gate uses it.** The whole delegation chain is resolved, not only the
 accountable party at its end — a call made by a sub-agent was requested,
 transitively, by whoever owns the agents it acts for, so an approver owning any
-link is on the requesting side of the rule. That is the same reasoning PAMv1 Phase 169
-applied to quarantine: an identity's delegates are its reach, for containment and
+link is on the requesting side of the rule. That is the same reasoning quarantine applies: an identity's delegates are its reach, for containment and
 for separation of duties alike.
 
 **It fails closed in two distinct ways, and both matter:**
@@ -526,7 +522,7 @@ default. The shipped `deploy/broker-policy.example.yaml` presented exactly that
 setting as *"a scoped, short-lived grant"*, which made it worse than a missing
 feature: the example taught operators to rely on it.
 
-This is the failure class PAMv1 Phase 159 named, closed here for the last field that had it. **A dead field that reads like a control is worse than an
+This is the failure class of a control that is only a word, closed here for the last field that had it. **A dead field that reads like a control is worse than an
 absent one**, because absence prompts a question and a dead field answers one.
 
 **What it does now.** The rule's value narrows the deployment's window
@@ -594,12 +590,12 @@ so an agent sending `{"caller.agent": "rotation-bot"}` cannot satisfy
 `caller.agent: rotation-bot`. Over the wire it does not even get that far: the
 tool's argument schema refuses an undeclared argument outright. And
 an unknown `caller.*` attribute is a **load error**, not a condition that quietly
-never matches — the same lesson as PAMv1 Phase 171's misplaced `ttl_seconds`.
+never matches — the same lesson as a `ttl_seconds` that constrained nothing.
 
 **Still open**: a rule cannot yet match on the agent's *owner* as a first-class
 fact — `caller.on_behalf_of` is the accountable party as the identity carries it
 (a human username for a static key, a SPIFFE ID for an SVID), not the registry
-owner PAMv1 Phase 170 records for the attested path. Resolving that inside the engine
+owner recorded for the attested path. Resolving that inside the engine
 would require the engine to read the store, which it deliberately does not do;
 the plumbing belongs in the broker and is not built.
 
@@ -622,7 +618,7 @@ Every mitigation this document claims is asserted by a test:
 | A delegation is visible to the approver and joinable in the trail | `api.TestDelegatedCallJoinsItsMintAndShowsItsChain` — the queue carries the chain, and the exchange row's `jti` equals the call row's `svid_jti`, proving they are the same token. Verified to FAIL against the pre-183 queue, which named the agent and nothing about its lineage |
 | A delegated token can pin its next hop | `api.TestMayActPinsTheNextHop` — the pinned actor may act, a stranger is refused with the claim named, the pin is on the trail, and an out-of-domain party cannot be pinned at all. Verified to FAIL with the emission removed, where the stranger was delegated to successfully — plus `agentid.TestValidateMayActBounds` for the narrowing rules |
 | Posture covers the agent path, opt-in and in the right order | `api.TestAgentPostureIsEnforcedAndOptIn` (off by default, refuses an agent the webhook does not vouch for, admits one it does, and asserts the webhook is told `kind: agent`), `api.TestAgentPostureRefusalIsAudited`, and `api.TestAgentPostureIsNotAskedAboutAStoppedAgent` — the last pinning that a quarantined identity is refused locally and never becomes traffic somebody's EDR system has to absorb |
-| A reachability flag matches the control it reports on | `api.TestOwnerKnownMatchesTheControlItReportsOn` — a case-mismatched owner is flagged AND is then proven unreachable by actually deleting the user and watching which agent gets suspended. Verified to FAIL against PAMv1 Phase 175's case-insensitive check, which called that agent fine |
+| A reachability flag matches the control it reports on | `api.TestOwnerKnownMatchesTheControlItReportsOn` — a case-mismatched owner is flagged AND is then proven unreachable by actually deleting the user and watching which agent gets suspended. Verified to FAIL against a case-insensitive check, which calls that agent fine |
 | An unverifiable four-eyes is recorded, and refusable | `api.TestFourEyesRecordsWhatItCouldNotVerify` — both directions of the new knob, with the refused decision leaving the call parked |
 | The inventory covers a delegation chain, and does not write on every call | `api.TestDelegationChainIsInventoried` — presenter and root both listed, the indirect sighting marked `via:`, one first-sighting record each, no extra rows from a repeat call |
 | Non-human identities are recertified like everyone else | `api.TestCampaignCertifiesAgentIdentities` — both kinds appear as items reviewed AS agents, with the dormancy signal; revoking suspends the key and quarantines the SPIFFE subject, deletes neither, and audits both under `reason:certification-revoked` |
@@ -661,10 +657,8 @@ merely to pass with it present.
   point removes the in-chain evidence; the out-of-band signed head (archived by an
   auditor) is the backstop, as with any in-band scheme.
 - **Deferred (infra-bound)** — SPIRE workload attestation needs a SPIRE
-  deployment; see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md). RFC 8693
-  token *exchange* (minting) was on this list and should not have been — no
-  external STS is involved when the broker is the issuer; it **shipped in
-  PAMv1 Phase 57** (`POST /v1/token`).
+  deployment; see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md). RFC 8693 token *exchange* (minting) is not on this list: no external STS is involved when the
+  broker is the issuer, and it is built (`POST /v1/token`).
 - **What a minted delegation is, and is not** — an exchanged token proves *who
   is acting for whom*, not *what they may do*: `scope` is refused, so every
   delegated call is still decided per call by policy over its arguments. The
