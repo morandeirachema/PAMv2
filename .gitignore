@@ -1,7 +1,7 @@
 /pam-server
-# `go build ./agentbroker/cmd/pamvmcp` from the root writes this here; the agent
+# `go build ./agentbroker/cmd/pam-broker` from the root writes this here; the agent
 # broker's own .gitignore only covers a build made inside agentbroker/.
-/pamvmcp
+/pam-broker
 *.test
 coverage*.out
 dist/

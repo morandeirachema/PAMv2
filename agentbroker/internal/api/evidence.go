@@ -15,7 +15,7 @@ import (
 )
 
 // Phase 43 — evidence packs and posture. An export gathers a period of the
-// record into one file signed by the head signer, which `pamvmcp
+// record into one file signed by the head signer, which `pam-broker
 // -verify-export` checks offline; the posture report counts what the
 // inventory holds right now.
 

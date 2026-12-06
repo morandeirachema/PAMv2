@@ -1,6 +1,6 @@
 # The Agent Broker
 
-`pamvmcp` is the half of PAMv2 that AI agents use. It is a
+`pam-broker` is the half of PAMv2 that AI agents use. It is a
 [Model Context Protocol](https://modelcontextprotocol.io) server: an agent connects to it like
 to any other MCP server and sees a list of tools. Behind each tool is something privileged, and
 the broker holds every credential itself. It is the code that was PAMvMCP.

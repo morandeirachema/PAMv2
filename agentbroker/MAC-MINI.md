@@ -116,14 +116,14 @@ docker rm -f pamvmcp-pg
 - [x] The Kubernetes manifests validate (CI `broker-manifests` job, 2026-11-16).
 
 ```bash
-(cd .. && docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=v0.1.45 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamvmcp:local .)   # the build context is the repository root
-docker run --rm pamvmcp:local -version
-KEY=$(docker run --rm pamvmcp:local -genkey)
-CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pamvmcp:local)
-sleep 3; docker exec "$CID" /pamvmcp -healthcheck && docker logs "$CID" | grep "mcp listening"
+(cd .. && docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=v0.1.45 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pam-broker:local .)   # the build context is the repository root
+docker run --rm pam-broker:local -version
+KEY=$(docker run --rm pam-broker:local -genkey)
+CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pam-broker:local)
+sleep 3; docker exec "$CID" /pam-broker -healthcheck && docker logs "$CID" | grep "mcp listening"
 docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" "http://127.0.0.1:8080/api/audit/export?from=2020-01-01T00:00:00Z" > pack.json
 ROOT=$(docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" http://127.0.0.1:8080/api/audit/head | sed -E 's/.*"public_key":"([0-9a-f]+)".*/\1/')
-docker run --rm -v "$PWD:/w:ro" pamvmcp:local -verify-export /w/pack.json -trust "$ROOT"   # VERIFIED
+docker run --rm -v "$PWD:/w:ro" pam-broker:local -verify-export /w/pack.json -trust "$ROOT"   # VERIFIED
 docker rm -f "$CID"; rm -f pack.json
 
 kustomize build deploy/k8s | kubeconform -strict -summary

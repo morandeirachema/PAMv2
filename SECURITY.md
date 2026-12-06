@@ -4,7 +4,7 @@
 
 PAMv2 is an **educational, alpha** Privileged Access Management system, in two
 programs: the **server** (`pam-server`, the code that was PAMv1) for people, and
-the **agent broker** (`pamvmcp`, the code that was PAMvMCP, under
+the **agent broker** (`pam-broker`, the code that was PAMvMCP, under
 [`agentbroker/`](agentbroker)) for AI agents. This policy covers both.
 
 Each has swept itself: the server closed every finding of its own

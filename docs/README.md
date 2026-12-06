@@ -36,7 +36,7 @@ flowchart TB
 | **The product** | [README](../README.md) ([español](../README.es.md)) · [ROADMAP](../ROADMAP.md) · [CHANGELOG](../CHANGELOG.md) · [SECURITY](../SECURITY.md) · [CONTRIBUTING](../CONTRIBUTING.md) | What PAMv2 is, where the merge stands, what changed |
 | **The guided tour** | The [wiki](https://github.com/morandeirachema/PAMv2/wiki), written in [`wiki/`](../wiki) | A newcomer: getting started, concepts, architecture, deployment, operations |
 | **The server** (`pam-server`) | This directory, starting at [SERVER.md](SERVER.md) | Reference documents for the half people use. Written while it was PAMv1, and still under that name |
-| **The agent broker** (`pamvmcp`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use. Written while it was PAMvMCP, and still under that name |
+| **The agent broker** (`pam-broker`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use. Written while it was PAMvMCP, and still under that name |
 
 > **Reading the server's documents.** In this directory, and in the change-log tables at the
 > foot of each document, **README**, **ROADMAP** and **CHANGELOG** without a path mean PAMv1's:

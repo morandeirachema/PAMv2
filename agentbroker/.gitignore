@@ -1,4 +1,4 @@
-/pamvmcp
+/pam-broker
 *.test
 coverage*.out
 dist/

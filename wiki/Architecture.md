@@ -51,7 +51,7 @@ flowchart TB
 
 | | The server | The agent broker |
 |---|---|---|
-| Binary | `pam-server` | `pamvmcp` |
+| Binary | `pam-server` | `pam-broker` |
 | Code | `cmd/`, `internal/` at the repository root | `agentbroker/cmd/`, `agentbroker/internal/` |
 | Listens on | `:8080` console and API, `:2222` SSH gateway; database proxies when enabled | `:8080` console, API and `/mcp`; a separate MCP listener when `PAM_MCP_ADDR` is set |
 | Store | PostgreSQL, or in memory for a demo | PostgreSQL, or in memory for a demo |

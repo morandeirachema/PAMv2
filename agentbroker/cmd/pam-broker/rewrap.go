@@ -124,7 +124,7 @@ func startupVaultCheck(ctx context.Context, st store.RewrapStore, v *vault.Vault
 	return nil
 }
 
-// runRewrap is `pamvmcp -rewrap`: the same environment as the server, with
+// runRewrap is `pam-broker -rewrap`: the same environment as the server, with
 // PAM_MASTER_KEY set to the NEW key and PAM_MASTER_KEY_OLD to the one the
 // tokens are sealed under today. Only this command reads PAM_MASTER_KEY_OLD.
 func runRewrap() error {

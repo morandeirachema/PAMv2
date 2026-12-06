@@ -17,7 +17,7 @@ a real key, password, hash or hostname), and whether the store was `memory` or
 PostgreSQL.
 
 **Version**
-Output of `pam-server -version` or `pamvmcp -version` (or the image tag), and how it was deployed
+Output of `pam-server -version` or `pam-broker -version` (or the image tag), and how it was deployed
 (local build / docker-compose / Helm / raw K8s / Terraform).
 
 **Logs / audit events**
