@@ -3,6 +3,10 @@
 #
 # Two listeners: :8080 is administration (REST + console), :8443 is the MCP
 # front door agents speak to. Put them on different networks in production.
+#
+# The database, its user and its volume keep PAMvMCP's name, `pamvmcp`: they
+# hold the data, and PAMv2's first release renamed only the program
+# (deploy/UPGRADING.md at the repository root).
 services:
   db:
     image: postgres:19-alpine
@@ -38,12 +42,12 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
 
-  pamvmcp:
+  pam-broker:
     build:
       # The repository root: go.mod lives there since PAMv2 (one module).
       context: ../../..
       dockerfile: agentbroker/deploy/docker/Dockerfile
-    image: ghcr.io/morandeirachema/pamvmcp:dev
+    image: ghcr.io/morandeirachema/pamv2-broker:dev
     depends_on:
       db:
         condition: service_healthy
@@ -51,7 +55,7 @@ services:
       # sslmode=disable because the bundled Postgres has no certificate; PAMvMCP
       # warns about it at start. Use verify-full against a real database.
       PAM_DATABASE_URL: postgres://pamvmcp:${PAM_DB_PASSWORD}@db:5432/pamvmcp?sslmode=disable
-      PAM_MASTER_KEY: ${PAM_MASTER_KEY:?run `pamvmcp -genkey` and set PAM_MASTER_KEY in .env}
+      PAM_MASTER_KEY: ${PAM_MASTER_KEY:?run `pam-broker -genkey` and set PAM_MASTER_KEY in .env}
       PAM_API_KEY: ${PAM_API_KEY:?set PAM_API_KEY (>=16 chars) in .env}
       PAM_LISTEN_ADDR: ":8080"
       PAM_MCP_ADDR: ":8443"

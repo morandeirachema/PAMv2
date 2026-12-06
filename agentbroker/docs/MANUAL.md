@@ -81,12 +81,12 @@ docker compose up --build       # console + REST on :8080, MCP front door on :84
 
 ```bash
 kubectl apply -k deploy/k8s
-kubectl -n pamvmcp create secret generic pamvmcp-secrets \
+kubectl -n pamv2-broker create secret generic pam-broker-secrets \
   --from-literal=PAM_MASTER_KEY="$(pam-broker -genkey)" --from-literal=PAM_API_KEY='…' \
   --from-literal=PAM_DATABASE_URL='postgres://…?sslmode=require'
 ```
 
-Two Services come out: `pamvmcp-admin:8080` and `pamvmcp-mcp:8443`. Read
+Two Services come out: `pam-broker-admin:8080` and `pam-broker-mcp:8443`. Read
 [deploy/docker/README.md](../deploy/docker/README.md) and
 [deploy/k8s/README.md](../deploy/k8s/README.md) for what each manifest hardens and why.
 
@@ -539,11 +539,11 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/4/credentials \
 # a k8s target (§6.15) takes bearer credentials, service-account tokens named by their
 # service account; it may hold several (a reader, a restarter), picked with `username`
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
-  -d "{\"username\":\"pamvmcp-tools\",\"secret\":\"$(kubectl -n pamvmcp-tools create token pamvmcp-tools --duration=720h)\"}"
+  -d "{\"username\":\"pam-broker-tools\",\"secret\":\"$(kubectl -n pam-broker-tools create token pam-broker-tools --duration=720h)\"}"
 # or (Phase 60) a k8s_token_request: a minting service account's token, and the service
 # account each call's own token is minted for, namespace/name
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/5/credentials \
-  -d '{"kind":"k8s_token_request","username":"pamvmcp-minter","template":"pamvmcp-tools/pamvmcp-tools","secret":"…"}'
+  -d '{"kind":"k8s_token_request","username":"pam-broker-minter","template":"pam-broker-tools/pam-broker-tools","secret":"…"}'
 # a winrm target (§6.16) takes password credentials of local Windows accounts
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/6/credentials \
   -d '{"username":"pamsvc","secret":"…"}'
@@ -752,7 +752,7 @@ spec:
 
 Then switch discovery on. In the cluster, apply `deploy/k8s/discovery-rbac.yaml` (a `pamvmcp`
 service account allowed to `get`/`list` pods; replace its ClusterRoleBinding with RoleBindings
-when you scan only some namespaces), set `serviceAccountName: pamvmcp` and
+when you scan only some namespaces), set `serviceAccountName: pam-broker` and
 `automountServiceAccountToken: true` on the Deployment, allow egress to the API server in the
 NetworkPolicy, and set:
 
@@ -1717,7 +1717,7 @@ the calls run as:
 
 ```bash
 curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/7/credentials" -d '{"kind":"k8s_token_request",
-  "username":"pamvmcp-minter","template":"pamvmcp-tools/pamvmcp-tools","secret":"<the minter's token>"}'
+  "username":"pam-broker-minter","template":"pam-broker-tools/pam-broker-tools","secret":"<the minter's token>"}'
 ```
 
 `username` names the minter; `template` is the service account each call runs as,
@@ -1734,7 +1734,7 @@ curl -s -H "X-API-Key: $KEY" -X POST "$PAM/api/targets/7/credentials" -d '{"kind
 The minter's token never reaches a call, and the cluster refuses it for anything but minting. The
 RBAC for both halves is at the end of the
 [example](../deploy/k8s/target-rbac.example.yaml): a Role allowing `create` on
-`serviceaccounts/token` for `pamvmcp-tools` alone.
+`serviceaccounts/token` for `pam-broker-tools` alone.
 
 ```yaml
 - id: cluster-reads
@@ -3626,7 +3626,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
 | Startup error `kubernetes discovery: PAM_K8S_ISSUER … is not an issuer in PAM_AGENT_ISSUERS_FILE` | Add the cluster's service-account issuer to the issuers file (§6.3.1), or fix the spelling: it must equal the tokens' `iss` exactly |
-| Startup error `kubernetes discovery: in-cluster CA (is automountServiceAccountToken off?)` | The Deployment does not mount a service-account token: set `serviceAccountName: pamvmcp` and `automountServiceAccountToken: true` (§6.3.3) |
+| Startup error `kubernetes discovery: in-cluster CA (is automountServiceAccountToken off?)` | The Deployment does not mount a service-account token: set `serviceAccountName: pam-broker` and `automountServiceAccountToken: true` (§6.3.3) |
 | `GET /api/discovery/k8s` → `502 kubernetes API: … 403 Forbidden` | The service account may not list pods: apply `deploy/k8s/discovery-rbac.yaml`, or a RoleBinding in each scanned namespace |
 | `register` → `409 no workload labelled pamvmcp.io/agent runs under service account …` | Discovery registers only a service account a labelled pod runs under right now: check the label on the pod template and that the pod is scheduled |
 | `ssh_exec` → `failed: command blocked by the deny list` | A pattern in `PAM_COMMAND_DENY_FILE` matched; see `command.blocked` in the audit trail |

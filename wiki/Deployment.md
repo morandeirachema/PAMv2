@@ -122,7 +122,7 @@ docker compose up --build # console and API on :8080, the MCP front door on :844
 
 ```bash
 kubectl apply -k agentbroker/deploy/k8s     # after setting the image in the manifests
-kubectl -n pamvmcp create secret generic pamvmcp-secrets \
+kubectl -n pamv2-broker create secret generic pam-broker-secrets \
   --from-literal=PAM_MASTER_KEY=... --from-literal=PAM_API_KEY=... \
   --from-literal=PAM_DATABASE_URL=postgres://...
 ```

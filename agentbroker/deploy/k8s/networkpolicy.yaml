@@ -7,11 +7,11 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: pamvmcp
-  namespace: pamvmcp
+  name: pam-broker
+  namespace: pamv2-broker
 spec:
   podSelector:
-    matchLabels: { app: pamvmcp }
+    matchLabels: { app: pam-broker }
   policyTypes: [Ingress, Egress]
   ingress:
     - from:

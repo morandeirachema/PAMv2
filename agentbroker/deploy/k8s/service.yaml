@@ -3,19 +3,19 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: pamvmcp-admin
-  namespace: pamvmcp
+  name: pam-broker-admin
+  namespace: pamv2-broker
 spec:
-  selector: { app: pamvmcp }
+  selector: { app: pam-broker }
   ports:
     - { name: admin, port: 8080, targetPort: admin }
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: pamvmcp-mcp
-  namespace: pamvmcp
+  name: pam-broker-mcp
+  namespace: pamv2-broker
 spec:
-  selector: { app: pamvmcp }
+  selector: { app: pam-broker }
   ports:
     - { name: mcp, port: 8443, targetPort: mcp }

@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: pamvmcp
-  namespace: pamvmcp
-  labels: { app: pamvmcp }
+  name: pam-broker
+  namespace: pamv2-broker
+  labels: { app: pam-broker }
 spec:
   replicas: 2   # replicas share only the database: chain keys, parked calls and outcomes live there
   selector:
-    matchLabels: { app: pamvmcp }
+    matchLabels: { app: pam-broker }
   template:
     metadata:
-      labels: { app: pamvmcp }
+      labels: { app: pam-broker }
     spec:
       automountServiceAccountToken: false
       # Kubernetes discovery (Phase 37, optional; apply discovery-rbac.yaml first):
-      # serviceAccountName: pamvmcp
+      # serviceAccountName: pam-broker
       # automountServiceAccountToken: true
       # Two replicas on one node are one node away from zero; spread them.
       topologySpreadConstraints:
@@ -22,19 +22,17 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
-            matchLabels: { app: pamvmcp }
+            matchLabels: { app: pam-broker }
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: pamvmcp
-          # Not a published image: none has been yet (PAMv2's first release,
-          # ROADMAP Phase 1, publishes one). Build it from the repository root
-          # (docker build -f agentbroker/deploy/docker/Dockerfile .), push it to a
-          # registry of yours, and name it here.
-          image: ghcr.io/morandeirachema/pamvmcp:v0.1.45
+        - name: pam-broker
+          # PAMv2's first release, signed and attested like the server's. Pin the
+          # digest from the release notes in production: a tag can be pushed again.
+          image: ghcr.io/morandeirachema/pamv2-broker:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - { name: admin, containerPort: 8080 }
@@ -70,7 +68,7 @@ spec:
             # - { name: PAM_SIEM_TOKEN_FILE, value: /var/run/secrets/siem/token }
             # - { name: PAM_SIEM_SYSLOG, value: "tls://syslog.example:6514" }
           envFrom:
-            - secretRef: { name: pamvmcp-secrets }
+            - secretRef: { name: pam-broker-secrets }
           volumeMounts:
             - { name: policy, mountPath: /etc/pamvmcp, readOnly: true }
           securityContext:
@@ -90,4 +88,4 @@ spec:
             limits: { memory: 512Mi }
       volumes:
         - name: policy
-          configMap: { name: pamvmcp-policy }
+          configMap: { name: pam-broker-policy }
