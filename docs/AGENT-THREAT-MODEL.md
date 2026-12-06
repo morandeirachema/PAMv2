@@ -65,7 +65,7 @@ the agent decides to attempt.
 |---|---|---|
 | **LLM Prompt Injection** (AML.T0051) | The primary threat: subverting the agent to act | Policy-over-arguments chokepoint; default-deny; no standing credential |
 | **LLM Jailbreak** (AML.T0054) | Bypassing the agent's own guardrails | Irrelevant to authorization — the broker's gate is external to the model |
-| **Gate parity** | Agent bypasses a gate a human obeys | Until PAMv1 Phase 52c, `reveal_credential` and `rotate_credential` checked target grants and stopped, while the human reveal path ran the full gate — so with `require_approval` set, a human needed an approved request and an agent permitted the tool got the plaintext at any hour, outside every window. The least-trusted actor had the weakest gate | Both now run `enforceApproval`, consuming an approved access request that honours four-eyes, the ITSM ticket and the maintenance window. A call parked by `require_approval` and then approved by a human executes as already-approved, so that decision satisfies the gate rather than demanding a second request |
+| **Gate parity** | Agent bypasses a gate a human obeys | A tool that checked only target grants would let an agent take a plaintext at any hour, outside every window a human is held to: the least-trusted actor with the weakest gate | Both run `enforceApproval`, consuming an approved access request that honours four-eyes, the ITSM ticket and the maintenance window. A call parked by `require_approval` and then approved by a human executes as already-approved, so that decision satisfies the gate rather than demanding a second request |
 | **Supervision** | Unsupervised long-running execution (excessive agency) | An agent's command ran outside the session registry — unlistable, unkillable, uncounted | every brokered execution goes through the same supervision as a human's. The concurrent-session cap is enforced **before** the just-in-time decrypt, and the run is registered — listed by `GET /api/sessions`, killable by `DELETE /api/sessions/{id}`, counted against `PAM_MAX_SESSIONS_PER_USER`/`_TOTAL`, and reachable by the analytics auto-response and the vendor sweeper |
 | **Command control** | Dangerous command through `ssh_exec` | The deny policy lived in the proxy and the broker never consulted it | command control runs **before** the credential is fetched, refusing with the same `command.blocked` audit event an operator's `ssh target "cmd"` would produce. One policy, human and agent alike |
 | **Valid Accounts / credential access** | Stealing the target credential the agent uses | The agent has **no** target credential; ZSP-style JIT injection; `reveal` default-deny |
@@ -262,11 +262,9 @@ one token and one `broker_tokens` row — a row that,, also names the
 a stranger presenting a leaked token is answered as if it were a bad one, at the
 peek and inside the atomic spend, and its attempt spends nothing.
 
-That collection step is itself new to the tamper-evident chain. Until this phase
-the chain ended at the human's approval decision; the moment the agent actually
-**took** the result — which for `reveal_credential` is the moment a secret left
-PAMv2 — appeared only in the primary trail, which is not the authoritative
-record.
+That collection step is in the tamper-evident chain too, not only the human's approval
+decision: the moment the agent actually **took** the result, which for `reveal_credential` is
+the moment a secret left PAMv2, is part of the authoritative record.
 
 The model itself is still self-declared, and PAMv2 has no way to verify which
 model produced a call — that limit is listed under *Known boundaries* rather than
@@ -528,8 +526,7 @@ default. The shipped `deploy/broker-policy.example.yaml` presented exactly that
 setting as *"a scoped, short-lived grant"*, which made it worse than a missing
 feature: the example taught operators to rely on it.
 
-This is the failure class PAMv1 Phase 159 named and this phase closes for the last
-field that had it. **A dead field that reads like a control is worse than an
+This is the failure class PAMv1 Phase 159 named, closed here for the last field that had it. **A dead field that reads like a control is worse than an
 absent one**, because absence prompts a question and a dead field answers one.
 
 **What it does now.** The rule's value narrows the deployment's window
@@ -552,7 +549,7 @@ fixed before policy runs and the broker executes exactly those. What it does do
 is assert presence — a template naming `{target}` fails to render for a call
 without that argument, and a render failure is a deny. So: a label with a
 fail-closed required-argument check. Enforcing it into anything more would be
-theatre, and saying so is the honest half of this phase.
+theatre, and saying so is part of the control.
 
 **Visible before it bites**: the parked outcome carries `expires_at`, the
 approval queue carries it per entry, and console menu 20 shows a DECIDE BY

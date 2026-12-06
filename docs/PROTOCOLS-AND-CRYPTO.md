@@ -5,15 +5,14 @@
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
-**PAMv1 Phase 78 note, because it looks like cryptography and is not.** The Conjur
+**A note on runtime secret refresh, because it looks like cryptography and is not.** The Conjur
 refresher fingerprints each secret as the first 8 bytes of its SHA-256 to notice
 that a value changed without keeping the value resident or logging it. That is a
 **change detector, not an authenticator**: nothing is authorized on the strength
 of a match, so its collision resistance is irrelevant — a collision would cause a
 missed refresh, never a wrong one. The values that *are* compared for
 authentication (`PAM_API_KEY`, `PAM_BREAK_GLASS_KEY_HASH`) keep the full SHA-256
-and `crypto/subtle` constant-time comparison they already had; PAMv1 Phase 78 only
-moves them behind an `atomic.Pointer` so they can be replaced while requests are
+and `crypto/subtle` constant-time comparison; runtime refresh only moves them behind an `atomic.Pointer` so they can be replaced while requests are
 in flight.
 
 > 🟢 **Living document** — updated in the same change as the code. Whenever a
@@ -162,8 +161,8 @@ a mixed fleet — or a later boot without the variable — cannot fork the chain
 | Login sessions, agent keys, app keys, broker resume tokens | high-entropy random; only the SHA-256 stored; resume tokens single-use and,, bound to the subject that parked the call (refused for any other presenter at peek and spend) | hash lookup |
 | Kubernetes service-account token | vaulted like any other secret (`k8s_token` credential, AES-256-GCM under the KEK with the usual `(target, credential)` AAD); decrypted just-in-time for ONE brokered API call, sent as `Authorization: Bearer …` over verified TLS, never written to the transcript, the audit trail or a log | not compared — presented to the cluster, which decides |
 | Endpoint-agent key | high-entropy random (`generateToken`), **only the SHA-256 stored** (`endpoint_agents.key_hash`, `auth.TokenHash`), returned once at `POST /api/endpoint-agents`; presented as the SSH password under the `endpoint-agent:<name>` login, and NEVER accepted as an operator's password (the two identity kinds resolve on disjoint paths) | hash lookup |
-| Session-share invite token / guest key | Invite token: high-entropy random, **only the SHA-256 stored** (`auth.TokenHash`), single-use. Guest key (minted on redemption): 32 bytes from `crypto/rand`, hex-encoded — kept in memory only, never written to the database, scoped to one replica, and **stored and looked up by its SHA-256** (the roster's `join_id` is that hash, never the key — PAMv1 Phase 215) | hash lookup (token) / in-memory hash lookup (guest key) |
-| DoubleLock password (hardened PAMv1 Phase 212) | never stored. A 16-byte random salt, then PBKDF2-HMAC-SHA-256 derives a **verifier** (`password+"\|verify"`) that is stored and an AES-256-GCM **key** (`password+"\|key"`) that seals `DoubleLockEnc`, a copy of the secret deliberately outside the KEK. **600 000 iterations** (was 100 000), the count stored per record as an `i=<n>;` prefix so older values open at the count they were sealed with; minimum password length 16, raisable by `PAM_DOUBLELOCK_MIN_LENGTH`, because entropy — not iteration count — is what defeats the offline attack this KEK-independent copy invites | verifier compared in **constant time** (`crypto/subtle`) |
+| Session-share invite token / guest key | Invite token: high-entropy random, **only the SHA-256 stored** (`auth.TokenHash`), single-use. Guest key (minted on redemption): 32 bytes from `crypto/rand`, hex-encoded — kept in memory only, never written to the database, scoped to one replica, and **stored and looked up by its SHA-256** (the roster's `join_id` is that hash, never the key) | hash lookup (token) / in-memory hash lookup (guest key) |
+| DoubleLock password (hardened) | never stored. A 16-byte random salt, then PBKDF2-HMAC-SHA-256 derives a **verifier** (`password+"\|verify"`) that is stored and an AES-256-GCM **key** (`password+"\|key"`) that seals `DoubleLockEnc`, a copy of the secret deliberately outside the KEK. **600 000 iterations** (was 100 000), the count stored per record as an `i=<n>;` prefix so older values open at the count they were sealed with; minimum password length 16, raisable by `PAM_DOUBLELOCK_MIN_LENGTH`, because entropy — not iteration count — is what defeats the offline attack this KEK-independent copy invites | verifier compared in **constant time** (`crypto/subtle`) |
 
 Hashing before comparison is not decoration: comparing raw keys leaks length, and
 a fixed-size digest comparison does not.
@@ -276,7 +275,7 @@ posture in §3.4.
 |---|---|---|
 | **OIDC** (`internal/oidc`) | **RS256 only** (alg pinned), `rsa.VerifyPKCS1v15` + SHA-256 against the JWKS key by `kid` | Authorization Code + **PKCE S256**; issuer, audience, nonce and expiry all checked (60 s leeway); metadata reads capped at 1 MiB |
 | **Entra ROPC** (`internal/auth/entra.go`) | RS256 via the same verifier | Expiry **required** (fail closed); tenant (`tid`) checked against config |
-| **SAML 2.0** (`internal/saml`) | **XML-DSig** over Exclusive C14N — RSA- or ECDSA-SHA256/384/512 (and the SHA-1 variants for legacy IdPs), verified by `github.com/crewjam/saml` + `russellhaering/goxmldsig` against the `<KeyDescriptor use="signing">` certificate in the IdP metadata; optional `<EncryptedAssertion>` decryption (XML Encryption: RSA-OAEP key transport — `rsa-1_5` is refused — and AES-128/192/256-CBC or -GCM; the SP metadata lists GCM first) with the SP's own RSA key | SP-initiated only (`AllowIDPInitiated=false`); the Response **or** the Assertion must be signed (a decoy unsigned assertion beside a signed one is never the one acted on); `Destination` == ACS URL, `Issuer` == IdP entity ID, `InResponseTo` == the single-use request ID bound to the browser's state cookie, `IssueInstant`/`NotBefore`/`NotOnOrAfter` within 90 s / 3 min skew, `AudienceRestriction` == SP entity ID; the assertion must carry an `AuthnStatement`, a Subject identifier and one valid bearer `SubjectConfirmation` addressed to the ACS; XML round-trip-validated before parsing; response and metadata reads capped at 1 MiB. **Deliberate library exception, like WebAuthn** — see ROADMAP.md PAMv1 Phase 151 |
+| **SAML 2.0** (`internal/saml`) | **XML-DSig** over Exclusive C14N — RSA- or ECDSA-SHA256/384/512 (and the SHA-1 variants for legacy IdPs), verified by `github.com/crewjam/saml` + `russellhaering/goxmldsig` against the `<KeyDescriptor use="signing">` certificate in the IdP metadata; optional `<EncryptedAssertion>` decryption (XML Encryption: RSA-OAEP key transport — `rsa-1_5` is refused — and AES-128/192/256-CBC or -GCM; the SP metadata lists GCM first) with the SP's own RSA key | SP-initiated only (`AllowIDPInitiated=false`); the Response **or** the Assertion must be signed (a decoy unsigned assertion beside a signed one is never the one acted on); `Destination` == ACS URL, `Issuer` == IdP entity ID, `InResponseTo` == the single-use request ID bound to the browser's state cookie, `IssueInstant`/`NotBefore`/`NotOnOrAfter` within 90 s / 3 min skew, `AudienceRestriction` == SP entity ID; the assertion must carry an `AuthnStatement`, a Subject identifier and one valid bearer `SubjectConfirmation` addressed to the ACS; XML round-trip-validated before parsing; response and metadata reads capped at 1 MiB. **Deliberate library exception, like WebAuthn** — see PAMv1's roadmap, Phase 151 |
 | **SPIFFE JWT-SVID** (`internal/agentid/svid.go`) | RS256, **ES256** (P-256), **EdDSA** | Expiry and audience mandatory (60s clock leeway, the one permissive edge here — see below); subject must be inside the configured trust domain; RFC 8693 `act` delegation chains bounded by `PAM_BROKER_MAX_DELEGATION_DEPTH`, every delegate in-domain. The verified `act` chain is **load-bearing beyond audit**: quarantine is evaluated against every actor in it, and a policy rule may match on `caller.delegation_depth` and exclude a whole lineage with `not_agents:` |
 | **RFC 9449 proof of possession** (`internal/agentid/pop.go`) | RS256, ES256 (P-256), **EdDSA** — the same closed asymmetric set, reusing `verifySignature`, so `none` and every symmetric alg are refused by construction rather than by a denylist | `typ` must be `dpop+jwt`; the embedded `jwk` must carry **no private material**; `htm`/`htu` must match this request (origin from `PAM_BROKER_PUBLIC_URL`, never `X-Forwarded-*`); `iat` within 60 s either way; `ath` must be the SHA-256 of the token actually presented; the JWK's [RFC 7638](https://datatracker.ietf.org/doc/html/rfc7638) thumbprint must equal the token's `cnf.jkt` (constant-time); and the `jti` must be unseen — a proof is **single-use within its freshness window on the replica that saw it** — the replay cache is in-process, so a multi-replica deployment accepts one replay per replica inside the ±60 s window (RFC 9449's server `nonce` is the standard's answer and is not implemented) — with a per-key quota that fails closed rather than evicting |
 
@@ -295,16 +294,15 @@ containment rather than cryptography:
   decision reads is the chain the trust domain signed.
 - **`may_act` is now issued as well as enforced.** `exchange.go` has
   always refused to mint for an actor the delegating token's `may_act` does not
-  name; until PAMv1 Phase 181 the tokens PAMv2 itself minted carried `jti` and `act`
+  name; a token PAMv1 minted before its Phase 181 carried `jti` and `act`
   but no `may_act`, so the check had nothing to read beyond the first hop. A
   delegator may now pass `may_act` on the exchange request — a PAMv2 extension
   parameter, since the RFC defines the claim and not a request field — and it is
   stamped into the issued token, bounded to eight in-domain parties, never the
   subject itself, and recorded on the trail.
-- **A minted token can now be bound to a key.** Until this phase a
-  delegated token was a **bearer** credential — anything that captured one was
-  that sub-agent until it expired, with its TTL (narrowable per rule since Phase
-  171) as the only bound. The exchange now accepts `cnf_jkt` — again a PAMv2
+- **A minted token can be bound to a key.** Without that binding a delegated token is a
+  **bearer** credential: anything that captures one is that sub-agent until it expires, with its
+  TTL (narrowable per rule) as the only bound. The exchange accepts `cnf_jkt` — again a PAMv2
   extension parameter, since [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)
   defines no such field and [RFC 9449](https://datatracker.ietf.org/doc/html/rfc9449)'s
   own binding flow has the *client* prove its key at the token endpoint, which
@@ -548,7 +546,7 @@ assert it resolves inside the enclave. Four caveats an auditor should know:
 alerter is replaced with a no-op, so allow-listing the webhook does not bring it
 back); the syslog and SMTP alert channels are not in the gate list at all;
 `PAM_LDAP_URL` and `PAM_KEK_TRANSIT_ADDR` are **assumed in-enclave** — they are
-neither denied nor allow-listable; and, new in PAMv1 Phase 116, an **external
+neither denied nor allow-listable; and an **external
 session-share invite email is not silenced by the no-op above at all** —
 `alert.SendDirect` calls SMTP directly on the same `PAM_ALERT_EMAIL_*` config,
 **outside** the alerter abstraction air-gap replaces, so a site with SMTP

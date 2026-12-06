@@ -1239,8 +1239,7 @@ Setup:
    own account; menu 28 shows the agent as connected with the number of
    sessions probing.
 3. Add block rules — menu 34, F10, F6 (`POST /api/probe-rules`). A rule's
-   **action** is `kill` (end the process — the default) or `notify` (Phase
-   271: report the match as `probe.rule_notified` and leave the process
+   **action** is `kill` (end the process — the default) or `notify` (report the match as `probe.rule_notified` and leave the process
    running — the tripwire without the trip, for tools you want to see used
    rather than stop).
 
@@ -3224,8 +3223,7 @@ curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/targets/12/grants \
 ```
 
 `credential_id` must name a credential on **this** target (422 otherwise).
-Omit it and the grant covers every credential on the target, which is what
-every grant before this phase does. A whole-target grant and a scoped one
+Omit it and the grant covers every credential on the target, which is also what a grant made before credential scoping existed does. A whole-target grant and a scoped one
 for the same subject are different rows; the same scope twice is a 409.
 `expires_at`, `time_frame` and the rest of a grant's shape are unchanged, and
 a scoped grant's edge is the deadline only of a session on *its* credential.
@@ -3736,10 +3734,9 @@ export PAM_BROKER_POLICY_FILE=/etc/pam/broker-policy.yaml
 **Policy** is ordered, **first-match-wins**, and **implicit-deny** (no match =
 denied). Conditions match an argument's value exactly, and also support `not`, `in`, `not_in` and the numeric comparators `gt`, `gte`, `lt`, `lte` (`in`/`not_in` are a set membership, i.e. an OR), and `present: true|false`. No regex.
 
-**Every condition requires the argument to be supplied.** This changed in Phase
-163 and it is the one thing to re-read your policy for after upgrading: `not` and
-`not_in` used to be satisfied by an **absent** argument, which quietly inverted
-the guard operators are most likely to write. A rule reading
+**Every condition requires the argument to be supplied.** `not` and `not_in` are not
+satisfied by an **absent** argument: if they were, the guard operators are most likely to write
+would quietly invert. A rule reading
 
 ```yaml
 - id: not-the-vault
@@ -3748,10 +3745,9 @@ the guard operators are most likely to write. A rule reading
   when: { args.target: { not_in: [vault-prod] } }
 ```
 
-was defeated by *sending less* — `list_credentials` lists **every** credential
-when `target` is omitted, and an omitted argument satisfied `not_in`, so the one
-call the rule existed to stop was the one call it admitted. Now an omitted
-argument matches no condition at all, so that call falls through to the implicit
+would otherwise be defeated by *sending less*: `list_credentials` lists **every** credential
+when `target` is omitted, so the one call the rule exists to stop would be the one call it
+admitted. An omitted argument matches no condition at all, so that call falls through to the implicit
 deny. If you actually want "absent is acceptable", say it: `present: false` is a
 condition of its own, and it is also how you write "the unscoped, list-everything
 form of this call is not allowed". Note that presence means **supplied**, not
@@ -3775,9 +3771,8 @@ rules:
     effect: deny            # reveal_credential ships default-deny anyway
 ```
 
-**Who a rule applies to.** A rule can name its principal, which
-until this phase it could not: one `allow` for `reveal_credential` enabled that
-tool for **every** agent in the deployment.
+**Who a rule applies to.** A rule can name its principal; without one, an `allow` for
+`reveal_credential` enables that tool for **every** agent in the deployment.
 
 ```yaml
 rules:
@@ -5010,15 +5005,13 @@ curl -H "X-API-Key: $PAM_API_KEY" -H "Content-Type: application/x-tar" \
 - **Purge** works only with an archive this deployment exported, proven by
   the `recording.archive` row that carries its manifest digest. It deletes
   only files whose bytes still match the archive, and audits each deletion
-  first. Keep the archive: after a purge it is the only copy. Since Phase
-  290 the **whole** archive is read and verified, so a download that was cut
+  first. Keep the archive: after a purge it is the only copy. The **whole** archive is read and verified, so a download that was cut
   short purges nothing, and neither does an export the trail records as
   `recording.archive_failed`: export again and purge with that archive.
   Both refusals are audited `recording.purge_refused`
   (`reason:archive-unverified`, `reason:export-failed`).
 - **Size and time.** Export, import, purge and playback each run under
-  their own two-hour deadline rather than the API's 30-second one (Phase
-  290). A reverse proxy in front needs timeouts and a body-size limit to
+  their own two-hour deadline rather than the API's 30-second one. A reverse proxy in front needs timeouts and a body-size limit to
   match.
 - Everything is audited: `recording.archive`, `recording.import` and
   `recording.imported`, `recording.purge` and `recording.purged`.
@@ -5998,8 +5991,7 @@ Safe-scoped campaigns skip agents: an agent is not a member of a safe, and
 padding a safe review with unrelated rows is how a review stops being finished.
 
 **Posture now covers agents too.** Device posture has been
-re-checked on every human connect and every authenticated REST call since Phase
-133; the AI-agent path was not covered, so an agent container reached the broker
+re-checked on every human connect and every authenticated REST call; the AI-agent path was not covered, so an agent container reached the broker
 on a bearer token alone while an operator's laptop had to prove its health.
 Set `PAM_BROKER_POSTURE_REQUIRED=true` (with `PAM_POSTURE_ATTEST_URL` already
 configured) and each brokered call attests the calling agent as well.
