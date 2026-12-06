@@ -2324,7 +2324,7 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/audit?limit=50"
 
 `limit` defaults to 100 and is capped at 5000; newest first. Auditors and approvers can read
 it; nobody can write or delete through the API. The vocabulary of `action` names is in the
-[Low-Level Architecture §5](ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary-planned-grows-per-phase).
+[Low-Level Architecture §5](ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary).
 The broker's events are additionally **hash-chained** and the head is **signed**. Prove the
 record was not edited or shortened:
 
