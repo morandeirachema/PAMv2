@@ -12,7 +12,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: pam-server
-  namespace: pamv1
+  namespace: pamv2
 spec:
   replicas: 1
   selector:
@@ -31,14 +31,14 @@ spec:
         - name: pam-server
           # Pin to an immutable tag (or @sha256 digest) — a security appliance
           # must not track a mutable :latest.
-          image: ghcr.io/morandeirachema/pamv1:0.0.82
+          image: ghcr.io/morandeirachema/pamv2:0.1.0
           args: ["-healthcheck=false"]
           ports:
             - { containerPort: 8080, name: http }
             - { containerPort: 2222, name: ssh }
           env:
             # --- Conjur secret sourcing ---
-            - { name: PAM_CONJUR_URL, value: "https://conjur.pamv1.svc.cluster.local" }
+            - { name: PAM_CONJUR_URL, value: "https://conjur.pamv2.svc.cluster.local" }
             - { name: PAM_CONJUR_ACCOUNT, value: "default" }
             - { name: PAM_CONJUR_POLICY_PREFIX, value: "pamv1" }
             # authn-jwt (Kubernetes-native, no bootstrap secret in Git):
@@ -88,4 +88,4 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: pam-server
-  namespace: pamv1
+  namespace: pamv2

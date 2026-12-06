@@ -100,7 +100,7 @@ through the in-portal viewer end to end.
 cd deploy/docker
 docker compose -f docker-compose.rdp-demo.yml up --build
 # open http://localhost:8080
-#   sign on: leave Password blank, enter the access token  demo-api-key-pamv1
+#   sign on: leave Password blank, enter the access token  demo-api-key-pamv2
 #   Work with Targets → type 7 next to "demo-rdp" → Enter → an XFCE desktop renders
 #   Ctrl+Alt+Q disconnects
 ```
@@ -114,8 +114,8 @@ re-up. Full verification checklist: [docs/RDP-TESTING.md §4](../../docs/RDP-TES
 
 ```bash
 # from the repo root:
-docker build -f deploy/docker/Dockerfile -t pamv1 .
-docker build -f deploy/docker/Dockerfile.pkcs11 -t pamv1:pkcs11 .   # HSM variant
+docker build -f deploy/docker/Dockerfile -t pamv2 .
+docker build -f deploy/docker/Dockerfile.pkcs11 -t pamv2:pkcs11 .   # HSM variant
 ```
 
 The compose file sets `build.context: ../..` (the repo root) and

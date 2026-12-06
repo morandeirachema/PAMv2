@@ -30,7 +30,7 @@ and Kubernetes manifests.
 |---|---|---|
 | Docker Compose | [`deploy/docker/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/docker) | One host, with a hardened PostgreSQL |
 | Kubernetes manifests | [`deploy/k8s/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/k8s) | A cluster, with plain manifests and Kustomize |
-| Helm chart | [`deploy/helm/pamv1/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/helm/pamv1) | A cluster, with values |
+| Helm chart | [`deploy/helm/pamv2/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/helm/pamv2) | A cluster, with values |
 | Terraform | [`deploy/terraform/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/terraform) | The same, driven from Terraform |
 | Virtual appliance | [`deploy/ova/`](https://github.com/morandeirachema/PAMv2/tree/main/deploy/ova) | A lab without containers: one importable VM |
 
@@ -52,7 +52,7 @@ example secret with its placeholder values.
 
 ```bash
 kubectl apply -f deploy/k8s/namespace.yaml
-kubectl -n pamv1 create secret generic pam-secrets \
+kubectl -n pamv2 create secret generic pam-secrets \
   --from-literal=PAM_MASTER_KEY=... --from-literal=PAM_API_KEY=... \
   --from-literal=PAM_BREAK_GLASS_KEY_HASH=... --from-literal=PAM_DATABASE_URL=postgres://...
 kubectl apply -k deploy/k8s/
@@ -61,7 +61,7 @@ kubectl apply -k deploy/k8s/
 **Helm**
 
 ```bash
-helm install pamv1 deploy/helm/pamv1 -n pamv1 \
+helm install pamv2 deploy/helm/pamv2 -n pamv2 \
   --set secret.existingSecret=pam-secrets \
   --set image.digest=sha256:...        # pin the image by digest
 ```
@@ -73,8 +73,9 @@ with QEMU and no root. No secret is baked in: the vault key, the administrator k
 database password and the SSH host keys are generated on first boot.
 
 Secrets can also come from [SOPS](https://github.com/morandeirachema/PAMv2/tree/main/deploy/k8s/sops),
-the External Secrets Operator, or CyberArk Conjur. The names `pamv1` in these commands are the
-ones in use today; Phase 1 of the roadmap renames them.
+the External Secrets Operator, or CyberArk Conjur. Before PAMv2's first
+release these names were `pamv1`; [deploy/UPGRADING.md](https://github.com/morandeirachema/PAMv2/blob/main/deploy/UPGRADING.md)
+says how an existing deployment moves, or keeps them.
 
 ### The image and how to verify it
 

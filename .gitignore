@@ -27,7 +27,7 @@ deploy/k8s/sops/secrets.sops.yaml
 # verify.sh-style checks pass on your own file, commit it with `git add -f` (or
 # drop these rules) so GitOps can see it.
 deploy/k8s/sops/pg-app.sops.yaml
-deploy/helm/pamv1/secrets.sops.yaml
+deploy/helm/pamv2/secrets.sops.yaml
 
 # `go build ./cmd/archgen` writes this at the repo root, and CLAUDE.md tells every
 # contributor to run archgen — so without this line the first person to follow the

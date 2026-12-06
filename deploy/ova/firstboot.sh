@@ -1,7 +1,7 @@
 #!/bin/sh
-# PAMv1 appliance — first boot.
+# PAMv2 appliance — first boot.
 #
-# Runs once, before pamv1.service, as root. It creates everything that must be
+# Runs once, before pamv2.service, as root. It creates everything that must be
 # unique to THIS copy of the appliance:
 #
 #   1. the vault master key (KEK)      — one per appliance, or every clone shares a vault
@@ -14,15 +14,15 @@
 # never rotates a running appliance's keys out from under it.
 set -eu
 
-ENV_FILE=/etc/pamv1/pamv1.env
-CRED_FILE=/root/pamv1-credentials.txt
+ENV_FILE=/etc/pamv2/pamv2.env
+CRED_FILE=/root/pamv2-credentials.txt
 
 if [ -s "$ENV_FILE" ]; then
-	echo "pamv1: already initialised; nothing to do."
+	echo "pamv2: already initialised; nothing to do."
 	exit 0
 fi
 
-echo "pamv1: first boot — generating this appliance's keys."
+echo "pamv2: first boot — generating this appliance's keys."
 
 # --- 4. SSH host keys (the build removed them) -------------------------------
 if [ -z "$(ls -A /etc/ssh/ssh_host_*_key 2>/dev/null || true)" ]; then
@@ -44,7 +44,7 @@ for _ in $(seq 1 90); do
 	if su - postgres -c "psql -tAc 'SELECT 1'" >/dev/null 2>&1; then ready=1; break; fi
 	sleep 1
 done
-[ "$ready" = 1 ] || { echo "pamv1: PostgreSQL did not become ready; not writing a config that cannot work." >&2; exit 1; }
+[ "$ready" = 1 ] || { echo "pamv2: PostgreSQL did not become ready; not writing a config that cannot work." >&2; exit 1; }
 
 # The role and database are created HERE, not at build time: the installer chroot
 # has no running systemd, and the password has to be generated per appliance
@@ -57,27 +57,27 @@ su - postgres -c "psql -qc \"ALTER ROLE pam PASSWORD '${DB_PASS}'\"" >/dev/null
 
 umask 027
 cat > "$ENV_FILE" <<EOF
-# Generated on first boot by pamv1-firstboot. Unique to this appliance.
+# Generated on first boot by pamv2-firstboot. Unique to this appliance.
 #
 # Every other knob PAMv1 reads is documented in
-#   /opt/pamv1/src/deploy/docker/.env.example
-# and its Kubernetes twin under /opt/pamv1/src/deploy/k8s/. Add what you need
-# below, then: systemctl restart pamv1
+#   /opt/pamv2/src/deploy/docker/.env.example
+# and its Kubernetes twin under /opt/pamv2/src/deploy/k8s/. Add what you need
+# below, then: systemctl restart pamv2
 PAM_MASTER_KEY=${MASTER_KEY}
 PAM_API_KEY=${API_KEY}
 PAM_DATABASE_URL=postgres://pam:${DB_PASS}@127.0.0.1:5432/pam?sslmode=disable
 PAM_LISTEN_ADDR=:8080
 PAM_SSH_ADDR=:2222
-PAM_RECORDING_DIR=/var/lib/pamv1/recordings
-PAM_SSH_HOST_KEY=/var/lib/pamv1/ssh_host_key
+PAM_RECORDING_DIR=/var/lib/pamv2/recordings
+PAM_SSH_HOST_KEY=/var/lib/pamv2/ssh_host_key
 PAM_LOG_FORMAT=json
 PAM_LOG_LEVEL=info
 EOF
-chown root:pamv1 "$ENV_FILE"
+chown root:pamv2 "$ENV_FILE"
 chmod 0640 "$ENV_FILE"
 
 cat > "$CRED_FILE" <<EOF
-PAMv1 appliance — generated $(date -u +%Y-%m-%dT%H:%M:%SZ)
+PAMv2 appliance — generated $(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   Portal / REST API : http://<this-vm>:8080
   SSH session proxy : <this-vm>:2222
@@ -90,12 +90,12 @@ when connecting through the proxy:
   ssh -p 2222 <credential-user>@<target-name>@<this-vm>
 
 It is a root-equivalent credential for this appliance. Rotate it by editing
-PAM_API_KEY in /etc/pamv1/pamv1.env and running systemctl restart pamv1, then
+PAM_API_KEY in /etc/pamv2/pamv2.env and running systemctl restart pamv2, then
 DELETE this file:
 
   shred -u ${CRED_FILE}
 
-The vault master key is in /etc/pamv1/pamv1.env. If you lose it, every vaulted
+The vault master key is in /etc/pamv2/pamv2.env. If you lose it, every vaulted
 secret is unrecoverable — back it up somewhere other than this disk. In a real
 deployment, point PAM_KEK_PROVIDER at a KMS or HSM instead so the wrapping key
 never lives on the appliance at all.
@@ -105,13 +105,13 @@ chmod 0600 "$CRED_FILE"
 # Also put it where a console operator will actually see it.
 cat > /etc/motd <<EOF
 
-  PAMv1 appliance. Admin API key (also in ${CRED_FILE}):
+  PAMv2 appliance. Admin API key (also in ${CRED_FILE}):
 
       ${API_KEY}
 
   Portal: http://\$(hostname -I | awk '{print \$1}'):8080
-  Docs and full source: /opt/pamv1/src   ·   Service: systemctl status pamv1
+  Docs and full source: /opt/pamv2/src   ·   Service: systemctl status pamv2
 
 EOF
 
-echo "pamv1: initialised. Admin API key: ${API_KEY}"
+echo "pamv2: initialised. Admin API key: ${API_KEY}"

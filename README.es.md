@@ -181,7 +181,7 @@ Todo es infraestructura como código: nada se aplica a mano.
 | **Demo en memoria** | Probarlo en un minuto, sin base de datos | [Inicio rápido](#inicio-rápido) |
 | **Docker Compose** | Un solo equipo con un PostgreSQL endurecido | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker/README.md) |
 | **Kubernetes** | Un clúster, con manifiestos validados en la CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s/README.md) |
-| **Helm** | El servidor, como chart | [`deploy/helm/pamv1/`](deploy/helm/pamv1/README.md) |
+| **Helm** | El servidor, como chart | [`deploy/helm/pamv2/`](deploy/helm/pamv2/README.md) |
 | **Terraform** | El servidor en Kubernetes, como módulo, y un módulo de ejemplo para un PostgreSQL gestionado | [`deploy/terraform/`](deploy/terraform/README.md) |
 | **Appliance virtual** | Una máquina virtual para importar, construida sin intervención y sin secretos incluidos | [`deploy/ova/`](deploy/ova/README.md) |
 

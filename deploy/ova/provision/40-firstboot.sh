@@ -5,4 +5,4 @@
 # can decrypt every other appliance's secrets.
 set -eu
 
-install -o root -g root -m 0700 /opt/pamv1/firstboot.sh /usr/local/sbin/pamv1-firstboot
+install -o root -g root -m 0700 /opt/pamv2/firstboot.sh /usr/local/sbin/pamv2-firstboot

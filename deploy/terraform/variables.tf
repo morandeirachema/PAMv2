@@ -12,13 +12,13 @@ variable "kube_context" {
 
 variable "namespace" {
   type    = string
-  default = "pamv1"
+  default = "pamv2"
 }
 
 variable "image" {
   description = "pam-server container image (pin to an immutable tag or @sha256 digest; a security appliance must not track a mutable :latest)"
   type        = string
-  default     = "ghcr.io/morandeirachema/pamv1:0.0.82"
+  default     = "ghcr.io/morandeirachema/pamv2:0.1.0"
 }
 
 variable "replicas" {

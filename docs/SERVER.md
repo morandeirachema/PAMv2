@@ -266,7 +266,7 @@ PAM for AI agents — the same chokepoint, extended to autonomous tools. Opt-in 
 
 - **PostgreSQL storage** via [pgx](https://github.com/jackc/pgx) with embedded, versioned migrations; an in-memory store for tests and demos; optional **[CloudNativePG](https://cloudnative-pg.io/) HA**.
 - **Observability** — a dependency-free [Prometheus](https://prometheus.io/) `/metrics` endpoint (request counts by status, audit volume, break-glass use, rotations, active-sessions gauge), plus a health/readiness split (`/healthz` liveness, `/readyz` checks the database).
-- **IaC deployment** — [Docker](https://docs.docker.com/) (distroless, non-root), [docker-compose](https://docs.docker.com/compose/) with hardened Postgres, [Kubernetes](https://kubernetes.io/) manifests under the restricted Pod Security Standard, a **[Helm chart](../deploy/helm/pamv1)**, and a [Terraform](https://developer.hashicorp.com/terraform) module. The release pipeline builds by digest with an **[SBOM](https://www.cisa.gov/sbom), [cosign](https://docs.sigstore.dev/) keyless signature and SLSA provenance** — see [Verifying a release](#verifying-a-release). *Current release: **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)** (2026-12-04; first was v0.10.0) — the signed image is public at `ghcr.io/morandeirachema/pamv1:0.0.82`, which is what every manifest here pins, so the published-artifact paths below work.*
+- **IaC deployment** — [Docker](https://docs.docker.com/) (distroless, non-root), [docker-compose](https://docs.docker.com/compose/) with hardened Postgres, [Kubernetes](https://kubernetes.io/) manifests under the restricted Pod Security Standard, a **[Helm chart](../deploy/helm/pamv2)**, and a [Terraform](https://developer.hashicorp.com/terraform) module. The release pipeline builds by digest with an **[SBOM](https://www.cisa.gov/sbom), [cosign](https://docs.sigstore.dev/) keyless signature and SLSA provenance** — see [Verifying a release](#verifying-a-release). *Current release: **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)** (2026-12-04; first was v0.10.0) — the signed image is public at `ghcr.io/morandeirachema/pamv1:0.0.82`, which is what every manifest here pins, so the published-artifact paths below work.*
 - **Encrypted secrets in git** — the Kubernetes secret manifest can be sealed with **[SOPS](https://github.com/getsops/sops) + [age](https://age-encryption.org/)**: values are encrypted while `kind`/`metadata` stay reviewable, decrypted at deploy time (`sops -d | kubectl apply -f -`, plaintext never on disk) or natively by Flux / Argo / helm-secrets — so secrets live in the **same IaC repo** without leaking. See **[deploy/k8s/sops/](../deploy/k8s/sops/)**.
 - **Or source secrets from CyberArk Conjur** — as a runtime alternative to SOPS, set `PAM_CONJUR_URL` and PAMv1 fetches its own bootstrap secrets (master key, API key, DB URL, …) from **[Conjur](https://github.com/cyberark/conjur)** at startup, authenticating with a host API key or a **Kubernetes `authn-jwt`** projected token — so no bootstrap secret lives in Git at all. With `PAM_CONJUR_REFRESH_MIN` (Phase 78), the secrets that can honestly change on a running server (`PAM_API_KEY`, `PAM_BREAK_GLASS_KEY_HASH`) are **re-read periodically without a restart**; the KEK, database URL and audit-chain keys stay pinned to a restart by design. Both mechanisms ship; SOPS stays the zero-dependency default. See **[deploy/k8s/conjur/](../deploy/k8s/conjur/)**.
 
@@ -929,12 +929,12 @@ full source tree. Built by [`deploy/ova/build.sh`](../deploy/ova/) with QEMU and
 root, VirtualBox or Packer required:
 
 ```bash
-cd deploy/ova && ./build.sh          # ~15 min; → ~/.cache/pamv1-ova/*.ova
-VBoxManage import ~/.cache/pamv1-ova/pamv1-appliance-13.7.0.ova
-VBoxManage modifyvm pamv1-appliance --natpf1 "portal,tcp,127.0.0.1,8080,,8080"
-VBoxManage startvm pamv1-appliance --type headless
+cd deploy/ova && ./build.sh          # ~15 min; → ~/.cache/pamv2-ova/*.ova
+VBoxManage import ~/.cache/pamv2-ova/pamv2-appliance-13.7.0.ova
+VBoxManage modifyvm pamv2-appliance --natpf1 "portal,tcp,127.0.0.1,8080,,8080"
+VBoxManage startvm pamv2-appliance --type headless
 # → http://127.0.0.1:8080 — the admin key is generated on first boot and
-#   printed to the VM console (also /root/pamv1-credentials.txt)
+#   printed to the VM console (also /root/pamv2-credentials.txt)
 ```
 
 No secret is baked into the image: the vault master key, admin key, database
@@ -974,12 +974,13 @@ docker compose up --build
 > Install it, or apply the individual manifests you want and bring your own
 > PostgreSQL. Use **`-k`**, not `-f`: `-f` on the directory sweeps up
 > `secret.example.yaml`, which declares `pam-secrets` with `CHANGE_ME` values and
-> would overwrite the secret you just created. (The image the manifests pin,
-> `ghcr.io/morandeirachema/pamv1:0.0.82`, is published and public.)
+> would overwrite the secret you just created. (The manifests pin
+> `ghcr.io/morandeirachema/pamv2:0.1.0`, PAMv2's first release. A deployment made
+> under PAMv1's names moves as [deploy/UPGRADING.md](../deploy/UPGRADING.md) says.)
 
 ```bash
 kubectl apply -f deploy/k8s/namespace.yaml
-kubectl -n pamv1 create secret generic pam-secrets \
+kubectl -n pamv2 create secret generic pam-secrets \
   --from-literal=PAM_MASTER_KEY=... \
   --from-literal=PAM_API_KEY=... \
   --from-literal=PAM_BREAK_GLASS_KEY_HASH=... \
@@ -990,12 +991,12 @@ kubectl apply -k deploy/k8s/
 Or with Helm (readiness/metrics wired, configurable replicas, optional ServiceMonitor):
 
 ```bash
-helm install pamv1 deploy/helm/pamv1 \
+helm install pamv2 deploy/helm/pamv2 \
   --set secret.create=true \
   --set secret.data.PAM_MASTER_KEY=... \
   --set secret.data.PAM_API_KEY=... \
   --set secret.data.PAM_DATABASE_URL=postgres://... \
-  --set image.digest=sha256:...   # pin the image: this release's digest, from docs/history/PAMv1-CHANGELOG.md or its release notes
+  --set image.digest=sha256:...   # pin the image: the release's digest, from CHANGELOG.md or its release notes
 ```
 
 ### Terraform (IaC)
@@ -1085,8 +1086,8 @@ repository.
 And to confirm what you are actually running:
 
 ```bash
-kubectl -n pamv1 exec deploy/pamv1 -- /pam-server -version   # → pam-server 0.0.82 (<full commit sha>)
-curl -s http://pamv1:8080/metrics | grep pam_build_info      # same, for monitoring
+kubectl -n pamv2 exec deploy/pam-server -- /pam-server -version   # → pam-server 0.0.82 (<full commit sha>)
+curl -s http://pam-server.pamv2:8080/metrics | grep pam_build_info      # same, for monitoring
 ```
 
 **Status:** **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)

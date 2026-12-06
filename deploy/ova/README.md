@@ -1,4 +1,4 @@
-# PAMv1 appliance (OVA)
+# PAMv2 appliance (OVA)
 
 A single-file virtual appliance: **Debian 13 (trixie)**, PostgreSQL, the
 `pam-server` binary and the **full source tree** (PAMv2's since the merge: the server this appliance runs, and the agent broker beside it under `agentbroker/`), packaged as an `.ova` you
@@ -38,7 +38,7 @@ flowchart LR
 ```bash
 cd deploy/ova
 ./build.sh
-# → ~/.cache/pamv1-ova/pamv1-appliance-13.7.0.ova  (+ .sha256)
+# → ~/.cache/pamv2-ova/pamv2-appliance-13.7.0.ova  (+ .sha256)
 ```
 
 10–20 minutes with KVM; considerably longer without (the script says which one it
@@ -79,7 +79,7 @@ a newer point release, bump `DEBIAN_VERSION` and `ISO_SHA256` together.
 ## Import and first boot
 
 ```bash
-VBoxManage import ~/.cache/pamv1-ova/pamv1-appliance-13.7.0.ova
+VBoxManage import ~/.cache/pamv2-ova/pamv2-appliance-13.7.0.ova
 # or: VirtualBox → File → Import Appliance
 ```
 
@@ -87,47 +87,47 @@ The appliance imports with 2 vCPU / 2048 MB and one NAT adapter. To reach the
 portal, either forward the ports or attach a host-only adapter:
 
 ```bash
-VBoxManage modifyvm pamv1-appliance --natpf1 "portal,tcp,127.0.0.1,8080,,8080"
-VBoxManage modifyvm pamv1-appliance --natpf1 "sshproxy,tcp,127.0.0.1,2222,,2222"
-VBoxManage modifyvm pamv1-appliance --natpf1 "admin,tcp,127.0.0.1,2200,,22"
-VBoxManage startvm  pamv1-appliance --type headless
+VBoxManage modifyvm pamv2-appliance --natpf1 "portal,tcp,127.0.0.1,8080,,8080"
+VBoxManage modifyvm pamv2-appliance --natpf1 "sshproxy,tcp,127.0.0.1,2222,,2222"
+VBoxManage modifyvm pamv2-appliance --natpf1 "admin,tcp,127.0.0.1,2200,,22"
+VBoxManage startvm  pamv2-appliance --type headless
 ```
 
 **First boot generates this appliance's own secrets** — vault master key, admin
 API key, PostgreSQL password and SSH host keys — and prints the admin key to the
-console. It is also in `/root/pamv1-credentials.txt`. Then:
+console. It is also in `/root/pamv2-credentials.txt`. Then:
 
 - **Portal / REST API** — <http://127.0.0.1:8080>. Sign on with the admin key in
   the *access token* field, leaving *Password* blank.
 - **SSH session proxy** — `ssh -p 2222 <credential-user>@<target>@127.0.0.1`,
   using the admin key as the SSH password.
 - **Appliance shell** — user `pam` (`ssh -p 2200 pam@127.0.0.1`). The placeholder
-  password is `pamv1` and is **force-expired**: you must set a new one on first
+  password is `pamv2` and is **force-expired**: you must set a new one on first
   login. Add an SSH key and turn off `PasswordAuthentication` in
-  `/etc/ssh/sshd_config.d/10-pamv1.conf`.
+  `/etc/ssh/sshd_config.d/10-pamv2.conf`.
 
 ## What is inside
 
 | Path | What |
 |---|---|
-| `/usr/local/bin/pam-server` | The static binary (built from the commit named in `/etc/pamv1/build-info`) |
-| `/etc/pamv1/pamv1.env` | This appliance's configuration and generated keys (`0640 root:pamv1`) |
-| `/opt/pamv1/src` | **The full source tree** — read it, rebuild it, run the tests |
-| `/var/lib/pamv1/recordings` | Session recordings |
-| `/etc/systemd/system/pamv1.service` | The service: non-root, `ProtectSystem=strict`, no capabilities |
-| `/var/log/pamv1-provision.log` | What the build did inside the guest |
+| `/usr/local/bin/pam-server` | The static binary (built from the commit named in `/etc/pamv2/build-info`) |
+| `/etc/pamv2/pamv2.env` | This appliance's configuration and generated keys (`0640 root:pamv2`) |
+| `/opt/pamv2/src` | **The full source tree** — read it, rebuild it, run the tests |
+| `/var/lib/pamv2/recordings` | Session recordings |
+| `/etc/systemd/system/pamv2.service` | The service: non-root, `ProtectSystem=strict`, no capabilities |
+| `/var/log/pamv2-provision.log` | What the build did inside the guest |
 
 ```bash
-systemctl status pamv1          # the service
-journalctl -u pamv1 -f          # its logs
-sudo -u pamv1 pam-server -healthcheck   # what the readiness probe uses
-cat /etc/pamv1/build-info       # version, commit, base image, binary digest
+systemctl status pamv2          # the service
+journalctl -u pamv2 -f          # its logs
+sudo -u pamv2 pam-server -healthcheck   # what the readiness probe uses
+cat /etc/pamv2/build-info       # version, commit, base image, binary digest
 ```
 
 Every other `PAM_*` knob is documented in
 [`../docker/.env.example`](../docker/.env.example) (shipped at
-`/opt/pamv1/src/deploy/docker/.env.example`). Add lines to
-`/etc/pamv1/pamv1.env`, then `systemctl restart pamv1`.
+`/opt/pamv2/src/deploy/docker/.env.example`). Add lines to
+`/etc/pamv2/pamv2.env`, then `systemctl restart pamv2`.
 
 ## Design decisions worth knowing
 

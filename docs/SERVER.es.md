@@ -271,7 +271,7 @@ Opcional vía `PAM_BROKER_POLICY_FILE`.
 
 - **Almacenamiento PostgreSQL** con [pgx](https://github.com/jackc/pgx) y migraciones embebidas y versionadas; un almacén en memoria para tests y demos; **alta disponibilidad con [CloudNativePG](https://cloudnative-pg.io/)** opcional.
 - **Observabilidad** — un endpoint [Prometheus](https://prometheus.io/) `/metrics` sin dependencias (conteos por estado, volumen de auditoría, uso de break-glass, rotaciones, gauge de sesiones activas), más una separación liveness/readiness (`/healthz`, `/readyz` que comprueba la BD).
-- **Despliegue como código** — [Docker](https://docs.docker.com/) (distroless, sin root), [docker-compose](https://docs.docker.com/compose/) con Postgres endurecida, manifiestos [Kubernetes](https://kubernetes.io/) bajo el PSS restringido, un **[chart de Helm](../deploy/helm/pamv1)** y un módulo de [Terraform](https://developer.hashicorp.com/terraform). El pipeline de release construye por digest con **[SBOM](https://www.cisa.gov/sbom), firma keyless [cosign](https://docs.sigstore.dev/) y procedencia SLSA**. *Release vigente: **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)** (2026-12-04; la primera fue la v0.10.0) — la imagen firmada es pública en `ghcr.io/morandeirachema/pamv1:0.0.82`, que es la que fijan todos los manifiestos, así que las rutas de instalación por artefacto publicado ya funcionan.*
+- **Despliegue como código** — [Docker](https://docs.docker.com/) (distroless, sin root), [docker-compose](https://docs.docker.com/compose/) con Postgres endurecida, manifiestos [Kubernetes](https://kubernetes.io/) bajo el PSS restringido, un **[chart de Helm](../deploy/helm/pamv2)** y un módulo de [Terraform](https://developer.hashicorp.com/terraform). El pipeline de release construye por digest con **[SBOM](https://www.cisa.gov/sbom), firma keyless [cosign](https://docs.sigstore.dev/) y procedencia SLSA**. *Release vigente: **[v0.0.82](https://github.com/morandeirachema/PAMv2/releases/tag/pamv1/v0.0.82)** (2026-12-04; la primera fue la v0.10.0) — la imagen firmada es pública en `ghcr.io/morandeirachema/pamv1:0.0.82`, que es la que fijan todos los manifiestos, así que las rutas de instalación por artefacto publicado ya funcionan.*
 - **Secretos cifrados en git** — el manifiesto de Secret de Kubernetes puede sellarse con **[SOPS](https://github.com/getsops/sops) + [age](https://age-encryption.org/)**: los valores se cifran mientras `kind`/`metadata` quedan legibles, y se descifra al desplegar (`sops -d | kubectl apply -f -`, el texto plano nunca toca el disco) o de forma nativa con Flux / Argo / helm-secrets — así los secretos viven en el **mismo repo de IaC** sin filtrarse. Ver **[deploy/k8s/sops/](../deploy/k8s/sops/)**.
 - **O aprovisiona los secretos desde CyberArk Conjur** — como alternativa en tiempo de ejecución a SOPS, define `PAM_CONJUR_URL` y PAMv1 obtiene sus secretos de arranque (clave maestra, clave de API, URL de la BD, …) de **[Conjur](https://github.com/cyberark/conjur)** al arrancar, autenticándose con una clave de API de host o un token proyectado de Kubernetes (**`authn-jwt`**) — de modo que ningún secreto de arranque vive en Git. Con `PAM_CONJUR_REFRESH_MIN` (Fase 78), los secretos que honestamente pueden cambiar con el servidor en marcha (`PAM_API_KEY`, `PAM_BREAK_GLASS_KEY_HASH`) se **releen periódicamente sin reiniciar**; la KEK, la URL de la base de datos y las claves de la cadena de auditoría quedan ancladas a un reinicio por diseño. Ambos mecanismos se entregan; SOPS sigue siendo el predeterminado sin dependencias. Ver **[deploy/k8s/conjur/](../deploy/k8s/conjur/)**.
 
@@ -720,12 +720,12 @@ binario y el código fuente completo. Lo construye
 VirtualBox ni de Packer:
 
 ```bash
-cd deploy/ova && ./build.sh          # ~15 min; → ~/.cache/pamv1-ova/*.ova
-VBoxManage import ~/.cache/pamv1-ova/pamv1-appliance-13.7.0.ova
-VBoxManage modifyvm pamv1-appliance --natpf1 "portal,tcp,127.0.0.1,8080,,8080"
-VBoxManage startvm pamv1-appliance --type headless
+cd deploy/ova && ./build.sh          # ~15 min; → ~/.cache/pamv2-ova/*.ova
+VBoxManage import ~/.cache/pamv2-ova/pamv2-appliance-13.7.0.ova
+VBoxManage modifyvm pamv2-appliance --natpf1 "portal,tcp,127.0.0.1,8080,,8080"
+VBoxManage startvm pamv2-appliance --type headless
 # → http://127.0.0.1:8080 — la clave de administración se genera en el primer
-#   arranque y se imprime en la consola de la VM (y en /root/pamv1-credentials.txt)
+#   arranque y se imprime en la consola de la VM (y en /root/pamv2-credentials.txt)
 ```
 
 En la imagen no va grabado ningún secreto: la clave maestra del vault, la clave de
@@ -766,13 +766,13 @@ docker compose up --build
 > Instálalo, o aplica los manifiestos que quieras uno a uno y trae tu propio
 > PostgreSQL. Usa **`-k`**, no `-f`: `-f` sobre el directorio arrastra
 > `secret.example.yaml`, que declara `pam-secrets` con valores `CHANGE_ME` y
-> sobrescribiría el secreto que acabas de crear. (La imagen que fijan los
-> manifiestos, `ghcr.io/morandeirachema/pamv1:0.0.82`, está publicada y es
-> pública.)
+> sobrescribiría el secreto que acabas de crear. (Los manifiestos fijan
+> `ghcr.io/morandeirachema/pamv2:0.1.0`, la primera versión de PAMv2. Un despliegue hecho
+> con los nombres de PAMv1 se traslada como explica [deploy/UPGRADING.md](../deploy/UPGRADING.md).)
 
 ```bash
 kubectl apply -f deploy/k8s/namespace.yaml
-kubectl -n pamv1 create secret generic pam-secrets \
+kubectl -n pamv2 create secret generic pam-secrets \
   --from-literal=PAM_MASTER_KEY=... \
   --from-literal=PAM_API_KEY=... \
   --from-literal=PAM_BREAK_GLASS_KEY_HASH=... \
@@ -783,12 +783,12 @@ kubectl apply -k deploy/k8s/
 O con Helm (readiness/métricas cableadas, réplicas configurables, ServiceMonitor opcional):
 
 ```bash
-helm install pamv1 deploy/helm/pamv1 \
+helm install pamv2 deploy/helm/pamv2 \
   --set secret.create=true \
   --set secret.data.PAM_MASTER_KEY=... \
   --set secret.data.PAM_API_KEY=... \
   --set secret.data.PAM_DATABASE_URL=postgres://... \
-  --set image.digest=sha256:...   # fija la imagen: el digest de esta release, en docs/history/PAMv1-CHANGELOG.md o en sus notas
+  --set image.digest=sha256:...   # fija la imagen: el digest de la versión, en CHANGELOG.md o en sus notas
 ```
 
 ### Terraform (IaC)
@@ -878,8 +878,8 @@ repositorio debe nombrar el certificado. La primera versión de PAMv2
 Y para confirmar qué estás ejecutando de verdad:
 
 ```bash
-kubectl -n pamv1 exec deploy/pamv1 -- /pam-server -version   # → pam-server X.Y.Z (<sha completo del commit>)
-curl -s http://pamv1:8080/metrics | grep pam_build_info      # lo mismo, para monitorización
+kubectl -n pamv2 exec deploy/pam-server -- /pam-server -version   # → pam-server X.Y.Z (<sha completo del commit>)
+curl -s http://pam-server.pamv2:8080/metrics | grep pam_build_info      # lo mismo, para monitorización
 ```
 
 Una etiqueta se puede volver a publicar y un digest no, así que en producción

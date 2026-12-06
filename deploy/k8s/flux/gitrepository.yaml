@@ -1,11 +1,11 @@
-# The git source Flux reconciles PAMv1 from.
+# The git source Flux reconciles PAMv2 from.
 #
 # Point `url` at YOUR fork/clone. For a private repo, add a secretRef with
 # credentials (see https://fluxcd.io/flux/components/source/gitrepositories/).
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
-  name: pamv1
+  name: pamv2
   namespace: flux-system
 spec:
   interval: 5m
@@ -15,6 +15,6 @@ spec:
     # `main` deploys whatever lands there, which is the supply-chain problem the
     # signed releases exist to avoid.
     #
-    # PAMv1's release tags are carried in the PAMv2 repository under the
-    # pamv1/ prefix; this one is the tree that release 0.0.82 was built from.
-    tag: pamv1/v0.0.82
+    # PAMv2's releases are tagged v…; this one is the tree that release 0.1.0,
+    # the first to publish both programs, was built from.
+    tag: v0.1.0

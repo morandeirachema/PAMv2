@@ -91,7 +91,7 @@ func renderHelm(settings []store.Setting) string {
 	b.WriteString("env:\n")
 	for _, st := range settings {
 		if config.IsSecretKey(st.Key) {
-			fmt.Fprintf(&b, "  - name: %s\n    valueFrom:\n      secretKeyRef:\n        name: pamv1-secrets\n        key: %s\n", st.Key, strings.ToLower(st.Key))
+			fmt.Fprintf(&b, "  - name: %s\n    valueFrom:\n      secretKeyRef:\n        name: pamv2-secrets\n        key: %s\n", st.Key, strings.ToLower(st.Key))
 			continue
 		}
 		fmt.Fprintf(&b, "  - name: %s\n    value: %q\n", st.Key, st.Value)

@@ -102,7 +102,7 @@ to exercise fully:
 
 | Capability | Code | You must provide | Verify |
 |---|---|---|---|
-| **Helm deploy** | `deploy/helm/pamv1` | A Kubernetes cluster | Pod runs with the hardened security context; ServiceMonitor scrapes `/metrics` |
+| **Helm deploy** | `deploy/helm/pamv2` | A Kubernetes cluster | Pod runs with the hardened security context; ServiceMonitor scrapes `/metrics` |
 | **Postgres HA (CloudNativePG)** | `deploy/k8s/postgres-cnpg.yaml` | K8s + the CNPG operator | 3-instance cluster, automatic failover, scram-sha-256, optional PITR |
 | **Cloud-managed Postgres (Terraform)** | `deploy/terraform/cloud-postgres` | An AWS account (RDS) | Multi-AZ, encrypted, `force_ssl` instance provisioned |
 | **Signed releases (cosign + SLSA)** | `.github/workflows/release.yml` | GitHub Actions OIDC + registry | Keyless image signature, SBOM attestation, build provenance on a version tag |

@@ -1,9 +1,9 @@
-PAMv1 {{ .Chart.AppVersion }} deployed as release {{ .Release.Name }}.
+PAMv2 {{ .Chart.AppVersion }} deployed as release {{ .Release.Name }}.
 
   ALPHA — for learning purposes. Not production, not audited.
 
 Service (ClusterIP by default):
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pamv1.fullname" . }} 8080:{{ .Values.service.httpPort }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pamv2.fullname" . }} 8080:{{ .Values.service.httpPort }}
   open http://localhost:8080  (Sign On with your PAM_API_KEY)
 
 Checks:
