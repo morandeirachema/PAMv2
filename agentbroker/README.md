@@ -215,11 +215,11 @@ The agent broker ships with PAMv2: the latest release is
 [v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0), image
 `ghcr.io/morandeirachema/pamv2-broker`, signed and attested. What comes next is PAMv2's
 [roadmap](../ROADMAP.md): the server's vault, store and identity become the agent broker's
-, then the server's smaller broker gives way to this one, and the two
-audit trails and the two programs become one.
+(Phases 2–4), then the server's smaller broker gives way to this one (Phase 5), and the two
+audit trails and the two programs become one (Phases 6–7).
 
 What it does today is above and in the [manual](docs/MANUAL.md). How it got here, phase by
-phase, is the agent broker's record: [roadmap](../docs/history/PAMvMCP-ROADMAP.md) and
+phase, is PAMvMCP's record: [roadmap](../docs/history/PAMvMCP-ROADMAP.md) and
 [changelog](../docs/history/PAMvMCP-CHANGELOG.md). What its reviews found, and what is still
 open, is in its [self-audit](docs/SECURITY-GAPS.md).
 
@@ -300,7 +300,7 @@ WinRM or database *session*, and has a smaller AI-agent broker of its own. The a
 inverts the proportions: agents are the only requesters, and there is no human session path at
 all. Same language, same high- and low-level architecture, same conventions, one kind of
 requester. If you want to understand how a PAM thinks about agents, this is the smaller codebase
-to read. PAMv2's [roadmap](../ROADMAP.md) merges the two into one program, and its PAMvMCP Phase 5
+to read. PAMv2's [roadmap](../ROADMAP.md) merges the two into one program, and its Phase 5
 replaces the server's smaller broker with this one.
 
 ## License

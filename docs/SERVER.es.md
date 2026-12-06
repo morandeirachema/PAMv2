@@ -459,14 +459,14 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
 - **[Nivel 8](SERVER.md#tier-8--cyberark-pam--wallix-bastion--teleport-rbac-and-feature-research-2026-09-03)** (CyberArk, WALLIX, Teleport: RBAC y
   funcionalidad): duración máxima e inactividad de sesión, caducidad y franjas
   horarias en concesiones; tokens de usuario que caducan y se rotan, y
-  bloqueo de una identidad; MFA por sesión; permisos por caja fuerte
-; concesiones y denegaciones por etiquetas; concesiones a una sola
+  bloqueo de una identidad; MFA por sesión; permisos por caja fuerte;
+  concesiones y denegaciones por etiquetas; concesiones a una sola
   credencial; terminal SSH en el portal; aprobación por niveles y por
   responsable directo; RADIUS. Abiertos: un modo de build FIPS y la
   multitenencia, esta última una decisión de alcance.
 - **[Nivel 9](SERVER.md#tier-9--wallix-bastion--access-manager--one-idaas-research-2026-09-15)** (WALLIX Bastion, Access Manager, One IDaaS):
-  ver y reproducir sesiones RDP/VNC en el portal y compartirlas en vivo
-, derechos por subprotocolo, profundidad de aprobación,
+  ver y reproducir sesiones RDP/VNC en el portal y compartirlas en vivo,
+  derechos por subprotocolo, profundidad de aprobación,
   objetivos telnet, objetivos críticos y el informe de usuarios y
   objetivos sin uso. Abiertos: autorización por grupos del directorio,
   recuperación de MFA asistida, búsqueda de sesiones por metadatos, acceso al

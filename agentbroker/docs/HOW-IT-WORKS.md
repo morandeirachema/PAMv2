@@ -729,8 +729,8 @@ cannot travel anywhere else. A non-2xx status is a result. A request outside the
 
 ### 9.5 The Kubernetes tools (`api/tool_k8s.go`, `k8s/tools.go`)
 
-Three operations with a vaulted service-account token, or, with a `k8s_token_request` credential
-, a token minted for each call: the vaulted token belongs to a service account that
+Three operations with a vaulted service-account token, or, with a `k8s_token_request` credential,
+a token minted for each call: the vaulted token belongs to a service account that
 may only create tokens for the one the calls run as, and TokenRequest gives each call that
 account's token for ten minutes, recorded (`k8s.token_issued`) before it is used and kept
 nowhere:
@@ -989,8 +989,8 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
    function and the same `Excluded` decide who gets a decision link and what the queue and the
    card show. If the binding cannot be read the gate does not open for anyone: the decision
    is refused (`four-eyes-unchecked`, `503`) and the call stays parked. There is no
-   administrator exception. Where the user's issuer declares `signin: {approvers: proven}`
-, the decider must also have proven a subject at that issuer (`Broker.Unproven`,
+   administrator exception. Where the user's issuer declares `signin: {approvers: proven}`,
+   the decider must also have proven a subject at that issuer (`Broker.Unproven`,
    which the minting of links asks too): anyone else is refused (`approver-unproven`, `403`),
    and a proof that cannot be read refuses everyone (`four-eyes-unchecked`);
 5. **the claim**: deleting the parked row. On any number of replicas exactly one decider's

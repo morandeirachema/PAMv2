@@ -12,7 +12,7 @@ the [Kubernetes manifests](../k8s/README.md).
 | **Starts** | `pam-broker` (distroless, non-root) and PostgreSQL 19 |
 | **Listens on** | `:8080` administration: REST and the console. `:8443` the MCP front door for agents |
 | **You provide** | Three values in `.env`, a policy and a command deny list |
-| **Image** | Built here, from the repository root. None is published yet |
+| **Image** | Built here, from the repository root. The published one is `ghcr.io/morandeirachema/pamv2-broker` |
 | **Keeps** | The database in the `pamvmcp-db` volume. The vault key is in `.env` and nowhere else |
 
 ```mermaid
