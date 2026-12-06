@@ -79,22 +79,22 @@ says how an existing deployment moves, or keeps them.
 
 ### The image and how to verify it
 
-The manifests pin `ghcr.io/morandeirachema/pamv2:0.1.0`, which PAMv2's first release publishes,
-signed and attested by this repository's release workflow; its release notes give the digest and
-the exact `cosign verify` command. Until that tag is pushed, the server's last published image
-is PAMv1's, `ghcr.io/morandeirachema/pamv1:0.0.82`. It is signed without a long-lived key, and
-anyone can check that:
+The manifests pin `ghcr.io/morandeirachema/pamv2:0.1.0`. It is signed without a long-lived key
+and carries an SBOM and build provenance, and anyone can check both:
 
 ```bash
 cosign verify \
-  --certificate-identity-regexp "(?i)^https://github.com/morandeirachema/PAMv1/.github/workflows/release.yml@refs/tags/" \
+  --certificate-identity https://github.com/morandeirachema/PAMv2/.github/workflows/release.yml@refs/tags/v0.1.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/morandeirachema/pamv1:0.0.82
+  ghcr.io/morandeirachema/pamv2@sha256:09b30e508dc604bfb7d48127f8c257aeebe587574560e4caa8baf7f975d41ffd
+gh attestation verify oci://ghcr.io/morandeirachema/pamv2@sha256:09b30e508dc604bfb7d48127f8c257aeebe587574560e4caa8baf7f975d41ffd \
+  --repo morandeirachema/PAMv2
 ```
 
-The identity names PAMv1's release workflow because that is what built and signed the image. A
-tag can be pushed again and a digest cannot, so pin the digest: it is recorded in
-[PAMv1's changelog](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-CHANGELOG.md).
+A tag can be pushed again and a digest cannot, so pin the digest. Each release's is in the
+[changelog](https://github.com/morandeirachema/PAMv2/blob/main/CHANGELOG.md) and on its release
+page. The predecessors' images (`ghcr.io/morandeirachema/pamv1`, up to 0.0.82) are signed by
+PAMv1's own workflow and are kept only for reference.
 
 ## The agent broker
 
@@ -106,10 +106,10 @@ tag can be pushed again and a digest cannot, so pin the digest: it is recorded i
 [`agentbroker/deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/README.md) has what both need, a checklist
 before agents use it, and the Sigma rules for its audit stream.
 
-The manifests pin `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, which PAMv2's first release
-publishes; until then there is no published image. Compose builds it for you; to run your own
-build on Kubernetes, push it to your registry and set the image in the manifests. The build
-context is the repository root:
+The manifests pin `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested like the
+server's image (verify it the same way, with its own digest from the changelog). Compose builds
+the image from source instead; to run your own build on Kubernetes, push it to your registry
+and set the image in the manifests. The build context is the repository root:
 
 ```bash
 docker build -f agentbroker/deploy/docker/Dockerfile -t <your-registry>/pamv2-broker:dev .

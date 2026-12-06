@@ -12,10 +12,24 @@ kept as it was written:
 
 ## [Unreleased]
 
-### Phase 1: one name, first release (under way, 2026-12-06)
+## [0.1.0] - 2026-12-06
 
-Ships with the tag `v0.1.0`; until it is pushed nothing below is published. What a deployment
-made under the old names has to do is in [deploy/UPGRADING.md](deploy/UPGRADING.md).
+PAMv2's first release: both programs from one tag, signed and attested. A pre-release, because
+PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.1.0`, the server | `sha256:09b30e508dc604bfb7d48127f8c257aeebe587574560e4caa8baf7f975d41ffd` |
+| `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, the agent broker | `sha256:9e8546a9785c15e28dd9e37d8861d80f3cc39848753d66923e1a10953a03e819` |
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0) carries
+`pam-server`, `pam-broker` and `pam-agent` binaries, an SBOM per image, `SHA256SUMS`, and the
+command that verifies each image's signature. It holds everything below, back to Phase 0.
+
+### Phase 1: one name, first release (2026-12-06)
+
+What a deployment made under the old names has to do is in
+[deploy/UPGRADING.md](deploy/UPGRADING.md).
 
 **Changed**
 
@@ -266,4 +280,5 @@ changes: this phase moves code and documents, and changes how they are built and
 - No database migration, no setting, no route and no audit action was added, removed or
   renamed in either program.
 
-[Unreleased]: https://github.com/morandeirachema/PAMv2/commits/main
+[Unreleased]: https://github.com/morandeirachema/PAMv2/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0
