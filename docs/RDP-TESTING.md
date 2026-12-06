@@ -168,7 +168,7 @@ configure; every RDP/VNC session gets it.
 `PAM_GUACD_RECORDING_PATH`, so with the flag on the tunnel returns **503
 `recording is required but not configured for RDP`** and audits `rdp.refused`
 — *before* guacd is contacted and before the credential is decrypted. That is
-the correct behaviour (PAMv1 Phase 52c widened the flag to cover the viewer); set the
+the correct behaviour (the flag covers the viewer too); set the
 recording path if you want both.
 
 **The clipboard is wide open by default.** Compose sets neither

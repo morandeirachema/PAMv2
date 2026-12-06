@@ -409,8 +409,7 @@ view-only pane as it happens (F12 stops watching). When the session ends —
 finished or killed — the pane says **SESSION ENDED**; a quiet pane means a
 quiet session, not a dead one. In a multi-replica deployment the list shows
 **every** replica's sessions and the watch works wherever the session is
-hosted (PAMv1 Phase 55 — the hosting server relays the output through the
-database), so a 404 now honestly means the session is unknown or already
+hosted (the hosting server relays the output through the database), so a 404 now honestly means the session is unknown or already
 over. The same stream is available via the API —
 `GET /api/sessions/{id}/stream` (Server-Sent Events). The watch — and a
 refused watch — is audited (`session.monitor`; a cross-replica watch is

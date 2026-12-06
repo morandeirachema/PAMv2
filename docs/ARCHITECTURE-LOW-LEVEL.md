@@ -273,7 +273,7 @@ Pluggable and composable via `NewChain` (try each, first success wins):
 `api`). `MatchedRoles` is the shared claim→role mapper used by LDAP, Entra and
 OIDC.
 
-**OIDC login** (`internal/oidc`, PAMv1 Phase 3b hardening): the production-grade
+**OIDC login** (`internal/oidc`): the production-grade
 browser flow. `GET /api/auth/oidc/start` generates PKCE + state + nonce and
 persists them via `store.PutOIDCState` (shared, so any replica can complete the
 login — HA), then redirects to the IdP. `GET /api/auth/oidc/callback`

@@ -616,8 +616,7 @@ whether an identity is dormant.
 
 ### 6.3.1 Workload identity: agents without a key
 
-A static key is a secret the workload has to hold, and anything it holds can be copied. Since
-PAMvMCP Phase 26 an agent can instead be **bound to a workload identity**: a token minted by an issuer
+A static key is a secret the workload has to hold, and anything it holds can be copied. An agent can instead be **bound to a workload identity**: a token minted by an issuer
 you trust, whose subject names the workload. Kubernetes projected service-account tokens,
 SPIFFE JWT-SVIDs and plain OIDC tokens all fit; nothing is stored for the agent but the pair.
 
@@ -815,8 +814,7 @@ missing), never the token. Console: menu 11, *Discover Agents (Kubernetes)*, opt
 
 An agent's owner is the human accountable for it, fixed when it is registered. That is enough
 while an agent is one person's. When one agent serves several people (a team's coding
-assistant, a chat front end to operations), the owner says nothing about who asked for a given
-call, and until PAMvMCP Phase 47 neither policy nor the record could tell those people apart.
+assistant, a chat front end to operations), the owner says nothing about who asked for a given call.
 
 They can when the agent arrives with **the person's token**: an MCP client that signed its user
 in with your identity provider (the OAuth authorization-code flow the MCP authorization

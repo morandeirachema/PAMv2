@@ -148,7 +148,7 @@ capability sets assignable to users — and AI agents authenticate as a
 non-human `agent` role that can only call broker tools.
 
 Identity is a per-user access token, the bootstrap admin key, the break-glass key,
-or a directory login (AD/LDAP, Entra ID, OIDC — PAMv1 Phase 3b; SAML — PAMv1 Phase 151). A directory user in
+or a directory login (AD/LDAP, Entra ID, OIDC or SAML). A directory user in
 several mapped groups carries **all** the roles they map to and is granted the
 **union** of those capabilities (not just the single highest role).
 

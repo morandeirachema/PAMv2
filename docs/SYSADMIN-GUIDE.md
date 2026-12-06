@@ -508,14 +508,11 @@ event, it refuses to hand out the secret.
 | **Break-glass** | Audited/alerted emergency admin access; optional M-of-N unseal | `PAM_BREAK_GLASS_KEY_HASH`, `PAM_BREAK_GLASS_THRESHOLD` |
 | **Threat analytics** | Behavioral risk scoring over the audit trail; optional auto-kill of critical actors | `PAM_ANALYTICS_INTERVAL_MIN`, `PAM_ANALYTICS_AUTO_KILL` |
 
-> ⚠️ **Upgrading to PAMv1 Phase 52c or later with `PAM_REQUIRE_RECORDING=true` already
-> set?** The flag used to cover only the three session proxies. It now also
-> covers the in-portal RDP viewer and `POST /api/targets/{id}/winrm`, and it
-> *refuses* those sessions when recording is not configured for them. A
-> deployment that never set `PAM_GUACD_RECORDING_PATH` — including the one the
-> shipped compose file produces — will start refusing RDP after the upgrade, with
-> a 503 and an `rdp.refused` audit event. Set the path, or accept the refusal
-> knowingly. It is doing exactly what you asked it to.
+> ⚠️ **`PAM_REQUIRE_RECORDING=true` covers every path to a target**, the in-portal RDP
+> viewer and `POST /api/targets/{id}/winrm` included, and *refuses* a session that cannot be
+> recorded. A deployment that never set `PAM_GUACD_RECORDING_PATH`, including the one the
+> shipped compose file produces, refuses RDP with a 503 and an `rdp.refused` audit event. Set
+> the path, or accept the refusal knowingly.
 
 ## 8. Running it for real — the short version
 

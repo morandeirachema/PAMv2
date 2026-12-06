@@ -32,12 +32,10 @@ Privileged access is where many of those measures are enforced.
 
 Legend: ✅ implemented · 🟡 partially implemented / documented.
 
-Later phases strengthen several of these measures: **supervised sessions**
-(PAMv1 Phase 16 — a supervisor can watch a session live, and **command control** blocks
+Several of these measures go further: **supervised sessions** (a supervisor can watch a session live, and **command control** blocks
 dangerous commands before they reach a target) reinforce (b)/(f)/(i);
 **per-statement database audit** through the PostgreSQL session proxy
-extends the audit trail under (b); **safes** (PAMv1 Phase 17 — delegated-access
-containers) sharpen least-privilege access control under (i); and optional
+extends the audit trail under (b); **safes** (delegated-access containers) sharpen least-privilege access control under (i); and optional
 **CyberArk Conjur** secret sourcing adds machine-identity auth and
 central rotation of PAMv1's own bootstrap secrets under (h)/(i).
 
