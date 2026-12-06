@@ -77,10 +77,10 @@ not change, so the restored secrets decrypt as before.
 
 The PostgreSQL session proxy (`PAM_DB_ADDR`, `:5433`) is **not** enabled in this
 compose file, so nothing listens there even though `.env.example` documents the
-variable. Set it and publish the port if you want to try `psql` through PAMv1.
+variable. Set it and publish the port if you want to try `psql` through PAMv2.
 
 > **Two things that will refuse to start, or refuse a session, if you enable them
-> here.** Both are deliberate fail-closed behaviour from Phase 52c/52d, and both
+> here.** Both are deliberate fail-closed behaviour/52d, and both
 > are easy to hit in a demo:
 > - `PAM_REQUIRE_RECORDING=true` now also covers the in-portal RDP viewer and the
 >   REST WinRM endpoint. Neither compose file sets `PAM_GUACD_RECORDING_PATH`, so
@@ -93,7 +93,7 @@ variable. Set it and publish the port if you want to try `psql` through PAMv1.
 ## Run the RDP viewer demo (see the pixels, no Windows host)
 
 Brings up a real **xrdp Linux desktop** as an RDP target, guacd, and pam-server,
-and auto-seeds the PAMv1 target + credential — so you can watch a desktop render
+and auto-seeds the PAMv2 target + credential — so you can watch a desktop render
 through the in-portal viewer end to end.
 
 ```bash

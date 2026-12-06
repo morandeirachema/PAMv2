@@ -10,7 +10,7 @@ unattended `debian-installer` run driven by [`http/preseed.cfg`](http/preseed.cf
 the OVA is assembled by hand, because an OVA is nothing more than a tar of an OVF
 descriptor, a SHA-256 manifest and a disk image.
 
-> ⚠️ **Educational build.** PAMv1 is not production-hardened and has never been
+> ⚠️ **Educational build.** PAMv2 is not production-hardened and has never been
 > externally audited. The appliance is a way to *run and read* it end to end in
 > minutes — not somewhere to put real production credentials.
 
@@ -50,7 +50,7 @@ keep the work directory, `HTTP_PORT=` if 8099 is taken.
 The build refuses to package an image it has not seen work. After the install it
 boots the finished disk — on a **throwaway copy-on-write overlay**, never the image
 you ship, because booting consumes first boot — and polls the guest's `/healthz`
-through a forwarded port. Packaging only happens once PAMv1 answers, which
+through a forwarded port. Packaging only happens once PAMv2 answers, which
 transitively proves the binary installed, PostgreSQL came up, the role and database
 were created, first boot generated its keys and the systemd sandbox did not block
 the service.
@@ -143,10 +143,10 @@ database password, SSH host keys and machine-id are all generated on **first
 boot** ([`firstboot.sh`](firstboot.sh)), which is idempotent, so a reboot never
 rotates a running appliance's keys.
 
-**PostgreSQL is localhost-only and PAMv1 is not a superuser.** The `pam` role owns
+**PostgreSQL is localhost-only and PAMv2 is not a superuser.** The `pam` role owns
 its database and nothing else, and `pg_hba.conf` allows only `127.0.0.1`. The
 vault's KEK is outside the database, so a database-only compromise yields
-ciphertext — but note that since Phase 55 the same connection also carries the
+ciphertext — but note that the same connection also carries the
 cross-replica live-monitoring relay, so the role is worth more than it once was.
 
 **The network config is interface-agnostic.** The build runs under QEMU

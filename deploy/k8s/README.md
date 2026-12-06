@@ -1,6 +1,6 @@
 # Kubernetes (raw manifests)
 
-Plain manifests for a namespaced PAMv1 install. For a parameterised install use
+Plain manifests for a namespaced PAMv2 install. For a parameterised install use
 the Helm chart in [`../helm/pamv2`](../helm/pamv2) instead — it renders the same
 shapes from `values.yaml`.
 
@@ -29,10 +29,10 @@ flowchart LR
 | `postgres-cnpg.yaml` | A [CloudNativePG](https://cloudnative-pg.io/) cluster; `pamv2-pg-rw` always resolves to the current primary |
 | `guacd.yaml` | The Guacamole proxy daemon behind the in-portal RDP and VNC viewers. Cluster-internal — never expose it |
 | `networkpolicy.yaml` | Default-deny with explicit egress. **Scope the target CIDRs to your own networks before applying** |
-| `sops/` | SOPS + age encryption of the Secret, so it can live encrypted in the IaC repo (Phase 14) |
-| `conjur/` | Optional: source the bootstrap secrets from CyberArk Conjur at startup instead of a Kubernetes Secret (Phase 18) |
+| `sops/` | SOPS + age encryption of the Secret, so it can live encrypted in the IaC repo |
+| `conjur/` | Optional: source the bootstrap secrets from CyberArk Conjur at startup instead of a Kubernetes Secret |
 | `flux/` | The Flux `GitRepository` and `Kustomization` that apply this directory from git and decrypt the SOPS secret |
-| `eso/` | The other direction: PAMv1 as the source of a workload's secret, through [External Secrets Operator](eso/README.md) |
+| `eso/` | The other direction: PAMv2 as the source of a workload's secret, through [External Secrets Operator](eso/README.md) |
 
 ## Install
 
@@ -83,7 +83,7 @@ never create it — every value in it has a working default.
 
 Scaling past one replica is supported: OIDC login state is shared through the
 database, the SSH host key and the ZSP CA key are held in shared custody, session
-termination and — since Phase 55 — session listing and live watching are
+termination and session listing and live watching are
 cluster-wide, and the retention, SIEM-forwarding, analytics and lifecycle workers
 each run on exactly one replica behind a Postgres advisory lock.
 
