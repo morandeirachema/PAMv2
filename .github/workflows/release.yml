@@ -1,24 +1,24 @@
 name: Release
 
-# Builds, pushes, SBOM-scans and signs the container image on a version tag.
+# Builds, pushes, SBOM-scans, signs and attests both programs' images on a
+# version tag, and publishes one GitHub release with both programs' binaries:
 #
-# workflow_dispatch is the REHEARSAL, always — it builds the image for real and
-# publishes nothing. It takes no input: it used to carry a `dry_run` boolean, and
-# once the job stopped being skipped wholesale that boolean controlled nothing at
-# all (`dry_run: false` behaved exactly like `true`), which is a lie in a
-# pipeline's own interface. Removing it also removes the ability to publish a
-# signed release from an arbitrary ref by hand, which is a control, not a loss:
-# a real release comes from a version tag or it does not happen.
+#   ghcr.io/morandeirachema/pamv2         the server (pam-server)
+#   ghcr.io/morandeirachema/pamv2-broker  the agent broker (pam-broker)
 #
-# NOT BEFORE PHASE 1. This is PAMv1's pipeline, and in the PAMv2 repository it
-# is not ready to publish: it builds the server only, and would name the image
-# after this repository (ghcr.io/morandeirachema/pamv2) and sign it with this
-# repository's identity, while every manifest and every verification command
-# still names `pamv1`. So a version tag fails in the first step of the `test`
-# job, before anything is built. The rehearsal still runs. ROADMAP Phase 1
-# makes this workflow release both programs and removes that step. The tags
-# carried from the two predecessors are `pamv1/v…` and `pamvmcp/v…`, which the
-# pattern below does not match.
+# plus pam-agent for the endpoints, an SBOM per image, and SHA256SUMS over every
+# file attached. PAMv2's Phase 1 made it so; until then it was PAMv1's pipeline
+# and built the server only.
+#
+# workflow_dispatch is the REHEARSAL, always — it builds both images and every
+# binary for real and publishes nothing. It takes no input: it used to carry a
+# `dry_run` boolean, and once the job stopped being skipped wholesale that
+# boolean controlled nothing at all (`dry_run: false` behaved exactly like
+# `true`), which is a lie in a pipeline's own interface. Removing it also
+# removes the ability to publish a signed release from an arbitrary ref by
+# hand, which is a control, not a loss: a real release comes from a version tag
+# or it does not happen. The tags carried from the two predecessors are
+# `pamv1/v…` and `pamvmcp/v…`, which the pattern below does not match.
 on:
   push:
     tags:
@@ -39,12 +39,26 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Not before Phase 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A release is only as good as what deploys it. The chart, the raw
+      # manifests of both programs, Terraform and Flux must already pin the
+      # version this tag names; otherwise the release publishes images that no
+      # manifest in its own tree deploys, and a fresh clone of the tag runs the
+      # previous release. Checked first, before the tests and the build.
+      - name: The manifests pin this version
         if: github.event_name == 'push'
         run: |
-          echo "::error::PAMv2 has not had its first release: that is ROADMAP Phase 1. This workflow still builds only the server and would publish it as ghcr.io/morandeirachema/pamv2, a name no manifest pins. Delete the tag ${GITHUB_REF_NAME}; nothing was built or published."
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"
+          fail=0
+          check() { grep -qF -- "$2" "$1" || { echo "::error file=$1::does not pin $2"; fail=1; }; }
+          check deploy/helm/pamv2/Chart.yaml "appVersion: \"$v\""
+          check deploy/k8s/deployment.yaml "ghcr.io/morandeirachema/pamv2:$v"
+          check deploy/k8s/conjur/deployment.yaml "ghcr.io/morandeirachema/pamv2:$v"
+          check deploy/terraform/variables.tf "ghcr.io/morandeirachema/pamv2:$v"
+          check deploy/k8s/flux/gitrepository.yaml "tag: $GITHUB_REF_NAME"
+          check agentbroker/deploy/k8s/deployment.yaml "ghcr.io/morandeirachema/pamv2-broker:$v"
+          exit "$fail"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -56,13 +70,19 @@ jobs:
       - name: test
         run: go test -race ./...
 
+
   # A rehearsal BUILDS. This job used to be skipped entirely on workflow_dispatch,
   # which made it a rehearsal that rehearsed nothing: the v0.11.1 tag failed in
   # `Build and push` on a cache backend the driver cannot export to, after six
   # green CI checks, and a rehearsal would have sailed past it too. Everything
   # with an outward effect — the push, the signature, the attestations, the
-  # GitHub Release — is gated on REAL, which is set only by a tag push; the build
-  # itself, which is the step that actually breaks, runs either way.
+  # GitHub Release — is gated on REAL, which is set only by a tag push; the
+  # builds, which are the steps that actually break, run either way.
+  #
+  # The two images are built one after the other in this one job, step for
+  # step the same, rather than by a matrix: a matrix would hand each digest to
+  # the release notes through an artifact, and every step here is already a
+  # pinned action this pipeline has run before.
   release:
     needs: test
     runs-on: ubuntu-latest
@@ -71,26 +91,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # OCI names are lowercase; the GitHub repository (`PAMv2` today; `PAMv1`
-      # when this was written, since its rename alongside Phase 213) is not. This used to be a workflow-level
-      # `IMAGE: ghcr.io/${{ github.repository }}`, and the v0.58.0 tag showed why
-      # that cannot work: docker/metadata-action lowercases the tags it emits,
-      # so the build and push succeeded, and then `Generate SBOM` — which, like
-      # `cosign sign` and both attestations, assembles its reference from the
-      # raw variable — refused `ghcr.io/morandeirachema/PAMv1@sha256:…`. An
-      # image that nothing verifies was left under a release tag. The name is
-      # lowercased once here, an uppercase survivor fails the job outright, and
-      # this step runs in the rehearsal too, so a regression fails a dry run
-      # before it burns a tag.
-      - name: Image name (lowercase, or refuse)
+      # OCI names are lowercase; the GitHub repository (`PAMv2`) is not. This
+      # used to be a workflow-level `IMAGE: ghcr.io/${{ github.repository }}`,
+      # and PAMv1's v0.58.0 tag showed why that cannot work:
+      # docker/metadata-action lowercases the tags it emits, so the build and
+      # push succeeded, and then `Generate SBOM` — which, like `cosign sign` and
+      # both attestations, assembles its reference from the raw variable —
+      # refused `ghcr.io/morandeirachema/PAMv1@sha256:…`. An image that nothing
+      # verifies was left under a release tag. The names are lowercased once
+      # here, an uppercase survivor fails the job outright, and this step runs
+      # in the rehearsal too, so a regression fails a dry run before it burns a
+      # tag.
+      - name: Image names (lowercase, or refuse)
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          case "$image" in
-            *[A-Z]*) echo "::error::image reference must be lowercase, got $image"; exit 1 ;;
+          broker="${image}-broker"
+          case "$image$broker" in
+            *[A-Z]*) echo "::error::image references must be lowercase, got $image and $broker"; exit 1 ;;
           esac
           echo "IMAGE=$image" >> "$GITHUB_ENV"
-          echo "image=$image"
+          echo "BROKER_IMAGE=$broker" >> "$GITHUB_ENV"
+          echo "server=$image broker=$broker"
 
       - name: Log in to GHCR
         if: env.REAL
@@ -100,7 +122,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Image metadata
+      - name: Install cosign
+        if: env.REAL
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # ---- The server's image ------------------------------------------------
+
+      - name: Server image metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -109,7 +137,7 @@ jobs:
             type=semver,pattern={{version}}
             type=sha
 
-      - name: Build and push (by digest)
+      - name: Build and push the server (by digest)
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -121,42 +149,39 @@ jobs:
           push: ${{ env.REAL == '1' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # NO cache-from/cache-to here, deliberately. Phase 64 added them and the
-          # v0.11.1 tag failed outright — `type=gha` needs the docker-container
-          # driver, and this job uses buildx's default `docker` driver, which
-          # cannot export cache at all.
+          # NO cache-from/cache-to here, deliberately, for either image. PAMv1's
+          # Phase 64 added them and the v0.11.1 tag failed outright — `type=gha`
+          # needs the docker-container driver, and this job uses buildx's default
+          # `docker` driver, which cannot export cache at all.
           #
           # The fix is not to add a driver. A release is the one build whose speed
           # matters least and whose provenance matters most: a signed, attested
           # artifact is a stronger claim when nothing outside this commit fed the
-          # compiler. The Dockerfile's `RUN --mount=type=cache` mounts stay — with
-          # no cache backend attached they simply start empty here, so the release
-          # builds cold by construction, while the same Dockerfile still caches for
-          # everyday `docker build` and `docker compose build`.
+          # compiler. The server's Dockerfile keeps its `RUN --mount=type=cache`
+          # mounts — with no cache backend attached they simply start empty here,
+          # so the release builds cold by construction, while the same Dockerfile
+          # still caches for everyday `docker build` and `docker compose build`.
 
-      - name: Generate SBOM (SPDX)
+      - name: Server SBOM (SPDX)
         if: env.REAL
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           format: spdx-json
-          output-file: sbom.spdx.json
+          output-file: pam-server.sbom.spdx.json
+          upload-artifact: false
 
-      - name: Install cosign
-        if: env.REAL
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      - name: Sign the image (keyless)
+      - name: Sign the server image (keyless)
         if: env.REAL
         run: cosign sign --yes ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
 
-      - name: Attest the SBOM
+      - name: Attest the server SBOM
         if: env.REAL
         run: |
-          cosign attest --yes --predicate sbom.spdx.json \
+          cosign attest --yes --predicate pam-server.sbom.spdx.json \
             --type spdxjson ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
 
-      - name: Attest build provenance (SLSA)
+      - name: Attest the server's build provenance (SLSA)
         if: env.REAL
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -164,72 +189,156 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-      # The outbound-only endpoint agent (Phase 153) runs ON endpoints, not in
-      # the pam-server image, so it ships as static binaries on the Release —
-      # built here from the same checkout the image was built from, stamped
-      # with the same version/commit, with a SHA256SUMS file to verify against.
-      # Built in the rehearsal too (the step that can break), attached only on
-      # a real tag push like everything else with an outward effect.
+      # ---- The agent broker's image ------------------------------------------
+      # Until PAMv2's first release it had never been published: PAMvMCP built
+      # it in CI and stopped there. It now gets everything the server's has.
+
+      - name: Agent broker image metadata
+        id: broker_meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.BROKER_IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha
+
+      - name: Build and push the agent broker (by digest)
+        id: broker_build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./agentbroker/deploy/docker/Dockerfile
+          build-args: |
+            VERSION=${{ steps.broker_meta.outputs.version }}
+            COMMIT=${{ github.sha }}
+          push: ${{ env.REAL == '1' }}
+          tags: ${{ steps.broker_meta.outputs.tags }}
+          labels: ${{ steps.broker_meta.outputs.labels }}
+
+      - name: Agent broker SBOM (SPDX)
+        if: env.REAL
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.BROKER_IMAGE }}@${{ steps.broker_build.outputs.digest }}
+          format: spdx-json
+          output-file: pam-broker.sbom.spdx.json
+          upload-artifact: false
+
+      - name: Sign the agent broker image (keyless)
+        if: env.REAL
+        run: cosign sign --yes ${{ env.BROKER_IMAGE }}@${{ steps.broker_build.outputs.digest }}
+
+      - name: Attest the agent broker SBOM
+        if: env.REAL
+        run: |
+          cosign attest --yes --predicate pam-broker.sbom.spdx.json \
+            --type spdxjson ${{ env.BROKER_IMAGE }}@${{ steps.broker_build.outputs.digest }}
+
+      - name: Attest the agent broker's build provenance (SLSA)
+        if: env.REAL
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.BROKER_IMAGE }}
+          subject-digest: ${{ steps.broker_build.outputs.digest }}
+          push-to-registry: true
+
+      # ---- Binaries ------------------------------------------------------------
+      # Both programs, for running outside a container, and the outbound-only
+      # endpoint agent (PAMv1's Phase 153), which runs ON endpoints and so ships
+      # only as binaries. Built from the same checkout the images were, stamped
+      # with the same version and commit, with one SHA256SUMS over every file
+      # the release attaches. Built in the rehearsal too (the step that can
+      # break), attached only on a real tag push like everything else with an
+      # outward effect.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           check-latest: true
-      - name: Build pam-agent binaries
+      - name: Build the binaries
         env:
           CGO_ENABLED: "0"
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
+          LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${GITHUB_SHA}"
           mkdir -p dist
           for arch in amd64 arm64; do
-            GOOS=linux GOARCH="$arch" go build -trimpath \
-              -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${GITHUB_SHA}" \
+            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$LDFLAGS" \
+              -o "dist/pam-server_linux_${arch}" ./cmd/pam-server
+            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$LDFLAGS" \
+              -o "dist/pam-broker_linux_${arch}" ./agentbroker/cmd/pam-broker
+            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$LDFLAGS" \
               -o "dist/pam-agent_linux_${arch}" ./cmd/pam-agent
           done
-          # The Windows build is the session probe (Phase 266): the same
-          # binary, run in probe mode inside an operator's RDP session.
-          GOOS=windows GOARCH=amd64 go build -trimpath \
-            -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${GITHUB_SHA}" \
+          # The Windows build is the session probe (PAMv1's Phase 266): the
+          # same binary, run in probe mode inside an operator's RDP session.
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$LDFLAGS" \
             -o "dist/pam-agent_windows_amd64.exe" ./cmd/pam-agent
-          (cd dist && sha256sum pam-agent_* > SHA256SUMS)
           ls -l dist
 
-      # The release page is where a digest is looked up, so it is written there
-      # by the job that knows it (Phase 262). Until then the digest reached the
-      # docs only through a hand-copied follow-up PR, and every "the full value
-      # is on the release page" pointer led to auto-generated notes with no
-      # digest in them. GitHub prepends this body to the generated notes.
-      - name: Release notes (image digest and how to verify it)
+      - name: Checksums
         if: env.REAL
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          case "$DIGEST" in
-            sha256:*) ;;
-            *) echo "::error::build produced no digest: '$DIGEST'"; exit 1 ;;
-          esac
+          mv pam-server.sbom.spdx.json pam-broker.sbom.spdx.json dist/
+          (cd dist && sha256sum pam-* > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      # The release page is where a digest is looked up, so it is written there
+      # by the job that knows it (PAMv1's Phase 262). Until then the digest
+      # reached the docs only through a hand-copied follow-up PR, and every "the
+      # full value is on the release page" pointer led to auto-generated notes
+      # with no digest in them. GitHub prepends this body to the generated notes.
+      - name: Release notes (image digests and how to verify them)
+        if: env.REAL
+        env:
+          SERVER_DIGEST: ${{ steps.build.outputs.digest }}
+          BROKER_DIGEST: ${{ steps.broker_build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for d in "$SERVER_DIGEST" "$BROKER_DIGEST"; do
+            case "$d" in
+              sha256:*) ;;
+              *) echo "::error::a build produced no digest: '$d'"; exit 1 ;;
+            esac
+          done
           version="${GITHUB_REF_NAME#v}"
-          {
-            echo "## Image"
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$GITHUB_REF_NAME"
+          image_section() { # title image digest
+            echo "### $1"
             echo
-            echo "\`$IMAGE:$version\` (also \`latest\`), digest"
+            echo "\`$2:$version\`, digest"
             echo
             echo "\`\`\`"
-            echo "$DIGEST"
+            echo "$3"
             echo "\`\`\`"
-            echo
-            echo "Pull or deploy by digest, which no later push can move:"
             echo
             echo "\`\`\`bash"
-            echo "docker pull $IMAGE@$DIGEST"
+            echo "docker pull $2@$3"
             echo "cosign verify \\"
-            echo "  --certificate-identity https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$GITHUB_REF_NAME \\"
+            echo "  --certificate-identity $identity \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\"
-            echo "  $IMAGE@$DIGEST"
+            echo "  $2@$3"
             echo "\`\`\`"
             echo
-            echo "Helm: \`--set image.digest=$DIGEST\`."
+          }
+          {
+            echo "## Images"
+            echo
+            echo "Pull or deploy by digest, which no later push can move."
+            echo
+            image_section "The server, pam-server" "$IMAGE" "$SERVER_DIGEST"
+            echo "Helm: \`--set image.digest=$SERVER_DIGEST\`."
+            echo
+            image_section "The agent broker, pam-broker" "$BROKER_IMAGE" "$BROKER_DIGEST"
+            echo "## Binaries"
+            echo
+            echo "\`pam-server\` and \`pam-broker\` for Linux (amd64, arm64), \`pam-agent\` for Linux and"
+            echo "Windows, an SPDX SBOM per image, and \`SHA256SUMS\` over all of them:"
+            echo "\`sha256sum -c SHA256SUMS --ignore-missing\`."
+            echo
+            echo "A deployment made under PAMv1's or PAMvMCP's names: read"
+            echo "[deploy/UPGRADING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/deploy/UPGRADING.md)."
           } > release-notes.md
           cat release-notes.md
 
@@ -239,9 +348,6 @@ jobs:
         with:
           body_path: release-notes.md
           generate_release_notes: true
-          files: |
-            sbom.spdx.json
-            dist/pam-agent_linux_amd64
-            dist/pam-agent_linux_arm64
-            dist/pam-agent_windows_amd64.exe
-            dist/SHA256SUMS
+          # PAMv2 is alpha until its Phase 7: every release says so.
+          prerelease: true
+          files: dist/*
