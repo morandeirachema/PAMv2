@@ -6,8 +6,8 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: pamvmcp-policy
-  namespace: pamvmcp
+  name: pam-broker-policy
+  namespace: pamv2-broker
 data:
   policy.yaml: |
     rules:

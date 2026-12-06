@@ -9,7 +9,7 @@ the [Kubernetes manifests](../k8s/README.md).
 
 | | |
 |---|---|
-| **Starts** | `pamvmcp` (distroless, non-root) and PostgreSQL 19 |
+| **Starts** | `pam-broker` (distroless, non-root) and PostgreSQL 19 |
 | **Listens on** | `:8080` administration: REST and the console. `:8443` the MCP front door for agents |
 | **You provide** | Three values in `.env`, a policy and a command deny list |
 | **Image** | Built here, from the repository root. None is published yet |
@@ -17,7 +17,7 @@ the [Kubernetes manifests](../k8s/README.md).
 
 ```mermaid
 flowchart LR
-    ag["AI agents"] -- ":8443 /mcp" --> p["pamvmcp<br/>read-only, no capabilities"]
+    ag["AI agents"] -- ":8443 /mcp" --> p["pam-broker<br/>read-only, no capabilities"]
     hu["People"] -- ":8080" --> p
     p --> db[("PostgreSQL 19<br/>scram-sha-256 only")]
     f["policy.yaml<br/>command-deny.txt"] -. "mounted read-only" .-> p
@@ -31,7 +31,7 @@ From the root of a PAMv2 clone:
 ```bash
 cd agentbroker/deploy/docker
 cp .env.example .env
-(cd ../.. && go run ./cmd/pamvmcp -genkey)   # or, once the image is built: docker compose run --rm pamvmcp -genkey
+(cd ../.. && go run ./cmd/pam-broker -genkey)   # or, once the image is built: docker compose run --rm pam-broker -genkey
 # paste the key into .env as PAM_MASTER_KEY; set PAM_API_KEY (16 characters or more) and PAM_DB_PASSWORD
 $EDITOR policy.yaml command-deny.txt         # your policy and deny list
 docker compose up --build
@@ -57,7 +57,7 @@ docker compose up --build
 
 - **PostgreSQL** accepts `scram-sha-256` only, logs every connection, runs with a
   read-only root filesystem and keeps only the capabilities it needs.
-- **`pamvmcp`** runs as `nonroot` on an image with no shell, with a read-only
+- **`pam-broker`** runs as `nonroot` on an image with no shell, with a read-only
   filesystem, no new privileges and no capabilities. It migrates the database
   when it starts.
 - **Two published ports**, so that you can firewall agents and people apart.

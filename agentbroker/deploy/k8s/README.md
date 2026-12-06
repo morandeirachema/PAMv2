@@ -6,9 +6,9 @@
 
 ```mermaid
 flowchart LR
-    ag["AI agents<br/>namespaces labelled<br/>pamvmcp.io/agents=true"] --> mcp["Service pamvmcp-mcp :8443<br/>the MCP front door"]
-    adm["Administrators<br/>namespaces labelled<br/>pamvmcp.io/admin=true"] --> adm_s["Service pamvmcp-admin :8080<br/>REST and console"]
-    mcp --> dep["pamvmcp<br/>Deployment, 2 replicas"]
+    ag["AI agents<br/>namespaces labelled<br/>pamvmcp.io/agents=true"] --> mcp["Service pam-broker-mcp :8443<br/>the MCP front door"]
+    adm["Administrators<br/>namespaces labelled<br/>pamvmcp.io/admin=true"] --> adm_s["Service pam-broker-admin :8080<br/>REST and console"]
+    mcp --> dep["pam-broker<br/>Deployment, 2 replicas"]
     adm_s --> dep
     dep --> pg[("PostgreSQL<br/>yours to provide")]
     dep --> t["Targets<br/>ssh · postgres · upstream MCP"]
@@ -29,19 +29,19 @@ release will replace.
 
 ```bash
 kubectl apply -k deploy/k8s                       # namespace, policy ConfigMap, Deployment, two Services, NetworkPolicy
-kubectl -n pamvmcp create secret generic pamvmcp-secrets \
-  --from-literal=PAM_MASTER_KEY="$(pamvmcp -genkey)" \
+kubectl -n pamv2-broker create secret generic pam-broker-secrets \
+  --from-literal=PAM_MASTER_KEY="$(pam-broker -genkey)" \
   --from-literal=PAM_API_KEY='change-me-to-16-plus-chars' \
-  --from-literal=PAM_DATABASE_URL='postgres://pamvmcp:PASSWORD@postgres.pamvmcp.svc:5432/pamvmcp?sslmode=require'
-kubectl -n pamvmcp rollout status deploy/pamvmcp
+  --from-literal=PAM_DATABASE_URL='postgres://pamvmcp:PASSWORD@postgres.pamv2-broker.svc:5432/pamvmcp?sslmode=require'
+kubectl -n pamv2-broker rollout status deploy/pam-broker
 ```
 
-- **Two Services.** `pamvmcp-admin:8080` (REST + console) and `pamvmcp-mcp:8443` (the agent
+- **Two Services.** `pam-broker-admin:8080` (REST + console) and `pam-broker-mcp:8443` (the agent
   front door). Expose them through different ingresses; the NetworkPolicy admits agents from
   namespaces labelled `pamvmcp.io/agents=true` and administrators from `pamvmcp.io/admin=true`.
 - **PostgreSQL** is yours to provide (an operator such as CloudNativePG, or a managed
   instance); point `PAM_DATABASE_URL` at it with `sslmode=require`. PAMvMCP migrates at start.
-- **Policy and deny list** live in the `pamvmcp-policy` ConfigMap. A bad policy stops the pod
+- **Policy and deny list** live in the `pam-broker-policy` ConfigMap. A bad policy stops the pod
   with the rule id in the log; an empty deny list is fatal too.
 - **Network.** The NetworkPolicy is default-deny with explicit egress: edit its two CIDR blocks
   for your control-plane database (when managed outside the cluster) and your targets (ssh 22,
@@ -54,7 +54,7 @@ kubectl -n pamvmcp rollout status deploy/pamvmcp
 - **Agent discovery (optional).** `discovery-rbac.yaml` gives PAMvMCP a service account that
   may `get`/`list` pods, so it can find the workloads labelled `pamvmcp.io/agent` and bind them
   to agents (MANUAL §6.3.3). It is not in the kustomization by default: uncomment it there, set
-  `serviceAccountName: pamvmcp` and `automountServiceAccountToken: true` in the Deployment, set
+  `serviceAccountName: pam-broker` and `automountServiceAccountToken: true` in the Deployment, set
   `PAM_K8S_DISCOVERY=in-cluster` and `PAM_K8S_ISSUER`, and allow egress to the API server.
 - **Kubernetes tools (optional).** `target-rbac.example.yaml` is for a cluster you register as
   a `k8s` target (MANUAL §6.15), not for this one: a service account with get/list on the kinds
