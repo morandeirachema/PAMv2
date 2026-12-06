@@ -1,14 +1,11 @@
-# PAMv1 — RDP viewer: testing procedure
+# PAMv2 server — RDP viewer: testing procedure
 
 > **Living document.** Update whenever the RDP path (guacd handshake, the tunnel
 > prelude, the token endpoint, or the in-portal viewer) changes.
 >
-> Last updated: 2026-12-04 · Reflects: Phases 0–227 and 229–316. What each phase added here is told in full under [History of this document](#history-of-this-document).
-> (clipboard control), 40 (brokered runs are supervised sessions), 50 (clipboard
-> auditing), 52c (recording-required, throttled tunnel auth), 52e and 137
-> (watermark overlay).
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
 
-This is the procedure to verify PAMv1's **RDP function** end to end: an operator
+This is the procedure to verify PAMv2's **RDP function** end to end: an operator
 opens an RDP target from the 5250 portal, the credential is injected server-side
 at the guacd handshake, and the browser only ever receives the rendered screen.
 
@@ -120,7 +117,7 @@ to see it:
 ### 4a. The bundled demo (no Windows host needed)
 
 A compose file ships a real **xrdp Linux desktop** as an RDP target alongside
-guacd and pam-server, with the PAMv1 target auto-seeded — so you can watch a
+guacd and pam-server, with the PAMv2 target auto-seeded — so you can watch a
 desktop paint end to end on any Docker host:
 
 ```bash
@@ -161,7 +158,7 @@ See [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
 ### Three things that will change what you see
 
-**You should see a watermark overlay (Phase 137).** The moment the viewer
+**You should see a watermark overlay.** The moment the viewer
 connects, a small translucent label appears over the desktop naming the
 signed-in operator, the target, and the time the session started. It's
 `pointer-events: none` — it never intercepts a click — and there's nothing to
@@ -171,7 +168,7 @@ configure; every RDP/VNC session gets it.
 `PAM_GUACD_RECORDING_PATH`, so with the flag on the tunnel returns **503
 `recording is required but not configured for RDP`** and audits `rdp.refused`
 — *before* guacd is contacted and before the credential is decrypted. That is
-the correct behaviour (Phase 52c widened the flag to cover the viewer); set the
+the correct behaviour (PAMv1 Phase 52c widened the flag to cover the viewer); set the
 recording path if you want both.
 
 **The clipboard is wide open by default.** Compose sets neither
@@ -196,13 +193,8 @@ and target wins. The mode in force also rides the `rdp.connect` event as
 | `RDP VIEWER IS STILL LOADING` | The vendored client module has not finished importing; retry. If it never loads, check the CSP `script-src 'self'` and that `/static/guacamole-common.min.js` is 200. |
 | Blank canvas but frames flow | CSP `img-src` is missing `data:` — guacd's PNG instructions are `data:` URIs. |
 
-## History of this document
+## Change log
 
-This is the account that used to open the page: what the document reflects, phase by phase, in the order it was written. It is kept whole; the page now starts with its subject.
-
-<details>
-<summary>The full account</summary>
-
-**206–207 change nothing about RDP**: proof of possession is on the agent-broker token path (161–183 are AI-agent-broker phases and change nothing a viewer renders or a test procedure touches; **Phase 137 is the first phase since 52g to change the rendered viewer**: a small `.rdpwatermark` overlay — operator, target, start time — is appended as a sibling of the Guacamole canvas, client-side, `pointer-events: none`; see "Two things" below. Nothing else since 52g changes the RDP path or how it is exercised — Phase 116's session-sharing is SSH-only and does not touch guacd or the viewer. Phase 118's CIDR allowlist does reach this path indirectly — `POST /api/rdp-token` goes through the same `authz` middleware as every other route — but doesn't change this testing procedure, since the demo setup uses an unrestricted admin key. Phase 120 doesn't touch this path at all. Phase 122's suspend/resume is SSH-only too and doesn't touch this path either. Phase 124's WebAuthn is a login-time change only — once signed in, by whichever factor, the RDP viewer path is unchanged. Phase 126's theme toggle doesn't touch this path either — it's a global console preference, not per-protocol. Phase 128's account discovery is SSH/WinRM only and doesn't touch RDP either. Phase 129 explicitly does NOT extend to RDP — see the "Zero Standing Privilege: ephemeral database roles" section of ADMIN-GUIDE.md for why: Guacamole's own documentation confirms no certificate-based RDP auth parameter exists, a permanent protocol limitation this testing procedure cannot work around. Phase 131's command allow-listing doesn't touch this path either — RDP has no discrete command surface for cmdguard to see, same as VNC. Phase 133's device-aware access control reaches this path indirectly, same as Phase 118 — `POST /api/rdp-token` goes through the same `authz` middleware every other route does — but doesn't change this testing procedure, since the demo setup configures neither `PAM_POSTURE_ATTEST_URL` nor `PAM_DEVICE_HEADER`. Phase 135's DoubleLock doesn't touch this path either — it gates the credential-management reveal/checkout endpoints, not a connect path. Phase 139's personal-safe check reaches this path more directly than 118/133 did — `viewer_handlers.go` computes `EffectiveSafePersonal` and passes it to the exact same `auth.CanConnectTarget` call the connect gates use, not just the outer `authz` middleware — but still doesn't change this testing procedure, since the demo setup places `demo-rdp` in no safe at all. Phase 141's port-forwarding doesn't touch this path either — it's a new SSH channel type on the `:2222` proxy; RDP has no SSH channels of any kind. Phase 143's ICAP scanning doesn't touch this path either — it hooks the SFTP subsystem's file-finalization step; RDP has no SFTP subsystem, and clipboard file transfer, RDP's own data-movement surface, is a separate, unscanned mechanism. Phase 145's file-attachment secrets doesn't touch this path either — it's a `secret_type` value on `POST /api/credentials`; how a credential's secret is stored has nothing to do with how the RDP viewer connects with it. Phase 147's browser-extension autofill doesn't touch this path either — it calls only `POST /api/credentials/{id}/reveal`, never `POST /api/rdp-token` or the RDP tunnel, and its `ExtensionOnly` token is refused on both. Phase 149's SCIM provisioning doesn't touch this path either — it manages `store.User` rows over `/scim/v2/Users`; a SCIM key cannot mint an RDP token or open the tunnel, and how an operator's account was provisioned has nothing to do with how the RDP viewer connects). — RDP has changed in Phases 33
-
-</details>
+| Date | Change |
+|---|---|
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

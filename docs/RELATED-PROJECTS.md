@@ -1,15 +1,15 @@
-# PAMv1 — Related PAM Projects (open-source & commercial landscape)
+# PAMv2 — Related PAM Projects (open-source & commercial landscape)
 
 > 🟢 **Living document** — updated in the same change as the code, without a separate ask (see the [docs hub](README.md)).
 
-> How PAMv1 sits in the wider Privileged Access Management landscape — both the
+> How PAMv2 sits in the wider Privileged Access Management landscape — both the
 > **open-source** projects and the **commercial** products (including the many
-> commercial offerings that are built on, or "follow", open-source cores). PAMv1
+> commercial offerings that are built on, or "follow", open-source cores). PAMv2
 > is an educational project, not a competitor to any of these; the per-capability
 > comparison lives in the README's
 > [coverage section](SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-).
 >
-> Last updated: 2026-12-01 · Reflects: the PAM landscape as of late 2026.
+> Last updated: 2026-12-06 · Reflects: the PAM landscape as of late 2026.
 >
 > **Two caveats.** (1) *Licenses change* — several formerly-OSI-open projects moved
 > to *source-available* terms (HashiCorp **Vault**/**Boundary** → BUSL;
@@ -53,28 +53,28 @@ flowchart TB
     FI["FreeIPA"]
     KC["Keycloak"]
   end
-  PAM["PAMv1<br/>(this project)"] -.compares to.-> P
+  PAM["PAMv2<br/>(this project)"] -.compares to.-> P
   PAM -.uses ideas from.-> S & Z & G
 ```
 
-### Full-featured PAM / access bastions (closest to PAMv1)
+### Full-featured PAM / access bastions (closest to PAMv2)
 
-| Project | License | What it is | Relation to PAMv1 |
+| Project | License | What it is | Relation to PAMv2 |
 |---|---|---|---|
-| [JumpServer](https://github.com/jumpserver/jumpserver) | GPLv3 | Arguably the most complete open-source PAM/bastion: brokered SSH/RDP/VNC/database/Kubernetes access, session recording, command filtering, MFA, RBAC, an audit console | Same problem space; much larger and more mature. PAMv1 is deliberately smaller/educational |
-| [Teleport](https://goteleport.com/) | Apache-2.0 (Community Edition) | Access to SSH, Kubernetes, databases, web apps and Windows/RDP built on **short-lived certificates**, session recording, RBAC. Governance features are in the paid editions | Its short-lived-cert model is exactly what PAMv1's **Zero Standing Privilege** (Phase 22) borrows |
-| [Warpgate](https://github.com/warp-tech/warpgate) | Apache-2.0 | A lightweight, agentless SSH/HTTP/MySQL bastion (Rust) with session recording and a web admin UI | The leanest modern analogue of PAMv1's proxy |
+| [JumpServer](https://github.com/jumpserver/jumpserver) | GPLv3 | Arguably the most complete open-source PAM/bastion: brokered SSH/RDP/VNC/database/Kubernetes access, session recording, command filtering, MFA, RBAC, an audit console | Same problem space; much larger and more mature. PAMv2 is deliberately smaller/educational |
+| [Teleport](https://goteleport.com/) | Apache-2.0 (Community Edition) | Access to SSH, Kubernetes, databases, web apps and Windows/RDP built on **short-lived certificates**, session recording, RBAC. Governance features are in the paid editions | Its short-lived-cert model is exactly what PAMv2's **Zero Standing Privilege** borrows |
+| [Warpgate](https://github.com/warp-tech/warpgate) | Apache-2.0 | A lightweight, agentless SSH/HTTP/MySQL bastion (Rust) with session recording and a web admin UI | The leanest modern analogue of PAMv2's proxy |
 | [Bastillion](https://github.com/bastillion-io/Bastillion) | source-available (non-commercial; was GPLv3) | Web-based SSH bastion + SSH-key distribution + session auditing | An older SSH-centric take; check the license before use |
 | [sshportal](https://github.com/moul/sshportal) | Apache-2.0 | A small single-binary SSH bastion with host/user management, ACLs and recording | PAM-lite; similar "one binary, Postgres/SQLite" spirit |
 | [HashiCorp Boundary](https://www.boundaryproject.io/) | BUSL (source-available) | Identity-based session brokering with credential injection, pairs with Vault | Same "broker the session, inject the credential" idea; different licensing posture |
 
 ### Secrets / credential management (the vault half of PAM)
 
-| Project | License | What it is | Relation to PAMv1 |
+| Project | License | What it is | Relation to PAMv2 |
 |---|---|---|---|
-| [HashiCorp Vault](https://www.vaultproject.io/) | BUSL | Dynamic secrets, database credentials, and an **SSH secrets engine that signs certificates** | PAMv1's vault + KEK + SSH-CA cover a small, opinionated subset |
+| [HashiCorp Vault](https://www.vaultproject.io/) | BUSL | Dynamic secrets, database credentials, and an **SSH secrets engine that signs certificates** | PAMv2's vault + KEK + SSH-CA cover a small, opinionated subset |
 | [OpenBao](https://openbao.org/) | MPL-2.0 | The Linux-Foundation, fully-open fork of Vault after its relicensing | The OSI-open alternative if licensing matters |
-| [CyberArk Conjur (OSS)](https://github.com/cyberark/conjur) | LGPL-3.0 | Machine-identity secrets for apps/DevOps | PAMv1 can **source its own bootstrap secrets** from Conjur (Phase 18), and its Tier-4 **application-secrets API** (Phase 24) is "Conjur-style" |
+| [CyberArk Conjur (OSS)](https://github.com/cyberark/conjur) | LGPL-3.0 | Machine-identity secrets for apps/DevOps | PAMv2 can **source its own bootstrap secrets** from Conjur, and its Tier-4 **application-secrets API** is "Conjur-style" |
 | [Infisical](https://github.com/Infisical/infisical) · [Passbolt](https://www.passbolt.com/) | MIT core / AGPL | Secrets & team-password vaulting | Vault-only; no session brokering |
 
 ### Ephemeral credentials / SSH certificate authorities (Zero Standing Privilege)
@@ -89,9 +89,9 @@ directly into the proxy — no external CA service required.
 
 ### Session gateways / clientless remote access
 
-| Project | License | What it is | Relation to PAMv1 |
+| Project | License | What it is | Relation to PAMv2 |
 |---|---|---|---|
-| [Apache Guacamole](https://guacamole.apache.org/) | Apache-2.0 | Clientless RDP/VNC/SSH through the browser, with server-side recording | PAMv1 **uses `guacd`** for its RDP brokering (Phase 4) |
+| [Apache Guacamole](https://guacamole.apache.org/) | Apache-2.0 | Clientless RDP/VNC/SSH through the browser, with server-side recording | PAMv2 **uses `guacd`** for its RDP brokering |
 
 ### Identity layer (adjacent — usually paired with a PAM, not a PAM themselves)
 
@@ -99,7 +99,7 @@ directly into the proxy — no external CA service required.
 |---|---|---|
 | [Pomerium](https://www.pomerium.com/) | Apache-2.0 | An identity-aware access proxy (zero-trust access to internal apps) |
 | [FreeIPA](https://www.freeipa.org/) | GPLv3 | Linux identity management: host-based access control, sudo rules, SSH keys, a built-in CA |
-| [Keycloak](https://www.keycloak.org/) | Apache-2.0 | IAM / SSO — the login and federation side (PAMv1 integrates via OIDC) |
+| [Keycloak](https://www.keycloak.org/) | Apache-2.0 | IAM / SSO — the login and federation side (PAMv2 integrates via OIDC) |
 
 ---
 
@@ -171,7 +171,7 @@ built directly on top of, one of the open-source projects in Part 1.
 
 ---
 
-## Where PAMv1 fits
+## Where PAMv2 fits
 
 If you need a PAM today, **[JumpServer](https://github.com/jumpserver/jumpserver)** and
 **[Teleport](https://goteleport.com/)** are the two closest to a complete open-source
@@ -181,7 +181,7 @@ is a leaner modern option, and **[Vault](https://www.vaultproject.io/)/[OpenBao]
 foundation. The commercial leaders (CyberArk, BeyondTrust, Delinea, Wallix) go far deeper
 on governance, connectors and analytics.
 
-PAMv1 does not compete with any of these — it is a **single Go + PostgreSQL binary**, built
+PAMv2 does not compete with any of these — it is a **single Go + PostgreSQL binary**, built
 **phase by phase** where every phase is functional end to end, **educational** rather than
 production-hardened, with a deliberately austere **AS/400 / 5250 console** and two more
 unusual angles: an **AI-agent access broker** (policy over a tool *and its arguments*, JIT
@@ -197,7 +197,4 @@ needs a real account or host to build.
 
 | Date | Change |
 |---|---|
-| 2026-12-01 | **CyberArk is Idira.** Palo Alto Networks relaunched the CyberArk line as Idira on 2026-05-12; the Part 2 row leads with the new name. The 2026 Gartner Magic Quadrant for PAM (21 October 2026) names Palo Alto Networks, BeyondTrust and Delinea as Leaders by their own announcements (the report is paywalled and was not read); Delinea completed its acquisition of StrongDM in March 2026. The feature comparison against all three is the README's Tier 11. |
-| 2026-10-17 | **Conjur.** Conjur Open Source is LGPL-3.0, not Apache-2.0; it is still released (v1.27.0, 2026-05) and community-supported. Its commercial edition is CyberArk Secrets Manager, Self-Hosted, owned by Palo Alto Networks since 2026. Links point to the GitHub project: conjur.org now redirects to Palo Alto's commercial page, and docs.conjur.org to a page that no longer exists. |
-| 2026-07-22 | Merged the commercial-product landscape (Part 2 — traditional leaders, cloud-native/CIEM, and commercial products built on open-source cores) into this doc alongside the open-source landscape (Part 1). |
-| 2026-07-21 | Initial landscape of related open-source PAM / bastion / secrets / SSH-CA / gateway projects and where PAMv1 fits. |
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

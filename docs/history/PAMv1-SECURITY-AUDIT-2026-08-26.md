@@ -9,7 +9,7 @@
 >
 > Fixes shipped on the `phase-212-*` branch and released as **v0.58.1** (Phase
 > 214; the `v0.58.0` tag carries an unsigned image — see the CHANGELOG). The
-> next pass is [SECURITY-AUDIT-2026-08-27.md](SECURITY-AUDIT-2026-08-27.md). The full gate suite (build, gofmt,
+> next pass is [SECURITY-AUDIT-2026-08-27.md](PAMv1-SECURITY-AUDIT-2026-08-27.md). The full gate suite (build, gofmt,
 > vet, staticcheck, gosec, govulncheck, archgen) and the race-enabled test suite
 > pass, and the fixed binary was re-verified booting and serving end to end.
 

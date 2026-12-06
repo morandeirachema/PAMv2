@@ -9,8 +9,8 @@ the **agent broker** (`pam-broker`, the code that was PAMvMCP, under
 
 Each has swept itself: the server closed every finding of its own
 [security self-audit](docs/SECURITY-GAPS.md) and of its two dated audit passes
-([2026-08-26](docs/SECURITY-AUDIT-2026-08-26.md),
-[2026-08-27](docs/SECURITY-AUDIT-2026-08-27.md)); the agent broker keeps
+([2026-08-26](docs/history/PAMv1-SECURITY-AUDIT-2026-08-26.md),
+[2026-08-27](docs/history/PAMv1-SECURITY-AUDIT-2026-08-27.md)); the agent broker keeps
 [its own](agentbroker/docs/SECURITY-GAPS.md), eight reviews deep. Neither **has
 been audited by anyone outside the project**, and PAMv2 is **not
 production-ready**.

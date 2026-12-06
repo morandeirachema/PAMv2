@@ -5,102 +5,76 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
 var (
-	bannerRe    = regexp.MustCompile(`\*\*Phases 0–227 and 229–(\d+) are shipped\*\*`)
-	headerRe    = regexp.MustCompile(`(?m)^> Last updated: (\d{4}-\d{2}-\d{2}) · Reflects: Phases 0–227 and 229–(\d+)`)
-	logRowRe    = regexp.MustCompile(`(?m)^\| (\d{4}-\d{2}-\d{2}) \|`)
-	readmeEnRe  = regexp.MustCompile(`runs 0–227 and 229–(\d+),`)
-	readmeEsRe  = regexp.MustCompile(`de la 0 a la 227 y de la 229 a la (\d+),`)
-	docsRelease = regexp.MustCompile(`and release v(\d+\.\d+\.\d+) \(see \[[^\]]+\]\(history/PAMv1-CHANGELOG\.md\)\)`)
+	headerRe  = regexp.MustCompile(`(?m)^> Last updated: (\d{4}-\d{2}-\d{2}) · Reflects: (.*)$`)
+	reflectRe = regexp.MustCompile(`^PAMv2 v(\d+\.\d+\.\d+)\.?$`)
+	logRowRe  = regexp.MustCompile(`(?m)^\| (\d{4}-\d{2}-\d{2}) \|`)
 )
 
-// TestDocHeadersAgree is the guard Phase 267 added after a review found the
-// documentation's own currency stamps disagreeing with each other: thirteen
-// `Reflects:` headers naming phases that landed two weeks after the date
-// beside them, `docs/README.md` naming a release nine releases old, and
-// SECURITY.md describing a project with no releases. Each was a hand sweep
-// that touched the line and left the token.
-//
-// The rules, each tied to one of those findings:
-//
-//   - every `> Last updated: D · Reflects: Phases 0–227 and 229–N` header under
-//     docs/ names the same N as the banner of PAMv1's roadmap ("Phases 0–227
-//     and 229–N are shipped"), and so do the phase-range sentences of the
-//     server's page in both languages (docs/SERVER.md, docs/SERVER.es.md);
-//   - a header's date D is never older than the newest row of that document's
-//     own change-log table — the range moved, so the date must have;
-//   - docs/README.md's release token is the newest version in PAMv1's
-//     changelog, and links to it.
-//
-// A document without such a header (RELATED-PROJECTS.md reflects a market
-// survey, not a phase range) is not checked.
-func TestDocHeadersAgree(t *testing.T) {
-	roadmap := read(t, serverRoadmap)
-	m := bannerRe.FindStringSubmatch(roadmap)
-	if m == nil {
-		t.Fatal(serverRoadmap + ": no 'Phases 0–227 and 229–N are shipped' banner")
-	}
-	want := m[1]
+// headerDirs are the directories whose documents describe the code and carry
+// a currency stamp. Their predecessors' records live in docs/history/ and are
+// not stamped.
+var headerDirs = []string{"docs"}
 
-	docs, err := filepath.Glob(filepath.Join("..", "..", "docs", "*.md"))
-	if err != nil || len(docs) == 0 {
-		t.Fatalf("docs/*.md: %v", err)
+// headerExempt reflect something other than a release of this repository.
+var headerExempt = map[string]bool{
+	"docs/RELATED-PROJECTS.md": true, // the PAM landscape, dated by its own survey
+}
+
+// TestDocHeadersAgree holds every document's currency stamp to the release it
+// describes. A stamp is the first thing to go stale: PAMv1 once found thirteen
+// documents whose `Reflects:` line named phases that landed two weeks after the
+// date beside it. The rules:
+//
+//   - a document with a `> Last updated: D · Reflects: …` header reflects
+//     "PAMv2 vX.Y.Z", the newest release section of CHANGELOG.md;
+//   - its date D is never older than the newest row of its own change-log
+//     table: the document changed, so the date must have.
+func TestDocHeadersAgree(t *testing.T) {
+	release := changelogSecRe.FindStringSubmatch(read(t, "CHANGELOG.md"))
+	if release == nil {
+		t.Fatal("CHANGELOG.md: no `## [X.Y.Z]` release section")
 	}
-	sort.Strings(docs)
 	checked := 0
-	for _, p := range docs {
-		b, err := os.ReadFile(p) // #nosec G304 -- repository documents, enumerated by glob
-		if err != nil {
-			t.Fatal(err)
+	for _, dir := range headerDirs {
+		docs, err := filepath.Glob(filepath.Join("..", "..", dir, "*.md"))
+		if err != nil || len(docs) == 0 {
+			t.Fatalf("%s/*.md: %v", dir, err)
 		}
-		doc := string(b)
-		h := headerRe.FindStringSubmatch(doc)
-		if h == nil {
-			continue
-		}
-		checked++
-		name := filepath.Base(p)
-		if h[2] != want {
-			t.Errorf("docs/%s: header reflects phases through %s, but the server roadmap's banner says %s are shipped", name, h[2], want)
-		}
-		newest := ""
-		for _, r := range logRowRe.FindAllStringSubmatch(doc, -1) {
-			if r[1] > newest {
-				newest = r[1]
+		sort.Strings(docs)
+		for _, p := range docs {
+			name := dir + "/" + filepath.Base(p)
+			b, err := os.ReadFile(p) // #nosec G304 -- repository documents, enumerated by glob
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if newest != "" && h[1] < newest {
-			t.Errorf("docs/%s: header says 'Last updated: %s' but its own change log has a row dated %s — the range moved and the date did not", name, h[1], newest)
+			doc := string(b)
+			h := headerRe.FindStringSubmatch(doc)
+			if h == nil || headerExempt[name] {
+				continue
+			}
+			checked++
+			if r := reflectRe.FindStringSubmatch(strings.TrimSpace(h[2])); r == nil {
+				t.Errorf("%s: header reflects %q; it must say \"PAMv2 v%s\"", name, h[2], release[1])
+			} else if r[1] != release[1] {
+				t.Errorf("%s: header reflects PAMv2 v%s; CHANGELOG.md's newest release is %s", name, r[1], release[1])
+			}
+			newest := ""
+			for _, r := range logRowRe.FindAllStringSubmatch(doc, -1) {
+				if r[1] > newest {
+					newest = r[1]
+				}
+			}
+			if newest != "" && h[1] < newest {
+				t.Errorf("%s: header says 'Last updated: %s' but its own change log has a row dated %s", name, h[1], newest)
+			}
 		}
 	}
 	if checked < 10 {
 		t.Fatalf("only %d docs carry a Reflects header — the pattern this test looks for has drifted", checked)
-	}
-
-	for _, rd := range []struct {
-		file string
-		re   *regexp.Regexp
-	}{{serverReadme, readmeEnRe}, {serverReadmeES, readmeEsRe}} {
-		r := rd.re.FindStringSubmatch(read(t, rd.file))
-		if r == nil {
-			t.Errorf("%s: the phase-range sentence is missing or reworded", rd.file)
-		} else if r[1] != want {
-			t.Errorf("%s: says the roadmap runs through %s, but the server roadmap's banner says %s", rd.file, r[1], want)
-		}
-	}
-
-	sections := changelogSecRe.FindAllStringSubmatch(read(t, serverChangelog), -1)
-	if len(sections) == 0 {
-		t.Fatal(serverChangelog + ": no release section")
-	}
-	newestRelease := sections[0][1]
-	d := docsRelease.FindStringSubmatch(read(t, filepath.Join("docs", "README.md")))
-	if d == nil {
-		t.Error("docs/README.md: the header's 'and release vX.Y.Z (see [...](history/PAMv1-CHANGELOG.md))' token is missing")
-	} else if d[1] != newestRelease {
-		t.Errorf("docs/README.md: header says the docs reflect release v%s, but the server changelog's newest is %s", d[1], newestRelease)
 	}
 }

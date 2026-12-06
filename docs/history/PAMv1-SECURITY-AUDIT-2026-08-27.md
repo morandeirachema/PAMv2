@@ -5,7 +5,7 @@
 > watched to fail, the check restored). This is the **redacted** record: the
 > class of each finding, where it lived, and how it was closed — enough to
 > review the fix, not enough to weaponize against an unpatched checkout. The
-> previous pass is [SECURITY-AUDIT-2026-08-26.md](SECURITY-AUDIT-2026-08-26.md).
+> previous pass is [SECURITY-AUDIT-2026-08-26.md](PAMv1-SECURITY-AUDIT-2026-08-26.md).
 >
 > Scope: **v0.58.1** — the tree as released, one day after the 2026-08-26 audit's
 > fixes shipped. Released as **v0.58.2**.
