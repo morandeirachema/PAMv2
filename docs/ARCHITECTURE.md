@@ -1,0 +1,336 @@
+# PAMv2 — Architecture
+
+> **PAMv2's own document**, about the product as a whole. The other architecture documents in
+> this directory describe the server alone and still say PAMv1; the agent broker's are in
+> [`agentbroker/docs/`](../agentbroker/docs/README.md). This page says how the two fit together
+> and sends you to the right one for detail.
+>
+> Last updated: 2026-12-06 · Reflects: PAMv2's Phase 0 (one repository) and the
+> [roadmap](../ROADMAP.md)'s plan for Phases 1–7.
+
+> ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
+> their own terms. Neither has been audited by anyone outside the project, and neither is
+> production-ready.
+
+## At a glance
+
+| | |
+|---|---|
+| **What it is** | A Privileged Access Management system for two kinds of requester: **people**, who open sessions, and **AI agents**, which call tools |
+| **The one rule** | No requester ever holds a target's secret. It is opened just in time, server-side, used, and recorded |
+| **Today** | Two programs in one Go module: the **server** (`pam-server`, the code that was PAMv1) and the **agent broker** (`agentbroker/`, the code that was PAMvMCP) |
+| **They share** | A repository, a module, a CI pipeline, a release (from Phase 1). Not yet a vault, a database, users or an audit trail |
+| **Where it is going** | One program, one store, one identity, one audit trail, one console, in seven phases ([§8](#8-where-it-is-going)) |
+| **Detail** | [§9](#9-where-to-read-more) maps every question to the document that answers it |
+
+## 1. The idea
+
+A privileged credential is the thing an attacker wants, so PAMv2 keeps it where no requester
+can reach it and makes every use of it pass through one place that decides, acts and records.
+
+- **A person** asks for a **session**: an SSH shell, a database connection, an RDP desktop, a
+  Kubernetes operation. The server's gateway authenticates them, checks they may connect, opens
+  the vaulted secret, connects to the target as that account, records the session, and relays
+  it. The person never sees the secret.
+- **An AI agent** asks for a **tool call** over [MCP](https://modelcontextprotocol.io): run this
+  command, this query, this request. The agent broker verifies the agent, decides with policy
+  over the caller, the tool and its arguments (or asks a human), writes the intent to a hash
+  chain, runs the call server-side with the secret opened for it, and returns only the result.
+  The agent never sees the secret either.
+
+The difference is in what is brokered. A session is a stream a human types into, so the server
+records it and watches it. A tool call is typed and bounded, so the agent broker can judge each
+one before it runs. The agent is assumed fallible or subverted, so it is trusted with nothing
+but its own identity.
+
+## 2. Context
+
+```mermaid
+flowchart LR
+    subgraph req["Requesters"]
+        op["People<br/>operators · administrators<br/>approvers · auditors"]
+        ag["AI agents<br/>MCP clients"]
+    end
+
+    subgraph pam["PAMv2"]
+        srv["The server<br/>pam-server"]
+        brk["The agent broker<br/>agentbroker/"]
+    end
+
+    subgraph tgt["Targets"]
+        t1["Linux and network devices<br/>SSH, telnet"]
+        t2["Windows<br/>RDP, WinRM"]
+        t3["Databases<br/>PostgreSQL, SQL Server"]
+        t4["Kubernetes, HTTP APIs"]
+        t5["Other MCP servers"]
+    end
+
+    idp["Identity providers<br/>AD · Entra · OIDC · SAML · RADIUS"]
+    kms["Key custody<br/>local · Vault Transit · AWS KMS · HSM"]
+    siem["SIEM<br/>OCSF"]
+    itsm["ITSM · chat<br/>ServiceNow · Jira · Slack · Teams"]
+
+    op --> srv
+    op --> brk
+    ag --> brk
+    srv --> t1
+    srv --> t2
+    srv --> t3
+    srv --> t4
+    brk --> t1
+    brk --> t2
+    brk --> t3
+    brk --> t4
+    brk --> t5
+    srv -.-> idp
+    brk -.-> idp
+    srv -.-> kms
+    srv -.-> siem
+    brk -.-> siem
+    srv -.-> itsm
+    brk -.-> itsm
+```
+
+Solid lines carry requests and the sessions or calls they become; dashed lines are integrations.
+Each program connects to the systems it supports today: the server's key custody has four
+providers, the agent broker's one (a local key) until Phase 2 gives it the server's.
+
+## 3. Trust zones
+
+Both programs draw the same boundaries. A plaintext secret exists only in the control plane,
+only while it is being used.
+
+| Zone | Trust | Who or what | What crosses into PAMv2 | What comes back |
+|---|---|---|---|---|
+| **Requesters: people** | authenticated, role-bound | operators, administrators, approvers, auditors | a session request (SSH, a database protocol, a browser) or a console and API call, with a key, a token or a sign-in | the session, or what their role may read. Never a secret, except the audited reveal an administrator can be granted |
+| **Requesters: agents** | none | MCP clients, sub-agents | a tool call with the agent's own credential: a key, a token from a trusted issuer, or a proof of possession | the call's result, redacted and bounded, or a refusal |
+| **Control plane** | trusted | both programs | — | — |
+| **Data** | restricted | PostgreSQL | ciphertext, inventory, the audit trail | the key that unwraps secrets is **not** here: a database dump alone opens nothing |
+| **Targets** | privileged | machines, databases, clusters, APIs, other MCP servers | reached only by PAMv2, with a credential opened for one session or one call | output, which PAMv2 records |
+
+The per-program diagrams draw the zones in more detail: the
+[server's](ARCHITECTURE-HIGH-LEVEL.md#2-actors--trust-zones) and the
+[agent broker's](../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md#2-actors-and-trust-zones).
+[PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md) lists every connection the server makes or accepts.
+
+## 4. The two programs
+
+```mermaid
+flowchart TB
+    subgraph server["The server · pam-server · repository root"]
+        direction TB
+        s_in["Listeners<br/>:8080 console and API · :2222 SSH gateway<br/>database proxies when enabled"]
+        s_gate["Admission<br/>roles · grants · safes · approvals · MFA<br/>time windows · tickets · step-up"]
+        s_sess["Sessions<br/>SSH · telnet · PostgreSQL · SQL Server<br/>WinRM · RDP and VNC through guacd<br/>Kubernetes operations"]
+        s_rec["Recording · live monitoring<br/>command control"]
+        s_vault["Vault<br/>v2: a data key per secret, wrapped by a pluggable key"]
+        s_audit["Audit trail<br/>optional HMAC chain · OCSF export"]
+        s_in --> s_gate --> s_sess
+        s_sess --> s_rec
+        s_sess --> s_vault
+        s_gate --> s_audit
+        s_sess --> s_audit
+    end
+
+    subgraph broker["The agent broker · agentbroker/"]
+        direction TB
+        b_in["Listeners<br/>:8080 console and API, /mcp<br/>a separate MCP listener when PAM_MCP_ADDR is set"]
+        b_id["Agent identity<br/>keys with an owner · workload tokens<br/>delegation · proof of possession"]
+        b_pol["Decision<br/>schema · policy · budgets · approvals<br/>external decision point"]
+        b_tools["Tools<br/>ssh_exec · db_query · http_call · k8s_* · winrm_exec<br/>upstream MCP tools, pinned"]
+        b_vault["Vault<br/>v1: one master key"]
+        b_chain["Hash-chained audit<br/>intent before action · signed head<br/>evidence packs · SIEM stream"]
+        b_in --> b_id --> b_pol --> b_tools
+        b_pol --> b_chain
+        b_tools --> b_chain
+        b_tools --> b_vault
+    end
+
+    s_db[("PostgreSQL<br/>the server's schema")]
+    b_db[("PostgreSQL<br/>the agent broker's schema")]
+    server --- s_db
+    broker --- b_db
+```
+
+| | The server | The agent broker |
+|---|---|---|
+| **Came from** | PAMv1, last release v0.0.82, 316 phases | PAMvMCP, last release v0.1.70, 69 phases |
+| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pamvmcp`; Phase 1 renames it `pam-broker` |
+| **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `agentbroker/internal/` (38 packages) |
+| **Unit of privilege** | a session | a tool call |
+| **Requesters** | people; its own smaller agent broker serves agents too ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
+| **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
+| **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | `v1:` envelope under one master key |
+| **Audit** | an append-only trail with an actor on every row; an optional HMAC chain and signed checkpoints | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head |
+| **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
+| **Deploys as** | Docker, Kubernetes (manifests, Helm, Terraform, Flux), a virtual appliance | Docker, Kubernetes (manifests) |
+
+The two programs do not call each other, do not share a database, and do not import each
+other's code.
+
+## 5. Two requests, side by side
+
+**A person's session** through the server:
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant G as pam-server
+    participant V as Vault
+    participant T as Target
+    O->>G: ssh root@web-01@gateway, password = own key
+    G->>G: who is this, and may they connect to web-01?
+    Note over G: roles, grants, safes, approval, MFA, time window
+    G->>G: audit the session's start, or refuse
+    G->>V: open the credential for root on web-01
+    V-->>G: secret, in memory only
+    G->>T: connect as root, with the secret
+    T-->>G: shell
+    G-->>O: shell, recorded, and the secret never crosses this line
+    G->>G: audit the session's end, with the recording's hash
+```
+
+**An agent's tool call** through the agent broker:
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant B as Agent broker
+    participant H as Approver
+    participant T as Target
+    A->>B: tools/call ssh_exec {target, command}
+    B->>B: verify the agent, check the arguments against the schema
+    B->>B: policy over caller, tool and arguments
+    opt the rule requires approval
+        B-->>A: parked, with a handle
+        H->>B: approve, and policy is asked again
+    end
+    B->>B: write the intent to the hash chain, or refuse
+    B->>T: run the command with the vaulted credential
+    T-->>B: output
+    B->>B: redact, bound, record the result
+    B-->>A: output only
+```
+
+What the two paths have in common is what PAMv2 is:
+
+| Property | The server | The agent broker |
+|---|---|---|
+| **The secret is opened just in time, server-side** | between resolving the target and dialling it (`proxy`) | inside the tool's `Execute` |
+| **The secret is bound to its row** | `store.CredentialAAD(target, credential)` on both sides of the vault | the same function, in its own `store` |
+| **Nothing runs that is not recorded** | a session that cannot be audited is refused before the secret is opened | a call whose intent cannot be chained is refused |
+| **Who may reach a target** | a connect needs the connect capability and passes every gate; a target in a safe is reachable only by the safe's members, and a target with grants only by its grantees | no grant is an invisible target; no matching rule is a deny |
+| **People decide what is risky** | access requests, multi-step approvals, four-eyes, live supervision | parked calls, approver groups, four-eyes over everyone behind the call |
+
+Each program states these as invariants that tests hold: the
+[server's §6](ARCHITECTURE-LOW-LEVEL.md#6-security-relevant-invariants-do-not-regress) and the
+[agent broker's §6](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#6-security-relevant-invariants-do-not-regress).
+
+## 6. Code: one module, two trees, one direction
+
+```mermaid
+flowchart LR
+    subgraph module["Go module github.com/morandeirachema/pamv2"]
+        subgraph root["Repository root · the server"]
+            rc["cmd/pam-server · cmd/pam-agent · cmd/archgen"]
+            ri["internal/ · 61 packages<br/>the shared core grows here"]
+        end
+        subgraph ab["agentbroker/ · the agent broker"]
+            ac["agentbroker/cmd/"]
+            ai["agentbroker/internal/ · 38 packages<br/>only shrinks"]
+        end
+    end
+    rc --> ri
+    ac --> ai
+    ai -. "may import, as phases move code" .-> ri
+```
+
+- **One module, one `go.mod`** at the root. `go build ./...` builds both programs, and
+  `go test ./...` runs both suites.
+- **The import rule is Go's own.** A package under `agentbroker/internal/` may import the root's
+  `internal/…`; a root package cannot import anything under `agentbroker/internal/`. So the
+  shared core can only grow at the root, and the agent broker's tree can only shrink. Today
+  neither tree imports the other.
+- **Seventeen packages have the same name in both trees**, and no file is identical: `agentid`,
+  `alert`, `api`, `auditchain`, `auth`, `broker`, `cmdguard`, `config`, `k8s`, `logging`, `mcp`,
+  `ocsf`, `policy`, `ratelimit`, `store`, `vault`, `web`. Each phase of the roadmap keeps the
+  stronger of a pair and deletes the other.
+- **One CI**, twelve jobs: the server's seven and the agent broker's five, with the module-wide
+  gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
+
+The server's packages are mapped in its
+[low-level architecture](ARCHITECTURE-LOW-LEVEL.md#2-package-contracts) and drawn, from the code,
+in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
+[its own](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#2-package-contracts) and in
+[HOW-IT-WORKS.md](../agentbroker/docs/HOW-IT-WORKS.md).
+
+## 7. Data and keys
+
+| | The server | The agent broker |
+|---|---|---|
+| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start |
+| **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
+| **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material` | |
+| **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | outside the database: `PAM_MASTER_KEY` |
+| **Keys kept in the database** | sealed by the vault: the SSH host key, the certificate authority, live-session keys | sealed by the vault: the chain's HMAC key and the head signer's seed |
+| **Rotating the outer key** | `pam-server -rotate-kek`, offline | the agent broker's `-rewrap`, in one transaction |
+
+Back up the database and the key **apart**: the
+[backup runbook](BACKUP-AND-RESTORE.md) says why and how. The cryptography itself is in
+[PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md).
+
+## 8. Where it is going
+
+The [roadmap](../ROADMAP.md) turns the two programs into one, a phase at a time, and each phase
+leaves both programs working. Of two copies of anything, the stronger is kept and the weaker
+deleted:
+
+| Phase | What becomes one | Kept from |
+|---|---|---|
+| 1 | The name: images, chart and binaries, and a signed release of both programs | — |
+| 2 | The vault | the server: envelope encryption and its four key providers |
+| 3 | The store: one PostgreSQL schema and one migration history | both, reconciled table by table |
+| 4 | Identity: people, roles, sign-in, MFA | the server; agents keep the agent broker's identity model |
+| 5 | The agent broker | the agent broker; the server's smaller broker is deleted |
+| 6 | The audit trail: one hash chain, one vocabulary, one OCSF mapping | the agent broker's rule: the intent is written before the action |
+| 7 | The program: one console, one configuration, one binary | — |
+
+```mermaid
+flowchart TB
+    subgraph target["After Phase 7 · one program, pam-server"]
+        direction TB
+        doors["Front doors<br/>console and API · SSH gateway · database proxies · MCP"]
+        idn["Identity<br/>people: roles, sign-in, MFA · agents: keys, workload identity, delegation"]
+        dec["Decision<br/>grants and approvals for sessions · policy for tool calls"]
+        act["Sessions and tools"]
+        core["Shared core<br/>vault · store · one hash-chained audit trail"]
+        doors --> idn --> dec --> act --> core
+    end
+    db[("One PostgreSQL")]
+    core --- db
+```
+
+When Phase 7 is done this document describes one program, and `agentbroker/` no longer exists.
+
+## 9. Where to read more
+
+| To know | Read |
+|---|---|
+| What the server does, feature by feature | [SERVER.md](SERVER.md) |
+| The server's components, roles and flows | [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md) |
+| The server's packages, configuration, audit vocabulary and invariants | [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) |
+| The server's routes, store and schema, drawn from the code | [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md), regenerated by `go run ./cmd/archgen` |
+| Every port and connection | [PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md) |
+| Every protocol and cryptographic choice | [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md) |
+| How the agent broker works, end to end | [agentbroker/docs/HOW-IT-WORKS.md](../agentbroker/docs/HOW-IT-WORKS.md) |
+| The agent broker's components, identities and policy model | [agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md](../agentbroker/docs/ARCHITECTURE-HIGH-LEVEL.md) |
+| The agent broker's packages, configuration, audit vocabulary and invariants | [agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md) |
+| What an agent might do wrong, and what stops it | [agentbroker/docs/AGENT-THREAT-MODEL.md](../agentbroker/docs/AGENT-THREAT-MODEL.md) |
+| What each program found wrong in itself | the [server's](SECURITY-GAPS.md) and the [agent broker's](../agentbroker/docs/SECURITY-GAPS.md) self-audits |
+| A guided tour | the [wiki's Architecture page](../wiki/Architecture.md) |
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-06 | **Written.** PAMv2's first architecture document for the product as a whole: the idea, the context, the trust zones both programs share, the two programs side by side, two requests side by side and the properties they share, the module and its import rule, data and keys, the roadmap's target shape, and a map of the per-program documents. Those documents are unchanged and remain the reference for each program. |
