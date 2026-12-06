@@ -295,7 +295,7 @@ When people work through a shared agent (§6.3.4), the session carries who they 
 `sub` of their token, and **that person may not approve the call they asked for**. The agent broker
 recognises them in two ways:
 
-- their the agent broker username equals the `sub` (case-insensitively), which only happens when your
+- their username equals the `sub` (case-insensitively), which only happens when your
   identity provider issues usernames as subjects;
 - an administrator has **bound** them to that subject. Most identity providers issue an opaque
   id (`00u7f3a9…`, `auth0|6a1f…`), so this is the one you will need.
@@ -427,12 +427,12 @@ bootstrap key, which is nobody, can never decide such a call. That is what turns
 a check. Without the requirement, a person nobody bound, whose `sub` is an opaque id, could
 approve the call they asked for. With it, they must prove who they are before they can approve
 anything for that issuer's users, and once they have, four-eyes refuses them their own calls. If
-The agent broker cannot read whether an approver has proven a subject, nobody decides (`503`,
+the agent broker cannot read whether an approver has proven a subject, nobody decides (`503`,
 `four-eyes-unchecked`) and a decision link stays usable.
 
 **What a proof is not.** The agent broker sees subjects, not people: someone with two accounts at the
 provider can prove one and act through the other. A proof is only as good as the browser that
-holds the the agent broker key. And a proof binds an account at the provider to a the agent broker human; it does
+holds the agent broker's key. And a proof binds an account at the provider to a human; it does
 not make that human's sessions anyone else's business.
 
 ## 6. Inventory: targets, credentials, agents, grants
@@ -914,8 +914,7 @@ control character, is refused.
 
 What this does not do, so that you plan for it:
 
-- **Four-eyes has to be told who an id is.** A human is excluded from approving when their
-  The agent broker username equals the token's `sub` (case-insensitively), or when an administrator has
+- **Four-eyes has to be told who an id is.** A human is excluded from approving when their username equals the token's `sub` (case-insensitively), or when an administrator has
   bound them to that subject (§5.1). If your identity provider's `sub` is an opaque id, which
   is usual, **bind each person who both works through the agent and may approve**: until you
   do, four-eyes covers the owner and does not recognise the user.
@@ -969,8 +968,7 @@ accepted as an access token.
 ### 6.3.6 Credentials that are not bearers: DPoP
 
 An agent key, and a workload token, are bearers: whoever copies one out of a config file, a
-log or a compromised laptop *is* the agent, from anywhere, until somebody notices. Since Phase
-65 an agent can be bound to a key it never sends. Every request then carries a **DPoP proof**
+log or a compromised laptop *is* the agent, from anywhere, until somebody notices. An agent can be bound to a key it never sends. Every request then carries a **DPoP proof**
 (RFC 9449): a small JWT signed with that private key, made for this one request. The copied
 credential without the key is refused.
 
@@ -1130,7 +1128,7 @@ Remove the account's password and authorized keys if the agent broker was the on
 the principal, a random serial, valid from 30 seconds before signing (clock skew) until
 `PAM_SSH_CERT_TTL_SEC` after (default two minutes), with the key id `pamvmcp:<agent>:<call>`,
 `source-address` set to `PAM_SSH_CERT_SOURCE` when you configure it (the address hosts see
-The agent broker connect from: the pod network or its NAT egress), and no extensions (no pty, no port,
+the agent broker connect from: the pod network or its NAT egress), and no extensions (no pty, no port,
 agent or X11 forwarding, no `~/.ssh/rc`). Before it is presented, the trail records
 `ssh.cert_issued` under the agent with the target, call, principal, serial, key id, expiry and the
 authority's fingerprint; if that row cannot be written the certificate is not used. The private
@@ -1692,7 +1690,7 @@ What the agent broker does, in order:
    `namespace/name`, and mints that account's token for this call (below).
 5. **One request**, to that API server alone: TLS 1.2+ against the target's CA, no proxy from
    the environment, redirects never followed, `PAM_K8S_TOOL_TIMEOUT_SEC`. The path is built by
-   The agent broker from the table and the validated names, every segment escaped; no argument is ever
+   the agent broker from the table and the validated names, every segment escaped; no argument is ever
    a path, a verb or a subresource. There is no path to `secrets`, `pods/exec`, `pods/attach`,
    `pods/portforward` or any `proxy`, and the only verbs are `GET` and the one restart `PATCH`.
 6. **The answer**, bounded by `PAM_K8S_TOOL_MAX_BYTES` (an object or listing over it is an error,
@@ -2254,7 +2252,7 @@ What to know:
 
 An organisation that already decides access in one place (a policy decision point: Cedar, OPA,
 Cerbos, a vendor's) can have the agent broker ask it too. Set `PAM_AUTHZEN_URL` and every call that
-The agent broker's own policy does not deny is also put to that decision point, as an access evaluation
+the agent broker's own policy does not deny is also put to that decision point, as an access evaluation
 of the OpenID **AuthZEN Authorization API 1.0**. **Both must permit.**
 
 ```bash
@@ -2350,7 +2348,7 @@ reviewer. That holds for refused calls too (a denial, an undeclared argument, a 
 delegated subset); only three rows carry a digest with nothing stored behind it: a malformed tool
 name, a call stopped by the kill switch, and arguments over `PAM_MAX_ARG_BYTES`. The run id is
 the `Mcp-Session-Id` the agent broker minted, or for a modern run `run.` and a MAC of the credential under
-The agent broker's session key, so an agent cannot pick it; the client name is what the agent declared
+the agent broker's session key, so an agent cannot pick it; the client name is what the agent declared
 and is never trusted for a decision.
 
 Archive the signed head somewhere the agent broker cannot reach (a ticket, a WORM bucket) on a
@@ -3259,7 +3257,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/grants -d '{"agent":"f
 
 Each pinned tool becomes `<target>__<tool>` (`billing-db__query`). Granted agents whose policy
 could allow it see it in `tools/list` with the upstream's own description and input schema;
-The agent broker enforces that schema before policy runs (an undeclared, missing or mistyped argument is
+the agent broker enforces that schema before policy runs (an undeclared, missing or mistyped argument is
 refused), then forwards the arguments to the upstream with the credential injected. The agent
 gets the upstream's answer, including the upstream's own `is_error`, and never the credential.
 
@@ -3332,7 +3330,7 @@ everywhere with it.
 `initialize` and no session, or an earlier revision. You register it the same way.
 - **Finding out.** The first time the agent broker reaches an upstream it asks `server/discover` in the
   modern revision. An earlier server answers with a plain 400 or a method it does not know, and
-  The agent broker falls back to `initialize`. The answer is remembered per upstream address (path
+  the agent broker falls back to `initialize`. The answer is remembered per upstream address (path
   included), and an upstream that changes era is followed on its next call.
 - **What a modern upstream gets.** The mirrored headers it requires, `Mcp-Param-…` included for
   the arguments its schema marks with `x-mcp-header`. Your agents must send those headers too

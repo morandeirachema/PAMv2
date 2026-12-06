@@ -522,7 +522,7 @@ Enter / F-keys work throughout. The look is unchanged — only affordances were 
 
 The console has **full parity** with the backend — screens for
 safes, certification campaigns, and risk analytics, plus a live session watch
-pane that reads the PAMv1 Phase 16 SSE stream with `fetch` (EventSource cannot send
+pane that reads the live-watch SSE stream with `fetch` (EventSource cannot send
 the `X-API-Key` header; frames are ANSI-stripped into a bounded scrollback).
 
 ### 4.4 Request lifecycle (a typical write)
@@ -552,7 +552,7 @@ The handlers are split across files by domain; each validates input, translates
 store errors to HTTP codes (`storeError`), and appends an audit event:
 
 - **targets / grants / safes** (`targets.go`, `safes_handlers.go`) — inventory
-  CRUD, per-target grants, and PAMv1 Phase 17 safes (delegated-access containers whose
+  CRUD, per-target grants, and safes (delegated-access containers whose
   members reach every target in the safe; `EffectiveTargetGrants` = direct ∪
   safe-derived).
 - **credentials** (`credentials.go`, `lifecycle_handlers.go`) — create (vaulted),
@@ -739,8 +739,7 @@ pins every row on both.
   when one is configured — is `cmdguard.Check`, the one call every path makes.
 
 The live-session **registry** (`session/registry.go`) tracks active sessions for
-`GET /api/sessions` (list) and `DELETE /api/sessions/{id}` (kill); PAMv1 Phase 23 added
-`KillByActor` for automated response.
+`GET /api/sessions` (list) and `DELETE /api/sessions/{id}` (kill), and `KillByActor` serves automated response.
 
 ### 5.6 Session sharing (`session/share.go`)
 
@@ -760,7 +759,7 @@ mechanisms live there:
   map[string]guestBinding`) — never in the database, never hashed. That is a
   deliberate departure from every other bearer credential in this codebase
   (see §2.5 of [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md)), and it is
-  why sharing is **replica-local**: unlike `session.Hub`'s PAMv1 Phase 55
+  why sharing is **replica-local**: unlike `session.Hub`'s
   cross-replica relay, a join must land on whichever replica actually hosts
   the session.
 
@@ -874,12 +873,9 @@ sequenceDiagram
   `auth.SessionScopeMFAPending` and the `mfaPendingOnly` middleware. Credential
   public keys are stored in the clear (not a shared secret, unlike the TOTP
   secret). Each of `login`/`mfaEnroll`/`mfaDisable`/`mfaRecoveryCodes` reads
-  `GetMFAEnrollment`/`ListWebAuthnCredentials` directly rather than through a
-  shared "has any factor" helper — `store.EffectiveMFAFactors`
-  attempted that centralization but had no caller that could actually adopt a
-  collapsed boolean, since each site needs the concrete `MFAEnrollment` to
-  re-prove the current TOTP factor or to branch per-factor; deleted in
-  PAMv1 Phase 229.
+  `GetMFAEnrollment`/`ListWebAuthnCredentials` directly rather than through a shared "has any factor" helper: each site
+  needs the concrete `MFAEnrollment` to re-prove the current TOTP factor or to
+  branch per-factor.
 
 Session tokens, per-user tokens, recovery codes, and the break-glass key are all
 stored **only as SHA-256** — the plaintext is shown once and never persisted.
@@ -1023,8 +1019,8 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   `TokenID`, the presented token's `jti`, recorded on every brokered call as
   `svid_jti:` so a mint joins to its uses. Every one of them is read from
   the verified credential; none is caller-asserted.
-- **Policy engine** (`policy`) — sudoers-style ordered YAML rules, and since
-  PAMv1 Phase 173 the analogy is complete: a rule has a **principal side**
+- **Policy engine** (`policy`) — sudoers-style ordered YAML rules, and the
+  analogy is complete: a rule has a **principal side**
   (`agents:` / `not_agents:`, empty = every agent) and `Evaluate` takes the
   VERIFIED `policy.Caller` alongside the tool and args, so a condition can read
   the reserved `caller.*` namespace (`caller.agent`, `caller.spiffe_id`,
@@ -1034,7 +1030,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   never touches the argument map. A `Condition`
   is exactly one of `eq`/`not`/`in`/`not_in`/`present`/`gte`/`gt`/`lte`/`lt` over
   the tool name and each argument *value*, and **every one of them requires the
-  argument to be present** (PAMv1 Phase 163 — the negative operators used to be
+  argument to be present** (the negative operators used to be
   satisfied by absence, which made a block-list bypassable by omitting the
   argument it guarded; `present: true|false` is how absence is now expressed
   deliberately); `Evaluate` scans top-to-bottom, ANDs all conditions of a rule, and the
@@ -1057,7 +1053,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
 - **The broker** (`broker.ProcessCall` / `Resume`) — the one loop both REST and MCP
   share. It caps argument size *before* any work, validates the arguments against
   the tool's own declared schema, caps the RESULT after a tool runs
-  (PAMv1 Phase 165 — shortened with a visible marker rather than refused, since by then
+  (shortened with a visible marker rather than refused, since by then
   the command has already run, and never for a secret-bearing result; the full
   output lives in the stored transcript), evaluates policy, and then:
   `allow` → a **capability backstop** re-checks `principal.Can(tool.Capability())`
@@ -1065,7 +1061,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   `broker.tool_call.requested` **before** the side effect and refuses to run if the
   chain append fails (no executed action is ever unaudited), then executes the tool
   JIT and returns the result; `require_approval` → **park** the call (bounded by
-  `maxParked`), mint a single-use resume token **bound to the requesting agent's subject** (`collectorSubject`: key row id, else SPIFFE ID — PAMv1 Phase 222; any other presenter is answered as a bad token), and alert an approver; `deny` →
+  `maxParked`), mint a single-use resume token **bound to the requesting agent's subject** (`collectorSubject`: key row id, else SPIFFE ID; any other presenter is answered as a bad token), and alert an approver; `deny` →
   refuse. A parked call is **re-validated at decision time** (`revalidateAgent` — a
   static key disabled/revoked or an SVID expired since parking is refused). The
   agent collects a post-approval result exactly once via
@@ -1078,8 +1074,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
 - **The audit action names** are constants (`broker.ActionToolCall*`,
   `broker.ActionFor(status)`), not concatenations, and the same names go to BOTH
   trails. That is not tidiness: `internal/ocsf` classifies by exact action name, so
-  a name only one trail can emit is a SIEM rule that never fires — which is exactly
-  what `broker.tool_call.denied` was between PAMv1 Phase 27 and PAMv1 Phase 161. A brokered
+  a name only one trail can emit is a SIEM rule that never fires. A brokered
   call's detail also carries `session:`/`client:` (caller-declared run provenance,
   quoted and bounded, never used for a decision), `target:` when the arguments name
   one, and `jti:` when a resume token exists.
@@ -1186,8 +1181,8 @@ approval gate but triggers post-session rotation.
   authn-jwt), fail-loud if configured but unreachable. An explicit env value wins.
   It returns the authenticated client as well, because with
   `PAM_CONJUR_REFRESH_MIN` set a `conjur.Refresher` then re-reads the
-  **refreshable** secrets on a timer and applies them to the running server
-  (rebuilt in PAMv1 Phase 80). Refreshable means `PAM_API_KEY` and
+  **refreshable** secrets on a timer and applies them to the running server.
+  Refreshable means `PAM_API_KEY` and
   `PAM_BREAK_GLASS_KEY_HASH` only — pure comparison values — and the definition
   lives in one place, the map of appliers `main` passes in: a secret with no
   applier is never fetched, never applied and cannot be audited as refreshed.

@@ -201,8 +201,7 @@ takes the path of §4.1.1 instead at step 3.
 6. **Sync the tool registry** with the store's pinned upstream tools (§9.7), so every replica
    offers the same tools.
 7. **Dispatch.** One request or a batch of at most 32 (`mcp/jsonrpc.go`). The methods are
-   `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, and two
-   The agent broker extensions, `broker/resume` and `broker/withdraw` (§11).
+   `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, and two agent broker extensions, `broker/resume` and `broker/withdraw` (§11).
 
 #### 4.1.1 A request of MCP 2026-07-28 (`api/mcp_modern.go`, `mcp/modern.go`)
 
@@ -438,11 +437,11 @@ approve the call (§11). A delegation stores it too, so the child acts for the s
 operator declared.
 
 **Who that person is.** A `sub` is whatever the identity provider issues, usually an id that
-is nobody's the agent broker username, so comparing it with the approver's name would recognise almost
+is nobody's username here, so comparing it with the approver's name would recognise almost
 no one. Two things close that. The identity also carries **which issuer named the user**
 (`Identity.UserIssuer`), and it travels wherever the user does: to the parked call
 (`parked_calls.for_user_issuer`), to a delegation and down its chain, and back onto the
-identity an approved call runs under. And an administrator **binds** a the agent broker human to the
+identity an approved call runs under. And an administrator **binds** a human to the
 (issuer, subject) pairs they sign in with (`user_subjects`, `POST /api/users/{id}/subjects`):
 the issuer must be one declared `delegation: user`, the subject is matched byte for byte, and
 one pair names one human. The decision resolves that binding (§11). Policy and the record do
@@ -455,7 +454,7 @@ the human **proves** one instead: signed on to the console with their own key, t
 sign-in (`POST /api/me/subjects/prove`), which answers the provider's authorization URL and sets
 a cookie on that browser. They sign in at the provider, and it sends the same browser back to
 `/api/signin/callback` with a code and the state. The callback completes only with both: the state
-The agent broker signed, spent once inside ten minutes, and the cookie of the browser that started it. It
+the agent broker signed, spent once inside ten minutes, and the cookie of the browser that started it. It
 exchanges the code (PKCE S256; the verifier and the OpenID nonce are derived from the state under
 a key only the servers hold, and stored nowhere), and checks the ID token: signed with the keys
 `jwtid` already holds for the issuer, for the agent broker's client, carrying that nonce. Its subject is
@@ -1177,7 +1176,7 @@ down stops the cursor, not the broker.
   `siem.export_failed` at most once a minute, and alerts when the backlog passes a threshold.
 
 Sigma rules for the stream live in `deploy/detections/`, keyed on `api.operation`,
-The agent broker's action name; a test holds every name they use to the audit vocabulary.
+the agent broker's action name; a test holds every name they use to the audit vocabulary.
 
 Separately, `internal/alert` posts security events to a webhook (JSON, Slack or Teams), signed
 with HMAC-SHA256 when a secret is set. Alerts are best effort: a bounded queue, one worker, and
@@ -1495,8 +1494,7 @@ These are in the source, usually as a comment beside the code that has the limit
 - **Session ids and client names are declared, not verified.** They reassemble a run; they
   decide nothing.
 - **An upstream names its own authorization server.** The agent broker checks that each document is
-  about what was asked, fetches only https URLs without following redirects, and since Phase
-  63 reaches nothing inside the operator's network on the upstream's word; but who holds the
+  about what was asked, fetches only https URLs without following redirects, and reaches nothing inside the operator's network on the upstream's word; but who holds the
   consent is the upstream's choice; the start answers the server's name so a human reads it
   before signing in. Through an egress proxy an address is checked and not pinned.
 - **A login link is a bearer for one consent.** Whoever opens it connects *their* upstream

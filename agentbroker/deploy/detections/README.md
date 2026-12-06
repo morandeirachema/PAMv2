@@ -61,5 +61,5 @@ test event: stop a run from the console and `pamvmcp_run_stopped` should fire.
 ## Limits
 
 CI holds the rules to the audit vocabulary, so a rule cannot key on an action
-The agent broker does not write. It does not convert them or load them into a SIEM:
+the agent broker does not write. It does not convert them or load them into a SIEM:
 do that once against your own backend before relying on an alert.

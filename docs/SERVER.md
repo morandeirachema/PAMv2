@@ -712,8 +712,7 @@ Next-Gen SIEM, Entra device-code phishing, Azure managed-identity paths,
 Bedrock and Claude Platform API keys, per-team workspaces — which is
 [docs/EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md) territory, as in
 Tier 12. Insights 26.06's AI explanations are the standing scope decision:
-PAMv2 ships no language model. Pathfinder's directory sign-in is what Phase
-3b already does, its language selection does not apply to a 5250 console,
+PAMv2 ships no language model. Pathfinder's directory sign-in is what the server's directory sign-in already does, its language selection does not apply to a 5250 console,
 and its cross-region failover is infrastructure. The four PRA releases are
 maintenance. Each row below was checked against the code.
 
@@ -731,8 +730,7 @@ Found on the way, from GitHub rather than a Leader: since
 [April 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens)
 GitHub puts immutable ids in the OIDC subject of new repositories
 (`repo:OWNER@ID/REPO@ID:…`), because a name-based subject could be minted by
-whoever holds the name after a rename or deletion. PAMv1 Phase 311 verified Phase
-303 against GitHub's real issuer with such a subject and corrected the
+whoever holds the name after a rename or deletion. PAMv1 Phase 311 verified PAMv1 Phase 303 against GitHub's real issuer with such a subject and corrected the
 ADMIN-GUIDE, which showed only the name-based form.
 
 ### Tier 14 — Idira's dated platform updates, 2026 (2026-12-03)

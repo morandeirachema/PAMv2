@@ -97,8 +97,8 @@ Domain types (JSON tags are the API contract; `json:"-"` fields never leave the 
 
 | Type | Fields (abridged) | Notes |
 |---|---|---|
-| `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http\|k8s\|winrm), Host, Port, Database, URL, Allow, CA, CreatedAt, DisabledAt, DisabledBy, DisabledReason, UserLogin` (the three before the last set while a human has it disabled, §2.30; `UserLogin` on an mcp or http target that takes each session user's own OAuth login, §2.32) | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries; nil for every other kind, memstore clones it); `k8s`: URL (the API server) and `CA` (its PEM bundle, empty = system roots); `winrm`: URL (the WS-Management endpoint) and `CA` (no migration: the column is PAMvMCP Phase 40's) |
-| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|oauth_login\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt, RevokeURL, Resource, ForUser, ConnectedAt, ForUserIssuer` (for `oauth_login`: the four PAMvMCP Phase 48 added, §2.32, and the issuer of `ForUser`, gap G61) | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation; `Template` is the role an `ephemeral_role` login mints into; `RotatedAt` is the last rotation on the target (nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
+| `Target` | `ID, Name (unique), Kind (ssh\|postgres\|mcp\|http\|k8s\|winrm), Host, Port, Database, URL, Allow, CA, CreatedAt, DisabledAt, DisabledBy, DisabledReason, UserLogin` (the three before the last set while a human has it disabled, §2.30; `UserLogin` on an mcp or http target that takes each session user's own OAuth login, §2.32) | `ssh`: Host/Port; `postgres`: Host/Port/Database; `mcp`: URL; `http`: URL (the base) and `Allow` (`METHOD /path/pattern` entries; nil for every other kind, memstore clones it); `k8s`: URL (the API server) and `CA` (its PEM bundle, empty = system roots); `winrm`: URL (the WS-Management endpoint) and `CA` (no migration of its own) |
+| `Credential` | `ID, TargetID, Username, Kind (password\|ssh_key\|ssh_ca\|bearer\|header\|oauth_client\|oauth_login\|ephemeral_role), HeaderName, TokenURL, ClientID, Scope, PublicKey, Template, SecretEnc json:"-", CreatedAt, RotatedAt, RevokeURL, Resource, ForUser, ConnectedAt, ForUserIssuer` (for `oauth_login`: the four of §2.32, and the issuer of `ForUser`, gap G61) | `SecretEnc` is the vault token; `PublicKey` is an `ssh_ca` authority's `TrustedUserCAKeys` line, derived at creation; `Template` is the role an `ephemeral_role` login mints into; `RotatedAt` is the last rotation on the target (nil when never) and `SecretSince()` the time the current secret came into force (`RotatedAt`, else `CreatedAt`), the age reviews judge |
 | `AgentKey` | `ID, Name (unique), Owner (human, required), TokenHash json:"-", Disabled, Purpose, Kind, Environment, RetiredAt, ExpiresAt, LastUsedAt, CreatedAt` + computed `status` | the plaintext key is returned once; `Status(now)` = `retired` \| `suspended` \| `active` is the one lifecycle view (`Active()` = status active), serialized by `MarshalJSON`; a retired row keeps `token_hash = RetiredTokenHash(id)` (`retired:<id>`, unique, never a SHA-256) |
 | `TargetGrant` | `ID, TargetID, Agent (name), ExpiresAt?, GrantedBy, Justification, Namespaces, LastUsedAt?` | the only path from an agent to a target; `Live(now)` (no expiry, or expiry in the future) is the one rule every consultation applies; `Namespaces` (a grant on a k8s target; nil otherwise, memstore clones it) and `Covers(ns)`, membership with no wildcard |
 | `User` | `ID, Username, Role, TokenHash json:"-", Groups, CreatedAt` | humans: admin/approver/auditor |
@@ -204,7 +204,7 @@ anyone), `UnbindUserSubject(userID, id)` (one `DELETE … WHERE id AND user_id`:
 binding is `ErrNotFound`), `UserBySubject(issuer, subject)` (a join; both halves compared
 exactly) and `ListUserSubjects` (by id). memstore deletes a user's bindings in `DeleteUser`, as
 the cascade does; `Reset` truncates the table; storetest `userSubject` (§2.33). `0033` names no
-file (PAMvMCP Phase 49 changed no schema);
+file;
 migration `0035_credential_user_issuer` (gap G61): `for_user_issuer TEXT NOT NULL
 DEFAULT ''` on `credentials` (`credCols`, `scanCred`, both `CreateCredential` inserts), read and
 written as `Credential.ForUserIssuer`, and `credentials_oauth_login` rebuilt on `(target_id,
@@ -374,7 +374,7 @@ rules:
 
 `Load` rejects unknown keys and operators, a `require_approval` with no approvers, a
 `ttl_seconds` on any other effect, a `when` naming an unknown `caller.*` attribute, and a rule
-whose `tool` is reserved (`ReservedTool`: `ToolCollectResult`, `ToolWithdrawCall`; PAMvMCP Phase 45, §2.29).
+whose `tool` is reserved (`ReservedTool`: `ToolCollectResult`, `ToolWithdrawCall`; §2.29).
 `Evaluate(caller, tool, args) Decision`. `MayEverAllow(caller, tool)` drives `tools/list`.
 `Caller.Delegator`/`Chain`: `caller.delegator` is the agent that delegated,
 `caller.actor_chain` the chain as `a>b>c`, both absent for a caller with its own credential;
@@ -461,7 +461,7 @@ minute. `api.Options.JITMaxMinutes` ← `PAM_JIT_MAX_MIN`.
 a `Mcp-Session-Id`; later requests carry it and `MCP-Protocol-Version`; an unknown version is
 refused at the transport. `GET /mcp` is 405 (no server-initiated streams yet); `DELETE /mcp`
 forgets the replica's cached client provenance. An `initialize` that carries a live session id, alone or inside a batch (`mcp.ContainsMethod`), is 400 (a new run drops the header); a non-`initialize` request without a session is 400; one naming a session another identity opened, forged, or expired is 404 (re-initialize), so a leaked id is useless. **Session ids are stateless:** `random(16) || expiry || revision || HMAC-SHA256(key, …, subject)[:16]`, base64url, under `Options.SessionKey` (main derives it from the chain HMAC key under custody with the label `pamvmcp-mcp-session`), valid 24h from mint, verified by any replica with no shared table; only the declared client name is cached per replica (4096 entries, each clipped to `mcp.MaxClientLen` = 128 runes before it is cached, so every chain and parked-call column that carries it is bounded too; gap G32). Methods: `initialize`, `ping`, `tools/list`, `tools/call`,
-`broker/resume {token}` (a the agent broker extension: pending while parked, the outcome once decided, then dead), `broker/withdraw {token}` (cancel one's own parked call; the token is peeked, not spent), and the `notifications/initialized` notification. A standard client cannot send the two extensions: the tools `collect_result` and `withdraw_call` are the same operations, answered by the dispatcher inside `tools/call` (§2.29). A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
+`broker/resume {token}` (an agent broker extension: pending while parked, the outcome once decided, then dead), `broker/withdraw {token}` (cancel one's own parked call; the token is peeked, not spent), and the `notifications/initialized` notification. A standard client cannot send the two extensions: the tools `collect_result` and `withdraw_call` are the same operations, answered by the dispatcher inside `tools/call` (§2.29). A batch is at most `mcp.MaxBatch` (32) items, refused whole beyond that. A `tools/call` result is
 `{content:[{type:text,text:<json>}], structuredContent:<outcome>, isError}`, where `isError`
 is true for `failed` **and `denied`**, and false for `pending_approval`, whose outcome carries
 `next`, a sentence naming the tool that collects it (`api.pendingNext`, set by `toolResult`).
@@ -595,7 +595,7 @@ lease, whose failure answers as the rotation does and writes no `review.revoked`
 409 for the two kinds only a human can act on. `GET /api/reviews` adds `rotate_days`.
 ### 2.15 `jwtid` ✅
 
-Workload tokens, standard library only. `Issuer{Issuer, JWKSURL, JWKSFile, Audience, CAFile, Scopes, Delegation}` (`Delegation: user`, PAMvMCP Phase 47: the tokens are a human's, obtained for an agent, §2.31); `LoadIssuers`/`ParseIssuers` (strict YAML: unknown keys, an empty list, a missing audience, two or no key sources, plain `http://` off loopback and a duplicate issuer are refused); `New` (a `jwks_file` is read now and must hold a usable signing key; a `jwks_url` is fetched on first use: 10 s timeout, TLS 1.2+, optional CA pool, no redirects, 1 MiB bound); `Verifier.Verify(ctx, token) (Claims, error)`: compact JWS, `alg` ∈ {RS256 (PKCS#1 v1.5, ≥ 2048-bit), ES256 (P-256, raw R‖S), EdDSA}, anything else including `none` refused; the key by `kid` (a token with no `kid` matches only a one-key set); an unknown `kid` refreshes the JWKS at most once a minute; then, and only after the signature, `sub` present, `aud` (string or array) contains the configured audience, `exp` required and `nbf`/`iat` honoured with 60 s of skew. Every failure wraps `ErrInvalid`; `Known(issuer)` is what the registry asks before binding. `Watch` mirrors `policy.Watch` and hands over a fresh `Verifier`. `jwtidtest.Issuer` is an in-process issuer for tests (three key types, a JWKS endpoint, rotation, an outage switch). The token's type, its actor and a SPIFFE bundle's keys are read as §2.40 says: `typ` and `crit` are held, `act` binds, and `Issuer.SPIFFE` makes the issuer a trust domain.
+Workload tokens, standard library only. `Issuer{Issuer, JWKSURL, JWKSFile, Audience, CAFile, Scopes, Delegation}` (`Delegation: user`: the tokens are a human's, obtained for an agent, §2.31); `LoadIssuers`/`ParseIssuers` (strict YAML: unknown keys, an empty list, a missing audience, two or no key sources, plain `http://` off loopback and a duplicate issuer are refused); `New` (a `jwks_file` is read now and must hold a usable signing key; a `jwks_url` is fetched on first use: 10 s timeout, TLS 1.2+, optional CA pool, no redirects, 1 MiB bound); `Verifier.Verify(ctx, token) (Claims, error)`: compact JWS, `alg` ∈ {RS256 (PKCS#1 v1.5, ≥ 2048-bit), ES256 (P-256, raw R‖S), EdDSA}, anything else including `none` refused; the key by `kid` (a token with no `kid` matches only a one-key set); an unknown `kid` refreshes the JWKS at most once a minute; then, and only after the signature, `sub` present, `aud` (string or array) contains the configured audience, `exp` required and `nbf`/`iat` honoured with 60 s of skew. Every failure wraps `ErrInvalid`; `Known(issuer)` is what the registry asks before binding. `Watch` mirrors `policy.Watch` and hands over a fresh `Verifier`. `jwtidtest.Issuer` is an in-process issuer for tests (three key types, a JWKS endpoint, rotation, an outage switch). The token's type, its actor and a SPIFFE bundle's keys are read as §2.40 says: `typ` and `crit` are held, `act` binds, and `Issuer.SPIFFE` makes the issuer a trust domain.
 `keyFor` never holds the verifier lock across the network: one fetch per issuer runs under that issuer's `fetchMu`, every attempt (failed and first ones included) opens a window (`refreshEvery`, or `retryEmpty` = 10 s while no keys have loaded) in which an unknown kid is refused without a fetch, so the unauthenticated key lookup stays cheap (gap G42). Keys from a URL also age (gap G74): past `keyMaxAge` (5 min after `fetchedAt`, the last fetch that succeeded) a known kid triggers a refresh by whichever token wins `fetchMu.TryLock`, and every other token is served the held key meanwhile. A fetched set replaces the keys whole, even when it holds none (`parseJWKS` returns it empty; `unknownKey` then says the issuer publishes no usable key, and `New` still refuses an empty `jwks_file`). A failed fetch keeps the held keys for a kid they hold.
 
 ### 2.16 `oauthcc` ✅
@@ -616,7 +616,7 @@ use. Every error is scrubbed of the code, the verifier, the refresh token and th
 
 ### 2.17 OAuth protected resource (`api/oauth.go`) ✅
 
-PAMvMCP Phase 28, inert without `PAM_OAUTH_RESOURCE`. `oauthRoutes` serves RFC 9728 metadata on the front door's mux at the root and path-suffixed well-known paths; `bearerChallenge` adds `resource_metadata` to every 401; `jwtid.Verifier.RequireAudience` makes every token name the resource in `aud` (RFC 8707); `Claims.Scopes`/`ScopesEnforced` and `Issuer.Scopes` (`enforce` default, `ignore`) feed `agentid.Identity.Scopes` (nil = not gated). `scopeRefusal` runs in `serveMCP` before the session and dispatch: `requiredScope` maps each request of a body or batch (`mcp.Requests`) to `pam:inventory`, `pam:tools` or either; a miss is 403 `insufficient_scope` + JSON-RPC `-32001`, nothing chained, `auth.insufficient_scope` throttled per agent per minute.
+Inert without `PAM_OAUTH_RESOURCE`. `oauthRoutes` serves RFC 9728 metadata on the front door's mux at the root and path-suffixed well-known paths; `bearerChallenge` adds `resource_metadata` to every 401; `jwtid.Verifier.RequireAudience` makes every token name the resource in `aud` (RFC 8707); `Claims.Scopes`/`ScopesEnforced` and `Issuer.Scopes` (`enforce` default, `ignore`) feed `agentid.Identity.Scopes` (nil = not gated). `scopeRefusal` runs in `serveMCP` before the session and dispatch: `requiredScope` maps each request of a body or batch (`mcp.Requests`) to `pam:inventory`, `pam:tools` or either; a miss is 403 `insufficient_scope` + JSON-RPC `-32001`, nothing chained, `auth.insufficient_scope` throttled per agent per minute.
 
 ### 2.18 The administration MCP surface (`api/admin_mcp.go`) ✅
 
@@ -628,8 +628,7 @@ exactly as `authz` does (`X-API-Key` or bearer through `auth.Resolver`, the fail
 throttle) without a capability: the table gates per tool. `serveAdminMCP` applies the agent
 transport's rules (body cap, `MCP-Protocol-Version`, `initialize` opens a session, every other
 request needs a session this human opened, no re-initialize on a live session, batches) with
-the owner `user:<username>` (`user:bootstrap` for the bootstrap administrator), and since
-PAMvMCP Phase 55 the modern era's (`serveModern` over `adminModernDispatcher`: `adminMethods` with the
+the owner `user:<username>` (`user:bootstrap` for the bootstrap administrator), and the modern era's (`serveModern` over `adminModernDispatcher`: `adminMethods` with the
 client from `_meta`, plus `server/discover`; no run is needed, the trail row names the client),
 behind the same `originGuard`. `adminDispatcher` is `adminMethods` plus `initialize`,
 `notifications/initialized` and `ping`, not the broker's: no policy, no chain row, no parked call. `adminTools` is the
@@ -643,12 +642,12 @@ minute per replica through `adminRateMemo`), unknown tool, capability, `checkAdm
 argument declared, the declared type), then `run`; a result over `adminMCPResultCap` (256 KiB)
 is an error, never a cut. Every call writes `admin_mcp.tool_call` under the human with
 `tool:`, `client:` (the declared client, clipped as for agents), `status:` and `reason:`.
-PAMvMCP Phase 32 adds a twelfth entry, `pam___get_result {session, call}` (`read_audit`), which calls
+A twelfth entry is `pam___get_result {session, call}` (`read_audit`), which calls
 `readCallResult` (§2.20) like the REST route, so it writes the same `run.result_read` row.
 
 ### 2.19 Delegation chains (`api/delegation.go`) ✅
 
-PAMvMCP Phase 31. `delegateTool` (`delegate {agent, minutes, tools}`, a `RawSchemaTool`: `tools` is a real
+`delegateTool` (`delegate {agent, minutes, tools}`, a `RawSchemaTool`: `tools` is a real
 array of at most 32 names, `minutes` 1 … `PAM_DELEGATION_MAX_MIN`; `CheckArgs` refuses an empty
 subset and a malformed name before policy). `Execute`: the delegator is re-read from the store
 (`delegator`: through `CheckDelegation` for a delegated caller, else its active key row), so an
@@ -676,7 +675,7 @@ skips not-delegated refusals (no policy verdict). `callDetail` adds `actor_chain
 
 ### 2.20 Session recording (`api/recording.go`) ✅
 
-PAMvMCP Phase 32, inert unless `Options.ResultRetention > 0` (`PAM_RESULT_RETENTION_DAYS` days). `New`
+Inert unless `Options.ResultRetention > 0` (`PAM_RESULT_RETENTION_DAYS` days). `New`
 installs `recordResult` as the broker's `WithOnExecuted` hook. `recordResult` runs detached from
 the request (`context.WithoutCancel`, 10 s): it seals `Executed.Result` with the vault under
 `store.CallResultAAD(call, session)` and inserts a `CallResult` expiring at now + retention; a
@@ -700,7 +699,7 @@ column; option 5 on a `broker.tool_call.executed` row opens the `result` screen 
 
 ### 2.21 Credential rotation on the target (`api/rotate.go`) ✅
 
-PAMvMCP Phase 36. `POST /api/credentials/{id}/rotate` (`manage_credentials`): `rotatable(t, c)` admits
+`POST /api/credentials/{id}/rotate` (`manage_credentials`): `rotatable(t, c)` admits
 `password` on `ssh`/`postgres` only (409 with the reason otherwise). `rotateWithLease` detaches
 from the request (`context.WithoutCancel`, a budget of ten connector timeouts), takes the lease
 (`acquireRotationLease`: `SwapSetting(credential_rotation.<id>, "", "<expiry nanos> <nonce>")`;
@@ -732,7 +731,7 @@ front door or not. Console: the credentials screen's `7=Rotate` and its Rotated 
 
 ### 2.22 Kubernetes discovery (`internal/k8s`, `api/discovery.go`) ✅
 
-PAMvMCP Phase 37. `k8s.Client` talks to one API server: `New(Config{URL, CA, Token, Timeout, MaxBytes})`
+`k8s.Client` talks to one API server: `New(Config{URL, CA, Token, Timeout, MaxBytes})`
 refuses a URL that is not `https://host[:port]` with nothing else, and builds a transport with
 `Proxy: nil`, TLS 1.2+ against `CA` (system roots when empty) and `CheckRedirect` returning
 `http.ErrUseLastResponse` (a 3xx is `ErrRedirect`). `Do(ctx, method, path, query, body,
@@ -1090,8 +1089,7 @@ startup. No migration (`0026` stays unused), no new action, no route change.
 
 ### 2.28 Evidence packs and posture (`internal/evidence`, `api/evidence.go`) ✅
 
-**`auditchain`** gains `LineageEntry` (the PAMvMCP Phase 29 lineage link, moved here from the
-api so packs can carry it; `api.signerEntry` is an alias), `VerifyLineage(entries)
+**`auditchain`** gains `LineageEntry` (the signer lineage link, moved here from the api so packs can carry it; `api.signerEntry` is an alias), `VerifyLineage(entries)
 (map[kid]PublicKey, error)` (a root without `handover_sig`; each later key's `VerifyHandover`
 under the one before; each `kid` = `KeyID(public_key)`; `from_id` strictly increasing; no kid
 twice), and `Chain.SignEvidence(body) (kid, sig)` / `VerifyEvidence(pub, body, sig)`: ed25519
@@ -1146,8 +1144,7 @@ unused), one new action (`audit.export`), two routes.
 
 A standard MCP client hands its model the tools a server lists and its `instructions`, and sends
 no method but `initialize`, `tools/list` and `tools/call`; `broker/resume` and `broker/withdraw`
-(§2.9) are out of its reach, so from one an approved call ran and its result could not be
-fetched. PAMvMCP Phase 45 adds the two operations as tools, `collect_result {resume_token}` and
+(§2.9) are out of its reach, so the two operations are also tools, `collect_result {resume_token}` and
 `withdraw_call {resume_token}`.
 
 **Reserved names.** `policy.ToolCollectResult` and `policy.ToolWithdrawCall`, with
@@ -1190,8 +1187,8 @@ unused), no env var, no action, no route.
 
 ### 2.30 A stop for one target (`api/target_stop.go`) ✅
 
-The kill switch stops everything and a kill stops one agent; taking one target away
-from every agent meant deleting it, and its credentials, grants and pins with it. PAMvMCP Phase 46 adds
+The kill switch stops everything and a kill stops one agent; taking one target away from every agent, without deleting it
+and its credentials, grants and pins, is
 `POST /api/targets/{id}/disable {reason}` and `/enable {reason?}` (`targetStopRoutes`,
 `switchTarget`), behind `approve` like the other incident stops.
 
@@ -1242,8 +1239,7 @@ var.
 
 ### 2.31 The human behind a session (`jwtid`, `agentid`, `broker`, `api`) ✅
 
-`on_behalf_of` is the agent's owner, fixed at registration. When one agent serves several
-people, PAMvMCP Phase 47 lets the session carry the person: an issuer in `PAM_AGENT_ISSUERS_FILE`
+`on_behalf_of` is the agent's owner, fixed at registration. When one agent serves several people, the session can carry the person: an issuer in `PAM_AGENT_ISSUERS_FILE`
 declared `delegation: user` mints a human's tokens for an agent (the OAuth authorization-code
 flow of an MCP client acting for a user, or an RFC 8693 token exchange).
 
@@ -1304,7 +1300,7 @@ links do not all name the leaf's user.
 the row's own or omitted; recorded as `as_user:`); `simulatePolicy` sets `Identity.User` from
 each replayed row's `user:`.
 
-**Limits, stated.** Four-eyes compares the approver's the agent broker username with the token's `sub`
+**Limits, stated.** Four-eyes compares the approver's username with the token's `sub`
 (and,, with the human bound to it, §2.33);
 rate, budget and risk stay per agent; `agents:`/`not_agents:` name agents. Migration `0031`, no
 route, no action, no env var; one issuer key (`delegation`), one identity input (`client`), one
@@ -1354,7 +1350,7 @@ travelled through a browser; a pending credential (reserved id, `loginSecret{ref
 client_secret, auth}` sealed under `CredentialAAD`, `ConnectedAt` nil); the `oauth_logins` row
 (`TokenHash(state)`, the starter in `started_by`, and the hash of 32 random bytes in
 `browser_hash`, which go to the browser as the cookie `cookieFor("pamvmcp_login", state)`, the base and 16 hex digits of the state's hash, so each start has its own (gap G64), `browserCookie` with
-`Path=/api/oauth/callback`, as PAMvMCP Phase 52's sign-in cookie is set; ten minutes);
+`Path=/api/oauth/callback`, as the sign-in cookie of §2.34 is set; ten minutes);
 `oauth.login_started` through `mustAudit`, under the starter, the credential deleted if that
 fails. The answer carries the authorization URL, the server, the client, the redirect URI and
 whom it is for (`for_user`, `for_user_issuer`).
@@ -1386,14 +1382,13 @@ the login whose `ForUser` and `ForUserIssuer` are the session's, else one whose 
 does not say whose it is serves nobody. The same `sub` from another issuer never rides it. `loginToken`:
 the minter's cached token, else under `loginLocks` (one refresh per credential on this replica)
 and `waitLease(oauth_refresh.<id>)` (one across replicas; the lease is `acquireSettingLease`,
-shared with PAMvMCP Phase 36's rotation, and lasts `refreshLeaseFor`: the token request's own bound plus
+shared with rotation (§2.21), and lasts `refreshLeaseFor`: the token request's own bound plus
 `broker.SettleTimeout` for the swap plus a margin, so nothing done under it outlasts it, gap
 G56; a call waits `refreshWaitFor`, as long as another replica's request may take) the row is read again, opened,
 `Minter.Refresh`ed with its `Resource`, and a refresh token that changed is re-sealed and swapped
 with `RotateCredentialSecret` under `broker.Settled` (`oauth.token_rotated`; a swap that fails is
 `upstream.token_failed` and logged). The access token, the refresh token and the client secret
-are each `broker.MarkOpened` and in the redactor. A mint failure is `errTokenMint` as for
-PAMvMCP Phase 27, so the callers' 401 retry and `upstream.token_failed` apply unchanged.
+are each `broker.MarkOpened` and in the redactor. A mint failure is `errTokenMint` as for an `oauth_client`, so the callers' 401 retry and `upstream.token_failed` apply unchanged.
 `list_credentials` leaves out other people's logins (`isLoginOf`). `pinUpstream` takes `{user,
 issuer?}` on a `UserLogin` target, the issuer resolved as for a start (`upstreamClientFor`).
 
@@ -1412,10 +1407,10 @@ window's last moment is not deleted from under its completion (gap G57).
 
 ### 2.33 The person behind a session, by who they are (`api/user_subjects.go`, `broker/park.go`) ✅
 
-PAMvMCP Phase 47 (§2.31) names the human behind a session by the token's `sub` and four-eyes compared
-that string with a the agent broker username. An identity provider whose subjects are opaque ids never
+§2.31 names the human behind a session by the token's `sub` and four-eyes compared
+that string with an agent broker username. An identity provider whose subjects are opaque ids never
 issues a `sub` that equals a username, so the person was in the record and in policy and could
-still approve the call they asked for. PAMvMCP Phase 50 lets an administrator say who a subject is.
+still approve the call they asked for. An administrator can say who a subject is.
 
 **The binding** (`store.UserSubject`, §2.2). `POST /api/users/{id}/subjects` (`bindUserSubject`,
 `manage_users`): `issuer` must satisfy `opts.Issuers().UserDelegation` (a binding under any
@@ -1472,12 +1467,12 @@ refusal after the spend, §2.23). An unbinding counts the same way.
 **Limits, stated.** A binding is an administrator's statement; the agent broker never sees the person
 authenticate at the identity provider. A call parked before the upgrade is judged by the name
 alone. Bindings of an issuer later removed from the issuers file stay listed and match
-nothing. Migration `0034`, two routes, two actions, no env var. (PAMvMCP Phase 52 lets the human prove a
+nothing. Migration `0034`, two routes, two actions, no env var. (§2.34 lets the human prove a
 binding, §2.34.)
 
 ### 2.34 A binding proven by signing in (`api/signin.go`, `internal/signin`) ✅
 
-PAMvMCP Phase 50's binding is an administrator's statement. A human proves one by signing in at the
+An administrator's binding is a statement. A human proves one by signing in at the
 identity provider in the browser they are signed on to the console with; the subject of the ID
 token is bound to them as proven. An issuer can then require the proof of whoever decides its
 users' calls.
@@ -1504,7 +1499,7 @@ the `id_token`; no error carries the code, the verifier or the secret.
 
 **The start** (`POST /api/me/subjects/prove`, `startProof`). A human with a row, never the
 bootstrap principal. A state `psi1.<nonce>.<mac>` (`stateMAC(signinStateLabel, nonce)` under
-`Options.OAuthStateKey`, the key of PAMvMCP Phase 48 under a label of its own); the PKCE verifier and the
+`Options.OAuthStateKey`, the login key of §2.32 under a label of its own); the PKCE verifier and the
 OpenID nonce are MACs of the nonce under two more labels, stored nowhere. 32 random bytes are the
 browser's half, set as the cookie `cookieFor("pamvmcp_signin", state)` (`signinCookieFor`; one per sign-in, gap G64: `HttpOnly`,
 `SameSite=Lax`, `Path=/api/signin/callback`, `Secure` when the public address is https, ten
@@ -1542,14 +1537,12 @@ Sign-in* (`prove()`: the POST, then `location.assign` to the provider), and *(pr
 *(stated)* beside each subject on Work with Users.
 
 **Limits, stated.** The agent broker sees subjects, not people: two accounts at one provider are two
-subjects. A proof is as good as the browser that holds the the agent broker key. A call parked with no
-issuer, before PAMvMCP Phase 50, is not subject to the requirement. Migration `0036`, two routes, two
+subjects. A proof is as good as the browser that holds the agent broker's key. A call parked with no issuer is not subject to the requirement. Migration `0036`, two routes, two
 actions, no env var.
 
 ### 2.35 An OAuth client by the rules of MCP 2026-07-28 (`internal/clientkey`, `api/client_key.go`, `api/scope_challenge.go`) ✅
 
-PAMvMCP Phase 56 holds the logins of §2.32 and the sign-ins of §2.34 to the client rules of
-MCP 2026-07-28.
+The logins of §2.32 and the sign-ins of §2.34 follow the client rules of MCP 2026-07-28.
 
 **The client, in order** (`beginLogin`). `loginInput.Registration` is `""`, `metadata` or `dcr`
 (`clean`: anything else, or a registration beside a named client, is 400). The kinds are
@@ -1637,8 +1630,6 @@ doubles:
 
 ### 2.36 Ending a session from outside (`api/run_stop.go`, `api/signals.go`, `jwtid/set.go`) ✅
 
-PAMvMCP Phase 57.
-
 **A stop for one run.** `POST /api/runs/{session}/stop {reason}` (`approve`, `stopRun`):
 - refuses an empty reason or one over 500 runes (400);
 - refuses a run with no chain rows (404);
@@ -1711,13 +1702,10 @@ Migration `0041_run_stop_signals`: `stopped_runs`, `subject_signals` and `spent_
 `RunStopStore` (`StopRun`, `GetStoppedRun`, `ListStoppedRuns`, `UnstopRun`) and `SignalStore`
 (`SpendSET`, `ForgetSET`, `SweepSpentSETs`, `RevokeSubjectBefore`, which only moves forward,
 `SetSubjectDisabled`, `PurgeSubject`, which nothing undoes, and `GetSubjectSignal`). Storetest
-`runStop` and `signals`; pgstore `Reset` now also truncates `modern_runs` (PAMvMCP Phase 55's, missed
-then) and the three new tables. `jwtidtest`: `SET`, `SETClaims` (`Iss`, `Typ`, `Extra`) and
+`runStop` and `signals`; pgstore `Reset` now also truncates `modern_runs`  and the three new tables. `jwtidtest`: `SET`, `SETClaims` (`Iss`, `Typ`, `Extra`) and
 `SignalAbout`. Two routes, three actions, no env var.
 
 ### 2.37 Plans, and policy asked again at the approval (`broker/plan.go`, `api/tool_plan.go`) ✅
-
-PAMvMCP Phase 58.
 
 **Asking.** `request_plan {purpose, minutes, steps: [{tool, args}]}` is registered like any
 native tool (`planTool`, a `RawSchemaTool`) and reaches `ProcessCall`. After the schema and
@@ -1799,8 +1787,6 @@ TEXT[]`, a partial index on open steps). `PlanStore` (`CreatePlan`, `GetPlan`, `
 truncates both. One native tool, one action, one row field, no env var.
 
 ### 2.38 What each agent uses (`internal/activity`, `api/activity.go`, `api/idle.go`) ✅
-
-PAMvMCP Phase 59.
 
 **The map.** `activity.Build(evs, since, until)` groups the chain rows of the call actions
 (requested, executed, denied, failed, stopped, withdrawn, pending, resumed, and the approval
@@ -1887,8 +1873,6 @@ truncates `agent_usage`. Two routes, one admin tool, one console screen, two act
 vars.
 
 ### 2.39 No standing credential for Kubernetes or SQL Server (`k8s/tokenrequest.go`, `mssqlexec/ephemeral.go`, `api/pending_drops.go`) ✅
-
-PAMvMCP Phase 60.
 
 **Kubernetes.** `store.CredK8sTokenRequest`: `Username` the minting service account, the vaulted
 secret its token, `Template` the service account each call runs as, `namespace/name`
@@ -2444,7 +2428,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `grant.jit_issued` / `grant.released` | under the agent: `target:` `agent:` `id:` `minutes:` `expires_at:` `granted_by:"…"` `justification:"…"` / `target:` `agent:` |
 | `grant.expired` | actor `system`, written by the minute sweep: `target:` `agent:` `id:` `granted_by:"…"` `expires_at:` |
 | `user.create` / `user.rotate` / `user.delete` | humans; `user.delete` carries `user:` `role:` and, when the human was bound to subjects, `subjects_unbound:` |
-| `user.subject_bound` / `user.subject_unbound` | actor is the administrator; `user:` (the the agent broker username), `id:`, `binding:`, `issuer:` and `subject:` (both quoted, bounded), and on `unbound` `bound_by:`. Written through `mustAudit` after the store's change, which is undone when the trail is down (503). OCSF API Activity, Create and Delete |
+| `user.subject_bound` / `user.subject_unbound` | actor is the administrator; `user:` (the agent broker username), `id:`, `binding:`, `issuer:` and `subject:` (both quoted, bounded), and on `unbound` `bound_by:`. Written through `mustAudit` after the store's change, which is undone when the trail is down (503). OCSF API Activity, Create and Delete |
 | `user.subject_proven` | actor is the human who proved; `user:`, `id:`, `binding:`, `issuer:`, `subject:` (quoted, bounded), `outcome:created|upgraded|again|replaced`, `via:signin`, and for a replacement `replaced_user:` and `replaced_binding_by:`. Written through `mustAudit` after the store's change, which `RestoreUserSubject` undoes when the trail is down. OCSF API Activity, Update |
 | `signin.refused` | a sign-in that proved nothing. Before the spend (a forged, spent or expired state) under `anonymous`, `ip:` and `reason:`, at most once a minute per address; after it under the human, `user:`, `issuer:`, `ip:` and `reason:` (`another-browser`, `consent: …`, `exchange: …`, `id-token: …`, `proven-by-another: …`, `issuer-gone`, `discovery: …`, `store: …`, and `issuer: …`, quoted, bounded, never the code or a token). An OCSF finding |
 | `auth.denied` | a request refused for a missing capability |
@@ -2452,7 +2436,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 | `broker.tool_call.executed` / `.denied` / `.pending_approval` / `.failed` | the outcome, spelled once in `broker`; the primary trail adds `owner:`, `rule:`, `reason:`, `via:mcp`; `executed` on the chain adds the full `result_sha256:` + `result_bytes:` and,, `redactions:N` (always, zero included); every row carries `args_sha256:` |
 | `broker.result.redacted` | secret-shaped values were removed from a result before the agent saw it; actor is the agent; `call:`, `tool:`, `redactions:`; alerted under the same type. The scrubbed value is never recorded |
 | `broker.plan.ended` | chain and trail, actor is the agent: an approved plan its agent ended with its resume token (`withdraw_call`); `plan:`, `purpose:` (quoted, bounded), `unspent:` (steps that needed a human and did not run), the actor chain, `user:`, `session:`. Every row of a call that spent a step carries `plan:"<plan>#<step>"` beside `approver:` |
-| `broker.tool_call.withdrawn` / `.resumed` | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) Since PAMvMCP Phase 61 (G73) a `.resumed` row names the call's own `args_sha256`, kept in its sealed outcome, and no `args:` summary. |
+| `broker.tool_call.withdrawn` / `.resumed` | the agent cancelled / collected; `.pending_approval` and `.resumed` carry `resume_jti:` (a prefix of the token's hash, never the token) Since G73 was closed, a `.resumed` row names the call's own `args_sha256`, kept in its sealed outcome, and no `args:` summary. |
 | `broker.tool_call.stopped` | chain and trail, actor is the agent; a call an operator's stop refused. The engaged kill switch: the agent is told `denied`, the row is no policy verdict, and the risk score, the per-minute rate, run denial counts and policy replay do not count it, and no denial alert fires (gap G41). A disabled target: the row follows the call's `requested`, the agent is told `failed: agent not authorized for target` (or the tool's own absent-target refusal) and the row's `reason:` is `target <name> is disabled: <reason>`; the risk score does not count it (§2.30) |
 | `broker.approval.granted` / `.refused` / `.denied` / `.expired` | human decisions; primary trail actor is the human (`call:`, `approve:`; on a decision `tool:`, `agent:`, `status:`; on a refusal `reason:not-an-approver\|four-eyes\|agent-invalid\|kill-switch\|four-eyes-unchecked\|approver-unproven`; `four-eyes-unchecked`: who the call was made for, or whether the approver has proven a subject, could not be read, nothing was decided; `approver-unproven`: the issuer requires a proven approver and this one is not); chain actor is the agent with `decider:` and `args_sha256:`. The granted/denied append is fail-closed: unwritable → 503, nothing runs. Since gap G53 a decision whose sealed outcome could not be stored (three attempts) carries `outcome:unstored`, is alerted and answers 503: the decision stands and an approved call ran, but the agent cannot collect it (`broker.ErrOutcomeUnstored`) |
 | `command.blocked` | the command guard refused; `target:`, `tool:`, `pattern:`, `command:` (quoted, bounded); actor is the agent. For `tool:winrm_exec` `pattern:` is the deny-list pattern that matched the command or its lower-cased form, or `builtin:<construct>` for a Windows evasion the agent broker refuses itself |
@@ -2623,7 +2607,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 31. A `k8s_*` call reaches only its target's API server, under the target's CA, with no
     environment proxy and no redirect followed; only a namespace every holder's live grant on
     the target names, checked before the service-account token is opened; only through a path
-    The agent broker builds from its fixed table and names that passed their rule, so no argument is a
+    the agent broker builds from its fixed table and names that passed their rule, so no argument is a
     path, a verb or a subresource: the verbs are GET and the one restart PATCH, the one
     subresource is `pods/log`, and secrets, exec, attach, port-forward and proxy have no path;
     the token is in no result, trail row, chain row or error.
@@ -2745,7 +2729,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     collected. A stop the trail cannot record is taken back.
 48. An identity provider's word is taken only from that provider, once. A Security
     Event Token acts only when it is signed by the issuer's own keys, typed as one, for
-    The agent broker's audience, recent, and not spent; and a SET is never taken for an access token. A
+    the agent broker's audience, recent, and not spent; and a SET is never taken for an access token. A
     revocation refuses the tokens from before it and never the ones after; a purged subject
     never comes back.
 49. A plan never widens what policy allows. A step runs without a human only when
@@ -2831,7 +2815,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - `broker.TestApprovalFlow` (gates, four-eyes incl. admin owner, poll, single spend, foreign agent, deny, withdraw, revalidate, sweep, chain actions) and `api.TestHumanInTheLoop` through both transports. ✅
 - `mcp.TestClient` (plaintext refused, bad scheme, initialize/list/call, upstream isError, SSE form, bad bearer 401, close); `broker.TestRawSchemaValidation`; `api.TestUpstreamGateway` end to end (kinds, one credential, 502 before credential, pin + skip, listing narrowed, bearer seen upstream, schema before policy, deny, rug pull refused/hidden/audited, re-pin). ✅
 - `web.TestHandlerNonce` (placeholder rewritten, nonce in header = nonce in body, fresh per request, `default-src 'none'`), `web.TestConsoleScriptParses` (node), `api.TestConsoleServedOnAdminOnly`. ✅
-- `storetest` (10 cases at PAMvMCP Phase 7; one more per store-touching phase since) via `memstore.TestContract` always and `pgstore.TestContract` when
+- `storetest` (one case per store area) via `memstore.TestContract` always and `pgstore.TestContract` when
   `PAM_TEST_DATABASE_URL` is set (CI's Postgres service; locally a throwaway PostgreSQL 18). ✅
 - `ratelimit`, `alert` (delivery, non-blocking on a dead endpoint), `ocsf` (classification), `api.TestVolumeControlsAndAlerts`, `api.TestChainVerificationEndpoints`; `storetest` gains the budget count case. ✅
 - `api.TestCallerStringsBounded`, `TestBatchInitializeOnLiveSessionRefused`, `TestOwnerStoredCanonically`, `TestApprovalRowsNameTheAgent`; `broker.TestToolNameShapeRefused`, `TestPendingRowFailsClosed`, the tuple-`items` case in `TestRawSchemaValidation`; `mcp.TestClientBounded`, `TestContainsMethod`; `main.TestHTTPServerTimeouts`. ✅
@@ -2856,12 +2840,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - `api.TestApprovalLinks` (the card names bob and dave only, not the owner named by the rule, an auditor in the group or another group's approver; one `approval.links_issued`; GET as HTML and JSON decides nothing; a forged MAC, another call's path, a token never minted, no token and a signed expired row are one 404, recorded once; a denial without a reason 400 and the kill switch 409 leave the link usable; bob's POST runs the command once on `sshtest`, the agent collects it, trail and chain name bob and the reason; both links dead afterwards, none left in the store), `TestApprovalLinkDenyAndRevokedApprovers` (a JSON denial reaches the agent with its reason; a deleted approver 403, one moved out of the group 403 `not-an-approver`, the call still parked; the reinstated human's spent link 404), `TestApprovalLinkAcrossReplicas` (four simultaneous clicks on two replicas, five calls: one decision each), `TestApprovalLinksOff`, live `TestApprovalLinksAcrossReplicasPostgres`; `alert.TestRenderJSONUnchanged` (the four-field payload byte for byte), `TestRenderSlack` (block order, no `mrkdwn`, escaped fallback, one button per approver), `TestRenderTeams` (envelope, escaped markdown, `Action.OpenUrl`s), `TestParseFormatAndClip`, `TestWebhookSlackSigned`; `config.TestApprovalLinksConfig`; storetest `approvalLinks`. A probe that skips the spend fails `TestApprovalLinkDenyAndRevokedApprovers`.
 - `api.TestRotateSSHPassword` (host and vault move together, the old password stops logging in, only the password command ran, the agent's next `ssh_exec` works, a second rotation; nothing in responses, trail, chain or logs), `TestRotateSSHFailures` (refused change `unchanged`, unusable change `rolled_back` over the held session, stuck change `unknown`), `TestRotateVaultFailureRollsBack` (a failing and a conflicting vault swap put the host back), `TestRotateRefusals` (kinds 409, approver/auditor 403, agent key 401, a held rotation makes the second 409, a foreign live lease 409, a lapsed one taken over and freed), `TestRotationReview`, `TestRotationPasswordShape`, live `TestRotationPostgres` (SCRAM on record, `db_query` after, `CONNECTION LIMIT 1` put back); `review.TestRotationRule`; `config.TestRotationSettings`; `ocsf`; storetest `credentialRotation`. A probe that skips the fresh-login proof fails `TestRotateSSHFailures` and `TestRotationPostgres`.
 - `dbexec.TestEphemeralNames` (role names from call ids and random otherwise, the application name keeps the id within 63 bytes, template shapes and the `pg_` refusal, passwords and the SCRAM verifier's form and salt, bad names refused before connecting), `dbexec.TestQueryJITEphemeral` (live: a LOGIN INHERIT member of the template only, connection limit 1, VALID UNTIL inside the window, a SCRAM verifier and not the password in `pg_authid`; template-bounded reads; the wrong password refused; `pg_stat_activity` names agent and call during a sleep; the drop ends a lingering session, hands a created table to the template and leaves no role, which cannot log in again; an unknown template, a template without ADMIN and a wrong administrative password each leave no role), `api.TestEphemeralCredential` (the create rules, the template listed and audited and never the secret, the agent sees the template, picks by it, cannot pick the administrative login; connection-free refusals mint nothing), `api.TestDBQueryEphemeral` (live through `/mcp`: read, refused read, SQL error, write and slow read each run as `pam_<call id>` with `pamvmcp:bot:<call id>` and are gone after; the created table belongs to the template; the administrative login switched off mid-statement → `db.role_drop_failed` under `system` + alert, the call executed, the leftover's VALID UNTIL inside the window; neither password in a response, the trail, the chain, an alert or the API), `broker.TestCallIDOf`, storetest `credentialTemplate`. ✅
-- PAMvMCP Phase 69 (the review of PAMvMCP Phases 62–68, gaps G75–G78):
+- The review that found G75–G78:
   - `api.TestAnOutageIsNotTheAgentsRisk` (G75), the forged-failure part of
     `TestMissingLoginIsElicited` (G76), `netguard.TestIPv6RangesThatAreNobodysInternet` (G77),
     `api.TestAProofIsHeldToTheServersOwnAddress` and `config.TestMCPURL` (G78). Each fails on
     the code before its fix.
-- PAMvMCP Phase 68:
+- An external decision point:
   - `authzen.TestEvaluate`, `TestWithoutMetadata`, `TestAnswersThatAreNoDecision`,
     `TestMetadataRefusals`, `TestDecisionPointURL`, over `authzentest`.
   - `config.TestAuthZENConfig`.
@@ -2871,7 +2855,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     approval; a plan and its steps), `TestNoAnswerRefuses`, `TestArgumentsToTheDecisionPoint`.
   - Fifty-eight mutation probes, each failing a named test.
   - Not covered by a test: the lines of main that build the client from the configuration.
-- PAMvMCP Phase 67:
+- Approvals on the approver's phone:
   - `ciba.TestBackchannelRoundTrip`, `TestHintForms`, `TestAskRefusals`,
     `TestDiscoveryRefusals`, `TestBackchannelIDTokenRefusals`, `TestBackchannelDeclaration`,
     `TestBindingMessage`, over `jwtidtest`'s provider (`Backchannel`, `Answer`, `AnswerAs`,
@@ -2887,7 +2871,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
   - Seventy-four mutation probes, each failing a named test. One more was equivalent (the
     row's take before `Decide`, behind `Decide`'s own claim) and was dropped.
   - Not covered by a test: main's two-second ticker.
-- PAMvMCP Phase 66:
+- Parked calls as MCP Tasks:
   - `mcp.TestTasksExtensionOnTheWire`, `TestElicitsURL`.
   - `api.TestParkedCallAsATask` (parks, polls, is decided and completes; the result once; a
     client without the extension gets `pending_approval` and `-32021`; a task id is useless to
@@ -2895,7 +2879,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     (no task methods in a session; a plan as a task), `TestMissingLoginIsElicited`.
   - Twenty-eight mutation probes, each failing a named test; four more were equivalent, each
     behind a second guard, and were dropped.
-- PAMvMCP Phase 65:
+- Credentials that are not bearers:
   - `dpop.TestVerify` (twenty-five ways a proof is off); `jwtid.TestThumbprintAndPublicJWK`,
     `TestTokenConfirmation`.
   - `api.TestKeyAgentBoundToAProofKey` (the copied key alone, as a bearer, with another key's
@@ -2906,7 +2890,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     delegated bearer, the what-if and the rehearsal).
   - storetest `proofs` (fifty presentations of one proof, one accepted). Forty-seven mutation
     probes, each failing a named test.
-- PAMvMCP Phase 64:
+- Policy across calls:
   - `policy.TestSeparationOfDuties`, `TestMonitorRules`, `TestBudgetAndTaintOnTheDecision`,
     `TestAcrossCallsRefusedAtLoad`.
   - `broker.TestAcrossCallsFailClosed` (the record, the budget, the taint and the run's state
@@ -2918,7 +2902,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     `TestTaintedRunNeedsAHuman` (both protocol eras).
   - `activity.TestProposeCarriesPolicyAcrossCalls`; storetest `across` (a hundred racing uses
     of ten). Forty-seven mutation probes, each failing a named test.
-- PAMvMCP Phase 63:
+- Fetches that cannot be turned inward:
   - `netguard.TestClass`, `TestCheck` (what each kind of target may be told to reach),
     `TestNormalizeHost`, `TestNothingIsSentWhenRefused` (a live server sees no connection),
     `TestTheConnectionIsPinned` (a name that answers differently later is asked once).
@@ -2930,7 +2914,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     host reached by its checked address), `TestOAuthClientWithAKeyHoldsNoSecret`,
     `TestScopeStepUp` (the growth rows). storetest `credentialOAuth`. Forty-two mutation
     probes, each failing a named test.
-- PAMvMCP Phase 62:
+- Tokens read exactly:
   - `jwtid.TestOnlyAccessTokensAreBearers`, `TestCritIsRefused`, `TestActorsReadWhole` (two
     vendors' token shapes, the depth and size bounds, `may_act` unread), `TestSPIFFEBundle`
     (the X.509 authority and the plain signing key of the same bundle verify nothing; no `iss`
@@ -2947,7 +2931,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
   (G70), `TestApprovalHeldToItsTool` (G71), `TestMSSQLLoginTheSweepCannotDropIsSaid` (G72),
   `TestIncidentApprovalBoundToItsArguments` (G73), each failing on the code before;
   `TestIncidentDelayedRugPull`, `TestIncidentPoisonedResult`; storetest `parkedCalls` and `plans`.
-- PAMvMCP Phase 60:
+- No standing credential for Kubernetes or SQL Server:
   - `api.TestKubernetesTokenPerCall` (the minting token only mints and reads nothing; a token
     per call, ten minutes, recorded with its call, scrubbed from a log that echoes it, refused
     after its life) and `TestKubernetesTokenUnrecordedNotUsed`.
@@ -2958,7 +2942,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     `pendingDrops`.
 
   Fourteen mutation probes.
-- PAMvMCP Phase 59:
+- What each agent uses, and the least that would do:
   - `api.TestActivityMap`: each call once, by target, tool, rule and outcome, as the chain
     holds them; privilege by reach; unused tools; `pam___activity`; bad periods.
   - `TestLeastPolicy`: rehearsed on its own record, nothing changes; never-done calls refused;
