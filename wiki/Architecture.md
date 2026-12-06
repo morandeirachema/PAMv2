@@ -25,7 +25,7 @@ flowchart TB
         saudit["Audit trail"]
     end
 
-    subgraph broker["pamvmcp"]
+    subgraph broker["pam-broker"]
         mcp["MCP front door /mcp"]
         pol["Policy · approvals"]
         tools["Tools<br/>ssh_exec · db_query · http_call · k8s_* · winrm_exec"]
@@ -103,7 +103,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant A as Agent
-    participant B as pamvmcp
+    participant B as pam-broker
     participant H as Human approver
     participant T as Target
     A->>B: tools/call ssh_exec {target, command}

@@ -155,7 +155,7 @@ flowchart TB
 | | The server | The agent broker |
 |---|---|---|
 | **Came from** | PAMv1, last release v0.0.82, 316 phases | PAMvMCP, last release v0.1.70, 69 phases |
-| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pamvmcp`; Phase 1 renames it `pam-broker` |
+| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` (until Phase 1, `pamvmcp`) |
 | **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `agentbroker/internal/` (38 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; its own smaller agent broker serves agents too ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
