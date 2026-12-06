@@ -16,7 +16,9 @@ authoritative version, with each phase's scope and its "done when", is
 | Both git histories and all 159 release tags are preserved | A published image for the agent broker |
 
 The server is at **v0.0.82**, the agent broker at **v0.1.70**: their last releases as PAMv1 and
-PAMvMCP.
+PAMvMCP. **Phase 1 is under way:** the images, the chart, the Kubernetes objects and the agent
+broker's binary (`pam-broker`) carry PAMv2's names, the release pipeline publishes both
+programs, and the phase ships with the tag `v0.1.0`.
 
 ## The phases
 
@@ -25,7 +27,7 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | Phase | What | Status |
 |---|---|---|
 | 0 | **One repository.** Both histories, one Go module, one CI, one set of product documents | ✅ Shipped |
-| 1 | **One name, first release.** Images, chart and binaries named for PAMv2; a signed release of both programs | Planned |
+| 1 | **One name, first release.** Images, chart and binaries named for PAMv2; a signed release of both programs. Under way: ships with the tag v0.1.0 | Planned |
 | 2 | **One vault.** The agent broker adopts the server's envelope encryption and its key providers | Planned |
 | 3 | **One store.** One PostgreSQL schema and one migration history | Planned |
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | Planned |

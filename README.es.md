@@ -50,8 +50,10 @@ español.
   completas en este repositorio.
 - **Estado.** La fase 0 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI. Los dos programas siguen ejecutándose por separado, el servidor en la
-  v0.0.82 y el bróker de agentes en la v0.1.70; las fases siguientes los funden en uno. Aún no
-  se ha publicado nada con el nombre PAMv2.
+  v0.0.82 y el bróker de agentes en la v0.1.70; las fases siguientes los funden en uno. La
+  fase 1, la primera versión (v0.1.0), está en marcha: las imágenes, el chart y los binarios ya
+  llevan los nombres de PAMv2, y una sola etiqueta publica los dos programas. Se da por
+  entregada cuando esa etiqueta se publique; aún no se ha publicado nada con el nombre PAMv2.
 - **Pruébalo.** Cada programa arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
 - **Sigue leyendo.** La [wiki](https://github.com/morandeirachema/PAMv2/wiki) para una visita
@@ -83,7 +85,7 @@ solicitante no puede modificar.
 
 | | Personas | Agentes de IA |
 |---|---|---|
-| **Programa** | `pam-server` | `pamvmcp` |
+| **Programa** | `pam-server` | `pam-broker` |
 | **Unidad de privilegio** | Una sesión: un flujo interactivo en el que escribe una persona | Una llamada a una herramienta: tipada, acotada, decidida de una en una |
 | **Cómo se conecta** | `ssh`, un navegador, `psql`, operaciones al estilo de `kubectl`, RDP y VNC en la consola | Cualquier cliente MCP, por HTTP |
 | **Quién decide** | Roles, perfiles a medida, cajas fuertes, aprobaciones, franjas horarias, MFA | Una política sobre quién llama, qué herramienta y con qué argumentos; una regla puede exigir a una persona |
@@ -99,7 +101,7 @@ flowchart LR
     subgraph pamv2["PAMv2"]
         direction TB
         server["<b>pam-server</b><br/>pasarela de sesiones · bóveda · rotación<br/>aprobaciones · consola 5250 · API REST"]
-        broker["<b>pamvmcp</b><br/>puerta MCP · política · aprobaciones<br/>auditoría encadenada · pasarela a otros MCP"]
+        broker["<b>pam-broker</b><br/>puerta MCP · política · aprobaciones<br/>auditoría encadenada · pasarela a otros MCP"]
         db[("PostgreSQL<br/>hoy, una base de datos cada uno")]
         server --- db
         broker --- db
@@ -134,7 +136,7 @@ programas funcionando.
 
 Detalles: **[el servidor](docs/SERVER.es.md)**.
 
-### Para agentes de IA: `pamvmcp`
+### Para agentes de IA: `pam-broker`
 
 | Área | Qué hace |
 |---|---|
@@ -151,8 +153,12 @@ Detalles: **[el bróker de agentes](agentbroker/README.md)**.
 Para que nadie lo dé por hecho:
 
 - Los dos programas no comparten bóveda, base de datos, usuarios ni auditoría.
-- La imagen publicada del servidor sigue siendo `ghcr.io/morandeirachema/pamv1:0.0.82`. El
-  bróker de agentes no tiene imagen publicada: se construye desde este repositorio.
+- Aún no hay nada publicado con los nombres de PAMv2. Los manifiestos fijan
+  `ghcr.io/morandeirachema/pamv2:0.1.0` y `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, que
+  publica la versión v0.1.0; hasta entonces, la última imagen publicada del servidor es
+  `ghcr.io/morandeirachema/pamv1:0.0.82`, y la del bróker de agentes se construye desde este
+  repositorio. Un despliegue hecho con los nombres antiguos se traslada como explica
+  [deploy/UPGRADING.md](deploy/UPGRADING.md).
 - El servidor contiene además un bróker de agentes propio, más pequeño, anterior a la fusión.
   La hoja de ruta lo sustituye por el del bróker de agentes.
 - Nadie ajeno al proyecto ha auditado PAMv2. Las [autoauditorías](docs/SECURITY-GAPS.md)
@@ -231,10 +237,10 @@ ssh -p 2222 root@web-01@localhost
 
 ```bash
 cd agentbroker
-go build ./cmd/pamvmcp
-export PAM_MASTER_KEY=$(./pamvmcp -genkey) PAM_API_KEY=change-me-to-16-plus-chars \
+go build ./cmd/pam-broker
+export PAM_MASTER_KEY=$(./pam-broker -genkey) PAM_API_KEY=change-me-to-16-plus-chars \
        PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
-./pamvmcp           # consola, API REST y la puerta MCP en :8080
+./pam-broker        # consola, API REST y la puerta MCP en :8080
 ```
 
 Crea un agente y concédele un destino (el [manual](agentbroker/docs/MANUAL.md) lo recorre paso
@@ -251,7 +257,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | Fase | Qué | Estado |
 |---|---|---|
 | 0 | **Un repositorio.** Las dos historias, un módulo de Go, una CI, una documentación de producto | ✅ |
-| 1 | **Un nombre, primera versión.** Imágenes, chart y binarios con el nombre de PAMv2; una versión firmada de los dos programas | Planificada |
+| 1 | **Un nombre, primera versión.** Imágenes, chart y binarios con el nombre de PAMv2; una versión firmada de los dos programas. En marcha: se entrega con la etiqueta v0.1.0 | Planificada |
 | 2 | **Una bóveda.** El bróker de agentes adopta el cifrado de sobre del servidor y sus proveedores de claves | Planificada |
 | 3 | **Un almacén.** Un esquema de PostgreSQL y una historia de migraciones | Planificada |
 | 4 | **Una identidad.** Los mismos usuarios, roles e inicio de sesión para los dos programas | Planificada |

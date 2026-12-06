@@ -45,8 +45,10 @@ target and never the requester, and every action leaves a record the requester c
   repository, whole.
 - **Status.** Phase 0 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
   one CI. The two programs still run separately, the server at v0.0.82 and the agent broker at
-  v0.1.70; the phases that follow merge them into one. Nothing has been released under the
-  PAMv2 name yet.
+  v0.1.70; the phases that follow merge them into one. Phase 1, the first release (v0.1.0), is
+  under way: the images, the chart and the binaries now carry PAMv2's names, and one tag
+  publishes both programs. It ships when that tag is published; nothing has been released
+  under the PAMv2 name yet.
 - **Try it.** Each program runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
   the [documentation hub](docs/README.md) for the reference documents.
@@ -79,7 +81,7 @@ cannot edit.
 
 | | People | AI agents |
 |---|---|---|
-| **Program** | `pam-server` | `pamvmcp` |
+| **Program** | `pam-server` | `pam-broker` |
 | **Unit of privilege** | A session: an interactive stream a person types into | A tool call: typed, bounded, decided one at a time |
 | **How the requester connects** | `ssh`, a browser, `psql`, `kubectl`-shaped operations, RDP and VNC in the console | Any MCP client, over HTTP |
 | **Who decides** | Roles, custom profiles, safes, approvals, time windows, MFA | Policy over caller, tool and arguments; a rule can require a human |
@@ -95,7 +97,7 @@ flowchart LR
     subgraph pamv2["PAMv2"]
         direction TB
         server["<b>pam-server</b><br/>session gateway · vault · rotation<br/>approvals · 5250 console · REST API"]
-        broker["<b>pamvmcp</b><br/>MCP front door · policy · approvals<br/>hash-chained audit · upstream gateway"]
+        broker["<b>pam-broker</b><br/>MCP front door · policy · approvals<br/>hash-chained audit · upstream gateway"]
         db[("PostgreSQL<br/>one database each, today")]
         server --- db
         broker --- db
@@ -130,7 +132,7 @@ programs working.
 
 Details: **[the server](docs/SERVER.md)**.
 
-### For AI agents: `pamvmcp`
+### For AI agents: `pam-broker`
 
 | Area | What it does |
 |---|---|
@@ -147,8 +149,11 @@ Details: **[the agent broker](agentbroker/README.md)**.
 So nobody assumes it:
 
 - The two programs do not share a vault, a database, users, or an audit trail.
-- The server's published image is still `ghcr.io/morandeirachema/pamv1:0.0.82`. The agent
-  broker has no published image: build it from this repository.
+- Nothing is published under PAMv2's names yet. The manifests pin
+  `ghcr.io/morandeirachema/pamv2:0.1.0` and `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, which
+  the v0.1.0 release publishes; until it does, the server's last published image is
+  `ghcr.io/morandeirachema/pamv1:0.0.82`, and the agent broker's is built from this repository.
+  A deployment made under the old names moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
 - The server also contains a smaller agent broker of its own, from before the merge. The
   roadmap replaces it with the agent broker's.
 - No outside party has audited PAMv2. The [self-audits](docs/SECURITY-GAPS.md) record what the
@@ -227,10 +232,10 @@ ssh -p 2222 root@web-01@localhost
 
 ```bash
 cd agentbroker
-go build ./cmd/pamvmcp
-export PAM_MASTER_KEY=$(./pamvmcp -genkey) PAM_API_KEY=change-me-to-16-plus-chars \
+go build ./cmd/pam-broker
+export PAM_MASTER_KEY=$(./pam-broker -genkey) PAM_API_KEY=change-me-to-16-plus-chars \
        PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
-./pamvmcp           # console, REST API and the MCP front door on :8080
+./pam-broker        # console, REST API and the MCP front door on :8080
 ```
 
 Mint an agent and grant it a target (the [manual](agentbroker/docs/MANUAL.md) walks through
@@ -261,7 +266,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | Phase | What | Status |
 |---|---|---|
 | 0 | **One repository.** Both histories, one Go module, one CI, one set of product documents | ✅ |
-| 1 | **One name, first release.** Images, chart and binaries named for PAMv2; a signed release of both programs | Planned |
+| 1 | **One name, first release.** Images, chart and binaries named for PAMv2; a signed release of both programs. Under way: ships with the tag v0.1.0 | Planned |
 | 2 | **One vault.** The agent broker adopts the server's envelope encryption and its key providers | Planned |
 | 3 | **One store.** One PostgreSQL schema and one migration history | Planned |
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | Planned |

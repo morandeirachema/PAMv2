@@ -51,13 +51,16 @@ PostgreSQL only. The in-memory store is for demos and tests.
 
 **Where are the container images?**
 The server's is `ghcr.io/morandeirachema/pamv1:0.0.82`, signed. The agent broker's is not
-published yet; build it from the repository. PAMv2's first release, Phase 1, publishes both
-under one name. See [Deployment](Deployment).
+published yet; build it from the repository. PAMv2's first release, v0.1.0, publishes both:
+`ghcr.io/morandeirachema/pamv2` and `ghcr.io/morandeirachema/pamv2-broker`, which the manifests
+already pin. See [Deployment](Deployment).
 
-**Why are things still called `pamv1` and `pamvmcp`?**
-Phase 0 moved the code without changing what is deployed, so that the move could be checked on
-its own. The Helm chart, the Kubernetes objects and the image keep the name `pamv1`, and the
-agent broker's binary keeps `pamvmcp`, until Phase 1 renames them with a release.
+**Why do some things still say `pamv1` and `pamvmcp`?**
+Phase 1 renamed what is deployed: the images, the Helm chart, the Kubernetes objects, the
+appliance, and the agent broker's binary, now `pam-broker`. What a program writes into data or
+onto the wire kept its old name, because changing it would be a format change with a
+migration. [deploy/UPGRADING.md](https://github.com/morandeirachema/PAMv2/blob/main/deploy/UPGRADING.md)
+lists both.
 
 ## The project
 

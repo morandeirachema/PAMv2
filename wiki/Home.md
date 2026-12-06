@@ -40,7 +40,7 @@ happened. The secret reaches the target and never the requester.
 ```mermaid
 flowchart LR
     person["Person"] -- "session" --> server["pam-server"]
-    agent["AI agent"] -- "tool call" --> broker["pamvmcp"]
+    agent["AI agent"] -- "tool call" --> broker["pam-broker"]
     server -- "credential, just in time" --> targets["Targets"]
     broker -- "credential, just in time" --> targets
     server -. "records" .-> audit[("Audit trail")]
@@ -61,7 +61,7 @@ phase at a time.
 | | Version | Published image |
 |---|---|---|
 | The server, `pam-server` | v0.0.82 | `ghcr.io/morandeirachema/pamv1:0.0.82`, signed |
-| The agent broker, `pamvmcp` | v0.1.70 | none yet: build it from the repository |
+| The agent broker, `pam-broker` | v0.1.70 | none yet: build it from the repository |
 
 ## About this wiki
 
