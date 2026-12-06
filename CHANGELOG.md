@@ -12,6 +12,31 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Documentation, rewritten for PAMv2 (2026-12-06 to 2026-12-07)
+
+Not a phase: no code, schema, setting or route changed.
+
+**Changed**
+
+- **Every living document describes PAMv2 as it is.** The server's documents under `docs/`
+  and the agent broker's under `agentbroker/` are titled for PAMv2, stamped with the release
+  they describe (`Reflects: PAMv2 v0.1.0`), and name the predecessors only as the origin of
+  each program or when citing their phases ("PAMv1 Phase 153", "PAMvMCP Phase 37").
+- **The per-document change logs and phase narration are gone** (about 2,000 rows); each
+  document starts a change log of its own. The old text is in git history.
+- **Both self-audits list what is open, what is accepted and what is deferred**, with every
+  fixed finding as one line of an index: 149 for the server (one still open, CX), 80 for the
+  agent broker (none open).
+- **The predecessors' records are together in [docs/history/](docs/history/PAMv1-ROADMAP.md)**:
+  both roadmaps and changelogs, PAMv1's two dated security audits and PAMvMCP's four research
+  notes, kept as written.
+- Stale claims fixed: three documents still named v0.0.82 as the current release, and the
+  server's list of deferred capabilities named WebAuthn, CIEM analysis and SQL Server, which
+  have shipped.
+
+Still to do: the browser extension, some console screens and some error messages still say
+"PAMv1" in the code itself; the documents quote them as the code writes them.
+
 ## [0.1.0] - 2026-12-06
 
 PAMv2's first release: both programs from one tag, signed and attested. A pre-release, because

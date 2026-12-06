@@ -1,11 +1,10 @@
 # PAMv2 — Architecture
 
-> **PAMv2's own document**, about the product as a whole. The other architecture documents in
-> this directory describe the server alone and still say PAMv1; the agent broker's are in
-> [`agentbroker/docs/`](../agentbroker/docs/README.md). This page says how the two fit together
-> and sends you to the right one for detail.
+> **The product as a whole.** The other architecture documents in this directory describe the
+> server alone; the agent broker's are in [`agentbroker/docs/`](../agentbroker/docs/README.md).
+> This page says how the two fit together and sends you to the right one for detail.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -17,7 +16,7 @@
 |---|---|
 | **What it is** | A Privileged Access Management system for two kinds of requester: **people**, who open sessions, and **AI agents**, which call tools |
 | **The one rule** | No requester ever holds a target's secret. It is opened just in time, server-side, used, and recorded |
-| **Today** | Two programs in one Go module: the **server** (`pam-server`, the code that was PAMv1) and the **agent broker** (`agentbroker/`, the code that was PAMvMCP) |
+| **Today** | Two programs in one Go module: the **server** (`pam-server`) and the **agent broker** (`pam-broker`, under `agentbroker/`) |
 | **They share** | A repository, a module, a CI pipeline and a release (v0.1.0). Not yet a vault, a database, users or an audit trail |
 | **Where it is going** | One program, one store, one identity, one audit trail, one console, in seven phases ([§8](#8-where-it-is-going)) |
 | **Detail** | [§9](#9-where-to-read-more) maps every question to the document that answers it |
@@ -332,4 +331,5 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Audited with the rest of the documentation.** The agent broker is `pam-broker`, both programs ship in v0.1.0, and the predecessors appear only as the origin of each program. |
 | 2026-12-06 | **Written.** PAMv2's first architecture document for the product as a whole: the idea, the context, the trust zones both programs share, the two programs side by side, two requests side by side and the properties they share, the module and its import rule, data and keys, the roadmap's target shape, and a map of the per-program documents. Those documents are unchanged and remain the reference for each program. |
