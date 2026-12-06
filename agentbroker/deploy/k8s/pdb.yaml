@@ -3,9 +3,9 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: pamvmcp
-  namespace: pamvmcp
+  name: pam-broker
+  namespace: pamv2-broker
 spec:
   minAvailable: 1
   selector:
-    matchLabels: { app: pamvmcp }
+    matchLabels: { app: pam-broker }

@@ -136,18 +136,18 @@ A `k8s_token_request` credential mints a token per call through the API server's
 `api.TestKubernetesTokenPerCall` proves it against the in-process API server; CI has no
 cluster, so this runs here, on a kind or k3d cluster:
 
-1. Apply the minting half of `deploy/k8s/target-rbac.example.yaml` (`pamvmcp-minter`, its Role
-   allowing `create` on `serviceaccounts/token` for `pamvmcp-tools` alone, and the RoleBinding).
-2. `kubectl auth can-i list pods --as=system:serviceaccount:pamvmcp-tools:pamvmcp-minter -n payments`
+1. Apply the minting half of `deploy/k8s/target-rbac.example.yaml` (`pam-broker-minter`, its Role
+   allowing `create` on `serviceaccounts/token` for `pam-broker-tools` alone, and the RoleBinding).
+2. `kubectl auth can-i list pods --as=system:serviceaccount:pam-broker-tools:pam-broker-minter -n payments`
    answers **no**, and `kubectl auth can-i create serviceaccounts/token --subresource=token
-   --as=system:serviceaccount:pamvmcp-tools:pamvmcp-minter -n pamvmcp-tools` answers **yes**
-   (for `pamvmcp-tools` only).
+   --as=system:serviceaccount:pam-broker-tools:pam-broker-minter -n pam-broker-tools` answers **yes**
+   (for `pam-broker-tools` only).
 3. Register the cluster as a `k8s` target; vault the minter's token as `{"kind":
-   "k8s_token_request", "username": "pamvmcp-minter", "template": "pamvmcp-tools/pamvmcp-tools"}`;
+   "k8s_token_request", "username": "pam-broker-minter", "template": "pam-broker-tools/pam-broker-tools"}`;
    grant an agent `payments`.
 4. A `k8s_get` runs; the trail has `k8s.token_issued` with the `jti` the API server put in the
    token, and the cluster's audit log shows the request as
-   `system:serviceaccount:pamvmcp-tools:pamvmcp-tools` with that credential id.
+   `system:serviceaccount:pam-broker-tools:pam-broker-tools` with that credential id.
 5. Ten minutes later the token is refused (`kubectl --token=<it> get pods` → 401, if you copied
    it from a debug session; PAMvMCP never shows it).
 

@@ -63,3 +63,42 @@ NAS-Identifier default, the key-wrapping and live-session AAD strings, SSH certi
 (`pamv1:<actor>@<target>`), the probe's SSH request and channel types (`probe@pamv1`), the web
 terminal's subprotocol, the prefix of a just-in-time database role (`pamv1_zsp_`), the
 Kubernetes field manager, Slack action IDs, and the names of exported files.
+
+## The agent broker (`pam-broker`, the code that was PAMvMCP)
+
+| What | Before | From v0.1.0 |
+|---|---|---|
+| Binary | `pamvmcp` (`agentbroker/cmd/pamvmcp`) | `pam-broker` (`agentbroker/cmd/pam-broker`) |
+| Image | none published; the manifests named `ghcr.io/morandeirachema/pamvmcp` | `ghcr.io/morandeirachema/pamv2-broker`, signed and attested |
+| Image entrypoint | `/pamvmcp` | `/pam-broker` |
+| Namespace | `pamvmcp` | `pamv2-broker` |
+| Deployment, ServiceAccount, NetworkPolicy, PodDisruptionBudget | `pamvmcp` | `pam-broker` |
+| Services | `pamvmcp-admin`, `pamvmcp-mcp` | `pam-broker-admin`, `pam-broker-mcp` |
+| Secret, ConfigMap | `pamvmcp-secrets`, `pamvmcp-policy` | `pam-broker-secrets`, `pam-broker-policy` |
+| Label `app` | `pamvmcp` | `pam-broker` |
+| Discovery RBAC; the target-cluster example | `pamvmcp-discovery`; `pamvmcp-tools`, `pamvmcp-minter` | `pam-broker-discovery`; `pam-broker-tools`, `pam-broker-minter` |
+| Compose service | `pamvmcp` | `pam-broker` |
+
+**Scripts and jobs** that run `pamvmcp -rewrap`, `-verify-export`, `-checkpolicy` or `-genkey`
+run `pam-broker` with the same flags. A pod spec that overrides the command with `/pamvmcp`
+must say `/pam-broker`.
+
+**Kubernetes.** The agent broker keeps no state in its namespace: its database is the one
+`PAM_DATABASE_URL` names. To move, create `pam-broker-secrets` in `pamv2-broker` with the same
+values as `pamvmcp-secrets` (the same `PAM_MASTER_KEY` above all), apply `agentbroker/deploy/k8s`,
+check that the new pods are ready, point agents and administrators at the new Services, then
+delete the `pamvmcp` namespace. If you enabled discovery, apply the new `discovery-rbac.yaml`
+too. Service accounts you created in target clusters from the example keep working under the
+names your stored credentials give them.
+
+**Docker Compose.** The database, its user and its volume keep the name `pamvmcp`, so
+`docker compose up --build --remove-orphans` starts `pam-broker` on the same data and removes
+the old `pamvmcp` container.
+
+**What keeps PAMvMCP's name.** As on the server's side, what the agent broker writes into data,
+onto the wire or into other systems keeps `pamvmcp`: the key-derivation and audit-chain labels,
+the evidence pack's format, cookie and OAuth state names, the label and annotation keys
+`pamvmcp.io/agent`, `pamvmcp.io/agents` and `pamvmcp.io/admin` (your namespaces and workloads
+carry them), SQL application names, the SIEM product field and the Sigma rules that match it,
+the MCP `serverInfo` names, and the configuration directory `/etc/pamvmcp` in the image, where
+deployments mount their policy.

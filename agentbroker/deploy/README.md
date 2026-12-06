@@ -12,12 +12,12 @@ is no host install and no appliance; `go build` is for development. The server
 | Option | Choose it when | You get | Start here |
 |---|---|---|---|
 | **In-memory demo** | You want to see it in a minute | One process, nothing kept | [The README's quick start](../README.md#quick-start) |
-| **Docker Compose** | One host | `pamvmcp` and a hardened PostgreSQL 19, the administration listener and the MCP front door on two ports | [`docker/`](docker/README.md) |
+| **Docker Compose** | One host | `pam-broker` and a hardened PostgreSQL 19, the administration listener and the MCP front door on two ports | [`docker/`](docker/README.md) |
 | **Kubernetes** | A cluster | Two replicas behind two Services, a default-deny NetworkPolicy and a disruption budget, applied with `kubectl apply -k` | [`k8s/`](k8s/README.md) |
 
 ```mermaid
 flowchart LR
-    ag["AI agents"] -- "MCP, :8443" --> p["pamvmcp"]
+    ag["AI agents"] -- "MCP, :8443" --> p["pam-broker"]
     hu["Administrators, approvers,<br/>auditors"] -- "REST and console, :8080" --> p
     p --> db[("PostgreSQL")]
     p --> t["Targets<br/>ssh · databases · http · Kubernetes ·<br/>WinRM · upstream MCP servers"]
@@ -29,7 +29,7 @@ flowchart LR
 
 | Value | What it is | How to make it |
 |---|---|---|
-| `PAM_MASTER_KEY` | The vault's root key. It is not in the database: back it up apart from it, because losing it loses every credential | `pamvmcp -genkey` |
+| `PAM_MASTER_KEY` | The vault's root key. It is not in the database: back it up apart from it, because losing it loses every credential | `pam-broker -genkey` |
 | `PAM_API_KEY` | The bootstrap administrator's key, 16 characters or more | `openssl rand -base64 24` |
 | `PAM_DATABASE_URL` | A PostgreSQL database PAMvMCP owns; it migrates its schema at start | Compose brings one; on Kubernetes it is yours to provide |
 | `PAM_POLICY_FILE` | The rules that decide every call. Required while the MCP front door is on; with no rule that matches, a call is denied | Start from [`policy.example.yaml`](policy.example.yaml) |
