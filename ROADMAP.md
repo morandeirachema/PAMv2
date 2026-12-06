@@ -9,7 +9,7 @@ it runs, passes its tests and deploys as code.
 
 The two projects' own roadmaps record everything built before the merge and are kept as they
 were written: [PAMv1, Phases 0–316](docs/history/PAMv1-ROADMAP.md) and
-[PAMvMCP, Phases 0–69](agentbroker/ROADMAP.md).
+[PAMvMCP, Phases 0–69](docs/history/PAMvMCP-ROADMAP.md).
 
 ## Where it starts
 

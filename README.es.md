@@ -278,7 +278,7 @@ anteriores.
 Los dos registros de ese trabajo se conservan tal como se escribieron: la
 [hoja de ruta](docs/history/PAMv1-ROADMAP.md) y el
 [registro de cambios](docs/history/PAMv1-CHANGELOG.md) de PAMv1, y la
-[hoja de ruta](agentbroker/ROADMAP.md) y el [registro de cambios](agentbroker/CHANGELOG.md) de
+[hoja de ruta](docs/history/PAMvMCP-ROADMAP.md) y el [registro de cambios](docs/history/PAMvMCP-CHANGELOG.md) de
 PAMvMCP.
 
 ## Comunidad y soporte

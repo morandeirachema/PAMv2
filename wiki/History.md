@@ -48,7 +48,7 @@ git show pamvmcp/v0.1.70                                              # PAMvMCP'
 | | Roadmap | Changelog |
 |---|---|---|
 | PAMv1 | [Phases 0–316](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-ROADMAP.md) | [v0.10.0 to v0.0.82](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-CHANGELOG.md) |
-| PAMvMCP | [Phases 0–69](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/ROADMAP.md) | [v0.1.0 to v0.1.70](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/CHANGELOG.md) |
+| PAMvMCP | [Phases 0–69](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMvMCP-ROADMAP.md) | [v0.1.0 to v0.1.70](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMvMCP-CHANGELOG.md) |
 
 Both are kept as they were written. They explain why the code is the way it is: nearly every
 phase records the problem that prompted it.

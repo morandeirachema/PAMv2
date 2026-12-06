@@ -89,5 +89,5 @@ Each is described in the roadmap.
 
 The 316 phases of PAMv1 and the 69 of PAMvMCP are on record:
 [PAMv1's roadmap](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-ROADMAP.md),
-[PAMvMCP's roadmap](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/ROADMAP.md).
+[PAMvMCP's roadmap](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMvMCP-ROADMAP.md).
 See also [History](History).

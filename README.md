@@ -291,7 +291,7 @@ git tag -l 'pamv1/*' 'pamvmcp/*'                             # 159 release tags
 
 The two records of that work are kept as they were written:
 [PAMv1's roadmap](docs/history/PAMv1-ROADMAP.md) and [changelog](docs/history/PAMv1-CHANGELOG.md),
-and [PAMvMCP's roadmap](agentbroker/ROADMAP.md) and [changelog](agentbroker/CHANGELOG.md).
+and [PAMvMCP's roadmap](docs/history/PAMvMCP-ROADMAP.md) and [changelog](docs/history/PAMvMCP-CHANGELOG.md).
 
 ## Community and support
 

@@ -6,7 +6,7 @@ and never hands them a credential.</p>
 
 <p align="center">
 <a href="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg"></a>
-<a href="CHANGELOG.md"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.70-2c6d5c.svg"></a>
+<a href="../docs/history/PAMvMCP-CHANGELOG.md"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.70-2c6d5c.svg"></a>
 <a href="../LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 <a href="https://go.dev/"><img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white"></a>
 <a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-2026--07--28%20%2B%20earlier-7c3aed.svg"></a>
@@ -47,7 +47,7 @@ and never hands them a credential.</p>
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
-  [Roadmap](ROADMAP.md).
+  [Roadmap](../docs/history/PAMvMCP-ROADMAP.md).
 
 The status line is held to `CHANGELOG.md`, `ROADMAP.md`, the tool registry and the target kinds
 by `go test ./internal/repodocs`.
@@ -261,8 +261,8 @@ decision point (AuthZEN) be asked about every call PAMvMCP's policy does not den
 permit, and its silence refuses. Phase 69 reviewed that run and closed what it found (four
 gaps, [recorded](docs/SECURITY-GAPS.md)). The run came from a deeper reading
 ([research](docs/RESEARCH-GATEWAYS-STANDARDS-2026-11.md)) and is complete; the
-[roadmap](ROADMAP.md) plans nothing after it.
-**Phases 19–43** are the agentic-PAM plan in the **[roadmap](ROADMAP.md)**, benchmarked on
+[roadmap](../docs/history/PAMvMCP-ROADMAP.md) plans nothing after it.
+**Phases 19–43** are the agentic-PAM plan in the **[roadmap](../docs/history/PAMvMCP-ROADMAP.md)**, benchmarked on
 2026-10-22 against Idira (Palo Alto Networks, the CyberArk estate) and BeyondTrust Pathfinder;
 one tag each.
 
@@ -399,7 +399,7 @@ procedure and applies to this stack's volume too (it mounts at `/var/lib/postgre
 - **[Low-Level Architecture](docs/ARCHITECTURE-LOW-LEVEL.md)**: packages and contracts, wire formats, every `PAM_*` variable, the audit vocabulary, the invariants.
 - **[Security Gaps](docs/SECURITY-GAPS.md)**: the self-audit, every known gap ranked with its status. Read it before trusting anything above.
 - **[Agent Threat Model](docs/AGENT-THREAT-MODEL.md)**: OWASP LLM Top 10, MITRE ATLAS and the MCP-specific threats (tool poisoning, shadowing, confused deputy, session hijack, argument smuggling), each mapped to a control.
-- **[ROADMAP.md](ROADMAP.md)** · **[CHANGELOG.md](CHANGELOG.md)** (PAMvMCP's record, Phases 0–69) · **[CONTRIBUTING.md](../CONTRIBUTING.md)** · **[SECURITY.md](../SECURITY.md)** (PAMv2's, at the repository root)
+- **[ROADMAP.md](../docs/history/PAMvMCP-ROADMAP.md)** · **[CHANGELOG.md](../docs/history/PAMvMCP-CHANGELOG.md)** (PAMvMCP's record, Phases 0–69) · **[CONTRIBUTING.md](../CONTRIBUTING.md)** · **[SECURITY.md](../SECURITY.md)** (PAMv2's, at the repository root)
 
 ## Community and support
 

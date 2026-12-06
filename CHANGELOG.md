@@ -8,7 +8,7 @@ PAMv2 continues two projects. What each released before the merge is in its own 
 kept as it was written:
 
 - **The server**: [PAMv1, v0.10.0 to v0.0.82](docs/history/PAMv1-CHANGELOG.md).
-- **The agent broker**: [PAMvMCP, v0.1.0 to v0.1.70](agentbroker/CHANGELOG.md).
+- **The agent broker**: [PAMvMCP, v0.1.0 to v0.1.70](docs/history/PAMvMCP-CHANGELOG.md).
 
 ## [Unreleased]
 

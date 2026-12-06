@@ -78,7 +78,7 @@ the changelog, back up, replace the image, start. Read the changelog first becau
 when a release changes behaviour:
 [PAMv2](https://github.com/morandeirachema/PAMv2/blob/main/CHANGELOG.md),
 [the server before the merge](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMv1-CHANGELOG.md),
-[the agent broker before the merge](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/CHANGELOG.md).
+[the agent broker before the merge](https://github.com/morandeirachema/PAMv2/blob/main/docs/history/PAMvMCP-CHANGELOG.md).
 
 A PostgreSQL **major** upgrade is not an image bump: a data directory written by one major
 version does not start under the next. Use `pg_upgrade` or dump and restore.

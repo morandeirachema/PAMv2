@@ -8,7 +8,7 @@
 > the agent identity, authorization and security standards (WIMSE, OAuth drafts, AuthZEN,
 > SPIFFE, A2A, OWASP, MITRE ATLAS, CoSAI, NIST). Its code claims were checked against the
 > repository as it stood; where it says Phase 56 is under construction, Phases 56 and 57 have
-> since shipped (v0.1.57, v0.1.58). The phases it led to are in [ROADMAP.md](../ROADMAP.md),
+> since shipped (v0.1.57, v0.1.58). The phases it led to are in [ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md),
 > amendments to Phases 58–61 and "The research run: Phases 62–69". It is not kept in step with
 > the code or the vendors.
 
@@ -243,7 +243,7 @@ The incidents also supply the probes that Phase 61's review should run end to en
 
 ## A ranked plan: a dozen items inside Phases 56–61, then six phases and a review
 
-Value counts a verified gap or a documented market or standards requirement, and how soon either bites. Effort counts the code plus the proofs, in the project's end-to-end style. The reading confirms every planned phase. Phase 57's run stop and Shared Signals answer Idira's revocation and Okta's coming kill switch. Phase 58's plan approval is the deterministic counterpart of Saviynt's declared purpose. Phase 59's activity map answers the BeyondTrust and Idira inventories. Phase 60's per-call credentials go further than Okta's planned vaulting and rotation for databases (SQL Server included) and its just-in-time Kubernetes access for humans ([Okta](https://s205.q4cdn.com/566291348/files/doc_events/2026/Sep/23/Okta-Oktane-2026-Announcements.pdf)), and they match the claims of Idira and Delinea. Nothing read argues for reordering them ([ROADMAP.md](../ROADMAP.md)).
+Value counts a verified gap or a documented market or standards requirement, and how soon either bites. Effort counts the code plus the proofs, in the project's end-to-end style. The reading confirms every planned phase. Phase 57's run stop and Shared Signals answer Idira's revocation and Okta's coming kill switch. Phase 58's plan approval is the deterministic counterpart of Saviynt's declared purpose. Phase 59's activity map answers the BeyondTrust and Idira inventories. Phase 60's per-call credentials go further than Okta's planned vaulting and rotation for databases (SQL Server included) and its just-in-time Kubernetes access for humans ([Okta](https://s205.q4cdn.com/566291348/files/doc_events/2026/Sep/23/Okta-Oktane-2026-Announcements.pdf)), and they match the claims of Idira and Delinea. Nothing read argues for reordering them ([ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md)).
 
 | Rank | What PAMvMCP should do | Evidence | Value | Effort | Where |
 |---|---|---|---|---|---|

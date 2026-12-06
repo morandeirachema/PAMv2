@@ -13,7 +13,7 @@ They are **one Go module** (`github.com/morandeirachema/pamv2`, one `go.mod` at 
 
 **Rules of the merge** (`ROADMAP.md`): both programs work after every phase; of two copies the stronger wins and the weaker is deleted, not flagged off (vault, sign-in, roles and sessions come from the server; policy, MCP, approvals for agents and the audit chain from the agent broker); shared code lives in the root `internal/` and `agentbroker/internal/` only shrinks (Go's `internal` rule enforces the direction: the broker may import the root's packages, never the reverse); a data-format change ships with its migration and a test that reads the old format.
 
-Two records of earlier work are kept as written and are **not** edited: `docs/history/PAMv1-ROADMAP.md` + `docs/history/PAMv1-CHANGELOG.md` (PAMv1's 316 phases; the server's documents cite its phase numbers), and `agentbroker/ROADMAP.md` + `agentbroker/CHANGELOG.md` (PAMvMCP's 69). A phase number in a comment or a document under `docs/` is a PAMv1 phase unless it says PAMv2.
+Two records of earlier work are kept as written and are **not** edited: `docs/history/PAMv1-ROADMAP.md` + `docs/history/PAMv1-CHANGELOG.md` (PAMv1's 316 phases; the server's documents cite its phase numbers), and `docs/history/PAMvMCP-ROADMAP.md` + `docs/history/PAMvMCP-CHANGELOG.md` (PAMvMCP's 69, moved there from `agentbroker/` on 2026-12-06; only their link paths changed). A phase number in a comment or a document under `docs/` is a PAMv1 phase unless it says PAMv2.
 
 Stack is fixed by project decision: **Go + PostgreSQL** (no SQLite). Both management consoles are deliberately austere **AS/400 / IBM 5250 green-terminal** UIs — do not "modernize" them.
 

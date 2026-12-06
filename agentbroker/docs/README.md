@@ -18,7 +18,7 @@
 |---|---|
 | **New / evaluating** | [README](../README.md) → [How it works](HOW-IT-WORKS.md) → [High-Level Architecture](ARCHITECTURE-HIGH-LEVEL.md) → [Agent Threat Model](AGENT-THREAT-MODEL.md) |
 | **Operating agents** (onboard a target, write policy, approve) | [Manual](MANUAL.md) → [High-Level Architecture §5–§7](ARCHITECTURE-HIGH-LEVEL.md) → `deploy/policy.example.yaml` |
-| **Developer / contributor** | [How it works](HOW-IT-WORKS.md) → [Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md) → [ROADMAP](../ROADMAP.md) → [CLAUDE.md](../CLAUDE.md) |
+| **Developer / contributor** | [How it works](HOW-IT-WORKS.md) → [Low-Level Architecture](ARCHITECTURE-LOW-LEVEL.md) → [ROADMAP](../../docs/history/PAMvMCP-ROADMAP.md) → [CLAUDE.md](../CLAUDE.md) |
 | **Auditor / security reviewer** | [Security Gaps](SECURITY-GAPS.md) → [Agent Threat Model](AGENT-THREAT-MODEL.md) → [Low-Level §5 audit vocabulary, §6 invariants](ARCHITECTURE-LOW-LEVEL.md) |
 
 ## The map
@@ -44,7 +44,7 @@ flowchart LR
 | [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) | The engineer's map: packages and contracts, schema, wire formats, the full `PAM_*` table, audit vocabulary, invariants, testing | You are changing it |
 | [SECURITY-GAPS.md](SECURITY-GAPS.md) | The self-audit: every known gap, ranked, with its status | You are judging it |
 | [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) | The threats an agent-only PAM must hold against (OWASP LLM Top 10, MITRE ATLAS, MCP-specific) and the control behind each | You are reviewing its security |
-| [../ROADMAP.md](../ROADMAP.md) · [../CHANGELOG.md](../CHANGELOG.md) | PAMvMCP's record: phases and releases (kept as written; new work is in [PAMv2's roadmap](../../ROADMAP.md)) | You want its history |
+| [../ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md) · [../CHANGELOG.md](../../docs/history/PAMvMCP-CHANGELOG.md) | PAMvMCP's record: phases and releases (kept as written; new work is in [PAMv2's roadmap](../../ROADMAP.md)) | You want its history |
 | [../MAC-MINI.md](../MAC-MINI.md) | The hand-off to the machine that runs Docker: the live suites (SQL Server, PostgreSQL), the container jobs CI also runs, and the one run CI does not make (SQL Server over `verify` or `strict` TLS) | You are verifying what CI cannot |
 
 ## Research notes
