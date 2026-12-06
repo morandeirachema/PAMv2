@@ -112,18 +112,29 @@ What Phase 0 deliberately does **not** do:
 The first artefacts published as PAMv2, so that nothing a user deploys depends on the two
 predecessor repositories.
 
-- The release pipeline builds, signs and attests **both** images, and attaches both programs'
-  binaries, an SBOM and checksums to one GitHub release. The agent broker's image gets what
-  the server's already has: bases pinned by digest, a keyless signature, build provenance.
-- Images, Helm chart, Kubernetes objects and the appliance are named for PAMv2. The agent
-  broker's binary gets a name that sits beside `pam-server` and `pam-agent`.
-- The deploy manifests pin the new release. An upgrade note says what an existing PAMv1 or
-  PAMvMCP deployment has to rename.
+**Under way.** Everything below is in the tree except the release itself: Phase 1 ships when
+the tag `v0.1.0` has published both images and a fresh clone deploys them.
+
+- [x] The release pipeline builds, signs and attests **both** images, and attaches both
+  programs' binaries, an SBOM per image and checksums to one GitHub release. The agent
+  broker's image gets what the server's already has: bases pinned by digest, a keyless
+  signature, build provenance. A tag whose version the manifests do not pin is refused
+  before anything is built.
+- [x] Images, Helm chart, Kubernetes objects and the appliance are named for PAMv2: the images
+  `ghcr.io/morandeirachema/pamv2` and `ghcr.io/morandeirachema/pamv2-broker`, the chart and
+  namespace `pamv2`, the agent broker's namespace `pamv2-broker`. The agent broker's binary
+  is `pam-broker`, beside `pam-server` and `pam-agent`. What a program writes into data or
+  onto the wire keeps its old name: renaming it is a format change, not a rename.
+- [x] The deploy manifests pin the new release, `0.1.0`. An
+  [upgrade note](deploy/UPGRADING.md) says what an existing PAMv1 or PAMvMCP deployment has
+  to rename, what keeps its name, and how to keep the old names instead.
+- [ ] The tag `v0.1.0` is pushed, both images and the release are published, and the
+  manifests pin their digests.
 - **Done when** a fresh clone deploys both programs from published, verifiable PAMv2 images,
   and the README says so.
 
 The version number of that release is the maintainer's decision. It is not `v2.0.0` by
-default: the 2 is already in the name, and the code is alpha.
+default: the 2 is already in the name, and the code is alpha. The maintainer chose `v0.1.0`.
 
 ## Phase 2 — One vault ⬜
 
@@ -246,4 +257,5 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-06 | **Phase 1, under way.** Both programs' images, the chart, the Kubernetes objects, the appliance and the agent broker's binary carry PAMv2's names; the release pipeline publishes both programs; the maintainer chose `v0.1.0`. It ships with that tag. |
 | 2026-12-04 | **Phase 0.** The roadmap is written: where the merge starts, its rules, Phases 0–7, and the open items both predecessors carried. |

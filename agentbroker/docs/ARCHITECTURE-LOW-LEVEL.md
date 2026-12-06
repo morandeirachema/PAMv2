@@ -6,7 +6,7 @@
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
 > view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-05 · Reflects: Phases 0–69 shipped (v0.1.70), and PAMv2's Phase 0, which moved this tree and changed nothing it describes. Items marked
+> Last updated: 2026-12-06 · Reflects: Phases 0–69 shipped (v0.1.70), PAMv2's Phase 1 (the binary is `pam-broker`), and PAMv2's Phase 0, which moved this tree and changed nothing it describes. Items marked
 > *(planned)* describe the contract the build will follow and are revised when the code lands.
 
 **On this page**
@@ -2997,6 +2997,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 | --- | --- |
+| 2026-12-06 | **PAMv2, Phase 1 — the binary is `pam-broker`.** `cmd/pamvmcp` moves to `cmd/pam-broker`; `-version` and fatal errors print `pam-broker`. The image is `ghcr.io/morandeirachema/pamv2-broker` (entrypoint `/pam-broker`, bases pinned by digest, distroless debian13) and the Kubernetes objects live in `pamv2-broker` as `pam-broker`. No package, schema, wire format or setting changed: every `pamvmcp` string written into data or onto the wire stays, and so does the image's `/etc/pamvmcp`. |
 | 2026-12-05 | **One name is one actor (G80).** `api.addAgent` refuses a name in `reservedNames` and a name `GetUserByName` finds; `createUser` refuses a name `GetAgentKeyByName` finds (a retired agent's included); `reservedNames` gains `anonymous`, the actor of an unidentified caller's rows. No schema or store change: the check is the API's, against the rows that exist. |
 | 2026-12-05 | **The bootstrap key is held and compared as a digest (G79).** `auth.Resolver` kept `PAM_API_KEY` and compared a presented key to it byte for byte, which returns at once on a different length. It now keeps the key's SHA-256 and compares digests, as the server's resolver does. No setting, schema, wire format or audit action changed. |
 | 2026-12-04 | **PAMv2, Phase 0 — this tree joins PAMv2.** No package, schema, wire format, setting or audit action changed. PAMvMCP is now the `agentbroker/` tree of PAMv2: its packages are `github.com/morandeirachema/pamv2/agentbroker/internal/…` in one module with the server, `go.mod` is at the repository root (§1), the image builds with the repository root as context, and its CI jobs are `broker-test`, `broker-pgstore`, `broker-mssql`, `broker-image` and `broker-manifests` in the root workflow. `internal/repodocs` finds this tree's documents under `agentbroker/`. |

@@ -12,6 +12,43 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 1: one name, first release (under way, 2026-12-06)
+
+Ships with the tag `v0.1.0`; until it is pushed nothing below is published. What a deployment
+made under the old names has to do is in [deploy/UPGRADING.md](deploy/UPGRADING.md).
+
+**Changed**
+
+- **The agent broker's binary is `pam-broker`** (`agentbroker/cmd/pam-broker`), and its image's
+  entrypoint `/pam-broker`. Scripts that ran `pamvmcp -rewrap`, `-verify-export`,
+  `-checkpolicy` or `-genkey` take the same flags under the new name.
+- **The images are `ghcr.io/morandeirachema/pamv2`** (the server) **and
+  `ghcr.io/morandeirachema/pamv2-broker`** (the agent broker). Every manifest pins `0.1.0`.
+- **The server's Helm chart is `deploy/helm/pamv2`**, chart `pamv2`, version 0.1.0; its
+  Kubernetes objects, Flux sources, Terraform defaults and the appliance are named `pamv2`.
+  The Helm values the console exports name the Secret `pamv2-secrets`.
+- **The agent broker's Kubernetes objects** live in the namespace `pamv2-broker` under the name
+  `pam-broker`; its compose service is `pam-broker`. Its database, database user and compose
+  volume keep the name `pamvmcp`, so the data stays where it is.
+- **The agent broker's image** has its bases pinned by digest and moves from distroless
+  debian12 to debian13, the same bases as the server's.
+- **Kept, on purpose:** every name a program writes into data, onto the wire or into another
+  system (key-derivation and AAD labels, SSH certificate key IDs, the Conjur variable prefix,
+  the `pamvmcp.io/` label keys, the agent broker's `/etc/pamvmcp`). The upgrade note lists them.
+
+**Added**
+
+- **One release for both programs.** A `v*` tag builds, signs (keyless) and attests (SBOM and
+  SLSA provenance) both images, and attaches `pam-server` and `pam-broker` for Linux (amd64,
+  arm64), `pam-agent` for Linux and Windows, an SBOM per image and one `SHA256SUMS`. The
+  release notes give both digests and how to verify each. A tag whose version the manifests do
+  not pin is refused before anything is built.
+
+**Fixed**
+
+- The Flux health check and the raw manifests' port-forward named the server's Deployment and
+  Service `pamv1`; both are `pam-server`.
+
 ### After Phase 0: the first review (2026-12-04 to 2026-12-05)
 
 Not a phase. A review of the server after the merge, the fixes it led to, and the dependency

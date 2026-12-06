@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316. What each phase added here is told in full under [History of this document](#history-of-this-document) and row by row in its [change log](#8-change-log).
+> Last updated: 2026-12-06 · Reflects: Phases 0–227 and 229–316. What each phase added here is told in full under [History of this document](#history-of-this-document) and row by row in its [change log](#8-change-log).
 
 **On this page**
 
@@ -1443,6 +1443,7 @@ This is the account that used to open the page: what the document reflects, phas
 
 | Date | Change |
 | --- | --- |
+| 2026-12-06 | **PAMv2, Phase 1 — the deployed names.** No package, schema, wire format, setting or audit action changed. The Helm chart is `deploy/helm/pamv2`, the image `ghcr.io/morandeirachema/pamv2`, the Kubernetes objects, Flux sources, Terraform defaults and appliance are named `pamv2`; the Helm values `GET /api/config/export` renders name the Secret `pamv2-secrets` (`api.renderHelm`). Strings the server writes into data or onto the wire keep `pamv1` (the KEK and live-session AADs, SSH key IDs, `probe@pamv1`, `pamv1_zsp_`, the Conjur prefix); `deploy/UPGRADING.md` lists them. |
 | 2026-12-05 | **The page starts with its subject.** The account of what each phase added, which had grown into one paragraph at the head of the page, is kept whole under *History of this document*, just above this table. Nothing was removed. |
 | 2026-12-05 | **§3's sequence diagram renders.** A semicolon in one message ended the statement for Mermaid, and GitHub showed an error box in place of the diagram, since it was written. Found by loading every page with a diagram in a browser; `TestSequenceDiagramsHaveNoBareSemicolon` holds the rule. |
 | 2026-12-05 | **The blast-radius analysis is bounded by its own rules.** `internal/blast`: `bfs` returns a tree of `step`s (predecessor, edge, depth) and `pathTo` rebuilds a path only for what is reported, where it used to copy the path at every node; adjacency lists are sorted once in `index` (`sortAdjacency`) instead of at every visit. New bounds: `MaxHops` 64, a per-analysis work `budget` of 20,000,000 edges examined (`ErrTooCostly`), `MaxFindings` 10,000. `Graph.FindingsLimited(limit)` reports truncation; `Findings()` keeps its signature. `POST /api/blast/analyze` answers 422 for `ErrTooCostly` (as for any graph error) and adds `findings_truncated: true` when cut. SECURITY-GAPS DJ. |
