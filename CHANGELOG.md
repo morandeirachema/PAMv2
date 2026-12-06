@@ -21,7 +21,7 @@ Not a phase: no code, schema, setting or route changed.
 - **Every living document describes PAMv2 as it is.** The server's documents under `docs/`
   and the agent broker's under `agentbroker/` are titled for PAMv2, stamped with the release
   they describe (`Reflects: PAMv2 v0.1.0`), and name the predecessors only as the origin of
-  each program or when citing their phases ("PAMv1 Phase 153", "PAMvMCP Phase 37").
+  each program and in links to their records under `docs/history/`.
 - **The per-document change logs and phase narration are gone** (about 2,000 rows); each
   document starts a change log of its own. The old text is in git history.
 - **Both self-audits list what is open, what is accepted and what is deferred**, with every
