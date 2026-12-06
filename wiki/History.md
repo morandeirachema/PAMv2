@@ -58,6 +58,6 @@ phase records the problem that prompted it.
 - **Issues and pull requests.** Their numbers appear in old commit messages and in the two
   roadmaps; the discussions themselves stayed in the predecessor repositories, which are
   archived.
-- **Published images.** The server's are still under `ghcr.io/morandeirachema/pamv1`, signed by
-  PAMv1's release workflow, and still verify. PAMv2's first release publishes under its own
-  name.
+- **Published images.** The server's, up to 0.0.82, are under `ghcr.io/morandeirachema/pamv1`,
+  signed by PAMv1's release workflow, and still verify. From v0.1.0, PAMv2's first release, both
+  programs publish under its own names, `pamv2` and `pamv2-broker`.

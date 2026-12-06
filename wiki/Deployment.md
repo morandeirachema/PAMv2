@@ -79,8 +79,11 @@ says how an existing deployment moves, or keeps them.
 
 ### The image and how to verify it
 
-The server's published image is `ghcr.io/morandeirachema/pamv1:0.0.82`. It is signed without a
-long-lived key, and anyone can check that:
+The manifests pin `ghcr.io/morandeirachema/pamv2:0.1.0`, which PAMv2's first release publishes,
+signed and attested by this repository's release workflow; its release notes give the digest and
+the exact `cosign verify` command. Until that tag is pushed, the server's last published image
+is PAMv1's, `ghcr.io/morandeirachema/pamv1:0.0.82`. It is signed without a long-lived key, and
+anyone can check that:
 
 ```bash
 cosign verify \
@@ -103,11 +106,13 @@ tag can be pushed again and a digest cannot, so pin the digest: it is recorded i
 [`agentbroker/deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/README.md) has what both need, a checklist
 before agents use it, and the Sigma rules for its audit stream.
 
-There is no published image yet. Compose builds it for you; for Kubernetes, build and push it to
-your own registry and set the image in the manifests. The build context is the repository root:
+The manifests pin `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, which PAMv2's first release
+publishes; until then there is no published image. Compose builds it for you; to run your own
+build on Kubernetes, push it to your registry and set the image in the manifests. The build
+context is the repository root:
 
 ```bash
-docker build -f agentbroker/deploy/docker/Dockerfile -t <your-registry>/pamvmcp:dev .
+docker build -f agentbroker/deploy/docker/Dockerfile -t <your-registry>/pamv2-broker:dev .
 ```
 
 **Docker Compose**
@@ -121,7 +126,7 @@ docker compose up --build # console and API on :8080, the MCP front door on :844
 **Kubernetes**
 
 ```bash
-kubectl apply -k agentbroker/deploy/k8s     # after setting the image in the manifests
+kubectl apply -k agentbroker/deploy/k8s
 kubectl -n pamv2-broker create secret generic pam-broker-secrets \
   --from-literal=PAM_MASTER_KEY=... --from-literal=PAM_API_KEY=... \
   --from-literal=PAM_DATABASE_URL=postgres://...
