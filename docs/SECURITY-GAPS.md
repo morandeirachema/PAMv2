@@ -40,24 +40,23 @@ PAMv2's [roadmap](../ROADMAP.md#open-items-carried-over) tracks it.
   PTY shells stream unparsed, and the exec path is regex over the command string.
   This is inherent (real containment needs a parsing shell/PTY layer) and already
   documented; it must not be read as an enforcement boundary. Use observer sessions
-  or restrict shell access for true containment. **SFTP is the exception:** as of
-  PAMv1 Phase 32 the proxy parses the SFTP subsystem stream (a distinct binary protocol,
+  or restrict shell access for true containment. **SFTP is the exception:** the proxy parses the SFTP subsystem stream (a distinct binary protocol,
   not raw PTY keystrokes) to audit every file operation and, under
   `PAM_SSH_SFTP=readonly`/`deny`, refuse writes or the subsystem outright — so file
   *transfer* is now audited and gatable even though interactive shell *content* is
-  not. **PAMv1 Phase 51** added the missing dimension: `PAM_SSH_SFTP_DENY_FILE` gates by
+  not. `PAM_SSH_SFTP_DENY_FILE` adds the missing dimension: it gates by
   **path** (the same regex-denylist engine as command control), refused in every
   mode including reads and on both sides of a rename, since a path an operator can
   still download is not denied at all. (File transfer initiated as `scp` over an interactive shell, or shell
   redirection, still rides the unparsed PTY and is out of scope — use `readonly`
-  plus shell restriction for containment.) The **RDP** viewer got the same treatment in PAMv1 Phase 33: `PAM_RDP_CLIPBOARD` gates the Guacamole clipboard bridge (copy-out / paste-in) and drive redirection is always disabled, so the graphical session's side-channels are audited/gatable too. **PAMv1 Phase 50** added the observation half: `PAM_RDP_CLIPBOARD_AUDIT` records each transfer's direction, mimetype, size and SHA-256 as `rdp.clipboard` (content only under an explicit `full` opt-in — a privileged clipboard routinely carries a just-copied password, and the trail is auditor-readable).
+  plus shell restriction for containment.) The **RDP** viewer gets the same treatment: `PAM_RDP_CLIPBOARD` gates the Guacamole clipboard bridge (copy-out / paste-in) and drive redirection is always disabled, so the graphical session's side-channels are audited/gatable too. `PAM_RDP_CLIPBOARD_AUDIT` adds the observation half: it records each transfer's direction, mimetype, size and SHA-256 as `rdp.clipboard` (content only under an explicit `full` opt-in — a privileged clipboard routinely carries a just-copied password, and the trail is auditor-readable).
 - **SFTP inspection is fail-open; TDS statement inspection is fail-closed** — a
   deliberate asymmetry, recorded here because the two now sit side by side. The
   SFTP inspector (`internal/proxy/sftpguard.go`) parses the subsystem stream to
   audit and gate file operations, but a stream it cannot frame is audited once
   (`sftp.parse_error`) and then forwarded **un-inspected** for the rest of the
   session — after that neither the audit, the path denylist nor the `readonly`
-  refusals apply. The SQL Server proxy took the opposite choice in PAMv1 Phase 53: a
+  refusals apply. The SQL Server proxy takes the opposite choice: a
   statement it cannot parse is **refused** when a command guard is configured,
   because forwarding an unfilterable statement is the bypass the guard exists to
   prevent. For fail-closed file transfer today, use `PAM_SSH_SFTP=deny`. Making
@@ -82,7 +81,7 @@ PAMv2's [roadmap](../ROADMAP.md#open-items-carried-over) tracks it.
   `prev_hash` to be nil), so the retention worker prunes audit rows only for the
   *unchained* table and skips (loudly) when the chain is enabled. This is a
   deliberate integrity-over-convenience choice: tamper-evidence is never silently
-  traded for disk space. Since **PAMv1 Phase 49** `PAM_RETENTION_ARCHIVE_DIR` makes the
+  traded for disk space. `PAM_RETENTION_ARCHIVE_DIR` makes the
   scheduled **WORM export** happen automatically even with the chain on (JSON
   Lines, digest-stamped into `audit.archived`) — only the delete stays a manual
   re-anchor — and for the unchained table the prune runs **only if that archive
@@ -134,8 +133,7 @@ sealed result, and its key resolver. One finding, small and closed (its G80,
 the counterpart of DE: an agent could be given a human's name or the system's);
 its usernames are lower-case by rule and unique ignoring case, so it does not
 have the server's two-spellings defect. Its MCP request dispatch, OAuth login and sign-in
-flows were not re-read; its own self-audit covers them
-through its PAMv1 Phase 69. Later in the same review three more of its pieces were
+flows were not re-read; its own self-audit covers them. Later in the same review three more of its pieces were
 read and found sound: the MCP session token (a keyed hash over a nonce, an
 expiry and the subject, compared in constant time); the signed approval links
 (bound to the call, stored hashed, single-use, a decision only on POST, and the
