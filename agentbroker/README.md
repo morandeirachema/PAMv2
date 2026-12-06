@@ -44,7 +44,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.0** · PAMvMCP Phases 0–1 shipped · PAMvMCP Phases 2–7 planned · 15 native tools ·
+- **Status**: **v0.1.0** · Phases 0–1 shipped · Phases 2–7 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →

@@ -38,8 +38,7 @@ handling like the vault key):
   belt-and-braces as the host/CA PEMs — the only recovery from a lost KEK;
 - the **SSH proxy host key**, the **ZSP SSH-CA key**, and the custody-held
   **broker audit keys** — these live in the database (`key_material`) sealed
-  under the KEK (host/CA; broker keys since the PAMv1 Phase 13
-  follow-on), so a database backup plus the KEK already restores them; the files
+  under the KEK (the host and CA keys, and the broker's audit keys), so a database backup plus the KEK already restores them; the files
   at `PAM_SSH_HOST_KEY` / `PAM_SSH_CA_KEY` are on-disk *mirrors*, not the system
   of record (the broker keys have no mirror). Keeping the host/CA PEMs out of
   band is still worthwhile: it is the only recovery from a lost KEK that does

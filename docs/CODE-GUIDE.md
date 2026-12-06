@@ -32,7 +32,7 @@
 - [9. Privileged threat analytics (`internal/analytics`)](#9-privileged-threat-analytics-internalanalytics)
 - [10. The AI-agent access broker (`internal/{policy,broker,agentid,auditchain,mcp}`)](#10-the-ai-agent-access-broker-internalpolicybrokeragentidauditchainmcp)
 - [10a. Application-secrets API (Tier-4 — `app_secrets_handlers.go`)](#10a-application-secrets-api-tier-4--app_secrets_handlersgo)
-- [11. Break-glass (PAMv1 Phase 1 + PAMv1 Phase 6)](#11-break-glass-pamv1-phase-1--pamv1-phase-6)
+- [11. Break-glass](#11-break-glass)
 - [12. Secret sourcing & the KEK backends](#12-secret-sourcing--the-kek-backends)
 - [13. Compliance & governance](#13-compliance--governance)
 - [14. Testing philosophy](#14-testing-philosophy)
@@ -1156,7 +1156,7 @@ no operator, no session proxy, no tool-call loop. Opt-in via
 - **Admin** — `POST/GET/DELETE /v1/apps[...]` (`CapManageUsers`) and
   `POST/GET/DELETE /v1/apps/{id}/grants[...]` (`CapRevealSecret`).
 
-## 11. Break-glass (PAMv1 Phase 1 + PAMv1 Phase 6)
+## 11. Break-glass
 
 The sealed emergency path. Config holds **only the SHA-256** of the emergency key
 (`PAM_BREAK_GLASS_KEY_HASH`); presenting the key resolves to an admin Principal

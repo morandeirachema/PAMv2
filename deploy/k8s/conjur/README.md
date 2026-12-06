@@ -222,9 +222,8 @@ every authenticate, so refresh keeps working past the first expiry.
 ## Deferred
 
 Pushing PAMv2's *managed* secrets out to Conjur (Secrets-Hub-style sync) remains
-a documented follow-on. Runtime secret refresh and the per-variable override map
-**shipped in PAMv1 Phase 78** and were rebuilt in PAMv1 Phase 80 — see "Rotating without a
-restart" above.
+a documented follow-on. Runtime secret refresh and the per-variable override map are
+described in "Rotating without a restart" above.
 
 ## Status and limits
 

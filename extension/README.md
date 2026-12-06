@@ -2,8 +2,7 @@
 
 Fills the username and password of a login form from a credential vaulted in
 PAMv1, when you click its button. The password goes from the vault to the form;
-you never see it, type it or keep it. It is PAMv1's counterpart of Delinea's Web
-Password Filler and BeyondTrust's Workforce Passwords (PAMv1 Phase 147).
+you never see it, type it or keep it. It is the server's counterpart of Delinea's Web Password Filler and BeyondTrust's Workforce Passwords.
 
 | | |
 |---|---|

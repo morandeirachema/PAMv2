@@ -50,7 +50,7 @@ Agency moved to third, and System Prompt Leakage gave way to Hidden Context Expo
 | Standing host credentials | a password or authorized key on a host works for whoever holds it, from anywhere, until someone rotates it; harvested from one host, it opens the next | `ssh_ca`: hosts trust an authority only the vault holds; each call's certificate names one principal, lives `PAM_SSH_CERT_TTL_SEC`, may be bound to the agent broker's network (`source-address`), carries the call in its key id (the host's log leads back to the chain) and is recorded before use; nothing on the host is worth stealing. Where a password must remain, it is rotated on the host or database: set over a session the old one opened, proven by a fresh login before the vault follows, never seen by anyone; a copy harvested before a rotation dies with it |
 | Standing cluster and database credentials | a vaulted service-account token or SQL login works for whoever holds it until someone replaces it; a stolen copy, or a leak of the vault's key, opens the cluster or the database | `k8s_token_request`: the vault holds a token that only mints, and each call runs on its own token for ten minutes, recorded before use and stored nowhere; `ephemeral_role` on SQL Server, as on PostgreSQL: a login per call in a template role, dropped after, recorded so that no login outlives the record of it |
 | AI agent context poisoning (AML.T0080) | a result or memory steers the agent's next calls | results scrubbed and recorded; every next call judged on its own; no run taint yet (AML.M0030) |
-| Credentials from AI agent configuration (AML.T0083) | an agent's key or token copied from a developer's machine (the 2026 incidents) | the agent holds no target credential; its own is a hash in the store, stopped by a kill, a suspension or a signal; a copy works until then: proof of possession is PAMvMCP Phase 65 |
+| Credentials from AI agent configuration (AML.T0083) | an agent's key or token copied from a developer's machine (the 2026 incidents) | the agent holds no target credential; its own is a hash in the store, stopped by a kill, a suspension or a signal; a copy works until then, unless the agent is bound to a key and must prove possession of it on every request |
 | Tool credential harvesting (AML.T0098) | a tool made to read keys and credential files | credentials opened only inside `Execute` and scrubbed from results; the shipped deny list refuses reading private keys and cloud and tool credential files |
 | Publish poisoned AI agent tool (AML.T0104), tool poisoning (AML.T0110: definition, implementation, runtime response) | a tool whose description, behaviour or result is the attack | pinning and drift refusal; a call held to its tool's version; a delayed rug pull and a poisoned result replayed |
 | Autonomous AI agent communication (AML.T0118), LLM prompt propagation (AML.T0143) | one agent steering another | a child's bearer narrowed to its parent's tools; each agent's calls judged under its own grants and policy |
@@ -160,10 +160,8 @@ shaped the way it is.
 
 ## Known gaps
 
-The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every High,
-Medium and Low finding is closed (the rotation remainder — bootstrap key, chain
-signer, KEK re-wrap — in PAMvMCP Phase 29); the second audit of 2026-10-21 (G32–G39) is closed in PAMvMCP Phase 18; the
-hardening items are still stated there.
+The self-audit of 2026-10-19 is recorded in [SECURITY-GAPS.md](SECURITY-GAPS.md). Every finding of
+every review is closed; the residual risks kept on purpose are stated there.
 
 Open, and planned (the review of 2026-12-01 replayed the 2026 incidents):
 - **An agent that is not bound to a key holds a bearer** (AML.T0083, ASI03): binding to a

@@ -13,8 +13,7 @@ PAMv2 is meant to be adaptable to Operational Technology (OT) environments —
 factory floors, utilities, building management — where availability and safety
 outrank confidentiality, change is dangerous, and the network is segmented by the
 [Purdue model](https://en.wikipedia.org/wiki/Purdue_Enterprise_Reference_Architecture).
-This guide covers the deployment pattern, the OT-specific controls, and how the
-PAMv1 Phase 8 approval workflow and air-gap mode support them.
+This guide covers the deployment pattern, the OT-specific controls, and how the access-request approval workflow and air-gap mode support them.
 
 ## 1. Where PAMv2 sits: the industrial DMZ (Level 3.5)
 

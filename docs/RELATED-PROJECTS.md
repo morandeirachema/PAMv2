@@ -84,7 +84,7 @@ flowchart TB
 | [Smallstep `step-ca`](https://smallstep.com/docs/step-ca/) | Apache-2.0 | An open CA that issues short-lived SSH and X.509 certificates |
 | [Netflix BLESS](https://github.com/Netflix/bless) | Apache-2.0 | A Lambda-based SSH certificate authority for ephemeral access |
 
-PAMv1's Phase 22 (`internal/sshca`) is a small, self-contained version of this idea wired
+PAMv2's `internal/sshca` is a small, self-contained version of this idea wired
 directly into the proxy — no external CA service required.
 
 ### Session gateways / clientless remote access
