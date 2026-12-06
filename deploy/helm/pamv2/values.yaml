@@ -1,13 +1,13 @@
-# Default values for the PAMv1 chart. Override with -f my-values.yaml.
+# Default values for the PAMv2 chart. Override with -f my-values.yaml.
 
 replicaCount: 1
 
 image:
-  repository: ghcr.io/morandeirachema/pamv1
+  repository: ghcr.io/morandeirachema/pamv2
   tag: ""            # defaults to .Chart.AppVersion
   # Pin to a digest in production: a tag can be pushed again, a digest cannot.
   # Set the bare digest, e.g. digest: sha256:4b76d86f… — each release's is in
-  # its release notes and docs/history/PAMv1-CHANGELOG.md. When set it replaces the tag.
+  # its release notes and CHANGELOG.md. When set it replaces the tag.
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -27,7 +27,7 @@ ingress:
   host: pam.example.com
   tls:
     enabled: true
-    secretName: pamv1-tls
+    secretName: pamv2-tls
 
 # NetworkPolicy: default-deny to/from the vault pod, allowing only the app ports
 # in and DNS + PostgreSQL + your target networks out. Disabled by default because
@@ -61,7 +61,7 @@ networkPolicy:
     - 192.168.0.0/16
   # Label selector for the PostgreSQL backend pods to allow egress to.
   postgresPodLabels:
-    cnpg.io/cluster: pamv1-pg
+    cnpg.io/cluster: pamv2-pg
 
 # Non-secret configuration passed as environment variables (PAM_*).
 #

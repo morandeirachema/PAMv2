@@ -173,13 +173,13 @@ Host key and session recordings persist in the `pamdata` volume.
 
 ```bash
 kubectl apply -f deploy/k8s/namespace.yaml
-kubectl -n pamv1 create secret generic pam-secrets \
+kubectl -n pamv2 create secret generic pam-secrets \
   --from-literal=PAM_MASTER_KEY=... \
   --from-literal=PAM_API_KEY=... \
   --from-literal=PAM_BREAK_GLASS_KEY_HASH=... \
   --from-literal=PAM_DATABASE_URL='postgres://pam:...@postgres:5432/pam?sslmode=verify-full'
 kubectl apply -f deploy/k8s/
-kubectl -n pamv1 logs deploy/pam-server -f
+kubectl -n pamv2 logs deploy/pam-server -f
 ```
 
 The `create secret` above keeps the plaintext out of Git but only lives in the
@@ -253,11 +253,11 @@ the `from`/`ipBlock` rules to your environment before applying** (the defaults u
 the RFC-1918 private ranges). In Helm it is a gated template — enable with
 `--set networkPolicy.enabled=true` and set `networkPolicy.egressTargetCIDRs`.
 
-Or with **Helm** (`deploy/helm/pamv1`) — configurable replicas, a PVC option, a
+Or with **Helm** (`deploy/helm/pamv2`) — configurable replicas, a PVC option, a
 Prometheus `ServiceMonitor`, and the same hardened pod security context:
 
 ```bash
-helm install pamv1 deploy/helm/pamv1 \
+helm install pamv2 deploy/helm/pamv2 \
   --set secret.create=true \
   --set secret.data.PAM_MASTER_KEY=... \
   --set secret.data.PAM_API_KEY=... \
@@ -270,11 +270,11 @@ secret manager (Vault / External Secrets Operator) rather than chart values.
 
 **Pin the image by digest (Phase 262).** The chart defaults to the tag
 `.Chart.AppVersion`, and a tag can be pushed again. Set `image.digest` to the
-bare digest and the pod runs `ghcr.io/morandeirachema/pamv1@sha256:…`, which
+bare digest and the pod runs `ghcr.io/morandeirachema/pamv2@sha256:…`, which
 nothing can move (anything but `sha256:…` is refused at render time):
 
 ```bash
-helm upgrade pamv1 deploy/helm/pamv1 --reuse-values \
+helm upgrade pamv2 deploy/helm/pamv2 --reuse-values \
   --set image.digest=sha256:4b76d86fda9094f6e876f39834515a4ece120edffe26676872c51cf2810d5981
 ```
 
@@ -285,7 +285,7 @@ its release page, and at the top of the release notes themselves, with the exact
 **Highly-available PostgreSQL.** For an in-cluster HA database, install the
 [CloudNativePG](https://cloudnative-pg.io/) operator and apply
 `deploy/k8s/postgres-cnpg.yaml` (a 3-instance cluster with automatic failover);
-point `PAM_DATABASE_URL` at the `pamv1-pg-rw` service. For a cloud-managed
+point `PAM_DATABASE_URL` at the `pamv2-pg-rw` service. For a cloud-managed
 database, `deploy/terraform/cloud-postgres/` is an AWS RDS example (multi-AZ,
 encrypted, TLS-forced) to adapt.
 
@@ -1920,7 +1920,7 @@ principal (capped at `PAM_SSH_OPERATOR_CERT_TTL_MIN`, default 10m):
 ```bash
 # 1. get a proof-of-possession challenge, sign it with your private key
 CH=$(curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/ca/ssh/challenge | jq -r .challenge)
-SIG=$(printf %s "$CH" | ssh-keygen -Y sign -n pamv1 -f ~/.ssh/id_ed25519 /dev/stdin ...)  # (client tooling)
+SIG=$(printf %s "$CH" | ssh-keygen -Y sign -n pamv2 -f ~/.ssh/id_ed25519 /dev/stdin ...)  # (client tooling)
 # 2. exchange it for a certificate scoped to the "svc" account on web-01
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/ca/ssh/sign \
   -d '{"public_key":"ssh-ed25519 AAAA... me","challenge":"'"$CH"'","signature":"<base64>",
@@ -4616,7 +4616,7 @@ Example (JSON):
 ```
 
 Collect them where the platform puts stdout: `docker compose logs pam`,
-`kubectl -n pamv1 logs deploy/pam-server`, or your log shipper. **PostgreSQL** logs
+`kubectl -n pamv2 logs deploy/pam-server`, or your log shipper. **PostgreSQL** logs
 connections/disconnections in its own container (`docker compose logs db`).
 
 Secrets are never logged: the vault does not log secret operations, and the store

@@ -108,7 +108,7 @@ cluster fail to bootstrap if the secret is absent.
   the secrets need the decryption key, and the workload must not start before its secret
   exists. Background: the [Flux SOPS guide](https://fluxcd.io/flux/guides/mozilla-sops/).
 - **Helm** — a **working example ships** at
-  [`../../helm/pamv1/secrets.example.sops.yaml`](../../helm/pamv1/secrets.example.sops.yaml):
+  [`../../helm/pamv2/secrets.example.sops.yaml`](../../helm/pamv2/secrets.example.sops.yaml):
   a real sealed values file for [`helm secrets`](https://github.com/jkroepke/helm-secrets),
   which decrypts it into a temp file for the duration of the command. This used to be
   described here with nothing behind it, which is how "supported" comes to mean

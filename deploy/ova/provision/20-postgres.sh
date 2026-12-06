@@ -33,7 +33,7 @@ sed -i "s/^#\?password_encryption.*/password_encryption = scram-sha-256/" "${PGC
 # Replace the default host lines with an explicit localhost-only scram policy.
 sed -i '/^host/d' "${PGCONF}/pg_hba.conf"
 cat >> "${PGCONF}/pg_hba.conf" <<'EOF'
-# PAMv1 appliance: local TCP only, scram-sha-256. No remote access.
+# PAMv2 appliance: local TCP only, scram-sha-256. No remote access.
 host    pam             pam             127.0.0.1/32            scram-sha-256
 host    pam             pam             ::1/128                 scram-sha-256
 EOF

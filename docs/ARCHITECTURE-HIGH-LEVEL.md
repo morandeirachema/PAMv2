@@ -212,7 +212,7 @@ flowchart LR
     OP["  Operators  "] -->|"HTTPS / SSH"| POD
 ```
 
-`*` HA Postgres ships: `deploy/k8s/postgres-cnpg.yaml` is a CloudNativePG `Cluster` with three instances, and `pamv1-pg-rw` follows the primary across a failover.
+`*` HA Postgres ships: `deploy/k8s/postgres-cnpg.yaml` is a CloudNativePG `Cluster` with three instances, and `pamv2-pg-rw` follows the primary across a failover.
 
 ## History of this document
 

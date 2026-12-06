@@ -2,13 +2,13 @@ apiVersion: v1
 kind: Service
 metadata:
   name: pam-server
-  namespace: pamv1
+  namespace: pamv2
   labels:
-    app.kubernetes.io/name: pamv1
+    app.kubernetes.io/name: pamv2
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: pamv1
+    app.kubernetes.io/name: pamv2
   ports:
     - name: http
       port: 8080

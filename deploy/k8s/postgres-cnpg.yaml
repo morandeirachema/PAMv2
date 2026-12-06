@@ -6,19 +6,19 @@
 #
 # This provisions a 3-instance cluster (1 primary + 2 replicas) with automatic
 # failover, scram-sha-256, continuous WAL archiving disabled by default (enable a
-# backup section for production), and a "pamv1-pg-app" secret CNPG generates with
+# backup section for production), and a "pamv2-pg-app" secret CNPG generates with
 # the app credentials. pam-server connects via the read-write service:
 #
-#   PAM_DATABASE_URL=postgres://pam:<pw>@pamv1-pg-rw:5432/pam?sslmode=require
+#   PAM_DATABASE_URL=postgres://pam:<pw>@pamv2-pg-rw:5432/pam?sslmode=require
 #
-# (the password lives in the CNPG-managed secret "pamv1-pg-app").
+# (the password lives in the CNPG-managed secret "pamv2-pg-app").
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: pamv1-pg
-  namespace: pamv1
+  name: pamv2-pg
+  namespace: pamv2
   labels:
-    app.kubernetes.io/name: pamv1
+    app.kubernetes.io/name: pamv2
 spec:
   instances: 3
   imageName: ghcr.io/cloudnative-pg/postgresql:18
@@ -40,7 +40,7 @@ spec:
       # cluster fail to bootstrap if the secret does not exist:
       #
       # secret:
-      #   name: pamv1-pg-app
+      #   name: pamv2-pg-app
 
   postgresql:
     parameters:
@@ -62,12 +62,12 @@ spec:
   # Uncomment and point at an object store to enable continuous backups + PITR:
   # backup:
   #   barmanObjectStore:
-  #     destinationPath: s3://my-bucket/pamv1
+  #     destinationPath: s3://my-bucket/pamv2
   #     s3Credentials:
   #       accessKeyId:
-  #         name: pamv1-backup-creds
+  #         name: pamv2-backup-creds
   #         key: ACCESS_KEY_ID
   #       secretAccessKey:
-  #         name: pamv1-backup-creds
+  #         name: pamv2-backup-creds
   #         key: ACCESS_SECRET_KEY
   #   retentionPolicy: "30d"

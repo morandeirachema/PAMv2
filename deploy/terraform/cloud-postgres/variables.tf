@@ -1,7 +1,7 @@
 variable "name" {
   description = "Name/identifier for the RDS instance."
   type        = string
-  default     = "pamv1-pg"
+  default     = "pamv2-pg"
 }
 
 variable "instance_class" {

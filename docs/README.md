@@ -125,7 +125,7 @@ Each carries its own README:
 | [`deploy/k8s/sops/`](../deploy/k8s/sops/README.md) | SOPS and age encrypted secrets, and the CI check that proves the committed example is encrypted |
 | [`deploy/k8s/conjur/`](../deploy/k8s/conjur/README.md) | Sourcing bootstrap secrets from CyberArk Conjur instead of environment variables |
 | [`deploy/k8s/eso/`](../deploy/k8s/eso/README.md) | The other direction: PAMv1 as the source of a workload's secret, through External Secrets Operator |
-| [`deploy/helm/pamv1/`](../deploy/helm/pamv1/README.md) | The Helm chart: install, the values most installs touch, and a checklist |
+| [`deploy/helm/pamv2/`](../deploy/helm/pamv2/README.md) | The Helm chart: install, the values most installs touch, and a checklist |
 | [`deploy/terraform/`](../deploy/terraform/README.md) | The two Terraform modules: the server's Kubernetes objects, and an example managed database |
 | [`extension/`](../extension/README.md) | The browser extension that fills a login form from the vault |
 

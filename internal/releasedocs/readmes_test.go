@@ -76,7 +76,7 @@ func TestEveryREADMEIsAProductPage(t *testing.T) {
 	// The directories a newcomer lands in each have one.
 	for _, want := range []string{
 		"README.md", "README.es.md", "docs/README.md", "extension/README.md",
-		"deploy/README.md", "deploy/docker/README.md", "deploy/k8s/README.md", "deploy/helm/pamv1/README.md",
+		"deploy/README.md", "deploy/docker/README.md", "deploy/k8s/README.md", "deploy/helm/pamv2/README.md",
 		"deploy/terraform/README.md", "deploy/ova/README.md",
 		"agentbroker/README.md", "agentbroker/docs/README.md", "agentbroker/deploy/README.md",
 		"agentbroker/deploy/docker/README.md", "agentbroker/deploy/k8s/README.md", "agentbroker/deploy/detections/README.md",

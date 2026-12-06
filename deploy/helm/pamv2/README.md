@@ -12,7 +12,7 @@ behind switches.
 | **Optional, off by default** | Ingress with TLS, the desktop gateway (`guacd`), a default-deny NetworkPolicy, a volume for the host key and recordings, a Prometheus ServiceMonitor |
 | **You provide** | A PostgreSQL database, and a Secret with the three required values |
 | **Does not install** | PostgreSQL. Use [CloudNativePG](../../k8s/postgres-cnpg.yaml) or a managed database |
-| **Chart and app version** | `0.0.82`, image `ghcr.io/morandeirachema/pamv1` |
+| **Chart and app version** | `0.1.0`, image `ghcr.io/morandeirachema/pamv2` |
 | **Checked in CI** | `helm lint`, a render with defaults and one with everything on, `kubeconform` on both |
 
 ```mermaid
@@ -39,17 +39,17 @@ key must not be.
 
 ```bash
 # 1. The secret, made outside Helm
-kubectl create namespace pamv1
-kubectl -n pamv1 create secret generic pam-secrets \
+kubectl create namespace pamv2
+kubectl -n pamv2 create secret generic pam-secrets \
   --from-literal=PAM_MASTER_KEY="$(go run ./cmd/pam-server -genkey)" \
   --from-literal=PAM_API_KEY="$(openssl rand -base64 24)" \
-  --from-literal=PAM_DATABASE_URL='postgres://pam:…@pamv1-pg-rw:5432/pam?sslmode=verify-full'
+  --from-literal=PAM_DATABASE_URL='postgres://pam:…@pamv2-pg-rw:5432/pam?sslmode=verify-full'
 
 # 2. The chart
-helm install pamv1 deploy/helm/pamv1 -n pamv1 --set secret.existingSecret=pam-secrets
+helm install pamv2 deploy/helm/pamv2 -n pamv2 --set secret.existingSecret=pam-secrets
 
 # 3. Look at it
-kubectl -n pamv1 port-forward svc/pamv1 8080:8080
+kubectl -n pamv2 port-forward svc/pamv2 8080:8080
 # open http://localhost:8080 and sign on with PAM_API_KEY
 ```
 
@@ -94,5 +94,5 @@ the commands; [`k8s/sops/`](../../k8s/sops/README.md) explains the keys.
 ## Limits
 
 Alpha. The chart is linted, rendered and schema-checked on every change; it is
-not installed into a cluster by CI. The names say `pamv1` until Phase 1 of the
+not installed into a cluster by CI. The names say `pamv2` until Phase 1 of the
 [roadmap](../../../ROADMAP.md) renames the release artifacts.

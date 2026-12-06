@@ -1284,7 +1284,7 @@ cp .env.example .env          # fill the keys
 docker compose up --build
 ```
 
-Deployment manifests are IaC — `deploy/k8s/`, `deploy/helm/pamv1`,
+Deployment manifests are IaC — `deploy/k8s/`, `deploy/helm/pamv2`,
 `deploy/terraform/` — do not hand-apply. See [ADMIN-GUIDE.md](ADMIN-GUIDE.md) for
 the full deployment and operations reference, and [ROADMAP.md](history/PAMv1-ROADMAP.md) for
 phase-by-phase status.

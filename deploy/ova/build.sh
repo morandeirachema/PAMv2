@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the PAMv1 appliance OVA.
+# Build the PAMv2 appliance OVA.
 #
 # Produces a VirtualBox/VMware-importable .ova containing Debian 13 (trixie),
 # PostgreSQL, the pam-server binary and the full PAMv1 source tree.
@@ -35,8 +35,8 @@ VM_MEM="${VM_MEM:-2048}"
 VM_CPUS="${VM_CPUS:-2}"
 HTTP_PORT="${HTTP_PORT:-8099}"     # host-side payload server, reached as 10.0.2.2
 INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-3600}"
-CACHE="${CACHE:-${HOME}/.cache/pamv1-ova}"
-OUT="${OUT:-${CACHE}/pamv1-appliance-${DEBIAN_VERSION}.ova}"
+CACHE="${CACHE:-${HOME}/.cache/pamv2-ova}"
+OUT="${OUT:-${CACHE}/pamv2-appliance-${DEBIAN_VERSION}.ova}"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -83,8 +83,8 @@ echo "${ISO_SHA256}  ${iso}" | sha256sum -c - || die "ISO checksum mismatch — 
 # the binary is bit-for-bit attributable to a commit.
 say "Building pam-server (static, CGO_ENABLED=0)"
 commit="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-# The server's releases are the tags carried under pamv1/ (and, from PAMv2's
-# first release on, plain v… tags). Without --match the nearest tag wins, and
+# The server's releases are PAMv2's plain v… tags, from v0.1.0 on, and before
+# them PAMv1's, carried under pamv1/. Without --match the nearest tag wins, and
 # that can be one of the agent broker's, pamvmcp/v….
 version="$(git -C "$repo" describe --tags --match 'pamv1/v*' --match 'v[0-9]*' --always 2>/dev/null | sed 's#^pamv1/##' || echo dev)"
 ( cd "$repo" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
@@ -106,7 +106,7 @@ cp "${here}/firstboot.sh" "$payload/"
 mkdir -p "${payload}/src"
 git -C "$repo" archive --format=tar HEAD | tar -x -C "${payload}/src"
 cat > "${payload}/BUILD_INFO" <<EOF
-PAMv1 appliance
+PAMv2 appliance
   version        : ${version}
   commit         : ${commit}
   built          : $(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -145,7 +145,7 @@ qemu-img create -f qcow2 "$disk" "$DISK_SIZE" >/dev/null
 # The serial console is captured so a failed build is diagnosable.
 append="auto=true priority=critical preseed/url=http://10.0.2.2:${HTTP_PORT}/preseed.cfg"
 append+=" debian-installer/locale=en_US.UTF-8 keyboard-configuration/xkb-keymap=us"
-append+=" netcfg/choose_interface=auto hostname=pamv1 domain=local"
+append+=" netcfg/choose_interface=auto hostname=pamv2 domain=local"
 append+=" console=ttyS0,115200n8 --- console=ttyS0,115200n8"
 
 set +e
@@ -233,7 +233,7 @@ fi
 
 # --- 7. Convert to a stream-optimized VMDK ----------------------------------
 say "Converting to VMDK (streamOptimized)"
-vmdk_name="pamv1-appliance-disk1.vmdk"
+vmdk_name="pamv2-appliance-disk1.vmdk"
 qemu-img convert -p -f qcow2 -O vmdk -o subformat=streamOptimized,adapter_type=lsilogic \
 	"$disk" "${work}/${vmdk_name}"
 
@@ -242,27 +242,27 @@ file_size="$(stat -c%s "${work}/${vmdk_name}")"
 
 # --- 8. OVF descriptor + manifest -------------------------------------------
 say "Writing the OVF descriptor and manifest"
-ovf_name="pamv1-appliance.ovf"
+ovf_name="pamv2-appliance.ovf"
 sed -e "s|@DISK_FILE@|${vmdk_name}|g" \
     -e "s|@DISK_FILE_SIZE@|${file_size}|g" \
     -e "s|@DISK_CAPACITY@|${capacity}|g" \
     -e "s|@DISK_POPULATED@|${file_size}|g" \
     -e "s|@BUILD_VERSION@|${version} (${commit})|g" \
-    "${here}/pamv1.ovf.template" > "${work}/${ovf_name}"
+    "${here}/pamv2.ovf.template" > "${work}/${ovf_name}"
 python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1])" "${work}/${ovf_name}" \
 	|| die "generated OVF is not well-formed XML"
 
 ( cd "$work" && {
 	printf 'SHA256(%s)= %s\n' "$ovf_name"   "$(sha256sum "$ovf_name"   | cut -d' ' -f1)"
 	printf 'SHA256(%s)= %s\n' "$vmdk_name"  "$(sha256sum "$vmdk_name"  | cut -d' ' -f1)"
-} > pamv1-appliance.mf )
+} > pamv2-appliance.mf )
 
 # --- 9. Package --------------------------------------------------------------
 # Order matters: importers stream the archive and expect the descriptor first,
 # then the manifest, then the disk.
 say "Packaging the OVA"
 ( cd "$work" && tar -cf "${OUT}.tmp" --format=ustar \
-	"$ovf_name" "pamv1-appliance.mf" "$vmdk_name" )
+	"$ovf_name" "pamv2-appliance.mf" "$vmdk_name" )
 mv "${OUT}.tmp" "$OUT"
 sha256sum "$OUT" > "${OUT}.sha256"
 

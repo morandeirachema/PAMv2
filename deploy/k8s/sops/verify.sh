@@ -37,6 +37,6 @@ check_sealed() {
   echo "ok: $file seals and round-trips"
 }
 check_sealed "pg-app.sops.example.yaml" "password"
-check_sealed "../../helm/pamv1/secrets.example.sops.yaml" "PAM_MASTER_KEY"
+check_sealed "../../helm/pamv2/secrets.example.sops.yaml" "PAM_MASTER_KEY"
 
 echo "OK: SOPS example is encrypted and round-trips with the demo key."
