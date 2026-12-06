@@ -72,8 +72,10 @@ flowchart LR
 | `broker-image` | The agent broker's image: builds, answers `-version`, boots |
 | `broker-manifests` | The agent broker's Kubernetes manifests and compose file |
 
-A version tag does not release anything yet: the release workflow fails a `v*` tag in its
-first step until Phase 1 of the roadmap makes it release both programs.
+A version tag releases both programs: the release workflow builds, signs and attests the
+server's and the agent broker's images and publishes one GitHub release with their binaries.
+It refuses a tag whose version the chart and the manifests do not already pin, so bump every
+pin in the release commit first. Pushing a tag is the maintainer's call.
 
 ## Conventions
 
