@@ -50,10 +50,9 @@ to be modernised.
 PostgreSQL only. The in-memory store is for demos and tests.
 
 **Where are the container images?**
-The server's is `ghcr.io/morandeirachema/pamv1:0.0.82`, signed. The agent broker's is not
-published yet; build it from the repository. PAMv2's first release, v0.1.0, publishes both:
-`ghcr.io/morandeirachema/pamv2` and `ghcr.io/morandeirachema/pamv2-broker`, which the manifests
-already pin. See [Deployment](Deployment).
+`ghcr.io/morandeirachema/pamv2` for the server and `ghcr.io/morandeirachema/pamv2-broker` for the
+agent broker, both at 0.1.0, signed and attested by this repository's release workflow. The
+manifests pin them. See [Deployment](Deployment).
 
 **Why do some things still say `pamv1` and `pamvmcp`?**
 Phase 1 renamed what is deployed: the images, the Helm chart, the Kubernetes objects, the

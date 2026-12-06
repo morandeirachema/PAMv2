@@ -133,12 +133,12 @@ an older release is a new release on top of the newest, not a backport. `main`
 between releases is pre-release: it holds every fix, but pin a tag or digest
 for anything you run.
 
-Until PAMv2 publishes its first release (ROADMAP Phase 1), the newest releases
-are the two programs' last ones under their former names:
+The newest release is **v0.1.0**, both programs from one tag:
 
-| Program | Newest release | Where |
+| Program | Image | Where |
 |---|---|---|
-| The server | 0.0.82 | Image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; tag `pamv1/v0.0.82`; its digest is in the [changelog](docs/history/PAMv1-CHANGELOG.md) and in [docs/SERVER.md](docs/SERVER.md)'s *Status* paragraph |
-| The agent broker | 0.1.70 | Tag `pamvmcp/v0.1.70`; no published image, build it from the tag ([changelog](docs/history/PAMvMCP-CHANGELOG.md)) |
+| The server | `ghcr.io/morandeirachema/pamv2:0.1.0` | signed and attested; tag `v0.1.0`; its digest is in the [changelog](CHANGELOG.md) and on the [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0) |
+| The agent broker | `ghcr.io/morandeirachema/pamv2-broker:0.1.0` | the same |
 
-A fix found before that first release lands on `main` and ships with it.
+The predecessors' releases (`pamv1/v…`, `pamvmcp/v…`) are not supported: their fixes ship in
+PAMv2's.

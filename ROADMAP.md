@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phase 0 is shipped. Phases 1–7 are planned.**
+**Phases 0–1 are shipped. Phases 2–7 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -107,13 +107,14 @@ What Phase 0 deliberately does **not** do:
   first release.
 - **No shared code.** The two trees import nothing from each other yet.
 
-## Phase 1 — One name, first release ⬜
+## Phase 1 — One name, first release ✅
 
 The first artefacts published as PAMv2, so that nothing a user deploys depends on the two
 predecessor repositories.
 
-**Under way.** Everything below is in the tree except the release itself: Phase 1 ships when
-the tag `v0.1.0` has published both images and a fresh clone deploys them.
+**Shipped on 2026-12-06 as [v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0)**,
+a pre-release. Both images pull anonymously and carry build provenance that verifies against
+this repository's release workflow.
 
 - [x] The release pipeline builds, signs and attests **both** images, and attaches both
   programs' binaries, an SBOM per image and checksums to one GitHub release. The agent
@@ -128,8 +129,10 @@ the tag `v0.1.0` has published both images and a fresh clone deploys them.
 - [x] The deploy manifests pin the new release, `0.1.0`. An
   [upgrade note](deploy/UPGRADING.md) says what an existing PAMv1 or PAMvMCP deployment has
   to rename, what keeps its name, and how to keep the old names instead.
-- [ ] The tag `v0.1.0` is pushed, both images and the release are published, and the
-  manifests pin their digests.
+- [x] The tag `v0.1.0` is pushed, and both images and the release are published:
+  `ghcr.io/morandeirachema/pamv2:0.1.0` (`sha256:09b30e508dc604bfb7d48127f8c257aeebe587574560e4caa8baf7f975d41ffd`) and
+  `ghcr.io/morandeirachema/pamv2-broker:0.1.0` (`sha256:9e8546a9785c15e28dd9e37d8861d80f3cc39848753d66923e1a10953a03e819`). The manifests pin the tag; pinning the
+  digest is the operator's choice, and the release notes give the value.
 - **Done when** a fresh clone deploys both programs from published, verifiable PAMv2 images,
   and the README says so.
 
@@ -257,5 +260,6 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-06 | **Phase 1 shipped as v0.1.0.** Both images published, signed and attested; the README, the changelog and the wiki say so. |
 | 2026-12-06 | **Phase 1, under way.** Both programs' images, the chart, the Kubernetes objects, the appliance and the agent broker's binary carry PAMv2's names; the release pipeline publishes both programs; the maintainer chose `v0.1.0`. It ships with that tag. |
 | 2026-12-04 | **Phase 0.** The roadmap is written: where the merge starts, its rules, Phases 0–7, and the open items both predecessors carried. |

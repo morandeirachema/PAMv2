@@ -48,12 +48,10 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 0 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
-  módulo de Go, una CI. Los dos programas siguen ejecutándose por separado, el servidor en la
-  v0.0.82 y el bróker de agentes en la v0.1.70; las fases siguientes los funden en uno. La
-  fase 1, la primera versión (v0.1.0), está en marcha: las imágenes, el chart y los binarios ya
-  llevan los nombres de PAMv2, y una sola etiqueta publica los dos programas. Se da por
-  entregada cuando esa etiqueta se publique; aún no se ha publicado nada con el nombre PAMv2.
+- **Estado.** La fase 1 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+  módulo de Go, una CI, un nombre. La última versión es la v0.1.0, los dos programas desde una
+  sola etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md)). Siguen siendo dos
+  programas; las fases siguientes los funden en uno.
 - **Pruébalo.** Cada programa arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
 - **Sigue leyendo.** La [wiki](https://github.com/morandeirachema/PAMv2/wiki) para una visita
@@ -153,11 +151,8 @@ Detalles: **[el bróker de agentes](agentbroker/README.md)**.
 Para que nadie lo dé por hecho:
 
 - Los dos programas no comparten bóveda, base de datos, usuarios ni auditoría.
-- Aún no hay nada publicado con los nombres de PAMv2. Los manifiestos fijan
-  `ghcr.io/morandeirachema/pamv2:0.1.0` y `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, que
-  publica la versión v0.1.0; hasta entonces, la última imagen publicada del servidor es
-  `ghcr.io/morandeirachema/pamv1:0.0.82`, y la del bróker de agentes se construye desde este
-  repositorio. Un despliegue hecho con los nombres antiguos se traslada como explica
+- La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
+  hecho con los nombres de los predecesores se traslada como explica
   [deploy/UPGRADING.md](deploy/UPGRADING.md).
 - El servidor contiene además un bróker de agentes propio, más pequeño, anterior a la fusión.
   La hoja de ruta lo sustituye por el del bróker de agentes.
@@ -257,7 +252,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | Fase | Qué | Estado |
 |---|---|---|
 | 0 | **Un repositorio.** Las dos historias, un módulo de Go, una CI, una documentación de producto | ✅ |
-| 1 | **Un nombre, primera versión.** Imágenes, chart y binarios con el nombre de PAMv2; una versión firmada de los dos programas. En marcha: se entrega con la etiqueta v0.1.0 | Planificada |
+| 1 | **Un nombre, primera versión.** Imágenes, chart y binarios con el nombre de PAMv2; una versión firmada de los dos programas, la v0.1.0 | ✅ |
 | 2 | **Una bóveda.** El bróker de agentes adopta el cifrado de sobre del servidor y sus proveedores de claves | Planificada |
 | 3 | **Un almacén.** Un esquema de PostgreSQL y una historia de migraciones | Planificada |
 | 4 | **Una identidad.** Los mismos usuarios, roles e inicio de sesión para los dos programas | Planificada |

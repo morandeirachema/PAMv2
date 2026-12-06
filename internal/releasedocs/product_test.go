@@ -12,16 +12,11 @@ var (
 	productPhaseRe  = regexp.MustCompile(`(?m)^## Phase (\d+) — .+ (✅|⬜)$`)
 	productStatusEn = regexp.MustCompile(`\*\*Status\.\*\* Phase (\d+) of (\d+) has shipped`)
 	productStatusEs = regexp.MustCompile(`\*\*Estado\.\*\* La fase (\d+) de (\d+) está publicada`)
-	versionsEn      = regexp.MustCompile(`the server at v(\d+\.\d+\.\d+) and the agent broker at v(\d+\.\d+\.\d+)`)
-	versionsEs      = regexp.MustCompile(`el servidor en la v(\d+\.\d+\.\d+) y el bróker de agentes en la v(\d+\.\d+\.\d+)`)
+	versionsEn      = regexp.MustCompile(`The latest release is v(\d+\.\d+\.\d+)`)
+	versionsEs      = regexp.MustCompile(`La última versión es la v(\d+\.\d+\.\d+)`)
 	tableRowEn      = regexp.MustCompile(`(?m)^\| (\d+) \| \*\*.+\| (✅|Planned) \|$`)
 	tableRowEs      = regexp.MustCompile(`(?m)^\| (\d+) \| \*\*.+\| (✅|Planificada) \|$`)
-	brokerReleaseRe = regexp.MustCompile(`(?m)^## v(\d+\.\d+\.\d+)\b`)
 )
-
-// brokerChangelog is the agent broker's own changelog, which names the
-// version its code is at until PAMv2 releases both programs as one.
-const brokerChangelog = "docs/history/PAMvMCP-CHANGELOG.md"
 
 // oneLine folds a document's whitespace, so a sentence that wraps in the
 // source still matches as a sentence.
@@ -65,8 +60,8 @@ func productPhases(t *testing.T) (shipped, last int) {
 //   - the roadmap's banner says what its own phase headings say;
 //   - each README's status line names the newest shipped phase and the last
 //     planned one, and its roadmap table marks the same phases shipped;
-//   - each README names the version each program is at, which is the newest
-//     entry of that program's changelog;
+//   - each README names the latest release, which is the newest section of
+//     CHANGELOG.md (one tag releases both programs since Phase 1);
 //   - the changelog has an entry for every shipped phase.
 func TestProductStatusLine(t *testing.T) {
 	shipped, last := productPhases(t)
@@ -85,10 +80,11 @@ func TestProductStatusLine(t *testing.T) {
 		t.Errorf("ROADMAP.md: its headings say %q, and its banner does not", banner)
 	}
 
-	server := changelogSecRe.FindStringSubmatch(read(t, serverChangelog))
-	broker := brokerReleaseRe.FindStringSubmatch(read(t, brokerChangelog))
-	if server == nil || broker == nil {
-		t.Fatalf("no newest release found in %s or %s", serverChangelog, brokerChangelog)
+	// PAMv2's newest release: the first `## [X.Y.Z]` section of its own
+	// changelog. One tag releases both programs, so there is one version.
+	release := changelogSecRe.FindStringSubmatch(read(t, "CHANGELOG.md"))
+	if release == nil {
+		t.Fatal("CHANGELOG.md: no `## [X.Y.Z]` release section")
 	}
 
 	for _, d := range []struct {
@@ -107,14 +103,9 @@ func TestProductStatusLine(t *testing.T) {
 			t.Errorf("%s: says phase %s of %s has shipped; ROADMAP.md says %d of %d", d.file, m[1], m[2], shipped, last)
 		}
 		if m := d.versions.FindStringSubmatch(flat); m == nil {
-			t.Errorf("%s: the sentence naming each program's version is missing or reworded", d.file)
-		} else {
-			if m[1] != server[1] {
-				t.Errorf("%s: says the server is at v%s; %s's newest entry is %s", d.file, m[1], serverChangelog, server[1])
-			}
-			if m[2] != broker[1] {
-				t.Errorf("%s: says the agent broker is at v%s; %s's newest entry is %s", d.file, m[2], brokerChangelog, broker[1])
-			}
+			t.Errorf("%s: the sentence naming the latest release is missing or reworded", d.file)
+		} else if m[1] != release[1] {
+			t.Errorf("%s: says the latest release is v%s; CHANGELOG.md's newest is %s", d.file, m[1], release[1])
 		}
 		rows := d.row.FindAllStringSubmatch(doc, -1)
 		if len(rows) != last+1 {

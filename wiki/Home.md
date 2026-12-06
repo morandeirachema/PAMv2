@@ -53,15 +53,15 @@ ever holds the credential, so a stolen laptop or a hijacked agent has nothing to
 
 ## Where PAMv2 stands
 
-PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 0 of 7 has shipped**: both live
-in one repository, one Go module and one CI. They still run as **two programs**, each with its
+PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 1 of 7 has shipped**: both live
+in one repository, one Go module and one CI, under one name, and one tag releases both. They still run as **two programs**, each with its
 own vault format, database and console. The [roadmap](Roadmap-and-Status) merges them one
 phase at a time.
 
 | | Version | Published image |
 |---|---|---|
-| The server, `pam-server` | v0.0.82 | `ghcr.io/morandeirachema/pamv1:0.0.82`, signed |
-| The agent broker, `pam-broker` | v0.1.70 | none yet: build it from the repository |
+| The server, `pam-server` | v0.1.0 | `ghcr.io/morandeirachema/pamv2:0.1.0`, signed and attested |
+| The agent broker, `pam-broker` | v0.1.0 | `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested |
 
 ## About this wiki
 
