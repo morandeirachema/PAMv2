@@ -2,7 +2,7 @@
 
 > **A dated snapshot, not a living document.** Read on 2026-11-28 to decide what PAMvMCP builds
 > next. It is not kept in step with the code or with Idira; a later reading gets a file of its own.
-> The phases it led to are in [ROADMAP.md](../ROADMAP.md), "The next run: Phases 45–48".
+> The phases it led to are in [ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md), "The next run: Phases 45–48".
 
 ## TL;DR
 

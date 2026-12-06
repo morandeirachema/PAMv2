@@ -25,7 +25,7 @@
   (undated); Saviynt's further agent-platform integrations. Nobody published a dated 2027 plan.
 - **Set against PAMvMCP**: deciding each action before it runs, with a human in the loop and the
   agent never holding the credential, is what PAMvMCP already does. What the leaders have that it
-  lacks is in [ROADMAP.md](../ROADMAP.md) Phases 45–48, plus three things outside its design:
+  lacks is in [ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md) Phases 45–48, plus three things outside its design:
   agents that do not speak MCP, agents on endpoints, and discovery across agent platforms.
 - **How far to trust this note**: Delinea's and Palo Alto's pages were read in full. BeyondTrust's
   own site answered 403, so it is read from trade press, a newswire copy and search summaries.
@@ -164,4 +164,4 @@ Read only as search-result summaries (the pages did not load, or were not opened
 - One Identity: [Safeguard 9.0](https://securityboulevard.com/2026/11/news-alert-one-identity-updates-safeguard-to-strengthen-privileged-access-management/), [its Magic Quadrant post](https://www.oneidentity.com/blog/one-identity-named-a-challenger-in-the-2026-gartner%EF%B8%8E-magic-quadrant%EF%B8%8E-for-privileged-access-management/)
 
 The BeyondTrust rows marked "read 2026-10-22" rest on the sources listed at the foot of
-[ROADMAP.md](../ROADMAP.md), read when the earlier plan was written.
+[ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md), read when the earlier plan was written.

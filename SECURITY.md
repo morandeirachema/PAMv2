@@ -139,6 +139,6 @@ are the two programs' last ones under their former names:
 | Program | Newest release | Where |
 |---|---|---|
 | The server | 0.0.82 | Image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; tag `pamv1/v0.0.82`; its digest is in the [changelog](docs/history/PAMv1-CHANGELOG.md) and in [docs/SERVER.md](docs/SERVER.md)'s *Status* paragraph |
-| The agent broker | 0.1.70 | Tag `pamvmcp/v0.1.70`; no published image, build it from the tag ([changelog](agentbroker/CHANGELOG.md)) |
+| The agent broker | 0.1.70 | Tag `pamvmcp/v0.1.70`; no published image, build it from the tag ([changelog](docs/history/PAMvMCP-CHANGELOG.md)) |
 
 A fix found before that first release lands on `main` and ships with it.

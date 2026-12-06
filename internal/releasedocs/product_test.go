@@ -21,7 +21,7 @@ var (
 
 // brokerChangelog is the agent broker's own changelog, which names the
 // version its code is at until PAMv2 releases both programs as one.
-const brokerChangelog = "agentbroker/CHANGELOG.md"
+const brokerChangelog = "docs/history/PAMvMCP-CHANGELOG.md"
 
 // oneLine folds a document's whitespace, so a sentence that wraps in the
 // source still matches as a sentence.

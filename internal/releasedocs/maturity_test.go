@@ -18,8 +18,6 @@ var maturityBannerRe = regexp.MustCompile(`⚠️ \*\*(\p{L}+) · `)
 // two predecessor projects called themselves at the time.
 var maturityRecords = []string{
 	"docs/history/",
-	"agentbroker/ROADMAP.md",
-	"agentbroker/CHANGELOG.md",
 }
 
 // TestMaturityIsAlpha holds every maturity banner to one word. PAMv2 is alpha

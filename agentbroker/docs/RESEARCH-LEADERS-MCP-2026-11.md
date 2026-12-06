@@ -5,7 +5,7 @@
 > [RESEARCH-PAM-AI-2026-11.md](RESEARCH-PAM-AI-2026-11.md), whose findings became Phases 45–53.
 > It covers what those two notes did not: anything the vendors released since, what they had
 > released that the notes missed, and the standards PAMvMCP speaks or could. The phases it led to
-> are in [ROADMAP.md](../ROADMAP.md), "The next run: Phases 55–61". It is not kept in step with
+> are in [ROADMAP.md](../../docs/history/PAMvMCP-ROADMAP.md), "The next run: Phases 55–61". It is not kept in step with
 > the code or the vendors.
 
 ## TL;DR

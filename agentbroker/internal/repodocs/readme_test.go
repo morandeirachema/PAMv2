@@ -75,13 +75,13 @@ func readFacts(t *testing.T, root string) facts {
 	t.Helper()
 	var f facts
 
-	m := releaseRE.FindStringSubmatch(mustRead(t, root, "CHANGELOG.md"))
+	m := releaseRE.FindStringSubmatch(mustRead(t, root, "../docs/history/PAMvMCP-CHANGELOG.md"))
 	if m == nil {
 		t.Fatal("CHANGELOG.md: no `## vX.Y.Z` heading")
 	}
 	f.version = m[1]
 
-	phases := phaseRE.FindAllStringSubmatch(mustRead(t, root, "ROADMAP.md"), -1)
+	phases := phaseRE.FindAllStringSubmatch(mustRead(t, root, "../docs/history/PAMvMCP-ROADMAP.md"), -1)
 	if len(phases) == 0 {
 		t.Fatal("ROADMAP.md: no `### Phase N — …` heading")
 	}
