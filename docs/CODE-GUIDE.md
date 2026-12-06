@@ -1,4 +1,4 @@
-# PAMv1 — Code Guide (how it all works)
+# PAMv2 server — Code Guide (how it all works)
 
 > **Living document.** This is the developer's narrative walkthrough of the whole
 > codebase: what each package does, how the load-bearing flows work end to end,
@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316 + the 2026-07 hardening passes.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -28,17 +28,17 @@
 - [5. The session proxy — the heart of the system (`internal/proxy`)](#5-the-session-proxy--the-heart-of-the-system-internalproxy)
 - [6. Identity & authentication](#6-identity--authentication)
 - [7. Credential lifecycle (`internal/rotate`, `lifecycle_handlers.go`, `scheduler.go`)](#7-credential-lifecycle-internalrotate-lifecycle_handlersgo-schedulergo)
-- [8. Zero Standing Privilege (Phase 22 — `internal/sshca`)](#8-zero-standing-privilege-phase-22--internalsshca)
-- [9. Privileged threat analytics (Phase 23 — `internal/analytics`)](#9-privileged-threat-analytics-phase-23--internalanalytics)
-- [10. The AI-agent access broker (Phase 13 — `internal/{policy,broker,agentid,auditchain,mcp}`)](#10-the-ai-agent-access-broker-phase-13--internalpolicybrokeragentidauditchainmcp)
-- [10a. Application-secrets API (Phase 24, Tier-4 — `app_secrets_handlers.go`)](#10a-application-secrets-api-phase-24-tier-4--app_secrets_handlersgo)
-- [11. Break-glass (Phase 1 + Phase 6)](#11-break-glass-phase-1--phase-6)
+- [8. Zero Standing Privilege (`internal/sshca`)](#8-zero-standing-privilege-internalsshca)
+- [9. Privileged threat analytics (`internal/analytics`)](#9-privileged-threat-analytics-internalanalytics)
+- [10. The AI-agent access broker (`internal/{policy,broker,agentid,auditchain,mcp}`)](#10-the-ai-agent-access-broker-internalpolicybrokeragentidauditchainmcp)
+- [10a. Application-secrets API (Tier-4 — `app_secrets_handlers.go`)](#10a-application-secrets-api-tier-4--app_secrets_handlersgo)
+- [11. Break-glass (PAMv1 Phase 1 + PAMv1 Phase 6)](#11-break-glass-pamv1-phase-1--pamv1-phase-6)
 - [12. Secret sourcing & the KEK backends](#12-secret-sourcing--the-kek-backends)
 - [13. Compliance & governance](#13-compliance--governance)
 - [14. Testing philosophy](#14-testing-philosophy)
 - [15. Security invariants (do not regress)](#15-security-invariants-do-not-regress)
 - [16. Build / run / deploy quick reference](#16-build--run--deploy-quick-reference)
-- [17. Change log](#17-change-log)
+- [17. Change log](#change-log)
 
 ## 0. How to read this guide
 
@@ -137,13 +137,13 @@ load-bearing security, not decoration.
 
 ## 1. The big picture
 
-PAMv1 is a **Privileged Access Management** system: it holds privileged
+PAMv2 is a **Privileged Access Management** system: it holds privileged
 credentials encrypted at rest, and it puts itself *in the middle* of every
-privileged connection so that operators reach targets **through** PAMv1 without
+privileged connection so that operators reach targets **through** PAMv2 without
 ever seeing the credential. The one idea the whole system is built around:
 
 > **Trust the chokepoint, not the client.** The secret is decrypted just-in-time
-> inside PAMv1, injected into the upstream connection, and never handed to the
+> inside PAMv2, injected into the upstream connection, and never handed to the
 > operator. Every use is recorded and audited.
 
 It is a **single Go binary** (`cmd/pam-server`) that runs several listeners:
@@ -154,10 +154,10 @@ It is a **single Go binary** (`cmd/pam-server`) that runs several listeners:
   proxy** (`:1433`, `PAM_MSSQL_ADDR`) for database sessions, both off by default.
 
 Everything under `internal/` is a focused package the binary wires together.
-Since Phase 153 there is a second, much smaller deployable — `cmd/pam-agent`,
-the outbound-only endpoint agent that runs ON a target PAMv1 cannot dial into
+There is a second, much smaller deployable — `cmd/pam-agent`,
+the outbound-only endpoint agent that runs ON a target PAMv2 cannot dial into
 and holds a reverse tunnel to the SSH proxy (`internal/endpointagent`); it is
-a client of pam-server, not a server of anything. Since Phase 266 the same
+a client of pam-server, not a server of anything. The same
 binary has a second mode: `PAM_AGENT_MODE=probe` makes it the **Windows
 session probe** (`internal/probe`), launched inside an operator's RDP logon
 session with that user's token to report the session's processes and
@@ -186,14 +186,14 @@ flowchart TB
     ldap["auth/ldap · entra · chain"]
     oidc["oidc"]
     saml["saml — SAML 2.0 SP (crewjam/saml)"]
-    radius["radius — RADIUS RFC 2865 client (Phase 269)"]
+    radius["radius — RADIUS RFC 2865 client"]
     mfa["mfa (TOTP)"]
   end
   subgraph lifecycle["Credential lifecycle"]
     rotate["rotate — SSH/WinRM connectors"]
     discovery["discovery"]
     maint["maint — KEK rotation"]
-    accountscan["accountscan — authenticated account enumeration (Phase 128)"]
+    accountscan["accountscan — authenticated account enumeration"]
   end
   subgraph agents["AI-agent broker"]
     policy["policy"]
@@ -231,15 +231,15 @@ flowchart TB
     icap["icap — ICAP AV/DLP scan client (RFC 3507)"]
     k8sc["k8s — Kubernetes API client (brokered kubectl ops)"]
     sforensics["sessionforensics — post-session exec reconstruction (parsing)"]
-    timeframe["timeframe — weekly grant windows (Phase 240)"]
-    restrict["restrict — per-subject restriction rules (Phase 275)"]
-    banner["banner — login banner + session notice (Phase 276)"]
-    report["report — audit-trail reports (Phase 277)"]
-    inventorycsv["inventorycsv — bulk inventory CSV format (Phase 278)"]
+    timeframe["timeframe — weekly grant windows"]
+    restrict["restrict — per-subject restriction rules"]
+    banner["banner — login banner + session notice"]
+    report["report — audit-trail reports"]
+    inventorycsv["inventorycsv — bulk inventory CSV format"]
     csvcell["csvcell — CSV formula-injection guard"]
-    telnet["telnet — TELNET client for telnet targets (Phase 279)"]
-    expect["expect — SEND/EXPECT startup scenarios (Phase 279)"]
-    recarchive["recarchive — portable recording archives (Phase 283)"]
+    telnet["telnet — TELNET client for telnet targets"]
+    expect["expect — SEND/EXPECT startup scenarios"]
+    recarchive["recarchive — portable recording archives"]
     metrics["metrics"]
     config["config"]
     logging["logging"]
@@ -274,10 +274,10 @@ flowchart TD
   B --> C["logging.Setup"]
   C --> D["vault.NewKEK → vault.NewWithKEK — the KEK provider + vault"]
   D --> E["open store — pgstore.Open or memstore.New"]
-  E --> F["applyStoredConfig — overlay DB-persisted overrides (Phase 12)"]
+  E --> F["applyStoredConfig — overlay DB-persisted overrides"]
   F --> G["auth.NewResolver(.WithProfiles) — identity resolver"]
   G --> H["buildAuthenticator / buildOIDC — password + SSO backends"]
-  H --> I["build alerter, host-key callback, broker, SVID verifier,<br/>ssh CA (Phase 22), analytics engine (Phase 23)"]
+  H --> I["build alerter, host-key callback, broker, SVID verifier,<br/>ssh CA, analytics engine"]
   I --> J["api.New — the HTTP handler (routes + middleware)"]
   J --> K["start background workers — lifecycle, GC, analytics, vendor sweep, certification"]
   K --> L["start listeners — SSH proxy, DB proxy, HTTP(S) server"]
@@ -390,9 +390,9 @@ Sentinel errors `ErrNotFound` / `ErrConflict` map to HTTP/SSH errors upstream.
     TOTP anti-replay guard is a conditional `UPDATE … WHERE $step > last_totp_step`,
     and a broker resume token is spent by `UPDATE … SET used_at=now() WHERE jti=$1
     AND used_at IS NULL AND expires_at>now() AND (subject=$2 OR subject='')
-    RETURNING call_id` — the collector binding (Phase 222) is inside the one
+    RETURNING call_id` — the collector binding is inside the one
     atomic statement, not a check before it. The agent budget
-    and the per-token ceiling are spent by `ReserveAgentCall` (Phase 219): the
+    and the per-token ceiling are spent by `ReserveAgentCall`: the
     purge, both counts and the insert run in one transaction under a per-agent
     advisory lock, so a burst cannot all pass on the same count.
   - **Three distinct advisory locks**: the migration lock and the broker-audit-chain
@@ -408,7 +408,7 @@ interface — every one of its methods (258 today), which
 implementations (and, in CI, against a live PostgreSQL via
 `PAM_TEST_DATABASE_URL`), so the pgstore SQL is verified, not just assumed. Its
 assertions are written from the interface's doc comments, not from either
-implementation: that is how Phase 217 found four places the two stores
+implementation: that is how PAMv1 Phase 217 found four places the two stores
 disagreed. `TestStoreMethodSetIsUnchanged` pins the method count, so a role
 dropped from the composition fails loudly rather than compiling away.
 
@@ -442,7 +442,7 @@ dropped from the composition fails loudly rather than compiling away.
   with no grants is open to any connect-capable principal; once it has grants,
   only matching subjects (or admins) may connect. `SubjectMatches` is factored out
   and reused for safe membership.
-- **Reachability, the other way round** (`reach.go`, Phase 189):
+- **Reachability, the other way round** (`reach.go`):
   `CanConnectTarget` answers "may this principal reach THIS target", which is
   what a connect gate needs. `ReachableTargets(ctx, st, p)` answers "which
   targets may this principal reach at all", which is what a REVIEW needs, and it
@@ -520,9 +520,9 @@ after every redraw (dynamically-inserted `autofocus` is unreliable), `Esc` cance
 / goes back (the twin of F12), `↑`/`↓` move between subfile option cells, and Tab /
 Enter / F-keys work throughout. The look is unchanged — only affordances were added.
 
-Since Phase 25 the console has **full parity** with the backend — screens for
+The console has **full parity** with the backend — screens for
 safes, certification campaigns, and risk analytics, plus a live session watch
-pane that reads the Phase 16 SSE stream with `fetch` (EventSource cannot send
+pane that reads the PAMv1 Phase 16 SSE stream with `fetch` (EventSource cannot send
 the `X-API-Key` header; frames are ANSI-stripped into a bounded scrollback).
 
 ### 4.4 Request lifecycle (a typical write)
@@ -552,7 +552,7 @@ The handlers are split across files by domain; each validates input, translates
 store errors to HTTP codes (`storeError`), and appends an audit event:
 
 - **targets / grants / safes** (`targets.go`, `safes_handlers.go`) — inventory
-  CRUD, per-target grants, and Phase 17 safes (delegated-access containers whose
+  CRUD, per-target grants, and PAMv1 Phase 17 safes (delegated-access containers whose
   members reach every target in the safe; `EffectiveTargetGrants` = direct ∪
   safe-derived).
 - **credentials** (`credentials.go`, `lifecycle_handlers.go`) — create (vaulted),
@@ -582,7 +582,7 @@ keeps its own body.
 
 ## 5. The session proxy — the heart of the system (`internal/proxy`)
 
-This is where PAMv1 earns its name. An operator runs
+This is where PAMv2 earns its name. An operator runs
 `ssh -p 2222 <creduser>@<target>@pam-host` with their **PAM key/token as the SSH
 password**; the proxy authenticates them, resolves the target's credential,
 **decrypts the secret just-in-time**, dials the real target injecting that secret,
@@ -651,13 +651,13 @@ to the session stays with each path.
   bastion by tunneling a `direct-tcpip` channel (`jumpDial`).
 - **Upstream host-key pinning** (`PAM_SSH_KNOWN_HOSTS`) — the proxy verifies the
   target's host key against a known_hosts file when one is set. Unset, a session
-  follows `PAM_SSH_HOST_KEY_CHECK` (Phase 272, `hostKeyCallbackFor`): `tofu`, the
+  follows `PAM_SSH_HOST_KEY_CHECK` (`hostKeyCallbackFor`): `tofu`, the
   default, pins each target's key on first contact; `strict` refuses an unpinned
   target; `off` trusts any. The rotation connector and the jump host take only the
   known_hosts callback, so without the file they trust any key.
-- **Outbound-only endpoint agents** (Phase 153, `endpointagent.go` +
+- **Outbound-only endpoint agents** (PAMv1 Phase 153, `endpointagent.go` +
   `internal/endpointagent`, `PAM_ENDPOINT_AGENTS_ENABLED`) — the inverse of the
-  jump host: for a target PAMv1 cannot dial at all, a `pam-agent` process ON
+  jump host: for a target PAMv2 cannot dial at all, a `pam-agent` process ON
   the target dials in to this same listener as `endpoint-agent:<name>` (its
   own bearer key, resolved by hash — `authenticateEndpointAgent`, never the
   human resolver), and `serveEndpointAgent` accepts one `tcpip-forward`,
@@ -672,7 +672,7 @@ to the session stays with each path.
   direct dial. The agent side (`endpointagent.Run`) is `(*ssh.Client).Listen`
   + `Accept` + pipe to ONE local address, host key pinned, reconnect with
   backoff.
-- **Session probes** (Phase 266, `internal/probe` + the `probe@pamv1` branch
+- **Session probes** (PAMv1 Phase 266, `internal/probe` + the `probe@pamv1` branch
   of `serveEndpointAgent`) — the second KIND of endpoint agent
   (`EndpointAgent.Kind`). Same login, same key-hash lookup, but instead of a
   `tcpip-forward` the agent sends one `probe@pamv1` global request with a JSON
@@ -691,7 +691,7 @@ to the session stays with each path.
   (literals, so the OCSF coverage test can see them). Rules live in
   `probe_rules` (`ProbeRuleStore`); `RefreshPolicy` re-pushes on every change.
 
-### 5.4 The PostgreSQL proxy (`dbproxy.go`, Phase 15)
+### 5.4 The PostgreSQL proxy (`dbproxy.go`)
 
 A second listener (`PAM_DB_ADDR`, default off) extends the JIT chokepoint to
 **databases**. It speaks the Postgres frontend/backend wire protocol via
@@ -713,7 +713,7 @@ through `sqlRefuse` (`sqlproxy.go`), the one gate → audit → wire table both 
 listeners share; each supplies only its encoding, and `TestSQLRefusalContract`
 pins every row on both.
 
-### 5.5 Live monitoring + command control (Phase 16)
+### 5.5 Live monitoring + command control
 
 - **Live monitoring** — `session.Hub` (`session/hub.go`) fans out every recorded
   output byte keyed by session id; `GET /api/sessions/{id}/stream` (`CapReadAudit`)
@@ -739,10 +739,10 @@ pins every row on both.
   when one is configured — is `cmdguard.Check`, the one call every path makes.
 
 The live-session **registry** (`session/registry.go`) tracks active sessions for
-`GET /api/sessions` (list) and `DELETE /api/sessions/{id}` (kill); Phase 23 added
+`GET /api/sessions` (list) and `DELETE /api/sessions/{id}` (kill); PAMv1 Phase 23 added
 `KillByActor` for automated response.
 
-### 5.6 Session sharing (Phase 116 — `session/share.go`)
+### 5.6 Session sharing (`session/share.go`)
 
 A `ShareRegistry` sits beside the Hub and Registry: one `shareSession` per
 shared live session, keyed by session id, guarded by its own mutex. Two
@@ -760,7 +760,7 @@ mechanisms live there:
   map[string]guestBinding`) — never in the database, never hashed. That is a
   deliberate departure from every other bearer credential in this codebase
   (see §2.5 of [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md)), and it is
-  why sharing is **replica-local**: unlike `session.Hub`'s Phase 55
+  why sharing is **replica-local**: unlike `session.Hub`'s PAMv1 Phase 55
   cross-replica relay, a join must land on whichever replica actually hosts
   the session.
 
@@ -780,7 +780,7 @@ way:
 The store gains a sixth `ShareInviteStore` role (`SessionShareInvite`,
 migration `0032`) and eight new audit actions
 (`session.share_requested` … `_kicked`); see [ADMIN-GUIDE.md
-§9.4c](ADMIN-GUIDE.md#94c-sharing-a-live-session-phase-116) for the
+§9.4c](ADMIN-GUIDE.md#94c-sharing-a-live-session) for the
 request→approve workflow itself.
 
 ---
@@ -843,7 +843,7 @@ sequenceDiagram
     pinned to RS256 (rejecting `none`/HMAC confusion), then iss/aud/nonce/exp are
     checked. `VerifyRS256` (reused by the Entra path) treats a token with *no*
     expiry as invalid — fail-closed, never "never-expires".
-  - **SAML 2.0** (`internal/saml`, Phase 151) — the same browser flow for IdPs
+  - **SAML 2.0** (`internal/saml`) — the same browser flow for IdPs
     with no OIDC endpoint (AD FS). `saml.New` builds a `crewjam/saml`
     `ServiceProvider` from `Config` (root URL → ACS + metadata URLs, IdP
     metadata fetched or inline, optional RSA key pair); `StartURL` mints the
@@ -865,7 +865,7 @@ sequenceDiagram
   recovery codes (10 single-use, stored as hashes), disable. `checkSecondFactor`
   accepts a TOTP code or a recovery code; the TOTP anti-replay guard
   (`ConsumeTOTPStep`) **fails closed** on a store error.
-- **WebAuthn** (`internal/api/webauthn_handlers.go`, Phase 124, the
+- **WebAuthn** (`internal/api/webauthn_handlers.go`, PAMv1 Phase 124, the
   `github.com/go-webauthn/webauthn` library) — a second, independent factor
   type: self-service `/api/webauthn/register/*` (any signed-in identity, like
   `/api/mfa/*`) plus `/api/webauthn/login/*`, reachable only by an
@@ -875,11 +875,11 @@ sequenceDiagram
   public keys are stored in the clear (not a shared secret, unlike the TOTP
   secret). Each of `login`/`mfaEnroll`/`mfaDisable`/`mfaRecoveryCodes` reads
   `GetMFAEnrollment`/`ListWebAuthnCredentials` directly rather than through a
-  shared "has any factor" helper — `store.EffectiveMFAFactors` (Phase 124)
+  shared "has any factor" helper — `store.EffectiveMFAFactors`
   attempted that centralization but had no caller that could actually adopt a
   collapsed boolean, since each site needs the concrete `MFAEnrollment` to
   re-prove the current TOTP factor or to branch per-factor; deleted in
-  Phase 229.
+  PAMv1 Phase 229.
 
 Session tokens, per-user tokens, recovery codes, and the break-glass key are all
 stored **only as SHA-256** — the plaintext is shown once and never persisted.
@@ -888,8 +888,8 @@ stored **only as SHA-256** — the plaintext is shown once and never persisted.
 
 ## 7. Credential lifecycle (`internal/rotate`, `lifecycle_handlers.go`, `scheduler.go`)
 
-PAMv1 can change the password **on the target** and re-vault it, so the account's
-secret is one only PAMv1 knows and can prove is current.
+PAMv2 can change the password **on the target** and re-vault it, so the account's
+secret is one only PAMv2 knows and can prove is current.
 
 - **Connectors** (`rotate`): `SSHConnector` rotates over SSH (`chpasswd` fed on
   stdin, so the new password never hits a shell command line) and verifies with an
@@ -910,7 +910,7 @@ secret is one only PAMv1 knows and can prove is current.
   Enforced single-holder; an expired lease is invalidated (rotated) before re-issue.
 - **Discovery** (`internal/discovery`) — TCP-probes hosts for reachable management
   ports and optionally onboards them (reachability only, no credentials tried).
-- **Dependent-account propagation** (Phase 17) — after rotation,
+- **Dependent-account propagation** — after rotation,
   `propagateDependencies` updates each declared consumer (Windows Services /
   Scheduled Tasks / IIS App Pools) over WinRM so rotation doesn't break production.
 - **Background worker** (`scheduler.go`, `RunLifecycleWorker`) — reconciles every
@@ -919,11 +919,11 @@ secret is one only PAMv1 knows and can prove is current.
 
 ---
 
-## 8. Zero Standing Privilege (Phase 22 — `internal/sshca`)
+## 8. Zero Standing Privilege (`internal/sshca`)
 
-Instead of storing a secret for an account, PAMv1 signs a **short-lived SSH
+Instead of storing a secret for an account, PAMv2 signs a **short-lived SSH
 certificate just-in-time** per session — the account has *no standing credential*;
-the target trusts only the PAMv1 CA. This is the Teleport / CyberArk ZSP model
+the target trusts only the PAMv2 CA. This is the Teleport / CyberArk ZSP model
 built on the existing proxy chokepoint.
 
 - **The CA** (`sshca.CertAuthority`) — `LoadOrCreate(PAM_SSH_CA_KEY)` persists an
@@ -947,7 +947,7 @@ sequenceDiagram
   participant Op as operator
   participant P as proxy
   participant CA as sshca CA
-  participant U as target sshd (TrustedUserCAKeys = PAMv1 CA)
+  participant U as target sshd (TrustedUserCAKeys = PAMv2 CA)
   Op->>P: ssh root@web-01@pam (PAM key as password)
   Note over P: gates pass, cred.SecretType == "ssh_ca"
   P->>CA: IssueUser("root", 2m, "pamv1:op@web-01")
@@ -963,7 +963,7 @@ account has no standing secret.
 
 ---
 
-## 9. Privileged threat analytics (Phase 23 — `internal/analytics`)
+## 9. Privileged threat analytics (`internal/analytics`)
 
 A deterministic, **explainable** behavioral risk scorer over the audit trail — no
 opaque model, so every point of a score traces to a named signal.
@@ -971,8 +971,8 @@ opaque model, so every point of a score traces to a named signal.
 - **`Engine.Score(events)`** is a pure function (no clock, no I/O): it groups audit
   events by actor and accumulates **signals** — `break_glass`, `command_blocked`,
   `auth_failure`, `off_hours`, `decrypt_failure`, `high_velocity`, `new_target`,
-  `peer_outlier`, `vault_sweep` (Phase 293: distinct credentials delivered as
-  data, a set keyed by `credentialOf`), `access_minting` (Phase 304: distinct
+  `peer_outlier`, `vault_sweep` (PAMv1 Phase 293: distinct credentials delivered as
+  data, a set keyed by `credentialOf`), `access_minting` (PAMv1 Phase 304: distinct
   identities keyed, a set of `kind/name` from `mintingActions` and
   `leadingName`) — each with a
   configurable weight and a per-signal cap. The total maps to a level
@@ -999,7 +999,7 @@ opaque model, so every point of a score traces to a named signal.
 
 ---
 
-## 10. The AI-agent access broker (Phase 13 — `internal/{policy,broker,agentid,auditchain,mcp}`)
+## 10. The AI-agent access broker (`internal/{policy,broker,agentid,auditchain,mcp}`)
 
 The loop lives in `internal/broker/broker.go`, wired to REST/MCP by
 `internal/api/broker_*.go`.
@@ -1018,13 +1018,13 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   either.
 - **Agent identity** (`agentid`) — a verified `Identity` carries more than a
   name: `SPIFFEID`, the RFC 8693 `ActorChain` (innermost..outermost), `MayAct`
-  (who the token permits to act for it — enforced when minting since Phase 57,
+  (who the token permits to act for it — enforced when minting,
   and **issued** since 181), `ExpiresAt`, `KeyID` for a static key, and
   `TokenID`, the presented token's `jti`, recorded on every brokered call as
   `svid_jti:` so a mint joins to its uses (183). Every one of them is read from
   the verified credential; none is caller-asserted.
 - **Policy engine** (`policy`) — sudoers-style ordered YAML rules, and since
-  Phase 173 the analogy is complete: a rule has a **principal side**
+  PAMv1 Phase 173 the analogy is complete: a rule has a **principal side**
   (`agents:` / `not_agents:`, empty = every agent) and `Evaluate` takes the
   VERIFIED `policy.Caller` alongside the tool and args, so a condition can read
   the reserved `caller.*` namespace (`caller.agent`, `caller.spiffe_id`,
@@ -1034,7 +1034,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   never touches the argument map. A `Condition`
   is exactly one of `eq`/`not`/`in`/`not_in`/`present`/`gte`/`gt`/`lte`/`lt` over
   the tool name and each argument *value*, and **every one of them requires the
-  argument to be present** (Phase 163 — the negative operators used to be
+  argument to be present** (PAMv1 Phase 163 — the negative operators used to be
   satisfied by absence, which made a block-list bypassable by omitting the
   argument it guarded; `present: true|false` is how absence is now expressed
   deliberately); `Evaluate` scans top-to-bottom, ANDs all conditions of a rule, and the
@@ -1056,8 +1056,8 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   the audit trail, where the responder looks.
 - **The broker** (`broker.ProcessCall` / `Resume`) — the one loop both REST and MCP
   share. It caps argument size *before* any work, validates the arguments against
-  the tool's own declared schema (Phase 163), caps the RESULT after a tool runs
-  (Phase 165 — shortened with a visible marker rather than refused, since by then
+  the tool's own declared schema, caps the RESULT after a tool runs
+  (PAMv1 Phase 165 — shortened with a visible marker rather than refused, since by then
   the command has already run, and never for a secret-bearing result; the full
   output lives in the stored transcript), evaluates policy, and then:
   `allow` → a **capability backstop** re-checks `principal.Can(tool.Capability())`
@@ -1065,13 +1065,13 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   `broker.tool_call.requested` **before** the side effect and refuses to run if the
   chain append fails (no executed action is ever unaudited), then executes the tool
   JIT and returns the result; `require_approval` → **park** the call (bounded by
-  `maxParked`), mint a single-use resume token **bound to the requesting agent's subject** (`collectorSubject`: key row id, else SPIFFE ID — Phase 222; any other presenter is answered as a bad token), and alert an approver; `deny` →
+  `maxParked`), mint a single-use resume token **bound to the requesting agent's subject** (`collectorSubject`: key row id, else SPIFFE ID — PAMv1 Phase 222; any other presenter is answered as a bad token), and alert an approver; `deny` →
   refuse. A parked call is **re-validated at decision time** (`revalidateAgent` — a
   static key disabled/revoked or an SVID expired since parking is refused). The
   agent collects a post-approval result exactly once via
   `POST /v1/tool-calls/{id}/resume`: `Resume` *peeks* the token, refuses until the
   outcome is terminal, then *atomically consumes* the JTI (replays lose the race),
-  and — since Phase 161 — appends `broker.tool_call.resumed` to the chain naming
+  and appends `broker.tool_call.resumed` to the chain naming
   that JTI, so the authoritative record covers the moment the agent actually
   **took** the result rather than stopping at the human's decision.
   Self-approval is refused (`ApprovalOwner` vs approver).
@@ -1079,7 +1079,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   `broker.ActionFor(status)`), not concatenations, and the same names go to BOTH
   trails. That is not tidiness: `internal/ocsf` classifies by exact action name, so
   a name only one trail can emit is a SIEM rule that never fires — which is exactly
-  what `broker.tool_call.denied` was between Phase 27 and Phase 161. A brokered
+  what `broker.tool_call.denied` was between PAMv1 Phase 27 and PAMv1 Phase 161. A brokered
   call's detail also carries `session:`/`client:` (caller-declared run provenance,
   quoted and bounded, never used for a decision), `target:` when the arguments name
   one, and `jti:` when a resume token exists.
@@ -1088,7 +1088,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   **default-deny**). Each honors the same target gates (protocol allowlist, grants,
   four-eyes) and never returns a secret except the deliberate, policy-gated reveal.
   The grant half is one function, `agentCanSeeTarget` — the tools that ACT on a
-  target and the two that merely LIST one call the same check, since Phase 169;
+  target and the two that merely LIST one call the same check,;
   before it the listings ignored the principal entirely and answered for the whole
   estate.
 - **Verifiable audit** (`auditchain`) — a keyed-HMAC per-event hash chain
@@ -1101,7 +1101,7 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
   (`initialize`, `tools/list`, `tools/call`, `ping`, `broker/resume`) behind the
   same agent auth and the same `ProcessCall`/`Resume` loop, so an MCP call is
   policy-gated, JIT-injected, single-use-resumed, and audited identically to REST.
-  The protocol revision is negotiated (`mcp.Negotiate`, Phase 226): the client's
+  The protocol revision is negotiated (`mcp.Negotiate`): the client's
   when it is one of `mcp.Supported`, else `mcp.Latest`. Batches are accepted
   (`Dispatcher.HandleBatch`) and an unsupported `MCP-Protocol-Version` header is
   refused with 400. The transport itself is the HTTP+SSE pair (`GET /mcp` emits
@@ -1133,7 +1133,7 @@ sequenceDiagram
 
 ---
 
-## 10a. Application-secrets API (Phase 24, Tier-4 — `app_secrets_handlers.go`)
+## 10a. Application-secrets API (Tier-4 — `app_secrets_handlers.go`)
 
 The **Conjur-style** counterpart to the agent broker: a **non-agent application**
 (a CI job, a legacy service) fetches the specific secrets it needs at startup —
@@ -1156,7 +1156,7 @@ no operator, no session proxy, no tool-call loop. Opt-in via
 - **Admin** — `POST/GET/DELETE /v1/apps[...]` (`CapManageUsers`) and
   `POST/GET/DELETE /v1/apps/{id}/grants[...]` (`CapRevealSecret`).
 
-## 11. Break-glass (Phase 1 + Phase 6)
+## 11. Break-glass (PAMv1 Phase 1 + PAMv1 Phase 6)
 
 The sealed emergency path. Config holds **only the SHA-256** of the emergency key
 (`PAM_BREAK_GLASS_KEY_HASH`); presenting the key resolves to an admin Principal
@@ -1178,16 +1178,16 @@ approval gate but triggers post-session rotation.
 ## 12. Secret sourcing & the KEK backends
 
 - **KEK providers** (§3.2) externalize the root of trust for the *vault key*.
-- **SOPS + age** (Phase 14, `deploy/k8s/sops/`) keeps the Kubernetes Secret
+- **SOPS + age** (`deploy/k8s/sops/`) keeps the Kubernetes Secret
   manifest in Git, encrypting only the values — the GitOps sealing option.
-- **Conjur** (Phase 18, `internal/conjur`) — the runtime alternative:
+- **Conjur** (`internal/conjur`) — the runtime alternative:
   `conjur.Source(ctx)` runs *before* `config.Load` and fills any **empty**
   bootstrap `PAM_*` secret from CyberArk Conjur (authn-api-key or Kubernetes
   authn-jwt), fail-loud if configured but unreachable. An explicit env value wins.
   It returns the authenticated client as well, because with
   `PAM_CONJUR_REFRESH_MIN` set a `conjur.Refresher` then re-reads the
   **refreshable** secrets on a timer and applies them to the running server
-  (Phase 78, rebuilt in Phase 80). Refreshable means `PAM_API_KEY` and
+  (rebuilt in PAMv1 Phase 80). Refreshable means `PAM_API_KEY` and
   `PAM_BREAK_GLASS_KEY_HASH` only — pure comparison values — and the definition
   lives in one place, the map of appliers `main` passes in: a secret with no
   applier is never fetched, never applied and cannot be audited as refreshed.
@@ -1201,21 +1201,21 @@ Which secrets need a real external system to *verify* is catalogued in
 
 ## 13. Compliance & governance
 
-- **NIS2 incident export** (Phase 9) — `GET /api/audit/export` returns a scoped
+- **NIS2 incident export** — `GET /api/audit/export` returns a scoped
   audit slice (JSON/CSV) with a **SHA-256 tamper-evidence digest** over the exact
   bytes; the export is itself audited.
-- **Access certification campaigns** (Phase 19) — `POST /api/campaigns` snapshots
+- **Access certification campaigns** — `POST /api/campaigns` snapshots
   current access (target grants + safe members) into reviewable items; a **revoke**
   decision deletes the underlying grant, a certify attests. Management needs
   `CapManageUsers`, reading needs `CapReadAudit`.
-- **ITSM ticket gate** (Phases 20/60/84, `internal/ticket`) — an access request
+- **ITSM ticket gate** (`internal/ticket`) — an access request
   can require a change/incident ticket, validated by a regex and/or a webhook —
-  or, since Phase 84, **first-class against ServiceNow or Jira**
+  or,, **first-class against ServiceNow or Jira**
   (`PAM_TICKET_PROVIDER`): the connector checks the ticket's state, its change
   window and that it **names the operator**, and with `PAM_TICKET_REVALIDATE`
-  (Phase 60) the check runs again at the moment access is used — then
+ the check runs again at the moment access is used — then
   stamped into the audit trail.
-- **Richer approval workflows** (Phase 21) — multi-tier **N-of-M** chains
+- **Richer approval workflows** — multi-tier **N-of-M** chains
   (`PAM_APPROVALS_REQUIRED`), scheduled windows (`not_before`/`not_after`), and
   mandatory reason codes; enforced on every connect path via `HasActiveApproval`.
 
@@ -1234,7 +1234,7 @@ Tests exercise **real behavior on the security-critical path**, not mocks of it:
 - The analytics engine is a pure function, so its tests are deterministic.
 - CI (`.github/workflows/ci.yml`) gates on `gofmt -l`, `go vet`, `staticcheck`,
   `govulncheck` (a reached advisory fails unless
-  `.github/govulncheck-accepted.txt` lists it with the proof PAMv1 is not
+  `.github/govulncheck-accepted.txt` lists it with the proof PAMv2 is not
   affected; a stale entry warns), `gosec` (with `G304`/`G101` enforced — deliberate exceptions
   carry a `#nosec Gxxx -- reason`), `go build`, a **`fuzz smoke`** step that
   fuzzes the TDS and SFTP wire parsers ~20s each (their seed corpus also runs as
@@ -1286,115 +1286,11 @@ docker compose up --build
 
 Deployment manifests are IaC — `deploy/k8s/`, `deploy/helm/pamv2`,
 `deploy/terraform/` — do not hand-apply. See [ADMIN-GUIDE.md](ADMIN-GUIDE.md) for
-the full deployment and operations reference, and [ROADMAP.md](history/PAMv1-ROADMAP.md) for
-phase-by-phase status.
+the full deployment and operations reference, and [ROADMAP.md](../ROADMAP.md) for
+what comes next.
 
----
-
-## 17. Change log
+## Change log
 
 | Date | Change |
 |---|---|
-| 2026-12-05 | **Two sequence diagrams render** (the SSH login and the zero-standing-privilege flow): a semicolon in a message or a note ended the statement for Mermaid, and GitHub showed an error box in their place. `TestSequenceDiagramsHaveNoBareSemicolon` holds the rule. |
-| 2026-12-03 | Phase 315 (Idira): `api/credential_groups.go` (`rotateGroup`, `loadGroupMembers`, `groupPassword`, `vaultGroupSecret`, `groupOf`, `gateGroup`); `store.CredentialGroupStore`; migration `0075`. |
-| 2026-12-02 | Phase 314 (Workload Credentials): `api.appOIDCSet` (`first`, `state`, `issuerOf`), `unverifiedIssuer`; `store.AppKey.OIDCIssuer`; migration `0074`. |
-| 2026-12-02 | Phase 313 (Pathfinder 26.09): `api/source_allowlist.go`; `proxy` gate `gateSourceNetwork`; `config.SourceAllowlist`. |
-| 2026-12-02 | Phase 312 (Insights 26.11): `api/risk_export.go` (`writeRiskCSV`); `reviewRisk` gains `actors`. |
-| 2026-12-02 | Phase 311 (Tier 13): `report.WorkloadSubjectUnpinned`, check `workload_binding_unpinned`; `.github/scripts/vendor-watch.sh` `indexes`. |
-| 2026-12-02 | Phase 310 (audit, completed): `api.mayEndLogins` refuses a non-administrator when no role was judged. |
-| 2026-12-02 | Phase 309 (audit, continued): `analytics.secretDeliveryActions` gains `credential.totp`; console screen `dlunlock` (state `dlockAsk`) in `web/static/index.html`. |
-| 2026-12-02 | Phase 308 (audit of Tiers 11–12): `api/targets.go` (`gateOperatorCert`; `gateTargetAccess` gains a `beforeApproval` hook), `api/users.go` (`mayEndLogins`), DoubleLock on `totpCode`, `revealCredentialTool.Execute` and `deliverAppSecret`; `analytics.mintingActions` gains `endpoint_agent.create` and `vendor.create`. |
-| 2026-12-01 | Phase 307 (finding status): `api/risk_review.go` (`reviewRisk`, `riskReviews`, `parseRiskReview`, `withReviews`). |
-| 2026-12-01 | Phase 306 (hygiene report): `report/hygiene.go` (`FindHygiene`, `HygieneChecks`, `NotOwnActivity`), `api.reportHygiene`; §3.3 store surface 257 → 258 (`AuditActivityByActor`). |
-| 2026-12-01 | Phase 305 (signal reference): `analytics/catalog.go` (`Catalog`, `Describe`, `TechniquesOf`), `api.analyticsSignals`, `ocsf.attacksOf`; three guard tests in `catalog_test.go`. |
-| 2026-12-01 | Phase 304 (access minting): `analytics.mintingActions`, `perActor.minted`, `leadingName`, `Config.MintLimit`. |
-| 2026-12-01 | Phase 303 (workload identity): `api/app_oidc.go` (`AppOIDC`, `jwksCache`, `appFromOIDC`); `store.AppKey.OIDCSubject`; `appAuth` tries a JWT-shaped bearer. |
-| 2026-12-01 | Phase 302 (secret history): §3.3 store surface 253 → 257 (`CredentialSecretVersionStore`); `api/secret_versions.go` (`keepSecretVersion`, `restoreSecretVersion`); `maint.RotateVaultKEK`'s fifth kind. |
-| 2026-12-01 | Phase 301 (a justification before connecting): `store/connectreason.go`; `proxy` gate step 12b and `afterFactors`/`promptReason`/`answerReason`; `api/connect_reason.go` (`connectReasonGate`, `noteConnectReason`). |
-| 2026-12-01 | Phase 300: `api.auditAs` stamps `session.AuditDetail`; `superviseSession` and the viewer mint the id into their session context. Phase 299 added `.github/scripts/vendor-watch.sh` (no Go). |
-| 2026-12-01 | Phase 298 (TOTP credentials): `store.SecretTypeTOTP`, `Credential.YieldsCodes`/`OpensSessions`, `store.LoginCredentials`; `api/totp_credential.go` (`totpSeed`, `totpCode`). |
-| 2026-12-01 | Phase 297 (a session id on the trail): `internal/session/auditid.go` (`WithID`, `AuditDetail`, `AuditIDOf`); `proxy.appendAuditErr` stamps it; `api.sessionTrail`, `recordingStampEvent`. |
-| 2026-12-01 | Phase 296 (the summary of a recording): `internal/recording/summary.go` (`SummarizeASCIICast`, `SummarizeLines`, `lineScanner`, `Matcher`); `api.recordingSummary`. |
-| 2026-12-01 | Phase 295 (recording collections): §3.3 store surface 245 → 253 (`RecordingCollectionStore`); `store.RecordingCollection.Admits`; `api/recording_collections.go` (`collectionManager`, `collectionReader`, `playCollectionRecording`, `recordingOnDisk`). |
-| 2026-12-01 | Phase 294 (one login at a time): §3.3 store surface 244 → 245 (`LoginSessionStore.DeleteSessionByID`); `api.revokeLoginSession`, `callerLogin`, `myLoginSessions`, `revokeMyLoginSession`, `loginOrigin`, `cleanUserAgent`; `pgstore.sessionCols`. |
-| 2026-12-01 | Phase 293 (vault-sweep detection): `analytics.secretDeliveryActions`, `credentialOf`, `perActor.secrets`, `Weights.VaultSweep`, `Config.SweepLimit`. |
-| 2026-12-01 | Phase 292 (rotation pre-validation): `api.prevalidateDependencies`, `prevalidateDependency`, `dependencyProbeCommand`, `ErrPrevalidation`; `propagateDependencies` reads the WinRM exit code. |
-| 2026-11-22 | Phase 290: §3.3 store surface 243 → 244 (`AuditStore.FindAuditEvents`). |
-| 2026-11-16 | Phase 287: the CI-gate list states `govulncheck`'s accepted-advisory list. |
-| 2026-10-18 | Phase 286: §3.3 states pgstore's one-helper-per-shape convention (`getOne`, `execExpectingRow`, `xCols` + `scanX`). |
-| 2026-10-18 | Phase 285: §5.4 names `sqlRefuse`, the refusal table both SQL listeners share. |
-| 2026-10-18 | Phase 284 (refactor pass): §4.5 names the route-table handler builders (`pagedList`, `listAll`, `listByParent`, `deleteByID`); §4.2 says `routes()` is in `routes.go`; §5.2 the shared recording open/close; §5.5 `cmdguard.Check`. |
-| 2026-10-17 | §1: the package map gains the ten packages that were only in this change log (`accountscan`, `timeframe`, `restrict`, `banner`, `report`, `inventorycsv`, `csvcell`, `telnet`, `expect`, `recarchive`); the listeners include the SQL Server proxy; §2's flag list includes `-version`. |
-| 2026-10-17 | §3.3 no longer names a newest migration (it said `0060`; the directory holds `0068`). |
-| 2026-10-17 | §3.3: the store contract suite covers all 243 methods again (`UpdateUserManager`, Phase 256, had no case), and `store.TestContractCallsEveryStoreMethod` now fails on any method the suite never calls; the count is no longer written as a number that goes stale. |
-| 2026-10-17 | **Upstream SSH host keys, described as they work since Phase 272.** Without `PAM_SSH_KNOWN_HOSTS`, sessions pin each target's key on first contact (`PAM_SSH_HOST_KEY_CHECK=tofu`; `strict`/`off`); only the rotation connector and the jump host still trust any key. The doc had said unset meant trust-any. |
-| 2026-10-17 | §14 CI list gains the `terraform` job: `fmt -check`, then `init -backend=false` + `validate` of both Terraform modules, which nothing ran before. |
-| 2026-09-16 | Phase 248 (the review of 240–247): `store.SafePermissionsCover` + `SafePermissionOrder` beside `GrantPermits`, and a single-pass `ParseSafePermissions`; `api.safeManagement` replacing `canManageSafe` where the caller's own permission set matters (`canManageSafe` stays as its boolean wrapper), the `Covers` guard in `api.rotateUserToken`, `api.operatorInput` in the viewer bridge, `api.grantDeadline` deleted (the tunnel uses the grants it was admitted under); `auth.ReasonSessionMFAExtension`; `session.entry.swept`; `pgstore.SweepExpiredGrants` on one transaction; `timeframe.Frame.End` building wall-clock edges. |
-| 2026-10-08 | Phase 283 (recording archives): `internal/recarchive`, `api.selectRecordings`, `recordingProtocol`, `exportRecordingArchive`, `importRecordingArchive`, `purgeRecordingArchive`, the imported-provenance check in `playRecording`. |
-| 2026-10-08 | Phase 281 (review of 274–280): `restrict.Set.SizeRules`, `Match.AuditAction`, `sqlBlockedStatement`'s kill verdict, `AuditStore.ExportAuditActions`, `report.Actions`, `inventorycsv.Class.Raw`, `GateOut.Abort`, `api.mayTypePassword`, `expect.Stream.Close`. |
-| 2026-10-07 | Phase 280 (desktop ICAP): `guacd.Gate` (`Process`, the held-stream state, `splitInstructions`), `api.desktopGate`, `bridgeGuacd`'s gate and verdict hooks, the viewer's clipboard and file wiring. |
-| 2026-10-07 | Phase 279 (telnet and scenarios): `internal/telnet` (`Conn`), `internal/expect` (`Parse`, `Script.Run`, `Stream`), `proxy.serveTelnet`/`handleTelnetSession`, `proxy.sshScenarioFor`/`runSSHScenario`/`inputGate`, the scenario validation in `api.validateTargetIn`. |
-| 2026-10-07 | Phase 278 (inventory CSV): `internal/inventorycsv` (`Read`, `Write`, the five `Class` values), `internal/csvcell`, `api.exportInventory`/`inventoryRows`, `api.importInventory` with `inventoryImport` and `replay` (a row replayed through the create handler under the caller's context). |
-| 2026-10-07 | Phase 277 (reporting): `internal/report` (`Connections`, `Summarize`, `FindUnused`, `WriteConnectionsCSV`, `CriticalConnects`, `Digest`), `proxy.notifyCritical` in `admit()`, `api.notifyCritical` in the viewer, `api.reportUnused`/`reportConnections`, `api.RunDigestWorker`/`digestPass`, `alert.SendText`. |
-| 2026-09-22 | Phase 276 (banners): `internal/banner` (`Banners`, `New`, `Get`, `Has`, `Digest`), `config.bannersFromEnv`, `proxy.Config.Banners` + `BannerCallback`, `api.Options.Banners`, `getBanner`, the consent gate in `viewerToken`. |
-| 2026-09-22 | Phase 275 (restriction rules): `internal/restrict` (`Validate`, `Load`/`Compile`, `Set.Check`, `Set.SizeLimit`, `Subject`), `admitResult.restrictions`, `handleSession(…, rs)`, `winrmRun(…, rs, killSession)`, `sqlBlockedStatement(…, rs)`, `sftpInspector.setSizeLimits`/`overSize`, `Proxy.killRegistered`, `api/restriction_handlers.go` (`checkRestriction` behind `guardCommand`). |
-| 2026-09-22 | Phase 274 (approval depth): `approvalDecisionIn`/`readDecision`/`commentDetail`, `decideAccessRequestWith`, `cancelAccessRequest`, `expirePendingAccessRequests`/`SweepApprovalTimeouts`; store `NoteAccessRequest`, `ShortenAccessRequest`, `CancelAccessRequest`, `ExpirePendingAccessRequests`; `AccessRequest.Notes`. |
-| 2026-09-22 | Phase 272 (host-key pins): `store.TargetHostKey`/`TargetHostKeyStore`, `proxy/tofu.go` (`hostKeyCallbackFor`, `alertHostKey`, `HostKeyTOFU`/`HostKeyStrict`/`HostKeyOff`), `proxy.Config.HostKeyCheck`/`Alerter`, `api/hostkey_handlers.go` (`getTargetHostKey`, `resetTargetHostKey`), `config.SSHHostKeyCheck`. |
-| 2026-09-22 | Phase 271 (probe metadata): `probe.Artifact`/`Artifacts`/`Hub.Artifacts`, `Event.IsMetadata`, `ForegroundReporter`, `Window`, `Rule.Action`, `EventRuleNotified`/`EventProcessStarted`/`EventProcessEnded`/`EventForegroundWindow`; `proxy/probeartifact.go` (`probeArtifacts`, `probeArtifact`); `recording.SearchLines`; `store.ProbeActionKill`/`ProbeActionNotify`. |
-| 2026-09-22 | Phase 270 (sub-protocol rights): `store/rights.go` (`NormalizeRights`, `ParseRights`, `RightsAllow`, `AllRights`), `auth/rights.go` (`EffectiveRights`), `admitResult.rights`, `reqHooks.onRequest`, `handleSession(…, rights)`, `rdpRedirections`/`rdpRedirectionParams`, `rightsDetail`; `api.Options.RDPDrive/RDPPrinter/RDPAudio/RDPAudioIn`. |
-| 2026-09-22 | Phase 269 (RADIUS): `internal/radius` (`Client.Authenticate`, `hidePassword`, `decodeResponse`; `radiustest.Server`/`Unhide`), `auth.RADIUSAuthenticator` (`Authenticate`/`Continue`/`SecondFactor`, `ChallengeError`, `highestRole`), `buildAuthenticator` now returns the RADIUS authenticator too, `api.RuntimeConfig.RADIUS`/`RADIUSSecondFactor`, `loginIn.RADIUSState`. |
-| 2026-09-22 | Phase 267 (documentation currency pass): no code; §3.3 package map and §5.3 gain Phase 266's probe; `internal/releasedocs` gains `TestDocHeadersAgree` (every `Reflects:` header, both READMEs' ranges and `docs/README.md`'s release token must agree with ROADMAP and CHANGELOG). |
-| 2026-09-22 | Phase 266 (Windows session probe): `internal/probe` (`probe.go` types + `Rule.Validate`/`MatchesProcess`/`MatchesConnection`/`glob`, `agent.go` `Serve`, `hub.go` `Hub`/`Link`/`Status`/`ForSession`/`SameUser`/`Kill`/`RefreshPolicy`/`Kick`/`eventAction`/`Clean`, `platform.go` `Platform`/`ErrUnsupported`, `platform_windows.go`); `endpointagent.Config.Mode`/`ProbePlatform` + `serveProbe`/`keepalive`; `proxy/endpointagent.go` `serveProbe`/`sanitizeHello` and the `endpoint_agent_kind` permission; `api/probe_handlers.go`; `store.ProbeRule`/`ProbeRuleStore`, `EndpointAgent.Kind`; `session.Info.CredUser`; `ocsf.findingExact` gains `probe.*`. |
-| 2026-09-17 | Phase 264 (review of 250–262): `firstUsableCredential`, `credentialByUsername`, `memberStanding`, `suspendedInput`, `approvedAsByApprover`/`appendApprovedAs`, `tierQualifier(ctx, *AccessRequest)`; `session.ShareRegistry.IssueMemberKey`/`GuestKeyIsMember`, ref-counted `joinedEntry`; `auth.TerminalPassword`/`SplitTerminalPassword`/`Principal.CarryTicket`/`RoleNames`; `maint.IsRecording`; migration `0060`; tests in `internal/api/review264*_test.go`. |
-| 2026-09-17 | Phase 262 (release digests): `internal/releasedocs` (`TestReleaseDigestsAgree` — the digest records in README, CHANGELOG and ROADMAP agree); `release.yml`'s release-notes step; the chart's `image.digest`. |
-| 2026-09-17 | Phase 260 (desktop share): `internal/api/desktop_share.go` (`redeemDesktopInvite`, `shareDesktop`, `shareControlInput`, `isDesktopSession`, `sessionProtocol`), `shareRedeemOut.Protocol`, `viewerJoin.touch`; `session.Registry.Get`; the proxy's `reason:graphical-session`; `web.Share` substitutes the Guacamole client; console `sharejoin`, `joinSharedDesktop`, sessions option 6. |
-| 2026-09-17 | Phase 258 (RDP/VNC watch + replay): `internal/api/graphical_watch.go` (`viewerRecording`, `openViewerRecording`, `viewerJoin`, `watchOutput`, `watchInput`, `sessionViewToken`, `sessionView`), `bridgeGuacd`'s `record` hook, `Server.viewerJoins`, `Options.MaxRecordingBytes`, `recordingAuditActionList`; `guacd.Params.{Join,ReadOnly}`; `auth.SessionScopeWatch`, `Principal.WatchOnly`, `ScopeWatch`; console `viewerOverlay`, `watchDesktop`, `openDesktopReplay`. |
-| 2026-09-17 | Phase 256 (tiered approval): `internal/store/approvaltiers.go` (`ApprovalTier`, `TierState`, `ParseApprovalTiers`, `NormalizeApprovalTiers`, `JoinApprovalTiers`, `HasManagerTier`, `TierProgress`), `Target.ApprovalTiers`, `Safe.ApprovalTiers`, `User.Manager`, `ApprovalPolicy.Tiers`, `AccessRequest.Tiers`, `UserStore.UpdateUserManager`; `api.approvalTiersForTarget`, `tierQualifier`, `decorateTiers`, `validManager`, `scimEnterprise`/`scimManager`. §3.3 migration mark `0059`. |
-| 2026-09-16 | Phase 254 (in-portal SSH terminal): `internal/api/terminal_handlers.go` (`sshTerminalToken`, `sshTerminal`, `terminalCredential`, `terminalResize`, `terminalCloseReason`, `Server.SetSSHProxy`, `LoopbackDialAddr`), `Options.{SSHProxyAddr,SSHProxyHostKey}`; `auth.SessionScopeTerminal`, `Principal.{TerminalOnly,TerminalTarget}`, `ScopeTerminal`, `TerminalClientVersion`, `TerminalRemoteFromVersion`; `proxy.isLoopbackAddr`, `admitRequest.serving`, `gateTerminalTarget`, `ext["terminal_remote"]`; `web.XtermJS` + `xtermSrc`/`xtermSrcPlaceholder`; console `loadXterm`/`openTerminal`/`startTerminal`. No migration. |
-| 2026-09-16 | Phase 252 (credential-level grants): `store.TargetGrant.CredentialID` + `CoversCredential`, `SubjectGrant.CredentialID`; `auth.canAccess` (the shared body), `CanAccessCredentialAt`, `CanConnectCredentialAt`, `GrantDeadlineFor`, `Reach.CredentialIDs` / `reachCredentials`; `api.authorizedForCredential`, a `credID *int64` on `gateCredentialAccess` / `gateSecretDelivery` / `gateTargetAccess`, `credentialScopeGate`, `agentCanUseCredential`; `grantIn.CredentialID`. §3.3 migration mark `0058`. |
-| 2026-09-16 | Phase 250 (target labels + label rules): `internal/store/labels.go` (the label and selector vocabulary — `NormalizeLabels`, `ParseLabels`, `ParseLabelSelector`, `LabelSelector`, `LabelSelectorMatches`), `store.LabelRule`, `Target.Labels`, `TargetGrant.Effect`/`IsDeny`, `SubjectGrant.{Effect,Selector}`, `GrantViaLabel`, `GrantAllow`/`GrantDeny`; `GrantStore.{CreateLabelRule,ListLabelRules,DeleteLabelRule}` in both stores plus pgstore's `labelledTargets`/`labelRulesFor` helpers; `auth.DeniedByLabelRule` and the deny-first, allow-only-gates reading in `CanAccessTargetAt`, `GrantDeadline`, `ReachableTargets` (`ReachViaLabel`); `internal/api/labelrules.go` (`createLabelRule`, `listLabelRules`, `deleteLabelRule`), `targetIn.Labels` + `labelDetail`. §3.3 migration mark `0057`. |
-| 2026-09-15 | Phase 246 (safe permission sets): `internal/store/safepermissions.go` (the vocabulary, `Normalize`/`Parse`/`JoinSafePermissions`, `DefaultSafePermissions`, `GrantPermits`); `Permissions` on `SafeMember`, `TargetGrant`, `SubjectGrant`; `auth.Action` + `CanAccessTargetAt` (`CanConnectTargetAt` is its use action), `GrantDeadline` and `ReachableTargets`/`Reach.Permissions` reading permissions; an `auth.Action` argument on `api.authorizedForTarget`, `gateCredentialAccess`, `gateSecretDelivery`, `gateTargetAccess`, `agentCanSeeTarget`, `authorizeAgentCredential`; `api.scopedApprovalTargets`, `mayDecideRequest`, `requireDecider`. §3.3 migration mark `0056`. |
-| 2026-09-15 | Phase 244 (per-session MFA): `store.EffectiveSessionMFA` beside `EffectiveApprovalPolicy`, `Target.RequireSessionMFA`, `Safe.RequireSessionMFA`, `Session.TargetID`; `auth.SessionScopeSessionMFA` / `ScopeSessionMFA` with `Principal.{SessionMFATicket,SessionMFATarget,SessionMFAFactor}`, `auth.VerifySecondFactor` (the one code check — login, the ticket mint and the SSH prompt) and `auth.CheckSessionMFA` (the gate, in `internal/auth/sessionmfa.go`); the proxies' gate 12 (`gateSessionMFA` / `gateSessionMFACheck`, `sessionMFARefusal`), the SSH proxy's `promptSessionMFA` / `answerSessionMFA` / `stashPrincipal` and the shared `targetNamed`; `internal/api/sessionmfa_handlers.go` (`mintSessionMFATicket`, the WebAuthn pair, `sessionMFAGate`, `refuseSessionMFA`), `gateSecretDelivery` / `gateTargetAccess`, `issueSessionBound`, `webauthnWriteBack`. §3.3 migration mark `0055`. |
-| 2026-09-03 | Phase 242 (identity lock and token expiry): `store.User.{LockedReason,LockedUntil,TokenExpiresAt}` with `LockedAt`/`TokenExpiredAt`, `UserStore.{SetUserLock,RotateUserToken}`; `auth.Resolver.Resolve` checks both on the token path and the lock on the session path; `api.errIdentityLocked` (issued by `issueSessionTTL`, mapped by `storeError`), `lockUser`/`unlockUser`/`rotateUserToken`, `Server.tokenExpiry`, `Options.UserTokenTTL`. §3.3 migration mark `0054`. |
-| 2026-09-03 | Phase 240 (session lifetime, grant expiry and time frames): new leaf package `internal/timeframe` (parse + `Contains`/`End`, no clock of its own — every function takes the instant); `store.GrantLive`/`GrantBound`/`LiveTargetGrants`/`LiveSubjectGrants` next to the grant types, `GrantStore.SweepExpiredGrants`; `auth.CanConnectTargetAt` (the 5-arg `CanConnectTarget` now wraps it with `time.Now()`) and `auth.GrantDeadline`; `session.Registry.Activity`/`StartLifetimeMonitor`/`SweepLifetimes` and `Info.Deadline`; `proxy.sessionBounds` on `admitResult` and `activityReader` on the SSH input leg; `api.RunGrantExpirySweeper`/`SweepExpiredGrants`, `validGrantLifetime`, `lifetimeDetail`, `Server.grantDeadline`. §3.3 migration mark `0053`. |
-| 2026-09-03 | Phase 238 (the review of 236/237): `internal/api/slack_handlers.go` — `slackInteractivity` is now signature check → `slackDecide` (identity → principal installed with `withPrincipal`/`setActor` → `sourceGates` with the bare principal → decision; store work only) → `Content-Length: 0` ack → `response_url` follow-up on `context.WithoutCancel`; the test helper `followUps` waits for and consumes follow-ups in order, because the ack now completes before the follow-up is posted. No package, interface or migration change. |
-| 2026-09-02 | Phase 236 (the review of 232–235): §3.3 — `store.User.SlackUserID`, `UserStore.{GetUserBySlackUserID,UpdateUserSlackUserID}`, migration `0052` (now the latest); `store.Store` 220 → 222. `internal/slack` gains `EscapeText` (mrkdwn's three control characters, not `html.EscapeString`), `EphemeralMessage`, and a domain prefix under the token MAC. `internal/api/slack_handlers.go`'s `slackInteractivity` resolves the member id to a PAMv1 user and decides as it, acks (flushed) before any `response_url` call, and captures `decideAccessRequest`'s response in `slackDecisionRecorder`. `golang.org/x/crypto` → v0.56.0. |
-| 2026-09-01 | Phase 234 (Slack chat-ops access-request approval): new leaf package `internal/slack` (request-signature verification, button-value token sign/parse, Block Kit message building), added to the package map's "Supporting" subgraph, used by `api` only. New `internal/api/slack_handlers.go` — `POST /api/access-requests/{id}/slack-notify` (`CapApprove`) and `POST /api/slack/interactivity` (Slack's own request signature is the authentication, registered without `authz(...)` like the magic-link redeem route). `cmd/archgen`'s `guardByWrapper` gained an entry for the interactivity route. Console: `requests()` screen gains option `8=Notify Slack`. No schema/store-surface change. |
-| 2026-08-31 | Phase 232 (on-call/schedule-aware access gating): new leaf package `internal/oncall` (mirrors `internal/posture` exactly), added to the package map's "Supporting" subgraph. §5 (`internal/proxy`) — `gates.go` gains gate 7 `gateOnCall` (renumbering 7–16 to 8–17), all three proxy `Config`s gain `OnCallAttestor`. §4 (`internal/api`) — `Server.sourceGates` (§4.1/4.2) checks it alongside posture. Human-only by design: never wired into `agentAuth`. One new env var (`PAM_ONCALL_ATTEST_URL`); no schema/route change. |
-| 2026-08-31 | Phase 229 (a gap-analysis pass): §11 — `store.EffectiveMFAFactors`/`internal/store/mfapolicy.go` deleted, zero production callers; `cmd/pam-server` now parses `PAM_SSH_SFTP` through `proxy.ParseSFTPMode` instead of casting the raw string. No schema/route change. |
-| 2026-08-27 | Phase 226 (the MCP revision negotiated, not pinned): §3.5 — `mcp.Latest`/`Supported`/`Negotiate`/`IsSupported`, `Dispatcher.HandleBatch`; `internal/api/mcp_handlers.go` — `initialize` reads `protocolVersion` and advertises only `tools`, `serveMCP` checks `MCP-Protocol-Version` and dispatches batches. |
-| 2026-08-27 | Phase 224 (the trust bundle follows the file): `internal/agentid/svid.go` — `SVIDVerifier` holds its bundle path and stamp behind a lock, `loadBundle` parses from the open handle, `keyFor` re-reads on a due check or an unknown kid (`Reload(force)`), issuer keys re-applied after every read; `SetBundleRecheck`/`WithLogger` for tests and wiring. |
-| 2026-08-27 | Phase 222 (resume token bound to its collector): §3.3 — `store.BrokerToken.Subject`, `ConsumeBrokerToken`/`PeekBrokerToken` take the presenter's subject, migration `0051` (now the high-water mark stated here); §3.5 (`broker`) — `collectorSubject`, written by `park` and presented by `Resume`. |
-| 2026-08-27 | Phases 217 and 219: §3.3 (`store`) — the conformance suite covers every method (217; four backend divergences found and fixed), new `BrokerStore.ReserveAgentCall`/`ReleaseAgentCallReservation` (218 -> 220 methods) over `agent_call_reservations` (migration `0050`, now the high-water mark stated here — it had read `0018`), the reservation added to the atomic single-winner list and a third advisory lock (two-key form) to the lock list. `internal/api/agentbudget.go` — `budgetRefusal` returns the reservation, `settleSpend`/`settleParkedSpend` keep or release it on both transports; `Broker.SweepExpiredParked` returns the evicted ids. The `fakeWinRM` test runner is now mutex-guarded (the burst test is the first to drive it concurrently). |
-| 2026-08-25 | Phase 199 (a flake, named): `internal/proxy/forensics_test.go`'s audit fixture now writes the real millisecond component instead of `.000`. Flooring to a whole second made the record's survival depend on `frac + delta <= 1s` against `Parse`'s one-second window slack — a ~1% failure rate, reproduced deterministically before the change. `TestWindowSlackEdges` in `internal/sessionforensics` now pins that slack at its edges. Test-only; no production code changed. |
-| 2026-08-27 | Phase 215 (second audit): §3.4 (`auth`) — `Directory` gains `GetUserByUsername`; `Resolve` re-reads the local row for a session token (inactive → refused; allowlist/device carried). §4.1/4.2 — `Server.sourceGates` (IP allowlist, device, posture) shared by `authz`, `authenticated` and the viewer tunnel. §4.5 — `Server.cutUserAccess` (users.go) called by `deleteUser`, `updateUser` on a role change, and SCIM `applyScimActiveChange`; `guardPersonalTargetWrite` (safes_handlers.go) on `createCredential`/`deleteCredential`/`deleteTarget`. §5.6 — `session.GuestJoinID`; `ShareRegistry.Kick` revokes a guest by that id. Tests: `useraccesscut_test.go`, `rdp_gates_test.go`, `personalsafe_write_test.go` |
-| 2026-08-26 | Phase 212 (security audit): §3.4 (`auth`) — `Principal.MayOpenSession(serving SessionScope)`, the single "may this token open a session" answer both proxies, the desktop and the viewer tunnel now call. §3.5 — `auditfmt.Value` (colon-escaping for any wire-sourced audit-detail value; `proxy.auditPath` generalised). §5.4 — `newBoundedBackend` + `pgPreAuthMaxBody`/`pgSessionMaxBody`, the `pgproto3` body bound a constructor cannot forget, with the rate limiter ahead of the first read; §5.1 — `maxChannelsPerConn`. §4.5 — `api/doublelock.go`: `deriveDoubleLock`, `dlParams` (per-record iteration prefix), `Server.doubleLockMinLen`; §3.1 — `config.DoubleLockMinLength` (`PAM_DOUBLELOCK_MIN_LENGTH`). §10 — one `resumeDetail` shared by both broker transports. §3.3 — migration `0049` (`agent_keys_active_name_unique`); method count unchanged at 218. Phase 213 (display name): comments and display strings say `PAMv1`; identifiers do not — no structural change |
-| 2026-08-25 | Phase 197 (ESO backend): §3.3 (`store`) — `app_secret_grants` gains `alias`, migration `0048`, `SetAppGrantAlias`/`AppCredentialByAlias` (215 -> 217 methods). `internal/api/app_secrets_handlers.go` — `fetchAppSecretByAlias` and `setAppGrantAlias`, with both fetch routes folded into one `deliverAppSecret` so the reveal kill switch, the ZSP refusal and the fail-closed audit cannot drift apart. Console screen `PAMAPPALS`. New `deploy/k8s/eso/`. |
-| 2026-08-25 | Phase 195 (fail-closed route map): `cmd/archgen` gains `routeGuard`, `guardByWrapper` and `publicRoutes`. The guard label for a route is no longer guessed — an unrecognised middleware is an error that stops the generator, and "public" must be claimed in the allowlist with a reason. Adding a new auth wrapper to the mux now means adding it to `guardByWrapper` too, or CI fails. |
-| 2026-08-25 | Phase 193 (the flags that were wrong): §3.3 (`store`) — new `GrantStore.ReachGrantSnapshot` (214 -> 215 methods), pgstore in a read-only REPEATABLE READ transaction, memstore under one lock hold; both query bodies factored so pool and tx share them. §3.4 (`auth`) — `ReachStore` takes the snapshot instead of the two reads, `ReachableTargets` is three reads. `internal/api/reach_handlers.go` — `not_enrolled` gated on `brokerRequireEnrolledSVID`, expiry decomposed from `store.AgentKey.Active`, new `budget_zero` and `quarantine_unknown` reasons. |
-| 2026-08-25 | Phase 192 (toolchain parity): CI and `release.yml` move to `go-version: "1.27"`, matching the `golang:1.27` both Dockerfiles now build with — before this the container shipped compiled by a toolchain no test job ran. The `actions/go-versions` workaround step is deleted rather than repointed: it fetched a pinned go1.26.6 onto the front of `PATH`, which under a 1.27 toolchain is a downgrade. `go.mod` stays at `go 1.26` — that is the language floor for module consumers, not the build toolchain. |
-| 2026-08-25 | Phase 191 (the subject's own state): §3.4 (`auth`) — `reach.go` gains `CanUseAnyTarget` and `Reach.SafeName`, and swaps its two grant reads so the window fails closed. `internal/api/reach_handlers.go` — `blocked` on the response with its six reason constants, `lookupAgentSubject` now returns them and consults quarantine for every subject, and `safeNames` is deleted (the engine carries the name). Console menu 31 renders the blocked line and the `unlimited_vault_access` count it had been dropping. No package moved, no CI gate changed. |
-| 2026-08-23 | Phase 189 (subject-indexed reachability): §3.3 (`store`) — `GrantStore` gains `GrantsForSubjects`/`GatedTargetIDs`, `store.Store` 212 → 214 methods, migration `0047` (two grant-table indexes by subject). §3.4 (`auth`) — new `reach.go`: `ReachableTargets` + `GrantSubjects`, the review-side twin of `CanConnectTarget`, with the equivalence pinned by `TestReachMatchesCanConnect`. New `internal/api/reach_handlers.go` (`GET /api/access/reach`); `agentVisibleTargets` now goes through the same path instead of two store reads per target. Console menu 31. No package moved, no CI gate changed. |
-| 2026-08-16 | Phase 149 (SCIM 2.0 user provisioning): §3.3 (`store`) — `User` gains `ExternalID`/`Active`; new `ScimKey` type and `ScimStore` role (4 methods); `UserStore` gains `GetUserByUsername`/`GetUserByExternalID`/`UpdateUserActive`/`UpdateUserExternalID`; `store.Store` 182 → 190 methods. `CreateUser` (both backends) now always creates an active user, ignoring `Active` on the input struct — closes a whole bug class by construction; the two real production callers needed no changes, but `internal/auth/auth_test.go`'s own hand-rolled `fakeDir` fixtures did (a real regression the full suite caught). §3.4 (`auth`) — `Resolve()`'s per-user-token branch now refuses when `!u.Active`, fail-closed. New `internal/api/scim_handlers.go` (`/v1/scim-keys` admin CRUD, `/scim/v2/Users` full CRUD + filter). New migration `0041`. No package moved, no CI gate changed. |
-| 2026-08-16 | Phase 147 (browser-extension password autofill): §3.4 (`auth`) gains `SessionScopeExtension` and `Principal.ExtensionOnly`, resolved in `Resolve()` alongside `TunnelOnly`/`MFAPending`. §4.2 — `authz` is now a thin wrapper over a new `authzCore(cap, allowExtension, next)`; a second wrapper, `authzExtOK`, is used at exactly one route (`POST /api/credentials/{id}/reveal`) so an extension token is refused everywhere else without duplicating the checklist. New `internal/api/extension_handlers.go` (`extensionToken`, minting via the existing `issueSessionTTL` — no new store method). New top-level `extension/` (Manifest V3 — `manifest.json`, `background.js`, `content.js`, `options.html`/`.js`), outside `internal/`, not a Go package. No package moved, no CI gate changed, no migration. |
-| 2026-08-15 | Phase 145 (generic file-attachment secrets): `store.SecretTypeFile`, capped at creation by new `Server.credentialFileMaxKB`/`Options.CredentialFileMaxKB` (`internal/api/server.go`). `store.Store` gained `ListCredentialsMeta` — a genuinely separate method, not a changed one — after stripping `secret_enc` from the existing `ListCredentials` broke the PostgreSQL proxy's JIT injection in testing (`dbproxy.go`'s `lookupTargetCred` depends on `ListCredentials` staying full-fidelity). Only 4 of 16 real call sites (found by a repo-wide grep, not assumed from package boundaries) were safe to redirect to the new method: the REST list endpoint, the broker's `list_credentials` tool, and two metadata-only checks in `sshca_handlers.go`/`targets.go`. §1 package map unchanged (no new package); `internal/store/methodset_test.go`'s pinned count moved 181 → 182. No package moved, no CI gate changed. |
-| 2026-08-15 | Phase 143 (ICAP-based file-transfer scanning): new leaf package `internal/icap` (client only — `NewClient`/`Enabled`/`ScanRespmod`, no dependents besides `proxy`), added to the package map's "Supporting" subgraph alongside the previously-missing `posture` (Phase 133, backfilled here). §5 (`internal/proxy`) — `sftpCaptureFile` gains `scanBuf`, `sftpCapture` gains `icapClient`/`pendingScans`, `finalizeLocked` queues a scan run by the existing `flush()` outside the capture lock. `Config.ICAPClient` new field. No package moved, no CI gate changed. |
-| 2026-08-14 | Phase 120 (recurring access requests, password policy, checkout extension): §7 (`internal/rotate`) — `GeneratePassword` now takes a `PasswordPolicy` struct, not a bare `int`; new `generateUnusedPassword` retry loop in `lifecycle_handlers.go`; new `RunAccessRequestScheduler`/`spawnDueAccessRequests` in `scheduler.go`, mirroring the campaign scheduler exactly (own lock key `pam_arq`, own hourly ticker). New `ApprovalStore.{ListDueAccessRequests,SetAccessRequestNextRun,StopAccessRequestRecurrence}`, `CheckoutStore.{GetCheckout,ExtendCheckout}`, and the new `PasswordHistoryStore` role (store surface 157 → 164), migration `0034`. No package moved, no CI gate changed. |
-| 2026-08-13 | Phase 118 (CIDR/network-based connect & login authorization): §3.4 (`auth`) gains `Principal.IPAllowlist`, `IPAllowed`, `ValidateCIDRList`; §4.2 (the two auth middlewares) — `authz` now checks it via `s.clientIP(r)`; §5 — `gates.go`'s shared `admit()` gains gate 4, `admitRequest.remoteAddr` threaded from all three proxy call sites. New `UserStore.UpdateUserIPAllowlist` (store surface 156 → 157), migration `0033`. No package moved, no CI gate changed. |
-| 2026-08-13 | Phase 116 (live session-sharing): new §5.6 — `session.ShareRegistry` (an input mux any number of concurrent `view_control` joiners can write to, in-memory-only guest keys, replica-local by design), the SSH `join:<token>` prefix dispatch in `proxy.go` (a PAM login *plus* an invite match, never the token alone), and three unauthenticated routes in the new `sessionshare_handlers.go` (the RDP/VNC tunnel's no-`authz` pattern, reused). New `ShareInviteStore` role (6 methods, store surface 149 → 156), migration `0032`. No package moved, no CI gate changed. |
-| 2026-08-10 | Phase 107 (documentation currency pass): all 18 `Reflects: Phases 0–N` headers bumped to 0–107; HIGH-LEVEL log gained the five missing phases; this CI-gate list gained the fuzz step + enforced gosec; SECURITY-GAPS recorded the Phase 102 leak finding + 103/104 hardening. Docs-only. |
-| 2026-08-10 | Phase 106 (deferred-cleanup backlog): the `"ssh_ca"` magic string → `store.SecretTypeSSHCA` + `Credential.IsZSP()` (13 secret-path guards de-stringified). The rest of the backlog (deleteByID, credAndTarget, single-use pgstore scanners, the vendor N+1, storetest subtests) was evaluated and skipped as churn-with-wrinkles — see ROADMAP Phase 106. |
-| 2026-08-10 | Phase 105 (config-validation test hardening): `TestLoadRejectsBadValues` (17 cases over the previously-untested `config.Load` rules — enums, bounds, cross-field deps) and `TestLoadAcceptsRichValidConfig` (a positive guard against false-rejects). Test-only. |
-| 2026-08-10 | Phase 104 (enforcement tooling): gosec `G304`/`G101` moved out of the exclude list (now enforced; nine file-read sites annotated). golangci-lint v2 evaluated on a curated set — all 39 findings were test-noise or deliberate idioms, so not adopted as a gate; the two `unconvert` no-ops fixed directly. |
-| 2026-08-10 | Phase 103 (fuzzing the wire parsers): Go native fuzz targets for the untrusted-input parsers — `internal/tds` (`FuzzParsePreLogin`/`FuzzParseSQLBatch`/`FuzzParseRPC`) and `internal/proxy` (`FuzzSFTPInspector`). Seeds replay as normal tests (regression guard); a `fuzz smoke` CI step fuzzes each ~20s. ~2M execs found nothing — the parsers hold. |
-| 2026-08-10 | Phase 102 (proxy-family structural unification): §5 — the three proxies now share one admission-gate sequence (`gates.go` `admit()`), one embedded listener lifecycle (`listener.go`), and one DB statement pipeline (`sqlproxy.go` `sqlPolicy`/`sqlClient`); each proxy contributes only its protocol's refusal wording and a few narrow hooks. The security decision path is written once. |
-| 2026-08-10 | Phase 101 (test hygiene): new `internal/testutil.WaitFor(t, timeout, cond)` bounded poll helper; the highest-traffic hand-rolled poll loops (`proxy.waitForAudit`, `session.waitPending`, the live-bus interest loops) adopt it. Test-only `testutil` package. |
-| 2026-08-10 | Phase 100 (wiring readability): `run()` in `cmd/pam-server/main.go` split into `buildVault`, `enableAuditChain` and `startSessionBuses` (the three custody-key-sharing buses, degradation ladder flattened to early returns). ~790 → ~675 lines, behavior-identical. |
-| 2026-08-10 | Phase 99 (store & API ergonomics): `ListSessions` deterministic tie-break in both stores; memstore generic `getRow`/`deleteRow`; pgstore `scanAuditEvent` (one definition for the three list/export/tail reads); API `pagedList` for the plain list handlers. No package moved. |
-| 2026-08-10 | Phase 98 (shared-helper consolidation): one token-hash definition (`auth.TokenHash`); a new leaf `internal/jwtutil` shared by `oidc` and `agentid` (JWT segment decode, audience check with the empty-claim guard, JWK/RSA reconstruction); `remoteHost` → `ratelimit.Host`; `oneLine` → `auditfmt.OneLine`; `encodePEM` inlined. New `jwtutil` in the package map. |
-| 2026-08-10 | Phase 97 (observability parity): `internal/session` (Registry/Cluster/StepUp) now holds a `service=session` logger instead of calling package-level `slog`, so its cross-replica auth-refusal lines are SIEM-filterable; `api.storeError` logs `service=api`; and `alert.Event.Time`/`session.Info.Started` are normalized to UTC at `Webhook.Notify` and `Registry.Register`. No package moved (one new `session → logging` import edge). |
-| 2026-08-09 | Phase 96 (refactor pass): cross-path security parity — the agent broker's tools now pass the same vendor-contract gate as every other target path (`Server.vendorGateAgent`), the SSH proxy's vendor refusal uses the shared `access.denied` audit action, the PostgreSQL/SSH deny paths bound the untrusted login with `auditField`, the proxy WinRM loop audits `winrm.run` fail-closed, and `-split-key` rejects an unparsable quorum. Convention hygiene: nine restored doc comments, four `//nolint:` → real `#nosec`/plain comments, `contains` → `slices.Contains`, dead `sshca.LoadOrCreate` removed. No package moved. |
-| 2026-08-09 | Phase 95 (documentation currency pass): the package map gains the ten packages that had shipped without a node (`keycustody`, `cmdguard`, `blast`, `vendor`, `recording`, `tds`, `auditfmt`, `auditfwd`, `ocsf`, `ratelimit`); the ITSM gate paragraph covers the Phase 84 ServiceNow/Jira connectors and the Phase 60 use-time re-check; the CI-gate list adds the manifests job (helm lint + render + kubeconform); header 0–80 → 0–94. |
-| 2026-07-24 | Phase 25 (console parity): §4.3 notes the new portal screens (safes, campaigns, risk, live watch pane) and the fetch-based SSE reader. Portal-only change — no Go surface moved. |
-| 2026-07-23 | Doc-quality pass: current CI-gate list (`staticcheck`/`govulncheck`/`gosec` + live-Postgres/PKCS#11/sops); current migration high-water mark; header currency. |
-| 2026-07-21 | Initial code guide covering Phases 0–24 (vault, store, auth, api, proxy, identity, lifecycle, ZSP, analytics, broker, break-glass, governance). |
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

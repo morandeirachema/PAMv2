@@ -1,16 +1,16 @@
-# PAMv1 — Administrator Guide
+# PAMv2 server — Administrator Guide
 
-A complete, practical guide for **administrators**: deploy PAMv1, configure it,
+A complete, practical guide for **administrators**: deploy PAMv2, configure it,
 onboard targets and credentials, manage users and roles, run the break-glass
 procedure, and read the logs and audit trail.
 
 > **Living document.** Kept in step with the product — update it whenever
 > admin-facing behavior changes (config, deployment, management, logging). Add a
-> row to the [change log](#12-change-log) with each update.
+> row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316 + the 2026-07 hardening passes. What each phase added here is told in full under [History of this document](#history-of-this-document) and row by row in its [change log](#12-change-log).
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
 
-> ⚠️ **Alpha · educational / pre-production.** PAMv1 is a learning project and is
+> ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
 > Do not guard real production credentials with it yet.
 
@@ -25,7 +25,7 @@ first, then jump to [deployment](#3-deployment). Operators/users should read the
 
 ### Contents
 
-1. [Concepts](#1-concepts) · 2. [Prerequisites](#2-prerequisites) · 3. [Deployment](#3-deployment) · 4. [Configuration reference](#4-configuration-reference) · 5. [Managing targets](#5-managing-targets) · 6. [Managing credentials](#6-managing-credentials) · 7. [Managing users & roles](#7-managing-users--roles) · 8. [Break-glass procedure](#8-break-glass-procedure) · 9. [Logs & audit](#9-logs--audit) · 10. [Security & hardening notes](#10-security--hardening-notes) · 11. [Troubleshooting](#11-troubleshooting) · 12. [Change log](#12-change-log)
+1. [Concepts](#1-concepts) · 2. [Prerequisites](#2-prerequisites) · 3. [Deployment](#3-deployment) · 4. [Configuration reference](#4-configuration-reference) · 5. [Managing targets](#5-managing-targets) · 6. [Managing credentials](#6-managing-credentials) · 7. [Managing users & roles](#7-managing-users--roles) · 8. [Break-glass procedure](#8-break-glass-procedure) · 9. [Logs & audit](#9-logs--audit) · 10. [Security & hardening notes](#10-security--hardening-notes) · 11. [Troubleshooting](#11-troubleshooting) · 12. [Change log](#change-log)
 
 **Find it by what you are doing.** Sections 5 to 7 are grouped by subject;
 section 9 is still in the order the product grew, so related tasks there are
@@ -34,15 +34,15 @@ look for it, once.
 
 | I want to… | Read |
 |---|---|
-| **Install it and keep it running** | [1. Concepts](#1-concepts) · [2. Prerequisites](#2-prerequisites) · [Generate the secrets first](#31-generate-the-secrets-first) · [Local demo (no database)](#32-local-demo-no-database) · [docker-compose (recommended for pre-production)](#33-docker-compose-recommended-for-pre-production) · [Kubernetes](#34-kubernetes) · [Terraform (IaC)](#35-terraform-iac) · [Put it behind TLS](#36-put-it-behind-tls) · [4. Configuration reference](#4-configuration-reference) · [Runtime configuration console](#41-runtime-configuration-console-phase-12) · [Operational logs (stdout)](#91-operational-logs-stdout) · [Metrics & probes](#95-metrics--probes) |
-| **Add what people connect to** | [5. Managing targets](#5-managing-targets) · [Bulk import and export as CSV](#51-bulk-import-and-export-as-csv-phase-278) · [Windows targets (WinRM)](#windows-targets-winrm) · [RDP (via Apache Guacamole)](#rdp-via-apache-guacamole) · [Database targets (PostgreSQL)](#database-targets-postgresql) · [Database targets (SQL Server)](#database-targets-sql-server) · [Kubernetes clusters](#kubernetes-clusters-phase-155) · [Telnet targets and startup scenarios](#telnet-targets-and-startup-scenarios-phase-279) · [Outbound-only endpoint agents — reaching targets PAMv1 cannot dial](#outbound-only-endpoint-agents--reaching-targets-pamv1-cannot-dial-phase-153) · [In-portal SSH terminal](#in-portal-ssh-terminal-phase-254) · [Host keys pinned on first contact](#host-keys-pinned-on-first-contact-phase-272) · [Target labels and label rules](#target-labels-and-label-rules-phase-250) · [Windows session probes — telemetry and blocking inside an RDP session](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session-phase-266) |
-| **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets-phase-145) · [One-time-code secrets](#one-time-code-secrets-phase-298) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups-phase-315) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation-phase-17) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else-phase-135) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates-phase-22) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles-phase-129) · [Browser-extension password autofill](#browser-extension-password-autofill-phase-147) · [Application-secrets API](#application-secrets-api-phase-24-tier-4) |
-| **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles-phase-12) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token-phase-242) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning-phase-149) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-phase-151--adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional-phase-269) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn, Phase 124)](#multi-factor-authentication-webauthn-phase-124) · [Per-session MFA](#per-session-mfa-phase-244) |
-| **Decide who may reach what** | [Safes: delegated-access containers](#safes-delegated-access-containers-phase-17) · [Safe permission sets](#safe-permission-sets-phase-246) · [Personal/private safes](#personalprivate-safes-phase-139) · [Credential-level grants](#credential-level-grants-phase-252) · [Grant lifetime: expiry and time frames](#grant-lifetime-expiry-and-time-frames-phase-240) · [Sub-protocol rights — what a session may do inside its protocol](#sub-protocol-rights--what-a-session-may-do-inside-its-protocol-phase-270) · [Per-user and per-role restriction rules](#94a-per-user-and-per-role-restriction-rules-phase-275) · [CIDR/network source-address allowlist](#cidrnetwork-source-address-allowlist-phase-118) · [Device-aware access control](#device-aware-access-control-phase-133) · [On-call / schedule-aware access gating](#on-call--schedule-aware-access-gating-phase-232) · [Third-party vendor access](#third-party-vendor-access-phase-29) |
-| **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval-phase-256) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout-phase-274) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval-phase-234) · [Magic-link approval](#96d-magic-link-approval-phase-137) · [Recurring access requests](#96c-recurring-access-requests-phase-120) · [A justification before connecting](#a-justification-before-connecting-phase-301) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used-phase-60) |
-| **AI agents** | [AI-agent access broker](#ai-agent-access-broker-phase-13) · [Agent identity lifecycle and the stop button](#agent-identity-lifecycle-and-the-stop-button-phase-159) · [Who owns a SPIFFE agent](#who-owns-a-spiffe-agent-phase-170) · [Watching an agent run](#watching-an-agent-run-phase-161) |
-| **Watch a session while it happens** | [Supervising live sessions & command control](#94-supervising-live-sessions--command-control-phase-16) · [Mandatory live supervision](#94b-mandatory-live-supervision-phase-112) · [Sharing a live session](#94c-sharing-a-live-session-phase-116) · [Suspending a live session](#94d-suspending-a-live-session-phase-122) · [Session watermarking](#94e-session-watermarking-phase-137) · [Login banner and recording consent](#91a-login-banner-and-recording-consent-phase-276) |
-| **Evidence afterwards: recordings, audit, reports** | [9. Logs & audit](#9-logs--audit) · [Audit trail (database)](#92-audit-trail-database) · [Session recordings](#93-session-recordings) · [What actually RAN: post-session forensic reconstruction](#93b-what-actually-ran-post-session-forensic-reconstruction-phase-157) · [Recording and watching RDP/VNC desktops](#93c-recording-and-watching-rdpvnc-desktops-phase-258) · [Recording collections: the evidence for one case](#93d-recording-collections-the-evidence-for-one-case-phase-295) · [What is in a recording, without replaying it](#93e-what-is-in-a-recording-without-replaying-it-phase-296) · [Reports, critical targets and the daily digest](#92c-reports-critical-targets-and-the-daily-digest-phase-277) · [A live NIS2 compliance report](#92b-a-live-nis2-compliance-report-phase-114) · [Access certification campaigns](#96-access-certification-campaigns-phase-19) · [Privileged threat analytics](#97-privileged-threat-analytics-phase-23) · [Identity blast radius / CIEM](#98-identity-blast-radius--ciem-phase-31) · [What can this subject reach?](#99-what-can-this-subject-reach-phase-189) |
+| **Install it and keep it running** | [1. Concepts](#1-concepts) · [2. Prerequisites](#2-prerequisites) · [Generate the secrets first](#31-generate-the-secrets-first) · [Local demo (no database)](#32-local-demo-no-database) · [docker-compose (recommended for pre-production)](#33-docker-compose-recommended-for-pre-production) · [Kubernetes](#34-kubernetes) · [Terraform (IaC)](#35-terraform-iac) · [Put it behind TLS](#36-put-it-behind-tls) · [4. Configuration reference](#4-configuration-reference) · [Runtime configuration console](#41-runtime-configuration-console) · [Operational logs (stdout)](#91-operational-logs-stdout) · [Metrics & probes](#95-metrics--probes) |
+| **Add what people connect to** | [5. Managing targets](#5-managing-targets) · [Bulk import and export as CSV](#51-bulk-import-and-export-as-csv) · [Windows targets (WinRM)](#windows-targets-winrm) · [RDP (via Apache Guacamole)](#rdp-via-apache-guacamole) · [Database targets (PostgreSQL)](#database-targets-postgresql) · [Database targets (SQL Server)](#database-targets-sql-server) · [Kubernetes clusters](#kubernetes-clusters) · [Telnet targets and startup scenarios](#telnet-targets-and-startup-scenarios) · [Outbound-only endpoint agents — reaching targets PAMv2 cannot dial](#outbound-only-endpoint-agents--reaching-targets-pamv2-cannot-dial) · [In-portal SSH terminal](#in-portal-ssh-terminal) · [Host keys pinned on first contact](#host-keys-pinned-on-first-contact) · [Target labels and label rules](#target-labels-and-label-rules) · [Windows session probes — telemetry and blocking inside an RDP session](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session) |
+| **Store credentials and look after them** | [6. Managing credentials](#6-managing-credentials) · [File-attachment secrets](#file-attachment-secrets) · [One-time-code secrets](#one-time-code-secrets) · [Rotation & reconciliation (credential lifecycle)](#rotation--reconciliation-credential-lifecycle) · [Accounts that share a secret: credential groups](#accounts-that-share-a-secret-credential-groups) · [Dependent accounts: safe service-account rotation](#dependent-accounts-safe-service-account-rotation) · [DoubleLock: a second password held by someone else](#doublelock-a-second-password-held-by-someone-else) · [Zero Standing Privilege: ephemeral SSH certificates](#zero-standing-privilege-ephemeral-ssh-certificates) · [Zero Standing Privilege: ephemeral database roles](#zero-standing-privilege-ephemeral-database-roles) · [Browser-extension password autofill](#browser-extension-password-autofill) · [Application-secrets API](#application-secrets-api-tier-4) |
+| **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn)](#multi-factor-authentication-webauthn) · [Per-session MFA](#per-session-mfa) |
+| **Decide who may reach what** | [Safes: delegated-access containers](#safes-delegated-access-containers) · [Safe permission sets](#safe-permission-sets) · [Personal/private safes](#personalprivate-safes) · [Credential-level grants](#credential-level-grants) · [Grant lifetime: expiry and time frames](#grant-lifetime-expiry-and-time-frames) · [Sub-protocol rights — what a session may do inside its protocol](#sub-protocol-rights--what-a-session-may-do-inside-its-protocol) · [Per-user and per-role restriction rules](#94a-per-user-and-per-role-restriction-rules) · [CIDR/network source-address allowlist](#cidrnetwork-source-address-allowlist) · [Device-aware access control](#device-aware-access-control) · [On-call / schedule-aware access gating](#on-call--schedule-aware-access-gating) · [Third-party vendor access](#third-party-vendor-access) |
+| **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval) · [Magic-link approval](#96d-magic-link-approval) · [Recurring access requests](#96c-recurring-access-requests) · [A justification before connecting](#a-justification-before-connecting) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used) |
+| **AI agents** | [AI-agent access broker](#ai-agent-access-broker) · [Agent identity lifecycle and the stop button](#agent-identity-lifecycle-and-the-stop-button) · [Who owns a SPIFFE agent](#who-owns-a-spiffe-agent) · [Watching an agent run](#watching-an-agent-run) |
+| **Watch a session while it happens** | [Supervising live sessions & command control](#94-supervising-live-sessions--command-control) · [Mandatory live supervision](#94b-mandatory-live-supervision) · [Sharing a live session](#94c-sharing-a-live-session) · [Suspending a live session](#94d-suspending-a-live-session) · [Session watermarking](#94e-session-watermarking) · [Login banner and recording consent](#91a-login-banner-and-recording-consent) |
+| **Evidence afterwards: recordings, audit, reports** | [9. Logs & audit](#9-logs--audit) · [Audit trail (database)](#92-audit-trail-database) · [Session recordings](#93-session-recordings) · [What actually RAN: post-session forensic reconstruction](#93b-what-actually-ran-post-session-forensic-reconstruction) · [Recording and watching RDP/VNC desktops](#93c-recording-and-watching-rdpvnc-desktops) · [Recording collections: the evidence for one case](#93d-recording-collections-the-evidence-for-one-case) · [What is in a recording, without replaying it](#93e-what-is-in-a-recording-without-replaying-it) · [Reports, critical targets and the daily digest](#92c-reports-critical-targets-and-the-daily-digest) · [A live NIS2 compliance report](#92b-a-live-nis2-compliance-report) · [Access certification campaigns](#96-access-certification-campaigns) · [Privileged threat analytics](#97-privileged-threat-analytics) · [Identity blast radius / CIEM](#98-identity-blast-radius--ciem) · [What can this subject reach?](#99-what-can-this-subject-reach) |
 | **Emergencies, keys and when something is wrong** | [8. Break-glass procedure](#8-break-glass-procedure) · [Break-glass v2: M-of-N quorum unseal](#break-glass-v2-m-of-n-quorum-unseal) · [Rotating the vault key](#rotating-the-vault-key) · [On-prem HSM (PKCS#11 KEK)](#on-prem-hsm-pkcs11-kek) · [10. Security & hardening notes](#10-security--hardening-notes) · [11. Troubleshooting](#11-troubleshooting) |
 
 ---
@@ -99,15 +99,15 @@ The emergency key (§8) skips the source-address, device-posture and on-call
 checks, per-session MFA, the typed reason and the approval, and is never named by
 a deny rule; it still needs the session's start on the audit trail, and every use
 of it is audited as break-glass. The sections
-that configure each check: [source address](#cidrnetwork-source-address-allowlist-phase-118),
-[device posture](#device-aware-access-control-phase-133),
-[on call](#on-call--schedule-aware-access-gating-phase-232),
-[safes](#safes-delegated-access-containers-phase-17) and
-[grants](#credential-level-grants-phase-252),
-[per-session MFA](#per-session-mfa-phase-244),
-[a reason](#a-justification-before-connecting-phase-301),
-[approval](#level-tiered-and-direct-manager-approval-phase-256),
-[vendors](#third-party-vendor-access-phase-29).
+that configure each check: [source address](#cidrnetwork-source-address-allowlist),
+[device posture](#device-aware-access-control),
+[on call](#on-call--schedule-aware-access-gating),
+[safes](#safes-delegated-access-containers) and
+[grants](#credential-level-grants),
+[per-session MFA](#per-session-mfa),
+[a reason](#a-justification-before-connecting),
+[approval](#level-tiered-and-direct-manager-approval),
+[vendors](#third-party-vendor-access).
 
 ---
 
@@ -183,21 +183,21 @@ kubectl -n pamv2 logs deploy/pam-server -f
 ```
 
 The `create secret` above keeps the plaintext out of Git but only lives in the
-cluster. For **GitOps**, seal the Secret manifest instead: Phase 14 ships a
+cluster. For **GitOps**, seal the Secret manifest instead: PAMv1 Phase 14 ships a
 [SOPS](https://github.com/getsops/sops)+[age](https://age-encryption.org/) flow
 under [`deploy/k8s/sops/`](../deploy/k8s/sops/) — `apply.sh` streams
 `sops --decrypt | kubectl apply -f -` (plaintext never touches disk) and only the
 encrypted manifest is committed. See its [README](../deploy/k8s/sops/README.md)
 for Flux/Argo/helm-secrets wiring.
 
-Or, if you run **CyberArk Conjur**, PAMv1 can fetch its own bootstrap secrets
-from it at startup instead (Phase 18) — set `PAM_CONJUR_URL` and pam-server pulls
+Or, if you run **CyberArk Conjur**, PAMv2 can fetch its own bootstrap secrets
+from it at startup instead — set `PAM_CONJUR_URL` and pam-server pulls
 `PAM_MASTER_KEY`/`PAM_API_KEY`/`PAM_DATABASE_URL`/… from Conjur, with a
 Kubernetes projected-token (`authn-jwt`) so **no secret lives in Git at all**.
 SOPS and Conjur both ship; SOPS stays the zero-dependency default. See
 [`deploy/k8s/conjur/`](../deploy/k8s/conjur/).
 
-**Rotating a bootstrap secret without a restart (Phase 78).** Set
+**Rotating a bootstrap secret without a restart.** Set
 `PAM_CONJUR_REFRESH_MIN` (minutes; `0`, the default, is off) and every replica
 re-reads the *refreshable* secrets on that interval and adopts a change
 immediately — audited `config.secret_refreshed`, which names the keys and never
@@ -268,17 +268,17 @@ helm install pamv2 deploy/helm/pamv2 \
 For production, set `secret.existingSecret` and manage PAM_* with an external
 secret manager (Vault / External Secrets Operator) rather than chart values.
 
-**Pin the image by digest (Phase 262).** The chart defaults to the tag
+**Pin the image by digest.** The chart defaults to the tag
 `.Chart.AppVersion`, and a tag can be pushed again. Set `image.digest` to the
 bare digest and the pod runs `ghcr.io/morandeirachema/pamv2@sha256:…`, which
 nothing can move (anything but `sha256:…` is refused at render time):
 
 ```bash
 helm upgrade pamv2 deploy/helm/pamv2 --reuse-values \
-  --set image.digest=sha256:4b76d86fda9094f6e876f39834515a4ece120edffe26676872c51cf2810d5981
+  --set image.digest=sha256:09b30e508dc604bfb7d48127f8c257aeebe587574560e4caa8baf7f975d41ffd
 ```
 
-Each release's digest is recorded in [CHANGELOG.md](history/PAMv1-CHANGELOG.md) against
+Each release's digest is recorded in [CHANGELOG.md](../CHANGELOG.md) against
 its release page, and at the top of the release notes themselves, with the exact
 `cosign verify` command for that image.
 
@@ -326,7 +326,7 @@ All configuration is environment variables (12-factor). Full descriptions in
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `PAM_KEK_PROVIDER` | | `local` | Vault key backend: `local` (dev/test), `vault-transit`, `aws-kms`, or `pkcs11` (HSM). |
-| `PAM_CONJUR_URL` (+ `PAM_CONJUR_*`) | | (off) | Source bootstrap `PAM_*` secrets from CyberArk Conjur at startup (Phase 18); see [deploy/k8s/conjur](../deploy/k8s/conjur/). |
+| `PAM_CONJUR_URL` (+ `PAM_CONJUR_*`) | | (off) | Source bootstrap `PAM_*` secrets from CyberArk Conjur at startup; see [deploy/k8s/conjur](../deploy/k8s/conjur/). |
 | `PAM_SECRETS_PROVIDER` | | "" (env/SOPS) | Selects the bootstrap-secret source explicitly. `conjur` makes `PAM_CONJUR_URL` required, so a misconfigured deployment fails at startup instead of quietly falling back to the environment. |
 | `PAM_MASTER_KEY` | local only | — | Local KEK key (`-genkey`). **Back it up securely.** Dev/test only. |
 | `PAM_KEK_TRANSIT_ADDR` / `_TOKEN` / `_KEY` | transit only | — | HashiCorp Vault Transit KEK (production). |
@@ -337,96 +337,96 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_DATABASE_URL` | ✅ | — | `postgres://…` (use `sslmode=verify-full`) or `memory` for demo. |
 | `PAM_BREAK_GLASS_KEY_HASH` | | (off) | Hex SHA-256 of the sealed emergency key. |
 | `PAM_LISTEN_ADDR` | | `:8080` | HTTP portal/API bind. |
-| `PAM_PORTAL_URL` | | `/` | Where the OIDC callback redirects the browser after a successful login (the session token rides the URL fragment), and — since Phase 116 — the base URL an **external** session-share invite's emailed link and QR code are built from. Must be an absolute `http://`/`https://` URL for external invites to be creatable at all (the default `/` does not qualify); set it whenever the portal is served from another origin than the callback. |
+| `PAM_PORTAL_URL` | | `/` | Where the OIDC callback redirects the browser after a successful login (the session token rides the URL fragment), and the base URL an **external** session-share invite's emailed link and QR code are built from. Must be an absolute `http://`/`https://` URL for external invites to be creatable at all (the default `/` does not qualify); set it whenever the portal is served from another origin than the callback. |
 | `PAM_REQUIRE_HTTPS` | | `false` | Refuse to start over plaintext HTTP unless native TLS (`PAM_TLS_CERT/KEY`) is set. Leave off only behind a trusted TLS-terminating proxy. |
-| `PAM_SOURCE_ALLOWLIST` | | (empty: any network) | (Phase 313) Comma-separated CIDRs every API request and every proxied session must come from, on top of per-user allowlists. Health probes and break-glass exempt. See §7. |
-| `PAM_TRUSTED_PROXY_HOPS` | | `0` | Number of trusted reverse-proxy hops; makes the auth rate limiter and the per-user IP allowlist read the real client IP from `X-Forwarded-For` (0 = key on RemoteAddr, spoof-proof). Every `X-Forwarded-For` line is read, in order (Phase 290), so a proxy that adds its own line and one that appends to the client's are both counted from the right. Set it to exactly the number of proxies you run: too high trusts an entry the client wrote. |
+| `PAM_SOURCE_ALLOWLIST` | | (empty: any network) | Comma-separated CIDRs every API request and every proxied session must come from, on top of per-user allowlists. Health probes and break-glass exempt. See §7. |
+| `PAM_TRUSTED_PROXY_HOPS` | | `0` | Number of trusted reverse-proxy hops; makes the auth rate limiter and the per-user IP allowlist read the real client IP from `X-Forwarded-For` (0 = key on RemoteAddr, spoof-proof). Every `X-Forwarded-For` line is read, in order, so a proxy that adds its own line and one that appends to the client's are both counted from the right. Set it to exactly the number of proxies you run: too high trusts an entry the client wrote. |
 | `PAM_SSH_ADDR` | | `:2222` | SSH proxy bind; `off` disables the proxy. |
 | `PAM_PROXY_WINRM` | | `false` | Let `ssh <cred>@<winrm-target>@pam` open an interactive **command loop** against a Windows target — each line runs as one WinRM command with a JIT credential, recorded like an SSH session. It is a command loop, not a stateful PowerShell (no working directory or variables across lines). See §5. |
 | `PAM_PROXY_AUTH_RATE_LIMIT` | | `10` | Failed-auth attempts per source IP per minute on the SSH (:2222) and DB (:5433) proxies (0 disables). Throttles guessing of `PAM_API_KEY`. |
 | `PAM_AUTH_RATE_LIMIT` | | `20` | Attempts per client IP per minute on the login endpoints, and — on its own window — **failed** bearer credentials (`X-API-Key`, agent key, application key) on the REST, broker and application-secrets surfaces (0 disables). Each admitted failure is audited `api.auth_failed`; once throttled the caller gets 429 and nothing further is written to the trail. |
-| `PAM_SESSION_MAX_MIN` / `PAM_SESSION_IDLE_MIN` | | `0` (off) | End every brokered session this many minutes after it started / after this many minutes without **operator input** (Phase 240). Every session type; audited `session.killed` with `reason:max-duration` or `idle-timeout`. Output alone (a `tail -f`) counts as idle. |
-| `PAM_REQUIRE_CONNECT_REASON` | | `false` | Every session must begin with a **typed justification** (8–500 characters), recorded with it; a target's `require_reason` does the same for one target. Database proxies cannot ask and refuse. See *A justification before connecting* (Phase 301). |
-| `PAM_SESSION_MFA` | | `false` | Require a **fresh second factor for every session** a human opens — through any proxy, the RDP/VNC viewer, the WinRM and kubectl endpoints — and for every reveal, checkout and operator certificate (Phase 244). A target or safe can also require it (`require_session_mfa`), strictest wins. See §7 *Per-session MFA*. |
+| `PAM_SESSION_MAX_MIN` / `PAM_SESSION_IDLE_MIN` | | `0` (off) | End every brokered session this many minutes after it started / after this many minutes without **operator input**. Every session type; audited `session.killed` with `reason:max-duration` or `idle-timeout`. Output alone (a `tail -f`) counts as idle. |
+| `PAM_REQUIRE_CONNECT_REASON` | | `false` | Every session must begin with a **typed justification** (8–500 characters), recorded with it; a target's `require_reason` does the same for one target. Database proxies cannot ask and refuse. See *A justification before connecting*. |
+| `PAM_SESSION_MFA` | | `false` | Require a **fresh second factor for every session** a human opens — through any proxy, the RDP/VNC viewer, the WinRM and kubectl endpoints — and for every reveal, checkout and operator certificate. A target or safe can also require it (`require_session_mfa`), strictest wins. See §7 *Per-session MFA*. |
 | `PAM_MAX_SESSIONS_PER_USER` / `PAM_MAX_SESSIONS_TOTAL` | | `0` (∞) | Cap concurrent live proxied sessions per user and overall, checked before any secret is decrypted — bounds resource use from one (or a compromised) identity. Per-replica in HA. |
 | `PAM_MAX_RECORDING_MB` | | `0` (∞) | Cap a single session recording's output (MB); a session that exceeds it is terminated (`session.record_limit`) rather than run unrecorded, so one runaway session can't fill the recording disk. |
-| `PAM_DB_ADDR` | | `off` | PostgreSQL session-proxy bind (Phase 15), e.g. `:5433`; `off` disables it. |
-| `PAM_MSSQL_ADDR` | | `off` | **SQL Server (TDS) session-proxy bind** (Phase 53), e.g. `:1433`; `off` disables it. Shares every database knob below — `PAM_REQUIRE_DB_CLIENT_TLS`, `PAM_DB_UPSTREAM_CA`/`_TLS_VERIFY`, command control, step-up, recording. |
+| `PAM_DB_ADDR` | | `off` | PostgreSQL session-proxy bind, e.g. `:5433`; `off` disables it. |
+| `PAM_MSSQL_ADDR` | | `off` | **SQL Server (TDS) session-proxy bind**, e.g. `:1433`; `off` disables it. Shares every database knob below — `PAM_REQUIRE_DB_CLIENT_TLS`, `PAM_DB_UPSTREAM_CA`/`_TLS_VERIFY`, command control, step-up, recording. |
 | `PAM_DB_UPSTREAM_CA` | | (trust-any + warn) | PEM CA bundle to VERIFY the upstream PostgreSQL server certificate (fail-closed upstream TLS on the credential-bearing leg). |
 | `PAM_DB_UPSTREAM_TLS_VERIFY` | | `false` | Verify the upstream PostgreSQL certificate against the system roots (alternative to `PAM_DB_UPSTREAM_CA`). |
 | `PAM_REQUIRE_DB_CLIENT_TLS` | | `false` | Refuse to start the DB proxy without operator-leg TLS (so the PAM key is never sent to it in cleartext). |
-| `PAM_COMMAND_DENY_FILE` | | (off) | Regex denylist file for command control (Phases 16, 38). One policy blocks matching commands on **every** path where a discrete command is visible: SSH `exec`, the WinRM command loop, PostgreSQL statements, `POST /api/targets/{id}/winrm`, and the agent broker's `ssh_exec`/`winrm_exec` tools. See §9.4. |
-| `PAM_COMMAND_ALLOW_FILE` | | (off) | Regex **allow-list** file, same format as `PAM_COMMAND_DENY_FILE` (Phase 131) — once set, narrows every command-control path above to ONLY the listed commands; a deny-pattern match still wins even if the allow-list would also match. See §9.4. |
-| `PAM_SSH_SFTP` | | `allow` | SFTP file-transfer policy (Phase 32): `allow` (forward + audit every op), `readonly` (refuse writes/deletes/renames), `deny` (refuse the subsystem). See §9.4. |
-| `PAM_SSH_SFTP_DENY_FILE` | | (off) | **Path denylist for SFTP** (Phase 51): regexes, one per line (same format as `PAM_COMMAND_DENY_FILE`). A matching path is refused in **every** mode — downloads too — and on both sides of a rename; audited `sftp.blocked reason:path-denied` with the matched pattern. See §9.4. |
-| `PAM_SSH_SFTP_CAPTURE` | | `off` | **Record the content of SFTP transfers** (Phase 59): `uploads`, `downloads`, or `all`. Every transferred file leaves a `.sftp` chunk-log artifact beside the session recordings — sealed under `PAM_RECORDING_ENCRYPT`, hash-chained, audited `sftp.file_recorded`, replayable from menu 19. While on, an SFTP stream the proxy cannot parse is **refused** (fail closed). See §9.4. |
+| `PAM_COMMAND_DENY_FILE` | | (off) | Regex denylist file for command control. One policy blocks matching commands on **every** path where a discrete command is visible: SSH `exec`, the WinRM command loop, PostgreSQL statements, `POST /api/targets/{id}/winrm`, and the agent broker's `ssh_exec`/`winrm_exec` tools. See §9.4. |
+| `PAM_COMMAND_ALLOW_FILE` | | (off) | Regex **allow-list** file, same format as `PAM_COMMAND_DENY_FILE` — once set, narrows every command-control path above to ONLY the listed commands; a deny-pattern match still wins even if the allow-list would also match. See §9.4. |
+| `PAM_SSH_SFTP` | | `allow` | SFTP file-transfer policy: `allow` (forward + audit every op), `readonly` (refuse writes/deletes/renames), `deny` (refuse the subsystem). See §9.4. |
+| `PAM_SSH_SFTP_DENY_FILE` | | (off) | **Path denylist for SFTP**: regexes, one per line (same format as `PAM_COMMAND_DENY_FILE`). A matching path is refused in **every** mode — downloads too — and on both sides of a rename; audited `sftp.blocked reason:path-denied` with the matched pattern. See §9.4. |
+| `PAM_SSH_SFTP_CAPTURE` | | `off` | **Record the content of SFTP transfers**: `uploads`, `downloads`, or `all`. Every transferred file leaves a `.sftp` chunk-log artifact beside the session recordings — sealed under `PAM_RECORDING_ENCRYPT`, hash-chained, audited `sftp.file_recorded`, replayable from menu 19. While on, an SFTP stream the proxy cannot parse is **refused** (fail closed). See §9.4. |
 | `PAM_SSH_SFTP_CAPTURE_MAX_MB` | | `0` (unlimited) | Per-file cap on captured bytes. Past the cap the transfer is **refused** (permission-denied, audited `sftp.blocked reason:capture-limit`), not merely left unrecorded — so with capture on this doubles as a per-file transfer size limit. |
-| `PAM_ICAP_URL` | | (off) | **ICAP AV/DLP scanning of SFTP transfers** (Phase 143): `icap://host[:port]/service`. Requires `PAM_SSH_SFTP_CAPTURE` enabled and `PAM_SSH_SFTP_CAPTURE_MAX_MB` set (> 0). Detection only — the file has already reached its destination by the time a whole-object scan can complete. A flagged file audits `sftp.icap_flagged`; a scan failure audits `sftp.icap_scan_failed` and the transfer still proceeds. Joins the `PAM_OT_AIRGAP` conflict list. See §9.4. |
-| `PAM_ICAP_DESKTOP` / `PAM_ICAP_DESKTOP_MAX_MB` | | `off` / `25` | (Phase 280) **ICAP scanning of desktop transfers**: `files`, `clipboard` or `all` holds those transfers in the RDP/VNC viewer until `PAM_ICAP_URL` passes them. See §9.3c. |
-| `PAM_SSH_PORT_FORWARD` | | `true` | **`ssh -L` port forwarding** (Phase 141): a client-initiated forward is admitted only to the connected target's own host (any port). `false` disables the feature deployment-wide. Always refused in an observer session or while `PAM_REQUIRE_LIVE_SUPERVISION`/`PAM_REQUIRE_RECORDING` are set. See §9.4. |
-| `PAM_BANNER_LOGIN` / `PAM_BANNER_SESSION` | | | (Phase 276) The **login banner** (shown before authentication: SSH pre-auth banner, sign-on screen) and the **session notice** (recording consent: printed into every SSH session and its recording; acknowledged before a desktop opens). `\n` is a line break. Add `_ES`, `_FR`, … for per-language variants (`PAM_BANNER_LOGIN_ES`); a language without one gets the default. See §9.1a. |
-| `PAM_REPORT_DIGEST_TO` / `PAM_REPORT_DIGEST_HOUR` | | `6` | (Phase 277) Recipients (comma-separated) of the **daily report digest**, and the UTC hour it goes out. Sent through the `PAM_ALERT_EMAIL_*` relay, which must be configured. Empty disables it. See §9.2c. |
-| `PAM_TELNET_ENABLED` | | `false` | (Phase 279) Allows **telnet** targets. Telnet carries the injected credential and the session in cleartext between PAMv1 and the target, so it is off until you accept that. See *Telnet targets and startup scenarios*. |
-| `PAM_RDP_DRIVE` / `PAM_RDP_PRINTER` / `PAM_RDP_AUDIO` / `PAM_RDP_AUDIO_IN` | | `false` / `false` / `true` / `false` | (Phase 270) Deployment ceilings for the RDP redirections a target's or grant's **rights** may enable; see "Sub-protocol rights" under §7.3. |
-| `PAM_RDP_CLIPBOARD` | | `allow` | RDP clipboard policy (Phase 33): `allow`, `readonly` (block paste into the target), `deny` (clipboard off both ways); drive redirection always off. A target's `rdp_clipboard` field can tighten this per target — the **stricter** of the two wins. |
-| `PAM_RDP_CLIPBOARD_AUDIT` | | `off` | **Audit clipboard transfers** (Phase 50): `meta` records direction, mimetype, size and SHA-256; `full` also records the content (truncated). Content is opt-in because a privileged desktop's clipboard often holds a password the operator just copied. Emits `rdp.clipboard`. A target's `rdp_clipboard_audit` field can raise this per target (whichever records more wins). See §9.4. |
-| `PAM_DB_STEPUP_FILE` | | (off) | Regex file marking PostgreSQL statements that **pause for a supervisor's live approval** — in-session step-up (Phase 30). See §9.4. |
+| `PAM_ICAP_URL` | | (off) | **ICAP AV/DLP scanning of SFTP transfers**: `icap://host[:port]/service`. Requires `PAM_SSH_SFTP_CAPTURE` enabled and `PAM_SSH_SFTP_CAPTURE_MAX_MB` set (> 0). Detection only — the file has already reached its destination by the time a whole-object scan can complete. A flagged file audits `sftp.icap_flagged`; a scan failure audits `sftp.icap_scan_failed` and the transfer still proceeds. Joins the `PAM_OT_AIRGAP` conflict list. See §9.4. |
+| `PAM_ICAP_DESKTOP` / `PAM_ICAP_DESKTOP_MAX_MB` | | `off` / `25` | **ICAP scanning of desktop transfers**: `files`, `clipboard` or `all` holds those transfers in the RDP/VNC viewer until `PAM_ICAP_URL` passes them. See §9.3c. |
+| `PAM_SSH_PORT_FORWARD` | | `true` | **`ssh -L` port forwarding**: a client-initiated forward is admitted only to the connected target's own host (any port). `false` disables the feature deployment-wide. Always refused in an observer session or while `PAM_REQUIRE_LIVE_SUPERVISION`/`PAM_REQUIRE_RECORDING` are set. See §9.4. |
+| `PAM_BANNER_LOGIN` / `PAM_BANNER_SESSION` | | | The **login banner** (shown before authentication: SSH pre-auth banner, sign-on screen) and the **session notice** (recording consent: printed into every SSH session and its recording; acknowledged before a desktop opens). `\n` is a line break. Add `_ES`, `_FR`, … for per-language variants (`PAM_BANNER_LOGIN_ES`); a language without one gets the default. See §9.1a. |
+| `PAM_REPORT_DIGEST_TO` / `PAM_REPORT_DIGEST_HOUR` | | `6` | Recipients (comma-separated) of the **daily report digest**, and the UTC hour it goes out. Sent through the `PAM_ALERT_EMAIL_*` relay, which must be configured. Empty disables it. See §9.2c. |
+| `PAM_TELNET_ENABLED` | | `false` | Allows **telnet** targets. Telnet carries the injected credential and the session in cleartext between PAMv2 and the target, so it is off until you accept that. See *Telnet targets and startup scenarios*. |
+| `PAM_RDP_DRIVE` / `PAM_RDP_PRINTER` / `PAM_RDP_AUDIO` / `PAM_RDP_AUDIO_IN` | | `false` / `false` / `true` / `false` | Deployment ceilings for the RDP redirections a target's or grant's **rights** may enable; see "Sub-protocol rights" under §7.3. |
+| `PAM_RDP_CLIPBOARD` | | `allow` | RDP clipboard policy: `allow`, `readonly` (block paste into the target), `deny` (clipboard off both ways); drive redirection always off. A target's `rdp_clipboard` field can tighten this per target — the **stricter** of the two wins. |
+| `PAM_RDP_CLIPBOARD_AUDIT` | | `off` | **Audit clipboard transfers**: `meta` records direction, mimetype, size and SHA-256; `full` also records the content (truncated). Content is opt-in because a privileged desktop's clipboard often holds a password the operator just copied. Emits `rdp.clipboard`. A target's `rdp_clipboard_audit` field can raise this per target (whichever records more wins). See §9.4. |
+| `PAM_DB_STEPUP_FILE` | | (off) | Regex file marking PostgreSQL statements that **pause for a supervisor's live approval** — in-session step-up. See §9.4. |
 | `PAM_DB_STEPUP_TTL_SEC` | | `120` | How long a paused statement waits for a decision before it is denied. |
-| `PAM_SESSION_SHARE_INVITE_TTL_SEC` | | `900` | **Session sharing** (Phase 116): how long an approved share invite stays redeemable, **once**, before it expires unused — internal (`join:<token>` over SSH) or external (emailed QR). See §9.4c. |
+| `PAM_SESSION_SHARE_INVITE_TTL_SEC` | | `900` | **Session sharing**: how long an approved share invite stays redeemable, **once**, before it expires unused — internal (`join:<token>` over SSH) or external (emailed QR). See §9.4c. |
 | `PAM_SESSION_SHARE_GUEST_TTL_MIN` | | `240` | How long an **external** guest's minted viewing key keeps working *after* they redeem it — a separate window from the invite TTL above. See §9.4c. |
-| `PAM_ANALYTICS_INTERVAL_MIN` | | `0` (off) | Threat-analytics worker interval (Phase 23); `0` leaves the read-only `GET /api/analytics/risk` endpoint on. See §9.7. |
-| `PAM_ANALYTICS_MINT_LIMIT` | | `3` (`0` off, max `10000`) | Distinct identities one actor may issue a credential to per scoring window before each further one scores as `access_minting` (Phase 304). See §9.7. |
-| `PAM_ANALYTICS_SWEEP_LIMIT` | | `5` (`0` off, max `10000`) | Distinct credentials one actor may reveal, check out or take a one-time code of per scoring window before each further one scores as `vault_sweep` (Phase 293). See §9.7. |
-| `PAM_ANALYTICS_BASELINE_DAYS` | | `30` (`0` off, max `366`) | History read for the `new_target` novelty signal, from before the scored window. An actor with no history raises nothing, so a new joiner is not an anomaly (Phase 86). |
-| `PAM_ANALYTICS_AUTO_STEPUP` | | `false` | Revoke a **high**-risk actor's portal logins so their next action re-authenticates (with a second factor where enrolled); the step below `PAM_ANALYTICS_AUTO_KILL` (Phase 86). |
+| `PAM_ANALYTICS_INTERVAL_MIN` | | `0` (off) | Threat-analytics worker interval; `0` leaves the read-only `GET /api/analytics/risk` endpoint on. See §9.7. |
+| `PAM_ANALYTICS_MINT_LIMIT` | | `3` (`0` off, max `10000`) | Distinct identities one actor may issue a credential to per scoring window before each further one scores as `access_minting`. See §9.7. |
+| `PAM_ANALYTICS_SWEEP_LIMIT` | | `5` (`0` off, max `10000`) | Distinct credentials one actor may reveal, check out or take a one-time code of per scoring window before each further one scores as `vault_sweep`. See §9.7. |
+| `PAM_ANALYTICS_BASELINE_DAYS` | | `30` (`0` off, max `366`) | History read for the `new_target` novelty signal, from before the scored window. An actor with no history raises nothing, so a new joiner is not an anomaly. |
+| `PAM_ANALYTICS_AUTO_STEPUP` | | `false` | Revoke a **high**-risk actor's portal logins so their next action re-authenticates (with a second factor where enrolled); the step below `PAM_ANALYTICS_AUTO_KILL`. |
 | `PAM_ANALYTICS_WINDOW_MIN` / `_AUTO_KILL` / `_BUSINESS_START` / `_BUSINESS_END` | | `60` / `false` / `7` / `20` | Risk-scoring window (also the re-alert cooldown), auto-kill of critical actors' sessions, and business hours for the off-hours signal. |
 | `PAM_ANALYTICS_TIMEZONE` | | (UTC) | IANA timezone the business hours are interpreted in (audit timestamps are UTC). |
-| `PAM_APP_OIDC_ISSUER` | | *(empty)* | The OIDC issuers whose short-lived tokens an application may present instead of a key (Phase 303; a comma-separated list since Phase 314, the first being the default for a binding); `https://` only, needs `PAM_APP_SECRETS_ENABLED`. With it: `PAM_APP_OIDC_AUDIENCE` (**required**) and `PAM_APP_OIDC_JWKS_URL` (optional, single issuer only). See *Workload identity instead of a key*. |
-| `PAM_APP_SECRETS_ENABLED` | | `false` | Enable the application-secrets API (Phase 24): Conjur-style secret delivery to non-agent apps. Front it with TLS. See §7. |
-| `PAM_SSH_HOST_KEY` | | (ephemeral) | Path to persist the proxy SSH host key. Since Phase 42 the **store** is the authority in a multi-replica deployment: a key already at this path seeds shared custody, otherwise the replica adopts the cluster's key and mirrors it here. |
-| `PAM_SSH_CA_KEY` | | (ZSP off) | Path to the Zero Standing Privilege SSH CA key (Phase 22); presence enables `ssh_ca` credentials (mint short-lived certs). Shared across replicas since Phase 42 — every pod publishes and signs with the same CA. See §6. |
+| `PAM_APP_OIDC_ISSUER` | | *(empty)* | The OIDC issuers whose short-lived tokens an application may present instead of a key (a comma-separated list, the first being the default for a binding); `https://` only, needs `PAM_APP_SECRETS_ENABLED`. With it: `PAM_APP_OIDC_AUDIENCE` (**required**) and `PAM_APP_OIDC_JWKS_URL` (optional, single issuer only). See *Workload identity instead of a key*. |
+| `PAM_APP_SECRETS_ENABLED` | | `false` | Enable the application-secrets API: Conjur-style secret delivery to non-agent apps. Front it with TLS. See §7. |
+| `PAM_SSH_HOST_KEY` | | (ephemeral) | Path to persist the proxy SSH host key. The **store** is the authority in a multi-replica deployment: a key already at this path seeds shared custody, otherwise the replica adopts the cluster's key and mirrors it here. |
+| `PAM_SSH_CA_KEY` | | (ZSP off) | Path to the Zero Standing Privilege SSH CA key; presence enables `ssh_ca` credentials (mint short-lived certs). Shared across replicas — every pod publishes and signs with the same CA. See §6. |
 | `PAM_SSH_CERT_TTL_MIN` | | `2` | Validity (minutes) of a minted ZSP certificate. |
-| `PAM_SSH_OPERATOR_CERT_TTL_MIN` | | `10` | Cap (minutes) on an operator-issued SSH certificate (Phase 28: `POST /api/ca/ssh/sign`). See §6. |
+| `PAM_SSH_OPERATOR_CERT_TTL_MIN` | | `10` | Cap (minutes) on an operator-issued SSH certificate (`POST /api/ca/ssh/sign`). See §6. |
 | `PAM_SSH_KNOWN_HOSTS` | | | OpenSSH known_hosts file pinning **upstream target** host keys; authoritative when set. |
-| `PAM_SSH_HOST_KEY_CHECK` | | `tofu` | (Phase 272) Without a known_hosts file: `tofu` pins each target's SSH host key on **first contact** and refuses a later mismatch until an administrator resets the pin (*Work with Targets* → 12, F6); `strict` also refuses a target that has no pin yet; `off` trusts any key (logged loudly — the pre-272 behaviour). |
-| `PAM_SESSION_FORENSICS` | | `false` | (Phase 157) After an interactive SSH session ends, pull the TARGET's own kernel audit record of what actually executed during it and store it beside the recording. Off by default: it runs one extra read-only command on the target after every session. See §9.3b. |
+| `PAM_SSH_HOST_KEY_CHECK` | | `tofu` | Without a known_hosts file: `tofu` pins each target's SSH host key on **first contact** and refuses a later mismatch until an administrator resets the pin (*Work with Targets* → 12, F6); `strict` also refuses a target that has no pin yet; `off` trusts any key (logged loudly — the pre-272 behaviour). |
+| `PAM_SESSION_FORENSICS` | | `false` | After an interactive SSH session ends, pull the TARGET's own kernel audit record of what actually executed during it and store it beside the recording. Off by default: it runs one extra read-only command on the target after every session. See §9.3b. |
 | `PAM_SESSION_FORENSICS_MAX_EVENTS` / `PAM_SESSION_FORENSICS_TIMEOUT_SEC` | | `500` / `30` | How many execs one artifact may carry (a cap that bites is reported as truncation, never silently) and how long the whole collection may take. |
-| `PAM_K8S_CA_FILE` | | (system roots) | (Phase 155) PEM CA bundle verifying a Kubernetes API server's certificate. Most on-prem clusters use a private CA, so most deployments set this; several clusters' CAs may be concatenated into one file. |
+| `PAM_K8S_CA_FILE` | | (system roots) | PEM CA bundle verifying a Kubernetes API server's certificate. Most on-prem clusters use a private CA, so most deployments set this; several clusters' CAs may be concatenated into one file. |
 | `PAM_K8S_INSECURE_SKIP_VERIFY` | | `false` | Disable that verification entirely (kind/minikube demos only). The vaulted bearer token would then be handed to whoever answers for the API server; the server logs a warning at startup when it is on. |
 | `PAM_K8S_TIMEOUT_SEC` / `PAM_K8S_MAX_RESPONSE_KB` | | `30` / `1024` | Bounds on one brokered Kubernetes operation: how long it may take, and how large a response may be before it fails closed (a truncated object or log is worse than none). |
-| `PAM_ENDPOINT_AGENTS_ENABLED` | | `false` | (Phase 153) Accept **outbound-only endpoint agents** on the SSH listener (`endpoint-agent:<name>` login with the agent's own bearer key) and register the `/api/endpoint-agents` routes; a target bound to an agent is then reached only through its reverse tunnel, never dialed. Off = the login is refused and the routes are absent. See "Outbound-only endpoint agents" under §5. Also enables **session probes** (Phase 266, `PAM_AGENT_MODE=probe` on the agent): the `/api/probes*` and `/api/probe-rules*` routes. |
-| `PAM_SSH_JUMP_HOST` / `_USER` / `_KEY` | | (direct) | Reach SSH targets only routable through a **bastion** (Phase 8): the proxy opens a `direct-tcpip` channel through the jump host, authenticating to it with the private key at `_KEY` (public-key only). Set all three; leave unset for a direct dial. |
+| `PAM_ENDPOINT_AGENTS_ENABLED` | | `false` | Accept **outbound-only endpoint agents** on the SSH listener (`endpoint-agent:<name>` login with the agent's own bearer key) and register the `/api/endpoint-agents` routes; a target bound to an agent is then reached only through its reverse tunnel, never dialed. Off = the login is refused and the routes are absent. See "Outbound-only endpoint agents" under §5. Also enables **session probes** (`PAM_AGENT_MODE=probe` on the agent): the `/api/probes*` and `/api/probe-rules*` routes. |
+| `PAM_SSH_JUMP_HOST` / `_USER` / `_KEY` | | (direct) | Reach SSH targets only routable through a **bastion**: the proxy opens a `direct-tcpip` channel through the jump host, authenticating to it with the private key at `_KEY` (public-key only). Set all three; leave unset for a direct dial. |
 | `PAM_GUACD_ADDR` | | (RDP off) | `host:port` of the `guacd` daemon that brokers RDP (the Docker/K8s/Helm deploys ship one). See §5 → *RDP*. |
 | `PAM_GUACD_RECORDING_PATH` | | (off) | Directory where **guacd** writes its own server-side RDP session recordings; the recording's name lands in the `rdp.connect` audit event. Separate from `PAM_RECORDING_DIR`, which holds the SSH/WinRM/PostgreSQL asciicasts. |
 | `PAM_RECORDING_DIR` | | `recordings` | Where session recordings are written. |
-| `PAM_RECORDING_OPAQUE_NAMES` | | `false` | Name recording files `<timestamp>_<random hex>` instead of `<timestamp>_<target>_<actor>` (Phase 48), so a backup or snapshot of the recording volume reveals no access metadata. Target and actor then live only in the audit trail — the console's recordings screen (menu 19) still shows both, resolved from it. Pair with `PAM_RECORDING_ENCRYPT` to cover content *and* metadata. See §9.3. |
-| `PAM_RECORDING_ENCRYPT` | | `false` | **Seal recordings and WinRM transcripts at rest** (Phase 41): chunked AES-256-GCM under a per-recording data key wrapped by your KEK, so they inherit the same root of trust as credentials. Replay through the portal is unaffected — playback decrypts, and detects the format per file so recordings written before you enabled it still work. The trade: a `.cast` can no longer be fed straight to `asciinema`. See §9.3. |
+| `PAM_RECORDING_OPAQUE_NAMES` | | `false` | Name recording files `<timestamp>_<random hex>` instead of `<timestamp>_<target>_<actor>`, so a backup or snapshot of the recording volume reveals no access metadata. Target and actor then live only in the audit trail — the console's recordings screen (menu 19) still shows both, resolved from it. Pair with `PAM_RECORDING_ENCRYPT` to cover content *and* metadata. See §9.3. |
+| `PAM_RECORDING_ENCRYPT` | | `false` | **Seal recordings and WinRM transcripts at rest**: chunked AES-256-GCM under a per-recording data key wrapped by your KEK, so they inherit the same root of trust as credentials. Replay through the portal is unaffected — playback decrypts, and detects the format per file so recordings written before you enabled it still work. The trade: a `.cast` can no longer be fed straight to `asciinema`. See §9.3. |
 | `PAM_LOG_LEVEL` | | `info` | `debug` \| `info` \| `warn` \| `error`. |
 | `PAM_LOG_FORMAT` | | `json` | `json` (for SIEM) \| `text` (for humans). |
 | `PAM_ROTATE_INTERVAL_MIN` | | `0` (off) | Credential-lifecycle worker interval (minutes). |
 | `PAM_ROTATE_MAX_AGE_HOURS` | | `0` (report) | Auto-rotate password credentials older than this. |
-| `PAM_SECRET_VERSIONS` | | `0` (off, max `20`) | Keep the last N secrets a rotation replaces, encrypted, so a rotation can be undone from the vault (Phase 302; see *Undoing a rotation*). |
-| `PAM_ROTATE_PREVALIDATE` | | `false` | Before a rotation changes anything, check every declared dependent of the credential and refuse the rotation — `424`, nothing changed — if one is not ready (Phase 292; see *Dependent accounts*). |
+| `PAM_SECRET_VERSIONS` | | `0` (off, max `20`) | Keep the last N secrets a rotation replaces, encrypted, so a rotation can be undone from the vault (see *Undoing a rotation*). |
+| `PAM_ROTATE_PREVALIDATE` | | `false` | Before a rotation changes anything, check every declared dependent of the credential and refuse the rotation — `424`, nothing changed — if one is not ready (see *Dependent accounts*). |
 | `PAM_ROTATE_AFTER_SESSION` | | `false` | Rotate a credential **as soon as the proxied session that used it ends**, so a secret can never be reused in a second session (this is also what forces rotation after a break-glass session). Zero-standing-privilege `ssh_ca` credentials are skipped — there is no stored secret. See §6. |
 | `PAM_REQUIRE_APPROVAL` | | `false` | OT: gate every target behind an approved access request (4-eyes). |
 | `PAM_APPROVAL_WINDOW_MIN` | | `60` | How long an approved access request stays valid. |
-| `PAM_APPROVAL_TIMEOUT_MIN` | | `0` | (Phase 274) Expire a **pending** request nobody decided within this many minutes (`0` = never). |
-| `PAM_APPROVAL_COMMENT_REQUIRED` | | `false` | (Phase 274) Require the approver's comment on every approve, deny and cancel. |
-| `PAM_REQUIRE_TICKET` | | `false` | Require an ITSM change/incident ticket on access requests (Phase 20). |
+| `PAM_APPROVAL_TIMEOUT_MIN` | | `0` | Expire a **pending** request nobody decided within this many minutes (`0` = never). |
+| `PAM_APPROVAL_COMMENT_REQUIRED` | | `false` | Require the approver's comment on every approve, deny and cancel. |
+| `PAM_REQUIRE_TICKET` | | `false` | Require an ITSM change/incident ticket on access requests. |
 | `PAM_TICKET_PATTERN` / `PAM_TICKET_VALIDATE_URL` | | | Ticket format regex / generic ITSM webhook (`POST {"ticket":…,"actor":…}` → 2xx = valid). |
-| `PAM_TICKET_PROVIDER` | | webhook | **First-class ITSM connector** (Phase 84): `webhook`, `servicenow` or `jira`. The connectors check the ticket's **state**, its **change window**, and **whether it names the operator** — none of which a 2xx webhook can express, so before this a valid change number admitted anyone who knew one. Configure with `PAM_TICKET_URL` / `_USER` / `_TOKEN`; tune with `PAM_TICKET_STATES`, `PAM_TICKET_ACTOR_FIELDS`, `PAM_TICKET_REQUIRE_WINDOW` (default on) and `PAM_TICKET_BIND_ACTOR` (default on — turning it off makes a ticket number a shared password). |
-| `PAM_TICKET_REVALIDATE` | | `false` | **Re-check the ticket when access is used** (Phase 60), not only when the request was filed — so a change cancelled mid-window stops admitting sessions. Puts your ITSM on the connect path (bounded at 5s) and refuses when it cannot confirm the ticket, including when it is unreachable. See §9.5b. |
-| `PAM_APPROVALS_REQUIRED` | | `1` | Default distinct approvers per access request — N-of-M chains (Phase 21). |
+| `PAM_TICKET_PROVIDER` | | webhook | **First-class ITSM connector**: `webhook`, `servicenow` or `jira`. The connectors check the ticket's **state**, its **change window**, and **whether it names the operator** — none of which a 2xx webhook can express, so before this a valid change number admitted anyone who knew one. Configure with `PAM_TICKET_URL` / `_USER` / `_TOKEN`; tune with `PAM_TICKET_STATES`, `PAM_TICKET_ACTOR_FIELDS`, `PAM_TICKET_REQUIRE_WINDOW` (default on) and `PAM_TICKET_BIND_ACTOR` (default on — turning it off makes a ticket number a shared password). |
+| `PAM_TICKET_REVALIDATE` | | `false` | **Re-check the ticket when access is used**, not only when the request was filed — so a change cancelled mid-window stops admitting sessions. Puts your ITSM on the connect path (bounded at 5s) and refuses when it cannot confirm the ticket, including when it is unreachable. See §9.5b. |
+| `PAM_APPROVALS_REQUIRED` | | `1` | Default distinct approvers per access request — N-of-M chains. |
 | `PAM_REQUIRE_REASON` | | `false` | Reject an access request that carries no reason. |
-| `PAM_ACCESS_ONE_TIME` | | `false` | Make **every** access request single-use (Phase 26): the first privileged use its approval admits consumes it. Requests can also opt in individually (`one_time`). |
+| `PAM_ACCESS_ONE_TIME` | | `false` | Make **every** access request single-use: the first privileged use its approval admits consumes it. Requests can also opt in individually (`one_time`). |
 | `PAM_CHECKOUT_TTL_MIN` | | `30` | Credential checkout lease lifetime (minutes). |
-| `PAM_USER_TOKEN_TTL_HOURS` | | `0` (never) | Default lifetime of a per-user access token minted by `POST /api/users` or rotated by `POST /api/users/{id}/token` (Phase 242); `token_ttl_hours` in the request overrides it. Existing tokens are untouched. |
-| `PAM_VENDOR_ATTEST_URL` | | (off) | Employment-attestation webhook consulted when a vendor contract grant is approved (Phase 29): PAMv1 `POST`s `{"vendor":…,"org":…}` and the vendor-management system answers `2xx` for a currently-employed technician, so access is refused the moment their own employer offboards them. See §7. |
-| `PAM_POSTURE_ATTEST_URL` | | (off) | Live device-posture webhook, checked on every connect and every authenticated call, not just once at approval (Phase 133). See §7. |
-| `PAM_ONCALL_ATTEST_URL` | | (off) | On-call scheduler webhook, checked on every connect and every authenticated call, the same shape as `PAM_POSTURE_ATTEST_URL` above (Phase 232). Human operators only. See §7. |
-| `PAM_SLACK_WEBHOOK_URL` | | (off) | Incoming webhook a `slack-notify` call posts an interactive Approve/Deny access-request message to (Phase 234). Must be set together with `PAM_SLACK_SIGNING_SECRET`. See §7. |
-| `PAM_SLACK_SIGNING_SECRET` | | (off) | Verifies a Slack interactivity callback really came from Slack (v0 request signing) — the only authentication `POST /api/slack/interactivity` has (Phase 234). See §7. |
-| `PAM_DEVICE_HEADER` | | (off) | Name of an HTTP header a trusted reverse proxy injects with a terminated client certificate's fingerprint; once set, a user with an enrolled `device_fingerprint` must present a matching value (Phase 133). See §7. |
+| `PAM_USER_TOKEN_TTL_HOURS` | | `0` (never) | Default lifetime of a per-user access token minted by `POST /api/users` or rotated by `POST /api/users/{id}/token`; `token_ttl_hours` in the request overrides it. Existing tokens are untouched. |
+| `PAM_VENDOR_ATTEST_URL` | | (off) | Employment-attestation webhook consulted when a vendor contract grant is approved: PAMv2 `POST`s `{"vendor":…,"org":…}` and the vendor-management system answers `2xx` for a currently-employed technician, so access is refused the moment their own employer offboards them. See §7. |
+| `PAM_POSTURE_ATTEST_URL` | | (off) | Live device-posture webhook, checked on every connect and every authenticated call, not just once at approval. See §7. |
+| `PAM_ONCALL_ATTEST_URL` | | (off) | On-call scheduler webhook, checked on every connect and every authenticated call, the same shape as `PAM_POSTURE_ATTEST_URL` above. Human operators only. See §7. |
+| `PAM_SLACK_WEBHOOK_URL` | | (off) | Incoming webhook a `slack-notify` call posts an interactive Approve/Deny access-request message to. Must be set together with `PAM_SLACK_SIGNING_SECRET`. See §7. |
+| `PAM_SLACK_SIGNING_SECRET` | | (off) | Verifies a Slack interactivity callback really came from Slack (v0 request signing) — the only authentication `POST /api/slack/interactivity` has. See §7. |
+| `PAM_DEVICE_HEADER` | | (off) | Name of an HTTP header a trusted reverse proxy injects with a terminated client certificate's fingerprint; once set, a user with an enrolled `device_fingerprint` must present a matching value. See §7. |
 | `PAM_VENDOR_SWEEP_INTERVAL_MIN` | | `0` (off) | How often the sweeper cuts a vendor's **live** session once its contract grant's window closes (`vendor.session_expired`), so access ends with the contract rather than at the next connect. |
 | `PAM_OT_AIRGAP` | | `false` | Air-gapped sites. Forces the no-op alerter **and refuses to start** alongside anything that would call out of the enclave — the ITSM webhook (`PAM_TICKET_VALIDATE_URL`) and the ServiceNow/Jira connector (`PAM_TICKET_URL`), vendor, posture and on-call attestation, the Slack webhook, the ICAP scanner, the SIEM forwarder, `PAM_OIDC_ISSUER`, `PAM_SAML_IDP_METADATA_URL`, Conjur, the alert webhook and the report digest (for SAML, use `PAM_SAML_IDP_METADATA_FILE` inside the enclave), each unless named in `PAM_OT_AIRGAP_ALLOW` — and rejects `PAM_KEK_PROVIDER=aws-kms` and `PAM_ENTRA_TENANT_ID` outright. It is a fail-closed startup gate, not a mute switch. |
 | `PAM_OT_AIRGAP_ALLOW` | | — | Comma-separated variable names you certify resolve **inside** the enclave, re-permitting them under air-gap. Without this the gate has no escape hatch, which is why an air-gapped site with an internal SIEM could not start. |
@@ -434,38 +434,38 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ALERT_SYSLOG` | | (off) | Syslog collector for the same alerts — `udp://host:port` or `tcp://host:port` (a bare `host:port` is treated as UDP). This is per-*alert*; to stream the whole trail use `PAM_AUDIT_FORWARD_ADDR`. |
 | `PAM_ALERT_EMAIL_SMTP` / `_FROM` / `_TO` | | (off) | SMTP server (`host:port`), envelope sender, and comma-separated recipients for email alerts — **all three or none** (validated fail-loud). `PAM_ALERT_EMAIL_USER` / `_PASS` add SMTP auth. |
 | `PAM_REVEAL_DISABLED` | | `false` | Make `reveal` break-glass-only (also forces the broker's `reveal_credential` closed). |
-| `PAM_REQUIRE_TARGET_GRANT` | | `false` | Refuse a connection to a target with **no grants at all** (no direct grant, and not in a safe with members), Phase 203. Off, such a target is reachable by every principal with the connect capability, which is the historical behaviour. |
+| `PAM_REQUIRE_TARGET_GRANT` | | `false` | Refuse a connection to a target with **no grants at all** (no direct grant, and not in a safe with members). Off, such a target is reachable by every principal with the connect capability, which is the historical behaviour. |
 | `PAM_AUDIT_HMAC_KEY` | | (off) | base64 32-byte key enabling the **tamper-evident HMAC chain** over the primary audit trail; verify with `GET /api/audit/verify`. See §9.2. |
 | `PAM_AUDIT_SIGN_SEED` | | (off) | base64 32-byte ed25519 seed (needs `PAM_AUDIT_HMAC_KEY`) enabling **signed checkpoints** (`GET /api/audit/head`) so an auditor can detect **tail truncation**. See §9.2. |
-| `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event (Phase 35). `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
-| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days (Phase 36). Audit pruning is skipped while the HMAC chain is on. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
-| `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning** (Phase 49): aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
-| `PAM_BROKER_POLICY_FILE` | | (off) | YAML policy file — **its presence enables the AI-agent access broker** (Phase 13). |
+| `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
+| `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is skipped while the HMAC chain is on. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
+| `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
+| `PAM_BROKER_POLICY_FILE` | | (off) | YAML policy file — **its presence enables the AI-agent access broker**. |
 | `PAM_BROKER_AUDIT_KEY` | broker only | (shared custody) | base64 32-byte HMAC key for the verifiable audit chain. **Unset = generated once and held under shared custody** (KEK-sealed in `key_material`, same as the SSH host/CA keys). An explicit value is **written through to custody** (so later unsetting it cannot fork the chain); an explicit value that *disagrees* with custody is a **fatal start** — unset it to adopt the cluster key. |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | broker only | (shared custody) | base64 32-byte ed25519 seed signing the audit-chain head (truncation detection). Unset = shared custody; **setting it is how a signing-key rotation is driven** (see §"Rotate the checkpoint signer") — custody converges to the explicit seed, so the replaced signer cannot silently come back. |
-| `PAM_BROKER_POSTURE_REQUIRED` | | `false` | Ask the posture webhook about **agent** identities too, not only human operators. **Needs `PAM_POSTURE_ATTEST_URL`** — PAMv1 refuses to start with this on and no webhook to ask. Off by default: a webhook that answers about laptops has never heard of an agent name. |
-| `PAM_BROKER_REQUIRE_KNOWN_OWNER` | | `false` | Refuse a broker approval when the calling agent's owner is not a PAMv1 user. Off by default — an unrecognised owner is audited as `broker.approval.four_eyes_unverified` instead. Like every broker refusal, it needs the broker enabled (`PAM_BROKER_POLICY_FILE`) or startup fails. |
-| `PAM_BROKER_REQUIRE_ENROLLED_SVID` | | `false` | Refuse a SPIFFE-attested agent whose identity has not been **enrolled** (an owner recorded for it). Off by default. Static agent keys are unaffected. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`** — PAMv1 refuses to start with this on and no SVID path to gate. |
-| `PAM_BROKER_REQUIRE_POP` | | `false` | Refuse a SPIFFE-attested agent whose token is not **bound to a key** (RFC 7800 `cnf` + RFC 9449 proof of possession). Off by default — turning it on refuses every unbound token already in circulation, so bind first and switch after. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`** — PAMv1 refuses to start with this on and no SVID path to gate. Static agent keys carry no claims and are unaffected. |
-| `PAM_BROKER_MAX_CALLS_PER_TOKEN` | | `0` (off) | Cap how many brokered calls may be spent with **one token**. A second, independent limit alongside `PAM_BROKER_BUDGET_PER_DAY`: the budget bounds an agent's day, this bounds one credential. When a token hits it, the agent is told so and a **new token starts a new ceiling** — the credential is retired, the agent is not punished. **Static agent keys are unaffected**, because they carry no token id; their ceiling is the per-day budget. Needs the broker enabled. Enforced by a reservation written at the instant of the decision (Phase 219), so a burst of calls arriving together cannot over-run it; a call the policy refuses, or an approver denies, gives its slot back. |
-| `PAM_BROKER_PUBLIC_URL` | | *(derived)* | The base origin agents address the broker at, e.g. `https://pam.example.com`. Used to check a proof's `htu` claim. **Set this whenever anything terminates TLS in front of PAMv1** — otherwise the request arrives as plain http on an internal name while the client signed the external URL, and every key-bound agent is refused. Must be a bare origin, no path. |
+| `PAM_BROKER_POSTURE_REQUIRED` | | `false` | Ask the posture webhook about **agent** identities too, not only human operators. **Needs `PAM_POSTURE_ATTEST_URL`** — PAMv2 refuses to start with this on and no webhook to ask. Off by default: a webhook that answers about laptops has never heard of an agent name. |
+| `PAM_BROKER_REQUIRE_KNOWN_OWNER` | | `false` | Refuse a broker approval when the calling agent's owner is not a PAMv2 user. Off by default — an unrecognised owner is audited as `broker.approval.four_eyes_unverified` instead. Like every broker refusal, it needs the broker enabled (`PAM_BROKER_POLICY_FILE`) or startup fails. |
+| `PAM_BROKER_REQUIRE_ENROLLED_SVID` | | `false` | Refuse a SPIFFE-attested agent whose identity has not been **enrolled** (an owner recorded for it). Off by default. Static agent keys are unaffected. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`** — PAMv2 refuses to start with this on and no SVID path to gate. |
+| `PAM_BROKER_REQUIRE_POP` | | `false` | Refuse a SPIFFE-attested agent whose token is not **bound to a key** (RFC 7800 `cnf` + RFC 9449 proof of possession). Off by default — turning it on refuses every unbound token already in circulation, so bind first and switch after. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`** — PAMv2 refuses to start with this on and no SVID path to gate. Static agent keys carry no claims and are unaffected. |
+| `PAM_BROKER_MAX_CALLS_PER_TOKEN` | | `0` (off) | Cap how many brokered calls may be spent with **one token**. A second, independent limit alongside `PAM_BROKER_BUDGET_PER_DAY`: the budget bounds an agent's day, this bounds one credential. When a token hits it, the agent is told so and a **new token starts a new ceiling** — the credential is retired, the agent is not punished. **Static agent keys are unaffected**, because they carry no token id; their ceiling is the per-day budget. Needs the broker enabled. Enforced by a reservation written at the instant of the decision, so a burst of calls arriving together cannot over-run it; a call the policy refuses, or an approver denies, gives its slot back. |
+| `PAM_BROKER_PUBLIC_URL` | | *(derived)* | The base origin agents address the broker at, e.g. `https://pam.example.com`. Used to check a proof's `htu` claim. **Set this whenever anything terminates TLS in front of PAMv2** — otherwise the request arrives as plain http on an internal name while the client signed the external URL, and every key-bound agent is refused. Must be a bare origin, no path. |
 | `PAM_BROKER_TOKEN_TTL_MIN` | | `15` | Maximum lifetime of a single-use approval resume token, and of the parked call it collects (minutes). A policy rule's `ttl_seconds` may narrow it per call, never extend it. |
 | `PAM_BROKER_RATE_PER_MIN` | | `0` (off) | Per-agent tool-call rate limit. |
 | `PAM_BROKER_MAX_ARG_BYTES` | | `16384` | Cap on a tool call's serialized arguments (0 = off). |
-| `PAM_BROKER_BUDGET_PER_DAY` | | `0` | Default cap on how many brokered tool calls **one agent** may make in a rolling 24 hours (0 = unlimited). A per-agent budget set on the key overrides it. This is the control a rate limit cannot give you: 60 calls/minute is still 86,400 calls a day. Enforced by a reservation written at the instant of the decision (Phase 219), so a burst of calls arriving together cannot over-run it; a call the policy refuses, or an approver denies, gives its slot back. |
+| `PAM_BROKER_BUDGET_PER_DAY` | | `0` | Default cap on how many brokered tool calls **one agent** may make in a rolling 24 hours (0 = unlimited). A per-agent budget set on the key overrides it. This is the control a rate limit cannot give you: 60 calls/minute is still 86,400 calls a day. Enforced by a reservation written at the instant of the decision, so a burst of calls arriving together cannot over-run it; a call the policy refuses, or an approver denies, gives its slot back. |
 | `PAM_BROKER_MAX_RESULT_BYTES` | | `65536` | Cap on how much of a tool's **result** reaches the agent (0 = off). Oversized output is shortened with a visible marker, never refused — the command has already run by then — and a secret-bearing result is never touched. The full output goes to the stored transcript, which is what makes the truncation safe. |
-| `PAM_BROKER_AUDIT_CHECKPOINT_EVERY` | | `0` (off) | Emit a signed **in-chain** audit checkpoint every N broker events (Phase 27) — defense-in-depth over the HMAC (catches an edit even under HMAC-key compromise). |
+| `PAM_BROKER_AUDIT_CHECKPOINT_EVERY` | | `0` (off) | Emit a signed **in-chain** audit checkpoint every N broker events — defense-in-depth over the HMAC (catches an edit even under HMAC-key compromise). |
 | `PAM_BROKER_AUDIT_SIGN_PREV` | | — | Comma-separated base64 ed25519 **public** keys still trusted after a signing-key rotation (overlap window); published alongside the current key at `GET /v1/audit/jwks`. |
 | `PAM_BROKER_TRUST_DOMAIN` / `_TRUST_DOMAIN_JWKS` / `_AUDIENCE` | SVID only | — | SPIFFE JWT-SVID verification: trust-domain host, file JWKS, and required audience. |
 | `PAM_BROKER_MAX_DELEGATION_DEPTH` | | `1` | RFC 8693 `act`-chain delegation depth cap — enforced when a chain is presented **and** when a new link is minted. |
-| `PAM_BROKER_TOKEN_EXCHANGE` | | `false` | Enable `POST /v1/token`, the RFC 8693 endpoint where an agent delegates its own authority to a sub-agent (Phase 57). Requires the broker and the SVID settings above. |
+| `PAM_BROKER_TOKEN_EXCHANGE` | | `false` | Enable `POST /v1/token`, the RFC 8693 endpoint where an agent delegates its own authority to a sub-agent. Requires the broker and the SVID settings above. |
 | `PAM_BROKER_EXCHANGE_TTL_MIN` | | `5` | Lifetime of a minted delegated token, further capped by the delegator's own expiry. |
 | `PAM_BROKER_TOKEN_SIGN_SEED` | | *(shared custody)* | Base64 32-byte ed25519 seed for signing delegated SVIDs. Unset is the norm: generated once into KEK-sealed shared custody so every replica issues and accepts under one key. Setting it explicitly is the rotation path. |
 
 The examples below use `-H "X-API-Key: $PAM_API_KEY"`; in production call the
 HTTPS endpoint of your ingress instead of `http://localhost:8080`.
 
-### 4.1 Runtime configuration console (Phase 12)
+### 4.1 Runtime configuration console
 
 The **identity, SSO, and operational-policy** settings (the `PAM_LDAP_*`,
 `PAM_ENTRA_*`, `PAM_OIDC_*`, `PAM_SAML_*` (except the three `_FILE` paths), `PAM_MFA_REQUIRED`, `PAM_REQUIRE_APPROVAL`,
@@ -495,7 +495,7 @@ that includes it).
 
 ## 5. Managing targets
 
-A **target** is one system PAMv1 brokers access to: a host, a database, a
+A **target** is one system PAMv2 brokers access to: a host, a database, a
 desktop or a cluster. It has a name, an address and one of eight protocols, and
 the protocol decides which door an operator comes in through:
 
@@ -516,21 +516,21 @@ flowchart LR
 
 | Protocol | Reached through | Has to be switched on | Read |
 |---|---|---|---|
-| `ssh` | the SSH proxy, or the in-portal terminal | on by default | this section; [in-portal terminal](#in-portal-ssh-terminal-phase-254) · [host keys](#host-keys-pinned-on-first-contact-phase-272) |
+| `ssh` | the SSH proxy, or the in-portal terminal | on by default | this section; [in-portal terminal](#in-portal-ssh-terminal) · [host keys](#host-keys-pinned-on-first-contact) |
 | `winrm` | `POST /api/targets/{id}/winrm`, or the SSH proxy as a command loop | `PAM_PROXY_WINRM=true` for the loop | [Windows targets](#windows-targets-winrm) |
-| `rdp`, `vnc` | the portal's desktop viewer | `PAM_GUACD_ADDR` | [RDP](#rdp-via-apache-guacamole) (VNC uses the same viewer) · [session probes](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session-phase-266) |
+| `rdp`, `vnc` | the portal's desktop viewer | `PAM_GUACD_ADDR` | [RDP](#rdp-via-apache-guacamole) (VNC uses the same viewer) · [session probes](#windows-session-probes--telemetry-and-blocking-inside-an-rdp-session) |
 | `postgres` | the PostgreSQL proxy | `PAM_DB_ADDR` | [PostgreSQL](#database-targets-postgresql) |
 | `mssql` | the SQL Server proxy | `PAM_MSSQL_ADDR` | [SQL Server](#database-targets-sql-server) |
-| `telnet` | the SSH proxy | `PAM_TELNET_ENABLED=true` | [Telnet](#telnet-targets-and-startup-scenarios-phase-279) |
-| `kubernetes` | the API, one operation at a time | nothing; the credential is a service-account token | [Kubernetes](#kubernetes-clusters-phase-155) |
+| `telnet` | the SSH proxy | `PAM_TELNET_ENABLED=true` | [Telnet](#telnet-targets-and-startup-scenarios) |
+| `kubernetes` | the API, one operation at a time | nothing; the credential is a service-account token | [Kubernetes](#kubernetes-clusters) |
 
-A target PAMv1 cannot dial is reached the other way round, through an
-[endpoint agent](#outbound-only-endpoint-agents--reaching-targets-pamv1-cannot-dial-phase-153)
+A target PAMv2 cannot dial is reached the other way round, through an
+[endpoint agent](#outbound-only-endpoint-agents--reaching-targets-pamv2-cannot-dial)
 that dials in. What a target is reached *with* is a credential (§6); *who* may
 reach it, for how long and with whose agreement is §7.3 and §7.4; what is kept
 afterwards is §9.
 
-> **Naming rule (Phase 77).** Every name the API accepts — targets, users, safes,
+> **Naming rule.** Every name the API accepts — targets, users, safes,
 > campaigns, profiles, agent keys, vendors, credential usernames, and the
 > `subject` of a grant or safe membership — must not contain a **colon** or a
 > **control character**, and must be at most **128 bytes**. Anything else is
@@ -544,7 +544,7 @@ afterwards is §9.
 > retroactively; only a create or an update is checked.
 >
 > **A person's name has one more rule, and it holds for sign-ins too.** Nobody
-> can be called what PAMv1 itself acts under in the audit trail:
+> can be called what PAMv2 itself acts under in the audit trail:
 > `bootstrap-admin`, `break-glass`, `system`, anything beginning `system-`,
 > `kek-rotation`, `relay` or `unknown`, in any capitals. A row by `break-glass`
 > has to mean the emergency key. Creating such a user is a `422` (`400` over
@@ -571,7 +571,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/targets/1 
 
 `os_type` ∈ `linux|windows`; `protocol` ∈ `ssh|winrm|rdp|vnc|postgres|mssql|kubernetes|telnet`; optional `rdp_clipboard` ∈ `allow|readonly|deny` and `rdp_clipboard_audit` ∈ `off|meta|full` tighten the global RDP clipboard policy for this target (strictest wins; empty inherits) — they apply to **VNC targets too**, the field names predate it.
 
-**Edit, don't recreate** (Phase 44). `PUT /api/targets/{id}` changes a target in
+**Edit, don't recreate**. `PUT /api/targets/{id}` changes a target in
 place with the same validation as create — its credentials, grants, dependencies
 and safe assignment survive, where delete + recreate cascades them away. The
 safe assignment is deliberately not part of the body (`PUT
@@ -583,7 +583,7 @@ change screen always sends them), and note the overrides now ride the
 `-` = inherit), so setting or clearing one is visible in the trail. Safes (`PUT /api/safes/{id}`), users (`PUT
 /api/users/{id}`, role/profile only — the token survives, so a promotion does
 not re-mint it, and you cannot assign capabilities you do not hold) and vendors
-(`PUT /api/vendors/{id}`, which since Phase 177 edits the org label **and** the
+(`PUT /api/vendors/{id}`, which edits the org label **and** the
 on-file contact address — the one magic-link invites are sent to, previously
 fixed at creation; omit `email` to leave it as it is, send `""` to clear it) edit
 the same way. In the console,
@@ -613,7 +613,7 @@ Grants are enforced by the SSH proxy, WinRM and RDP alike. To force every access
 through the recorded proxy, set `PAM_REVEAL_DISABLED=true` so credential reveal
 becomes break-glass-only.
 
-### 5.1 Bulk import and export as CSV (Phase 278)
+### 5.1 Bulk import and export as CSV
 
 Five object classes move in and out as one CSV file each: **safes**,
 **targets**, **credentials**, **users** and **grants**. Objects refer to
@@ -670,7 +670,7 @@ What is deliberately left out:
 Each export is audited `inventory.export` and each import `inventory.import`,
 with the class and the row counts. Console: main menu **37**.
 
-**Since the review of 274–280 (Phase 281):**
+**Since the review of 274–280:**
 
 - A target in a personal safe is not exported at all, nor its credentials and
   grants. Exported without its safe it would have imported as a target in no
@@ -685,7 +685,7 @@ with the class and the row counts. Console: main menu **37**.
 
 Create a Windows target (`os_type=windows`, `protocol=winrm`, port `5986` for
 HTTPS) with a credential (an AD-joined domain account like `CONTOSO\\svc-admin`
-works). Users with the connect capability run commands through PAMv1 — the
+works). Users with the connect capability run commands through PAMv2 — the
 credential is injected just-in-time and never shown:
 
 ```bash
@@ -701,8 +701,8 @@ disable basic auth — set `PAM_WINRM_AUTH=ntlm` for NTLMv2.
 
 ### RDP (via Apache Guacamole)
 
-PAMv1 brokers RDP through [Apache Guacamole](https://guacamole.apache.org/)'s
-`guacd` daemon so the operator sees the desktop but never the password — PAMv1 is
+PAMv2 brokers RDP through [Apache Guacamole](https://guacamole.apache.org/)'s
+`guacd` daemon so the operator sees the desktop but never the password — PAMv2 is
 a **client** of guacd, not a Guacamole server.
 
 **guacd now ships with the deploys.** The Docker compose (`deploy/docker/`) runs a
@@ -724,7 +724,7 @@ PAM_GUACD_RDP_SECURITY=nla     # force a mode (nla|tls|rdp); empty = negotiate
 PAM_GUACD_IGNORE_CERT=true     # dev only — skip RDP server-cert verification
 ```
 
-**Clipboard control (Phase 33).** Guacamole leaves the RDP clipboard on in both
+**Clipboard control.** Guacamole leaves the RDP clipboard on in both
 directions by default — an operator can copy data out of, or paste into, a
 recorded session with no gate. `PAM_RDP_CLIPBOARD` restricts it (drive
 redirection is *always* disabled, so no file can be exfiltrated via a mounted
@@ -736,7 +736,7 @@ PAM_RDP_CLIPBOARD=readonly     # block paste INTO the target (no clipboard injec
 PAM_RDP_CLIPBOARD=deny         # clipboard off in both directions
 ```
 
-**Per-target tightening** (Phase 33 follow-on): a target's `rdp_clipboard`
+**Per-target tightening**: a target's `rdp_clipboard`
 field (portal *Change Target*, or the create/update API) overrides the global
 for that one target, and the **stricter** policy always wins
 (`allow < readonly < deny`) — a high-sensitivity target can deny what the fleet
@@ -747,7 +747,7 @@ clipboard *content*, which is an exposure to choose deliberately).
 The active — effective — mode is recorded in the `rdp.connect` audit event
 (`clipboard:<mode>`).
 
-**Clipboard auditing (Phase 50).** Gating says what *may* cross; auditing says
+**Clipboard auditing.** Gating says what *may* cross; auditing says
 what *did*. `PAM_RDP_CLIPBOARD_AUDIT` records each transfer as an
 `rdp.clipboard` event:
 
@@ -797,7 +797,7 @@ verification procedure (automated tests + a manual runbook) see
 
 ### Database targets (PostgreSQL)
 
-The database session proxy (Phase 15) extends the same JIT chokepoint to
+The database session proxy extends the same JIT chokepoint to
 **PostgreSQL**: an operator connects with `psql` and their PAM token, the proxy
 injects the vaulted database credential, and **every SQL statement is audited**
 (`db.query`) and recorded. The operator never sees the database password. Enable
@@ -845,7 +845,7 @@ pattern.
 
 ### Database targets (SQL Server)
 
-Phase 53 adds the TDS sibling of the PostgreSQL proxy. Same gates, same guards,
+PAMv1 Phase 53 adds the TDS sibling of the PostgreSQL proxy. Same gates, same guards,
 same recording and live monitoring — a different wire protocol.
 
 ```bash
@@ -886,15 +886,15 @@ sqlcmd -S pam.example,1433 -U 'sql_svc@sql-01' -P "$PAM_TOKEN" -d orders -N -C
   Treat the first deployment as a pilot — see
   [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
-### Telnet targets and startup scenarios (Phase 279)
+### Telnet targets and startup scenarios
 
 Some devices only offer telnet: switches, routers, serial-console servers,
-older appliances. PAMv1 brokers them through the same SSH gateway as an SSH
+older appliances. PAMv2 brokers them through the same SSH gateway as an SSH
 target, and logs in for the operator with the vaulted password, so the
 operator never learns it.
 
-**Telnet is cleartext.** The operator's leg to PAMv1 is SSH, but the leg from
-PAMv1 to the device carries the password and the whole session unencrypted.
+**Telnet is cleartext.** The operator's leg to PAMv2 is SSH, but the leg from
+PAMv2 to the device carries the password and the whole session unencrypted.
 Telnet targets are therefore refused until you set `PAM_TELNET_ENABLED=true`.
 Keep that hop inside a segment you trust, as with VNC.
 
@@ -950,13 +950,13 @@ What the operator and the auditor see:
   waiting for. What was sent is never shown or logged.
 - Setting or clearing a scenario is on the target's audit row, by its digest.
 
-The vaulted password normally exists in memory only while PAMv1 dials the
+The vaulted password normally exists in memory only while PAMv2 dials the
 target. A scenario that types `${password}` keeps it for as long as the
 scenario runs, and no longer. A scenario that needs the password on a
 credential without one, such as an SSH certificate credential, is refused
 when the session opens.
 
-**Since the review of 274–280 (Phase 281):**
+**Since the review of 274–280:**
 
 - A scenario that types `${password}` can be set or changed only by someone
   with the reveal capability. Whoever writes it decides what is typed with
@@ -969,10 +969,10 @@ when the session opens.
   scenario with an `expect` for the device's prompt to make a failed login
   fail the scenario.
 
-### Kubernetes clusters (Phase 155)
+### Kubernetes clusters
 
 A `kubernetes` target is a cluster's **API server**, not a host: there is no
-session to proxy, so PAMv1 brokers **discrete, audited kubectl-shaped
+session to proxy, so PAMv2 brokers **discrete, audited kubectl-shaped
 operations** over `POST /api/targets/{id}/kubectl` — the same shape as the WinRM
 REST endpoint, and gated the same way. The vaulted credential is a **service-account
 bearer token** (`k8s_token`), injected just-in-time as the `Authorization` header
@@ -1010,11 +1010,11 @@ can carry:
 | `container` / `tail_lines` | logs | one container of many; how many lines (default 200, max 10000) |
 | `manifest` | apply | the YAML or JSON, sent verbatim as a **server-side apply** patch with `fieldManager=pamv1` |
 
-**What the cluster decides, and what PAMv1 decides.** PAMv1 does not
+**What the cluster decides, and what PAMv2 decides.** PAMv2 does not
 re-implement Kubernetes RBAC: what the token may do is the cluster's business,
 and a cluster-side refusal comes back as its own `403` inside the envelope (with
-`status:403` on the audit row) — an answer, not a PAMv1 error, exactly as a
-non-zero exit code is on the WinRM endpoint. PAMv1 decides everything else: the
+`status:403` on the audit row) — an answer, not a PAMv2 error, exactly as a
+non-zero exit code is on the WinRM endpoint. PAMv2 decides everything else: the
 protocol policy (`PAM_ALLOWED_PROTOCOLS`), per-target grants and safes, the
 four-eyes approval gate, the vendor contract gate, the concurrent-session cap,
 the source-IP allowlist and device/posture checks (they ride the ordinary `authz`
@@ -1052,7 +1052,7 @@ operation form and shows the cluster's answer.
   out of scope rather than half-built. Use the SSH proxy to reach a node, or a
   cluster-side break-glass procedure, when you need an interactive shell in a pod.
 - **Bearer tokens only.** Client-certificate credentials are a keypair, not a
-  string, and a cluster cannot revoke one — which conflicts with PAMv1's
+  string, and a cluster cannot revoke one — which conflicts with PAMv2's
   revoke-and-rotate model. Use a service-account token (ideally short-lived and
   re-issued by your own automation into the vault).
 - **No discovery.** The API version is explicit (defaulting to `v1`) rather than
@@ -1070,17 +1070,17 @@ the transcript + its hash), `k8s.denied` (target policy / vendor contract),
 `k8s.refused` (recording required), `k8s.error` (the call never got an answer),
 plus `command.blocked` and the usual `access.denied` from the shared gates.
 
-### Outbound-only endpoint agents — reaching targets PAMv1 cannot dial (Phase 153)
+### Outbound-only endpoint agents — reaching targets PAMv2 cannot dial
 
-Every session path above has PAMv1 **dialing out** to the target. For a target
+Every session path above has PAMv2 **dialing out** to the target. For a target
 that has no reachable listening port at all — a NAT'd branch box, a CGNAT'd
 contractor laptop, an unattended host behind a firewall that admits nothing
 inbound, a machine on a network where "open 22 from the PAM" is not an option
 — that model cannot work, and a jump host (`PAM_SSH_JUMP_*`) does not help
-either: the bastion still has to be able to reach the target. Phase 153
+either: the bastion still has to be able to reach the target. PAMv1 Phase 153
 inverts the direction for exactly that endpoint (BeyondTrust "Jump
 Client"-style): a small **`pam-agent`** binary on the endpoint dials **out** to
-PAMv1's existing SSH listener (`:2222`), authenticates as
+PAMv2's existing SSH listener (`:2222`), authenticates as
 `endpoint-agent:<name>` with its own bearer key, requests a **reverse tunnel**
 (RFC 4254 `tcpip-forward`, the mechanism behind `ssh -R`), and holds it open.
 From then on, when an operator connects to that target, the proxy opens a
@@ -1097,8 +1097,8 @@ is not accepted by default). Then, per endpoint:
 1. Create the target as usual (menu 1 / `POST /api/targets`, protocol `ssh`)
    with the host:port **as seen from the endpoint itself** — normally
    `127.0.0.1:22`, since the agent delivers each tunneled stream to its own
-   local sshd. That address is what PAMv1 pins in `PAM_SSH_KNOWN_HOSTS` and
-   writes in the audit trail; it is never dialed by PAMv1.
+   local sshd. That address is what PAMv2 pins in `PAM_SSH_KNOWN_HOSTS` and
+   writes in the audit trail; it is never dialed by PAMv2.
 2. Register the agent — menu **28** (*Work with endpoint agents*), F6, or:
 
    ```bash
@@ -1126,7 +1126,7 @@ is not accepted by default). Then, per endpoint:
    ./pam-agent
    ```
 
-   `PAM_AGENT_SERVER_HOST_KEY` is **required**: the agent verifies PAMv1's SSH
+   `PAM_AGENT_SERVER_HOST_KEY` is **required**: the agent verifies PAMv2's SSH
    host key (one key cluster-wide, under shared custody, so a single value
    covers every replica) and refuses to run without it — a network attacker
    who could impersonate pam-server would otherwise harvest the agent key.
@@ -1151,7 +1151,7 @@ What the design guarantees, and what it does not:
   where to dial; it can only open a stream that lands on the agent's own
   `PAM_AGENT_LOCAL_ADDR`. A compromised pam-server therefore cannot use an
   agent as a pivot into the endpoint's network.
-- **The agent's connection carries nothing toward PAMv1.** It may open no
+- **The agent's connection carries nothing toward PAMv2.** It may open no
   channels (a session or `direct-tcpip` attempt is refused), may request only
   one `tcpip-forward` (a second is refused), `cancel-tcpip-forward` and
   keepalives; it holds no capability set and is never an `auth.Principal`.
@@ -1165,7 +1165,7 @@ What the design guarantees, and what it does not:
   replica the agent is not connected to reports it offline and cannot reach
   it — which is why `PAM_AGENT_SERVERS` takes a list. Point every agent at
   every replica.
-- Not an "endpoint privilege management" agent (PAMv1's documented non-goal):
+- Not an "endpoint privilege management" agent (PAMv2's documented non-goal):
   it elevates nothing, installs nothing, and does nothing on the endpoint but
   pipe bytes to one local port. Not to be confused with the AI-agent broker's
   agent keys (menu 26) either.
@@ -1180,9 +1180,9 @@ Audit: `endpoint_agent.create` / `endpoint_agent.revoke` (admin actions),
 disabled on a refusal), and the operator's `session.start` row gains
 `via:endpoint-agent:<name>` when the session rode a tunnel.
 
-### Windows session probes — telemetry and blocking inside an RDP session (Phase 266)
+### Windows session probes — telemetry and blocking inside an RDP session
 
-A brokered RDP desktop is recorded and watchable, but nothing on the PAMv1
+A brokered RDP desktop is recorded and watchable, but nothing on the PAMv2
 side knows which programs the operator started on the server or where those
 programs connected. The **session probe** closes that from the only vantage
 point that can see it — the server itself — using the same `pam-agent`
@@ -1244,7 +1244,7 @@ Setup:
    running — the tripwire without the trip, for tools you want to see used
    rather than stop).
 
-**What the session did, on record (Phase 271).** Beside the desktop
+**What the session did, on record.** Beside the desktop
 recording, every probe session writes a **metadata artifact**
 (`<timestamp>_<target>_<account>.probe.log` in the recording directory):
 one JSON line per event — each process that started (with its command
@@ -1270,7 +1270,7 @@ connected to and is not persisted — the audit trail carries the
 enforcements. Reading telemetry takes `read_audit`; rules and kills take
 `manage_targets`.
 
-### In-portal SSH terminal (Phase 254)
+### In-portal SSH terminal
 
 *Work with Targets* → **11=Open terminal** opens an SSH session to the
 target in the browser — the third in-portal session type after RDP and VNC.
@@ -1305,7 +1305,7 @@ What is new is the door, and its three rules:
   session's remote, so *Work with active sessions* and the audit trail show
   the operator's machine, not `127.0.0.1`.
 
-If the target requires per-session MFA (Phase 244), the console asks for
+If the target requires per-session MFA, the console asks for
 the code itself and sends the ticket beside the token as the SSH password —
 the proxy spends it at its own gate, as it would from `ssh`. Audited
 `ssh.terminal_token`, `terminal.open`, `terminal.end` and, when the proxy
@@ -1314,9 +1314,9 @@ the proxy's own `session.*` rows for the same session carry it too.
 **Ctrl+Alt+Q** disconnects. SSH targets only; the terminal renderer is
 xterm.js, vendored (see `NOTICE`) and served from the portal itself.
 
-### Host keys pinned on first contact (Phase 272)
+### Host keys pinned on first contact
 
-Unless `PAM_SSH_KNOWN_HOSTS` pins them from a file, PAMv1 now remembers the
+Unless `PAM_SSH_KNOWN_HOSTS` pins them from a file, PAMv2 now remembers the
 SSH host key each target presents the **first** time the proxy reaches it
 and checks every later connection against it — WALLIX's "server pubkey
 store" with its check modes, and OpenSSH's own trust-on-first-use, applied
@@ -1344,26 +1344,26 @@ per target row:
 
 Scope: the proxied SSH sessions (including those through an endpoint
 agent's tunnel — the pin is the endpoint's own sshd key). The management
-connections PAMv1 makes itself — password rotation, account discovery,
+connections PAMv2 makes itself — password rotation, account discovery,
 post-session forensics — keep the known_hosts-or-trust-any rule. RDP cannot
-be pinned this way: the Guacamole daemon terminates the RDP TLS and PAMv1
+be pinned this way: the Guacamole daemon terminates the RDP TLS and PAMv2
 never sees the server certificate (`PAM_GUACD_IGNORE_CERT` governs guacd's
 own verification).
 
 ## 6. Managing credentials
 
-A **credential** belongs to one target and is what PAMv1 presents there in the
+A **credential** belongs to one target and is what PAMv2 presents there in the
 operator's place. What it holds depends on its `secret_type`:
 
 | `secret_type` | What is vaulted | What happens to it |
 |---|---|---|
 | `password` (the default) | a password | injected into a session; can be revealed, checked out and [rotated](#rotation--reconciliation-credential-lifecycle) |
 | `ssh_key` | a PEM private key | injected into an SSH session |
-| `ssh_ca` | nothing | a short-lived certificate is signed for each session ([zero standing privilege](#zero-standing-privilege-ephemeral-ssh-certificates-phase-22)) |
-| `db_zsp` | nothing | a database role is created for the session and dropped after it ([zero standing privilege](#zero-standing-privilege-ephemeral-database-roles-phase-129)) |
-| `k8s_token` | a service-account token | sent as the bearer of one brokered call ([Kubernetes](#kubernetes-clusters-phase-155)) |
-| `file` | a file's content | revealed like a secret, up to a size cap ([files](#file-attachment-secrets-phase-145)) |
-| `totp` | a one-time-code seed | never leaves; only the current code does ([codes](#one-time-code-secrets-phase-298)) |
+| `ssh_ca` | nothing | a short-lived certificate is signed for each session ([zero standing privilege](#zero-standing-privilege-ephemeral-ssh-certificates)) |
+| `db_zsp` | nothing | a database role is created for the session and dropped after it ([zero standing privilege](#zero-standing-privilege-ephemeral-database-roles)) |
+| `k8s_token` | a service-account token | sent as the bearer of one brokered call ([Kubernetes](#kubernetes-clusters)) |
+| `file` | a file's content | revealed like a secret, up to a size cap ([files](#file-attachment-secrets)) |
+| `totp` | a one-time-code seed | never leaves; only the current code does ([codes](#one-time-code-secrets)) |
 
 A stored secret is encrypted under a data key of its own, and that key under
 the vault key (§3.1, §8). From there it can go four ways, and each of them is on
@@ -1381,7 +1381,7 @@ flowchart LR
     rot --> v
 ```
 
-Anything else PAMv1 does with a credential against a host (account discovery,
+Anything else PAMv2 does with a credential against a host (account discovery,
 reconciliation, a WinRM command, a Kubernetes operation, a desktop) writes
 `credential.use` first, with `op:` saying what for.
 
@@ -1403,7 +1403,7 @@ see "File-attachment secrets" below). Once the proxy is your normal path,
 **`reveal` should be the exception** — prefer brokered sessions so the secret
 is never shown.
 
-### File-attachment secrets (Phase 145)
+### File-attachment secrets
 
 `secret_type: "file"` vaults arbitrary file content — a license key, a
 certificate bundle, a short document — through the exact same encrypt/reveal
@@ -1433,7 +1433,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   fresh random value — meaningless for an uploaded file); replacing a file
   attachment means deleting the credential and creating a new one.
 
-### One-time-code secrets (Phase 298)
+### One-time-code secrets
 
 The password of a cloud root account, a registrar or a vendor portal can live
 in the vault; its second factor usually lives on one person's phone. A
@@ -1458,7 +1458,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   for an administrator and for break-glass alike. Whoever holds a seed can
   mint codes forever; the point of putting it here is that nobody does. Keep
   the site's own recovery codes somewhere else (a `file` credential under
-  DoubleLock is a reasonable place), because PAMv1 will not give the seed
+  DoubleLock is a reasonable place), because PAMv2 will not give the seed
   back to re-enrol a phone.
 - **Who may ask for a code**: `reveal_secret`, then everything reveal passes —
   a grant on the credential's target, an approved request if the target needs
@@ -1476,18 +1476,18 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   of submitting one with two seconds to live.
 - A `totp` credential is attached to a target like any other — that is what
   its grants and approvals hang on — but it is **never used to connect**. The
-  same now holds for `file` credentials: before Phase 298 a session to a
+  same now holds for `file` credentials: before PAMv1 Phase 298 a session to a
   target took its *first* credential whatever its type, and the SSH proxy
   offered a non-key credential to the target as a password.
 
 Console: *Work with Vaulted Credentials* — choose `totp` when adding, and
 option **11** shows the code.
 
-### Browser-extension password autofill (Phase 147)
+### Browser-extension password autofill
 
 A real Manifest V3 extension — `extension/` in the repo root, outside
 `internal/`, with its own [setup README](../extension/README.md) — fills a
-login form from a credential vaulted in PAMv1. It closes Delinea's Web
+login form from a credential vaulted in PAMv2. It closes Delinea's Web
 Password Filler / BeyondTrust's Workforce Passwords gap by calling the
 *existing*, already-audited `POST /api/credentials/{id}/reveal` — the same
 route the portal itself uses — rather than opening any new way to get a
@@ -1497,7 +1497,7 @@ secret out of the vault.
 themselves:
 
 ```bash
-# console menu 30 does this without the curl (Phase 187); the API is here for scripts
+# console menu 30 does this without the curl; the API is here for scripts
 curl -H "X-API-Key: $PAM_API_KEY_OR_USER_TOKEN" -X POST http://localhost:8080/api/extension-token
 # → {"token":"...", "expires_at":"..."}
 ```
@@ -1530,7 +1530,7 @@ Settings). It is **not** a general-purpose API key:
   reveal — nothing about the audit trail changes except that one marker.
 
 **What the extension cannot do (v1 scope).** It only reads a vaulted
-secret and fills a form — no credential capture, no write-back to PAMv1.
+secret and fills a form — no credential capture, no write-back to PAMv2.
 It also has **no way to browse your vault**: there is no route that lists
 credentials for an extension-scoped token, so a user manually maps one
 hostname to one credential ID in the extension's own settings (which
@@ -1562,8 +1562,8 @@ that must be entered again with `http://` in front.
 
 ### Rotation & reconciliation (credential lifecycle)
 
-PAMv1 can change the password **on the target** and re-vault it, so the account's
-secret is one only PAMv1 knows — and can prove is current. Rotation and
+PAMv2 can change the password **on the target** and re-vault it, so the account's
+secret is one only PAMv2 knows — and can prove is current. Rotation and
 reconciliation run over the same secure protocols as the proxy: SSH (`chpasswd`,
 fed on stdin so the new password never hits a shell command line) and WinRM
 (`net user`). The rotating account must be able to set its own password (root /
@@ -1587,7 +1587,7 @@ curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/reconcile
 # → {"checked":12,"out_of_sync":1,"results":[...]}
 ```
 
-**Recorded first, or not done.** Whenever PAMv1 itself uses a vaulted credential
+**Recorded first, or not done.** Whenever PAMv2 itself uses a vaulted credential
 against a host, it first writes a `credential.use` row that names the
 credential, the target, the account and the purpose (`op:rotate`,
 `op:reconcile`, `op:winrm` and so on). When that row cannot be written, the
@@ -1620,9 +1620,9 @@ credentials rotate over SSH (`chpasswd`) / WinRM (`net user`); **`ssh_key`**
 credentials rotate over SSH by generating a fresh keypair and replacing the
 account's `authorized_keys` (the old key stops working). AD/LDAPS account
 password-change (`unicodePwd`) and identity reconciliation (revoking users the
-directory reports as disabled) shipped in Phase 7.
+directory reports as disabled).
 
-**Generated-password policy and reuse history (Phase 120).** A generated
+**Generated-password policy and reuse history.** A generated
 password defaults to 24 characters with at least one lowercase, uppercase,
 digit and symbol — configurable, and reuse-prevention is opt-in:
 
@@ -1640,7 +1640,7 @@ History is tracked as SHA-256 hashes only — never the secrets themselves —
 and restart-only, like the length/class minimums above (a domain-wide
 complexity policy is an infrequent, deliberate change).
 
-**Undoing a rotation (Phase 302).** A rotation overwrites. That is right when
+**Undoing a rotation.** A rotation overwrites. That is right when
 it worked, and the worst moment for it when it did not: the target was
 restored from last night's snapshot, a directory replicated the change to only
 some controllers, a device accepted the command and kept its old password. The
@@ -1667,7 +1667,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
 - **Restore changes the vault, not the target.** It is for when the two
   disagree and the *target* is right. If the target should have the new
   password, rotate again instead.
-- **`verified`** is PAMv1 trying the restored secret against the target:
+- **`verified`** is PAMv2 trying the restored secret against the target:
   `yes` it logged in, `no` it did not (the restore is done all the same — you
   may know something the check cannot see), `untested` there is no verifier
   for that protocol.
@@ -1736,7 +1736,7 @@ rotate (no rotator for its protocol, or a kind of secret rotation does not
 cover). Retrying could never succeed, so the check-in returns `200` with
 `"rotated":false` and a warning, and the row says `lease:closed`.
 
-**Extending a lease (Phase 120).** Still working when the TTL is about to run
+**Extending a lease.** Still working when the TTL is about to run
 out? Only the holder (or an admin) may extend, and only up to a configured
 ceiling on the lease's *total* duration from check-out
 (`PAM_CHECKOUT_MAX_EXTEND_MIN`, default 240 minutes) — extension prolongs a
@@ -1758,7 +1758,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/discovery/sc
 # → {"candidates":[{"host":"10.0.0.5","port":22,"protocol":"ssh",...}],"created":[...]}
 ```
 
-**Authenticated post-login account discovery (Phase 128).** Discovery above only
+**Authenticated post-login account discovery.** Discovery above only
 probes reachability — it never authenticates. This is the authenticated
 counterpart: dials an `ssh` or `winrm` target with its *own* first vaulted
 credential and runs a fixed, read-only enumeration command (`cat /etc/passwd`
@@ -1766,11 +1766,11 @@ on SSH; `net user` + `net localgroup Administrators` on WinRM), then
 cross-references every discovered account name against **every** credential
 already vaulted for that target. An account with no matching credential comes
 back `"managed":false` — CyberArk DNA-style: a login-capable local or service
-account the host has, that PAMv1 is not tracking, rotating or auditing access
+account the host has, that PAMv2 is not tracking, rotating or auditing access
 to. `manage_targets`, not `connect` — this is a management action, not a
 brokered session, so it does not touch the live-session registry or recording
 requirements. The command itself still goes through the command-deny policy
-(`PAM_COMMAND_DENY_FILE`) like every other discrete command PAMv1 runs:
+(`PAM_COMMAND_DENY_FILE`) like every other discrete command PAMv2 runs:
 
 ```bash
 curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/targets/1/discover-accounts
@@ -1787,13 +1787,13 @@ as incomplete.
 
 Console: menu 1 (*Work with Targets*), option **9=Discover accounts**
 (ssh/winrm targets only) opens a results screen listing every account found,
-whether it is privileged, and whether PAMv1 manages it. Scope: SSH and WinRM
+whether it is privileged, and whether PAMv2 manages it. Scope: SSH and WinRM
 only (RDP/VNC/PostgreSQL/SQL Server have no equivalent shell command surface);
 Unix privilege detection is UID-based only (root, or a group-membership-aware
 follow-on is not attempted in v1); a target needs at least one already-vaulted
 credential to authenticate the scan itself.
 
-### DoubleLock: a second password held by someone else (Phase 135)
+### DoubleLock: a second password held by someone else
 
 Any non-ZSP credential can carry an **additional** password, held by a
 named person, required — on top of your normal `reveal_secret` capability —
@@ -1803,7 +1803,7 @@ RBAC from being compromised, but a DoubleLocked secret still needs a
 *second, different* person's password even then.
 
 ```bash
-# credential option 10 on console menu 2 toggles this (Phase 187)
+# credential option 10 on console menu 2 toggles this
 # Enable — requires you can already reveal this credential; you supply the
 # new password once, here.
 curl -H "X-API-Key: $PAM_API_KEY" -X POST \
@@ -1824,7 +1824,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X DELETE \
   http://localhost:8080/api/credentials/7/doublelock -d '{"password":"a-second-secret"}'
 ```
 
-**Every path that hands the secret out asks (Phase 308).** The one-time code of
+**Every path that hands the secret out asks.** The one-time code of
 a DoubleLocked **TOTP** credential needs the same `X-DoubleLock-Password`
 header as reveal. And a DoubleLocked secret is **never delivered to a
 program** — not to an AI agent's `reveal_credential` tool, not to an
@@ -1832,14 +1832,14 @@ application through the application-secrets API — because a program has no
 second password to give, and without that rule an administrator could mint an
 agent or an application, grant it the credential, and read the secret alone.
 Each refusal is `credential.doublelock_denied` with `op:totp`,
-`op:agent-reveal` or `op:app-secret`. Use through PAMv1 — a proxied session, an
+`op:agent-reveal` or `op:app-secret`. Use through PAMv2 — a proxied session, an
 agent's `ssh_exec` — is unaffected: the secret never leaves the server. If a
 program genuinely needs the secret, clear the DoubleLock; that takes the
 password, which is the point.
 
 In the console (menu 2), options **5**, **6**, **10** and **11** on a
 DoubleLocked credential first ask for the second password on a screen of their
-own, with the field masked (Phase 309). Before it the console could not send
+own, with the field masked. Before it the console could not send
 the password at all, so none of the four worked on such a credential there.
 
 **The password must be at least 16 characters** (v0.58.1, the 2026-08-26
@@ -1869,13 +1869,13 @@ concept to the 5250 UI immediately. See
 "Rotating the vault key" in §8 for why a KEK rotation (`-rotate-kek`) never
 touches a DoubleLocked credential either way.
 
-### Zero Standing Privilege: ephemeral SSH certificates (Phase 22)
+### Zero Standing Privilege: ephemeral SSH certificates
 
-Instead of storing a password or key for an account, PAMv1 can sign a
+Instead of storing a password or key for an account, PAMv2 can sign a
 **short-lived SSH certificate just-in-time** for each session. The account then
-has **no standing secret at all** — the target trusts only the PAMv1 CA, and each
+has **no standing secret at all** — the target trusts only the PAMv2 CA, and each
 certificate is minted fresh and expires in minutes (the Teleport / CyberArk ZSP
-model). Enable it by giving PAMv1 a persistent CA key path:
+model). Enable it by giving PAMv2 a persistent CA key path:
 
 ```bash
 PAM_SSH_CA_KEY=/data/pamv1_ssh_ca      # created on first use (0600); keep it persistent
@@ -1902,7 +1902,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials 
 
 That also holds the other direction: `PUT /api/targets/{id}` refuses to change a
 target's protocol away from `ssh` while it still holds an `ssh_ca` credential
-(Phase 108) — delete the credential first if the target is being repurposed.
+ — delete the credential first if the target is being repurposed.
 
 **3. Connect as usual** — `ssh root@web-01@pam-host`. The proxy mints a
 certificate for `root`, valid for a couple of minutes, and authenticates with it;
@@ -1911,7 +1911,7 @@ nothing is ever stored for the account. Each issuance is audited
 Because there is no stored secret, an `ssh_ca` credential is never rotated or
 reconciled (reconcile reports it as `unsupported`).
 
-**Operator certificates for direct access (Phase 28).** The same CA can also sign
+**Operator certificates for direct access.** The same CA can also sign
 an operator's **own** SSH key so they connect **directly** to a target (bypassing
 the proxy) with a short-lived, revocable certificate — the Teleport `tsh login`
 model. The operator proves they hold the key, then gets a cert scoped to one
@@ -1930,8 +1930,8 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/ca/ssh/sign \
 
 The principal must be a **managed account** on the target, and the same connect
 authorization as the proxy applies (per-target grants + approval, consuming a
-one-time approval). A target that requires a justification (Phase 301) issues
-a certificate only with one in `X-PAM-Reason` (Phase 308): the certificate is
+one-time approval). A target that requires a justification issues
+a certificate only with one in `X-PAM-Reason`: the certificate is
 used off-proxy, where nothing else will ask. Revoke a cert before it expires by serial, and publish the
 KRL for your targets' `RevokedKeys`:
 
@@ -1944,10 +1944,10 @@ curl -s -H "X-API-Key: $KEY" $PAM/api/ca/ssh/krl -o pamv1-ssh.krl   # install as
 Audit: `ssh.cert_issued` / `ssh.cert_denied` (bad proof of possession) /
 `ssh.cert_revoked`.
 
-### Zero Standing Privilege: ephemeral database roles (Phase 129)
+### Zero Standing Privilege: ephemeral database roles
 
-Extends Phase 22's SSH-only ZSP to **PostgreSQL**: instead of a stored,
-standing database credential, PAMv1 mints a fresh, randomly-named role with a
+Extends PAMv1 Phase 22's SSH-only ZSP to **PostgreSQL**: instead of a stored,
+standing database credential, PAMv2 mints a fresh, randomly-named role with a
 random password at connect time, connects the operator's session as that
 role, and drops it the instant the session ends — no vaulted secret exists
 for the connecting identity at all. This needs two credentials on the
@@ -1981,14 +1981,14 @@ ephemeral role, never as the provisioner. New audit actions
 `db.zsp_provisioned`/`db.zsp_provision_failed`/`db.zsp_teardown`/
 `db.zsp_teardown_failed`. **SQL Server is not supported** — `internal/tds`
 has no client-side response-token reader yet (it only ever parses what a
-*client* sends), a genuine follow-on tracked in
-[ROADMAP.md](history/PAMv1-ROADMAP.md#what-is-left-). **RDP has no ZSP path at all**:
+*client* sends), a genuine follow-on listed among
+[PAMv1's open items](history/PAMv1-ROADMAP.md#what-is-left-), which PAMv2's [roadmap](../ROADMAP.md#open-items-carried-over) carries over. **RDP has no ZSP path at all**:
 Guacamole's RDP implementation has no certificate/smartcard authentication
 parameter for the RDP protocol itself (confirmed against its own
 documentation) — a permanent limitation of guacd/FreeRDP, not an
 infrastructure gap more hardware would resolve.
 
-### Accounts that share a secret: credential groups (Phase 315)
+### Accounts that share a secret: credential groups
 
 Some accounts hold **one password by design** — the same local administrator on
 every node of a cluster, a service account replicated across hosts. Rotated one
@@ -2002,7 +2002,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-g
 ```
 
 - **All or nothing.** Before anything changes: every member is a password
-  credential PAMv1 can rotate, none is checked out, each passes
+  credential PAMv2 can rotate, none is checked out, each passes
   `PAM_ROTATE_PREVALIDATE` if it is on, and each one's vaulted password still
   logs in (a member out of sync answers `424` — reconcile it first). Then the
   targets change in turn; if one refuses, the ones already changed are put
@@ -2018,11 +2018,11 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-g
 - A credential belongs to one group; deleting it removes it from the group,
   and deleting a group leaves its credentials, which rotate alone afterwards.
 
-### Dependent accounts: safe service-account rotation (Phase 17)
+### Dependent accounts: safe service-account rotation
 
 When a service account's password rotates, the **Windows Services, Scheduled
 Tasks and IIS App Pools** that log on with it must be updated too — otherwise
-rotation breaks production. Declare those consumers and PAMv1 updates each over
+rotation breaks production. Declare those consumers and PAMv2 updates each over
 WinRM after the rotation:
 
 ```bash
@@ -2035,7 +2035,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
 inventory), and `DELETE /api/credentials/3/dependencies/{did}` removes one
 (manage credentials).
 
-On the next rotation of credential 3, PAMv1 sets the new password on the target,
+On the next rotation of credential 3, PAMv2 sets the new password on the target,
 re-vaults it, then runs the appropriate WinRM command on each consumer's host
 (`sc.exe config` / `schtasks /Change /RP` / `appcmd …processModel.password`) with
 the new secret. A propagation failure is audited (`credential.dependency_failed`)
@@ -2043,10 +2043,10 @@ but does **not** fail the rotation — the new secret is already vaulted, so the
 fix is to update the stale consumer, not to roll back. "Failure" includes a
 command the host ran and refused: `sc.exe config` answering 1060 for a service
 that no longer exists is `credential.dependency_failed reason:command-exit
-exit:1060` (before Phase 292 the exit code was discarded and that update was
+exit:1060` (before PAMv1 Phase 292 the exit code was discarded and that update was
 audited as done).
 
-**Check the consumers first (Phase 292).** Finding out after the rotation is
+**Check the consumers first.** Finding out after the rotation is
 finding out too late: the consumer is already holding a dead password, and its
 next restart is an outage. Set
 
@@ -2102,9 +2102,9 @@ that proves the account can manage the host, not that the host will accept the
 next password. Leave it off until `credential.dependency_failed` is quiet; one
 stale dependency row would otherwise stop that credential's rotations.
 
-**Which account does the updating (Phase 61).** `management_credential_id` names
-the credential PAMv1 **logs into that host as** to make the change. Set it.
-Without it, PAMv1 connects as the service account it is rotating, which means
+**Which account does the updating.** `management_credential_id` names
+the credential PAMv2 **logs into that host as** to make the change. Set it.
+Without it, PAMv2 connects as the service account it is rotating, which means
 that account needs remote-management and local-administrator rights on the
 consumer's host — the opposite of what a service account should hold, and
 hardened ones usually cannot log on remotely at all, so propagation fails
@@ -2115,7 +2115,7 @@ rotating *because* the account is broken.
   records which one was used (`managed_via:credential:7`) — never its secret.
 - An id that names no credential is refused **when you declare the dependency**
   (422), not silently at 3am during an unattended rotation.
-- **Naming a credential here is a use of it (Phase 61a).** PAMv1 will present
+- **Naming a credential here is a use of it.** PAMv2 will present
   that password to the `host` you give on the same request, so declaring the
   dependency requires the same authorization as revealing the credential:
   the `reveal_secret` capability, a grant on **that credential's own target**,
@@ -2137,7 +2137,7 @@ rotating *because* the account is broken.
 
 ## 7. Managing users & roles
 
-Everybody who uses PAMv1 arrives as a **principal**: a name, one or more roles,
+Everybody who uses PAMv2 arrives as a **principal**: a name, one or more roles,
 and the capabilities those roles add up to. This section has five parts: who
 exists (7.1), how they sign in (7.2), what they may reach (7.3), when somebody
 else has to agree (7.4), and the identities that are not a person at a keyboard
@@ -2191,8 +2191,8 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/login-sessio
 # → {"username":"bob","revoked":2}
 ```
 
-**One login, not all of them (Phase 294).** The list shows where each login was
-made from — `remote`, the client address as PAMv1 resolved it, and `user_agent`,
+**One login, not all of them.** The list shows where each login was
+made from — `remote`, the client address as PAMv2 resolved it, and `user_agent`,
 what the client called itself — and one login can be ended by its `id`:
 
 ```bash
@@ -2202,12 +2202,12 @@ curl -H "X-API-Key: $PAM_API_KEY" -X DELETE http://localhost:8080/api/login-sess
 
 A delegated user-admin — a permission profile with `manage_users` — can end
 only the logins of identities whose capabilities it holds itself, on both
-routes (Phase 308), as it can lock or delete only those accounts (Phase 290).
+routes, as it can lock or delete only those accounts.
 Ending an administrator's logins is refused with `403` and
 `authz.denied reason:revoke-beyond-caps`. So is ending the sessions of a
-username PAMv1 has nothing to judge by — no login and no local account, as for
+username PAMv2 has nothing to judge by — no login and no local account, as for
 a directory user who connected straight through the SSH proxy — because the
-bulk route also cuts that username's live sessions (Phase 310); a built-in
+bulk route also cuts that username's live sessions; a built-in
 administrator may.
 
 Use this for the stolen laptop, the browser-extension token or the login from
@@ -2235,7 +2235,7 @@ tokens: revoking a user's login (or disabling them in the directory) kills their
 live SSH/DB/RDP sessions, and deleting a *user* grant to a target kills that
 user's session to that target (sessions to still-authorized targets keep running).
 Deleting a *role* grant only affects new connections. In a multi-replica
-deployment the kill is broadcast over the store's kill bus (Phase 34), so it cuts
+deployment the kill is broadcast over the store's kill bus, so it cuts
 the session on whichever replica hosts it (see the HA notes in
 [SECURITY-GAPS.md](SECURITY-GAPS.md)).
 
@@ -2252,12 +2252,12 @@ Who exists, what their role lets them do, and the conditions an account can carr
 | `auditor` | — | — | — | ✅ | — |
 | `approver` | — | — | — | ✅ | ✅ |
 
-`*` the `approver` role wields the 4-eyes access-request approval workflow (shipped in Phase 8).
+`*` the `approver` role wields the 4-eyes access-request approval workflow.
 
 Give the user their token; they use it in the portal Sign On or as the SSH proxy
 password (see the [User Guide](USER-GUIDE.md)).
 
-#### Custom permission profiles (Phase 12)
+#### Custom permission profiles
 
 Beyond the four built-in roles you can define **named capability sets** and assign
 them to users exactly like a role. Manage them under **menu 12 — Work with
@@ -2277,7 +2277,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/users \
   -d '{"username":"dana","role":"ops-readonly"}'
 ```
 
-#### Locking an identity and rotating its token (Phase 242)
+#### Locking an identity and rotating its token
 
 An administrator can stop an identity **now**, and make its token stop **by
 itself**:
@@ -2298,17 +2298,17 @@ curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/users/7/token \
 
 `POST /api/users` also takes `token_ttl_hours`; without it the deployment's
 `PAM_USER_TOKEN_TTL_HOURS` applies (0 = never, which is what every token
-minted before Phase 242 has). An expired token is refused like an unknown
+minted before PAMv1 Phase 242 has). An expired token is refused like an unknown
 one, and the user row — role, grants, Slack link, history — is untouched:
 rotate it rather than delete and re-create. You cannot lock the identity you
 are calling with, and **you cannot rotate the token of an identity whose
-capabilities you do not hold** (Phase 248): rotation returns a working token
+capabilities you do not hold**: rotation returns a working token
 for that identity, so it takes the same escalation guard as creating or
 promoting a user — without it a delegated user-admin, a custom profile
 carrying `manage_users`, could mint itself an administrator's token. Refused
 403, audited `authz.denied reason:rotate-beyond-caps`, and the target
 identity's existing token keeps working. The same rule covers every other
-write on an existing identity (Phase 290): updating it, locking it,
+write on an existing identity: updating it, locking it,
 unlocking it and deleting it each need the caller to hold every capability
 that identity holds, refused 403 and audited `authz.denied
 reason:update-beyond-caps` (or `lock-`, `unlock-`, `delete-`). A built-in
@@ -2318,11 +2318,11 @@ locked identity's login attempt is `login.failed reason:locked`. In the
 console: *Work with Users* → **6=Lock**, **7=Unlock**, **8=Rotate token**,
 with *Lock* and *Token* columns.
 
-#### SCIM 2.0 user provisioning (Phase 149)
+#### SCIM 2.0 user provisioning
 
-`POST /api/identity/reconcile` is **pull**: PAMv1 asks your directory who's
+`POST /api/identity/reconcile` is **pull**: PAMv2 asks your directory who's
 still enabled, on your schedule. SCIM is the **push** complement — your IdP
-tells PAMv1 the moment a user is created, renamed, or deprovisioned, without
+tells PAMv2 the moment a user is created, renamed, or deprovisioned, without
 waiting for the next reconcile. Both mechanisms can run side by side.
 
 **Turn it on.** Set `PAM_SCIM_ENABLED=true` (default off — this is a new
@@ -2331,7 +2331,7 @@ opt-in like `PAM_APP_SECRETS_ENABLED`). Then mint a SCIM client key
 (`manage_users`, the token is shown once):
 
 ```bash
-# console menu 29 mints, lists and revokes these (Phase 187)
+# console menu 29 mints, lists and revokes these
 curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/v1/scim-keys \
   -d '{"name":"okta","owner":"identity-team"}'
 # → {"id":1,"name":"okta","owner":"identity-team","token":"pamt_…"}
@@ -2343,7 +2343,7 @@ it at `https://your-pamv1-host/scim/v2` as the base URL — most IdPs append
 `/Users` themselves. Revoke with `DELETE /v1/scim-keys/{id}`, the same as
 revoking an app key.
 
-**What a SCIM key can and cannot do.** It authenticates outside PAMv1's
+**What a SCIM key can and cannot do.** It authenticates outside PAMv2's
 normal RBAC entirely — it is not an `admin`/`user`/`auditor`/`approver`
 principal and holds none of their capabilities, only the ability to
 create/read/update/deactivate the user roster over `/scim/v2/Users`. Every
@@ -2354,7 +2354,7 @@ promote a SCIM-provisioned user the normal way afterward
 
 **Deactivation actually cuts access.** `PATCH .../active:false` (or
 `DELETE`, which does the same thing — see below) immediately blocks that
-user's own local PAMv1 token: their next authenticated call gets a plain
+user's own local PAMv2 token: their next authenticated call gets a plain
 401, exactly like an unknown token, not just a cosmetic flag flip — **and,
 since v0.58.2, every session that user already held** (a browser-extension
 token, a viewer token) is revoked and their live proxied sessions killed,
@@ -2373,17 +2373,17 @@ different from `DELETE /api/users/{id}`, which still hard-deletes: SCIM's
 whole provisioning model expects a deprovisioned identity to be
 reactivatable later, which a hard delete would foreclose.
 
-**A SCIM-provisioned user's local PAMv1 token is never handed back over
+**A SCIM-provisioned user's local PAMv2 token is never handed back over
 SCIM.** One is minted internally (every user row needs one), but SCIM's
 schema has no field for a bearer secret, and the realistic expectation is
 that this user signs in through the same IdP doing the provisioning
-(AD/Entra/OIDC), not a standalone PAMv1 credential. If you specifically need
+(AD/Entra/OIDC), not a standalone PAMv2 credential. If you specifically need
 one, mint it the normal way instead: delete and re-create the user via
 `POST /api/users`.
 
 **Idempotent provisioning.** Before creating a user, a well-behaved IdP
 checks whether one already exists — `GET /scim/v2/Users?filter=userName eq
-"alice"` (or `externalId`) — and PAMv1 answers with an empty result set
+"alice"` (or `externalId`) — and PAMv2 answers with an empty result set
 (`totalResults:0`), not an error, when there's no match. This is the one
 filter shape this server understands; it does not implement SCIM's full
 filter grammar.
@@ -2393,10 +2393,10 @@ filter grammar.
 > RFC 7644's standard `PATCH` shape and Azure AD's documented "no path,
 > attributes directly in `value`" variant — is implemented and tested
 > against a hand-rolled fake, per [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
-> Test your own IdP's connector against a non-production PAMv1 instance
+> Test your own IdP's connector against a non-production PAMv2 instance
 > before relying on it.
 
-#### CIDR/network source-address allowlist (Phase 118)
+#### CIDR/network source-address allowlist
 
 Restrict a local user (bearer-token) principal to connecting only from chosen
 networks — set at creation or update time as a comma-separated list of CIDR
@@ -2427,10 +2427,10 @@ If you sit behind a reverse proxy, `PAM_TRUSTED_PROXY_HOPS` must already be
 set correctly (§3.6) or the resolved source address will be the proxy's, not
 the operator's.
 
-**For the whole deployment (Phase 313).** `PAM_SOURCE_ALLOWLIST` bounds every
+**For the whole deployment.** `PAM_SOURCE_ALLOWLIST` bounds every
 caller, not one account: a request or session from outside it is refused
 whoever makes it — the bootstrap key included — and on every route, sign-in and
-the `/v1` machine APIs too, so a network that may not reach PAMv1 cannot even
+the `/v1` machine APIs too, so a network that may not reach PAMv2 cannot even
 try a password. Both lists apply: an account's own allowlist and the
 deployment's must each admit the address.
 
@@ -2445,15 +2445,15 @@ export PAM_SOURCE_ALLOWLIST=10.0.0.0/8,192.0.2.0/24   # restart to change
   `access.source_denied` at most once a minute per source address so a scan
   cannot fill the trail; on the proxies, `session.denied` /
   `db.session.denied reason:source-network-not-allowed`.
-- **Mind the guests.** People outside your networks reach PAMv1 through
+- **Mind the guests.** People outside your networks reach PAMv2 through
   approval links, session-share QR links and vendor logins. Under this setting
   they cannot, by design; list their networks, or leave it unset and use
   per-user lists.
 - A malformed entry stops the server at startup rather than being skipped.
 - A self-hosted install can do the same with a firewall; this is for when the
-  rule should live with PAMv1 and be audited by it.
+  rule should live with PAMv2 and be audited by it.
 
-#### Device-aware access control (Phase 133)
+#### Device-aware access control
 
 Two independent, opt-in checks close StrongDM's live EDR-posture gate and a
 rescoped Teleport device-identity binding — both re-checked on **every**
@@ -2462,7 +2462,7 @@ change mid-session.
 
 **Live device posture.** Set `PAM_POSTURE_ATTEST_URL` to your EDR/posture
 system's webhook (CrowdStrike, Defender, SentinelOne, or anything that
-answers HTTP). PAMv1 `POST`s `{"user":"<username>"}` and requires a `2xx` for
+answers HTTP). PAMv2 `POST`s `{"user":"<username>"}` and requires a `2xx` for
 the device to be considered healthy; anything else refuses the request. Unset
 (the default), no check ever runs. Because this is a live outbound endpoint,
 it also joins the `PAM_OT_AIRGAP` conflict list — an air-gapped deployment
@@ -2473,7 +2473,7 @@ startup, the same as every other webhook this guide documents.
 your TLS-terminating reverse proxy injects with the client certificate's
 fingerprint (nginx's `$ssl_client_fingerprint`, or your ingress's equivalent)
 — **only if that proxy performs real mTLS and strips any client-supplied
-copy of the header first**; PAMv1 trusts the value verbatim. Enroll a user's
+copy of the header first**; PAMv2 trusts the value verbatim. Enroll a user's
 fingerprint the same way you set their IP allowlist:
 
 ```bash
@@ -2499,15 +2499,15 @@ Break-glass is exempt from both, like every other admission gate. Neither
 check ever applies to the AI-agent broker's own tool calls (§7's
 "AI-agent access broker" below), which authenticate on a separate path.
 
-#### On-call / schedule-aware access gating (Phase 232)
+#### On-call / schedule-aware access gating
 
 An identity's standing access can be gated on whether it is currently on
 call — [HashiCorp Boundary's](https://developer.hashicorp.com/boundary/docs/overview/pam)
-context-based access control, adapted to PAMv1's webhook-attestation shape.
+context-based access control, adapted to PAMv2's webhook-attestation shape.
 
 Set `PAM_ONCALL_ATTEST_URL` to your on-call scheduler's webhook (PagerDuty,
 Opsgenie, or an internal roster endpoint — anything that answers HTTP).
-PAMv1 `POST`s `{"user":"<username>"}` and requires a `2xx` for the user to
+PAMv2 `POST`s `{"user":"<username>"}` and requires a `2xx` for the user to
 be considered on call; anything else refuses the request. Unset (the
 default), no check ever runs. Checked on every connect and every
 authenticated call, not just at login, since shift status can change
@@ -2546,7 +2546,7 @@ PAM_LDAP_GROUP_APPROVER=CN=PAM-Approvers,OU=Groups,DC=example,DC=com
 `PAM_LDAP_INSECURE_SKIP_VERIFY=true` disables LDAPS certificate verification.
 It exists for a lab with a self-signed DC certificate and **must never be set in
 production** — it would let anything that can answer on port 636 harvest the
-credentials PAMv1 binds with. It is deliberately *not* overridable from the
+credentials PAMv2 binds with. It is deliberately *not* overridable from the
 runtime configuration console (§4.1): turning it on requires a restart with a
 changed environment, which is auditable at the deployment layer.
 
@@ -2559,7 +2559,7 @@ returns a **session token** (12h) that works in the portal and the SSH proxy
 exactly like a per-user token. A user in no mapped group is rejected. Keep the bootstrap `PAM_API_KEY` and break-glass key as
 the local emergency path if AD is unreachable.
 
-**Identity reconciliation.** With LDAP configured, revoke PAMv1 access for users
+**Identity reconciliation.** With LDAP configured, revoke PAMv2 access for users
 the directory has **disabled** (AD `userAccountControl`), and surface local-only
 accounts:
 
@@ -2576,7 +2576,7 @@ local service accounts). A directory error never revokes.
 #### Microsoft Entra ID (Azure AD) login (optional)
 
 For cloud identities, enable Entra ID login alongside or instead of on-prem AD.
-PAMv1 uses the OAuth2 **resource-owner-password** grant against your tenant and
+PAMv2 uses the OAuth2 **resource-owner-password** grant against your tenant and
 reads the user's **app roles** (or group ids) from the token to derive roles —
 several matched app-roles/groups grant the **union** of their capabilities, the
 same as on-prem AD.
@@ -2596,7 +2596,7 @@ PAM_ENTRA_ROLE_APPROVER=pam.approver
 Setup in Azure: create an **app registration**, define **app roles** (e.g.
 `pam.admin`) and assign users/groups to them, add a **client secret**, and enable
 the ROPC (password) grant for the app. If both LDAP and Entra are configured,
-PAMv1 tries each (chain). **Caveats:** ROPC does not trigger Entra Conditional
+PAMv2 tries each (chain). **Caveats:** ROPC does not trigger Entra Conditional
 Access or IdP-side MFA — layer PAMv1's own TOTP MFA on top; the OIDC auth-code
 flow is the production-recommended upgrade (roadmap). Always use HTTPS.
 
@@ -2604,7 +2604,7 @@ flow is the production-recommended upgrade (roadmap). Always use HTTPS.
 
 The **Authorization Code + PKCE** flow is the production-grade alternative to
 ROPC: the user authenticates *at the IdP* (so its MFA and Conditional Access
-apply) and PAMv1 validates the returned ID token's **RS256 signature** against
+apply) and PAMv2 validates the returned ID token's **RS256 signature** against
 the IdP's JWKS. Enable it:
 
 ```bash
@@ -2625,11 +2625,11 @@ for an IdP without a discovery document. `PAM_OIDC_SCOPES` replaces the requeste
 scopes (default `openid profile`) when your IdP needs an extra one to emit the
 role or group claim. Users click
 **Single sign-on** on the portal (or hit `/api/auth/oidc/start`); after the IdP,
-the callback issues a PAMv1 session and returns to the portal. Note: PAMv1's own
+the callback issues a PAMv2 session and returns to the portal. Note: PAMv1's own
 TOTP is not layered on OIDC (the IdP owns MFA there). The OIDC login state is
-held in a shared store (Phase 10), so the callback can land on any replica in HA.
+held in a shared store, so the callback can land on any replica in HA.
 
-**Who a single sign-on user is.** PAMv1 names an OIDC user by the ID token's
+**Who a single sign-on user is.** PAMv2 names an OIDC user by the ID token's
 `preferred_username`, and by its `sub` only when that claim is absent; a SAML
 user by `PAM_SAML_NAME_ATTR` when set, else the assertion's NameID. That name
 *is* the person here: grants and safe memberships to a user, four-eyes, locks
@@ -2646,7 +2646,7 @@ this on:
   for break-glass-style service use and name them so no directory person could
   share the name.
 
-**An OIDC name belongs to whoever signed in under it first.** PAMv1 remembers
+**An OIDC name belongs to whoever signed in under it first.** PAMv2 remembers
 which provider subject (`iss` and `sub`) first signed in under each name, and
 refuses anybody else who presents it: the portal shows `SSO FAILED: NAME_TAKEN`
 and the trail records `login.failed reason:name-held-by-another-subject`. A
@@ -2663,7 +2663,7 @@ curl -s -X DELETE -H "X-API-Key: $PAM_API_KEY" https://pam.example.com/api/sso-s
 ```
 
 Release a name when an account was deleted and made again at the provider: to
-PAMv1 that is a new subject, and only a person can say it is the same human.
+PAMv2 that is a new subject, and only a person can say it is the same human.
 The release is audited (`sso.subject_released`) before it happens. In the
 console: main menu **42 — Work with single sign-on names**, option **4** to
 release one.
@@ -2674,15 +2674,15 @@ NameID may be transient by design), so for SAML the two requirements above are
 all there is; and the roles a person gets always come from the provider's
 groups, whatever their name. Finding DF in the [self-audit](SECURITY-GAPS.md).
 
-#### SAML 2.0 single sign-on (Phase 151 — ADFS, Okta, OneLogin, Entra SAML apps)
+#### SAML 2.0 single sign-on (ADFS, Okta, OneLogin, Entra SAML apps)
 
 For an IdP that speaks **SAML 2.0 but not OIDC** — on-prem **AD FS** being the
-canonical case — PAMv1 can act as a SAML **Service Provider** (Web Browser SSO
+canonical case — PAMv2 can act as a SAML **Service Provider** (Web Browser SSO
 profile, **SP-initiated** flow). The user authenticates *at the IdP*; the IdP
-posts a signed `<Response>` back to PAMv1's Assertion Consumer Service (ACS),
-PAMv1 verifies the **XML-DSig signature** against the certificate in the IdP's
+posts a signed `<Response>` back to PAMv2's Assertion Consumer Service (ACS),
+PAMv2 verifies the **XML-DSig signature** against the certificate in the IdP's
 metadata, checks the audience, destination, issuer, timing and request binding,
-maps the group/role attribute to a PAMv1 role and issues a session — the same
+maps the group/role attribute to a PAMv2 role and issues a session — the same
 landing the OIDC callback uses, so the console needs nothing SAML-specific.
 Enable it:
 
@@ -2697,13 +2697,13 @@ PAM_SAML_ROLE_AUDITOR=PAM-Auditors                      # optional, same mapping
 PAM_SAML_ROLE_APPROVER=PAM-Approvers
 ```
 
-Then register PAMv1 at the IdP by importing its SP metadata from
+Then register PAMv2 at the IdP by importing its SP metadata from
 **`https://pam.example.com/api/auth/saml/metadata`** (ADFS: *Add Relying Party
 Trust → Import data about the relying party published online*; Okta/Entra:
 upload the metadata file, or enter the values by hand — entity ID
 `https://pam.example.com/api/auth/saml/metadata`, ACS URL
 `https://pam.example.com/api/auth/saml/acs`, HTTP-POST binding). Configure the
-IdP to emit a **group or role claim**: PAMv1 reads, by default, any attribute
+IdP to emit a **group or role claim**: PAMv2 reads, by default, any attribute
 named `groups`, `memberOf`, `role`, ADFS's Token-Groups
 (`http://schemas.xmlsoap.org/claims/Group`) or Role
 (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) claim types,
@@ -2718,7 +2718,7 @@ Options and boundaries:
 
 - **`PAM_SAML_SP_ENTITY_ID`** overrides the SP entity ID (default: the metadata
   URL, the SAML convention). **`PAM_SAML_SP_KEY_FILE` + `PAM_SAML_SP_CERT_FILE`**
-  (an RSA key pair, PEM, set together) make PAMv1 **sign its AuthnRequests**
+  (an RSA key pair, PEM, set together) make PAMv2 **sign its AuthnRequests**
   (RSA-SHA256, for an IdP configured to require signed requests) and **publish
   the certificate for encryption**, so an IdP that encrypts assertions to the SP
   works; without them the SP still verifies every IdP signature — the pair only
@@ -2743,10 +2743,10 @@ Options and boundaries:
 - The three `_FILE` settings are **env/IaC-only** (not hot-swappable): a stored
   console override must never be able to point the server at a file on its host.
 - **Encrypted assertions** (with an SP key pair): the SP metadata offers
-  AES-GCM ahead of AES-CBC since Phase 288, so re-import it at the IdP to get
+  AES-GCM ahead of AES-CBC, so re-import it at the IdP to get
   authenticated encryption. Key transport must be **RSA-OAEP**; an IdP set to
   RSA-1.5 (`rsa-1_5`) is refused.
-- **What an assertion must carry** (Phase 288): an `AuthnStatement`, a
+- **What an assertion must carry**: an `AuthnStatement`, a
   Subject identifier, and a bearer `SubjectConfirmation` addressed to the ACS
   URL. Every mainstream IdP's login assertion does; an attribute-only
   assertion is not a login and is refused.
@@ -2757,7 +2757,7 @@ Options and boundaries:
   posts refused). **Interop with a live ADFS/Okta/Entra tenant is not
   verified in this environment** — see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
 
-#### RADIUS login or second factor (optional, Phase 269)
+#### RADIUS login or second factor (optional)
 
 A **RADIUS** server (RFC 2865: FreeRADIUS, Microsoft NPS, a token vendor's
 gateway) can be an identity source in one of two ways, chosen by
@@ -2773,7 +2773,7 @@ gateway) can be an identity source in one of two ways, chosen by
   server's own state; the password is not sent twice.
 - **`second_factor`** — the directory vouches for the password, RADIUS
   vouches for the code: the login needs a one-time code, verified by the
-  server. This is how a hardware-token or push-MFA gateway becomes PAMv1's
+  server. This is how a hardware-token or push-MFA gateway becomes PAMv2's
   second factor. In this mode RADIUS is the one second-factor authority for
   password logins (a local TOTP or security-key enrolment is not consulted
   for them), and a server that cannot be reached **fails closed** — the login
@@ -2792,10 +2792,10 @@ PAM_RADIUS_NAS_ID=pamv1               # NAS-Identifier sent to the server
 **The server must answer with a Message-Authenticator.** A RADIUS answer is
 protected by two checks. The Response Authenticator is a plain MD5 with the
 shared secret at the end, and since 2024 it is known to be forgeable by anyone
-on the network path between PAMv1 and the server (CVE-2024-3596, "Blast-RADIUS"):
+on the network path between PAMv2 and the server (CVE-2024-3596, "Blast-RADIUS"):
 a rejected login can be turned into an accepted one, with whatever `Class` the
 attacker likes. The Message-Authenticator is an HMAC under the shared secret and
-cannot be forged that way. PAMv1 therefore signs every request with one,
+cannot be forged that way. PAMv2 therefore signs every request with one,
 verifies the one in every answer, and **refuses an answer that has none**: the
 login fails with an error that names this setting, never with a sign-in.
 
@@ -2810,7 +2810,7 @@ be made to, `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` accepts unprotected
 answers and logs a warning at every start: use it only with the server on a
 segment nobody else can reach, and plan to remove it.
 
-**One account, one name.** A RADIUS user is known to PAMv1 by the name they
+**One account, one name.** A RADIUS user is known to PAMv2 by the name they
 signed in with, in lower case and without surrounding spaces: `Rae`, `RAE` and
 `rae␠` are all the user `rae`. This is what makes a second factor, a grant or a
 restriction follow the account rather than the spelling; a directory sign-in
@@ -2850,7 +2850,7 @@ repository's CI — the client is proven against an in-process server.
 
 #### Multi-factor authentication (TOTP)
 
-PAMv1 offers two independent second-factor types, TOTP and (Phase 124)
+PAMv2 offers two independent second-factor types, TOTP and
 WebAuthn — either one alone satisfies MFA at login; a user is never required
 to have both. This section covers TOTP; WebAuthn follows immediately after.
 
@@ -2881,7 +2881,7 @@ Art. 21(2)(j).
 10 single-use backup codes, shown once. Enter one in place of your MFA code at
 login if you lose your authenticator; each works exactly once.
 
-Since Phase 177 `GET /api/mfa` also reports `recovery_codes_remaining`, and
+`GET /api/mfa` also reports `recovery_codes_remaining`, and
 console `PAMMFA` shows it — none left in red, one or two in amber. Codes are
 single-use and the set is only replaced deliberately, so the count is what tells
 somebody to generate a new set before the last one is spent. A value of `-1`
@@ -2893,7 +2893,7 @@ call the `/api/mfa/*` **and** `/api/webauthn/register/*` endpoints (everything
 else, including the SSH proxy, is refused) until the user enrolls and
 confirms **either** factor, then logs in again.
 
-#### Multi-factor authentication (WebAuthn, Phase 124)
+#### Multi-factor authentication (WebAuthn)
 
 FIDO2/WebAuthn is the second second-factor type: a hardware security key
 (YubiKey, etc.) or a platform authenticator (Touch ID, Windows Hello). Like
@@ -2963,7 +2963,7 @@ A few things worth knowing:
 - Recovery codes (above) work identically regardless of which factor type
   they're backing up.
 
-#### Per-session MFA (Phase 244)
+#### Per-session MFA
 
 Login MFA proves a factor **once**; after that a token or a login session opens
 every session its role allows until it expires. To demand a **fresh second
@@ -2990,7 +2990,7 @@ passed. The browser extension cannot carry a ticket — its token reaches exactl
 route, so it can never call `POST /api/session-mfa` — so its reveal is refused
 on a target that requires one, with reason
 `session-mfa-extension-unsupported` and an instruction to reveal in the portal
-instead (Phase 248 corrected a refusal that had told it to call a route that
+instead (PAMv1 Phase 248 corrected a refusal that had told it to call a route that
 refuses that very token).
 
 **How an operator proves it:**
@@ -3025,7 +3025,7 @@ written under the path's own action — `session.denied`, `db.session.denied`,
 
 A role says what kind of thing a person may do. These say which targets and credentials, for how long, and what they may do once inside.
 
-#### Safes: delegated-access containers (Phase 17)
+#### Safes: delegated-access containers
 
 A **safe** groups targets and delegates who may reach them — the container model
 CyberArk builds its authorization around. A member of a safe may connect to
@@ -3053,7 +3053,7 @@ with `{"safe_id":null}`. Delegate ownership by adding a `can_manage` member; the
 can then manage that safe's membership (`POST`/`DELETE /api/safes/{id}/members`)
 even as a non-admin.
 
-**Safe-scoped approval policy (Phase 58).** A safe also carries its own access
+**Safe-scoped approval policy.** A safe also carries its own access
 policy, binding **every target in it** — so "everything in the production safe
 needs two approvers" is one setting rather than a flag on each target that the
 next onboarding forgets:
@@ -3084,7 +3084,7 @@ Both fields are on the console's **Work with Safes** add and change screens, and
 the list shows an **Approval** column. Changing them is audited (`safe.update`
 records the policy), because it changes who may reach everything inside.
 
-#### Safe permission sets (Phase 246)
+#### Safe permission sets
 
 A membership names what it confers on every target in the safe:
 
@@ -3108,7 +3108,7 @@ curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
 ```
 
 Omit `permissions` and the member gets `use` + `retrieve` — what every
-membership conferred before Phase 246, and what every existing member keeps
+membership conferred before PAMv1 Phase 246, and what every existing member keeps
 after the upgrade. An empty list is accepted only for a member who manages the
 safe. Membership never widens a global capability: `use` needs `connect`,
 `retrieve` needs `reveal_secret`. A direct target grant still confers use and
@@ -3122,7 +3122,7 @@ still need the global approve capability. A refused decision outside the safe is
 audited `access.decision_denied reason:not-an-approver`; `safe.member.add`
 records `permissions:`. There is no safe-scoped audit reading yet.
 
-**Delegated management is bounded twice (Phase 248).** `can_manage` is the
+**Delegated management is bounded twice.** `can_manage` is the
 right to edit the safe's roster, and the roster is the one thing that can
 rewrite its own limits, so two rules apply to a member who holds it — never to
 a global target manager, who is unconstrained:
@@ -3142,7 +3142,7 @@ a global target manager, who is unconstrained:
 So "manages the member list but may not read the passwords" is now a state the
 system enforces, not merely one the API can express.
 
-#### Personal/private safes (Phase 139)
+#### Personal/private safes
 
 A safe can be marked **personal** — private even from admins by default,
 Delinea's personal-folders model. This changes a real invariant: every
@@ -3182,7 +3182,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   `unlimited_vault_access` lets its holder reach a personal safe as if
   they were a member — but it is deliberately **not** part of the built-in
   `admin` role. Grant it through a [custom permission
-  profile](#custom-permission-profiles-phase-12) to a specific person (a
+  profile](#custom-permission-profiles) to a specific person (a
   security lead, an incident responder), the same way you would grant any
   other narrow capability:
   ```bash
@@ -3196,7 +3196,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   In v1 that extra audit line covers the REST paths (reveal, checkout, the
   RDP/VNC token mint); the raw SSH/PostgreSQL/SQL Server proxy connect
   path enforces the identical denial/admission but does not yet add the
-  same audit line — see Phase 139 in [PAMv1's roadmap](history/PAMv1-ROADMAP.md) for why.
+  same audit line — see PAMv1 Phase 139 in [PAMv1's roadmap](history/PAMv1-ROADMAP.md) for why.
 - **Managing a personal safe's own roster also needs the override** (or
   being an existing `can_manage` member) — `manage_targets` alone, enough
   for any *ordinary* safe, is deliberately not enough here. Otherwise a
@@ -3214,7 +3214,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   — matching `ssh_ca`/`db_zsp`/DoubleLock's own precedent of not adding
   every new concept to the 5250 UI immediately.
 
-#### Credential-level grants (Phase 252)
+#### Credential-level grants
 
 A target grant may name **one credential** on its target — CyberArk's
 object-level access control. The subject may then use or retrieve that
@@ -3245,7 +3245,7 @@ Two things to know:
   in-portal RDP/VNC viewer, the WinRM and kubectl endpoints and the AI-agent
   broker for the credential they pick. A refusal past the target gate is
   audited `reason:credential-scope`. Rotation and reconciliation take the
-  same scope, and so — since the review of 250–262 (Phase 264) — do operator
+  same scope, and so — since the review of 250–262 — do operator
   SSH certificates (for the credential the requested principal names) and a
   dependency's management credential. A refusal for the credential is
   decided before a session-MFA ticket or a one-time approval is spent.
@@ -3256,7 +3256,7 @@ admitting a target is scoped. Deleting the credential deletes the grants
 scoped to it. Console: *Work with Target Grants* → **F6=Add grant** offers
 the target's credentials as the scope, and the list shows it.
 
-#### Target labels and label rules (Phase 250)
+#### Target labels and label rules
 
 A grant names a target, a safe membership names a safe. A **label rule**
 names neither: it applies to every target whose labels match its selector,
@@ -3328,7 +3328,7 @@ matched. Console: menu **32**, *Work with Label Rules*. The reach view
 deny rule refuses, so the entitlement review and the connect gate cannot
 disagree.
 
-#### Sub-protocol rights — what a session may do inside its protocol (Phase 270)
+#### Sub-protocol rights — what a session may do inside its protocol
 
 A grant says *who* may reach a target; **rights** say *what they may do once
 there*, the way WALLIX's per-service proxy options and per-authorization
@@ -3363,18 +3363,18 @@ sub-protocol lists do. Nine names:
   `PAM_RDP_AUDIO_IN` (`false`) — cannot be turned on by a row. A right only
   narrows.
 
-A refused request answers the client with failure, writes `PAMv1: <right> is
+A refused request answers the client with failure, writes `PAMv2: <right> is
 not granted for this target` into the recording, and audits
 `session.right_denied target:… cred_user:… right:…`. The desktop viewer
 sends every guacd redirection switch explicitly from the same decision.
 Clipboard keeps its own per-target policy (`rdp_clipboard`); the command
 denylist still applies to an admitted exec.
 
-#### Grant lifetime: expiry and time frames (Phase 240)
+#### Grant lifetime: expiry and time frames
 
 A standing target grant or safe membership can carry an **expiry** and/or a
 **time frame**. Both are optional; a row with neither is what every grant
-before Phase 240 was — unbounded.
+before PAMv1 Phase 240 was — unbounded.
 
 ```bash
 # a two-week grant, usable on weekdays during Madrid office hours
@@ -3420,7 +3420,7 @@ Teleport each ship under their own names.
 
 When access needs somebody else to agree, or the person asking to say why. The access-request workflow itself is in §9.6.
 
-#### Level-tiered and direct-manager approval (Phase 256)
+#### Level-tiered and direct-manager approval
 
 Until now an access request needed *N distinct approvers* — any N. A target
 or a safe can now carry an **ordered approval chain** that says *who* must
@@ -3455,11 +3455,11 @@ reason:not-in-current-tier tier:N`) and nothing is recorded — a level-2
 approver cannot pre-approve past level 1. The request is granted only when
 every tier is satisfied, in order, and the distinct-approver count is met.
 The chain is re-read from the policy in force at every decision, exactly
-as the dual-control floor is (Phase 58), so raising it binds requests
+as the dual-control floor is, so raising it binds requests
 already waiting. A request against a chain with a `manager` tier is refused
 at creation, answerably, when the requester has no manager — rather than
 left waiting for an approval nobody can give. Four-eyes and scoped
-approvers (Phase 246) are unchanged: a scoped approver must still hold the
+approvers are unchanged: a scoped approver must still hold the
 safe's `approve`, *and* satisfy the tier.
 
 The request list and every decision response carry `tiers` — each level's
@@ -3468,7 +3468,7 @@ current — and *Work with Access Requests* shows the chain (✓ satisfied, ◀
 current). The target and safe forms gain *Approval tiers*; the user forms
 gain *Manager*. No new route or env var.
 
-#### Approver comment, granted duration, cancel and timeout (Phase 274)
+#### Approver comment, granted duration, cancel and timeout
 
 What an approver can say and do beyond yes/no — WALLIX's approval tab,
 minus nothing that a proxy can honour:
@@ -3493,7 +3493,7 @@ minus nothing that a proxy can honour:
   alerted), so an unanswered request does not sit open for days. Approved
   requests are unaffected — their own window governs.
 
-**Since the review of 274–280 (Phase 281):**
+**Since the review of 274–280:**
 
 - A granted duration counts from the start of the requested window when that
   is later than the approval, so approving tomorrow's window today grants the
@@ -3504,17 +3504,17 @@ minus nothing that a proxy can honour:
   refused too (`access.decision_denied reason:comment-required`); decide in
   the portal, where a comment can be typed.
 
-**Since Phase 290:** a magic link is the approval of the approver who
+**Since PAMv1 Phase 290:** a magic link is the approval of the approver who
 created it, given by someone else. It does not add an approver. Where two
 approvals are required, the link's creator cannot also approve directly, in
 either order, and a second link from the same creator is refused
 (`access.decision_denied reason:delegated-double-approval`). Two approvers
 may each send a link.
 
-#### Slack chat-ops access-request approval (Phase 234)
+#### Slack chat-ops access-request approval
 
 An approver can decide a pending access request from Slack — approve or
-deny with a button click, no PAMv1 login needed — Britive's chat-ops
+deny with a button click, no PAMv2 login needed — Britive's chat-ops
 finding, built on the exact same delegation shape as the magic-link
 approval invite (§9.6d): posting the notification already requires
 `CapApprove`, so it IS the delegation.
@@ -3529,12 +3529,12 @@ approval invite (§9.6d): posting the notification already requires
    `https://<your-portal-host>/api/slack/interactivity`.
 4. **Basic Information → App Credentials** — copy the **Signing Secret**
    into `PAM_SLACK_SIGNING_SECRET`. This is what proves a button click
-   really came from Slack; there is no PAMv1 credential on that route at
+   really came from Slack; there is no PAMv2 credential on that route at
    all.
 
-5. **Link each approver to their Slack account** (Phase 236). A button
+5. **Link each approver to their Slack account**. A button
    click is honoured only from a Slack member whose id is linked to an
-   **active PAMv1 user holding `CapApprove`**; anyone else in the channel
+   **active PAMv2 user holding `CapApprove`**; anyone else in the channel
    gets an ephemeral "not linked" note and nothing is decided. The id is
    the stable workspace member id (`U…` — Slack profile → **⋯** → *Copy
    member ID*), never the display handle, which a member can change at
@@ -3550,13 +3550,13 @@ approval invite (§9.6d): posting the notification already requires
    One member id links to at most one user (409 otherwise).
 
 Both env vars are required together — set one without the other and
-PAMv1 refuses to start.
+PAMv2 refuses to start.
 
 **Use it**: `POST /api/access-requests/{id}/slack-notify` (`CapApprove`,
 the same requester-cannot-notify-about-their-own-request check the
 magic-link invite enforces) — or console menu **Work with Access
 Requests**, option **8=Notify Slack**. The message posts with Approve and
-Deny buttons; clicking either decides the request **as the linked PAMv1
+Deny buttons; clicking either decides the request **as the linked PAMv2
 user**, through the same path an authenticated approve/deny call uses — so
 the requester cannot approve their own request from the channel, and a
 two-person floor needs two distinct linked approvers, exactly as it would
@@ -3564,23 +3564,23 @@ from the API. A recorded decision replaces the message for everyone; a
 refusal (expired buttons, already decided, not linked, wrong role,
 four-eyes) is an ephemeral note only the clicker sees, and the buttons
 stay for the others. Every Slack decision is audited as
-`access.slack_decision`, naming both the PAMv1 user and the member id, and
+`access.slack_decision`, naming both the PAMv2 user and the member id, and
 the decision's own rows (`access.approve`, `access.deny`,
-`access.approve_partial`) carry the linked PAMv1 user as actor, exactly as
-an API decision's do (Phase 238). A click passes the **user-keyed** gates
+`access.approve_partial`) carry the linked PAMv2 user as actor, exactly as
+an API decision's do. A click passes the **user-keyed** gates
 an API call passes — device posture and on-call attestation, refused with
 the same `authz.denied` reason — but **not** the two bound to the caller's
-origin: the request reaches PAMv1 from Slack's servers, so the approver's
+origin: the request reaches PAMv2 from Slack's servers, so the approver's
 **IP allowlist and enrolled device cannot apply** to a Slack decision. If
 either of those is what protects an approver's account, do not link that
-account to Slack. Buttons posted by a PAMv1 older than 0.65.0 no longer
+account to Slack. Buttons posted by a PAMv2 older than 0.65.0 no longer
 verify (the token MAC is domain-separated since then): re-run
 `slack-notify` for any request still pending across that upgrade.
 
 There is no per-request Slack channel routing in v1 — every notification
 goes to the one channel the incoming webhook was created for.
 
-#### A justification before connecting (Phase 301)
+#### A justification before connecting
 
 The audit trail says who connected to what, and when. For a target that needs
 no approval it has never said **why** — and that is the one thing nobody can
@@ -3597,7 +3597,7 @@ export PAM_REQUIRE_CONNECT_REASON=true    # restart to change
 ```
 
 A reason is 8 to 500 characters once control characters are dropped and
-whitespace is collapsed. PAMv1 does not judge whether it is a *good* reason —
+whitespace is collapsed. PAMv2 does not judge whether it is a *good* reason —
 nothing can. It makes the operator say something, and makes it legible.
 
 How each way in gives one:
@@ -3607,7 +3607,7 @@ How each way in gives one:
 | `ssh` through the proxy (also telnet and WinRM-shell targets) | the proxy **asks**: after the password, and any one-time code, the client shows `Reason for access:` | on `session.start`, as `reason:"…"` |
 | Browser terminal, desktop viewer (console) | the console prompts before opening | `session.start` (terminal) · `session.reason` (desktop) |
 | `POST /api/targets/{id}/winrm`, `…/kubectl` | the `X-PAM-Reason` header | `session.reason` |
-| `POST /api/ca/ssh/sign` — an operator certificate, which logs in to the target **directly**, off-proxy (since Phase 308) | the `X-PAM-Reason` header, when the certificate is issued | `ssh.cert_issued`, as `reason:"…"` |
+| `POST /api/ca/ssh/sign` — an operator certificate, which logs in to the target **directly**, off-proxy | the `X-PAM-Reason` header, when the certificate is issued | `ssh.cert_issued`, as `reason:"…"` |
 | `psql` / SQL Server clients through the database proxies | **cannot** — a database client has no channel to be asked through | refused |
 | An AI agent's tool call | **cannot** — nobody is there to type | refused, unless a person approved that call |
 
@@ -3643,14 +3643,14 @@ Things to know before you turn it on:
   covered: a checkout takes a reason of its own, and a reveal is governed by
   grants, approval and `PAM_REVEAL_DISABLED`.
 - A reason given where none is required is still recorded.
-- With session ids on the trail (Phases 297 and 300) the reason is one of the
+- With session ids on the trail the reason is one of the
   rows a recording's summary lists for its session.
 
 ### 7.5 Vendors, AI agents and applications
 
 Identities that are not employees at a keyboard: a third party under contract, an AI agent calling brokered tools, and an application fetching a secret.
 
-#### Third-party vendor access (Phase 29)
+#### Third-party vendor access
 
 A **vendor** is an external technician who needs narrow, time-boxed access to
 specific targets, revocable in one action. They log in like any `user` (local
@@ -3708,7 +3708,7 @@ a per-vendor SOC 2 / DORA record. Audit vocabulary: `vendor.create` ·
 *(The API is complete; a dedicated 5250 console screen is a documented
 follow-on — drive it from the REST API for now.)*
 
-#### AI-agent access broker (Phase 13)
+#### AI-agent access broker
 
 The broker extends the "trust the chokepoint, not the agent" model to AI agents:
 an agent holds only an identity key, a **policy** decides `allow` / `require_approval`
@@ -3739,7 +3739,7 @@ export PAM_BROKER_POLICY_FILE=/etc/pam/broker-policy.yaml
 ```
 
 **Policy** is ordered, **first-match-wins**, and **implicit-deny** (no match =
-denied). Conditions match an argument's value exactly, and since Phase 30 also support `not`, `in`, `not_in` and the numeric comparators `gt`, `gte`, `lt`, `lte` (`in`/`not_in` are a set membership, i.e. an OR); Phase 163 added `present: true|false`. No regex.
+denied). Conditions match an argument's value exactly, and also support `not`, `in`, `not_in` and the numeric comparators `gt`, `gte`, `lt`, `lte` (`in`/`not_in` are a set membership, i.e. an OR); PAMv1 Phase 163 added `present: true|false`. No regex.
 
 **Every condition requires the argument to be supplied.** This changed in Phase
 163 and it is the one thing to re-read your policy for after upgrading: `not` and
@@ -3780,7 +3780,7 @@ rules:
     effect: deny            # reveal_credential ships default-deny anyway
 ```
 
-**Who a rule applies to (Phase 173).** A rule can name its principal, which
+**Who a rule applies to.** A rule can name its principal, which
 until this phase it could not: one `allow` for `reveal_credential` enabled that
 tool for **every** agent in the deployment.
 
@@ -3812,11 +3812,11 @@ rules:
   policy loads rather than silently never matching. `caller.spiffe_id:
   { present: false }` is how you write "a static agent key".
 
-**What `ttl_seconds` and `scope` actually do (Phase 171).** Both once read
+**What `ttl_seconds` and `scope` actually do.** Both once read
 stronger than they were, and one of them did nothing at all:
 
 - **`ttl_seconds`** bounds how long a `require_approval` call stays decidable and
-  its single-use resume token stays spendable. Until Phase 171 it was parsed and
+  its single-use resume token stays spendable. Until PAMv1 Phase 171 it was parsed and
   **read by nothing**: a rule advertising a 60-second grant got the deployment's
   `PAM_BROKER_TOKEN_TTL_MIN` (15 minutes). It now binds — and may only *narrow*
   that deployment-wide bound, never extend it, because a policy file must not
@@ -3833,23 +3833,23 @@ stronger than they were, and one of them did nothing at all:
 
 The deadline is visible where the decision is made: `GET /v1/approvals` and
 console menu **20** both carry `expires_at` / a **DECIDE BY** column, and the
-parking response tells the agent the same instant. Since Phase 183 the same
+parking response tells the agent the same instant. The same
 queue also carries `actor_chain`, shown as a **HOPS** column — `direct` for an
 undelegated call, otherwise how many delegations it passed through, with the
 chain itself in the cell's hover text. A call that reached you through three
 sub-agents used to look exactly like one that came straight from the agent you
 know.
 
-**What an inventory tool answers with (Phase 169).** `list_targets` and
+**What an inventory tool answers with.** `list_targets` and
 `list_credentials` report only the targets the calling agent may reach — the same
 direct-grant ∪ safe-membership check every acting tool applies. A target with no
-grants and no safe stays visible to everyone, as it is everywhere else in PAMv1,
+grants and no safe stays visible to everyone, as it is everywhere else in PAMv2,
 so the way to narrow an agent's view of the estate is to grant it the targets it
 should reach (which gates the rest). Naming an ungranted target explicitly —
 `{"target":"prod-dc-01"}` — is refused with `agent not authorized for target`,
 not answered with an empty list. Before 169 both tools answered for the whole
 estate regardless of grants, so an agent entitled to one host could still
-enumerate every hostname, OS, protocol and privileged account name PAMv1 knew.
+enumerate every hostname, OS, protocol and privileged account name PAMv2 knew.
 
 **Mint an agent identity** (admin, `CapManageUsers`); the token is shown once:
 
@@ -3878,7 +3878,7 @@ anchor so an auditor can later detect tail truncation. Appends are serialized
 across processes by a Postgres advisory lock, so a rolling deploy or HA replica
 can't fork the chain.
 
-**Separation of duties (Phase 27):** a `require_approval` rule's `approvers:` list
+**Separation of duties:** a `require_approval` rule's `approvers:` list
 names the groups (role names or usernames) permitted to decide; an approver
 outside every named group is refused (`broker.approval.refused`, 403) and the call
 stays parked. Admins are the superuser bypass. **Periodic in-chain checkpoints**
@@ -3898,7 +3898,7 @@ resurrecting the replaced one.) **OCSF export:** `GET /api/audit/ocsf` (add
 Activity 6003 / Detection Finding 2004) for your SIEM. The full broker threat
 model is in [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md).
 
-**MCP over SSE (Phase 27):** an MCP client can open `GET /mcp` for the
+**MCP over SSE:** an MCP client can open `GET /mcp` for the
 Server-Sent-Events transport (server→client messages + heartbeats) in addition to
 `POST /mcp`. When a client advertises `elicitation` support, an approval-gated tool
 call prompts the running user to confirm over the stream; **declining withdraws the
@@ -3906,7 +3906,7 @@ call**, while accepting only records intent — a separate human approver is sti
 required (four-eyes).
 
 The MCP endpoint negotiates the protocol revision with each client (`2024-11-05`,
-`2025-03-26` or `2025-06-18` — the client's own when PAMv1 speaks it, else the
+`2025-03-26` or `2025-06-18` — the client's own when PAMv2 speaks it, else the
 latest), accepts JSON-RPC batches, and refuses an `MCP-Protocol-Version` header
 naming a revision it does not speak. Its transport is the HTTP+SSE pair (`GET
 /mcp` for the stream, `POST /mcp` for messages), which every revision keeps for
@@ -3916,11 +3916,11 @@ For SPIFFE JWT-SVID agents and RFC 8693 delegation, set `PAM_BROKER_TRUST_DOMAIN
 `PAM_BROKER_TRUST_DOMAIN_JWKS`, and `PAM_BROKER_AUDIENCE`; delegation depth is
 capped by `PAM_BROKER_MAX_DELEGATION_DEPTH`. The JWKS file is **re-read when it
 changes** (checked every 30 seconds, and at once when a token arrives under a key
-PAMv1 does not hold), so a SPIRE key rotation needs no restart; a half-written or
+PAMv2 does not hold), so a SPIRE key rotation needs no restart; a half-written or
 unparsable file keeps the last good bundle in force and is logged
 (`service=svid`), never treated as "trust nobody".
 
-**Issuing delegation (Phase 57).** With `PAM_BROKER_TOKEN_EXCHANGE=true`, an
+**Issuing delegation.** With `PAM_BROKER_TOKEN_EXCHANGE=true`, an
 SVID-authenticated agent can delegate **its own** authority to a sub-agent it
 spawns:
 
@@ -3949,7 +3949,7 @@ things worth knowing before you turn it on:
   the audit exists to keep. So is delegating a credential you merely hold — the
   delegator is always the caller you authenticated as.
 
-**Pinning the next hop (Phase 181).** A delegator can name who is allowed to act
+**Pinning the next hop.** A delegator can name who is allowed to act
 for the token it is minting, by adding `may_act` to the request:
 
 ```bash
@@ -3961,7 +3961,7 @@ curl -s -X POST https://pam.example.com/v1/token \
 ```
 
 The issued token carries an RFC 8693 §4.4 `may_act` claim, and the **next**
-exchange refuses any actor it does not name. PAMv1 has enforced that claim since
+exchange refuses any actor it does not name. PAMv2 has enforced that claim since
 delegation shipped and never issued it, so until now every minted token was
 unpinned past the first hop.
 
@@ -3969,7 +3969,7 @@ unpinned past the first hop.
   parties, all inside your trust domain, and never the token's own subject.
 - Omitting it leaves the token unpinned — the behaviour of every token minted
   before this release, and still the default.
-- `may_act` is a **PAMv1 extension parameter**. RFC 8693 defines the claim, not a
+- `may_act` is a **PAMv2 extension parameter**. RFC 8693 defines the claim, not a
   request field for it, so no other implementation will accept the same request.
 - The pin is on the trail (`broker.token.exchanged … may_act:…`), so an
   investigator can answer "who was this token allowed to be handed to" without
@@ -3978,7 +3978,7 @@ unpinned past the first hop.
 `GET /v1/token/jwks` (needs `read_audit`) publishes the signing key, so an
 auditor holding a delegated token from the trail can confirm which key signed it.
 
-#### Agent identity lifecycle and the stop button (Phase 159)
+#### Agent identity lifecycle and the stop button
 
 Everything above governs what an agent may *do*. This governs the identity
 itself — how long it lives, whether anyone still uses it, and how you stop it at
@@ -4018,10 +4018,10 @@ stops working when the database hiccups is not a stop button. All of this needs
 `manage_users`, like every other agent-key route, and appears on console menu
 **26** (options `5=Suspend` / `6=Resume`, `F7` for the quarantine list).
 
-**Quarantine follows delegation (Phase 169).** If an agent delegates — exchanging
+**Quarantine follows delegation.** If an agent delegates — exchanging
 its token for a sub-agent's via `POST /v1/token` — the sub-agent presents its own
 subject, and the delegator appears only inside the token's `act` chain. Until
-Phase 169 the check looked at the presenter alone, so quarantining a compromised
+PAMv1 Phase 169 the check looked at the presenter alone, so quarantining a compromised
 root left every token it had already minted working until that token expired.
 Now **every actor in the presented token's chain** is checked, at both the front
 door and the approval gate: quarantine the root and the sub-agents stop with it,
@@ -4051,14 +4051,14 @@ in months is a finding, not a footnote.
 **Offboarding cascades.** Deleting a human user now **suspends** every agent key
 they owned, audited per key as `agent.disable … reason:owner-offboarded`. It
 suspends rather than deletes for the same reason as above: the accountable human
-is gone, so the agent must stop — but the record must not. Since Phase 170 the
+is gone, so the agent must stop — but the record must not. The
 cascade also **quarantines every SPIFFE identity** that person owned — an
 attested agent has no key to suspend, so quarantine is the stop it has.
 
-#### Who owns a SPIFFE agent (Phase 170)
+#### Who owns a SPIFFE agent
 
 An agent that authenticates with a SPIFFE SVID is admitted by your trust domain,
-not minted here, so PAMv1 had nowhere to record the human accountable for it.
+not minted here, so PAMv2 had nowhere to record the human accountable for it.
 Two shipped controls read that owner, and both were silently inert for this
 identity kind:
 
@@ -4101,9 +4101,9 @@ by whoever owns the agents it acts for.
 owner admits no workload and proves nothing about one. Any workload in your trust
 domain can still authenticate; this records who answers for the ones you named.
 
-**The inventory builds itself (Phase 174).** Recording an owner only helped for
+**The inventory builds itself.** Recording an owner only helped for
 the identities you thought to type in — and any workload your trust domain
-vouches for can authenticate. So PAMv1 now records **every** SPIFFE identity
+vouches for can authenticate. So PAMv2 now records **every** SPIFFE identity
 that calls: the first sighting creates a row marked **seen** (no owner, audited
 once as `agent.identity_first_seen`), and every call after stamps its last-seen.
 The console list (menu 26 → F8) shows both states:
@@ -4124,7 +4124,7 @@ identity nobody has claimed is refused at the door (`agent.not_enrolled`, the
 same 401 a bad bearer gets, so it learns nothing from the reply). The sighting is
 still recorded — you enrol *from* that list, so an identity that knocked and was
 turned away has to appear in it. Plan the order: enrol first, then turn the flag
-on. Static agent keys are unaffected; PAMv1 issued those itself.
+on. Static agent keys are unaffected; PAMv2 issued those itself.
 
 **What this is not.** Enrolling is not attestation. It admits no workload — your
 trust domain already decided that — and proves nothing about the process holding
@@ -4154,7 +4154,7 @@ must also send a `DPoP` header** — a short JWT signed by the matching private
 key, naming this request's method (`htm`) and URI (`htu`), the SHA-256 of the
 token itself (`ath`), a fresh `iat` and a one-use `jti`. Any standard DPoP client
 library produces it; the shape is RFC 9449 §4.2. The token may be presented as
-`Authorization: DPoP <token>` or `Authorization: Bearer <token>` — PAMv1 reads
+`Authorization: DPoP <token>` or `Authorization: Bearer <token>` — PAMv2 reads
 the binding from the token, never from the header word.
 
 Three behaviours worth knowing before you turn this on:
@@ -4165,7 +4165,7 @@ Three behaviours worth knowing before you turn this on:
 - **A proof is single-use — per replica.** Headers are not secret, so a captured proof would
   otherwise be replayable; the second use is refused.
 - **`PAM_BROKER_PUBLIC_URL` is not optional behind a proxy.** The proof is signed
-  over the URL the *client* used. If anything terminates TLS in front of PAMv1,
+  over the URL the *client* used. If anything terminates TLS in front of PAMv2,
   set it, or every bound agent is refused with `reason:proof-uri-mismatch`.
 
 **To require binding**, set `PAM_BROKER_REQUIRE_POP=true`: an SVID-authenticated
@@ -4174,7 +4174,7 @@ agent whose token carries no `cnf` is refused (`agent.pop_denied`,
 tokens first, then set the flag. Unbound tokens are completely unaffected until
 you do, so upgrading changes nothing on its own.
 
-**What this is not.** The *delegator* names the key, and PAMv1 cannot check that
+**What this is not.** The *delegator* names the key, and PAMv2 cannot check that
 the key belongs to the sub-agent rather than to the delegator itself. What you
 get is that a token lifted off the wire or out of a log is useless without the
 private key — theft, contained. Binding a credential to the process holding it is
@@ -4191,10 +4191,10 @@ Audit: `agent.identity_register` · `agent.identity_owner_set` ·
 `agent.not_enrolled` · `agent.quarantine_failed` (the cascade's failure record,
 the quarantine twin of `agent.disable.failed`).
 
-**Why this is its own phase.** Humans in PAMv1 get certification campaigns,
+**Why this is its own phase.** Humans in PAMv2 get certification campaigns,
 checkout leases and revocation; agent identities held an immortal standing
 bearer credential that nothing reviewed, nothing expired and nothing could
-pause. Phase 153's endpoint agents — a much newer non-human identity — already
+pause. PAMv1 Phase 153's endpoint agents — a much newer non-human identity — already
 had last-seen and revocation; the oldest one was the weakest. EU AI Act
 Art. 14(4)(e) calls the missing control a "stop button"; CyberArk, Microsoft
 Entra Agent ID, BeyondTrust and Teleport all ship the lifecycle half.
@@ -4203,9 +4203,9 @@ Audit: `agent.disable` · `agent.enable` · `agent.quarantine` ·
 `agent.quarantine_release` · `agent.quarantine_refused` (plus the existing
 `agent.create` / `agent.revoke`).
 
-#### Watching an agent run (Phase 161)
+#### Watching an agent run
 
-Phase 159 gave you the stop button. This is how you see whether you need it.
+PAMv1 Phase 159 gave you the stop button. This is how you see whether you need it.
 
 Three things changed in what the broker writes. First, the audit **action** now
 says how a tool call went — `broker.tool_call.executed`, `.denied`,
@@ -4229,23 +4229,23 @@ curl -s https://pam.example/v1/tool-calls -H "Authorization: Bearer $AGENT_TOKEN
 
 `session_id` is the agent's own run/conversation id and `client` is what software
 and model is driving it. Both appear in the trail as `session:` and `client:`, and
-both are **declared by the caller and never verified** — PAMv1 records them so an
+both are **declared by the caller and never verified** — PAMv2 records them so an
 investigator can group a run, and never consults them for a decision. Treat them
 as provenance, not evidence. Over MCP you do not send them: the protocol session
 is the run id and `clientInfo` from `initialize` is the client.
 
-You also get `jti:` on parked calls, which PAMv1 computes itself: it is the resume
+You also get `jti:` on parked calls, which PAMv2 computes itself: it is the resume
 token's id, so the "parked for approval", "approved", and "the agent collected the
 result" events all name the same ticket. That last event is new to the
 hash-chained broker audit — the authoritative record used to end at the human's
-decision, which meant the moment a `reveal_credential` result actually left PAMv1
+decision, which meant the moment a `reveal_credential` result actually left PAMv2
 was recorded only in the ordinary trail.
 
-#### Application-secrets API (Phase 24, Tier-4)
+#### Application-secrets API (Tier-4)
 
 For a **non-agent application** (a CI job, a legacy service) that just needs to
 fetch a secret at startup — not an operator through the proxy, not the AI-agent
-tool broker — PAMv1 offers a **Conjur-style** delivery path. It is **opt-in** and
+tool broker — PAMv2 offers a **Conjur-style** delivery path. It is **opt-in** and
 **default-deny**: an app retrieves only the specific credentials it has been
 explicitly granted.
 
@@ -4281,7 +4281,7 @@ In the **portal**, this is menu **15** (*Work with application secrets*): mint o
 revoke applications (the bearer token is shown once), and option **5** on an app
 opens *Work with secret grants* to grant or revoke individual credentials.
 
-**Workload identity instead of a key (Phase 303).** The bearer token above is a
+**Workload identity instead of a key.** The bearer token above is a
 long-lived secret that has to live in the pipeline's settings — a credential
 whose only job is to fetch credentials. If the application runs somewhere that
 already vouches for it with a short-lived OIDC token (a GitHub Actions job, an
@@ -4294,7 +4294,7 @@ PAM_APP_OIDC_AUDIENCE=pamv1                                       # required: th
 # PAM_APP_OIDC_JWKS_URL=...                                       # optional, one issuer only; discovered otherwise
 ```
 
-**Several issuers (Phase 314).** List them, comma-separated —
+**Several issuers.** List them, comma-separated —
 `PAM_APP_OIDC_ISSUER=https://token.actions.githubusercontent.com,https://k8s.example.internal`
 trusts a GitHub pipeline and a cluster's service accounts at once. Each is
 verified with its own keys from its own discovery document. A binding names
@@ -4303,7 +4303,7 @@ first. Bindings are unique per issuer **and** subject, because two clusters
 can both issue `system:serviceaccount:ci:deploy`. A token's issuer only
 picks which configured verifier to try: a token signed by one trusted issuer
 claiming to be another is refused, and an issuer not in the list reaches
-nothing. A binding made before Phase 314 names no issuer and belongs to the
+nothing. A binding made before PAMv1 Phase 314 names no issuer and belongs to the
 first, so add new issuers **after** the existing one.
 
 **Copy the subject from a real token; do not write it from the repository's
@@ -4332,7 +4332,7 @@ curl -s https://pam.example/v1/app-secrets/7 -H "Authorization: Bearer $OIDC_TOK
   audience; an expiry; and a `sub` that is **exactly** one application's
   `oidc_subject`. Bound to GitHub's pull-request subject
   (`repo:…:pull_request`), the response carries a `warning` and the hygiene
-  report names the application (Phase 311): every pull-request workflow in
+  report names the application: every pull-request workflow in
   the repository presents that subject. There are no patterns — a branch, an environment or a
   service account is one application; a second gets a second.
 - **The keys come from your configuration**, or from the configured issuer's
@@ -4467,7 +4467,7 @@ decrypt after you switch keys.
 | Secret config values (LDAP bind password, SSO client secrets) | `ConfigAAD` | Directory login breaks |
 | **Key custody** — SSH proxy host key, Zero Standing Privilege CA key, and the broker audit-chain HMAC key + signing seed when custody-held | `KeyMaterialAAD` | **The server refuses to start** (host/CA keys), or the broker's audit chain can no longer be verified |
 
-That last row was a real defect, fixed in Phase 52a: the rotation reported
+That last row was a real defect, fixed in PAMv1 Phase 52a: the rotation reported
 success and the *next start-up* failed, because `keycustody.Ensure` read back an
 envelope still sealed under the old key. If you hit this on a version before the
 fix, do **not** delete the `key_material` rows to get past it — that regenerates
@@ -4490,7 +4490,7 @@ half-rotated store.
 > command counts sealed recordings and warns you by name of the KEK they still
 > need. Discard that key and those recordings become permanently unreadable.
 
-**DoubleLocked credentials (Phase 135) need none of this.** A credential's
+**DoubleLocked credentials need none of this.** A credential's
 DoubleLock protection (§6, "DoubleLock") is deliberately never wrapped by
 the KEK at all — it is a second, independent encryption keyed directly by
 the DoubleLock password, not by anything `-rotate-kek` touches. Run
@@ -4538,7 +4538,7 @@ confidentiality of the data keys.
 
 ## 9. Logs & audit
 
-PAMv1 produces **two** independent streams — keep them both:
+PAMv2 produces **two** independent streams — keep them both:
 
 Around those two streams, this is everything that ends up as evidence and where
 it lives:
@@ -4558,7 +4558,7 @@ flowchart LR
     p["The process itself"] --> log["Operational log<br/>stdout"]
 ```
 
-### 9.1a Login banner and recording consent (Phase 276)
+### 9.1a Login banner and recording consent
 
 Two texts a privacy regime expects a PAM to show, WALLIX's *Connection
 messages*, per language:
@@ -4584,7 +4584,7 @@ then to the default; the SSH proxy always uses the default). `\n` in a value
 is a line break. Database sessions and WinRM have no banner mechanism of
 their own and show none.
 
-**Since the review of 274–280 (Phase 281):**
+**Since the review of 274–280:**
 
 - The SSH session notice is printed on **stderr**. On stdout it corrupted SFTP,
   scp and the output of `ssh target command > file`.
@@ -4625,7 +4625,7 @@ query tracer logs SQL text only, never argument values.
 ### 9.2 Audit trail (database)
 
 The security record of *who did what*. Read it via the API or the portal's
-**Display Audit Trail** screen. Since Phases 297 and 300 every row written by a
+**Display Audit Trail** screen. Since PAMv1 Phases 297 and 300 every row written by a
 session — through a proxy (SSH, telnet, proxied WinRM, PostgreSQL, SQL Server)
 or hosted by the API server (a portal desktop, a REST WinRM run, a brokered
 exec, a Kubernetes operation) — ends with
@@ -4696,8 +4696,8 @@ if the current chain no longer reproduces a stored checkpoint's signed
 truncated. This is the same signed-head mechanism the broker chain exposes at
 `GET /v1/audit/head`.
 
-**Streaming to a SIEM (Phase 35).** To feed a SIEM (Splunk, QRadar, Sentinel, …)
-continuously rather than exporting on demand, point PAMv1 at a syslog/CEF
+**Streaming to a SIEM.** To feed a SIEM (Splunk, QRadar, Sentinel, …)
+continuously rather than exporting on demand, point PAMv2 at a syslog/CEF
 collector:
 
 ```bash
@@ -4722,7 +4722,7 @@ deployment the forwarder runs under the same **leader lock** as the other
 background workers, so you get one stream, not one per pod. Enabling it starts
 from the current head (it does not flood the SIEM with all prior history).
 
-**Retention (Phase 36).** Recordings and audit rows grow without bound unless you
+**Retention.** Recordings and audit rows grow without bound unless you
 prune them. A leader-locked worker (one replica per tick) sweeps on a schedule:
 
 ```bash
@@ -4738,7 +4738,7 @@ would break `GET /api/audit/verify`, so the worker declines the delete and logs 
 warning. Both windows default to `0` (keep forever). Each sweep audits what it
 removed (`recording.pruned`, `audit.pruned`).
 
-**Archive to WORM before pruning (Phase 49).** Deleting evidence is only
+**Archive to WORM before pruning.** Deleting evidence is only
 acceptable once it is safely somewhere else. Point the worker at an archive
 directory — an S3 Object Lock mount, a WORM appliance, any write-once volume —
 and pruning becomes archive-then-prune:
@@ -4756,13 +4756,13 @@ export PAM_RETENTION_ARCHIVE_DIR=/mnt/worm/pamv1
 - Each export appends `audit.archived` / `recording.archived` naming the file and
   stamping the **SHA-256 of the bytes on disk**, so an auditor re-hashes the
   archive and proves it is what was removed.
-- Files are written once (`O_EXCL`, mode `0400`) and never overwritten. PAMv1
+- Files are written once (`O_EXCL`, mode `0400`) and never overwritten. PAMv2
   can't make your storage immutable — that's the mount — but it will not replace
   an archived artifact.
 - **With the HMAC chain on you now still get the scheduled export**; only the
   delete stays manual (re-anchor the chain, then reclaim the space).
 
-### 9.2b A live NIS2 compliance report (Phase 114)
+### 9.2b A live NIS2 compliance report
 
 The exports above hand over a raw slice of the audit trail; a regulator or
 auditor usually wants it **mapped to the controls it's supposed to evidence**.
@@ -4805,7 +4805,7 @@ imply. If you need one of those, the building blocks (`ExportAudit`, the
 family-prefix bucketing, the digest/audit conventions) are the same ones this
 report is built from.
 
-### 9.2c Reports, critical targets and the daily digest (Phase 277)
+### 9.2c Reports, critical targets and the daily digest
 
 Three questions an operations review asks of a bastion, answered from the
 audit trail rather than from a separate counter, so a report can never
@@ -4841,8 +4841,8 @@ Both routes need `CapReadAudit`, the gate of the audit trail itself, and each
 run is audited `report.view`. Console: main menu **36** (F9 downloads the
 CSV).
 
-**Hygiene of the privileged accounts (Phase 306).** The reports above are about
-what PAMv1 guards. This one is about PAMv1: who can administer it, and what is
+**Hygiene of the privileged accounts.** The reports above are about
+what PAMv2 guards. This one is about PAMv2: who can administer it, and what is
 wrong with how those accounts are kept. *Reports* (menu 36) → **F6**, or:
 
 ```bash
@@ -4860,7 +4860,7 @@ curl -s "https://pam.example/api/reports/hygiene?days=30&max_admins=5" -H "X-API
 | `administrator_token_never_expires` | hygiene | medium | an active administrator's token has no expiry |
 | `shared_administrator_key_in_use` | hygiene | medium | the bootstrap `PAM_API_KEY` wrote audit rows in the window |
 | `dormant_agent_key` | hygiene | medium | an enabled AI-agent key has not authenticated in the window, or ever |
-| `workload_binding_unpinned` | misconfiguration | high | an enabled application is bound to GitHub's pull-request subject, so any pull request in that repository can authenticate as it (Phase 311) |
+| `workload_binding_unpinned` | misconfiguration | high | an enabled application is bound to GitHub's pull-request subject, so any pull request in that repository can authenticate as it |
 
 - **An administrator** is a stored account whose role *or permission profile*
   holds `manage_users`. `administrators` lists them all, so the number is
@@ -4882,7 +4882,7 @@ curl -s "https://pam.example/api/reports/hygiene?days=30&max_admins=5" -H "X-API
   is audited `report.view report:hygiene`.
 
 **The daily digest.** Set `PAM_REPORT_DIGEST_TO` to one or more addresses and
-PAMv1 mails a plain-text digest once a day at `PAM_REPORT_DIGEST_HOUR` (UTC,
+PAMv2 mails a plain-text digest once a day at `PAM_REPORT_DIGEST_HOUR` (UTC,
 default 6): the last 24 hours' connections by protocol, user and target,
 every connection to a critical target, and the users and targets unused over
 the last 30 days. It goes through the alert relay (`PAM_ALERT_EMAIL_SMTP` and
@@ -4893,7 +4893,7 @@ failover neither repeats nor skips a day. A failed send is audited
 digest is refused unless `PAM_OT_AIRGAP_ALLOW` names `PAM_REPORT_DIGEST_TO`,
 certifying the relay is inside the enclave.
 
-**Since the review of 274–280 (Phase 281):**
+**Since the review of 274–280:**
 
 - Brokered kubectl operations and REST WinRM commands count as connections,
   and to a critical target they raise the same alert. A kubernetes target never
@@ -4907,12 +4907,12 @@ certifying the relay is inside the enclave.
 - "Unused" means no completed portal sign-in and no connection. A stored user
   who signs on to the console with their **token** writes no sign-in row, so
   an account that only manages — and never opens a session — is listed here
-  although it is in use. The hygiene report (above, Phase 306) counts any
+  although it is in use. The hygiene report (above) counts any
   activity of the account's own instead.
 
 ### 9.3 Session recordings
 
-**Encryption at rest (Phase 41).** By default a recording is protected only by its
+**Encryption at rest.** By default a recording is protected only by its
 file permissions — which is a real gap, because the recording holds whatever the
 operator typed and saw. Set `PAM_RECORDING_ENCRYPT=true` and each recording is
 sealed with its own AES-256-GCM data key, wrapped by the same KEK that protects
@@ -4923,12 +4923,12 @@ your credentials (local, Vault Transit, AWS KMS or a PKCS#11 HSM). Practical not
   the audited hash covers the bytes as stored.
 - **Nothing is orphaned.** The format is detected per file, so recordings written
   before you enabled it keep replaying.
-- **You lose direct `asciinema` playback** of the raw `.cast`; replay through PAMv1
+- **You lose direct `asciinema` playback** of the raw `.cast`; replay through PAMv2
   (which is the audited path anyway).
 - **A KEK outage fails closed** — the session is refused rather than recorded in
   the clear.
 
-**Opaque file names (Phase 48).** Encryption seals the *content*; the file
+**Opaque file names.** Encryption seals the *content*; the file
 **name** was still `<timestamp>_<target>_<actor>`, so a backup, a snapshot or
 read access to the recording volume told you who reached which system and when
 without opening a single file. Set `PAM_RECORDING_OPAQUE_NAMES=true` and
@@ -4945,7 +4945,7 @@ directory listing itself as metadata worth protecting.
 Each proxied session is recorded in [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/)
 under `PAM_RECORDING_DIR`, and its SHA-256 is written to the audit trail (tamper
 evidence). Replay with [asciinema](https://asciinema.org/): `asciinema play <file>.cast` —
-or straight from the console (Phase 26): **Session recordings**, menu **19**,
+or straight from the console: **Session recordings**, menu **19**,
 lists what's on disk and replays a recording in a keyboard-first player (Space
 pause, F5 restart, F6 speed). At replay time the server **recomputes the file's
 SHA-256 and checks it against the audit trail** (`session.record` / `winrm.run`):
@@ -4961,7 +4961,7 @@ Both need `read_audit` (auditor+). A recording flagged `false` was tampered with
 truncated, or written outside the audited path — treat it as evidence of a
 problem, not as evidence of the session.
 
-**Content search (Phase 110).** `GET /api/recordings/search?q=<text>` finds a
+**Content search.** `GET /api/recordings/search?q=<text>` finds a
 string anywhere in the newest 500 SSH recordings' output, case-insensitively —
 even text a slow terminal echoed a few bytes at a time, which grepping the raw
 `.cast` file would miss, since the search reconstructs the concatenated output
@@ -4980,7 +4980,7 @@ text, but out of scope for this pass) are not covered.
 curl -s "https://pam.example/api/recordings/search?q=aws_secret_access_key" -H "X-API-Key: $PAM_API_KEY"
 ```
 
-**Portable recording archives (Phase 283).** Recordings can leave the
+**Portable recording archives.** Recordings can leave the
 deployment as one archive, for long-term storage, a legal hold or a hand-over,
 and come back for replay.
 
@@ -5033,26 +5033,26 @@ curl -H "X-API-Key: $PAM_API_KEY" -H "Content-Type: application/x-tar" \
 Console: *Session Recordings* → **F7** opens *Archive Recordings*. Enter
 downloads an archive for the filter shown, F9 imports one, F10 purges.
 
-### 9.3b What actually RAN: post-session forensic reconstruction (Phase 157)
+### 9.3b What actually RAN: post-session forensic reconstruction
 
 A session recording shows what was **typed**. That is not the same as what
 **ran**: `echo Y3VybCAtcyBodHRwOi8vZXZpbA== | base64 -d | sh` records one
 innocuous-looking line, and `stty -echo` records nothing at all. §9.4's command
-control has the same blind spot by design — PAMv1 never parses an interactive
+control has the same blind spot by design — PAMv2 never parses an interactive
 PTY, and its own documentation says so.
 
-**Why PAMv1 cannot solve this with a kernel probe.** Teleport closes this gap
+**Why PAMv2 cannot solve this with a kernel probe.** Teleport closes this gap
 with eBPF because its SSH service runs *on the node*: a session's processes are
-its own children, in its own kernel. PAMv1 is a **proxy** — your shell runs on
+its own children, in its own kernel. PAMv2 is a **proxy** — your shell runs on
 the target, under the target's sshd, in the target's kernel — so an eBPF exec
-tracer on the PAMv1 host would see exactly nothing of a brokered session.
-Kernel-level in-session tracing would mean putting PAMv1 inside the target,
+tracer on the PAMv2 host would see exactly nothing of a brokered session.
+Kernel-level in-session tracing would mean putting PAMv2 inside the target,
 which is a different product shape. That limitation is permanent and documented
 ([EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)), not a to-do.
 
-**What PAMv1 does instead.** The target's own kernel already keeps the record —
+**What PAMv2 does instead.** The target's own kernel already keeps the record —
 the Linux audit subsystem, fed by the same syscall hooks an eBPF probe taps.
-When an interactive SSH session ends, PAMv1 runs ONE fixed, read-only command
+When an interactive SSH session ends, PAMv2 runs ONE fixed, read-only command
 over that target's own vaulted credential, on a fresh connection (never the live
 session), filters the records to the session's window, and stores the result as
 a hash-chained artifact beside the recording:
@@ -5078,7 +5078,7 @@ usual rule is:
 ```
 
 and the vaulted credential must be able to read the audit log (root, or an
-account your `sudo`/file policy permits). If it cannot, PAMv1 says so —
+account your `sudo`/file policy permits). If it cannot, PAMv2 says so —
 `session.forensics_unavailable` with the reason, and an artifact that reads
 `UNAVAILABLE: …`. **"The target could not tell us" never renders as "nothing
 ran."** A target whose sessions cannot be reconstructed is itself a finding
@@ -5111,13 +5111,13 @@ auditd's hex and chunked encodings decoded.
 
 Audit: `session.forensics` (events, window, artifact + hash),
 `session.forensics_unavailable` (the finding above), `session.forensics_failed`
-(PAMv1 could not ask: dial/exec/decrypt failure, or a deny pattern that matched
+(PAMv2 could not ask: dial/exec/decrypt failure, or a deny pattern that matched
 its own literal — also audited as `command.blocked … path:forensics`).
 
-### 9.3c Recording and watching RDP/VNC desktops (Phase 258)
+### 9.3c Recording and watching RDP/VNC desktops
 
 A desktop opened in the portal (*Work with Targets* → RDP or VNC) is recorded
-**by PAMv1 itself** whenever `PAM_RECORDING_DIR` is set — the same directory,
+**by PAMv2 itself** whenever `PAM_RECORDING_DIR` is set — the same directory,
 the same encryption (`PAM_RECORDING_ENCRYPT`), the same opaque names and the
 same tamper evidence as an SSH recording. The file is the
 [Guacamole protocol](https://guacamole.apache.org/doc/gug/guacamole-protocol.html)
@@ -5135,10 +5135,10 @@ the audit trail. The download is the same audited `GET /api/recordings/{name}`
 as any recording.
 
 **Watching live.** *Work with Active Sessions* → **5** on an RDP/VNC session
-opens the desktop **view-only**. PAMv1 joins the operator's guacd connection
+opens the desktop **view-only**. PAMv2 joins the operator's guacd connection
 as a second, read-only user, so you see the current screen at once. You
 cannot type, click or paste into it — guacd is told the user is read-only
-(PAMv1 refuses to join through a guacd that cannot do that), and PAMv1 itself
+(PAMv2 refuses to join through a guacd that cannot do that), and PAMv2 itself
 forwards nothing from your browser but keep-alive. The operator's clipboard
 is not sent to you. The watch ends when the session does, and it is audited
 `session.monitor … mode:read-only`. From the API:
@@ -5154,11 +5154,11 @@ The token needs `read_audit`, lives 60 seconds, opens one watch and nothing
 else — every other endpoint refuses it. Watching is **replica-local**: the
 request must reach the replica hosting the session (a 404 says so).
 
-**Scanning desktop transfers (Phase 280).** Files and clipboard text that
+**Scanning desktop transfers.** Files and clipboard text that
 cross an RDP or VNC session in the portal can be checked by the same ICAP
 service as SFTP, and here the check **prevents** rather than detects. A
 desktop transfer is a stream of Guacamole instructions passing through the
-portal, so PAMv1 can hold the whole stream back, have it scanned, and only
+portal, so PAMv2 can hold the whole stream back, have it scanned, and only
 then let it through:
 
 ```bash
@@ -5191,7 +5191,7 @@ browser clipboard into the target; text copied in the target lands in the
 browser clipboard) and upload a file with **Ctrl+Alt+U**. A file the target
 places in the drive's Download folder is saved by the browser.
 
-### 9.3d Recording collections: the evidence for one case (Phase 295)
+### 9.3d Recording collections: the evidence for one case
 
 `read_audit` is all or nothing: its holder can replay every session ever
 recorded. That is right for your auditors and wrong for an incident
@@ -5264,7 +5264,7 @@ Things to know:
 - There is one permission, replay; a replay hands over what was recorded, so
   treat membership as you would a download.
 
-### 9.3e What is in a recording, without replaying it (Phase 296)
+### 9.3e What is in a recording, without replaying it
 
 An hour-long session is an hour to review. The summary answers the first
 questions in one call:
@@ -5312,7 +5312,7 @@ Read the result for what it is:
 - **`truncated: true`** means matching stopped after 8 MiB of output (the
   counts still cover the whole recording); `notable_truncated` that more
   than fifty lines matched.
-- **The rest of the session is listed too (Phase 297)**, in a `session`
+- **The rest of the session is listed too**, in a `session`
   block: its id, and every audit row that carries it, oldest first — the
   start, each exec command and file transfer, a supervisor watching,
   suspending or killing it, the recording stamp, the end — with a count per
@@ -5321,7 +5321,7 @@ Read the result for what it is:
   not mixed in. The block is absent for a recording made before the upgrade;
   it is `"truncated":true` if the session ran longer than 24 hours or wrote
   more than 500 rows. Desktop recordings and WinRM transcripts carry it too
-  (Phase 300).
+.
 - Only text has a content summary: SSH and telnet recordings, and WinRM,
   exec and Kubernetes transcripts. A desktop recording or a captured file
   returns the facts and no `content`.
@@ -5330,7 +5330,7 @@ Reading a summary discloses session content, so it needs `read_audit` and is
 audited as `session.summary` (with the file, its hash and how many lines were
 notable) before anything is returned.
 
-### 9.4 Supervising live sessions & command control (Phase 16)
+### 9.4 Supervising live sessions & command control
 
 Beyond after-the-fact recordings, a supervisor can **watch a session as it
 happens** and policy can **block a dangerous command mid-stream**.
@@ -5351,7 +5351,7 @@ The stream **ends when the session does** — completed or killed — so the por
 pane reports "session ended" rather than sitting silent; and watching an id
 that is not live is refused with 404 instead of subscribing you to a stream
 that will never speak. In a multi-replica deployment both calls are
-**cluster-wide** (Phase 55): the listing merges a shared inventory in which each
+**cluster-wide**: the listing merges a shared inventory in which each
 session names its hosting replica (`"replica"` in the JSON), and a watch request
 landing on the "wrong" replica still streams — the hosting pod relays the
 session's output over the store bus, only while someone is watching, and the
@@ -5361,7 +5361,7 @@ rather than hanging. A session unknown anywhere is refused 404 (with the bus
 down, the refusal wording falls back to "not live on this replica"); refused
 watches are audited (`session.monitor` with a `refused:` detail), so probing
 session ids leaves a trace. Deciding a **paused step-up** crosses replicas too
-(Phase 56): `GET /api/sessions/stepups` lists every replica's pauses (each row
+: `GET /api/sessions/stepups` lists every replica's pauses (each row
 naming its hosting `replica`), and a decision posted to the "wrong" replica is
 dispatched — sealed, like everything on the bus — to the one whose memory holds
 the pause. That path answers **202 Accepted** (dispatched, in the kill-switch's
@@ -5377,13 +5377,13 @@ through the clipboard audit and the recording.
 
 **Killing a session (HA).** `DELETE /api/sessions/{id}` terminates a live session.
 In a multi-replica deployment the session may be pinned to a different pod than
-the one that receives your request: since Phase 34 the kill is **broadcast across
+the one that receives your request: the kill is **broadcast across
 replicas** (Postgres `LISTEN`/`NOTIFY`), so it terminates the session wherever it
 is hosted — and the same cluster-wide broadcast backs the revoke cascade, vendor
 offboarding and the analytics auto-kill. The response is **204** when the session
 was on the replica you hit and **202 Accepted** when the kill was dispatched to
-the cluster. (Since Phase 55 live *monitoring* and session *listing* cross
-replicas too, over an interest-gated, sealed relay — and since Phase 56 so does
+the cluster. (Since PAMv1 Phase 55 live *monitoring* and session *listing* cross
+replicas too, over an interest-gated, sealed relay — and so does
 deciding a paused step-up, over a sealed decision bus in the same mold.)
 
 **Command control.** Point `PAM_COMMAND_DENY_FILE` at a file of regular
@@ -5405,14 +5405,14 @@ Enforcement covers every path where a discrete command is visible:
 | SSH `exec` (`ssh target "cmd"`) | The request is refused, never forwarded. |
 | Interactive **WinRM** command-loop line | The line is refused; the loop stays usable. |
 | **PostgreSQL** statement | A simple query is refused but the session stays usable; an extended/prepared statement fails closed. |
-| `POST /api/targets/{id}/winrm` | HTTP **403**; the command never reaches the host and the credential is never decrypted (Phase 38). |
-| Agent broker `ssh_exec` / `winrm_exec` | The tool call fails with the policy refusal, before any dial or decrypt (Phase 38). |
+| `POST /api/targets/{id}/winrm` | HTTP **403**; the command never reaches the host and the credential is never decrypted. |
+| Agent broker `ssh_exec` / `winrm_exec` | The tool call fails with the policy refusal, before any dial or decrypt. |
 
 The last two matter because the guard is one shared policy: an AI agent calling a
 brokered tool is held to exactly the patterns you wrote for your operators. Every
 refusal — whichever path — is audited `command.blocked` with the matched pattern.
 
-**Allow-listing (Phase 131).** Point `PAM_COMMAND_ALLOW_FILE` at a second file,
+**Allow-listing.** Point `PAM_COMMAND_ALLOW_FILE` at a second file,
 same format, to narrow every path above to ONLY the listed commands —
 Delinea's "Command Menus" is the closest commercial-PAM analogue. A deny-file
 match still wins even if the allow-file would also match the same command;
@@ -5451,7 +5451,7 @@ sensitive statement cannot run without supervisor approval must come from
 proxy deliberately embeds no SQL parser — that is a fixed design decision, and it
 is why the gate is regex-over-text rather than statement-aware.
 
-**SFTP file-transfer control (Phase 32).** SFTP is not caught by the command
+**SFTP file-transfer control.** SFTP is not caught by the command
 denylist — it rides its own SSH *subsystem* channel carrying a binary protocol.
 `PAM_SSH_SFTP` governs it independently:
 
@@ -5461,12 +5461,12 @@ denylist — it rides its own SSH *subsystem* channel carrying a binary protocol
 | `readonly` | Downloads work; any **upload, delete, rename, mkdir, chmod, or symlink is refused** with an SFTP permission-denied (`sftp.blocked`) — the target is never contacted for the write. |
 | `deny` | The SFTP subsystem is **refused outright** (`sftp.denied`); the operator keeps a shell but cannot transfer files. |
 
-This closes an otherwise **unaudited** file path: before Phase 32 the SFTP stream
+This closes an otherwise **unaudited** file path: before PAMv1 Phase 32 the SFTP stream
 passed through opaque. Note it governs SFTP specifically — `scp` run *inside* an
 interactive shell rides the unparsed PTY (as above); pair `readonly` with shell
 restriction for full containment.
 
-**Path policy (Phase 51).** The three modes govern the *operation*; they say
+**Path policy.** The three modes govern the *operation*; they say
 nothing about *which file*. `readonly` still lets an operator download
 `/etc/shadow` or a private key — often the transfer that actually matters. Point
 `PAM_SSH_SFTP_DENY_FILE` at a regex file (same format as the command deny file)
@@ -5491,7 +5491,7 @@ to gate by path:
 
 Patterns are regular expressions, not shell globs: write `\.pem$`, not `*.pem`.
 
-**Content capture (Phase 59).** Operation audit tells you a file moved; capture
+**Content capture.** Operation audit tells you a file moved; capture
 keeps **what** moved. With `PAM_SSH_SFTP_CAPTURE` set to `uploads`, `downloads`
 or `all`, every file transferred through the SFTP subsystem produces a `.sftp`
 artifact in the recording directory — a chunk log of the actual bytes with
@@ -5512,7 +5512,7 @@ Three behaviors to know before enabling it:
   unparsable. The same stance covers requests it cannot *account for*: an
   artifact that cannot be written, a request id reused while another is still
   in flight, `copy-data@openssh.com` (which copies inside the server, where no
-  bytes cross the proxy), and any `SSH_FXP_EXTENDED` operation PAMv1 does not
+  bytes cross the proxy), and any `SSH_FXP_EXTENDED` operation PAMv2 does not
   recognize. Each refusal is audited `sftp.blocked` with its reason.
 - **The cap refuses, it does not truncate.** `PAM_SSH_SFTP_CAPTURE_MAX_MB`
   (0 = unlimited) refuses data past the cap with a permission-denied — the
@@ -5525,7 +5525,7 @@ Three behaviors to know before enabling it:
   (base64 + framing, plus the seal). Budget the recording volume and set
   `PAM_RECORDING_RETENTION_DAYS`/`PAM_RETENTION_ARCHIVE_DIR` accordingly.
 
-**ICAP file-transfer scanning (Phase 143).** Content capture (above) keeps
+**ICAP file-transfer scanning.** Content capture (above) keeps
 what moved; ICAP scanning **inspects** it. `PAM_ICAP_URL` points at an ICAP
 RESPMOD service (`icap://host[:port]/service`) — a real AV/DLP gateway
 (c-icap, Symantec, McAfee, Forcepoint/Websense and similar all speak this
@@ -5569,7 +5569,7 @@ export PAM_ICAP_URL=icap://av-gateway.example:1344/respmod
   only inside the enclave is the expected shape here, not a cloud service.
 - **On SFTP this is detection.** Desktop transfers can be *blocked* before they cross; see *Scanning desktop transfers* in §9.3c.
 
-**Port forwarding (Phase 141).** An operator's `ssh -L` request is admitted
+**Port forwarding.** An operator's `ssh -L` request is admitted
 as a normal SSH proxy feature, scoped tightly: **only to the connected
 target's own host**, StrongDM's forwarding closed without the open-ended
 version real `ssh -L` gives a direct connection.
@@ -5589,7 +5589,7 @@ ssh -L 5432:localhost:5432 root@web-01@pam.example
   `ssh -L X:localhost:Y` form above is the common case, not an edge case.
 - **Any other host is refused before it is ever dialed** — `forward.refused
   reason:not-same-host` — closing what would otherwise be an SSRF pivot
-  into the target's own network using PAMv1 as the launch point.
+  into the target's own network using PAMv2 as the launch point.
 - **Three sessions never get it, regardless of `PAM_SSH_PORT_FORWARD`**: an
   **observer** session (`+observe`) — forwarding would be a full read-write
   data path wearing a read-only label; a session while
@@ -5607,7 +5607,7 @@ ssh -L 5432:localhost:5432 root@web-01@pam.example
   arbitrary forwarded application data the way there is for exec/SQL, the
   same honest limit interactive shells already have.
 
-**In-session step-up (Phase 30).** Where command control is a hard block, step-up
+**In-session step-up.** Where command control is a hard block, step-up
 is a **pause for a live human decision** — the session stays open. Point
 `PAM_DB_STEPUP_FILE` at a regex file (same format as the deny file); a matching
 **PostgreSQL** statement pauses (audited `db.stepup_required`, shown on the live
@@ -5627,11 +5627,11 @@ refuses it (`db.stepup_denied`) but leaves the session usable. **Listing** what 
 paused needs `read_audit` — the same gate as the live stream, so anyone who can
 watch can see it — but **deciding** needs `approve`: releasing a statement the
 policy flagged is an authorization, not an observation, so a read-only `auditor`
-is refused (Phase 39). For the agent broker, policy rules can
+is refused. For the agent broker, policy rules can
 also gate on an **amount** with the numeric comparators `gte`/`gt`/`lte`/`lt`
 (e.g. `when: { args.amount: { gte: 5000 } }` → `require_approval`).
 
-### 9.4a Per-user and per-role restriction rules (Phase 275)
+### 9.4a Per-user and per-role restriction rules
 
 Command control (`PAM_COMMAND_DENY_FILE` / `_ALLOW_FILE`) is one policy for
 everyone. A **restriction rule** belongs to a subject — a user, or a role
@@ -5654,14 +5654,14 @@ the session is admitted**, so a running session keeps the rules it started
 under and a new rule takes effect on the next one. Every match is audited —
 `restriction.notified` / `restriction.killed` with the rule and the quoted
 pattern, `sftp.size_limit` with the bytes and the limit — and a kill
-refusal reaches the operator as `PAMv1: session ended by a restriction
+refusal reaches the operator as `PAMv2: session ended by a restriction
 rule`. Size rules count bytes per file handle: the first write or read that
 crosses the limit is the one refused. Like command control, this is not a
 containment boundary: an interactive shell is never parsed, so a
 restriction covers the paths where a discrete command or transfer is
 visible — exec, WinRM, SQL, kubectl and SFTP.
 
-**Since the review of 274–280 (Phase 281):**
+**Since the review of 274–280:**
 
 - Every size rule in a direction applies. A `$filesize:>10m` notify rule and a
   `$filesize:>100m` kill rule both fire on a large upload; before, the smaller
@@ -5673,7 +5673,7 @@ visible — exec, WinRM, SQL, kubectl and SFTP.
 - Listing the rules needs `CapReadAudit` (auditors and admins), so the users
   a rule watches cannot read it.
 
-### 9.4b Mandatory live supervision (Phase 112)
+### 9.4b Mandatory live supervision
 
 Live monitoring (9.4) is opt-in: a supervisor *may* watch. `PAM_REQUIRE_LIVE_SUPERVISION`
 makes watching **mandatory** — an interactive SSH session will not proceed until
@@ -5708,7 +5708,7 @@ live session *after* dialing the target (see `internal/proxy`), so gating
 before dial would need a larger rework; they are left for a future phase. There
 is no per-target override: the flag is global, like `PAM_REQUIRE_RECORDING`.
 
-### 9.4c Sharing a live session (Phase 116)
+### 9.4c Sharing a live session
 
 Live monitoring (9.4) lets a supervisor watch; **session sharing** lets the
 operator **in** the session bring a second party into it — view-only, or
@@ -5745,7 +5745,7 @@ ssh -p 2222 join:7f3a9c...@pam.example
 # Password: <Carol's own PAM token — not the invite token>
 ```
 
-PAMv1 authenticates that password first — the same resolution an ordinary
+PAMv2 authenticates that password first — the same resolution an ordinary
 connection goes through — and a join needs a **full sign-in from an address
 Carol may connect from**: a session that has not given its second factor, an
 unfinished MFA enrolment and every single-purpose token are refused
@@ -5753,9 +5753,9 @@ unfinished MFA enrolment and every single-purpose token are refused
 so is a join from outside her own `ip_allowlist` or the deployment's
 `PAM_SOURCE_ALLOWLIST` (`reason:source-ip-not-allowed`,
 `source-network-not-allowed`). Those refusals come before the invite is read,
-so they do not spend it. Only then does PAMv1 check the invite: `invitee` must equal Carol
+so they do not spend it. Only then does PAMv2 check the invite: `invitee` must equal Carol
 (case-insensitive), and `kind` must be `internal` (an external invite redeemed
-this way is refused: *"PAMv1: this invite must be redeemed via its emailed
+this way is refused: *"PAMv2: this invite must be redeemed via its emailed
 link"*). `view_control` additionally needs Carol to hold `connect` herself. A
 join skips the ordinary connect-admission gates that are about the target
 (safe membership, grants, ticket, approval, device posture, on-call) by design — it "creates no new access," in the code's own
@@ -5765,7 +5765,7 @@ legitimately.
 **External invite — a QR code, redeemed on the web, never SSH.** With
 `kind:"external"` and an `email`, approval sends the guest a link **and an
 embedded QR code** pointing at `<PAM_PORTAL_URL>/share.html?token=...` — a
-page that needs no PAMv1 account at all. It calls
+page that needs no PAMv2 account at all. It calls
 `POST /api/share/redeem/{token}` once, consuming the token, to mint a random
 256-bit **guest key**; from then on it authenticates with that key as a query
 parameter — `GET /api/share/stream?key=...` for the live output (SSE) and,
@@ -5798,7 +5798,7 @@ curl -sX POST https://pam.example/api/sessions/<id>/share/kick -H "X-API-Key: $A
 In the console: **F6** on a live watch pane opens *Create share invite*; **F7**
 opens the invite-decision list for an approver.
 
-**Sharing a desktop (Phase 260).** The same invite shares a live RDP or VNC
+**Sharing a desktop.** The same invite shares a live RDP or VNC
 session. File it from *Work with Active Sessions* → **6** (F6 on the invite
 list); approval and the token are unchanged. Where it is spent differs:
 
@@ -5811,7 +5811,7 @@ list); approval and the token are unchanged. Where it is spent differs:
   the desktop in the browser.
 
 Both join the owner's guacd connection over `GET /api/share/desktop`. A
-`view_only` sharer is joined read-only (PAMv1 refuses a guacd that cannot do
+`view_only` sharer is joined read-only (PAMv2 refuses a guacd that cannot do
 that). A `view_control` sharer's keyboard and mouse reach the desktop; the
 owner and the sharer drive the same pointer, and nobody arbitrates. **The
 clipboard and file transfer are never shared** — in either direction, whatever
@@ -5830,7 +5830,7 @@ Three things worth knowing before you rely on this:
   surface `share-guest`).
 - **The guest key lives in memory, not the database, and is per-replica.** In
   a multi-replica deployment a join — internal **or** external — must land on
-  whichever replica actually hosts the session; unlike the Phase 55
+  whichever replica actually hosts the session; unlike the PAMv1 Phase 55
   live-monitor relay, sharing does not (yet) route across replicas. Behind a
   non-sticky load balancer, a join that lands on the wrong pod should simply
   be retried.
@@ -5841,12 +5841,12 @@ Three things worth knowing before you rely on this:
   `session.share_join_denied` · `session.share_ended` ·
   `session.share_kicked`.
 
-### 9.4d Suspending a live session (Phase 122)
+### 9.4d Suspending a live session
 
 Kill (9.4a) ends a session outright. **Suspend** freezes it instead — the
 operator's keystrokes stop reaching the target, the session stays open, and a
 later **resume** picks up exactly where it left off. It rides the same input
-mux Phase 116 built for session sharing, so it needs no new session-side
+mux PAMv1 Phase 116 built for session sharing, so it needs no new session-side
 plumbing — only a gate on the path from mux to target.
 
 ```bash
@@ -5865,7 +5865,7 @@ curl -s https://pam.example/api/sessions/<id>/suspend -H "X-API-Key: $KEY"
 
 - **The operator is told, not left to think the terminal hung.** The instant
   a session is suspended, its operator gets the same `Stderr`-banner notice
-  Phase 116 uses for join announcements — and another on resume. Freezing
+  PAMv1 Phase 116 uses for join announcements — and another on resume. Freezing
   input silently would look indistinguishable from a stuck connection.
 - **Idempotent.** Suspending an already-suspended session (or resuming an
   already-live one) is a no-op that still returns `true` — safe to retry, and
@@ -5882,7 +5882,7 @@ curl -s https://pam.example/api/sessions/<id>/suspend -H "X-API-Key: $KEY"
   `approve`.
 - **Audit vocabulary:** `session.suspended` · `session.resumed`.
 
-### 9.4e Session watermarking (Phase 137)
+### 9.4e Session watermarking
 
 Every session now carries a visible reminder of who is watching it, in the
 form the protocol actually supports:
@@ -5895,7 +5895,7 @@ form the protocol actually supports:
   a **one-time banner** written into the stream the moment the session
   starts, the same `Hub.Publish` mechanism a WinRM run's own live notices
   already use — so a supervisor watching live (§9.4) or replaying the
-  recording later (§9.3) sees exactly who was connected, without PAMv1
+  recording later (§9.3) sees exactly who was connected, without PAMv2
   needing to parse or reformat protocol-specific frames to show it.
 
 There is nothing to configure and nothing to enable — every new session
@@ -5917,9 +5917,9 @@ aid, not a decision.
   non-zero when unhealthy. The container images use it as their `HEALTHCHECK`
   because the distroless base has no shell or curl.
 
-### 9.5b Change tickets, checked when access is used (Phase 60)
+### 9.5b Change tickets, checked when access is used
 
-The ITSM gate (Phase 20) requires a change ticket on an access request and
+The ITSM gate requires a change ticket on an access request and
 validates it — by regex format (`PAM_TICKET_PATTERN`) and/or by asking your ITSM
 (`PAM_TICKET_VALIDATE_URL`). By default that check happens **once, when the
 request is filed**. An approval is then good for `PAM_APPROVAL_WINDOW_MIN`, and
@@ -5947,7 +5947,7 @@ Three operational points before enabling it:
   *before* the approval is consumed, so a single-use approval is not spent by a
   use the ITSM refused — no going back through four-eyes because your ticketing
   system had a bad minute.
-- **One cancelled change does not lock you out (Phase 60a).** If you hold
+- **One cancelled change does not lock you out.** If you hold
   several live approvals for the same target, each is checked in turn and the
   one that is admitted is the one whose ticket passed. A cancelled change
   refuses only the approval it belongs to; it neither hides a valid approval
@@ -5958,12 +5958,12 @@ Three operational points before enabling it:
   unaffected, so turning this on does not silently start requiring tickets; that
   is still `PAM_REQUIRE_TICKET`.
 
-### 9.6 Access certification campaigns (Phase 19)
+### 9.6 Access certification campaigns
 
 A **certification campaign** is the periodic "recertify or revoke who has access
 to what" review that SOX / ISO 27001 / NIS2 Art. 21(2) expect. Creating a
 campaign **snapshots the current access grants** — every target grant, every
-safe member, and (since Phase 175) every **AI-agent identity** — into reviewable
+safe member, and every **AI-agent identity** — into reviewable
 items; you then certify (keep) or revoke each, and a **revoke actually removes
 the underlying grant**.
 
@@ -5990,9 +5990,9 @@ curl -sX POST https://pam.example/api/campaigns/1/items/8/decision \
 curl -sX POST https://pam.example/api/campaigns/1/close -H "X-API-Key: $PAM_API_KEY"
 ```
 
-#### Non-human identities are reviewed too (Phase 175)
+#### Non-human identities are reviewed too
 
-Until Phase 175 a campaign covered only what humans hold. AI-agent identities
+Until PAMv1 Phase 175 a campaign covered only what humans hold. AI-agent identities
 hold brokered access to the same estate and were reviewed by nobody — and the one
 place an agent did appear (a target grant naming it) is stored with subject type
 `user`, so it was reviewed as though it were a person.
@@ -6007,7 +6007,7 @@ four months, owned by somebody who left, is exactly what this review is for.
 Safe-scoped campaigns skip agents: an agent is not a member of a safe, and
 padding a safe review with unrelated rows is how a review stops being finished.
 
-**Posture now covers agents too (Phase 180).** Device posture has been
+**Posture now covers agents too.** Device posture has been
 re-checked on every human connect and every authenticated REST call since Phase
 133; the AI-agent path was not covered, so an agent container reached the broker
 on a bearer token alone while an operator's laptop had to prove its health.
@@ -6029,7 +6029,7 @@ Three things to know before turning it on:
   knob off in that deployment.
 - **What it proves is narrower than it looks.** For a laptop your EDR system
   knows the device. For a workload, the webhook is answering about a *name*
-  PAMv1 verified cryptographically — not about the process holding the
+  PAMv2 verified cryptographically — not about the process holding the
   credential. Binding a credential to its process is workload attestation
   (SPIRE), which stays external. Read an agent posture answer as "the fleet
   manager believes this identity's workload is healthy", never as proof that the
@@ -6038,9 +6038,9 @@ Three things to know before turning it on:
 A refusal is audited `agent.posture_denied … reason:posture-check-failed` and
 returns the same 401 a bad bearer gets — the agent learns nothing from the reply.
 
-**Four-eyes says when it could not check (Phase 176).** The refusal is
+**Four-eyes says when it could not check.** The refusal is
 `owner == approver`, so an owner nobody holds — `caro1`, or `platform-team` —
-can never match, and the real owner can approve their own agent's call. PAMv1
+can never match, and the real owner can approve their own agent's call. PAMv2
 does not guess: the decision proceeds and the trail records
 `broker.approval.four_eyes_unverified` naming the owner. Set
 `PAM_BROKER_REQUIRE_KNOWN_OWNER=true` and that decision is refused instead (the
@@ -6050,17 +6050,17 @@ checking the flags below, or approvals for team-owned agents will start failing.
 **An owner nobody can offboard is flagged.** An owner is free text on both
 identity kinds, and the offboarding cascade matches it as a username *string* —
 so `caro1` instead of `carol` means deleting that human will never suspend the
-agent, while the row still reads as though somebody were accountable. PAMv1 does
+agent, while the row still reads as though somebody were accountable. PAMv2 does
 not refuse an owner it does not recognise (a team address or a service account is
 a legitimate answer), so it reports one instead: `owner_known` on
 `GET /v1/agents` and `GET /v1/agents/identities`, a red owner with a `?` on
 console menus 26 and F8, and a WARNING inside the campaign item where a reviewer
 is already asking the question. The check is **exact-case**, because every owner
-lookup in PAMv1 is: an agent owned by `Carol` while the user is `carol` is
+lookup in PAMv2 is: an agent owned by `Carol` while the user is `carol` is
 flagged, and it is right to flag it — deleting `carol` would not suspend that
 agent.
 
-#### Scope it, or nobody finishes it (Phase 68)
+#### Scope it, or nobody finishes it
 
 An unscoped campaign snapshots **every** grant and safe member in the estate. On
 anything past a demo that is a list of thousands nobody completes, and a review
@@ -6084,10 +6084,10 @@ its value missing are all **422** — never a silent widening to "everything",
 because a typo that quietly reviews the whole estate produces exactly the
 unreviewable campaign the scope exists to prevent.
 
-#### Repeat it, so it does not depend on remembering (Phase 68)
+#### Repeat it, so it does not depend on remembering
 
 `recur_days` makes a campaign the **anchor** of a recurring series: every N days
-PAMv1 opens a fresh campaign with the same name and scope, snapshotting access as
+PAMv2 opens a fresh campaign with the same name and scope, snapshotting access as
 it stands then. Recertification is a calendar obligation, and a control that
 needs somebody to remember a button lapses the first busy quarter.
 
@@ -6104,7 +6104,7 @@ curl -sX POST https://pam.example/api/campaigns -H "X-API-Key: $PAM_API_KEY" \
   worker is always on — there is no interval to configure and nothing to forget.
 - `recur_days` is capped at 366.
 
-#### Give each item an owner (Phase 69)
+#### Give each item an owner
 
 Work that is everyone's is nobody's. A campaign can name a **default reviewer**,
 stamped onto every item it snapshots, and any single item can be reassigned:
@@ -6129,10 +6129,10 @@ curl -s https://pam.example/api/campaigns/mine -H "X-API-Key: $REVIEWER_TOKEN"
 > any approver could reassign the item anyway. The **four-eyes** rule is the real
 > control here and is unchanged: you may not certify access you granted yourself.
 
-#### Nudge before it lapses (Phase 70)
+#### Nudge before it lapses
 
 Recertification lapses quietly: the campaign stays open, the items stay pending,
-and nothing happens until an auditor asks. Set a **due date** and PAMv1 nudges.
+and nothing happens until an auditor asks. Set a **due date** and PAMv2 nudges.
 
 - The first reminder fires **`PAM_CERT_REMIND_DAYS`** (default `7`, `0` disables, maximum `366` — outside that range the server refuses to start rather than reminding on every campaign at once)
   before the due date, then **daily** while items are pending.
@@ -6158,7 +6158,7 @@ closes it. The list names each campaign's scope and marks a repeating one in
 amber, since that is the row you must not close by accident — and must close on
 purpose to end the series.
 
-Three capabilities, deliberately split (Phase 39):
+Three capabilities, deliberately split:
 
 | Action | Capability | Who |
 |---|---|---|
@@ -6172,7 +6172,7 @@ The middle row is the point: a recertification is a *review*, so a dedicated
 decision is audited (`certification.item_certified` / `certification.item_revoked`),
 and the campaign itself is the point-in-time record for your evidence file.
 
-**Per-item four-eyes (Phase 46).** Every access grant records who created it,
+**Per-item four-eyes.** Every access grant records who created it,
 the campaign snapshot carries that creator (each item reads *"…, granted by
 X"*), and **certifying an item you granted yourself is refused** (403, audited
 `certification.decision_denied reason:four-eyes`) — the reviewer and the
@@ -6184,7 +6184,7 @@ bootstrap admin key is one actor (`bootstrap-admin`), so grants it created
 cannot be certified with it — mint a dedicated approver user for reviews (you
 should anyway).
 
-### 9.6c Recurring access requests (Phase 120)
+### 9.6c Recurring access requests
 
 `recur_days` on an access request works the same way it does on a
 certification campaign (§9.6, "Repeat it, so it does not depend on
@@ -6215,7 +6215,7 @@ curl -sX POST https://pam.example/api/access-requests/42/approve -H "X-API-Key: 
 - Runs under its own HA leader lock (`recur_days` is capped at 366, same as
   campaigns), on its own hourly worker — always on, nothing to configure.
 
-### 9.6d Magic-link approval (Phase 137)
+### 9.6d Magic-link approval
 
 An approver can delegate one specific decision — not their whole `approve`
 capability — to someone by email, the buildable half of BeyondTrust's
@@ -6239,7 +6239,7 @@ curl -sX POST https://pam.example/api/approval-invites/7/revoke -H "X-API-Key: $
 # → the link stops working even though its TTL hasn't expired
 ```
 
-- **The recipient never needs a PAMv1 account.** `approve.html` is
+- **The recipient never needs a PAMv2 account.** `approve.html` is
   unauthenticated — reached only by knowing the single-use token in the
   link — and shows the requester, target and reason before asking for a
   decision.
@@ -6265,9 +6265,9 @@ curl -sX POST https://pam.example/api/approval-invites/7/revoke -H "X-API-Key: $
   the existing `access.decision_denied`, for both the self-approval refusal
   above and an ordinary decision made through the link.
 
-### 9.7 Privileged threat analytics (Phase 23)
+### 9.7 Privileged threat analytics
 
-PAMv1 scores the audit trail into **behavioral risk** per actor, so a supervisor
+PAMv2 scores the audit trail into **behavioral risk** per actor, so a supervisor
 can see who is behaving abnormally — and optionally respond automatically. The
 scoring is deliberately **explainable**: every point traces to a named signal
 (break-glass use, blocked commands, authentication-failure bursts, off-hours
@@ -6289,7 +6289,7 @@ curl -s "https://pam.example/api/analytics/risk?min_level=high&window_min=1440" 
 The same view is in the console as **Risk analytics** (menu 18), with the
 minimum-level and window filters on-screen.
 
-**AI agents are scored too, since Phase 161** — before it they were not, at all.
+**AI agents are scored too,** — before it they were not, at all.
 An executed brokered tool call counts as *activity*, so an agent shows up under
 session velocity, peer-outlier comparison and new-target novelty exactly as a
 human does; a denied tool call, a refused approval and a quarantined agent that
@@ -6313,11 +6313,11 @@ is normal operation. Scoring it would put every agent you run permanently near t
 per-signal cap, and a detector that fires on every member of a class every day is
 one your team learns to scroll past. Off-hours remains a human signal.
 
-**A vault sweep (Phase 293).** Every other signal is about what an actor did
-*through* PAMv1. `vault_sweep` is about what left it: the number of **distinct
+**A vault sweep.** Every other signal is about what an actor did
+*through* PAMv2. `vault_sweep` is about what left it: the number of **distinct
 credentials** whose secret was handed to the actor as data in the window — a
 reveal (from the API, the console, the browser extension or an AI agent's
-`reveal_credential`), a checkout, or — since Phase 309 — the one-time code of
+`reveal_credential`), a checkout, or the one-time code of
 a TOTP credential, which is the second factor of the account it protects. Past the limit, each further credential
 scores fifteen points:
 
@@ -6344,13 +6344,13 @@ before turning either response on. It is detection, not a rate limit: the
 secrets revealed before the next pass have already left, so keep
 `PAM_REVEAL_DISABLED`, approvals and DoubleLock as the controls that stop one.
 
-**Minting standing access (Phase 304).** A stolen administrator session is
+**Minting standing access.** A stolen administrator session is
 revoked within the hour; the agent keys and the spare account it created in
 its first ten minutes still work. `access_minting` counts the **distinct
 identities** an actor issued a credential to in the window — a created user,
 a rotated user token, an AI-agent key, a registered workload identity, an
 application, a SCIM key, an endpoint agent's key or a vendor login (the last
-two since Phase 308). Past the limit, each further identity scores ten
+two). Past the limit, each further identity scores ten
 points:
 
 ```bash
@@ -6379,7 +6379,7 @@ a list to check — the audit trail (menu 10) filtered to that actor shows each
 anything not expected is revoked from menus 8 (users), 26 (AI-agent keys),
 15 (applications) and 29 (SCIM keys).
 
-**What a signal means, and what to do (Phase 305).** Each signal in a finding
+**What a signal means, and what to do.** Each signal in a finding
 carries a `theme` and an `attack` — the MITRE ATT&CK technique it is evidence
 of. The full reference is one request, or *Risk Analytics* → **F6** in the
 console (option 5 displays one signal):
@@ -6411,7 +6411,7 @@ were written against ATT&CK v17. In the OCSF export (`GET /api/audit/ocsf`), an
 `analytics.risk_flagged` finding carries the same techniques as
 `finding_info.attacks`, so a SIEM can group risk findings by technique.
 
-**Reviewing a finding (Phase 307).** A finding is recomputed on every read, so
+**Reviewing a finding.** A finding is recomputed on every read, so
 without a record the same expected spike is re-investigated by everyone who
 opens the screen. Anyone who can read findings can record their judgment of
 one — *Risk Analytics*, option **7**, or:
@@ -6445,12 +6445,12 @@ curl -sX POST https://pam.example/api/analytics/reviews -H "X-API-Key: $KEY" \
   that actor in the current window.
 - Each review is an `analytics.review` row in the audit trail — that row is the
   record; there is no separate table to back up or to edit.
-- **Several at once (Phase 312).** Type 7 on several rows, or send `actors`
+- **Several at once.** Type 7 on several rows, or send `actors`
   (up to 100) instead of `actor`: one status and reason, recorded once per
   finding at its own score. The list is checked whole first — if it names you,
   repeats an actor, or names one with no finding now, nothing is recorded.
 
-**Exporting findings (Phase 312).** Risk Analytics → **F9**, or
+**Exporting findings.** Risk Analytics → **F9**, or
 `GET /api/analytics/risk?format=csv` (same `window_min` / `min_level`), gives
 one row per finding and signal: score and levels, the signal's count and
 points, theme, ATT&CK technique, NIST 800-53 controls, meaning, the numbered
@@ -6483,14 +6483,14 @@ read endpoint's `?window_min=` is capped (at 7 days) so a single request can't b
 made to score the entire audit history. Leave auto-kill off until you trust the
 scores in your environment.
 
-### 9.8 Identity blast radius / CIEM (Phase 31)
+### 9.8 Identity blast radius / CIEM
 
 Where §9.7 scores *behavior*, this answers a **structural** question: if this
 identity were compromised, what could it actually reach? `POST /api/blast/analyze`
 (`read_audit`) runs a read-only analysis over a **normalized identity graph** you
 submit — no cloud credentials are involved and nothing is persisted. Producing
 the graph (from AWS `GetAccountAuthorizationDetails`, Okta, GitHub, Workspace…)
-is an **external ingester's** job; PAMv1 ships the engine, not the collector.
+is an **external ingester's** job; PAMv2 ships the engine, not the collector.
 
 ```bash
 curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/blast/analyze -d '{
@@ -6531,11 +6531,11 @@ rather than guessed, which also marks the path's remediation *needs-review*. A
 graph whose edge references an unknown principal is rejected fail-loud; requests
 are capped at 4 MiB. Every analysis is audited `blast.analyze`.
 
-### 9.9 What can this subject reach? (Phase 189)
+### 9.9 What can this subject reach?
 
 §9.8 asks the structural question about a graph you submit; this asks it about
 **PAMv1's own grants**, and it is the question an investigator actually starts
-with. Every grant lookup inside PAMv1 is target-indexed — "who may reach this
+with. Every grant lookup inside PAMv2 is target-indexed — "who may reach this
 target" — which is what the connect gate needs and the reverse of what a review
 needs. Answering the review's question used to mean opening every target in turn
 and working it out by hand.
@@ -6568,12 +6568,12 @@ curl -H "X-API-Key: $PAM_API_KEY" \
 The `via` values are the five ways access happens: `grant` (a direct target grant
 naming the subject or a role it holds), `safe` (membership of the safe the target
 sits in), `admin` (the built-in admin bypass), `unlimited_vault_access` (the
-named override for a personal safe, Phase 139) and **`open`** — the target has no
+named override for a personal safe) and **`open`** — the target has no
 grants at all, so any connect-capable principal reaches it. Read the `counts`
 first: "reaches 40 targets, 37 of them open" is a very different finding from 40
 grants somebody decided on, and a flat total hides it.
 
-**`blocked` is the other half of the answer** (Phase 191), and on a screen whose
+**`blocked` is the other half of the answer**, and on a screen whose
 red `open` rows are meant to be read as a finding it is the half that keeps the
 total honest. It lists every reason the subject cannot exercise this reach *right
 now* — facts about the subject, never about a target, so each applies to the
@@ -6586,7 +6586,7 @@ whole answer at once:
 | `key_disabled` | a static agent key revoked or suspended — what a certification campaign's revoke does to one |
 | `key_expired` | a static agent key past its `expires_at` |
 | `quarantined` | the identity is under the agent stop-switch; checked for **every** agent subject, including one no registry lists |
-| `not_enrolled` | an attested identity PAMv1 recorded on sight that nobody has claimed — **only when `PAM_BROKER_REQUIRE_ENROLLED_SVID` is on**, because with it off (the default) an unclaimed identity authenticates perfectly well and reaches every ungated target |
+| `not_enrolled` | an attested identity PAMv2 recorded on sight that nobody has claimed — **only when `PAM_BROKER_REQUIRE_ENROLLED_SVID` is on**, because with it off (the default) an unclaimed identity authenticates perfectly well and reaches every ungated target |
 | `budget_zero` | an agent key with an explicit per-day budget of **0** — a deliberate hard stop of no brokered calls at all, not an unset budget |
 | `quarantine_unknown` | the quarantine table could not be read, so whether this agent is stopped is unknown — reported rather than swallowed, because an empty `blocked` means "nothing stops this subject" |
 
@@ -6608,7 +6608,7 @@ Two things it deliberately does **not** do:
   worth having. Claim the identity (menu 26 → F8) to make it reviewable, and see
   `PAM_BROKER_REQUIRE_ENROLLED_SVID` to make claiming mandatory.
 - **A directory-authenticated identity (AD/LDAP/Entra/OIDC/SAML) returns 404.**
-  Its roles are decided by group mapping at login, so PAMv1 has nothing to
+  Its roles are decided by group mapping at login, so PAMv2 has nothing to
   evaluate between logins; answering with the built-in defaults would be
   inventing an identity. Local users and agent identities are reviewable this way.
 
@@ -6635,12 +6635,12 @@ entitlement.
 - **Rotate** the bootstrap `PAM_API_KEY` and any per-user tokens periodically; delete users who no longer need access.
 - **Least privilege on the network:** see the [ports & flow matrix](PORTS-AND-FLOWS.md) for the firewall/NetworkPolicy baseline. The database must be unreachable from operator and target zones.
 - **Upgrades that cross the vault format are breaking (pre-1.0).** The current token format is `v2:` with a per-credential AAD; there is no in-place migration from earlier ciphertext (older AAD, or the pre-GCM PKCS#11 wrap). A deployment that carries vaulted secrets across such a change must re-enter its credentials. Fresh installs are unaffected.
-- Transport/data hardening — native HTTPS, security headers, per-IP rate limiting, versioned migrations, and vault key rotation — shipped in [Phase 5](history/PAMv1-ROADMAP.md#phase-5--hardening-database-vault-transport-); enforce `sslmode=verify-full` to Postgres at deploy time.
+- Transport/data hardening — native HTTPS, security headers, per-IP rate limiting, versioned migrations, and vault key rotation — shipped in [PAMv1 Phase 5](history/PAMv1-ROADMAP.md#phase-5--hardening-database-vault-transport-); enforce `sslmode=verify-full` to Postgres at deploy time.
 - **Fail-closed controls to enable in production** (each off by default so the demo stays turnkey):
   - `PAM_REQUIRE_HTTPS` / `PAM_REQUIRE_DB_CLIENT_TLS` — refuse to start without TLS on the API and DB-proxy operator legs.
   - `PAM_DB_UPSTREAM_CA` (or `PAM_DB_UPSTREAM_TLS_VERIFY`) — verify the upstream PostgreSQL certificate so the injected DB credential can't be MITM'd; `PAM_SSH_KNOWN_HOSTS` does the same for SSH targets.
   - `PAM_REQUIRE_RECORDING` — refuse a session that cannot be recorded. Since
-    Phase 52c this covers **every** path to a target, not only the proxies: the
+    PAMv1 Phase 52c this covers **every** path to a target, not only the proxies: the
     SSH proxy, the WinRM proxy, the PostgreSQL proxy, the in-portal RDP viewer
     (needs `PAM_GUACD_RECORDING_PATH`) and the REST WinRM endpoint (needs
     `PAM_RECORDING_DIR`). The check runs *before* anything happens on the target,
@@ -6668,220 +6668,10 @@ entitlement.
 | `PAM_MASTER_KEY is required` at startup | Env var unset — generate with `-genkey`. |
 | Portal shows empty panels for a non-admin | Expected: panels the role can't read stay empty (403s are tolerated). |
 | `SSO FAILED: NAME_TAKEN` | Another OIDC subject already signed in under this name (`login.failed reason:name-held-by-another-subject`). If it is the same person with a new account at the provider, release the name: `GET` then `DELETE /api/sso-subjects/{id}` (§7.2). If it is not, somebody gave themselves another person's name. |
-| `SSO FAILED: INVALID_NAME`, or `403 this account's name cannot be used with PAMv1` at sign-in | The name the directory or the provider signs this person in under has a colon or a control character, or is one PAMv1 acts under itself (`system`, `break-glass`, …). The audit row is `login.failed reason:invalid-name`. Change the attribute at the provider (§5, the naming rule). |
+| `SSO FAILED: INVALID_NAME`, or `403 this account's name cannot be used with PAMv1` at sign-in | The name the directory or the provider signs this person in under has a colon or a control character, or is one PAMv2 acts under itself (`system`, `break-glass`, …). The audit row is `login.failed reason:invalid-name`. Change the attribute at the provider (§5, the naming rule). |
 
----
-
-## History of this document
-
-This is the account that used to open the page: what the document reflects, phase by phase, in the order it was written. It is kept whole; the page now starts with its subject.
-
-<details>
-<summary>The full account</summary>
-
-through the AI-agent access broker (13, completed in 27), the PostgreSQL database session proxy (15), live monitoring + command control (16), safes + dependent-account propagation (17), optional CyberArk Conjur secret sourcing (18), access certification campaigns (19), the ITSM/ticketing gate (20), richer approval workflows (21), Zero Standing Privilege via ephemeral SSH certificates (22, extended to operator-issued certs in 28), privileged threat analytics (23), the Conjur-style application-secrets API (24), console parity (25: 5250 screens for safes, campaigns, risk analytics, and a live session viewer), recording playback + one-time access (26), the third-party vendor access gate (29, §7), in-session step-up (30, §9.4), the identity blast-radius / CIEM engine (31, §9.8), SFTP and RDP clipboard control (32–33, with per-file SFTP content capture in 59), the cluster-wide kill-switch (34), audit→SIEM forwarding (35), retention (36), the SQL Server and VNC connectors (53–54), cluster-wide live monitoring (55), searchable session recordings (110), mandatory live supervision (112, §9.4b), a live NIS2 compliance report (114, §9.2b), live session-sharing (116, §9.4c), a per-user CIDR source-address allowlist (118, §7), recurring access requests + configurable password policy + checkout extension (120, §7 and §9.6c), suspend/resume for a live session (122, §9.4d) FIDO2/WebAuthn as a second MFA factor (124, alongside the existing TOTP section), selectable console color themes (126, keyboard-first, client-only — **F2** cycles green/amber/slate), authenticated post-login account discovery (128, returning to the original CyberArk/Wallix research backlog now that the Wallix-weighted plan is closed), and Zero Standing Privilege extended to PostgreSQL via ephemeral roles (129 — RDP has no equivalent, a confirmed guacd/FreeRDP protocol limitation; SQL Server deferred, needs a new TDS client-response reader), and an optional command allow-list narrowing every command-control path to a named set (131, §9.4), and device-aware access control — a live EDR-posture webhook plus an optional reverse-proxy client-certificate binding, both re-checked on every connect and every authenticated call (133, §7), and DoubleLock — a second, named-holder password additionally required to reveal or check out a credential, kept deliberately outside the KEK so `-rotate-kek` needs no special case for it (135, §6), and magic-link access-request approval plus session watermarking (137, §9.4e and §9.6d), and personal/private safes — a safe marked personal replaces `CanConnectTarget`'s unconditional admin bypass with a narrow, named `unlimited_vault_access` capability, loudly audited when used (139, §6), and same-target-only raw TCP port-forwarding — a client `ssh -L` request is admitted only to the connected target's own host, any port, closing what would otherwise be an SSRF pivot (141, §9.4), and ICAP-based scanning of SFTP transfers — a finalized upload/download is submitted whole to an AV/DLP gateway, detection only since the file has already reached its destination by the time a whole-object scan can complete (143, §9.4), and generic file-attachment secrets — a `file` secret type for license keys, cert bundles and short documents, size-capped before it is ever vaulted (145, §6), and browser-extension password autofill — a real Manifest V3 extension calling the existing reveal route with a narrowly-scoped token refused everywhere else (147, §6), and SCIM 2.0 push-based user provisioning — `/scim/v2/Users`, authenticated by a new non-human SCIM client key, deactivation that actually cuts the user's own local token, complementing the existing pull-based identity reconcile (149, §7) — and the AI-agent broker's own lifecycle and visibility work — an agent identity that can be suspended, expired or quarantined (159, §7a), and agent behaviour that is finally scored by the risk engine and reconstructible as a run (161, §7a and §9.7) — plus the hardening passes: an HMAC-chained audit trail with signed checkpoints (§9.2), revocation that terminates live sessions (§7), verified upstream-DB TLS, and per-IP auth throttling on every surface (§4). The console is keyboard-first. See the [ROADMAP](history/PAMv1-ROADMAP.md).
-
-</details>
-
-## 12. Change log
+## Change log
 
 | Date | Change |
 |---|---|
-| 2026-12-05 | **The page starts with its subject.** The account of what each phase added, which had grown into one paragraph at the head of the page, is kept whole under *History of this document*, just above this table. Nothing was removed. |
-| 2026-12-05 | **Blast radius: its limits.** §9.8: the hop limit, the findings limit and its flag, and the refusal of a graph too dense to analyse in one request. |
-| 2026-12-05 | **An application's grant: who may undo it.** §7.5 *Application-secrets API*: revoking a grant or changing its alias needs the same access to the credential as making it. |
-| 2026-12-05 | **An OIDC name belongs to the subject that signed in under it first.** §7.2 *OIDC single sign-on*: the pin, the two calls that list and release a held name, what it does not cover (SAML, names in dispute before the update). §11: `NAME_TAKEN`. |
-| 2026-12-05 | **An invite's address must be one bare address.** §9.4c and §9.6d: the email of an external share invite and of a magic-link approval invite is validated when the invite is made (`422`), because it becomes the actor of what the holder does; an internal `invitee` follows the naming rule. |
-| 2026-12-05 | **The browser extension fills only for a person, on the mapped site, over https.** §6 *Browser-extension password autofill*: the four conditions, and that an http mapping must be re-entered with `http://`. |
-| 2026-12-05 | **Sections 5 to 7 are grouped by subject, each with an overview.** Nothing was rewritten and every link still lands: subsections were moved whole. §5 now holds everything about a kind of target (Windows, desktops, databases, telnet, Kubernetes, endpoint agents, session probes, the in-portal terminal, host keys), which had sat under §6 and §7. §6 holds everything about a credential, now with both zero-standing-privilege kinds, credential groups and dependent accounts. §7 is in five parts: 7.1 people and roles, 7.2 signing in, 7.3 who may reach what, 7.4 approvals and reasons, 7.5 vendors, AI agents and applications. Each of the three opens with what the thing is and a diagram: the door each protocol comes in through, what can happen to a credential and what the trail says, and how a sign-in becomes a principal. Seven section numbers in the configuration table pointed at the wrong section and are corrected; earlier rows of this log name sections as they were numbered when written. One line of a code sample had been sitting in the middle of this table since Phase 187, which ended the table there for anyone reading it rendered: it is back in the DoubleLock sample it was written for. |
-| 2026-12-05 | **A person's name: one rule, sign-ins included; and who a single sign-on user is.** §5: nobody is called what PAMv1 acts under, and a name that arrives by signing in is held to the naming rule. §7.2 *OIDC single sign-on*: which claim names a person, and what to require of the provider. §11: `INVALID_NAME`. |
-| 2026-12-05 | **Joining and observing are held to what a session is held to.** §9.4c: a join needs a full sign-in (second factor given) from an address the invitee may connect from, and says which refusal is which. §7: an observer session keeps the target's rights. |
-| 2026-12-05 | **Four diagrams.** §1: how a session is admitted, the gateway's checks in the order the code makes them. §6: the life of a checkout lease. §8: a quorum unseal. §9: what ends up as evidence and where it lives. |
-| 2026-12-05 | **Four-eyes ignores how a name is spelled; a local name is taken whatever its capitals.** §7: the requester-is-not-the-approver rules compare people, not text; creating a user whose name differs from an existing one only in case is a `409`; a name with a space at either end is a `422`. |
-| 2026-12-05 | **A lock, a deactivation and a deny rule bind a person whatever the capitals of their row.** §7: the table of what is matched ignoring case (everything that refuses) and what is matched exactly (everything that admits). |
-| 2026-12-05 | **Find it by what you are doing.** Under *Contents*: every subsection of the guide, once, grouped by the task it serves rather than by the section it happens to sit in (ten groups). Nothing was moved or renamed, so every existing link still lands. |
-| 2026-12-05 | **A checkout during a rotation waits.** §7: a checkout or check-in that arrives while the same credential is being rotated for a lease answers `503` with `Retry-After`. |
-| 2026-12-05 | **`credential.use`: every use of a vaulted credential against a host, recorded first.** §7: one row, written before the secret is opened, for a brokered WinRM command, a Kubernetes operation, a desktop, a rotation and its checks, a reconcile, an account scan and a forensics pull; each refuses with `503` (reconcile: `"status":"refused"`) when it cannot be written. It replaces the two start actions of 2026-12-04. |
-| 2026-12-05 | **One account is one user, however its name is typed.** §6: a RADIUS or directory sign-in is named in lower case without surrounding spaces whatever was typed, so a second factor, grants and restrictions follow the account. **On upgrade**, a RADIUS user who enrolled a factor under a spelling with capitals must enrol again (`SELECT username FROM mfa_enrollments WHERE username <> lower(btrim(username))` lists them). |
-| 2026-12-05 | **RADIUS: the server must answer with a Message-Authenticator.** §6: every request is signed with one, every answer's is verified, and an answer without one is refused (CVE-2024-3596); `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false` is the opt-out for a server that cannot send it. |
-| 2026-12-05 | **Secrets recorded before use; a lease that outlives a failed rotation.** §7: rotation, reconcile and account discovery write their start to the audit trail before opening the vaulted secret and refuse (`503`, or `"status":"refused"` for reconcile) when they cannot; a check-in whose rotation fails is refused and keeps the lease open, and an expired lease is retried by the sweep until its secret is rotated (`credential.checkin_rotate_failed … lease:kept-open`). |
-| 2026-12-03 | **Phase 315 (Idira, shared secrets).** §7: *Accounts that share a secret: credential groups*. |
-| 2026-12-02 | **Phase 314 (Workload Credentials).** §4 and §7: several trusted workload issuers, `oidc_issuer` on a binding. |
-| 2026-12-02 | **Phase 313 (Pathfinder 26.09).** §4 and §7: `PAM_SOURCE_ALLOWLIST`, the allowlist for the whole deployment. |
-| 2026-12-02 | **Phase 312 (Insights 26.11).** §9.7: reviewing several findings at once; exporting findings as CSV with their remediation. |
-| 2026-12-02 | **Phase 311 (Tier 13).** §7 workload identity: GitHub's two subject forms (copy from a token), the pull-request warning. §9.2c: the ninth hygiene check, `workload_binding_unpinned`. |
-| 2026-12-02 | **Phase 310 (the audit, completed).** §7: a delegate cannot end the sessions of an identity with no login or local account. |
-| 2026-12-02 | **Phase 309 (the audit, continued).** §7 DoubleLock: the console's second-password screen. §9.7 and §4: `vault_sweep` counts one-time codes of TOTP credentials. |
-| 2026-12-02 | **Phase 308 (an audit of Tiers 11 and 12).** §7: the certificate door in the justification table and in the operator-certificate section; DoubleLock on the TOTP code and never to an agent or application; a delegated user-admin and other people's logins. §9.7: `access_minting` counts endpoint agents and vendor logins. |
-| 2026-12-01 | **Phase 307 (reviewing a finding).** §9.7: *Reviewing a finding* — the four statuses, what a review does and does not change, staleness and expiry, `POST /api/analytics/reviews`, option 7 on Risk Analytics. |
-| 2026-12-01 | **Phase 306 (hygiene report).** §9.2c: *Hygiene of the privileged accounts* — the eight findings, what an administrator is, what `not_judged` means; and one limit of the unused report written down (a token sign-on writes no sign-in row). |
-| 2026-12-01 | **Phase 305 (signal reference).** §9.7: the table of signals with theme, ATT&CK technique, NIST controls and response eligibility; `GET /api/analytics/signals`; the console's F6; `finding_info.attacks` in the OCSF export. |
-| 2026-12-01 | **Phase 304 (minting standing access).** §9.7: the `access_minting` signal, its score table, what it counts and excludes, and what to do when it fires; §4: `PAM_ANALYTICS_MINT_LIMIT`. |
-| 2026-12-01 | **Phase 303 (workload identity for applications).** §7 *Workload identity instead of a key*: `PAM_APP_OIDC_ISSUER` / `_AUDIENCE` / `_JWKS_URL`, binding an application to an `oidc_subject`, what is checked on a token and why the audience matters; §4 gains the variables. |
-| 2026-12-01 | **Phase 302 (secret history, with revert).** §7 *Undoing a rotation*: `PAM_SECRET_VERSIONS`, listing and restoring a kept version, what `verified` means, and the DoubleLock and key-rotation behaviour; §4 gains the variable. |
-| 2026-12-01 | **Phase 301 (a justification before connecting).** New §7 subsection: `require_reason` on a target and `PAM_REQUIRE_CONNECT_REASON`, how each door gives a reason, which doors cannot and refuse, and what to check before turning it on; §4 gains the variable. |
-| 2026-12-01 | **Phase 300 (session ids for API-hosted sessions).** §9.2 and §9.3e: portal desktops, REST WinRM runs, brokered execs and Kubernetes operations carry `session:<id>` on their rows as proxied sessions do. |
-| 2026-12-01 | **Phase 298 (TOTP credentials).** New *One-time-code secrets* section: the `totp` secret type, `POST /api/credentials/{id}/totp`, why the seed is never returned, and that data-only credentials (`file`, `totp`) are never used to connect. |
-| 2026-12-01 | **Phase 297 (a session id on the trail).** §9.2: proxy rows end with `session:<id>` (check SIEM rules anchored on the end of a detail); §9.3e: the summary's `session` block. |
-| 2026-12-01 | **Phase 296 (the summary of a recording).** New §9.3e: `GET /api/recordings/{name}/summary`, what each field means, and how to read `notable` — the command deny list run over a recording after the fact. |
-| 2026-12-01 | **Phase 295 (recording collections).** New §9.3d: giving named people the recordings of one case without `read_audit` — managing (both capabilities), what a member gets, the single refusal, expiry and pruning. |
-| 2026-12-01 | **Phase 294 (one login at a time).** §7: end a single login by id (`DELETE /api/login-sessions/{id}`), what the new `remote` / `user_agent` columns are worth, and the self-service view (menu 38). |
-| 2026-12-01 | **Phase 293 (vault-sweep detection).** §9.7: the `vault_sweep` signal, its score table, what it excludes and why it may drive the automated response; §4: `PAM_ANALYTICS_SWEEP_LIMIT`. |
-| 2026-12-01 | **Phase 292 (rotation pre-validation).** Dependent accounts: `PAM_ROTATE_PREVALIDATE` checks every consumer before a rotation and refuses it with `424` if one is not ready, with a table of reasons; a consumer's update that the host refused is `credential.dependency_failed reason:command-exit`, no longer audited as done. |
-| 2026-11-22 | **Phase 290 (the repository audit).** Approvals: a magic link counts as its creator's approval. §4: `PAM_TRUSTED_PROXY_HOPS` reads every `X-Forwarded-For` line and also feeds the IP allowlist. §7: update, lock, unlock and delete take the guard rotation had. §9.3: purge verifies the whole archive and refuses a failed export; recording transfers run under a two-hour deadline. |
-| 2026-10-17 | The dependent-account and restriction-rule sections name their list and delete routes (`GET`/`DELETE /api/credentials/{id}/dependencies`, `GET`/`DELETE /api/restriction-rules`), which only the generated diagrams doc listed. |
-| 2026-10-17 | §4 gains the four variables it never mentioned: `PAM_SECRETS_PROVIDER`, `PAM_ANALYTICS_BASELINE_DAYS`, `PAM_ANALYTICS_AUTO_STEPUP` and `PAM_REQUIRE_TARGET_GRANT`. The `.env.example` it points to for full descriptions now lists every variable, as it claims (53 had been missing), and the Kubernetes ConfigMap/Secret pair matches it (about 90 had been missing). |
-| 2026-10-17 | **Air-gap: `PAM_TICKET_URL` joins the gate, and the documented list catches up.** The ServiceNow/Jira connector egresses like the ITSM webhook but was missing from `airGapConflicts`; it is refused under `PAM_OT_AIRGAP` unless allowed. The list here now matches the code's (posture, on-call, Slack, ICAP and the report digest were missing). |
-| 2026-10-17 | **A route that does not exist.** The PostgreSQL proxy example said to add the credential with `POST /api/targets/{id}/credentials`; it is `POST /api/credentials` with `target_id` in the body. |
-| 2026-10-17 | **Two variable names corrected.** `PAM_REQUIRE_LIVE_SUPERVISION` (the guide said `PAM_REQUIRE_SUPERVISION`) and `PAM_SSH_SFTP=deny` (it said `PAM_SSH_SFTP_MODE`); setting either wrong name did nothing. |
-| 2026-10-17 | **PostgreSQL 18.** The docker-compose stack bundles PostgreSQL 18 (was 17); 17 and 18 are the recommended versions, 14+ still works. **Terraform `hashicorp/kubernetes` 3.x.** §3.5: the module needs Terraform 1.8+, uses the provider's `_v1` resource types, and state from an earlier version is migrated once (the namespace by a `moved` block, the Secret, Deployment and Service by `state rm` + `import`). |
-| 2026-10-08 | **Phase 283 (recording archives).** §9.3 *Portable recording archives*: export by user/target/protocol/window, the manifest, import and its imported verdict, purge from the exporting deployment only. |
-| 2026-10-08 | **Phase 281 (review of 274–280).** "Since the review" notes in §5.1, the telnet section, the approval-depth section, §9.1a, §9.2c, §9.3c and §9.4a: what changed in behaviour and why. |
-| 2026-10-07 | **Phase 280 (desktop ICAP).** §9.3c *Scanning desktop transfers*: holding file and clipboard streams for ICAP, outcomes, audit and alerts, the viewer's Ctrl+Alt+V and Ctrl+Alt+U; the SFTP ICAP note no longer says desktops are unscanned; env row. |
-| 2026-10-07 | **Phase 279 (telnet and scenarios).** New subsection *Telnet targets and startup scenarios*: the cleartext opt-in, connecting, the scenario syntax, the SSH scripted first step, what is hidden and audited, the secret's lifetime; env row `PAM_TELNET_ENABLED`. |
-| 2026-10-07 | **Phase 278 (inventory CSV).** §5.1 new subsection: the five classes, their capabilities and references, import semantics (create only, per-row results, all-or-nothing parsing), what is never exported. |
-| 2026-10-07 | **Phase 277 (reporting).** §9.2c new subsection: the unused and connection reports, the CSV, the critical-target flag and its alert, the daily digest; env row `PAM_REPORT_DIGEST_TO`/`_HOUR`. |
-| 2026-09-22 | **Phase 276 (banners).** §9.1a new subsection: the login banner and the session notice, where each is shown, the desktop acknowledgement, per-language variants; env row. |
-| 2026-09-22 | **Phase 275 (restriction rules).** §9.4a new subsection: per-user/per-role rules, the fields, kill vs notify, SFTP size rules, admission-time loading, what a match looks like. |
-| 2026-09-22 | **Phase 274 (approval depth).** §9 new subsection *Approver comment, granted duration, cancel and timeout*; env rows `PAM_APPROVAL_TIMEOUT_MIN`, `PAM_APPROVAL_COMMENT_REQUIRED`. |
-| 2026-09-22 | **Phase 272 (host-key pins).** §6 new subsection *Host keys pinned on first contact*: the tofu/strict/off modes, what a mismatch looks like, resetting a pin (Targets → 12, F6), the scope (proxied SSH; not rotation/discovery, not RDP). Env row `PAM_SSH_HOST_KEY_CHECK`; the `PAM_SSH_KNOWN_HOSTS` row no longer says trust-any. |
-| 2026-09-22 | **Phase 271 (probe metadata).** §6 *Windows session probes*: rule actions (`kill`/`notify`) and the per-session `.probe.log` metadata artifact — what it records, how it is sealed and chained, where it lists and searches. |
-| 2026-09-22 | **Phase 270 (sub-protocol rights).** §6 new subsection: the nine rights, on a target and on a grant, deployment switches as ceilings, what a refusal looks like; four new env rows. |
-| 2026-09-22 | **Phase 269 (RADIUS).** §6 new subsection *RADIUS login or second factor*: the two modes, role mapping from `Class`, the challenge prompt, fail-closed on a down server, the env block. |
-| 2026-09-22 | **Phase 266 (Windows session probes).** §6 new subsection: `pam-agent` in probe mode inside an operator's RDP session — telemetry (menu 34; *Work with Active Sessions* → **8**), block rules (F10), End process (option 4), the same-permissions-as-the-user posture, setup as a logon-triggered task. `PAM_ENDPOINT_AGENTS_ENABLED` row: also enables probes. |
-| 2026-09-17 | **Phase 264 (the review of 250–262).** §Credential-level grants: operator certificates and management credentials are now credential-scoped too, and a scope refusal spends nothing. §9.4c: a kick reaches every connection of a share, an internal invitee's desktop key follows the user's standing, and suspend (§9.4d) now freezes a desktop — *Work with Active Sessions* → **7**. Retention prunes every recording kind. |
-| 2026-09-17 | **Phase 262 (image digests).** §3 Helm: pin by `image.digest` and where each release's digest is recorded; the `helm install` example passes `secret.create=true`, which the chart requires. |
-| 2026-09-17 | **Phase 260 (share a live RDP/VNC session).** §9.4c gains the desktop case: where an internal invitee and an external guest redeem, read-only vs keyboard-and-mouse, the clipboard and files never shared, roster and kick. |
-| 2026-09-17 | **Phase 258 (live watching and in-portal replay of RDP/VNC sessions).** New §9.3c: the portal's own `.guac` recording (sealed, hashed, capped, audited), the desktop player, the read-only watch and its token. |
-| 2026-09-17 | **Phase 256 (level-tiered and direct-manager approval).** New §9 subsection: ordered approval chains on a target or safe, the tier grammar, the direct manager on a user (API and SCIM), how a decision walks the chain, the manager-tier refusal at creation, and what the console shows. |
-| 2026-09-16 | **Phase 254 (in-portal SSH terminal).** New §9 subsection *In-portal SSH terminal*: what it is (a proxy session, opened by the API server as an SSH client on the operator's behalf), the terminal token's three rules (one target and one use; loopback only; recorded under the operator's address), MFA, audit, the loopback requirement on `PAM_SSH_ADDR`. |
-| 2026-09-16 | **Phase 252 (credential-level grants).** New §7 subsection *Credential-level grants*: scoping a grant to one credential, the 422/409 rules, that a scoped grant still gates the target, and which doors read it. |
-| 2026-09-16 | **Phase 250 (target labels and label rules).** New §7 subsection *Target labels and label rules*: labels on a target, the selector grammar, allow and deny rules, the three things to know before writing a deny (deny binds administrators — break-glass excepted; deny never gates; relabelling is revocation), routes, audit and the console menu. |
-| 2026-09-16 | **Phase 248 (the review of 240–247).** §7 *Safe permission sets* gains the delegation ceiling (a `can_manage` member grants only what its own live membership carries, and a membership manages only while it is live) and §7 *Identity lock and token expiry* the rotation guard (you cannot rotate the token of an identity whose capabilities you do not hold). The per-session-MFA subsection states the browser-extension limit and its new refusal reason. |
-| 2026-09-15 | **Phase 246 (safe permission sets).** New §7 subsection *Safe permission sets* — `use` / `retrieve` / `approve` on a membership, the default and the upgrade, what a scoped approver can and cannot decide, the audit details. |
-| 2026-09-15 | **Phase 244 (per-session MFA).** §4 gains `PAM_SESSION_MFA`; new §7 subsection *Per-session MFA* — the three policy sources, what the gate covers and what it does not, the SSH prompt and the ticket (TOTP / recovery / WebAuthn, single-use, two minutes, one target), the audit actions and refusal reasons. |
-| 2026-09-03 | **Phase 242 (identity lock and token expiry).** §4 gains `PAM_USER_TOKEN_TTL_HOURS`; new §7 subsection *Locking an identity and rotating its token* — the lock and unlock calls, what a lock stops, `until`, rotation and per-user token TTLs, the audit actions, the console options. |
-| 2026-09-03 | **Phase 240 (session lifetime, grant expiry and time frames).** §4 gains `PAM_SESSION_MAX_MIN` / `PAM_SESSION_IDLE_MIN`; new §7 subsection *Grant lifetime: expiry and time frames* — the `expires_at` / `time_frame` fields on grants and safe memberships, the frame grammar, what a bounded grant does at connect time, the per-session deadline and the expiry sweep. |
-| 2026-09-03 | **Phase 238 (the review of 236/237).** Slack chat-ops section: a Slack decision's audit rows are attributed to the linked PAMv1 user (they carried actor `unknown`), and the Slack ack is complete on the wire before the follow-up (Slack's 3-second budget is now actually met); the section now states which gates a click passes (posture, on-call) and which cannot apply (IP allowlist, enrolled device), and that buttons posted before 0.65.0 must be re-notified. |
-| 2026-09-02 | **Phase 236 (the review of 232–235).** Slack chat-ops section gains the **identity mapping** step: a button click is only honoured from a Slack member whose id is linked to an active PAMv1 user holding `CapApprove` (`slack_user_id` on `POST`/`PUT /api/users`, console Add/Change User), and the decision is made as that PAMv1 identity — so four-eyes and two-person floors hold from Slack exactly as they do from the API. Refusals now reach the clicker as an ephemeral Slack message. |
-| 2026-09-01 | **Phase 234 (Slack chat-ops access-request approval).** New §7 subsection with Slack App setup steps: `PAM_SLACK_WEBHOOK_URL` (Incoming Webhooks) and `PAM_SLACK_SIGNING_SECRET` (verifies the interactivity callback), required together. Console menu Work with Access Requests gains option 8=Notify Slack. |
-| 2026-08-31 | **Phase 232 (on-call/schedule-aware access gating).** New §7 subsection: `PAM_ONCALL_ATTEST_URL`, the same webhook shape as live device posture, checked on every connect and every authenticated call. Human operators only — never extended to the AI-agent broker, since "on call" describes a shift a non-human identity does not have. Off by default. |
-| 2026-08-27 | **Phase 226 (the MCP revision negotiated, not pinned).** The AI-agent broker section now says which protocol revisions the MCP endpoint negotiates (2024-11-05, 2025-03-26, 2025-06-18), that batches are accepted and an unsupported `MCP-Protocol-Version` header is refused, and that the transport is HTTP+SSE — Streamable HTTP is not offered. Nothing to configure. |
-| 2026-08-27 | **Phase 224 (the trust bundle follows the file).** The SPIFFE section now says the trust-domain JWKS is re-read when it changes — every 30 seconds and on an unknown key id — so a SPIRE key rotation no longer needs a restart, and that a broken rewrite keeps the last good bundle and is logged under `service=svid`. Nothing to configure. |
-| 2026-08-27 | **Phase 222 (a resume token bound to its collector).** "Approving a parked call" now says that only the agent that parked a call can collect its result: the single-use resume token is bound to that agent's identity (key row id or SPIFFE ID), and any other presenter — even one holding the token and the call id — gets the answer a bad token gets. Nothing to configure; migration `0051` applies on startup, and a token minted before the upgrade keeps spending for its remaining TTL. |
-| 2026-08-27 | **Phase 219 (the budget becomes a compare-and-spend).** The `PAM_BROKER_BUDGET_PER_DAY` and `PAM_BROKER_MAX_CALLS_PER_TOKEN` rows now say the limit holds under a burst: the gate writes a reservation at the instant of its decision, so calls arriving together cannot all pass on the same count; a call the policy refuses, or an approver denies, gives its slot back. Also new behaviour to know when running agents near their limits: **a call parked for approval holds a budget slot while it waits** — before v0.59.0 the approval path never re-checked the budget. Nothing to configure; migration `0050` applies on startup. |
-| 2026-08-27 | **Phase 215 (the 2026-08-27 audit).** "CIDR/network source-address allowlist" now says where it really applies — including session tokens, `/api/me`, MFA enrollment and the viewer tunnel, none of which honoured it before v0.58.2. "SCIM 2.0 user provisioning": deactivation, deletion and a role change revoke the sessions the user already holds (`session.revoked reason:`), not only the per-user token. "Personal/private safes" gains the write bound (who may add/delete credentials or delete the target). Session-share supervisors: the roster's `join_id` is no longer the guest's key |
-| 2026-08-26 | **Phase 212 (the 2026-08-26 audit) — DoubleLock hardened.** "DoubleLock" gains the minimum-length rule (16, raisable with `PAM_DOUBLELOCK_MIN_LENGTH`, never lowerable), the 600 000-iteration PBKDF2 with the count stored per record, and why length rather than iterations is the defence. Also this phase, with no operator-facing knob: personal-safe privacy is one fail-closed guard (reassign, delete, self-grant — a plain target manager could do all three), and a SCIM connector can no longer deactivate or reactivate an admin |
-| 2026-08-25 | **Phase 197 — PAMv1 as an External Secrets Operator backend.** An application grant can carry a stable `alias` (`POST /v1/apps/{id}/grants/{gid}/alias`, `reveal_secret`, console option `8`), and `GET /v1/app-secrets/by-alias/{alias}` fetches by that name — because a declarative consumer holds the identifier in a manifest in git, and a credential's row id is not stable across environments or a restore. Status codes are a contract with ESO and one of them is destructive: **404 means "deleted"** and removes the workload's Secret, so a revoked or ungranted credential answers **403, never 404**. Manifests and a cluster-test checklist in `deploy/k8s/eso/` |
-| 2026-08-25 | **Phase 191 — `blocked` on the reachability review.** §9.9 gains the reason table: `no_usable_capability`, `deactivated`, `key_disabled`, `key_expired`, `quarantined`, `not_enrolled`. The targets and the total are unchanged when it is non-empty — a suspended account's grants are still grants — but an auditor reaching every ungated target, a deprovisioned user and a revoked agent key all used to read as live entitlement. `access.reach_query`'s audit detail carries the reasons |
-| 2026-08-23 | **Phase 189 — "what can this subject reach?"** A new review read, `GET /api/access/reach?subject=&kind=user|agent` (`read_audit`, audited `access.reach_query`), and console menu **31** — plus option `5` on a user row (menu 8) and option `8` on an agent-key row (menu 26). It answers the question PAMv1 could not: every grant lookup was target-indexed, so "what can this agent reach?" meant opening every target in turn. The answer names each reachable target AND why — a direct grant, a role grant, safe membership, the admin bypass, or **open** (nothing gates the target, so anyone connect-capable reaches it), with per-reason counts, because "40 targets, 37 of them open" is a different finding from 40 deliberate grants. An agent in no registry is answered rather than refused (`"known": false` — an unenrolled workload reaching every ungated target is the finding); a directory-authenticated identity returns 404, since its roles are decided at login. Standing access only: the gates a connect still passes can narrow the list, never widen it. New migration `0047` (indexes both grant tables by subject). See §9.9 |
-| 2026-08-17 | **Phase 157 — post-session forensic reconstruction (the eBPF finding).** The planned mechanism (eBPF on the pam-server host) turned out to be architecturally impossible for a proxy: an operator's shell runs in the TARGET's kernel, so a probe here would observe zero events — verified, and documented as permanent. Shipped instead: after an interactive SSH session ends, PAMv1 runs ONE fixed, read-only command (`ausearch -m EXECVE -ts today | tail -c 1048576`) over that target's own vaulted credential on a fresh connection, filters the target's kernel audit records to the session's window, and stores them as a hash-chained `.forensics.log` beside the recording — so an obfuscated (`base64 -d | sh`) or unechoed command still leaves a structured record of what actually ran. `PAM_SESSION_FORENSICS` (off by default), `_MAX_EVENTS`, `_TIMEOUT_SEC`. "Unavailable" (no auditd, no permission) is an audited FINDING, never silence; ZSP sessions are refused loudly; PAMv1's own literal still obeys command control. New audit family `session.forensics*`. Also fixes a Phase 155 call site: `.k8s.log` transcripts were invisible to the recordings listing/playback, and both new artifact kinds are now listed and servable. Interactive SSH only, audit-only, no schema change. See §9.3b |
-| 2026-08-16 | **Phase 155 — Kubernetes targets (discrete operations).** A new `kubernetes` target protocol (port defaults to 6443) whose credential is a vaulted service-account bearer token (`k8s_token`), and `POST /api/targets/{id}/kubectl` (`connect`) brokering one audited operation at a time: `get`, `logs`, `apply` (server-side apply, `fieldManager=pamv1`) and `delete`. Same gates as the WinRM REST twin (protocol policy, grants/safes, approval, vendor contract, session cap + registry), same command control (the canonical `kubectl …` line is what deny/allow patterns match), same transcript (`.k8s.log`, hash on the audit row), same withheld-result contract when the audit write fails. The cluster's own RBAC decides what the token may do; its refusal comes back as `status:403` in the envelope. New `PAM_K8S_CA_FILE` / `PAM_K8S_INSECURE_SKIP_VERIFY` / `PAM_K8S_TIMEOUT_SEC` / `PAM_K8S_MAX_RESPONSE_KB`. New audit family `k8s.*`. Console: *Work with Targets* option 6. `exec`/`attach`/`port-forward` (streaming), client-certificate credentials and API discovery are deliberate v1 exclusions. No schema change. **Not verified against a real cluster** — proven against an in-process API server that accepts only the vaulted token. See "Kubernetes clusters" under §6 |
-| 2026-08-16 | **Phase 153 — outbound-only endpoint agents (Jump Client-style reachability).** For targets PAMv1 cannot dial into: a new `pam-agent` binary (Release assets `pam-agent_linux_{amd64,arm64}` + `SHA256SUMS`) dials OUT to the existing `:2222` listener as `endpoint-agent:<name>` with its own bearer key, holds an RFC 4254 reverse tunnel, and the proxy reaches the bound target through it — never dialing it. `PAM_ENDPOINT_AGENTS_ENABLED` (default off); `POST/GET /api/endpoint-agents`, `DELETE /api/endpoint-agents/{id}` (`manage_targets` to create/revoke, `read_inventory` to list); console menu 28. One live agent per target; revoke kicks the live tunnel; SSH targets only. New migration `0042` (`endpoint_agents`). New audit family `endpoint_agent.*` plus `via:endpoint-agent:<name>` on `session.start`. The agent pins pam-server's host key (`PAM_AGENT_SERVER_HOST_KEY`, required), exposes exactly one local address, may open nothing toward PAMv1, and lists every replica in HA. Proven end to end against a real upstream sshd through the tunnel; not verified across a real NAT. See "Outbound-only endpoint agents" under §6 |
-| 2026-08-16 | **Phase 151 — SAML 2.0 single sign-on (Service Provider).** For IdPs with no OIDC endpoint (on-prem AD FS, SAML-only Okta/OneLogin/Entra apps): SP-initiated Web Browser SSO — `GET /api/auth/saml/start` (AuthnRequest, HTTP-Redirect), `POST /api/auth/saml/acs` (the IdP's signed Response, HTTP-POST), `GET /api/auth/saml/metadata` (the SP descriptor an IdP admin imports). `PAM_SAML_SP_URL` enables it (presence, like `PAM_OIDC_ISSUER`); IdP metadata from `PAM_SAML_IDP_METADATA_URL` or `_FILE`; group/role attribute → role via `PAM_SAML_ROLE_*`; optional `PAM_SAML_SP_KEY_FILE`/`_CERT_FILE` sign AuthnRequests and accept encrypted assertions; `PAM_SAML_NAME_ATTR`/`_GROUP_ATTR` pick the attributes. Hot-swappable except the three `_FILE` paths; `PAM_OT_AIRGAP` refuses the metadata URL. XML-DSig verification is delegated to a well-audited library (the WebAuthn precedent — see PROTOCOLS-AND-CRYPTO.md §"SAML"). Login state rides the same single-use store the OIDC flow uses, so the ACS can land on any replica. Login audited as `login … via:saml`. No schema change. **Not verified against a live IdP** — proven against a real in-process SAML IdP instead. See the "SAML 2.0 single sign-on" section above |
-| 2026-08-16 | **Phase 149 — SCIM 2.0 user provisioning.** New `/scim/v2/Users` (RFC 7643/7644), authenticated by a new non-human `ScimKey` bearer identity (`POST /v1/scim-keys`, `manage_users` to mint), never a human principal — every SCIM-provisioned user gets the fixed `user` role, no way to request more. `store.User` gains `ExternalID` and `Active`; deactivating (`PATCH active:false` or `DELETE`, which is a soft-delete) now actually blocks that user's local token from authenticating, not just a flag — proven end to end. Reactivation restores the same token, nothing re-minted. Complements the existing pull-based `POST /api/identity/reconcile`. `PAM_SCIM_ENABLED` (default off). **Not interactively verified against a real IdP** — no Okta/Azure AD/OneLogin account in this environment; both RFC 7644's standard `PATCH` shape and Azure AD's documented no-path variant are implemented and tested against a fake. See §7 |
-| 2026-08-16 | **Phase 147 — browser-extension password autofill.** New `extension/` (Manifest V3) calls the existing `POST /api/credentials/{id}/reveal` with a new `POST /api/extension-token`-minted bearer token (`CapRevealSecret` required to mint) that inherits the caller's own role/capabilities but is refused on every route except reveal — a new `ExtensionOnly` principal flag, narrower than the RDP/VNC viewer scope's blanket refusal. `PAM_EXTENSION_TOKEN_TTL_HOURS` (default 24, max 720). Reveal audits gain a `via:extension` marker; new audit action `extension.token_issued`. No schema change, no way for the extension to browse the vault (one hostname → one credential ID, configured manually). **Not interactively verified against a real browser** — no GUI browser in this environment; JS syntax-checked, manifest JSON-validated. See §6 |
-| 2026-08-15 | **Phase 145 — generic file-attachment secrets.** New `secret_type: "file"` for license keys, cert bundles and short documents — the same `POST /api/credentials` route and `vault.Encrypt`/`Decrypt` pathway every other secret type already uses, base64-encoded by the client. `PAM_CREDENTIAL_FILE_MAX_KB` (default 1024, max 10240, never "0 = unlimited") refuses an over-cap upload before it is ever encrypted or a row inserted. No schema change (`secret_type` is a plain `TEXT` column) and no new REST surface. **A near-miss along the way**: the plan's own stated fix — stop `ListCredentials` from selecting `secret_enc`, since it's `json:"-"` — passed a store-layer contract test and then broke the PostgreSQL session proxy's real JIT credential injection, because `dbproxy.go`'s `lookupTargetCred` deliberately lists first and decrypts from the result afterward, so every gate can run before any plaintext exists; a repo-wide check found nine such internal callers (also `-rotate-kek`, the lifecycle reconciler, the RDP/VNC viewer, REST WinRM, the broker's exec tools). Fixed by leaving `ListCredentials` untouched and adding a separate `ListCredentialsMeta` for the four callers that never touch the secret (the REST list endpoint among them). See §6 |
-| 2026-08-15 | **Phase 143 — ICAP-based file-transfer scanning.** `PAM_ICAP_URL` (`icap://host[:port]/service`) submits every finalized SFTP transfer's captured bytes whole to an ICAP RESPMOD service (c-icap, or any commercial AV/DLP gateway that speaks ICAP) for scanning — new `internal/icap` package, a minimal RFC 3507 client (one connection per scan, no OPTIONS/Preview/keep-alive, deliberately no encapsulated req-hdr to avoid embedding an attacker-influenced remote path into a hand-built wire header). **Detection, not prevention**: by the time a whole-object scan can run, an upload has already reached the target and a download has already reached the operator — proven end-to-end by a test where an unreachable ICAP server still lets the transfer through. A flagged file audits `sftp.icap_flagged` (naming the vendor's own reason); a scan failure audits `sftp.icap_scan_failed`; a capped or broken capture is skipped, not scanned incomplete (`sftp.icap_skipped`). Requires `PAM_SSH_SFTP_CAPTURE` enabled and `PAM_SSH_SFTP_CAPTURE_MAX_MB` set — the same cap that bounds the disk artifact also bounds the in-memory scan buffer. Joins the `PAM_OT_AIRGAP` conflict list. No schema change. See §9.4 |
-| 2026-08-15 | **Phase 141 — raw TCP port-forwarding, same-target only.** A client-initiated `direct-tcpip` channel (`ssh -L`) is admitted only to the connected target's own host — any port, since the target's own configured port is its SSH port, not the service the operator actually wants to reach — closing what would otherwise be an SSRF pivot into the target's network; a different host is refused (`forward.refused reason:not-same-host`) before the upstream is ever asked to dial it. `localhost`/`127.0.0.1`/`::1` count as the target too, since the forward dials out through the already-authenticated upstream connection. Always refused in an observer session, or while `PAM_REQUIRE_LIVE_SUPERVISION`/`PAM_REQUIRE_RECORDING` are set — none of those mechanisms cover a raw, unrecordable byte stream. `PAM_SSH_PORT_FORWARD` (default true) turns the whole feature off. New audit actions `forward.start`/`forward.end`/`forward.refused`; no schema change. See §9.4 |
-| 2026-08-15 | **Phase 139 — personal/private secret folders.** A safe marked `personal` (set only at creation, required to name an `owner` seeded as its first `can_manage` member) replaces `auth.CanConnectTarget`'s unconditional admin bypass with a check for the new, narrow `unlimited_vault_access` capability — deliberately not part of the built-in `admin` role, grantable only via a custom profile. `canManageSafe` closes the matching side door: `manage_targets` alone, enough for any ordinary safe's roster, is no longer enough for a personal one. Using the override to reach a personal safe is loudly audited (`safe.personal_override_used`) on the REST paths (reveal, checkout, RDP/VNC token mint); the raw SSH/PostgreSQL/SQL Server proxy connect path enforces the identical denial/admission, proven end-to-end against a real upstream, but doesn't yet add the same audit line. Inventory listing and safe deletion/rename are unaffected — only the paths that hand back or use the secret are gated. New migration `0040`. See §6 |
-| 2026-08-15 | **Phase 137 — magic-link approval + session watermarking.** An `ApprovalInvite` delegates one specific access-request decision by email (`POST /api/access-requests/{id}/invite`, `approve`) — mirrors the Phase 116 session-share invite, but creating it already requires `approve`, so the invite itself is the delegation. Redemption on the new unauthenticated `approve.html` is a safe, non-consuming preview `GET` plus a single-use decision `POST`, fired only on an explicit button click — deliberately unlike `share.html`'s auto-redeem-on-load, since deciding access is higher-stakes than joining a session. A second four-eyes check at invite *creation* (not just redemption) stops a requester self-approving through their own emailed link. `PAM_APPROVAL_INVITE_TTL_MIN` (default 1440). Every RDP/VNC session also now shows a client-side watermark overlay (operator, target, start time); SSH/PostgreSQL/SQL Server sessions get the same identity as a one-time `Hub.Publish` banner. New audit actions `access.invite_created`/`access.invite_revoked`; new migration `0039`; store surface 174 → 181. See §9.4e and §9.6d |
-| 2026-08-14 | **Phase 135 — DoubleLock.** A named person's password, additionally required (on top of `reveal_secret`) to reveal or check out a credential; disabling it needs the password too, so an admin alone cannot strip the protection. Kept deliberately outside the KEK (`POST`/`DELETE /api/credentials/{id}/doublelock`), so `-rotate-kek` needs no special case for it. See §6 |
-| 2026-08-14 | **Phase 133 — device-aware access control.** A live EDR-posture webhook (`PAM_POSTURE_ATTEST_URL`) re-checked on every connect and every authenticated call, and an optional device-identity binding (`PAM_DEVICE_HEADER` + a per-user `device_fingerprint`) trusting a reverse-proxy-injected client-certificate fingerprint on the REST surface only. Both break-glass exempt. See §7 |
-| 2026-08-14 | **Phase 131 — command allow-listing.** `PAM_COMMAND_ALLOW_FILE`, same regex-file format as `PAM_COMMAND_DENY_FILE`, once set narrows every command-control path (SSH `exec`, WinRM command loop, PostgreSQL/SQL Server statements, `POST /api/targets/{id}/winrm`, the agent broker's `ssh_exec`/`winrm_exec`) to ONLY the listed commands — Delinea's Command Menus is the closest commercial-PAM analogue. `cmdguard.Guard` gains an `Allowed(cmd)` method reading the exact same compiled pattern set `Blocked` does, so an allow-list is just a second `*cmdguard.Guard` value used the other way round — zero changes to `New`/`ParseDeny`. Deny always wins when both would match; a refusal from the allow-list audits `command.blocked` with `pattern:not-allowed`. Optional and independent of the deny file — unset, every path stays exactly deny-only. Proven end-to-end (real SSH exec, real Postgres wire-protocol session, REST WinRM) including the deny-wins-over-allow edge case. No schema change; no new route. See §9.4 |
-| 2026-08-14 | **Phase 129 — Zero Standing Privilege for PostgreSQL.** Extends Phase 22's SSH-only ZSP to databases: a new `db_zsp` credential type stores no secret; at connect time PAMv1 dials the target's separately vaulted `provisioner` credential and runs `CREATE ROLE ... WITH LOGIN PASSWORD ... VALID UNTIL ...` (a 30-minute hard-ceiling safety net independent of teardown), connects the operator's real session as that fresh role, and `DROP ROLE`s it on session end — the operator's real session never touches the provisioner's own credential. Exactly one provisioner per target; zero or more than one refuses the connect (fail-closed, never guessed). Proven end-to-end against a real Postgres wire-protocol fake that authenticates twice with two different, dynamically-generated credentials in one test run. **RDP cut before any code was written**: Guacamole's own documentation confirms no certificate/smartcard RDP auth parameter exists — a permanent protocol limitation, not an infra gap. **SQL Server deferred**: `internal/tds` only ever parses what a client sends; issuing PAMv1's own `CREATE LOGIN` needs a client-side response-token reader that doesn't exist yet. New audit actions `db.zsp_provisioned`/`db.zsp_provision_failed`/`db.zsp_teardown`/`db.zsp_teardown_failed`. New migration `0036` (`credentials.is_provisioner`). See "Zero Standing Privilege: ephemeral database roles" above |
-| 2026-08-14 | **Phase 128 — authenticated post-login account discovery.** Returns to the original CyberArk/Wallix competitive-research backlog's remaining item now that the Wallix-weighted plan (116–126) is closed: enumerate local/service accounts on a target PAMv1 already holds a credential for, and flag ones with no matching vaulted credential (CyberArk DNA-style). New `POST /api/targets/{id}/discover-accounts` (`manage_targets`): dials fresh with the target's first credential (SSH: `cat /etc/passwd`; WinRM: `net user` + `net localgroup Administrators`, both through `guardCommand` like every other discrete command PAMv1 runs), parses with the new pure `internal/accountscan` package, and cross-references every found username against **all** the target's vaulted credentials — `"managed":false` is the finding. Deliberately not built on `execWinRM` (which drags in the live-session registry, recording requirements and vendor gating meant for a supervised operator session) — a lean, dedicated path reusing only `guardCommand`/`vault.Decrypt`/`sshConnector.Exec`/`winrm.Run` directly. Console: menu 1, option **9=Discover accounts**. New audit actions `target.accounts_scanned`/`target.accounts_scan_failed`. No schema change; store surface unchanged; route count +1. See "Authenticated post-login account discovery" above |
-| 2026-08-14 | **Phase 126 — portal color themes.** Every hardcoded color in the console's inline stylesheet became a CSS custom property on `:root` (exact values preserved); two new `[data-theme="amber"\|"slate"]` blocks redefine only those tokens, so layout/spacing/font/scanlines are identical across all three palettes. **F2** cycles the theme client-side (`localStorage`, no login required) — no new store table, route or audit event, since a color preference isn't an authorization-relevant fact. `TestConsoleThemeTokensAreConsistent` guards token-name consistency between the base palette and every theme override. No schema/route change. |
-| 2026-08-14 | **Phase 124 — FIDO2/WebAuthn passwordless MFA.** A second, independent second-factor type alongside TOTP — either alone satisfies MFA. `PAM_WEBAUTHN_RP_ID`/`_RP_ORIGIN` (presence enables it, restart-only) turn it on; self-service `POST /api/webauthn/register/{begin,finish}` (any signed-in identity, and an enrollment-only session too) registers a key, `GET`/`DELETE /api/webauthn/credentials{,/{id}}` manage them. Login for a WebAuthn-enrolled user with no confirmed TOTP is necessarily two calls, not one — password-only `POST /api/login` returns a narrow, 5-minute `MFAPending` token good for nothing but `POST /api/webauthn/login/{begin,finish}`, which the console drives automatically. A user may register more than one key; public keys are stored in the clear (not a secret, unlike the TOTP secret). New migration `0035` (`webauthn_credentials`, `mfa_webauthn_challenges`); store surface 164 → 171. New audit actions `mfa.webauthn_registered`/`_register_failed`/`_deleted`. See the "Multi-factor authentication (WebAuthn, Phase 124)" section above |
-| 2026-08-14 | **Phase 122 — suspend vs. terminate a live session.** `POST /api/sessions/{id}/suspend`/`.../resume` (`approve`) freeze and unfreeze an operator's input without ending the session, riding Phase 116's session-sharing input mux rather than new plumbing; `GET .../suspend` (`read_audit`) reports current state, 404ing if the session isn't live on this replica. Both actions are idempotent, and the operator gets a `Stderr` banner the instant either fires — freezing input silently would look like a hang, not a policy action. Replica-local, like sharing: no cross-replica bus yet. Console: live-watch pane shows an amber *SUSPENDED* banner; **F8** toggles for anyone holding `approve`. New audit actions `session.suspended`/`session.resumed`; no new migration (suspend state is in-memory only). See §9.4d |
-| 2026-08-14 | **Phase 120 — recurring access requests, password policy, checkout extension.** Recurring access requests: `recur_days` makes an *approved* request an anchor (§9.6c), auto-filing a fresh pending successor every N days on its own hourly worker — the clock starts at approval, not filing; `stop-recurrence` is the anchor's stop button. Password policy: `PAM_PASSWORD_MIN_LENGTH`/`_MIN_LOWER`/`_MIN_UPPER`/`_MIN_DIGIT`/`_MIN_SYMBOL` make generated-password shape configurable (defaults reproduce the old hardcoded 24-char/one-of-each), and `PAM_PASSWORD_HISTORY_COUNT` (default 0) refuses to reissue one of a credential's last N rotated secrets, tracked as SHA-256 hashes only. Checkout extension: `POST /api/credentials/{id}/checkout/extend` (holder-or-admin) pushes an active lease's expiry out, capped at `PAM_CHECKOUT_MAX_EXTEND_MIN` (default 240) total from check-out. New migration `0034`; store surface 157 → 164. See §7 and §9.6c |
-| 2026-08-13 | **Phase 118 — CIDR/network source-address allowlist.** A per-user, comma-separated CIDR list (`ip_allowlist` on `POST /api/users` / `PUT /api/users/{id}`, `*string` on update so omitting it leaves an existing list untouched and only an explicit `""` clears it) restricts where that user's bearer token may be used from — enforced on every REST call (`authz` middleware) and every session-proxy connect (SSH/PostgreSQL/SQL Server, the shared `admit()` gate). Empty is unrestricted; break-glass is exempt; directory/OIDC logins are unaffected (no backing local-user row). New migration `0033` (`users.ip_allowlist`). See §7 |
-| 2026-08-13 | **Phase 116 — live session-sharing.** A live SSH session can be shared view-only or view-**control** with a second party through a four-eyes request→approve workflow (`POST /api/sessions/{id}/share`, decided by a *different* principal at `POST /api/share-invites/{id}/approve\|deny`). An **internal** invite redeems over SSH as `join:<token>` — the whole username — layered on the joiner's own PAM password, never the token alone; an **external**/vendor invite is emailed with a QR code instead, single-use, `PAM_SESSION_SHARE_INVITE_TTL_SEC` (default 900s), redeemed through a new **unauthenticated** page (`/share.html`) that mints a random 256-bit guest key good for `PAM_SESSION_SHARE_GUEST_TTL_MIN` (default 240 min). A roster + kick (`.../share/roster`, `.../share/kick`) close both. New migration `0032` (`session_share_invites`, plus a `vendors.email` column); new audit actions `session.share_{requested,approved,denied,revoked,joined,join_denied,ended,kicked}`. See §9.4c |
-| 2026-08-13 | **Phase 114 — a live NIS2 compliance report.** `GET /api/compliance/nis2?since=&until=` maps window-scoped audit activity onto the existing Art. 21(2) control matrix (docs/NIS2-COMPLIANCE.md §1): each control's status is architectural, and controls with a natural audit signal (supply-chain, policy effectiveness, access control, MFA, incident handling) carry a count of matching events bucketed by action family, plus (for incident handling) the whole-chain integrity result. Same digest/determinism/audit conventions as the raw export. Console: **F8** from *Display Audit Trail*. NIS2 only — PCI-DSS/ISO27001/SOX are not attempted. See §9.2b |
-| 2026-08-12 | **Phase 112 — mandatory live supervision.** `PAM_REQUIRE_LIVE_SUPERVISION=true` holds an interactive SSH channel — before it dials the target — until a supervisor is actually watching (`GET /api/sessions/{id}/stream`) or `PAM_LIVE_SUPERVISION_TIMEOUT_SEC` (default 120) elapses; a timeout refuses the session and is audited `session.unsupervised`. Observer sessions and break-glass are exempt. SSH only for now — the database/WinRM proxies register their live session after dialing, so they're left for a future phase. See §9.4b |
-| 2026-08-12 | **Phase 110 — SSH session recordings are searchable by content.** `GET /api/recordings/search?q=` finds text anywhere in a recording's output, even split across several writes, and reports each hit's snippet plus the playback time to jump to. Console: **F4** from *Session Recordings* (menu 19). Same `read_audit` gate as playback; the search itself is audited (`session.search`) with the query. RDP/VNC and WinRM are not covered. See §9.3 |
-| 2026-08-06 | **Phase 60a — the ticket re-check no longer misfires when you hold more than one approval.** With `PAM_TICKET_REVALIDATE=true`, each live approval for the target is now checked in turn and the one admitted is the one whose ticket passed. Before, a second concurrent connection could be let in on an approval whose change had been cancelled (its ticket was never put to the ITSM at all), and one cancelled change could block a valid approval behind it for the rest of the window. Up to 8 approvals are considered and the whole walk shares the same 5-second ITSM budget. Nothing to configure. See §9.5 |
-| 2026-08-06 | **Phase 61a — naming a management credential now takes the same authorization as revealing it.** Declaring a dependent account with `management_credential_id` makes PAMv1 present that password to the host on the same request, so it now requires `reveal_secret`, a grant on that credential's **own** target, an approved access request where that target needs one, and an in-contract vendor grant for a vendor — refusals audited as `dependency.create_denied`. It also must be a **password**: an SSH key or a zero-standing-privilege credential is refused, at declaration and again at use. Nothing changes for an administrator who was already entitled to the credential they name. See §7 |
-| 2026-08-02 | **Phase 61 — say which account updates a dependent service.** Declaring a dependent account (a Windows service, scheduled task or app pool) now takes an optional **management credential**: the account PAMv1 logs into that host as in order to reconfigure the consumer. Until now it logged in as the service account it was rotating, which needs administrator rights on the host — and hardened service accounts usually cannot log on remotely at all, so propagation failed there. *Work with Dependent Accounts* shows a **Managed via** column; anything reading `this account` in amber is still on the old path. If the credential you name is later deleted, the update fails closed and says so rather than falling back. See §7 |
-| 2026-08-02 | **Phase 60 — change tickets are re-checked when access is used.** Until now a ticket was validated when the access request was filed; if the change was cancelled an hour later, the approval kept working for the rest of its window. Set **`PAM_TICKET_REVALIDATE=true`** and every privileged use — SSH, PostgreSQL, SQL Server, the in-portal viewer, reveal, check-out, WinRM run and agent tools — puts the ticket back to your ITSM first, refusing with `access.ticket_revoked` if it no longer validates. Two things to plan for: your ITSM is now on the connect path (bounded at 5 seconds), and a ticket that cannot be **confirmed** refuses, including when the ITSM is unreachable. Left unset, nothing changes. See §5 |
-| 2026-08-02 | **Phase 59a — fifteen fixes to the capture, from its own review.** Nothing to reconfigure. What changed that you can observe: the per-file cap now bounds **downloads** as well as uploads (it counts the bytes reads have asked for, not only what came back), `lsetstat` and unrecognized SFTP extensions are refused under read-only and under capture, `copy-data` is refused under capture because it copies inside the server where the proxy cannot see it, and the console reports the hash verdict when you download captured content instead of staying silent. Several bypasses of capture were closed (a flagless open, a reused request id, an overflowing write offset), and artifact names are now guaranteed to stay inside the recording directory and to be listable. See §5 |
-| 2026-08-01 | **Phase 59 — SFTP transfers can now be recorded in full.** `PAM_SSH_SFTP_CAPTURE` (`uploads`/`downloads`/`all`) makes every file moved through the SSH proxy leave a sealed, hash-chained artifact beside the session recordings, attributed in the audit trail (`sftp.file_recorded`) and downloadable hash-verified from menu 19. `PAM_SSH_SFTP_CAPTURE_MAX_MB` caps a file by **refusing** data past the cap (a size limit, not a silent gap), and while capture is on an unparsable SFTP stream is refused rather than forwarded opaque. Also fixed: OpenSSH's `posix-rename`/`hardlink` extension requests now obey readonly mode and the path denylist — a modern client renames via the extension, which previously slid past both. See §5 |
-| 2026-07-31 | **Phase 58 — a safe can now carry its own approval policy.** `require_approval` and `min_approvers` (dual control) on a safe bind **every target in it**, so a whole class of systems is governed in one place instead of per target. Strictest-wins: a safe tightens the global and per-target settings and can never loosen them. The dual-control floor is re-read as each approval is cast, so raising it binds requests already waiting, and it applies when a request is filed too. Both fields are on the console's safe screens (new **Approval** column) and in `POST`/`PUT /api/safes`; a floor outside 0–10 is refused. See §"Safes" |
-| 2026-07-31 | **Phase 57 — the broker can now issue delegated agent identities.** With `PAM_BROKER_TOKEN_EXCHANGE=true`, `POST /v1/token` (RFC 8693) lets an SVID-authenticated agent delegate **its own** authority to a sub-agent it spawns and receive a short-lived, broker-signed JWT-SVID; the sub-agent's calls carry an `act` chain naming the delegator and the accountable human, so the audit reads the same for a spawned agent as for a direct one. It says who may act, never what they may do — `scope` is refused and policy still decides every call over its arguments — impersonation is unsupported, and the TTL (default 5 min, capped by the delegator's own expiry) is the containment, since a minted token has no revocation list. `GET /v1/token/jwks` publishes the signing key. Also: `POST /api/blast/analyze` with `"terraform": true` returns each finding's remediation as reviewable HCL. See §"AI-agent access broker" |
-| 2026-07-31 | **Phase 56 — cross-replica step-up decisions.** In a multi-replica deployment, `GET /api/sessions/stepups` now lists every replica's paused statements (each row naming its hosting `replica` and its `expires_at`) and `POST /api/sessions/{id}/stepup` decides a pause held on any replica — a decision landing on the "wrong" pod is dispatched, sealed, over the store bus and answers **202 Accepted** (dispatched, not proven applied; refresh the list to verify), exactly the kill-switch's honesty. The statement itself rests **encrypted** in the shared inventory (a database observer reads ciphertext; a fabricated row is never shown to a supervisor), decisions cannot be forged or replayed, and nobody may decide their own session's step-up from any replica. Nothing to configure: it activates with the store, best-effort like the kill and live buses, and a failed bus subscription falls back to replica-local with a startup warning. Console screen 21 gained a Replica column and the `DECISION DISPATCHED … VERIFY WITH F5` report |
-| 2026-07-29 | **Phase 54 — VNC connector.** `vnc` is a target protocol: create it like any other (default port 5900) and open it from *Work with Targets* → option **7**, the same key as RDP — the portal picks the viewer from the target's protocol. It reuses your guacd deployment and `PAM_GUACD_RECORDING_PATH`, and the clipboard policy (`PAM_RDP_CLIPBOARD` plus any per-target override) applies unchanged; VNC's SFTP file channel is always off. Two things to know: VNC is **plaintext with no server authentication** and its password is DES-truncated to 8 characters, so keep guacd and the targets on a trusted segment (see [PROTOCOLS-AND-CRYPTO §3.5](PROTOCOLS-AND-CRYPTO.md)); and if guacd cannot enforce a non-permissive clipboard policy the session is **refused** (`vnc.refused reason:clipboard-unenforceable`) rather than run ungated. |
-| 2026-07-29 | **Phase 53 — SQL Server session proxy.** `PAM_MSSQL_ADDR` (default `off`) brokers `mssql` targets over TDS exactly as `PAM_DB_ADDR` brokers PostgreSQL: same authorization gates, JIT credential injection into the client's own LOGIN7, per-statement `db.query` audit (`via:mssql`), command control that **sees through `sp_executesql`**, in-session step-up, recording, live monitoring and cluster-wide kill. Connect with `sqlcmd -S pam.example,1433 -U '<dbcred>@<target>' -P "$PAM_TOKEN"`. Set `PAM_TLS_CERT/KEY` — modern TDS clients require encryption and will refuse a plaintext proxy. Integrated/Windows auth is not brokered (SQL authentication only). See §5 → *Database targets (SQL Server)*. |
-| 2026-07-29 | **Phase 55 — cross-replica live monitoring.** In a multi-replica deployment, `GET /api/sessions` now lists every replica's sessions (each naming its host in a new `"replica"` field) and `GET /api/sessions/{id}/stream` watches a session hosted on any replica — the hosting pod relays the output over the database, only while someone is watching, and the watch is audited `session.monitor … via:relay`. A crashed hosting replica closes the remote stream within ~45s instead of hanging it. Nothing to configure: it activates with the store (Postgres in HA; the demo store behaves as before), and a failed bus subscription falls back to replica-local with a startup warning. Still replica-local by design: deciding a paused step-up (`POST /api/sessions/{id}/stepup` must reach the hosting replica) and the `PAM_MAX_SESSIONS_*` caps. See §5 (monitoring) and the HA notes in REQUIREMENTS.md |
-| 2026-07-29 | **Review fixes on #81–#84.** Broker audit keys: an explicit env value is now **written through to shared custody** (mixed fleets and later unsetting can no longer silently fork the chain; a disagreeing explicit HMAC key refuses to start, a disagreeing seed is the signer-rotation path and custody converges to it). WinRM: the recording size cap now **ends** a WinRM session with `session.record_limit` (parity with SSH) instead of letting it continue unrecorded with a frozen live stream; a REST/broker run's output reaches live watchers only **after** the durable `winrm.run` audit (the withheld-result contract now also binds the stream); refused runs (blocked / recording-required / decrypt-failed) publish an explanatory notice and blocked/errored runs leave a transcript (`session.record`). Broker `ssh_exec` now **streams live** like `winrm_exec` (echo + output, output withheld on audit failure). Per-target clipboard: an unrecognizable stored override now enforces as **deny** (fail closed) instead of silently ranking as allow, and the overrides ride the `target.create`/`target.update` audit details. Live watch: the 404 is replica-honest ("not live on this replica") and refused watches are audited. Portal: watch-pane lines no longer end in a literal `\r`. See §5, §9.4 and the broker section. |
-| 2026-07-29 | **The watch stream ends with the session.** A supervisor's live watch (`GET /api/sessions/{id}/stream`, portal option 5) now terminates the moment the watched session completes or is killed — the pane reports "session ended" instead of sitting silent forever — and watching an unknown or already-over session id is refused with 404. See §9.4. |
-| 2026-07-29 | **Per-target RDP clipboard override (Phase 33 follow-on).** A target's `rdp_clipboard` / `rdp_clipboard_audit` fields (portal *Add/Change Target*, create/update API) tighten the global `PAM_RDP_CLIPBOARD` / `_AUDIT` for that one target — the stricter policy always wins, so a high-sensitivity target can deny what the fleet allows and no target row can loosen a global deny. The effective mode is what `rdp.connect` audits. See §5 and the RDP section. |
-| 2026-07-29 | **WinRM sessions stream live (Phase 16 follow-on).** *Work with Active Sessions* option 5 (and `GET /api/sessions/{id}/stream`) now works for WinRM too: the proxy's interactive shell streams exactly what its recording sees, and a REST or agent-broker run streams a `winrm>` command echo plus the output. RDP remains recording-and-clipboard-audit only. See §9.4. |
-| 2026-07-28 | **Broker audit keys under shared custody (Phase 13 follow-on).** `PAM_BROKER_AUDIT_KEY` and `PAM_BROKER_AUDIT_SIGN_SEED` are now optional: unset, each is generated once and sealed by the KEK into `key_material` (every replica converges on the same chain key and signer, and `-rotate-kek` re-wraps them like the SSH host/CA keys). An explicit env value still wins — that is how a signer rotation is driven; if the seed was custody-held, read the outgoing public key from `GET /v1/audit/jwks` *before* rotating. See §4 and the broker section. |
-| 2026-07-27 | **Phase 51 — SFTP path policy.** `PAM_SSH_SFTP_DENY_FILE` gates file transfer by **path**, not just by operation: a matching path is refused in every mode (downloads included) and on both sides of a rename, audited `sftp.blocked reason:path-denied` with the rule that matched. Same regex-file format as command control, and a bad pattern fails startup. See §9.4. |
-| 2026-07-27 | **Phase 50 — clipboard auditing on the RDP bridge.** `PAM_RDP_CLIPBOARD_AUDIT=meta` records every clipboard transfer as `rdp.clipboard` — direction (out = copied from the target, in = pasted into it), mimetype, byte count and SHA-256; `full` also records the content, which is opt-in because a privileged clipboard often holds a just-copied password. Auditing never blocks a transfer; gating stays `PAM_RDP_CLIPBOARD`. See §5 (RDP) and §4. |
-| 2026-07-27 | **Phase 49 — archive to WORM before pruning.** `PAM_RETENTION_ARCHIVE_DIR` makes retention archive-then-prune: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved into a write-once archive, and **the delete runs only if the archive succeeded** — a broken archive costs disk space, not evidence. New audit actions `audit.archived` / `recording.archived`. With the HMAC chain on you now get the scheduled export too; only the delete stays a manual re-anchor. See §9.2 and §4. |
-| 2026-07-27 | **Phase 48 — opaque recording file names.** `PAM_RECORDING_OPAQUE_NAMES=true` names recordings by timestamp + random hex, so the recording volume (and its backups) no longer reveals who accessed which system. Target and actor move to the audit trail; the console's recordings screen and `GET /api/recordings` resolve them back for anyone who may already read audit. Pair with `PAM_RECORDING_ENCRYPT` for content + metadata. See §9.3 and §4. |
-| 2026-07-27 | **Phase 47 — LEEF + TLS for the SIEM forwarder.** `PAM_AUDIT_FORWARD_FORMAT=leef` speaks IBM QRadar's LEEF 2.0, and `PAM_AUDIT_FORWARD_PROTO=tls` streams the trail over verified TLS (RFC 5425, octet-counted syslog framing) — pin the collector's CA with `PAM_AUDIT_FORWARD_CA`, or leave it empty for the system roots. Verification cannot be disabled. See §9.2 and §4. |
-| 2026-07-27 | **Phase 46 — per-item four-eyes on certification.** Grants record their creator (migration `0023`), campaign items snapshot it ("granted by X"), and certifying a grant you created is refused + audited; self-revoke stays allowed. Legacy rows without a recorded creator are not blocked. See §9.6 |
-| 2026-07-27 | **Phase 45 — the remaining console screens.** Everything that was curl-only now has a 5250 screen: vendors & contract grants (menu 22 — register, change org, offboard, add/approve/revoke grants, evidence export with its SHA-256), operator SSH certificates (23 — plus a new `GET /api/ca/ssh/certs` listing so the serials a revocation needs are visible), identity blast radius (24), login sessions (25), AI-agent keys (26), credential dependents (option 9 on a credential), and the audit screen's chain controls (F6=Verify, F7=Signed head, F10=OCSF export). The console is back at **full parity**. See §5–§9 |
-| 2026-07-27 | **Phase 44 — editable objects and bounded lists.** Targets, safes, users and vendors now have `PUT` endpoints that edit in place — fixing a target's port no longer means delete + recreate (which cascaded away its credentials, grants, dependencies and safe assignment), a role change keeps the user's token, and the same validation, authorization and privilege-escalation guard as create apply. Grants and safe members stay create + delete by design. Every inventory list serves a clamped `?limit=&after=` window (default 100, max 500, ascending id) — page until a short page returns; the console does it automatically and gains 2=Change. Audit gains `target.update`/`safe.update`/`user.update`/`vendor.update`. See §5 |
-| 2026-07-27 | **Phase 43 — the console's two human decision points.** New screens: **Approve AI-agent tool calls** (menu 20) shows each parked call with the agent, who it acts on behalf of, the rule that gated it and its **arguments**, and approves or rejects it; **In-session step-up decisions** (menu 21) lists paused statements and allows or refuses them. Both were previously curl-only, and both are decisions with a deadline — a step-up expires, a parked call blocks its agent. Listing step-ups needs `read_audit`; deciding either needs `approve`. Portal-only: no new routes, schema or settings. See §7 and §9.4 |
-| 2026-07-27 | **Phase 42 — shared custody of the SSH host and CA keys.** Both keys were per-pod files, so running more than one replica handed operators a different host key depending on which pod answered (a warning indistinguishable from a MITM) and a different certificate authority, and broke the operator-certificate challenge. They are now claimed atomically in the database, vault-encrypted, so replicas converge on one key. **Upgrading is safe**: a key already on disk seeds the shared custody rather than being replaced, so a single node keeps the host key it has been serving. A key that cannot be decrypted stops startup instead of being silently regenerated — if you see that, check `PAM_MASTER_KEY`. Recordings are still written per pod; put them on shared storage if you scale out. See §3.4 and §4 |
-| 2026-07-27 | **Phase 41 — session recordings encrypted at rest.** `PAM_RECORDING_ENCRYPT=true` seals session recordings and WinRM transcripts with a per-recording key wrapped by your KEK (local / Vault Transit / AWS KMS / PKCS#11), so the artifact that holds what the operator typed and saw is protected like a credential rather than by file permissions. Replay from the console is unchanged and the tamper-evidence verdict still works — the hash covers the stored bytes. Existing recordings keep replaying (the format is detected per file). Note the file NAME still carries target and actor. See §4 and §9.3 |
-| 2026-07-27 | **Phase 40 — every brokered execution is a supervised session.** A `POST /api/targets/{id}/winrm` run, and an AI agent's `winrm_exec`/`ssh_exec` tool call, now appear in *Active Sessions* while they run, count against `PAM_MAX_SESSIONS_PER_USER`/`_TOTAL` (checked before the credential is decrypted, so a refused run never decrypts one), and can be terminated by the kill switch — including by the analytics auto-response and the vendor sweeper, which terminate by actor. A killed run answers 503. Previously only the SSH, PostgreSQL and RDP paths were registered. See §9.4 |
-| 2026-07-26 | **Phase 39 — approver capability on the two decision points.** Releasing a paused step-up statement (`POST /api/sessions/{id}/stepup`) now needs `approve` instead of `read_audit`: a read-only auditor could previously authorize a statement the policy had flagged. Deciding a certification item now needs `approve` instead of `manage_users`, so a dedicated approver can run a recertification without holding any access-granting capability (creating and closing a campaign stay `manage_users`). Listing paused step-ups and reading campaigns are unchanged. See §9.4 and §9.6 |
-| 2026-07-26 | **Phase 38 — command control on every command path.** The deny policy (`PAM_COMMAND_DENY_FILE`) moved into its own package and is now compiled once and shared by the session proxies **and** the API server, so it also covers `POST /api/targets/{id}/winrm` (403, before the credential is decrypted) and the agent broker's `ssh_exec`/`winrm_exec` tools (before any dial). Previously a pattern that stopped an operator's `ssh target "cmd"` did nothing to an AI agent. Blocks are audited `command.blocked` with the matched pattern on every path. No new env var, no schema change. See §9.4 |
-| 2026-07-26 | **Currency pass over this guide.** Two shipped subsystems had no operator documentation at all and now do: the **third-party vendor access gate** (§7 — contract grants, the attestation webhook, the sweeper, the offboard cascade, evidence export) and the **identity blast radius / CIEM** engine (new §9.8, with a worked example). Every `PAM_*` variable the server reads is now in §4 or its own section — newly documented: `PAM_VENDOR_*`, `PAM_ALERT_WEBHOOK`/`_SYSLOG`/`_EMAIL_*`, `PAM_SSH_JUMP_*`, `PAM_PROXY_WINRM`, `PAM_ROTATE_AFTER_SESSION`, `PAM_GUACD_ADDR`/`_RECORDING_PATH`, `PAM_PORTAL_URL`, `PAM_LDAP_INSECURE_SKIP_VERIFY` (with why it must stay off), and the OIDC endpoint/scope/role overrides. Change-log rows added for Phases 27–31 and the misfiled 32–36 rows sorted back into date order. `.env.example` gained the eight variables it was missing |
-| 2026-07-26 | **Phase 37 — gap-analysis pass.** Two authorization scoping fixes: a delegated `can_manage` safe member can no longer remove a member of **another** safe (the member must belong to the safe in the path), and a dependency delete is bound to the credential in its route (the audit now names it). **Failed bearer credentials are throttled and audited on every surface**: a wrong `X-API-Key`, agent key or application key now consumes a per-source-IP failure budget (`PAM_AUTH_RATE_LIMIT`, its own window → 429 past it) and appends `api.auth_failed` (`surface:api\|agent\|app`), so token guessing over HTTP is slowed and visible to the risk engine and the SIEM forwarder — parity with what the SSH/DB proxies already did. No new env var, no schema change. See §4, §11 and [SECURITY-GAPS.md](SECURITY-GAPS.md) |
-| 2026-07-25 | Phase 36: **retention / pruning** — a leader-locked worker prunes recordings (`PAM_RECORDING_RETENTION_DAYS`) and audit rows (`PAM_AUDIT_RETENTION_DAYS`); audit pruning is skipped while the HMAC chain is on. See §9.2. |
-| 2026-07-25 | Phase 35: **audit→SIEM forwarding** — `PAM_AUDIT_FORWARD_ADDR` streams every audit event to a syslog/CEF collector continuously (durable cursor, spool-and-retry, leader-locked). See §9.2. |
-| 2026-07-25 | Phase 34: **HA session kill-switch** — session kills are broadcast across replicas (Postgres LISTEN/NOTIFY), so `DELETE /api/sessions/{id}` (and the revoke cascade / vendor offboard / analytics auto-kill) terminates a session on whichever pod hosts it; 202 when dispatched cluster-wide, 204 when local. See §9.4. |
-| 2026-07-25 | Phase 33: **RDP clipboard control** — `PAM_RDP_CLIPBOARD` (`allow`/`readonly`/`deny`) gates the Guacamole clipboard bridge and always disables drive redirection; the mode is audited on `rdp.connect`. See §5 (RDP). |
-| 2026-07-25 | Phase 32: **SFTP file-transfer control** — `PAM_SSH_SFTP` (`allow`/`readonly`/`deny`) audits every SFTP operation and can refuse writes or the whole subsystem; closes an unaudited file-transfer path. See §9.4 |
-| 2026-07-25 | **Phases 27–31 review fixes.** A vendor grant scoped to one account no longer admits a session on another; DB step-up now also pauses a **prepared** (extended-protocol) statement, so the supervisor gate can't be dodged; broker approver-group membership drops the principal's own name (a delegated `manage_users` can't mint a user named after an approver group to self-approve); an SSH-cert issue refused for an unmanaged principal no longer burns a one-time approval |
-| 2026-07-25 | Phase 31: **identity blast radius / CIEM** — `POST /api/blast/analyze` (`read_audit`) answers "if this identity were compromised, what could it reach?" over a normalized identity graph you submit: a real AWS IAM effective-permission evaluator, toxic-combination findings (escalation, cross-provider lateral movement) and an earliest-cut remediation for each. Read-only; the ingester that builds the graph is external. See §9.8 |
-| 2026-07-25 | Phase 30: **in-session step-up** — `PAM_DB_STEPUP_FILE` marks PostgreSQL statements that **pause for a supervisor's live decision** (`GET /api/sessions/stepups`, `POST /api/sessions/{id}/stepup`) instead of killing the session; `PAM_DB_STEPUP_TTL_SEC` bounds the wait. Broker policy rules also gained numeric comparators (`gte`/`gt`/`lte`/`lt`) so a rule can gate on an amount. See §9.4 |
-| 2026-07-25 | Phase 29: **third-party vendor access gate** — time-boxed, customer-approved contract grants for external technicians, enforced on every connect path, with a live employment-attestation webhook (`PAM_VENDOR_ATTEST_URL`), a mid-session sweeper (`PAM_VENDOR_SWEEP_INTERVAL_MIN`), a one-action offboard cascade, and a per-vendor evidence export. See §7 |
-| 2026-07-24 | Phase 28: **operator-issued SSH certificates** — an operator proves possession of their own key (`POST /api/ca/ssh/challenge` → `/sign`) and gets a short-lived cert scoped to one principal (`PAM_SSH_OPERATOR_CERT_TTL_MIN`), usable with their normal SSH client; revoke by serial and publish an OpenSSH **KRL** (`GET /api/ca/ssh/krl`) as your targets' `RevokedKeys`. See §6 |
-| 2026-07-24 | Phase 27: **AI-agent broker completion** — a `require_approval` rule's `approvers:` list is enforced at decision time (separation of duties); periodic **signed in-chain checkpoints** (`PAM_BROKER_AUDIT_CHECKPOINT_EVERY`) with signing-key rotation (`PAM_BROKER_AUDIT_SIGN_PREV`) and a JWKS at `GET /v1/audit/jwks`; a truncation floor on `GET /v1/audit/verify?min_entries=N`; **OCSF** SIEM export at `GET /api/audit/ocsf`; and the MCP SSE transport with elicitation. See §7 and §9.2 |
-| 2026-07-24 | **Phase 26 — recording playback + one-time access.** `GET /api/recordings[/{name}]` (`read_audit`) lists and replays stored recordings with the SHA-256 re-verified against the audit trail (`X-PAM-Recording-Audited`; replay audited `session.playback`); console menu 19 player. Access requests can be **single-use** (`one_time`, or `PAM_ACCESS_ONE_TIME` globally): every gate — SSH/DB proxies, RDP, reveal, checkout, WinRM run, broker tools — consumes the approval on first use (audited `access.consumed`). §9.3, §5, env table |
-| 2026-07-24 | **Phase 25 — console parity.** New 5250 screens: *Work with Safes* (menu 16, incl. member management and target assignment via *Work with Targets* option 8), *Certification campaigns* (menu 17: snapshot / certify / revoke / close), *Risk analytics* (menu 18), and a **live session watch pane** (*Active Sessions* option 5). The file-request form gained the Phase 20/21 fields (ticket, N-of-M approvals, scheduled window). Portal-only — no new routes, schema, or env. §5, §9.4, §9.6, §9.7 |
-| 2026-07-23 | **In-portal RDP viewer.** The portal now vendors the Apache Guacamole JS client (`/static/guacamole-common.min.js`, see `NOTICE`) and renders RDP on a canvas — *Work with Targets* → option **7**, `Ctrl+Alt+Q` to disconnect. Adds `POST /api/rdp-token` (short-lived WS token, audited `rdp.token`) and widens the portal CSP for the canvas (`img-src data: blob:`, `script-src 'self'`). Verification: [RDP-TESTING.md](RDP-TESTING.md). See §5 → *RDP*. |
-| 2026-07-23 | **Bundled guacd (RDP broker).** The Docker compose runs a hardened `guacd` service (`PAM_GUACD_ADDR=guacd:4822` wired in); the raw K8s manifests add `deploy/k8s/guacd.yaml` (Deployment + ClusterIP + NetworkPolicy); the Helm chart adds it under `guacd.enabled=true`. Internal-only in every case. See §5 → *RDP*. |
-| 2026-07-23 | Doc-quality pass: added a contents index; de-staled §1 Concepts (Windows/PostgreSQL targets, DB proxy, custom profiles) and the `protocol`/`secret_type` type-lists; standardized on "PAM token"; fixed undefined `$TOKEN` in examples; header currency |
-| 2026-07-23 | **Signed audit checkpoints.** With `PAM_AUDIT_SIGN_SEED` (+ `PAM_AUDIT_HMAC_KEY`), `GET /api/audit/head` returns an ed25519-signed checkpoint so an auditor can detect **tail truncation** the HMAC chain alone can't. Archive checkpoints out-of-band. See §9.2 |
-| 2026-07-23 | **Tamper-evident primary audit trail** (opt-in). Set `PAM_AUDIT_HMAC_KEY` (base64 32 bytes) to HMAC-chain the whole `audit_events` table, not just broker events; any edit/reorder/delete is detectable via `GET /api/audit/verify`. Additive, non-breaking (unset = plain table). See §4 and §9.2 |
-| 2026-07-22 | **Security gap-analysis hardening pass** ([SECURITY-GAPS.md](SECURITY-GAPS.md)). Safe-scoped targets are now default-deny (a target in an empty safe is no longer open to all); the DB proxy enforces the MFA-enrollment gate; secret delivery and proxied sessions are **fail-closed on the audit trail**. New admin controls: `GET /api/login-sessions` + `POST /api/login-sessions/revoke`, and reconcile revokes disabled directory sessions (§7). New env: `PAM_REQUIRE_HTTPS`, `PAM_REQUIRE_DB_CLIENT_TLS`, `PAM_DB_UPSTREAM_CA`/`_TLS_VERIFY`, `PAM_PROXY_AUTH_RATE_LIMIT`, `PAM_TRUSTED_PROXY_HOPS`, `PAM_ALLOW_WEAK_API_KEY` (§4); `-rotate-kek` migrates between KEK providers via `PAM_NEW_KEK_*` (§8). Deploy: default-deny `NetworkPolicy` (§3.4), pinned image tags. See §10 |
-| 2026-07-21 | Phase 24: **application-secrets API** (Tier-4) — a Conjur-style path (`PAM_APP_SECRETS_ENABLED`) where a non-agent app retrieves the secrets it was explicitly granted with a bearer key (`GET /v1/app-secrets/{credential_id}`); default-deny, granting needs `reveal_secret`, every retrieval audited. See §7. The portal is now **keyboard-first** (mouse optional): focus lands on each screen's field, Esc goes back, ↑/↓ move subfile rows. |
-| 2026-07-21 | Phase 23: **privileged threat analytics** — explainable behavioral risk scoring over the audit trail (`GET /api/analytics/risk`, `CapReadAudit`); a background worker (`PAM_ANALYTICS_INTERVAL_MIN`) alerts on newly elevated high/critical actors and, with `PAM_ANALYTICS_AUTO_KILL`, terminates a critical actor's live sessions. See §9.7 |
-| 2026-07-21 | Phase 22: **Zero Standing Privilege** — an `ssh_ca` credential stores no secret; the proxy mints a short-lived SSH certificate just-in-time per session (`PAM_SSH_CA_KEY`, `PAM_SSH_CERT_TTL_MIN`). Install the CA on targets from `GET /api/ca/ssh`. See §6 → *Zero Standing Privilege* |
-| 2026-07-21 | Phase 21: **richer approval workflows** — multi-tier N-of-M approval chains (`PAM_APPROVALS_REQUIRED`, or per-request `approvals`), scheduled maintenance windows (`not_before`/`not_after` on a request), and mandatory reason codes (`PAM_REQUIRE_REASON`) |
-| 2026-07-21 | Phase 20: **ITSM / ticketing gate** — an access request can require a change/incident ticket (`PAM_REQUIRE_TICKET`), validated by a format regex (`PAM_TICKET_PATTERN`) and/or an ITSM webhook (`PAM_TICKET_VALIDATE_URL`); the ticket is recorded in the audit trail |
-| 2026-07-21 | Phase 19: **access certification campaigns** — `POST /api/campaigns` snapshots current access (target grants + safe members); certify/revoke each item (`revoke` deletes the grant); close to record the attestation. Management `CapManageUsers`, reading `CapReadAudit`. See §9.6 |
-| 2026-07-21 | Phase 18: **Conjur secret sourcing** — an alternative to SOPS: set `PAM_CONJUR_URL` and pam-server fetches its own bootstrap secrets from CyberArk Conjur at startup (authn-api-key or Kubernetes authn-jwt). Both ship; SOPS stays the default. See [deploy/k8s/conjur/README.md](../deploy/k8s/conjur/README.md) |
-| 2026-07-21 | Phase 17: **safes + dependent-account propagation** — group targets into delegated-access safes (`/api/safes`, a member reaches every target in the safe; `can_manage` delegated administration) and declare a credential's consumers (`/api/credentials/{id}/dependencies`) so rotation updates the Windows Services / Scheduled Tasks / IIS App Pools that use it. See §7 → *Safes* and *Dependent accounts* |
-| 2026-07-21 | Phase 16: **live session monitoring + command control** — watch an SSH/PostgreSQL session live over `GET /api/sessions/{id}/stream` (SSE, `CapReadAudit`); block dangerous commands on exec/WinRM/SQL via a regex denylist (`PAM_COMMAND_DENY_FILE`, audited `command.blocked`). See §9.4 |
-| 2026-07-20 | Phase 15: **PostgreSQL database session proxy** (`PAM_DB_ADDR`) — brokers `postgres` targets with JIT credential injection and **per-statement query audit** (`db.query`); operators use `psql user=<dbcred>@<target>` with their PAM token. Same authorization gates as the SSH proxy; upstream auth via SCRAM-SHA-256/MD5/cleartext. See §5 → *Database targets (PostgreSQL)* |
-| 2026-07-20 | Post-review hardening: directory logins grant the **union** of every mapped group's role (not the single highest); a parked agent approval is **re-validated at decision time** (revoked key / expired SVID refused); broker-audit append serializes under a Postgres advisory lock so a rolling-deploy/HA overlap can't fork the hash chain; numeric policy arguments match in plain decimal |
-| 2026-07-20 | Phase 14: **SOPS-encrypted Kubernetes secrets** — seal the Secret manifest with [SOPS](https://github.com/getsops/sops)+[age](https://age-encryption.org/) and keep it in Git; `deploy/k8s/sops/apply.sh` streams decrypt→`kubectl apply` (plaintext never on disk). See [deploy/k8s/sops/README.md](../deploy/k8s/sops/README.md) |
-| 2026-07-20 | Phase 13: **AI-agent access broker** — opt-in via `PAM_BROKER_POLICY_FILE`; policy-gated tool calls with JIT server-side execution, approval/resume + single-use tokens, an MCP transport (`POST /mcp`), SPIFFE JWT-SVID identity, and a keyed-HMAC verifiable audit chain (`GET /v1/audit/verify`/`/head`). See §7 → *AI-agent access broker* |
-| 2026-07-20 | Phase 12: **configuration subsystem + custom-profile RBAC** — DB-persisted `PAM_*` overrides editable from the 5250 console and **hot-swapped without a restart** (`GET/PUT /api/config`, §4.1), named permission profiles (`/api/profiles`, §7), and effective-config/IaC export (`GET /api/config/iac`) |
-| 2026-07-20 | Phase 11: **management console** — the 5250 portal becomes a role-aware console over every API (`GET /api/me`-driven menu) |
-| 2026-07-19 | PKCS#11 HSM KEK provider (`pkcs11` build tag, `Dockerfile.pkcs11`, `PAM_KEK_PKCS11_*`); verified against SoftHSM2 |
-| 2026-07-19 | Phase 7 follow-ons: credential checkout/check-in leases (auto-rotate on return), discovery scan; system requirements ([REQUIREMENTS.md](REQUIREMENTS.md)) |
-| 2026-07-19 | Phase 10: scale & ops — Prometheus `/metrics`, `/readyz` readiness, Helm chart (`deploy/helm/pamv1`), SBOM + cosign-signed release workflow |
-| 2026-07-19 | Phase 9: NIS2 pack — tamper-evident audit export (`GET /api/audit/export`, JSON/CSV + SHA-256) for Art. 23; see [NIS2-COMPLIANCE.md](NIS2-COMPLIANCE.md) |
-| 2026-07-19 | Phase 8: OT adaptation — 4-eyes access-request approval (`/api/access-requests`), per-target/global gate (`PAM_REQUIRE_APPROVAL`), air-gap mode (`PAM_OT_AIRGAP`); see [OT-DEPLOYMENT.md](OT-DEPLOYMENT.md) |
-| 2026-07-19 | Phase 7: credential lifecycle — rotation (`/api/credentials/{id}/rotate`), reconciliation (`/reconcile`, `?remediate`, `GET /api/reconcile`), scheduled worker (`PAM_ROTATE_*`) |
-| 2026-07-19 | Phase 6: break-glass v2 (M-of-N quorum unseal, auto-expiring sessions, alerting); AWS KMS KEK |
-| 2026-07-18 | Phase 4: NTLM WinRM auth; RDP brokering via Guacamole guacd |
-| 2026-07-18 | Phase 3b: OIDC single sign-on (Authorization Code + PKCE, JWKS validation) |
-| 2026-07-18 | Phase 4: Windows targets — WinRM command execution with JIT credentials |
-| 2026-07-18 | Phase 3b: enforce-MFA policy (`PAM_MFA_REQUIRED`) + single-use recovery codes |
-| 2026-07-28 | **Phases 52–52e: the post-beta security sweep, all thirty findings closed.** Operationally relevant: `PAM_REQUIRE_RECORDING` now covers the in-portal RDP viewer and the REST WinRM endpoint as well as the three proxies, so a deployment that sets it without `PAM_GUACD_RECORDING_PATH` / `PAM_RECORDING_DIR` will now **refuse those sessions** rather than run them unrecorded (§4). A deny file that yields no usable patterns (`PAM_COMMAND_DENY_FILE`, `PAM_SSH_SFTP_DENY_FILE`, `PAM_DB_STEPUP_FILE`) is now **fatal at startup** instead of silently disabling the control — an unmounted ConfigMap fails loudly. `-rotate-kek` re-wraps the Phase-42 key custody and warns about sealed recordings (§8). Audit details now quote client-supplied paths and patterns, and MFA recovery codes are longer; both are format changes for anything parsing them |
-| 2026-07-18 | Phase 3b: Microsoft Entra ID (Azure AD) login setup (app roles → roles, sovereign host) |
-| 2026-07-18 | Phase 3b: TOTP MFA (self-service enroll/verify, enforced on login) |
-| 2026-07-18 | Phase 3b: Active Directory login setup (LDAPS, group→role, session tokens); envelope-encryption KEK config |
-| 2026-07-18 | Initial admin guide (Phase 3a): deployment, config, target/credential/user management, break-glass, logging & audit, hardening, troubleshooting |
-
-*See also the [User Guide](USER-GUIDE.md) and the [ROADMAP](history/PAMv1-ROADMAP.md).*
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

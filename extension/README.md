@@ -106,7 +106,7 @@ on each click and put into the form.
 - **One site, one credential.** No sub-paths, no choice between accounts.
 
 More on the server side, including what an administrator can configure, is in
-the [administrator guide](../docs/ADMIN-GUIDE.md#browser-extension-password-autofill-phase-147).
+the [administrator guide](../docs/ADMIN-GUIDE.md#browser-extension-password-autofill).
 
 ## Files
 

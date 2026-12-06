@@ -5,8 +5,7 @@
 > [`agentbroker/docs/`](../agentbroker/docs/README.md). This page says how the two fit together
 > and sends you to the right one for detail.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2's Phase 0 (one repository) and the
-> [roadmap](../ROADMAP.md)'s plan for Phases 1–7.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 merges two projects that were each complete on
 > their own terms. Neither has been audited by anyone outside the project, and neither is
@@ -19,7 +18,7 @@
 | **What it is** | A Privileged Access Management system for two kinds of requester: **people**, who open sessions, and **AI agents**, which call tools |
 | **The one rule** | No requester ever holds a target's secret. It is opened just in time, server-side, used, and recorded |
 | **Today** | Two programs in one Go module: the **server** (`pam-server`, the code that was PAMv1) and the **agent broker** (`agentbroker/`, the code that was PAMvMCP) |
-| **They share** | A repository, a module, a CI pipeline, a release (from Phase 1). Not yet a vault, a database, users or an audit trail |
+| **They share** | A repository, a module, a CI pipeline and a release (v0.1.0). Not yet a vault, a database, users or an audit trail |
 | **Where it is going** | One program, one store, one identity, one audit trail, one console, in seven phases ([§8](#8-where-it-is-going)) |
 | **Detail** | [§9](#9-where-to-read-more) maps every question to the document that answers it |
 
@@ -154,8 +153,8 @@ flowchart TB
 
 | | The server | The agent broker |
 |---|---|---|
-| **Came from** | PAMv1, last release v0.0.82, 316 phases | PAMvMCP, last release v0.1.70, 69 phases |
-| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` (until Phase 1, `pamvmcp`) |
+| **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
+| **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` |
 | **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `agentbroker/internal/` (38 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; its own smaller agent broker serves agents too ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |

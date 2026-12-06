@@ -90,7 +90,7 @@ func moduleRoot() (root, module string, err error) {
 // edit it by hand and the command that regenerates it — so someone who opens the
 // file and wants to change something is told immediately where to go instead.
 func writeHeader(b *strings.Builder) {
-	b.WriteString(`# PAMv1 — Architecture Diagrams (generated)
+	b.WriteString(`# PAMv2 server — Architecture Diagrams (generated)
 
 > **Do not edit by hand.** This file is regenerated from the source by
 > ` + "`go run ./cmd/archgen`" + ` (or ` + "`go generate ./...`" + `). CI runs the
