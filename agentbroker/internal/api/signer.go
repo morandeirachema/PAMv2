@@ -29,7 +29,7 @@ const (
 	// is the signer in force.
 	settingSignerLineage = "signer_lineage"
 	// custodySignSeed is the key-material name main.go loads the first signer
-	// from (cmd/pamvmcp/custody.go); it is the lineage's root.
+	// from (cmd/pam-broker/custody.go); it is the lineage's root.
 	custodySignSeed = "audit_sign_seed"
 	// signerCacheTTL bounds how stale a replica's view of the lineage can be.
 	signerCacheTTL = time.Second

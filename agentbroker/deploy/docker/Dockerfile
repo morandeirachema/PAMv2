@@ -15,10 +15,10 @@ ARG VERSION=dev
 ARG COMMIT=none
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
-    -o /out/pamvmcp ./agentbroker/cmd/pamvmcp
+    -o /out/pam-broker ./agentbroker/cmd/pam-broker
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/pamvmcp /pamvmcp
+COPY --from=build /out/pam-broker /pam-broker
 COPY agentbroker/deploy/policy.example.yaml /etc/pamvmcp/policy.yaml
 COPY agentbroker/deploy/command-deny.example.txt /etc/pamvmcp/command-deny.txt
 USER nonroot:nonroot
@@ -27,5 +27,5 @@ ENV PAM_LISTEN_ADDR=:8080 \
     PAM_MCP_ADDR=:8443 \
     PAM_POLICY_FILE=/etc/pamvmcp/policy.yaml \
     PAM_COMMAND_DENY_FILE=/etc/pamvmcp/command-deny.txt
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s CMD ["/pamvmcp", "-healthcheck"]
-ENTRYPOINT ["/pamvmcp"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s CMD ["/pam-broker", "-healthcheck"]
+ENTRYPOINT ["/pam-broker"]

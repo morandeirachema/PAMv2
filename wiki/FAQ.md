@@ -10,7 +10,7 @@ No. It is an educational project with no outside audit. Use it to learn how priv
 management works, and do not put real privileged credentials in it.
 
 **Is it one program or two?**
-Two today: `pam-server` for people and `pamvmcp` for AI agents. They share a repository, a Go
+Two today: `pam-server` for people and `pam-broker` for AI agents. They share a repository, a Go
 module and a CI pipeline. The [roadmap](Roadmap-and-Status) merges them into one program, in
 seven phases, and both keep working after each.
 

@@ -481,7 +481,7 @@ the second wait for a human, whatever rule allowed them.
 
 ## 8. Deployment shapes
 
-- **N containers, one database.** `pamvmcp` + PostgreSQL, run under **Docker or Kubernetes**;
+- **N containers, one database.** `pam-broker` + PostgreSQL, run under **Docker or Kubernetes**;
   no virtual appliance and no host installation are offered. Replicas share nothing but the
   database: chain keys under custody, parked calls and sealed outcomes in the store, the chain
   append advisory-locked, upstream pins read through the store at every request, and MCP

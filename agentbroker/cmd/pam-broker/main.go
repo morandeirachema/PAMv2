@@ -1,5 +1,5 @@
-// pamvmcp runs the PAMvMCP server: the MCP front door AI agents speak to, the
-// administration REST API and the console.
+// pam-broker runs the agent broker, the code that was PAMvMCP: the MCP front
+// door AI agents speak to, the administration REST API and the console.
 //
 // Utility flags, each doing one job and exiting:
 //
@@ -84,7 +84,7 @@ func main() {
 
 	switch {
 	case *showVersion:
-		fmt.Println("pamvmcp", buildInfo())
+		fmt.Println("pam-broker", buildInfo())
 	case *genkey:
 		key, err := vault.GenerateMasterKey()
 		if err != nil {
@@ -121,7 +121,7 @@ func main() {
 }
 
 func fatal(err error) {
-	fmt.Fprintln(os.Stderr, "pamvmcp:", err)
+	fmt.Fprintln(os.Stderr, "pam-broker:", err)
 	os.Exit(1)
 }
 

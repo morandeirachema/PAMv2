@@ -64,14 +64,14 @@ under failure, against an agent that is trying to get around them.
 
 ## 2. The parts
 
-One binary, `cmd/pamvmcp`. Everything else is `internal/`. About 31,000 lines of Go and 19,400
+One binary, `cmd/pam-broker`. Everything else is `internal/`. About 31,000 lines of Go and 19,400
 lines of tests; four direct dependencies (`pgx`, `go-mssqldb`, `yaml.v3`, `x/crypto`). The MCP
 protocol layer, the Kubernetes client, the WinRM client, the JWT verifier and the OAuth minter
 are written on the standard library.
 
 | Package | What it is |
 |---|---|
-| `cmd/pamvmcp` | `main.go` wires everything in order; `custody.go` keeps the chain keys; `rewrap.go`, `verifyexport.go`, `checkpolicy.go` are the offline commands |
+| `cmd/pam-broker` | `main.go` wires everything in order; `custody.go` keeps the chain keys; `rewrap.go`, `verifyexport.go`, `checkpolicy.go` are the offline commands |
 | `config` | every `PAM_*` variable, parsed strictly, cross-checked before anything listens |
 | `vault` | envelope encryption of every secret at rest |
 | `store` | the persistence contract; `memstore` (tests, demo) and `pgstore` (PostgreSQL) implement it; `storetest` is the suite both must pass |
@@ -106,7 +106,7 @@ The routes are registered on two separate `http.ServeMux` values (`api.Server.mu
 
 ## 3. Start-up: what happens before it listens
 
-`run()` in `cmd/pamvmcp/main.go`. The order is the design: each step refuses to continue rather
+`run()` in `cmd/pam-broker/main.go`. The order is the design: each step refuses to continue rather
 than start degraded.
 
 1. **Configuration.** `config.Load` reads the environment. A boolean must be `true|false|1|0`; an
@@ -119,7 +119,7 @@ than start degraded.
 4. **Vault check.** `startupVaultCheck` walks every vault token the store holds (credentials,
    keys in custody, sealed outcomes, retained results) and opens each under the master key. One
    that does not open refuses the start: a credential that would fail the moment an agent needs
-   it fails now instead (`cmd/pamvmcp/rewrap.go`).
+   it fails now instead (`cmd/pam-broker/rewrap.go`).
 5. **Humans.** `auth.NewResolver` over the bootstrap key and the user table.
 6. **Policy.** `policy.LoadFile`. A file that does not load, or holds no rule, refuses the start.
 7. **Chain keys.** `loadChainKeys` (`custody.go`) reads the chain's HMAC key and the head signer's
@@ -546,7 +546,7 @@ condition".
 It does assert presence: a template naming an argument the call did not carry turns the decision
 into a deny.
 
-`pamvmcp -checkpolicy FILE` runs the same loader offline. `POST /api/policy/evaluate` answers
+`pam-broker -checkpolicy FILE` runs the same loader offline. `POST /api/policy/evaluate` answers
 what the live policy would say to one would-be call, and `POST /api/policy/simulate` replays the
 recorded calls through a candidate file and reports which verdicts would change. Neither runs a
 tool or writes a chain row (`api/simulate.go`).
@@ -616,7 +616,7 @@ an empty secret, and never a credential nobody can account for.
 can carry even the ciphertext. Agent keys, user tokens, resume tokens, delegated bearers and
 approval links are stored only as SHA-256 hashes and returned once.
 
-**Rotating the master key.** `pamvmcp -rewrap` re-seals every token under the new
+**Rotating the master key.** `pam-broker -rewrap` re-seals every token under the new
 `PAM_MASTER_KEY`, opening each with `PAM_MASTER_KEY_OLD`. It is one transaction on PostgreSQL: a
 token that opens under neither key aborts the walk and nothing changes. Tokens that already open
 under the new key are kept, so an interrupted run converges when repeated.
@@ -1156,7 +1156,7 @@ the whole chain at export time, the full arguments behind every digest, the prim
 signed head, the signer lineage, and a posture snapshot (agents by status, standing against
 time-bound grants, review coverage).
 
-`pamvmcp -verify-export FILE -trust <key or kid>` checks it offline, with no server and no
+`pam-broker -verify-export FILE -trust <key or kid>` checks it offline, with no server and no
 environment. The chain's HMAC key never leaves the server, so the verifier cannot recompute a
 row's HMAC. What it does check: the signature over the pack's exact bytes; the lineage from a key
 the verifier already trusts to the signer; that every row links to the one before it (no row was
@@ -1519,7 +1519,7 @@ In this order, about a dozen files carry the whole mechanism:
 
 | To understand | Read |
 |---|---|
-| How it is wired | `cmd/pamvmcp/main.go` (`run`), `cmd/pamvmcp/custody.go` |
+| How it is wired | `cmd/pam-broker/main.go` (`run`), `cmd/pam-broker/custody.go` |
 | The front door | `internal/api/mcp_handlers.go`, `internal/mcp/session.go` |
 | The decision loop | `internal/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
 | Approval | `internal/broker/park.go` (`park`, `Decide`, `Resume`), `internal/api/tool_parked.go` |

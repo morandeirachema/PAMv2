@@ -51,12 +51,12 @@ address with `PAM_LISTEN_ADDR`.
 
 ```bash
 cd agentbroker
-go build ./cmd/pamvmcp
-export PAM_MASTER_KEY=$(./pamvmcp -genkey)
+go build ./cmd/pam-broker
+export PAM_MASTER_KEY=$(./pam-broker -genkey)
 export PAM_API_KEY=change-me-to-16-plus-chars
 export PAM_DATABASE_URL=memory
 export PAM_POLICY_FILE=deploy/policy.example.yaml
-./pamvmcp
+./pam-broker
 ```
 
 The console, the REST API and the MCP front door all listen on `:8080`.
