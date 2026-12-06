@@ -264,14 +264,14 @@ PAM for AI agents — the same chokepoint, extended to autonomous tools. Opt-in 
 
 ### WALLIX-parity pass
 
-- **Session probe** (266, 271) — `pam-agent` in probe mode inside a brokered Windows desktop: process, window and connection events as a sealed, hash-chained artifact beside the recording, and block or notify rules enforced in the session.
-- **RADIUS** (269) — a login source behind the directory, or the second factor a directory user's code is checked against, with Access-Challenge answered from the sign-on screen.
-- **Sub-protocol rights** (270) — per target and per grant: shell, exec, SFTP, port forwarding, X11, and RDP drive, printer and audio, under deployment-wide ceilings.
-- **Host keys pinned on first contact** (272) — each SSH target's key stored on first use and checked after (`PAM_SSH_HOST_KEY_CHECK`).
-- **Approval depth** (274) — approver comments, a shorter granted duration, request timeouts, and cancelling an approved request mid-session.
-- **Restriction rules** (275) — per user or role, a regex over the command on each sub-protocol and SFTP size rules, to kill or notify.
-- **Login banner and recording consent** (276), **reports** (277: unused users and targets, connection statistics, critical targets, a daily digest) and **bulk inventory CSV** import and export (278).
-- **Telnet targets** with SEND/EXPECT startup scenarios (279), **ICAP scanning** of desktop transfers and the clipboard (280), and **portable recording archives** (283).
+- **Session probe** — `pam-agent` in probe mode inside a brokered Windows desktop: process, window and connection events as a sealed, hash-chained artifact beside the recording, and block or notify rules enforced in the session.
+- **RADIUS** — a login source behind the directory, or the second factor a directory user's code is checked against, with Access-Challenge answered from the sign-on screen.
+- **Sub-protocol rights** — per target and per grant: shell, exec, SFTP, port forwarding, X11, and RDP drive, printer and audio, under deployment-wide ceilings.
+- **Host keys pinned on first contact** — each SSH target's key stored on first use and checked after (`PAM_SSH_HOST_KEY_CHECK`).
+- **Approval depth** — approver comments, a shorter granted duration, request timeouts, and cancelling an approved request mid-session.
+- **Restriction rules** — per user or role, a regex over the command on each sub-protocol and SFTP size rules, to kill or notify.
+- **Login banner and recording consent**, **reports** (277: unused users and targets, connection statistics, critical targets, a daily digest) and **bulk inventory CSV** import and export.
+- **Telnet targets** with SEND/EXPECT startup scenarios, **ICAP scanning** of desktop transfers and the clipboard, and **portable recording archives**.
 
 ## Roles, users & profiles
 
@@ -758,7 +758,7 @@ Most of it is machine and agent identity infrastructure PAMv2 does not run:
 discovery of agents across clouds and SaaS (Origin-ID onboarding,
 remediation from an inventory), issuing SPIFFE identities with their own
 attestation (Gemini, EC2 instance identity, a per-trust-domain X.509 CA —
-PAMv2 *verifies* SVIDs, PAMv1 Phase 13, it is not a SPIFFE server), Secrets Hub's
+PAMv2 *verifies* SVIDs; it is not a SPIFFE server), Secrets Hub's
 sync to cloud secret stores (already Tier 4's frontier), and moving a
 self-hosted CPM to SaaS. What PAMv2 does already: rotating Linux accounts
 needs no Windows host (its rotators speak SSH), a Kubernetes projected token

@@ -2,7 +2,7 @@
 
 > 🟢 **Living document** — updated in the same change as the broker code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 the broker WRITES rather than what it allows**: the primary audit trail now
 records a tool call's outcome in the action name and carries the run-correlation
 fields, which is why the two sections below are new. **163 then changed what the broker
@@ -66,8 +66,8 @@ the agent decides to attempt.
 | **LLM Prompt Injection** (AML.T0051) | The primary threat: subverting the agent to act | Policy-over-arguments chokepoint; default-deny; no standing credential |
 | **LLM Jailbreak** (AML.T0054) | Bypassing the agent's own guardrails | Irrelevant to authorization — the broker's gate is external to the model |
 | **Gate parity** | Agent bypasses a gate a human obeys | Until PAMv1 Phase 52c, `reveal_credential` and `rotate_credential` checked target grants and stopped, while the human reveal path ran the full gate — so with `require_approval` set, a human needed an approved request and an agent permitted the tool got the plaintext at any hour, outside every window. The least-trusted actor had the weakest gate | Both now run `enforceApproval`, consuming an approved access request that honours four-eyes, the ITSM ticket and the maintenance window. A call parked by `require_approval` and then approved by a human executes as already-approved, so that decision satisfies the gate rather than demanding a second request |
-| **Supervision** | Unsupervised long-running execution (excessive agency) | An agent's command ran outside the session registry — unlistable, unkillable, uncounted | PAMv1 Phase 40: every brokered execution goes through the same supervision as a human's. The concurrent-session cap is enforced **before** the just-in-time decrypt, and the run is registered — listed by `GET /api/sessions`, killable by `DELETE /api/sessions/{id}`, counted against `PAM_MAX_SESSIONS_PER_USER`/`_TOTAL`, and reachable by the analytics auto-response and the vendor sweeper |
-| **Command control** | Dangerous command through `ssh_exec` | The deny policy lived in the proxy and the broker never consulted it | PAMv1 Phase 38: command control runs **before** the credential is fetched, refusing with the same `command.blocked` audit event an operator's `ssh target "cmd"` would produce. One policy, human and agent alike |
+| **Supervision** | Unsupervised long-running execution (excessive agency) | An agent's command ran outside the session registry — unlistable, unkillable, uncounted | every brokered execution goes through the same supervision as a human's. The concurrent-session cap is enforced **before** the just-in-time decrypt, and the run is registered — listed by `GET /api/sessions`, killable by `DELETE /api/sessions/{id}`, counted against `PAM_MAX_SESSIONS_PER_USER`/`_TOTAL`, and reachable by the analytics auto-response and the vendor sweeper |
+| **Command control** | Dangerous command through `ssh_exec` | The deny policy lived in the proxy and the broker never consulted it | command control runs **before** the credential is fetched, refusing with the same `command.blocked` audit event an operator's `ssh target "cmd"` would produce. One policy, human and agent alike |
 | **Valid Accounts / credential access** | Stealing the target credential the agent uses | The agent has **no** target credential; ZSP-style JIT injection; `reveal` default-deny |
 | **Exfiltration via the model** | Reading a secret out through tool output | `Sensitive` results delivered once, never cached; injection stays inside `Execute` |
 | **Erode ML model integrity / evade detection** | Tampering with the record of what happened | Keyed-HMAC chain + periodic ed25519 in-chain checkpoints + JWKS-published signer keys make edits and truncation detectable |
@@ -682,4 +682,5 @@ merely to pass with it present.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

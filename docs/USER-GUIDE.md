@@ -8,7 +8,7 @@ review activity. If you deploy or administer PAMv2, see the
 > user-facing behavior changes (portal, connecting, roles). Add a row to the
 > [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · educational / pre-production project** — see the [server's page](SERVER.md).
 
@@ -428,7 +428,7 @@ Two more review screens (both need audit-read):
 - **Certification campaigns** (menu 17) — the periodic access review: each item
   is one grant; you (or an admin) certify it (keep) or revoke it (**the grant is
   deleted**). Auditors can read every campaign and its decisions as evidence;
-  deciding an item needs the **approver** capability (`approve`) — creating and closing a campaign is what needs a user-management role. You cannot certify a grant **you** created (four-eyes, PAMv1 Phase 46; revoking your own is still allowed), and a revoke now also terminates that user's live sessions to the affected targets.
+  deciding an item needs the **approver** capability (`approve`) — creating and closing a campaign is what needs a user-management role. You cannot certify a grant **you** created (four-eyes; revoking your own is still allowed), and a revoke now also terminates that user's live sessions to the affected targets.
 
   Three things you are likely to notice. A campaign is usually
   **scoped** — to one safe, or to everything one person holds — so what you are
@@ -515,4 +515,5 @@ guard against connections that open and never authenticate, not a fault.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |
