@@ -450,8 +450,8 @@ Two more review screens (both need audit-read):
   (1x→2x→4x→8x→MAX; long silences are compressed to 2s). The header shows
   whether the recording's SHA-256 **matches the value in the audit trail** — a
   file tampered on disk is flagged in amber. Every replay is itself audited
-  (`session.playback`). A row of kind **`file`** is captured SFTP content
-: option `5` **downloads the transferred bytes** instead of
+  (`session.playback`). A row of kind **`file`** is captured SFTP content:
+  option `5` **downloads the transferred bytes** instead of
   replaying — reconstructed from the capture, with the same hash verdict.
 
 When you **file an access request** (menu 5, F6) you can now also provide a

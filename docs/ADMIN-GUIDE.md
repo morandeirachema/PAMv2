@@ -183,7 +183,7 @@ kubectl -n pamv2 logs deploy/pam-server -f
 ```
 
 The `create secret` above keeps the plaintext out of Git but only lives in the
-cluster. For **GitOps**, seal the Secret manifest instead: PAMv1 Phase 14 ships a
+cluster. For **GitOps**, seal the Secret manifest instead: PAMv2 ships a
 [SOPS](https://github.com/getsops/sops)+[age](https://age-encryption.org/) flow
 under [`deploy/k8s/sops/`](../deploy/k8s/sops/) — `apply.sh` streams
 `sops --decrypt | kubectl apply -f -` (plaintext never touches disk) and only the
@@ -845,7 +845,7 @@ pattern.
 
 ### Database targets (SQL Server)
 
-PAMv1 Phase 53 adds the TDS sibling of the PostgreSQL proxy. Same gates, same guards,
+The SQL Server proxy is the TDS sibling of the PostgreSQL proxy. Same gates, same guards,
 same recording and live monitoring — a different wire protocol.
 
 ```bash
@@ -1077,7 +1077,7 @@ that has no reachable listening port at all — a NAT'd branch box, a CGNAT'd
 contractor laptop, an unattended host behind a firewall that admits nothing
 inbound, a machine on a network where "open 22 from the PAM" is not an option
 — that model cannot work, and a jump host (`PAM_SSH_JUMP_*`) does not help
-either: the bastion still has to be able to reach the target. PAMv1 Phase 153
+either: the bastion still has to be able to reach the target. An endpoint agent
 inverts the direction for exactly that endpoint (BeyondTrust "Jump
 Client"-style): a small **`pam-agent`** binary on the endpoint dials **out** to
 PAMv2's existing SSH listener (`:2222`), authenticates as
@@ -1476,9 +1476,8 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
   of submitting one with two seconds to live.
 - A `totp` credential is attached to a target like any other — that is what
   its grants and approvals hang on — but it is **never used to connect**. The
-  same now holds for `file` credentials: before PAMv1 Phase 298 a session to a
-  target took its *first* credential whatever its type, and the SSH proxy
-  offered a non-key credential to the target as a password.
+  same holds for `file` credentials: a session uses only a credential of a kind it
+  can log in with.
 
 Console: *Work with Vaulted Credentials* — choose `totp` when adding, and
 option **11** shows the code.
@@ -1946,7 +1945,7 @@ Audit: `ssh.cert_issued` / `ssh.cert_denied` (bad proof of possession) /
 
 ### Zero Standing Privilege: ephemeral database roles
 
-Extends PAMv1 Phase 22's SSH-only ZSP to **PostgreSQL**: instead of a stored,
+Extends Zero Standing Privilege from SSH to **PostgreSQL**: instead of a stored,
 standing database credential, PAMv2 mints a fresh, randomly-named role with a
 random password at connect time, connects the operator's session as that
 role, and drops it the instant the session ends — no vaulted secret exists
@@ -2043,8 +2042,7 @@ but does **not** fail the rotation — the new secret is already vaulted, so the
 fix is to update the stale consumer, not to roll back. "Failure" includes a
 command the host ran and refused: `sc.exe config` answering 1060 for a service
 that no longer exists is `credential.dependency_failed reason:command-exit
-exit:1060` (before PAMv1 Phase 292 the exit code was discarded and that update was
-audited as done).
+exit:1060`.
 
 **Check the consumers first.** Finding out after the rotation is
 finding out too late: the consumer is already holding a dead password, and its
@@ -2990,8 +2988,7 @@ passed. The browser extension cannot carry a ticket — its token reaches exactl
 route, so it can never call `POST /api/session-mfa` — so its reveal is refused
 on a target that requires one, with reason
 `session-mfa-extension-unsupported` and an instruction to reveal in the portal
-instead (PAMv1 Phase 248 corrected a refusal that had told it to call a route that
-refuses that very token).
+instead.
 
 **How an operator proves it:**
 
@@ -3107,9 +3104,8 @@ curl -X POST -H "X-API-Key: $PAM_API_KEY" localhost:8080/api/safes/3/members \
   -d '{"subject_type":"user","subject":"lee","permissions":["approve"]}'
 ```
 
-Omit `permissions` and the member gets `use` + `retrieve` — what every
-membership conferred before PAMv1 Phase 246, and what every existing member keeps
-after the upgrade. An empty list is accepted only for a member who manages the
+Omit `permissions` and the member gets `use` + `retrieve` — which is also what a membership made before per-member
+permissions existed keeps. An empty list is accepted only for a member who manages the
 safe. Membership never widens a global capability: `use` needs `connect`,
 `retrieve` needs `reveal_secret`. A direct target grant still confers use and
 retrieve. A target whose only members may approve stays **gated**, not open.
@@ -3373,8 +3369,7 @@ denylist still applies to an admitted exec.
 #### Grant lifetime: expiry and time frames
 
 A standing target grant or safe membership can carry an **expiry** and/or a
-**time frame**. Both are optional; a row with neither is what every grant
-before PAMv1 Phase 240 was — unbounded.
+**time frame**. Both are optional; a row with neither is unbounded.
 
 ```bash
 # a two-week grant, usable on weekdays during Madrid office hours
@@ -3504,7 +3499,7 @@ minus nothing that a proxy can honour:
   refused too (`access.decision_denied reason:comment-required`); decide in
   the portal, where a comment can be typed.
 
-**Since PAMv1 Phase 290:** a magic link is the approval of the approver who
+A magic link is the approval of the approver who
 created it, given by someone else. It does not add an approver. Where two
 approvals are required, the link's creator cannot also approve directly, in
 either order, and a second link from the same creator is refused
@@ -3739,7 +3734,7 @@ export PAM_BROKER_POLICY_FILE=/etc/pam/broker-policy.yaml
 ```
 
 **Policy** is ordered, **first-match-wins**, and **implicit-deny** (no match =
-denied). Conditions match an argument's value exactly, and also support `not`, `in`, `not_in` and the numeric comparators `gt`, `gte`, `lt`, `lte` (`in`/`not_in` are a set membership, i.e. an OR); PAMv1 Phase 163 added `present: true|false`. No regex.
+denied). Conditions match an argument's value exactly, and also support `not`, `in`, `not_in` and the numeric comparators `gt`, `gte`, `lt`, `lte` (`in`/`not_in` are a set membership, i.e. an OR), and `present: true|false`. No regex.
 
 **Every condition requires the argument to be supplied.** This changed in Phase
 163 and it is the one thing to re-read your policy for after upgrading: `not` and
@@ -3816,9 +3811,8 @@ rules:
 stronger than they were, and one of them did nothing at all:
 
 - **`ttl_seconds`** bounds how long a `require_approval` call stays decidable and
-  its single-use resume token stays spendable. Until PAMv1 Phase 171 it was parsed and
-  **read by nothing**: a rule advertising a 60-second grant got the deployment's
-  `PAM_BROKER_TOKEN_TTL_MIN` (15 minutes). It now binds — and may only *narrow*
+  its single-use resume token stays spendable. It binds, and may only
+  *narrow*
   that deployment-wide bound, never extend it, because a policy file must not
   out-rank the deployment's own limit. After the window lapses the call is swept
   and reported to the agent as failed, so nothing waits forever. **It is refused
@@ -4020,10 +4014,7 @@ stops working when the database hiccups is not a stop button. All of this needs
 
 **Quarantine follows delegation.** If an agent delegates — exchanging
 its token for a sub-agent's via `POST /v1/token` — the sub-agent presents its own
-subject, and the delegator appears only inside the token's `act` chain. Until
-PAMv1 Phase 169 the check looked at the presenter alone, so quarantining a compromised
-root left every token it had already minted working until that token expired.
-Now **every actor in the presented token's chain** is checked, at both the front
+subject, and the delegator appears only inside the token's `act` chain. **Every actor in the presented token's chain** is checked, at both the front
 door and the approval gate: quarantine the root and the sub-agents stop with it,
 in the same second. The refusal names which link stopped the call, so the trail
 is readable when the agent that went quiet is not the one you named:
@@ -4194,8 +4185,7 @@ the quarantine twin of `agent.disable.failed`).
 **Why this is its own phase.** Humans in PAMv2 get certification campaigns,
 checkout leases and revocation; agent identities held an immortal standing
 bearer credential that nothing reviewed, nothing expired and nothing could
-pause. PAMv1 Phase 153's endpoint agents — a much newer non-human identity — already
-had last-seen and revocation; the oldest one was the weakest. EU AI Act
+pause. EU AI Act
 Art. 14(4)(e) calls the missing control a "stop button"; CyberArk, Microsoft
 Entra Agent ID, BeyondTrust and Teleport all ship the lifecycle half.
 
@@ -4205,7 +4195,7 @@ Audit: `agent.disable` · `agent.enable` · `agent.quarantine` ·
 
 #### Watching an agent run
 
-PAMv1 Phase 159 gave you the stop button. This is how you see whether you need it.
+Quarantine is the stop button. This is how you see whether you need it.
 
 Three things changed in what the broker writes. First, the audit **action** now
 says how a tool call went — `broker.tool_call.executed`, `.denied`,
@@ -4303,8 +4293,7 @@ first. Bindings are unique per issuer **and** subject, because two clusters
 can both issue `system:serviceaccount:ci:deploy`. A token's issuer only
 picks which configured verifier to try: a token signed by one trusted issuer
 claiming to be another is refused, and an issuer not in the list reaches
-nothing. A binding made before PAMv1 Phase 314 names no issuer and belongs to the
-first, so add new issuers **after** the existing one.
+nothing. A binding made before issuer lists existed names no issuer and belongs to the first, so add new issuers **after** the existing one.
 
 **Copy the subject from a real token; do not write it from the repository's
 name.** Since April 2026 GitHub puts immutable ids in the subject of every
@@ -4467,13 +4456,10 @@ decrypt after you switch keys.
 | Secret config values (LDAP bind password, SSO client secrets) | `ConfigAAD` | Directory login breaks |
 | **Key custody** — SSH proxy host key, Zero Standing Privilege CA key, and the broker audit-chain HMAC key + signing seed when custody-held | `KeyMaterialAAD` | **The server refuses to start** (host/CA keys), or the broker's audit chain can no longer be verified |
 
-That last row was a real defect, fixed in PAMv1 Phase 52a: the rotation reported
-success and the *next start-up* failed, because `keycustody.Ensure` read back an
-envelope still sealed under the old key. If you hit this on a version before the
-fix, do **not** delete the `key_material` rows to get past it — that regenerates
-the SSH host key and the CA, which is indistinguishable from a
-machine-in-the-middle to every operator and every issued certificate. Roll back
-to the old key instead, and upgrade.
+If the server refuses to start after a rotation, do **not** delete the `key_material` rows
+to get past it: that regenerates the SSH host key and the CA, which is indistinguishable from
+a machine-in-the-middle to every operator and every issued certificate. Roll back to the old key
+instead.
 
 The rotation is **resumable**: a secret that already decrypts under the new key
 is skipped, so an interrupted run can simply be run again rather than leaving a
@@ -4625,7 +4611,7 @@ query tracer logs SQL text only, never argument values.
 ### 9.2 Audit trail (database)
 
 The security record of *who did what*. Read it via the API or the portal's
-**Display Audit Trail** screen. Since PAMv1 Phases 297 and 300 every row written by a
+**Display Audit Trail** screen. Every row written by a
 session — through a proxy (SSH, telnet, proxied WinRM, PostgreSQL, SQL Server)
 or hosted by the API server (a portal desktop, a REST WinRM run, a brokered
 exec, a Kubernetes operation) — ends with
@@ -5327,8 +5313,7 @@ Read the result for what it is:
   second session by the same person on the same target at the same time is
   not mixed in. The block is absent for a recording made before the upgrade;
   it is `"truncated":true` if the session ran longer than 24 hours or wrote
-  more than 500 rows. Desktop recordings and WinRM transcripts carry it too
-.
+  more than 500 rows. Desktop recordings and WinRM transcripts carry it too.
 - Only text has a content summary: SSH and telnet recordings, and WinRM,
   exec and Kubernetes transcripts. A desktop recording or a captured file
   returns the facts and no `content`.
@@ -5367,8 +5352,8 @@ mid-watch, the stream closes within ~45 seconds (its inventory rows age out)
 rather than hanging. A session unknown anywhere is refused 404 (with the bus
 down, the refusal wording falls back to "not live on this replica"); refused
 watches are audited (`session.monitor` with a `refused:` detail), so probing
-session ids leaves a trace. Deciding a **paused step-up** crosses replicas too
-: `GET /api/sessions/stepups` lists every replica's pauses (each row
+session ids leaves a trace. Deciding a **paused step-up** crosses replicas too:
+`GET /api/sessions/stepups` lists every replica's pauses (each row
 naming its hosting `replica`), and a decision posted to the "wrong" replica is
 dispatched — sealed, like everything on the bus — to the one whose memory holds
 the pause. That path answers **202 Accepted** (dispatched, in the kill-switch's
@@ -5389,7 +5374,7 @@ replicas** (Postgres `LISTEN`/`NOTIFY`), so it terminates the session wherever i
 is hosted — and the same cluster-wide broadcast backs the revoke cascade, vendor
 offboarding and the analytics auto-kill. The response is **204** when the session
 was on the replica you hit and **202 Accepted** when the kill was dispatched to
-the cluster. (Since PAMv1 Phase 55 live *monitoring* and session *listing* cross
+the cluster. (Live *monitoring* and session *listing* cross
 replicas too, over an interest-gated, sealed relay — and so does
 deciding a paused step-up, over a sealed decision bus in the same mold.)
 
@@ -5468,8 +5453,8 @@ denylist — it rides its own SSH *subsystem* channel carrying a binary protocol
 | `readonly` | Downloads work; any **upload, delete, rename, mkdir, chmod, or symlink is refused** with an SFTP permission-denied (`sftp.blocked`) — the target is never contacted for the write. |
 | `deny` | The SFTP subsystem is **refused outright** (`sftp.denied`); the operator keeps a shell but cannot transfer files. |
 
-This closes an otherwise **unaudited** file path: before PAMv1 Phase 32 the SFTP stream
-passed through opaque. Note it governs SFTP specifically — `scp` run *inside* an
+This closes an otherwise **unaudited** file path: without it, an SFTP stream
+passes through opaque. Note it governs SFTP specifically — `scp` run *inside* an
 interactive shell rides the unparsed PTY (as above); pair `readonly` with shell
 restriction for full containment.
 
@@ -5837,8 +5822,7 @@ Three things worth knowing before you rely on this:
   surface `share-guest`).
 - **The guest key lives in memory, not the database, and is per-replica.** In
   a multi-replica deployment a join — internal **or** external — must land on
-  whichever replica actually hosts the session; unlike the PAMv1 Phase 55
-  live-monitor relay, sharing does not (yet) route across replicas. Behind a
+  whichever replica actually hosts the session; unlike the live-monitor relay, sharing does not (yet) route across replicas. Behind a
   non-sticky load balancer, a join that lands on the wrong pod should simply
   be retried.
 - **Audit vocabulary:** `session.share_requested` · `session.share_approved`
@@ -5853,7 +5837,7 @@ Three things worth knowing before you rely on this:
 Kill (9.4a) ends a session outright. **Suspend** freezes it instead — the
 operator's keystrokes stop reaching the target, the session stays open, and a
 later **resume** picks up exactly where it left off. It rides the same input
-mux PAMv1 Phase 116 built for session sharing, so it needs no new session-side
+mux session sharing uses, so it needs no new session-side
 plumbing — only a gate on the path from mux to target.
 
 ```bash
@@ -5872,7 +5856,7 @@ curl -s https://pam.example/api/sessions/<id>/suspend -H "X-API-Key: $KEY"
 
 - **The operator is told, not left to think the terminal hung.** The instant
   a session is suspended, its operator gets the same `Stderr`-banner notice
-  PAMv1 Phase 116 uses for join announcements — and another on resume. Freezing
+  session sharing uses for join announcements — and another on resume. Freezing
   input silently would look indistinguishable from a stuck connection.
 - **Idempotent.** Suspending an already-suspended session (or resuming an
   already-live one) is a no-op that still returns `true` — safe to retry, and
@@ -5999,9 +5983,8 @@ curl -sX POST https://pam.example/api/campaigns/1/close -H "X-API-Key: $PAM_API_
 
 #### Non-human identities are reviewed too
 
-Until PAMv1 Phase 175 a campaign covered only what humans hold. AI-agent identities
-hold brokered access to the same estate and were reviewed by nobody — and the one
-place an agent did appear (a target grant naming it) is stored with subject type
+AI-agent identities hold brokered access to the same estate as people, so a campaign
+covers them too. The one place an agent did appear (a target grant naming it) is stored with subject type
 `user`, so it was reviewed as though it were a person.
 
 Each agent identity is now its own item, of kind `agent_key` or
@@ -6642,12 +6625,12 @@ entitlement.
 - **Rotate** the bootstrap `PAM_API_KEY` and any per-user tokens periodically; delete users who no longer need access.
 - **Least privilege on the network:** see the [ports & flow matrix](PORTS-AND-FLOWS.md) for the firewall/NetworkPolicy baseline. The database must be unreachable from operator and target zones.
 - **Upgrades that cross the vault format are breaking (pre-1.0).** The current token format is `v2:` with a per-credential AAD; there is no in-place migration from earlier ciphertext (older AAD, or the pre-GCM PKCS#11 wrap). A deployment that carries vaulted secrets across such a change must re-enter its credentials. Fresh installs are unaffected.
-- Transport/data hardening — native HTTPS, security headers, per-IP rate limiting, versioned migrations, and vault key rotation — shipped in [PAMv1 Phase 5](history/PAMv1-ROADMAP.md#phase-5--hardening-database-vault-transport-); enforce `sslmode=verify-full` to Postgres at deploy time.
+- Transport/data hardening — native HTTPS, security headers, per-IP rate limiting, versioned migrations, and vault key rotation — is built in; enforce `sslmode=verify-full` to Postgres at deploy time.
 - **Fail-closed controls to enable in production** (each off by default so the demo stays turnkey):
   - `PAM_REQUIRE_HTTPS` / `PAM_REQUIRE_DB_CLIENT_TLS` — refuse to start without TLS on the API and DB-proxy operator legs.
   - `PAM_DB_UPSTREAM_CA` (or `PAM_DB_UPSTREAM_TLS_VERIFY`) — verify the upstream PostgreSQL certificate so the injected DB credential can't be MITM'd; `PAM_SSH_KNOWN_HOSTS` does the same for SSH targets.
-  - `PAM_REQUIRE_RECORDING` — refuse a session that cannot be recorded. Since
-    PAMv1 Phase 52c this covers **every** path to a target, not only the proxies: the
+  - `PAM_REQUIRE_RECORDING` — refuse a session that cannot be recorded. It
+    covers **every** path to a target, not only the proxies: the
     SSH proxy, the WinRM proxy, the PostgreSQL proxy, the in-portal RDP viewer
     (needs `PAM_GUACD_RECORDING_PATH`) and the REST WinRM endpoint (needs
     `PAM_RECORDING_DIR`). The check runs *before* anything happens on the target,
@@ -6681,5 +6664,6 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: sentences that told how something behaved before a PAMv1 phase are gone, and features are named for what they are rather than the phase that built them. Two references stay on purpose: tokens minted before PAMv1 Phase 242 have no expiry (they can still be in a migrated database), and the record of a known gap. |
 | 2026-12-07 | **What a SIEM rule matches on.** §9: the source every forwarded record and OCSF event names (`PAMv1`, in the CEF and LEEF headers, the syslog APP-NAME and `metadata.product`), and the fields to match an action on. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

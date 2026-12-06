@@ -118,8 +118,8 @@ to exercise fully:
 
 `PAM_OT_AIRGAP` disables the alert channels **and refuses to start** alongside
 any integration in this catalogue that would reach the network — the ITSM ticket
-webhook, the vendor-attestation webhook, the posture-attestation webhook
-, the ICAP AV/DLP gateway, the SIEM forwarder, Conjur
+webhook, the vendor-attestation webhook, the posture-attestation webhook,
+the ICAP AV/DLP gateway, the SIEM forwarder, Conjur
 sourcing, an OIDC issuer, the alert webhook. Each may be re-permitted individually by naming
 it in `PAM_OT_AIRGAP_ALLOW`, which certifies that it resolves inside the enclave;
 `PAM_KEK_PROVIDER=aws-kms` and `PAM_ENTRA_TENANT_ID` have no such hatch, because

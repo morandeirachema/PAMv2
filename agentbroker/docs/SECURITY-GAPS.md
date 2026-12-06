@@ -191,8 +191,8 @@ the phases named here are in [PAMvMCP's roadmap](../../docs/history/PAMvMCP-ROAD
 
 | # | Finding | Closed |
 |---|---|---|
-| <a id="g79-the-bootstrap-key-was-compared-as-it-stood-and-the-comparison-showed-its-length--closed-pamv2-after-pamvmcp-phase-0"></a>G79 | The bootstrap key was compared as it stood, and the comparison showed its length | PAMv2, after PAMvMCP Phase 0 |
-| <a id="g80-an-agent-could-carry-a-humans-name-or-the-systems--closed-pamv2-after-pamvmcp-phase-0"></a>G80 | An agent could carry a human's name, or the system's | PAMv2, after PAMvMCP Phase 0 |
+| <a id="g79-the-bootstrap-key-was-compared-as-it-stood-and-the-comparison-showed-its-length--closed-pamv2-after-pamvmcp-phase-0"></a>G79 | The bootstrap key was compared as it stood, and the comparison showed its length | PAMv2's first review, 2026-12-05 |
+| <a id="g80-an-agent-could-carry-a-humans-name-or-the-systems--closed-pamv2-after-pamvmcp-phase-0"></a>G80 | An agent could carry a human's name, or the system's | PAMv2's first review, 2026-12-05 |
 
 ## Change log
 

@@ -509,8 +509,8 @@ endpoints arrive with the OT/approval phase).
   gate), the viewer tunnel and the broker's `agentCanUseCredential`.
   Operator certificates (`signOperatorCert`, for the credential the principal
   names) and a dependency's management credential
-  (`gateManagementCredential`, as a retrieval) are credential-scoped too
-; WinRM, kubectl and the viewer decide the scope BEFORE the
+  (`gateManagementCredential`, as a retrieval) are credential-scoped too;
+  WinRM, kubectl and the viewer decide the scope BEFORE the
   session-MFA and approval gates, so a refusal spends neither. The
   reach view reports `credential_ids` when every admitting grant is scoped.
   `POST /api/targets/{id}/grants` takes `credential_id` (422 unless it is a

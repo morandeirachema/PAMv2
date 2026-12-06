@@ -22,10 +22,11 @@ flowchart LR
 | **You provide** | The image, PostgreSQL, and the Secret (the example one is deliberately not applied) |
 | **Validated in CI** | `kustomize build deploy/k8s \| kubeconform -strict`, the `broker-manifests` job |
 
-No image is published yet (PAMv2's first release, roadmap PAMvMCP Phase 1, publishes one): build it
-from the repository root with `docker build -f agentbroker/deploy/docker/Dockerfile .`, push
-it to a registry of yours, and set it in `deployment.yaml`, which names the image the first
-release will replace.
+`deployment.yaml` pins `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, published with PAMv2's
+release v0.1.0, signed and attested; pin its digest from the
+[changelog](../../../CHANGELOG.md) in production. To run your own build instead, build it from
+the repository root with `docker build -f agentbroker/deploy/docker/Dockerfile .`, push it to a
+registry of yours, and set it in `deployment.yaml`.
 
 ```bash
 kubectl apply -k deploy/k8s                       # namespace, policy ConfigMap, Deployment, two Services, NetworkPolicy

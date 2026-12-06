@@ -34,9 +34,10 @@ flowchart LR
 | `PAM_DATABASE_URL` | A PostgreSQL database the agent broker owns; it migrates its schema at start | Compose brings one; on Kubernetes it is yours to provide |
 | `PAM_POLICY_FILE` | The rules that decide every call. Required while the MCP front door is on; with no rule that matches, a call is denied | Start from [`policy.example.yaml`](policy.example.yaml) |
 
-No image is published yet. Build it with the repository root as the context,
-`docker build -f agentbroker/deploy/docker/Dockerfile .`; Compose does that by
-itself.
+The image is `ghcr.io/morandeirachema/pamv2-broker`, published with each PAMv2 release
+(v0.1.0 is the first) and pinned by the Kubernetes manifests. Compose builds it from the
+repository instead; to build it yourself, use the repository root as the context:
+`docker build -f agentbroker/deploy/docker/Dockerfile .`.
 
 ## The files here
 

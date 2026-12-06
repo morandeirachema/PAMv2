@@ -319,8 +319,8 @@ return the same `ErrUnauthenticated` (no oracle). `last_used_at` is stamped best
 `Chain(static, jwt)` tries the JWT verifier first for a bearer with exactly two dots and the
 static one first otherwise, then the other, so a refusal is the refusal of both and nothing
 about the shape is trusted beyond the order. `KindOf(row)` is the kind a key row would carry
-(used by `evaluate`). A JWT identity's `ExpiresAt` is the earlier of the key's and the token's
-, so nothing derived from it outlives the token.
+(used by `evaluate`). A JWT identity's `ExpiresAt` is the earlier of the key's and the token's,
+so nothing derived from it outlives the token.
 
 **Delegated identities (`delegation.go`).** `NewDelegationToken` = `pamd_` + 64
 lowercase hex (no built-in redaction pattern can match it). `DelegationVerifier.Verify` hashes a
@@ -2711,8 +2711,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     A binding names an issuer declared `delegation: user`, is matched byte for byte, names one
     human, and is made and removed on the record or not at all. Policy and the record keep the
     `sub`.
-41. A proof is the human's own, from their own browser, at that provider, for that request
-. A sign-in completes only with the state the agent broker minted, once, inside its window,
+41. A proof is the human's own, from their own browser, at that provider, for that request.
+    A sign-in completes only with the state the agent broker minted, once, inside its window,
     and the cookie set on the browser that started it; the code is exchanged with its PKCE
     verifier and the client, and the ID token is the issuer's, for the client, with the nonce of
     the request. A proven binding is never taken by another proof, and a proof is recorded or
@@ -2753,8 +2753,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     approved it under. It must be the same agent's call, in the same run, with the same tool and
     canonical arguments, inside the window, once. Every row of it names the step and the
     approver. A plan is refused whole at request when any step is.
-50. An approval answers the question policy asks when the call runs, not only when it parked
-. Policy is evaluated again, of the agent as the registry now describes it, before
+50. An approval answers the question policy asks when the call runs, not only when it parked.
+    Policy is evaluated again, of the agent as the registry now describes it, before
     an approved call or plan runs. A deny, or approvers the decider is not one of, wins over the
     approval, and nothing runs. So does a tool changed since the call was asked (G71):
     a parked call and a plan's step keep their tool's version, an upstream tool's pin, and a
