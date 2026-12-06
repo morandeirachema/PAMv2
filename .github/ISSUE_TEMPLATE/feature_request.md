@@ -16,8 +16,8 @@ audited actions, deny-by-default). A rough sketch is fine.
 
 **Prior art**
 How CyberArk / Wallix / Teleport / Vault or another system solves this, if you
-know — [ROADMAP.md](../../docs/history/PAMv1-ROADMAP.md) tracks coverage against them, so this
-helps place the request.
+know — the server's [coverage table](../../docs/SERVER.md#coverage-vs-commercial-pam-cyberark-wallix-)
+tracks the product against them, so this helps place the request.
 
 **Scope check**
 Anything needing external infrastructure (a KDC, real HSM, cloud accounts,

@@ -1,11 +1,11 @@
-# Sourcing PAMv1's bootstrap secrets from CyberArk Conjur (Phase 18)
+# Sourcing PAMv2's bootstrap secrets from CyberArk Conjur
 
-PAMv1 can fetch its **own** bootstrap secrets — `PAM_MASTER_KEY`, `PAM_API_KEY`,
+PAMv2 can fetch its **own** bootstrap secrets — `PAM_MASTER_KEY`, `PAM_API_KEY`,
 `PAM_DATABASE_URL`, the break-glass hash, and the broker audit keys — from a
 [CyberArk Conjur](https://github.com/cyberark/conjur) instance at startup, instead of from a
 Kubernetes Secret. Conjur Open Source works, and so does its commercial
 edition, CyberArk Secrets Manager, Self-Hosted, which serves the same REST API. This is the **runtime-broker** alternative to the
-[SOPS GitOps sealing](../sops/) (Phase 14).
+[SOPS GitOps sealing](../sops/).
 
 **Both mechanisms ship; neither is mandatory.** SOPS stays the zero-dependency
 default (great for the demo, air-gapped/OT sites, and simple GitOps). Conjur is
@@ -16,7 +16,7 @@ rotation, and per-access audit of PAMv1's own secrets.
 
 | | |
 |---|---|
-| **What it does** | Fills PAMv1's empty bootstrap secrets from Conjur at startup, so none sits in a Kubernetes Secret or in git |
+| **What it does** | Fills PAMv2's empty bootstrap secrets from Conjur at startup, so none sits in a Kubernetes Secret or in git |
 | **Enabled by** | Setting `PAM_CONJUR_URL`. Without it nothing changes |
 | **Authenticates with** | `authn-jwt` (recommended: the pod's projected service-account token) or `authn-api-key` |
 | **If Conjur is unreachable** | The server refuses to start, rather than come up with empty secrets |
@@ -36,9 +36,9 @@ sequenceDiagram
     P->>P: start, using explicit environment values first
 ```
 
-## How PAMv1 uses Conjur
+## How PAMv2 uses Conjur
 
-At boot, when `PAM_CONJUR_URL` is set, PAMv1 authenticates to Conjur and fills
+At boot, when `PAM_CONJUR_URL` is set, PAMv2 authenticates to Conjur and fills
 **any empty** bootstrap `PAM_*` secret from the variables under
 `PAM_CONJUR_POLICY_PREFIX` (default `pamv1`). The prefix kept PAMv1's name when PAMv2's first
 release renamed the Kubernetes objects: it names variables in your Conjur, which a rename here
@@ -92,7 +92,7 @@ a rotation at all. See [Rotating without a restart](#rotating-without-a-restart)
    ```
 
    The AI-agent broker's two audit-chain keys are **optional**, and leaving them
-   out is the default: PAMv1 generates each once and holds it in shared custody,
+   out is the default: PAMv2 generates each once and holds it in shared custody,
    sealed by the KEK. Set them in Conjur only to hold the keys yourself, and
    only **before the broker first runs**. On a cluster that already runs it, a
    `pamv1/broker-audit-key` that differs from the custody key stops the server
@@ -151,7 +151,7 @@ a rotation at all. See [Rotating without a restart](#rotating-without-a-restart)
 
 ## SOPS vs Conjur — when to use which
 
-| | [SOPS](../sops/) (Phase 14) | Conjur (Phase 18) |
+| | [SOPS](../sops/) | Conjur |
 |---|---|---|
 | Model | secret **at rest** in Git (GitOps) | secret **broker** fetched at runtime |
 | Runtime dependency | none | a running Conjur |
@@ -159,7 +159,7 @@ a rotation at all. See [Rotating without a restart](#rotating-without-a-restart)
 | Rotation / access audit | in Git history | **central, in Conjur** |
 | Works air-gapped / `docker compose up` demo | yes | needs Conjur reachable |
 
-PAMv1 already externalizes its **KEK** (Vault-Transit / AWS-KMS / PKCS#11);
+PAMv2 already externalizes its **KEK** (Vault-Transit / AWS-KMS / PKCS#11);
 sourcing the bootstrap secrets from Conjur is the same philosophy applied to the
 values themselves.
 
@@ -173,8 +173,8 @@ values themselves.
 | `PAM_CONJUR_AUTHN_LOGIN` / `PAM_CONJUR_API_KEY` | authn-api-key credentials |
 | `PAM_CONJUR_AUTHN_JWT_SERVICE_ID` / `PAM_CONJUR_JWT_FILE` | authn-jwt service id + JWT file |
 | `PAM_CONJUR_CACERT` | PEM CA bundle path for TLS to Conjur (optional) |
-| `PAM_CONJUR_VARS` | per-variable override of the `<prefix>/<name>` convention: `PAM_API_KEY=prod/keys/api,...`. Unknown names and malformed ids stop the server (Phase 78/80) |
-| `PAM_CONJUR_REFRESH_MIN` | minutes between re-reads of the refreshable secrets; `0` (default) is off (Phase 78/80) |
+| `PAM_CONJUR_VARS` | per-variable override of the `<prefix>/<name>` convention: `PAM_API_KEY=prod/keys/api,...`. Unknown names and malformed ids stop the server |
+| `PAM_CONJUR_REFRESH_MIN` | minutes between re-reads of the refreshable secrets; `0` (default) is off |
 | `PAM_SECRETS_PROVIDER=conjur` | optional explicit enable (requires `PAM_CONJUR_URL`) |
 
 ## Rotating without a restart
@@ -221,9 +221,9 @@ every authenticate, so refresh keeps working past the first expiry.
 
 ## Deferred
 
-Pushing PAMv1's *managed* secrets out to Conjur (Secrets-Hub-style sync) remains
+Pushing PAMv2's *managed* secrets out to Conjur (Secrets-Hub-style sync) remains
 a documented follow-on. Runtime secret refresh and the per-variable override map
-**shipped in Phase 78** and were rebuilt in Phase 80 — see "Rotating without a
+**shipped in PAMv1 Phase 78** and were rebuilt in PAMv1 Phase 80 — see "Rotating without a
 restart" above.
 
 ## Status and limits

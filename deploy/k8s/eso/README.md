@@ -1,8 +1,8 @@
-# PAMv1 as an External Secrets Operator backend
+# PAMv2 as an External Secrets Operator backend
 
-PAMv1 delivers a granted secret to a workload in Kubernetes through
+PAMv2 delivers a granted secret to a workload in Kubernetes through
 [External Secrets Operator](https://external-secrets.io/)'s generic **webhook**
-provider. ESO templates a request, PAMv1 authenticates the application key,
+provider. ESO templates a request, PAMv2 authenticates the application key,
 checks the grant, audits the retrieval fail-closed, and answers JSON; ESO reads
 `$.secret` out of it and writes a Kubernetes `Secret`.
 
@@ -10,7 +10,7 @@ checks the grant, audits the retrieval fail-closed, and answers JSON; ESO reads
 
 | | |
 |---|---|
-| **Direction** | PAMv1 → your workloads. A secret vaulted in PAMv1 becomes a Kubernetes `Secret` that External Secrets Operator keeps in step |
+| **Direction** | PAMv2 → your workloads. A secret vaulted in PAMv2 becomes a Kubernetes `Secret` that External Secrets Operator keeps in step |
 | **You need** | External Secrets Operator in the cluster; `PAM_APP_SECRETS_ENABLED=true` on the server; an application key and a grant |
 | **Route** | `GET /v1/app-secrets/by-alias/{alias}`, with the application key as a bearer |
 | **Every retrieval** | Is checked against the grant and written to the audit trail first (`app.secret_retrieved`), or it is refused |
@@ -20,7 +20,7 @@ checks the grant, audits the retrieval fail-closed, and answers JSON; ESO reads
 ```mermaid
 sequenceDiagram
     participant E as External Secrets Operator
-    participant P as PAMv1
+    participant P as PAMv2
     participant K as Kubernetes API
     loop every refreshInterval
         E->>P: GET /v1/app-secrets/by-alias/prod-db-password (Bearer: application key)
@@ -40,8 +40,8 @@ sequenceDiagram
 
 ## What this is, and what it is not
 
-This makes PAMv1 a **source** of secrets for workloads. It does not make PAMv1
-manage Kubernetes Secrets, and it is not the same thing as PAMv1's *own* secrets
+This makes PAMv2 a **source** of secrets for workloads. It does not make PAMv2
+manage Kubernetes Secrets, and it is not the same thing as PAMv2's *own* secrets
 in a cluster (those are SOPS-sealed and decrypted by Flux — see
 [`../sops/`](../sops/) and [`../flux/`](../flux/)).
 
@@ -88,7 +88,7 @@ named explicitly. That is a property of the provider, not a gap here.
 ## Status codes, and why one of them is destructive
 
 ESO assigns meaning to the response code, and **404 means "this secret no longer
-exists" — ESO deletes the Kubernetes Secret it manages.** PAMv1 therefore answers:
+exists" — ESO deletes the Kubernetes Secret it manages.** PAMv2 therefore answers:
 
 | Situation | Code | Why |
 |---|---|---|
@@ -112,9 +112,9 @@ rest of the infra-bound items. When you do test it, this is what to check:
 
 - [ ] `kubectl get externalsecret app-db-credentials` reaches `SecretSynced`.
 - [ ] The created `Secret` holds the vaulted password under `password`.
-- [ ] PAMv1's audit trail shows `app.secret_retrieved` with
+- [ ] PAMv2's audit trail shows `app.secret_retrieved` with
       `alias:prod-db-password`, once per refresh — and **never the secret itself**.
-- [ ] Rotate the credential in PAMv1; after `refreshInterval`, the Kubernetes
+- [ ] Rotate the credential in PAMv2; after `refreshInterval`, the Kubernetes
       Secret carries the new value.
 - [ ] **Revoke the grant.** The Kubernetes Secret **is removed** — the alias goes
       with the grant, the route answers 404, and ESO cleans up. That is the
@@ -123,11 +123,11 @@ rest of the infra-bound items. When you do test it, this is what to check:
 - [ ] **Turn on the reveal kill switch** (`PAM_REVEAL_DISABLED=true`) with the
       grant intact. This is the case that must **not** delete anything: the
       `ExternalSecret` should go to `SecretSyncedError` and the Kubernetes Secret
-      must **still exist** with its last value. If it disappears, PAMv1 answered
+      must **still exist** with its last value. If it disappears, PAMv2 answered
       404 where it must answer 403 — please report that.
 
 ## Status
 
-Alpha, like the rest of PAMv1: not production-hardened and not audited by an
+Alpha, like the rest of PAMv2: not production-hardened and not audited by an
 outside party. The contract with the operator is tested; the round trip in a
 cluster is yours to run, with the list above.

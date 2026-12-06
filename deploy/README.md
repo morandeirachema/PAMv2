@@ -56,7 +56,7 @@ each one.
 | CyberArk Conjur, read at start | Sites that already keep bootstrap secrets in Conjur | [`k8s/conjur/`](k8s/conjur/README.md) |
 | An external key-encryption key (Vault Transit, AWS KMS, an HSM over PKCS#11) | Keeping the key that wraps the vault's data keys outside the server | [Administrator guide, §8](../docs/ADMIN-GUIDE.md#8-break-glass-procedure) |
 
-The other direction, PAMv1 as the *source* of a workload's secret, is
+The other direction, PAMv2 as the *source* of a workload's secret, is
 [`k8s/eso/`](k8s/eso/README.md).
 
 ## What is checked on every change

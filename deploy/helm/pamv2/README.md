@@ -94,5 +94,6 @@ the commands; [`k8s/sops/`](../../k8s/sops/README.md) explains the keys.
 ## Limits
 
 Alpha. The chart is linted, rendered and schema-checked on every change; it is
-not installed into a cluster by CI. The names say `pamv2` until Phase 1 of the
-[roadmap](../../../ROADMAP.md) renames the release artifacts.
+not installed into a cluster by CI. A release made before PAMv2's first (v0.1.0) was named
+`pamv1`; [UPGRADING.md](../../UPGRADING.md) says how a release of that chart moves, or keeps its
+names.
