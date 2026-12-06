@@ -62,7 +62,15 @@ the Conjur variable prefix (`PAM_CONJUR_POLICY_PREFIX`, default `pamv1`), the RA
 NAS-Identifier default, the key-wrapping and live-session AAD strings, SSH certificate key IDs
 (`pamv1:<actor>@<target>`), the probe's SSH request and channel types (`probe@pamv1`), the web
 terminal's subprotocol, the prefix of a just-in-time database role (`pamv1_zsp_`), the
-Kubernetes field manager, Slack action IDs, and the names of exported files.
+Kubernetes field manager, Slack action IDs, and the names of exported files. Three keep the
+capitalised `PAMv1`:
+
+- **The AWS KMS encryption context**, `{"app": "PAMv1"}`. KMS binds it into every data key it
+  wraps, so a key wrapped under one context does not unwrap under another: it can only change
+  together with a re-wrap of every secret (`pam-server -rotate-kek`).
+- **The SIEM records' source**: the vendor and product of the CEF and LEEF headers, the syslog
+  APP-NAME, and an OCSF event's `metadata.product`. SIEM rules match on them.
+- **The SQL Server proxy's server name** in the error messages it sends a client.
 
 ## The agent broker (`pam-broker`, the code that was PAMvMCP)
 

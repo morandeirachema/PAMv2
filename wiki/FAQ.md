@@ -59,7 +59,9 @@ Phase 1 renamed what is deployed: the images, the Helm chart, the Kubernetes obj
 appliance, and the agent broker's binary, now `pam-broker`. What a program writes into data or
 onto the wire kept its old name, because changing it would be a format change with a
 migration. [deploy/UPGRADING.md](https://github.com/morandeirachema/PAMv2/blob/main/deploy/UPGRADING.md)
-lists both.
+lists both. Some of the server's own messages, console screens and the browser extension
+still say PAMv1 too; renaming them is an open item of the
+[roadmap](https://github.com/morandeirachema/PAMv2/blob/main/ROADMAP.md#open-items-carried-over).
 
 ## The project
 

@@ -34,8 +34,12 @@ Not a phase: no code, schema, setting or route changed.
   server's list of deferred capabilities named WebAuthn, CIEM analysis and SQL Server, which
   have shipped.
 
-Still to do: the browser extension, some console screens and some error messages still say
-"PAMv1" in the code itself; the documents quote them as the code writes them.
+The code's own words are not documentation: where the server still says "PAMv1" (operator
+messages, the console, the browser extension), the documents quote it as written, and the
+rename is an open item of the [roadmap](ROADMAP.md#open-items-carried-over). Three of those
+strings are formats that keep the name: the AWS KMS encryption context, the source SIEM records
+name, and the SQL Server proxy's server name, now stated in [deploy/UPGRADING.md](deploy/UPGRADING.md)
+and, for SIEM rules, in the administrator guide.
 
 ## [0.1.0] - 2026-12-06
 
