@@ -3,7 +3,7 @@
 > Every protocol PAMv2 speaks or brokers, and every cryptographic mechanism it
 > relies on — with the file that implements each one.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 **PAMv1 Phase 78 note, because it looks like cryptography and is not.** The Conjur
 refresher fingerprints each secret as the first 8 bytes of its SHA-256 to notice
@@ -175,7 +175,7 @@ period, ±1 step of skew, constant-time compare. The matched time step is
 Recovery codes carry 120 bits of entropy and are stored as unsalted SHA-256 — at
 that entropy an offline search is infeasible, which is why no KDF is used.
 
-**WebAuthn** (PAMv1 Phase 124, `internal/api/webauthn_handlers.go`, verification by
+**WebAuthn** (`internal/api/webauthn_handlers.go`, verification by
 `github.com/go-webauthn/webauthn` rather than hand-rolled — the one deliberate
 exception to this document's "we own the crypto" scope, reasoned through in
 the PAMv1 Phase 124 entry of [PAMv1's roadmap](history/PAMv1-ROADMAP.md)): a second, independent MFA factor to TOTP.
@@ -230,7 +230,7 @@ produces the shares; `POST /api/breakglass/unseal` reassembles M of N.
   connect-admission gates (grants, safe membership, ticket, approval): it
   mints no new access, only a seat on a session already legitimately open.
 
-- **Endpoint-agent reverse tunnel** (PAMv1 Phase 153, `internal/proxy/endpointagent.go`
+- **Endpoint-agent reverse tunnel** (`internal/proxy/endpointagent.go`
   + `internal/endpointagent`): the SSH username `endpoint-agent:<name>` is a
   wholly separate identity kind — resolved by key hash against
   `endpoint_agents`, never through the human resolver, no principal, no
@@ -364,7 +364,7 @@ containment rather than cryptography:
 | **WinRM** (WS-Management SOAP) | `internal/winrm` | **HTTPS by default** (`PAM_WINRM_HTTPS=true`); Basic or **NTLM** |
 | **guacd** (Guacamole protocol) for RDP **and VNC** | `internal/guacd` | **Plain TCP on this hop** — keep guacd on a private network; guacd→RDP is cert-verified unless `PAM_GUACD_IGNORE_CERT`; guacd→VNC has nothing to verify (§3.5) |
 | **LDAP/LDAPS** (Active Directory) | `internal/auth/ldap.go` | **`ldaps://` enforced** — the scheme is rejected otherwise, because bind passwords travel on it |
-| **RADIUS** (RFC 2865, PAP over UDP; PAMv1 Phase 269) to a login or second-factor server | `internal/radius`, `internal/auth/radius.go` | **No — RADIUS has no encryption.** The password is hidden with MD5 under the shared secret and everything else is in the clear. Integrity is what the client insists on: it signs every request with a **Message-Authenticator** (HMAC-MD5, RFC 2869 §5.14), verifies the one in every answer, and **refuses an answer without one** unless `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false`, because the bare Response Authenticator can be forged by a party on the path (CVE-2024-3596). Keep the server on a network segment nobody else can stand on |
+| **RADIUS** (RFC 2865, PAP over UDP) to a login or second-factor server | `internal/radius`, `internal/auth/radius.go` | **No — RADIUS has no encryption.** The password is hidden with MD5 under the shared secret and everything else is in the clear. Integrity is what the client insists on: it signs every request with a **Message-Authenticator** (HMAC-MD5, RFC 2869 §5.14), verifies the one in every answer, and **refuses an answer without one** unless `PAM_RADIUS_REQUIRE_MESSAGE_AUTHENTICATOR=false`, because the bare Response Authenticator can be forged by a party on the path (CVE-2024-3596). Keep the server on a network segment nobody else can stand on |
 | **Entra ID / OIDC** | `internal/auth/entra.go`, `internal/oidc` | Entra URLs are constructed `https://`. For a **generic OIDC provider the scheme is not enforced** — an `http://` issuer would be accepted, unlike Vault Transit, which rejects one. Configure HTTPS endpoints |
 | **SAML IdP metadata** (one GET at startup / hot-swap; the login itself is browser-mediated) | `internal/saml` | Per `PAM_SAML_IDP_METADATA_URL`'s scheme — use `https://`; the document carries the IdP's signing certificate, so an `http://` metadata URL would let a network attacker substitute the key every later assertion is checked against. Air-gapped sites use `PAM_SAML_IDP_METADATA_FILE` instead (`PAM_OT_AIRGAP` refuses the URL form) |
 | **Kubernetes API server** (one request per brokered operation) | `internal/k8s` | **HTTPS, verified** — `PAM_K8S_CA_FILE` (a pinned CA bundle, what a private cluster CA needs) or the system roots; TLS 1.2 floor. Unlike the database proxy's upstream leg there is NO trust-any fallback: every request carries a bearer token. `PAM_K8S_INSECURE_SKIP_VERIFY` turns verification off for demos and is warned about at startup |
@@ -601,4 +601,5 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

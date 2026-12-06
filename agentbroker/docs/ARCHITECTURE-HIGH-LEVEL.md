@@ -6,7 +6,7 @@
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
 > [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ Educational project — see the note at the top of the [README](../README.md).
 
@@ -130,10 +130,10 @@ flowchart TB
 | Zone | Trust | What crosses the boundary |
 |---|---|---|
 | **0 · agents** | none | MCP over HTTPS with an agent bearer key; receives results only, never a credential |
-| **H · humans** | authenticated, role-bound | REST/console with an admin key or per-user token; approvers decide parked calls; auditors read; a human's own assistant reads through `/admin/mcp` with the same token and can write nothing (30) |
+| **H · humans** | authenticated, role-bound | REST/console with an admin key or per-user token; approvers decide parked calls; auditors read; a human's own assistant reads through `/admin/mcp` with the same token and can write nothing |
 | **1 · control plane** | trusted; the only place a plaintext secret ever exists, transiently | — |
 | **2 · data** | restricted; holds ciphertext and the audit trail | the vault KEK is **not** here — a database dump alone yields nothing |
-| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names (33); one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec (40); WinRM over HTTPS to a Windows host, one shell per call, deleted after it (41); TDS under TLS to a SQL Server database, one connection and one statement per call (42) |
+| **3 · targets** | privileged; reached only by the broker with a JIT credential | SSH; MCP over HTTPS with an injected header; one HTTPS request per call to an API, only to the registered origin and only for the method + path patterns its allow list names; one request per call to a Kubernetes API server under its CA, only in a namespace the grant names, only for the kinds in the tools' table, never secrets or exec; WinRM over HTTPS to a Windows host, one shell per call, deleted after it; TDS under TLS to a SQL Server database, one connection and one statement per call |
 
 The two listeners can be **separated** (`PAM_MCP_ADDR`) so Zone 0 traffic lands on a different
 network interface than Zone H traffic: agents never see the administration surface.
@@ -497,4 +497,5 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

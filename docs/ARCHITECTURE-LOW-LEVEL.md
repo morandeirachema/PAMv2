@@ -5,7 +5,7 @@
 > the codebase; the conceptual view lives in
 > [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 **On this page**
 
@@ -164,12 +164,12 @@ ordered `migrations/*.sql` files run once each in a transaction, tracked in a
 pre-migrations database); later changes are new numbered files (through the latest
 numbered migration — the highest number in `pgstore/migrations/`), applied under a
 `pg_advisory_lock` so concurrent replicas don't race. Tables: `targets` (since `0055` with `require_session_mfa`, PAMv1 Phase 244 — `safes` carries the same flag),
-`credentials` (FK `ON DELETE CASCADE`), `target_grants` (since `0053` with `expires_at`/`time_frame` — grant lifetime, PAMv1 Phase 240; `safe_members` carries the same pair; since `0058` with a nullable `credential_id` — a grant scoped to one credential, PAMv1 Phase 252, unique over `(target, subject, COALESCE(credential_id, 0))`), `audit_events` (with the
-optional `prev_hash`/`hmac` chain columns from `0018`), `users` (since `0054` with `locked_reason`/`locked_until` — an administrator's lock — and `token_expires_at`, PAMv1 Phase 242; since `0052` with `slack_user_id`, the Slack identity mapping a chat-ops click is resolved through — PAMv1 Phase 236), `sessions` (since `0055` with `target_id` — the one target a session-MFA ticket is bound to, cascading with it),
+`credentials` (FK `ON DELETE CASCADE`), `target_grants` (since `0053` with `expires_at`/`time_frame` — grant lifetime; `safe_members` carries the same pair; since `0058` with a nullable `credential_id` — a grant scoped to one credential, unique over `(target, subject, COALESCE(credential_id, 0))`), `audit_events` (with the
+optional `prev_hash`/`hmac` chain columns from `0018`), `users` (since `0054` with `locked_reason`/`locked_until` — an administrator's lock — and `token_expires_at`; since `0052` with `slack_user_id`, the Slack identity mapping a chat-ops click is resolved through — PAMv1 Phase 236), `sessions` (since `0055` with `target_id` — the one target a session-MFA ticket is bound to, cascading with it),
 `mfa_enrollments`, `mfa_recovery_codes`, `access_requests`, `checkouts` (partial
 UNIQUE index — one active lease per credential), `oidc_states`, `sso_subjects` (`0077` — which OIDC subject holds which name, one holder per `lower(username)`; filled as people sign in), `settings` (config
 overrides), `profiles` (custom capability sets), `safes` + `safe_members` (since `0056` with `permissions` — `use` / `retrieve` / `approve`), `label_rules` + `targets.labels` (since `0057` — allow/deny rules over target labels),
-`credential_dependencies`, `campaigns` + `campaign_items`, `agent_keys`, `agent_call_reservations` (`0050` — the compare-and-spend ledger behind the agent budget and the per-token ceiling, PAMv1 Phase 219; one window per agent, purged on write),
+`credential_dependencies`, `campaigns` + `campaign_items`, `agent_keys`, `agent_call_reservations` (`0050` — the compare-and-spend ledger behind the agent budget and the per-token ceiling; one window per agent, purged on write),
 `broker_audit_events` (the hash-chained agent-broker audit log), `broker_tokens` (single-use resume tokens; since `0051` each carries the `subject` that parked its call — PAMv1 Phase 222),
 `app_keys` + `app_secret_grants`, `ssh_certificates` (operator-cert revocation
 handles, `0020`), `vendors` + `vendor_grants` (`0021`), `key_material`
@@ -325,7 +325,7 @@ endpoints arrive with the OT/approval phase).
   bypasses; 403 + `authz.denied reason:source-ip-not-allowed`), and enforces
   `Principal.Role.Can(cap)` (403 + `authz.denied` audit otherwise). The
   Principal goes in the request context; `actorFrom` reads its name for audit.
-  `authz` and its one-route-exception twin `authzExtOK` (PAMv1 Phase 147, admits
+  `authz` and its one-route-exception twin `authzExtOK` (admits
   `ExtensionOnly` and lets `Can(cap)` decide instead) share this whole
   checklist via a private `authzCore(cap, allowExtension, handler)`.
 - Each route declares its required capability (e.g. `POST /api/targets` needs
@@ -366,7 +366,7 @@ endpoints arrive with the OT/approval phase).
   (`store.Session.Scope="enroll"` → `Principal.EnrollOnly`) that only the MFA
   endpoints accept — `authz` and the proxy reject it (403 / `session.denied`)
   until enrollment is confirmed and the user re-logs in with a full session.
-- **Per-session MFA** (PAMv1 Phase 244; `PAM_SESSION_MFA`, or `require_session_mfa` on
+- **Per-session MFA** (`PAM_SESSION_MFA`, or `require_session_mfa` on
   a target or safe, folded strictest-wins by `store.EffectiveSessionMFA`):
   `auth.CheckSessionMFA` decides it on every path that opens access to a target
   — gate 12 of the proxies' `admit()` (after target authorization, before
@@ -413,8 +413,8 @@ endpoints arrive with the OT/approval phase).
   against a chain with a manager tier is refused at creation (422) when the
   requester has no manager. `AccessRequest.Tiers` (never persisted) reports
   per-tier progress on list and decision responses. No new route.
-- **Sharing a live RDP/VNC session** (PAMv1 Phase 260,
-  `internal/api/desktop_share.go`): PAMv1 Phase 116's invite workflow, unchanged
+- **Sharing a live RDP/VNC session**
+  (`internal/api/desktop_share.go`): PAMv1 Phase 116's invite workflow, unchanged
   up to redemption. The SSH proxy's `handleJoinConn` refuses an invite to a
   desktop after consuming it (`session.Registry.Get` → protocol,
   `reason:graphical-session`), and `streamShareGuest`/`inputShareGuest`
@@ -435,8 +435,8 @@ endpoints arrive with the OT/approval phase).
   session's end purges its guest keys. `/share.html` renders a desktop with
   the vendored Guacamole client (`web.Share` substitutes `__GUAC_SRC__`; CSP
   gains `data:`/`blob:` images and media). Replica-local.
-- **RDP/VNC recording and live watching** (PAMv1 Phase 258,
-  `internal/api/graphical_watch.go`): `viewerTunnel` records the guacd →
+- **RDP/VNC recording and live watching**
+  (`internal/api/graphical_watch.go`): `viewerTunnel` records the guacd →
   browser instruction stream itself (`openViewerRecording` →
   `<title>.guac` in `PAM_RECORDING_DIR`, `recording.NewSealer` when sealing
   is on, SHA-256 over the stored bytes; `bridgeGuacd`'s new `record` hook is
@@ -665,7 +665,7 @@ endpoints arrive with the OT/approval phase).
   WebSocket upgrade rides the access-log middleware, so `statusWriter` forwards
   `http.Hijacker` (a missing `Hijack` had broken every upgrade with 501).
 
-- **Credential lifecycle** (`lifecycle_handlers.go` + `internal/rotate`, PAMv1 Phase 7,
+- **Credential lifecycle** (`lifecycle_handlers.go` + `internal/rotate`,
   needs `CapManageCredentials`): rotation and reconciliation run over the same
   secure protocols as the proxy.
   - `POST /api/credentials/{id}/rotate`: generates a strong password
@@ -712,7 +712,7 @@ endpoints arrive with the OT/approval phase).
   over the canonical event list in the body and the `X-PAM-Export-SHA256` header
   (tamper evidence for Art. 23 incident reports). The export is audited
   (`audit.export`).
-- **Observability** (PAMv1 Phase 10, unauthenticated like `/healthz` — restrict at the
+- **Observability** (unauthenticated like `/healthz` — restrict at the
   network): `GET /metrics` renders a dependency-free Prometheus exposition
   (`internal/metrics`: `pam_http_requests_total{status}`, `pam_audit_events_total`,
   `pam_breakglass_access_total`, `pam_auth_failures_total`,
@@ -809,7 +809,7 @@ SSH gateway. See §3 for the wire-level flow.
 - **Upstream** (`dialUpstream`): `ssh.Dial` to `host:port` as the credential
   user, `ssh.Password` or `ssh.PublicKeys` (for `secret_type=ssh_key`). The
   `HostKeyCallback` verifies the target's host key against `PAM_SSH_KNOWN_HOSTS`
-  (`knownhosts`) when set; otherwise (PAMv1 Phase 272, `tofu.go`,
+  (`knownhosts`) when set; otherwise (`tofu.go`,
   `hostKeyCallbackFor`) the per-target pin in `target_host_keys` decides, in
   the mode `PAM_SSH_HOST_KEY_CHECK` names: **tofu** (default) pins the key
   the target presents on first contact (`target.hostkey_saved`, alerted
@@ -893,14 +893,14 @@ A deterministic, explainable behavioral **risk scorer** over the audit trail (no
 clock, no I/O, no opaque model in `Score`). Each actor's score is the sum of named
 **signals** — `break_glass`, `command_blocked`, `auth_failure`, `off_hours`,
 `decrypt_failure`, `high_velocity`, the two history-relative ones (`new_target`,
-`peer_outlier`) and `vault_sweep` (PAMv1 Phase 293: the distinct credentials
+`peer_outlier`) and `vault_sweep` (the distinct credentials
 revealed to, checked out by or given the one-time code of
 (`credential.totp`) the actor past `Config.SweepLimit` — the one
-signal about what left the vault as data) and `access_minting` (PAMv1 Phase 304: the
+signal about what left the vault as data) and `access_minting` (the
 distinct identities the actor issued a credential to past `Config.MintLimit`,
 from the `mintingActions` map — users, tokens, agent keys, workload identities,
 applications, SCIM keys and,, endpoint agents and vendor logins
-— the one signal about access that outlives the actor's own) — each with a catalog entry (PAMv1 Phase 305, `analytics.Catalog` /
+— the one signal about access that outlives the actor's own) — each with a catalog entry (`analytics.Catalog` /
 `Describe`: theme, MITRE ATT&CK technique, NIST 800-53 controls, meaning and
 remediation steps; `Signal.Theme` and `Signal.Attack` are copied from it) and a configurable weight and a
 per-signal cap; thresholds map the total to low/medium/high/critical. `Config`
@@ -1238,7 +1238,7 @@ tools, Kubernetes) are stamped too, by `api.auditAs` from the context
 `superviseSession` and the viewer mint the id into.
 
 `session.reason` (the typed justification an API-hosted session began with, detail `target:` `path:` `reason:"…"`, under the session's id; a proxied session carries it on `session.start` instead, and a refusal for want of one is the door's own denial action with `reason:justification-required`) · `session.mfa_ticket` · `session.mfa_verified` · `session.mfa_failed` (a single-use session-MFA ticket was minted, detail `target:` `factor:` `ttl:`; a per-session MFA gate was satisfied, detail `target:` `factor:` (`totp` / `recovery` / `ticket`) and `path:` (the target protocol, or the REST action); a code or ceremony failed, detail `target:` or `login:`, `factor:`, `remote:`. A refusal is written under the path's own denial action — `session.denied`, `db.session.denied`, `rdp.refused` / `vnc.refused`, `credential.reveal_denied`, `credential.checkout_denied`, `ssh.cert_issue_denied`, `winrm.denied`, `k8s.denied` — with `reason:session-mfa-required`, `session-mfa-ticket-target`, `session-mfa-ticket-used` or (REST) `session-mfa-ticket-invalid`; a ticket presented as an API key is `authz.denied reason:session-mfa-ticket`, and at the SSH share-join `session.share_join_denied reason:session-mfa-ticket`) · `user.lock` · `user.unlock` · `user.token_rotate` (an administrator locked/unlocked an identity — detail carries the username, `reason:` and `until:` — or minted it a fresh token, detail carrying `token_expires:`; the lock and the rotation both run the `session.revoked` cascade with `reason:locked` / `reason:token-rotated`; a locked identity's login attempt audits `login.failed reason:locked` and its Slack click `access.decision_denied reason:locked`) · `target.create` · `target.update` · `target.delete` · `safe.update` · `user.update` · `vendor.update` · `credential.create` · `credential.reveal` ·
-`credential.delete` · `credential.reveal_denied` · `credential.checkin_denied` · `credential.rotate_orphaned` · `ssh.terminal_token` · `terminal.open` · `terminal.end` · `terminal.refused` · `terminal.denied` (the in-portal terminal's own rows, carrying the BROWSER's address as `remote:`; the proxy's `session.start`/`session.end` for the same session carry it too, read from the client-version string) · `grant.create` (since PAMv1 Phase 252 the detail carries `cred:<id> cred_user:<name>` on a credential-scoped grant) · `grant.delete` · `winrm.denied` / `k8s.denied` / `rdp.denied` / `vnc.denied` with `reason:credential-scope` (the target admitted the caller, the chosen credential's grant did not) · `labelrule.create` · `labelrule.delete` (detail carries `rule:`, the quoted `selector:`, the subject and `effect:`; `target.create` / `target.update` carry `labels:`, `-` when cleared) ·
+`credential.delete` · `credential.reveal_denied` · `credential.checkin_denied` · `credential.rotate_orphaned` · `ssh.terminal_token` · `terminal.open` · `terminal.end` · `terminal.refused` · `terminal.denied` (the in-portal terminal's own rows, carrying the BROWSER's address as `remote:`; the proxy's `session.start`/`session.end` for the same session carry it too, read from the client-version string) · `grant.create` (the detail carries `cred:<id> cred_user:<name>` on a credential-scoped grant) · `grant.delete` · `winrm.denied` / `k8s.denied` / `rdp.denied` / `vnc.denied` with `reason:credential-scope` (the target admitted the caller, the chosen credential's grant did not) · `labelrule.create` · `labelrule.delete` (detail carries `rule:`, the quoted `selector:`, the subject and `effect:`; `target.create` / `target.update` carry `labels:`, `-` when cleared) ·
 `winrm.denied` · `session.kill` · `breakglass.unseal` · `user.create` · `user.delete` · `login` · `logout` ·
 `credential.rotate` · `credential.rotate_denied` · `credential.rotate_started` · `credential.rotate_failed` · `credential.use` (written durably by `recordUse` before a vaulted secret is opened to be used against a host; `credential:` `target:` `cred_user:` and `op:winrm|kubectl|rdp|vnc|rotate|group-rotate|dependency|reconcile|discovery|forensics`; a failed append stops the use) · `credential.reconcile` · `credential.reconcile_denied` · `credential.reconcile_scan` · `credential.remediate` ·
 `credential.version_restore` · `credential.version_restore_denied` · `credential.version_failed` (a kept previous secret was put back as the credential's current one, detail `credential:` `target:` `user:` `version:` `replaced_at:` `verified:yes|no|untested`; the same gates as rotation refused it; the secret a rotation replaced could not be kept as a version) ·
@@ -1278,7 +1278,7 @@ login at all, `guest:<email>`; an outbound-only endpoint agent's
 own connection events use `endpoint-agent:<name>`, as do the session
 probe's: `probe.connected`/`.disconnected`/`.refused`/`.error`, and one row per
 enforcement the probe reports — `probe.process_killed`, `probe.connection_blocked`,
-`probe.command_killed`, `probe.kill_failed`, and `probe.rule_notified` (PAMv1 Phase 271, a
+`probe.command_killed`, `probe.kill_failed`, and `probe.rule_notified` (a
 notify rule's match), with `probe.event` for an event kind the hub does not recognize — each carrying `agent: target: user: session:`; `probe.record`
  names the session's metadata artifact at disconnect (`file: bytes: sha256:
 chain:`), while the metadata events themselves (`process_started`/`_ended`,
@@ -1432,4 +1432,5 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

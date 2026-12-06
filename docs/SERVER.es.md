@@ -256,14 +256,14 @@ Opcional vía `PAM_BROKER_POLICY_FILE`.
 
 ### Pasada de paridad con WALLIX
 
-- **Sonda de sesión** (266, 271) — `pam-agent` en modo sonda dentro de un escritorio Windows intermediado: eventos de procesos, ventanas y conexiones como un artefacto sellado y encadenado por hash junto a la grabación, y reglas de bloqueo o aviso aplicadas dentro de la sesión.
-- **RADIUS** (269) — una fuente de inicio de sesión tras el directorio, o el segundo factor contra el que se comprueba el código de un usuario del directorio, con el Access-Challenge respondido desde la pantalla de inicio de sesión.
-- **Derechos por subprotocolo** (270) — por objetivo y por concesión: shell, exec, SFTP, reenvío de puertos, X11, y unidad, impresora y audio en RDP, bajo techos de despliegue.
-- **Host keys fijadas en el primer contacto** (272) — la clave de cada objetivo SSH se guarda en el primer uso y se comprueba después (`PAM_SSH_HOST_KEY_CHECK`).
-- **Profundidad de aprobación** (274) — comentarios del aprobador, una duración concedida más corta, caducidad de solicitudes y cancelación de una solicitud aprobada en mitad de la sesión.
-- **Reglas de restricción** (275) — por usuario o rol, una regex sobre el comando en cada subprotocolo y reglas de tamaño en SFTP, para cortar o avisar.
-- **Banner de inicio y consentimiento de grabación** (276), **informes** (277: usuarios y objetivos sin uso, estadísticas de conexión, objetivos críticos, un resumen diario) e **importación y exportación masiva de inventario en CSV** (278).
-- **Objetivos telnet** con escenarios de arranque SEND/EXPECT (279), **escaneo ICAP** de transferencias y portapapeles de escritorio (280) y **archivos portables de grabaciones** (283).
+- **Sonda de sesión** — `pam-agent` en modo sonda dentro de un escritorio Windows intermediado: eventos de procesos, ventanas y conexiones como un artefacto sellado y encadenado por hash junto a la grabación, y reglas de bloqueo o aviso aplicadas dentro de la sesión.
+- **RADIUS** — una fuente de inicio de sesión tras el directorio, o el segundo factor contra el que se comprueba el código de un usuario del directorio, con el Access-Challenge respondido desde la pantalla de inicio de sesión.
+- **Derechos por subprotocolo** — por objetivo y por concesión: shell, exec, SFTP, reenvío de puertos, X11, y unidad, impresora y audio en RDP, bajo techos de despliegue.
+- **Host keys fijadas en el primer contacto** — la clave de cada objetivo SSH se guarda en el primer uso y se comprueba después (`PAM_SSH_HOST_KEY_CHECK`).
+- **Profundidad de aprobación** — comentarios del aprobador, una duración concedida más corta, caducidad de solicitudes y cancelación de una solicitud aprobada en mitad de la sesión.
+- **Reglas de restricción** — por usuario o rol, una regex sobre el comando en cada subprotocolo y reglas de tamaño en SFTP, para cortar o avisar.
+- **Banner de inicio y consentimiento de grabación**, **informes** (277: usuarios y objetivos sin uso, estadísticas de conexión, objetivos críticos, un resumen diario) e **importación y exportación masiva de inventario en CSV**.
+- **Objetivos telnet** con escenarios de arranque SEND/EXPECT, **escaneo ICAP** de transferencias y portapapeles de escritorio y **archivos portables de grabaciones**.
 
 ## Roles, usuarios y perfiles
 
@@ -455,20 +455,20 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
 
 - **[Nivel 7](SERVER.md#tier-7--hashicorp-boundary--britive-gap-research-2026-08-31)** (Boundary, Britive): ambas filas entregadas —
   acceso condicionado a estar de guardia y aprobaciones interactivas
-  desde Slack (234).
+  desde Slack.
 - **[Nivel 8](SERVER.md#tier-8--cyberark-pam--wallix-bastion--teleport-rbac-and-feature-research-2026-09-03)** (CyberArk, WALLIX, Teleport: RBAC y
   funcionalidad): duración máxima e inactividad de sesión, caducidad y franjas
-  horarias en concesiones (240); tokens de usuario que caducan y se rotan, y
-  bloqueo de una identidad (242); MFA por sesión (244); permisos por caja fuerte
-  (246); concesiones y denegaciones por etiquetas (250); concesiones a una sola
-  credencial (252); terminal SSH en el portal (254); aprobación por niveles y por
-  responsable directo (256); RADIUS (269). Abiertos: un modo de build FIPS y la
+  horarias en concesiones; tokens de usuario que caducan y se rotan, y
+  bloqueo de una identidad; MFA por sesión; permisos por caja fuerte
+; concesiones y denegaciones por etiquetas; concesiones a una sola
+  credencial; terminal SSH en el portal; aprobación por niveles y por
+  responsable directo; RADIUS. Abiertos: un modo de build FIPS y la
   multitenencia, esta última una decisión de alcance.
 - **[Nivel 9](SERVER.md#tier-9--wallix-bastion--access-manager--one-idaas-research-2026-09-15)** (WALLIX Bastion, Access Manager, One IDaaS):
-  ver y reproducir sesiones RDP/VNC en el portal (258) y compartirlas en vivo
-  (260), derechos por subprotocolo (270), profundidad de aprobación (274),
-  objetivos telnet (279), objetivos críticos y el informe de usuarios y
-  objetivos sin uso (277). Abiertos: autorización por grupos del directorio,
+  ver y reproducir sesiones RDP/VNC en el portal y compartirlas en vivo
+, derechos por subprotocolo, profundidad de aprobación,
+  objetivos telnet, objetivos críticos y el informe de usuarios y
+  objetivos sin uso. Abiertos: autorización por grupos del directorio,
   recuperación de MFA asistida, búsqueda de sesiones por metadatos, acceso al
   proxy con clave pública SSH o FIDO2 y con certificado X.509, una credencial
   compartida por muchos objetivos, el descubrimiento programado desde el
@@ -513,9 +513,9 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   identidades con credencial propia —usuarios, claves de agente,
   aplicaciones— puntúa como señal de riesgo `access_minting` (304); cada
   señal lleva su tema, su técnica MITRE ATT&CK, sus controles NIST 800-53 y
-  los pasos de remediación (305); un informe de higiene revisa las cuentas
-  que pueden administrar el propio PAMv2 (306); y un hallazgo de riesgo
-  lleva la revisión que se hizo de él: quién, por qué y hasta cuándo (307). Un
+  los pasos de remediación; un informe de higiene revisa las cuentas
+  que pueden administrar el propio PAMv2; y un hallazgo de riesgo
+  lleva la revisión que se hizo de él: quién, por qué y hasta cuándo. Un
   flujo semanal (`vendor-watch`, fase 299) avisa con una incidencia cuando
   estos fabricantes publican notas de versión nuevas.
 - **Auditoría de los Niveles 11 y 12** (fases 308–310): cada fila se
@@ -530,12 +530,12 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
 - **[Nivel 13](SERVER.md#tier-13--beyondtrusts-monthly-changelogs-2026-2026-12-02)** (los registros de cambios mensuales de BeyondTrust):
   la vigilancia semanal solo comprobaba direcciones que podía adivinar y se
   le habían escapado trece versiones ya publicadas; ahora lee los índices de
-  cambios (311). Sus cinco filas están entregadas: el informe de higiene
+  cambios. Sus cinco filas están entregadas: el informe de higiene
   señala las aplicaciones con cuya identidad puede autenticarse cualquier
-  *pull request* (311); varios hallazgos de riesgo se revisan a la vez y se
-  exportan a CSV con su remediación (312); una lista de redes de origen
-  permitidas para todo el despliegue, `PAM_SOURCE_ALLOWLIST` (313); y más
-  de un emisor OIDC de confianza para las cargas de trabajo (314).
+  *pull request*; varios hallazgos de riesgo se revisan a la vez y se
+  exportan a CSV con su remediación; una lista de redes de origen
+  permitidas para todo el despliegue, `PAM_SOURCE_ALLOWLIST`; y más
+  de un emisor OIDC de confianza para las cargas de trabajo.
 - **[Nivel 14](SERVER.md#tier-14--idiras-dated-platform-updates-2026-2026-12-03)** (las actualizaciones mensuales fechadas de Idira, que
   las pasadas anteriores daban por inexistentes): su única fila está
   entregada, los **grupos de credenciales** (315, menú 41: las cuentas que

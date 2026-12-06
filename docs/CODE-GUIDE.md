@@ -8,7 +8,7 @@
 > map) — by explaining *how the code actually runs*. Keep it current: when you
 > change a subsystem, update its section here in the same change.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 >
 > New here and more comfortable in Python than Go? Read
 > [§0.1 Reading Go when you write Python](#01-reading-go-when-you-write-python)
@@ -655,7 +655,7 @@ to the session stays with each path.
   default, pins each target's key on first contact; `strict` refuses an unpinned
   target; `off` trusts any. The rotation connector and the jump host take only the
   known_hosts callback, so without the file they trust any key.
-- **Outbound-only endpoint agents** (PAMv1 Phase 153, `endpointagent.go` +
+- **Outbound-only endpoint agents** (`endpointagent.go` +
   `internal/endpointagent`, `PAM_ENDPOINT_AGENTS_ENABLED`) — the inverse of the
   jump host: for a target PAMv2 cannot dial at all, a `pam-agent` process ON
   the target dials in to this same listener as `endpoint-agent:<name>` (its
@@ -672,7 +672,7 @@ to the session stays with each path.
   direct dial. The agent side (`endpointagent.Run`) is `(*ssh.Client).Listen`
   + `Accept` + pipe to ONE local address, host key pinned, reconnect with
   backoff.
-- **Session probes** (PAMv1 Phase 266, `internal/probe` + the `probe@pamv1` branch
+- **Session probes** (`internal/probe` + the `probe@pamv1` branch
   of `serveEndpointAgent`) — the second KIND of endpoint agent
   (`EndpointAgent.Kind`). Same login, same key-hash lookup, but instead of a
   `tcpip-forward` the agent sends one `probe@pamv1` global request with a JSON
@@ -865,7 +865,7 @@ sequenceDiagram
   recovery codes (10 single-use, stored as hashes), disable. `checkSecondFactor`
   accepts a TOTP code or a recovery code; the TOTP anti-replay guard
   (`ConsumeTOTPStep`) **fails closed** on a store error.
-- **WebAuthn** (`internal/api/webauthn_handlers.go`, PAMv1 Phase 124, the
+- **WebAuthn** (`internal/api/webauthn_handlers.go`, the
   `github.com/go-webauthn/webauthn` library) — a second, independent factor
   type: self-service `/api/webauthn/register/*` (any signed-in identity, like
   `/api/mfa/*`) plus `/api/webauthn/login/*`, reachable only by an
@@ -971,8 +971,8 @@ opaque model, so every point of a score traces to a named signal.
 - **`Engine.Score(events)`** is a pure function (no clock, no I/O): it groups audit
   events by actor and accumulates **signals** — `break_glass`, `command_blocked`,
   `auth_failure`, `off_hours`, `decrypt_failure`, `high_velocity`, `new_target`,
-  `peer_outlier`, `vault_sweep` (PAMv1 Phase 293: distinct credentials delivered as
-  data, a set keyed by `credentialOf`), `access_minting` (PAMv1 Phase 304: distinct
+  `peer_outlier`, `vault_sweep` (distinct credentials delivered as
+  data, a set keyed by `credentialOf`), `access_minting` (distinct
   identities keyed, a set of `kind/name` from `mintingActions` and
   `leadingName`) — each with a
   configurable weight and a per-signal cap. The total maps to a level
@@ -1019,9 +1019,9 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
 - **Agent identity** (`agentid`) — a verified `Identity` carries more than a
   name: `SPIFFEID`, the RFC 8693 `ActorChain` (innermost..outermost), `MayAct`
   (who the token permits to act for it — enforced when minting,
-  and **issued** since 181), `ExpiresAt`, `KeyID` for a static key, and
+  and **issued**), `ExpiresAt`, `KeyID` for a static key, and
   `TokenID`, the presented token's `jti`, recorded on every brokered call as
-  `svid_jti:` so a mint joins to its uses (183). Every one of them is read from
+  `svid_jti:` so a mint joins to its uses. Every one of them is read from
   the verified credential; none is caller-asserted.
 - **Policy engine** (`policy`) — sudoers-style ordered YAML rules, and since
   PAMv1 Phase 173 the analogy is complete: a rule has a **principal side**
@@ -1047,10 +1047,10 @@ only the result. "Trust the chokepoint, not the agent." Opt-in via
 - **Agent admission** (`api.agentAuth`) — the gate every brokered call passes,
   in a deliberate order, cheapest and most local first: verify the bearer
   (static key or SVID) → **quarantine**, checked against the presenter *and*
-  every actor in its delegation chain (169) → **enrollment**, when the
-  deployment requires an attested identity to have been claimed (174) →
+  every actor in its delegation chain → **enrollment**, when the
+  deployment requires an attested identity to have been claimed →
   **posture**, the only check that leaves the process, so a stopped identity
-  never becomes traffic somebody's EDR system absorbs (180) → rate limit →
+  never becomes traffic somebody's EDR system absorbs → rate limit →
   budget. Each refusal returns the same 401 a bad bearer gets, so an agent
   learns nothing from the reply about which gate stopped it; the reason is on
   the audit trail, where the responder looks.
@@ -1293,4 +1293,5 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

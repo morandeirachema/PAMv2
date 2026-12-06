@@ -10,7 +10,7 @@
 > live. This is the operator's checklist of what you must stand up (and what to
 > re-verify) before relying on each capability in production.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 ## Legend
 
@@ -154,7 +154,7 @@ workload is remains the row above.
 
 Three Tier-3 gaps **shipped** and are tested in-process — **Zero Standing
 Privilege** (§3), **privileged threat analytics**, and the
-**identity blast-radius / CIEM engine** (PAMv1 Phase 31; `internal/blast` — a real AWS
+**identity blast-radius / CIEM engine** (`internal/blast` — a real AWS
 IAM effective-permission evaluator + escalation-path analysis over a normalized
 graph). The remaining pieces cannot be *built and verified honestly* without
 external systems, so they are scoped here rather than stubbed:
@@ -265,4 +265,5 @@ planned.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |
