@@ -13,14 +13,14 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: pamv1-default-deny
-  namespace: pamv1
+  name: pamv2-default-deny
+  namespace: pamv2
   labels:
-    app.kubernetes.io/name: pamv1
+    app.kubernetes.io/name: pamv2
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: pamv1
+      app.kubernetes.io/name: pamv2
   policyTypes:
     - Ingress
     - Egress
@@ -46,11 +46,11 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # PostgreSQL backend (CloudNativePG cluster pamv1-pg).
+    # PostgreSQL backend (CloudNativePG cluster pamv2-pg).
     - to:
         - podSelector:
             matchLabels:
-              cnpg.io/cluster: pamv1-pg
+              cnpg.io/cluster: pamv2-pg
       ports:
         - protocol: TCP
           port: 5432

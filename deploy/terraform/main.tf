@@ -1,4 +1,4 @@
-# PAMv1 on Kubernetes, as code. Applies the same topology as deploy/k8s
+# PAMv2 on Kubernetes, as code. Applies the same topology as deploy/k8s
 # but parameterized and state-managed (Terraform >= 1.6 / OpenTofu).
 #
 #   terraform init
@@ -31,7 +31,7 @@ terraform {
   #
   # backend "s3" {
   #   bucket       = "my-tf-state"
-  #   key          = "pamv1/terraform.tfstate"
+  #   key          = "pamv2/terraform.tfstate"
   #   region       = "eu-west-1"
   #   encrypt      = true
   #   kms_key_id   = "arn:aws:kms:...:key/..."
@@ -55,7 +55,7 @@ resource "kubernetes_namespace_v1" "pam" {
   metadata {
     name = var.namespace
     labels = {
-      "app.kubernetes.io/name"             = "pamv1"
+      "app.kubernetes.io/name"             = "pamv2"
       "pod-security.kubernetes.io/enforce" = "restricted"
     }
   }
@@ -78,16 +78,16 @@ resource "kubernetes_deployment_v1" "pam" {
   metadata {
     name      = "pam-server"
     namespace = kubernetes_namespace_v1.pam.metadata[0].name
-    labels    = { "app.kubernetes.io/name" = "pamv1" }
+    labels    = { "app.kubernetes.io/name" = "pamv2" }
   }
   spec {
     replicas = var.replicas
     selector {
-      match_labels = { "app.kubernetes.io/name" = "pamv1" }
+      match_labels = { "app.kubernetes.io/name" = "pamv2" }
     }
     template {
       metadata {
-        labels = { "app.kubernetes.io/name" = "pamv1" }
+        labels = { "app.kubernetes.io/name" = "pamv2" }
       }
       spec {
         automount_service_account_token = false
@@ -173,11 +173,11 @@ resource "kubernetes_service_v1" "pam" {
   metadata {
     name      = "pam-server"
     namespace = kubernetes_namespace_v1.pam.metadata[0].name
-    labels    = { "app.kubernetes.io/name" = "pamv1" }
+    labels    = { "app.kubernetes.io/name" = "pamv2" }
   }
   spec {
     type     = "ClusterIP"
-    selector = { "app.kubernetes.io/name" = "pamv1" }
+    selector = { "app.kubernetes.io/name" = "pamv2" }
     port {
       name        = "http"
       port        = 8080

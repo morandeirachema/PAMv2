@@ -33,7 +33,7 @@
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: pamv1-secrets
+  name: pamv2-secrets
   namespace: flux-system
 spec:
   interval: 10m
@@ -41,7 +41,7 @@ spec:
   prune: true
   sourceRef:
     kind: GitRepository
-    name: pamv1
+    name: pamv2
   decryption:
     provider: sops
     secretRef:
@@ -50,7 +50,7 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: pamv1
+  name: pamv2
   namespace: flux-system
 spec:
   interval: 10m
@@ -59,15 +59,15 @@ spec:
   wait: true
   timeout: 5m
   dependsOn:
-    - name: pamv1-secrets
+    - name: pamv2-secrets
   sourceRef:
     kind: GitRepository
-    name: pamv1
+    name: pamv2
   # Health-gate the reconciliation on the workload actually coming up, so a bad
   # config is reported as a failed Kustomization rather than sitting green over a
   # CrashLoopBackOff.
   healthChecks:
     - apiVersion: apps/v1
       kind: Deployment
-      name: pamv1
-      namespace: pamv1
+      name: pam-server
+      namespace: pamv2

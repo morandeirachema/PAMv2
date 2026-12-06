@@ -4,13 +4,13 @@ set -eu
 
 # A dedicated, non-login system user. PAMv1 never needs root: its SSH proxy binds
 # 2222 and its API 8080, both above 1024.
-if ! id pamv1 >/dev/null 2>&1; then
-	adduser --system --group --home /var/lib/pamv1 --shell /usr/sbin/nologin pamv1
+if ! id pamv2 >/dev/null 2>&1; then
+	adduser --system --group --home /var/lib/pamv2 --shell /usr/sbin/nologin pamv2
 fi
 
-install -d -o pamv1 -g pamv1 -m 0750 /var/lib/pamv1
-install -d -o pamv1 -g pamv1 -m 0750 /var/lib/pamv1/recordings
-install -d -o root  -g pamv1 -m 0750 /etc/pamv1
+install -d -o pamv2 -g pamv2 -m 0750 /var/lib/pamv2
+install -d -o pamv2 -g pamv2 -m 0750 /var/lib/pamv2/recordings
+install -d -o root  -g pamv2 -m 0750 /etc/pamv2
 
 # --- Interface-agnostic networking -------------------------------------------
 # The build runs under QEMU (virtio-net → ens3); the OVA is imported into
@@ -64,14 +64,14 @@ systemctl enable serial-getty@ttyS0.service
 cat > /etc/issue <<'EOF'
       _____  _____ ___  ____   ______
      |  __ \|  _  |  \/  \ \ / /  _  |
-     | |__) | |_| | .  . |\ V /| | | |   PAMv1 appliance (Debian 13)
+     | |__) | |_| | .  . |\ V /| | | |   PAMv2 appliance (Debian 13)
      |  ___/|  _  | |\/| | \ / | | | |   Privileged Access Management
      | |    | | | | |  | | | | | |_| |
      |_|    |_| |_|_|  |_| |_| |_____/   https://github.com/morandeirachema/PAMv2
 
  Portal / API : http://\4:8080        SSH proxy : \4:2222
  Log in as    : pam   (you will be forced to set a new password on first login)
- Admin key    : printed on first boot; also in /root/pamv1-credentials.txt
+ Admin key    : printed on first boot; also in /root/pamv2-credentials.txt
 
  Educational build. Not production-hardened, not externally audited.
 

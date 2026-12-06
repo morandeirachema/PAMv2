@@ -1,18 +1,18 @@
 [Unit]
-Description=pamv1 Privileged Access Management
+Description=pamv2 Privileged Access Management
 Documentation=https://github.com/morandeirachema/PAMv2
-# The env file is written by pamv1-firstboot. Requiring it means a failed first
+# The env file is written by pamv2-firstboot. Requiring it means a failed first
 # boot leaves this service DOWN and visible, rather than up with no vault key.
-After=network-online.target postgresql.service pamv1-firstboot.service
+After=network-online.target postgresql.service pamv2-firstboot.service
 Wants=network-online.target
-Requires=postgresql.service pamv1-firstboot.service
-AssertPathExists=/etc/pamv1/pamv1.env
+Requires=postgresql.service pamv2-firstboot.service
+AssertPathExists=/etc/pamv2/pamv2.env
 
 [Service]
 Type=simple
-User=pamv1
-Group=pamv1
-EnvironmentFile=/etc/pamv1/pamv1.env
+User=pamv2
+Group=pamv2
+EnvironmentFile=/etc/pamv2/pamv2.env
 ExecStart=/usr/local/bin/pam-server
 # The container HEALTHCHECK equivalent: -healthcheck probes the local /healthz.
 ExecStartPost=/bin/sh -c 'for i in $(seq 1 30); do /usr/local/bin/pam-server -healthcheck && exit 0; sleep 1; done; exit 1'
@@ -45,8 +45,8 @@ SystemCallFilter=@system-service
 CapabilityBoundingSet=
 AmbientCapabilities=
 # The only writable paths.
-ReadWritePaths=/var/lib/pamv1
-StateDirectory=pamv1
+ReadWritePaths=/var/lib/pamv2
+StateDirectory=pamv2
 UMask=0077
 
 [Install]

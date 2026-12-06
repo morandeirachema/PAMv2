@@ -14,7 +14,7 @@ The agent broker (`pam-broker`) is a separate program and deploys from
 | **Local demo** | You want to see it in a minute | One process, an in-memory store, nothing kept | [The root README](../README.md) |
 | **Docker Compose** | One host, or a first real look | `pam-server`, a hardened PostgreSQL 19 and the desktop gateway | [`docker/`](docker/README.md) |
 | **Virtual appliance** | You want a VM to import, with no container runtime | A Debian image with everything inside; its secrets are made on first boot | [`ova/`](ova/README.md) |
-| **Helm chart** | A cluster, and you want parameters | The same shapes as the raw manifests, from `values.yaml` | [`helm/pamv1/`](helm/pamv1/README.md) |
+| **Helm chart** | A cluster, and you want parameters | The same shapes as the raw manifests, from `values.yaml` | [`helm/pamv2/`](helm/pamv2/README.md) |
 | **Kubernetes manifests** | A cluster, and you want to read every line you apply | Plain YAML: namespace, deployment, service, network policy, PostgreSQL | [`k8s/`](k8s/README.md) |
 | **Terraform** | The cluster's objects must live in state | The namespace, secret, deployment and service as resources, and an example managed database | [`terraform/`](terraform/README.md) |
 
@@ -77,10 +77,10 @@ hypervisor. Each README says what was and was not run for real, and
 ## Status
 
 Alpha, for learning: not production-hardened and not audited by an outside
-party. The published image is `ghcr.io/morandeirachema/pamv1:0.0.82`; the
-[deployment page of the wiki](../wiki/Deployment.md) shows how to verify its
-signature. Names still say `pamv1` because Phase 1 of the
-[roadmap](../ROADMAP.md) is what renames them.
+party. The manifests here pin `ghcr.io/morandeirachema/pamv2:0.1.0`, PAMv2's first release;
+the [deployment page of the wiki](../wiki/Deployment.md) shows how to verify its signature. A
+deployment made from these files before that release used PAMv1's names (namespace, chart,
+image, appliance): [UPGRADING.md](UPGRADING.md) says what to rename and what keeps its name.
 
 Also here: [`broker-policy.example.yaml`](broker-policy.example.yaml), an example
 policy for the server's own, smaller agent broker (`PAM_BROKER_POLICY_FILE`).

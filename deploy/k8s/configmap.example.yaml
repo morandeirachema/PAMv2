@@ -30,10 +30,10 @@
 #          configMap: { name: pam-policy }     # keys: deny.txt, stepup.txt
 #      volumeMounts:
 #        - name: policy
-#          mountPath: /etc/pamv1
+#          mountPath: /etc/pamv2
 #          readOnly: true
 #      # then here:
-#      PAM_COMMAND_DENY_FILE: "/etc/pamv1/deny.txt"
+#      PAM_COMMAND_DENY_FILE: "/etc/pamv2/deny.txt"
 #
 # Every variable PAMv1 reads is documented in
 # docs/ARCHITECTURE-LOW-LEVEL.md §"Configuration"; defaults shown in brackets.
@@ -41,7 +41,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: pam-config
-  namespace: pamv1
+  namespace: pamv2
 data:
   # --- Logging -------------------------------------------------------------
   PAM_LOG_LEVEL: "info"            # debug | info | warn | error
@@ -61,8 +61,8 @@ data:
   # Terminate TLS at the Ingress, or serve it natively by mounting a cert and
   # pointing these at it (then set PAM_REQUIRE_HTTPS so a missing cert is fatal
   # rather than a silent plaintext downgrade).
-  # PAM_TLS_CERT: "/etc/pamv1/tls/tls.crt"
-  # PAM_TLS_KEY: "/etc/pamv1/tls/tls.key"
+  # PAM_TLS_CERT: "/etc/pamv2/tls/tls.crt"
+  # PAM_TLS_KEY: "/etc/pamv2/tls/tls.key"
   # PAM_REQUIRE_HTTPS: "false"
   # Behind an Ingress, tell PAMv1 how many proxy hops to trust so per-IP rate
   # limiting sees the real client instead of the ingress controller's address.
@@ -74,9 +74,9 @@ data:
   # Both DB proxies negotiate TLS in-protocol, so an Ingress cannot terminate it
   # — native PAM_TLS_CERT/KEY is the only way to encrypt the operator leg.
   # PAM_REQUIRE_DB_CLIENT_TLS: "false"   # refuse to start without it
-  # PAM_DB_UPSTREAM_CA: "/etc/pamv1/db-ca.pem"   # verify the target's cert
+  # PAM_DB_UPSTREAM_CA: "/etc/pamv2/db-ca.pem"   # verify the target's cert
   # PAM_DB_UPSTREAM_TLS_VERIFY: "false"          # verify against system roots
-  # PAM_DB_STEPUP_FILE: "/etc/pamv1/stepup.txt"  # statements that pause for a supervisor
+  # PAM_DB_STEPUP_FILE: "/etc/pamv2/stepup.txt"  # statements that pause for a supervisor
   # PAM_DB_STEPUP_TTL_SEC: "120"
 
   # --- Session recording ---------------------------------------------------
@@ -97,9 +97,9 @@ data:
   # --- Command control and SFTP policy (mounted files) ---------------------
   # A deny file that yields no usable patterns is FATAL at startup — an
   # unmounted ConfigMap fails loudly instead of disabling the control silently.
-  # PAM_COMMAND_DENY_FILE: "/etc/pamv1/deny.txt"
+  # PAM_COMMAND_DENY_FILE: "/etc/pamv2/deny.txt"
   # PAM_SSH_SFTP: "allow"                    # allow | readonly | deny
-  # PAM_SSH_SFTP_DENY_FILE: "/etc/pamv1/sftp-deny.txt"
+  # PAM_SSH_SFTP_DENY_FILE: "/etc/pamv2/sftp-deny.txt"
 
   # --- Approvals, tickets, checkout ----------------------------------------
   # PAM_REQUIRE_APPROVAL: "false"        # gate every target behind 4-eyes
@@ -128,11 +128,11 @@ data:
   # PAM_PROXY_WINRM: "false"             # interactive WinRM loop over the SSH proxy
 
   # --- SSH upstream: host pinning, jump host, Zero Standing Privilege ------
-  # PAM_SSH_KNOWN_HOSTS: "/etc/pamv1/known_hosts"   # authoritative when set; unset = sessions use the check below, rotation/jump trust any
+  # PAM_SSH_KNOWN_HOSTS: "/etc/pamv2/known_hosts"   # authoritative when set; unset = sessions use the check below, rotation/jump trust any
   # PAM_SSH_HOST_KEY_CHECK: "tofu"   # without known_hosts: tofu (pin on first contact) | strict (refuse unpinned) | off (trust any)
   # PAM_SSH_JUMP_HOST: "bastion.internal:22"
   # PAM_SSH_JUMP_USER: "jump"
-  # PAM_SSH_JUMP_KEY: "/etc/pamv1/jump_key"
+  # PAM_SSH_JUMP_KEY: "/etc/pamv2/jump_key"
   # PAM_SSH_CA_KEY: "/data/ssh_ca_key"   # presence enables ssh_ca credentials
   # PAM_SSH_CERT_TTL_MIN: "2"
   # PAM_SSH_OPERATOR_CERT_TTL_MIN: "10"
@@ -150,7 +150,7 @@ data:
   # PAM_ENTRA_TENANT_ID: ""
   # PAM_ENTRA_CLIENT_ID: ""
   # PAM_OIDC_ISSUER: "https://idp.example/realms/main"
-  # PAM_OIDC_CLIENT_ID: "pamv1"
+  # PAM_OIDC_CLIENT_ID: "pamv2"
   # PAM_OIDC_REDIRECT_URL: "https://pam.example.com/api/auth/oidc/callback"
   # PAM_OIDC_ROLE_ADMIN: "pam-admins"
   # SAML 2.0 SP (Phase 151; ADFS and other SAML-only IdPs) — no secrets: the
@@ -198,16 +198,16 @@ data:
   # PAM_AUDIT_FORWARD_ADDR: "siem.internal:6514"
   # PAM_AUDIT_FORWARD_PROTO: "tls"       # udp | tcp | tls
   # PAM_AUDIT_FORWARD_FORMAT: "rfc5424"  # rfc5424 | cef | leef
-  # PAM_AUDIT_FORWARD_CA: "/etc/pamv1/siem-ca.pem"
+  # PAM_AUDIT_FORWARD_CA: "/etc/pamv2/siem-ca.pem"
   # PAM_AUDIT_FORWARD_INTERVAL_SEC: "30"
 
   # --- Alerting (non-secret halves; SMTP password goes in the Secret) ------
-  # PAM_ALERT_WEBHOOK: "https://alerts.internal/pamv1"
+  # PAM_ALERT_WEBHOOK: "https://alerts.internal/pamv2"
   # PAM_ALERT_SYSLOG: "udp://syslog.internal:514"
   # PAM_ALERT_EMAIL_SMTP: "smtp.internal:587"
-  # PAM_ALERT_EMAIL_FROM: "pamv1@example.com"
+  # PAM_ALERT_EMAIL_FROM: "pamv2@example.com"
   # PAM_ALERT_EMAIL_TO: "soc@example.com,oncall@example.com"
-  # PAM_ALERT_EMAIL_USER: "pamv1"
+  # PAM_ALERT_EMAIL_USER: "pamv2"
 
   # --- Break-glass (the key HASH and shares live in the Secret) ------------
   # PAM_BREAK_GLASS_THRESHOLD: "0"       # M ≥ 2 enables M-of-N quorum unseal
@@ -218,7 +218,7 @@ data:
   # the emergency.
 
   # --- AI-agent broker -----------------------------------------------------
-  # PAM_BROKER_POLICY_FILE: "/etc/pamv1/broker-policy.yaml"   # presence enables it
+  # PAM_BROKER_POLICY_FILE: "/etc/pamv2/broker-policy.yaml"   # presence enables it
   # PAM_BROKER_TOKEN_TTL_MIN: "15"
   # PAM_BROKER_MAX_ARG_BYTES: "16384"
   # PAM_BROKER_BUDGET_PER_DAY: "0"
@@ -229,9 +229,9 @@ data:
   # PAM_BROKER_REQUIRE_KNOWN_OWNER: "false"   # refuse an approval whose agent owner is not a PAMv1 user
   # PAM_BROKER_POSTURE_REQUIRED: "false"      # ask PAM_POSTURE_ATTEST_URL about agents too
   # SPIFFE/SVID identity for agents:
-  # PAM_BROKER_TRUST_DOMAIN_JWKS: "/etc/pamv1/spiffe-jwks.json"
+  # PAM_BROKER_TRUST_DOMAIN_JWKS: "/etc/pamv2/spiffe-jwks.json"
   # PAM_BROKER_TRUST_DOMAIN: "example.org"
-  # PAM_BROKER_AUDIENCE: "pamv1"
+  # PAM_BROKER_AUDIENCE: "pamv2"
   # A target with NO grants at all is reachable by everyone who may connect —
   # an estate-wide default, not a decision about that system. Turn this on to
   # require a grant. Read the reachability review (console menu 31) first: it
@@ -267,7 +267,7 @@ data:
   # PAM_SESSION_FORENSICS_TIMEOUT_SEC: "30"
 
   # --- Kubernetes targets (Phase 155) --------------------------------------
-  # PAM_K8S_CA_FILE: "/etc/pamv1/cluster-ca.pem"   # mount the cluster CA; unset = system roots
+  # PAM_K8S_CA_FILE: "/etc/pamv2/cluster-ca.pem"   # mount the cluster CA; unset = system roots
   # PAM_K8S_TIMEOUT_SEC: "30"
   # PAM_K8S_MAX_RESPONSE_KB: "1024"
 
@@ -277,13 +277,13 @@ data:
   # --- KEK provider (the local key and provider tokens go in the Secret) ---
   # PAM_KEK_PROVIDER: "local"            # local | vault-transit | aws-kms | pkcs11
   # PAM_KEK_TRANSIT_ADDR: "https://vault.internal:8200"
-  # PAM_KEK_TRANSIT_KEY: "pamv1"
+  # PAM_KEK_TRANSIT_KEY: "pamv2"
   # PAM_KEK_AWS_KEY_ID: "arn:aws:kms:eu-west-1:123456789012:key/abcd-..."
   # PAM_KEK_AWS_REGION: "eu-west-1"
   # pkcs11 needs the pkcs11-tagged image (Dockerfile.pkcs11), not the default one:
   # PAM_KEK_PKCS11_MODULE: "/usr/lib/softhsm/libsofthsm2.so"
-  # PAM_KEK_PKCS11_KEY_LABEL: "pamv1-kek"
-  # PAM_KEK_PKCS11_TOKEN_LABEL: "pamv1"
+  # PAM_KEK_PKCS11_KEY_LABEL: "pamv2-kek"
+  # PAM_KEK_PKCS11_TOKEN_LABEL: "pamv2"
 
   # --- Conjur bootstrap-secret sourcing ------------------------------------
   # An alternative to a Kubernetes Secret: PAMv1 fetches any EMPTY bootstrap
@@ -368,10 +368,10 @@ data:
   # PAM_OIDC_ROLE_USER: "pam.user"
   # PAM_OIDC_ROLE_AUDITOR: "pam.auditor"
   # PAM_OIDC_ROLE_APPROVER: "pam.approver"
-  # PAM_SAML_IDP_METADATA_FILE: "/etc/pamv1/idp-metadata.xml"  # air-gapped sites (PAM_OT_AIRGAP refuses the URL form)
+  # PAM_SAML_IDP_METADATA_FILE: "/etc/pamv2/idp-metadata.xml"  # air-gapped sites (PAM_OT_AIRGAP refuses the URL form)
   # PAM_SAML_SP_ENTITY_ID: ""                     # default: the metadata URL
-  # PAM_SAML_SP_KEY_FILE: "/etc/pamv1/saml-sp.key"
-  # PAM_SAML_SP_CERT_FILE: "/etc/pamv1/saml-sp.crt"
+  # PAM_SAML_SP_KEY_FILE: "/etc/pamv2/saml-sp.key"
+  # PAM_SAML_SP_CERT_FILE: "/etc/pamv2/saml-sp.crt"
   # PAM_SAML_NAME_ATTR: ""                        # username attribute; default: the assertion NameID
   # PAM_SAML_GROUP_ATTR: ""                       # comma-separated group attribute names; default: groups, memberOf, role, ADFS Group/Role, Entra groups
   # PAM_SAML_ROLE_AUDITOR: "PAM-Auditors"

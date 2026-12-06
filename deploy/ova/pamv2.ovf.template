@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PAMv1 appliance — OVF 1.0 descriptor. Generated from this template by
+<!-- PAMv2 appliance — OVF 1.0 descriptor. Generated from this template by
      build.sh; @PLACEHOLDERS@ are substituted with the built disk's real sizes.
      Kept deliberately plain (no vbox: extensions beyond the machine hints) so it
      imports into VirtualBox, VMware Workstation/Fusion and ESXi alike. -->
@@ -25,9 +25,9 @@
       adapter or a forwarded port; see deploy/ova/README.md.</Description>
     </Network>
   </NetworkSection>
-  <VirtualSystem ovf:id="pamv1-appliance">
-    <Info>PAMv1 — open-source Privileged Access Management on Debian 13</Info>
-    <Name>pamv1-appliance</Name>
+  <VirtualSystem ovf:id="pamv2-appliance">
+    <Info>PAMv2 — open-source Privileged Access Management on Debian 13</Info>
+    <Name>pamv2-appliance</Name>
     <OperatingSystemSection ovf:id="96" ovf:version="13" vmw:osType="debian12_64Guest"
         xmlns:vmw="http://www.vmware.com/schema/ovf">
       <Info>The kind of installed guest operating system</Info>
@@ -38,7 +38,7 @@
       <System>
         <vssd:ElementName>Virtual Hardware Family</vssd:ElementName>
         <vssd:InstanceID>0</vssd:InstanceID>
-        <vssd:VirtualSystemIdentifier>pamv1-appliance</vssd:VirtualSystemIdentifier>
+        <vssd:VirtualSystemIdentifier>pamv2-appliance</vssd:VirtualSystemIdentifier>
         <vssd:VirtualSystemType>virtualbox-2.2</vssd:VirtualSystemType>
       </System>
       <Item>
@@ -89,17 +89,17 @@
     </VirtualHardwareSection>
     <AnnotationSection>
       <Info>A human-readable annotation</Info>
-      <Annotation>PAMv1 @BUILD_VERSION@ — open-source Privileged Access Management
+      <Annotation>PAMv2 @BUILD_VERSION@ — open-source Privileged Access Management
 in Go + PostgreSQL, on Debian 13 (trixie).
 
 FIRST BOOT generates this appliance's own vault master key, admin API key,
 database password and SSH host keys; the admin key is printed to the console and
-written to /root/pamv1-credentials.txt. Log in as `pam` (you will be forced to
+written to /root/pamv2-credentials.txt. Log in as `pam` (you will be forced to
 change the placeholder password).
 
   Portal / REST API : port 8080      SSH session proxy : port 2222
-  Full source       : /opt/pamv1/src
-  Service           : systemctl status pamv1
+  Full source       : /opt/pamv2/src
+  Service           : systemctl status pamv2
 
 Educational build. Not production-hardened and not externally audited — do not
 put real production credentials in it.</Annotation>

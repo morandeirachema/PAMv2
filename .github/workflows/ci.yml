@@ -262,9 +262,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: build image
-        run: docker build -f deploy/docker/Dockerfile -t pamv1:ci .
+        run: docker build -f deploy/docker/Dockerfile -t pamv2:ci .
       - name: build pkcs11 image
-        run: docker build -f deploy/docker/Dockerfile.pkcs11 -t pamv1:ci-pkcs11 .
+        run: docker build -f deploy/docker/Dockerfile.pkcs11 -t pamv2:ci-pkcs11 .
 
   # A broken chart or manifest should fail here, not at `kubectl apply` time:
   # helm lint, a full render of the chart (defaults and everything-on, so the
@@ -280,14 +280,14 @@ jobs:
           go-version: "1.27"
           check-latest: true
       - name: helm lint
-        run: helm lint deploy/helm/pamv1
+        run: helm lint deploy/helm/pamv2
       - name: render chart (defaults, and everything on)
         # The chart deliberately refuses to render without a credentials source
         # (so PAM_MASTER_KEY cannot land in Helm release history) — provide one.
         run: |
-          helm template pamv1 deploy/helm/pamv1 \
+          helm template pamv2 deploy/helm/pamv2 \
             --set secret.existingSecret=pam-secrets > /tmp/rendered-default.yaml
-          helm template pamv1 deploy/helm/pamv1 \
+          helm template pamv2 deploy/helm/pamv2 \
             --set secret.create=true --set 'secret.data.PAM_MASTER_KEY=x' \
             --set ingress.enabled=true --set guacd.enabled=true \
             --set networkPolicy.enabled=true --set persistence.enabled=true \
@@ -295,11 +295,11 @@ jobs:
           # Pinned by digest (Phase 262): the image reference must be
           # repository@digest, and anything but a bare sha256: digest is refused.
           d=sha256:0000000000000000000000000000000000000000000000000000000000000000
-          helm template pamv1 deploy/helm/pamv1 --set secret.existingSecret=pam-secrets \
+          helm template pamv2 deploy/helm/pamv2 --set secret.existingSecret=pam-secrets \
             --set image.digest=$d > /tmp/rendered-digest.yaml
-          grep -q "image: \"ghcr.io/morandeirachema/pamv1@$d\"" /tmp/rendered-digest.yaml || {
+          grep -q "image: \"ghcr.io/morandeirachema/pamv2@$d\"" /tmp/rendered-digest.yaml || {
             echo "FAIL: image.digest did not render repository@digest"; exit 1; }
-          if helm template pamv1 deploy/helm/pamv1 --set secret.existingSecret=pam-secrets \
+          if helm template pamv2 deploy/helm/pamv2 --set secret.existingSecret=pam-secrets \
                --set image.digest=@$d >/dev/null 2>&1; then
             echo "FAIL: a malformed image.digest rendered"; exit 1
           fi

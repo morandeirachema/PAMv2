@@ -55,7 +55,7 @@ named explicitly. That is a property of the provider, not a gap here.
    ```bash
    curl -X POST -H "X-API-Key: $PAM_API_KEY" \
         -d '{"name":"cluster-eso","owner":"platform-team"}' \
-        https://pamv1/v1/apps
+        https://pamv2/v1/apps
    ```
 
 2. **Grant it the credential**, then **name the grant**. The alias is what the
@@ -64,10 +64,10 @@ named explicitly. That is a property of the provider, not a gap here.
 
    ```bash
    curl -X POST -H "X-API-Key: $PAM_API_KEY" \
-        -d '{"credential_id":42}' https://pamv1/v1/apps/$APP_ID/grants
+        -d '{"credential_id":42}' https://pamv2/v1/apps/$APP_ID/grants
    curl -X POST -H "X-API-Key: $PAM_API_KEY" \
         -d '{"alias":"prod-db-password"}' \
-        https://pamv1/v1/apps/$APP_ID/grants/$GRANT_ID/alias
+        https://pamv2/v1/apps/$APP_ID/grants/$GRANT_ID/alias
    ```
 
    Whoever makes, revokes or renames a grant must be allowed to retrieve that
@@ -80,9 +80,9 @@ named explicitly. That is a property of the provider, not a gap here.
 3. **Give the cluster the key and the CA**, then apply the manifests:
 
    ```bash
-   kubectl -n pamv1 create secret generic pamv1-app-key --from-literal=token='<token>'
-   kubectl -n pamv1 create secret generic pamv1-ca --from-file=ca.crt=/path/to/pam-ca.crt
-   kubectl -n pamv1 apply -f secretstore.yaml -f externalsecret.yaml
+   kubectl -n pamv2 create secret generic pamv2-app-key --from-literal=token='<token>'
+   kubectl -n pamv2 create secret generic pamv2-ca --from-file=ca.crt=/path/to/pam-ca.crt
+   kubectl -n pamv2 apply -f secretstore.yaml -f externalsecret.yaml
    ```
 
 ## Status codes, and why one of them is destructive

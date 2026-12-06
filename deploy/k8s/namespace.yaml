@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: pamv1
+  name: pamv2
   labels:
-    app.kubernetes.io/name: pamv1
+    app.kubernetes.io/name: pamv2
     pod-security.kubernetes.io/enforce: restricted

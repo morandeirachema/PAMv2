@@ -40,18 +40,18 @@
   id: pamv1/k8s
   body:
     - !host
-      id: system:serviceaccount:pamv1:pam-server
+      id: system:serviceaccount:pamv2:pam-server
       annotations:
         description: The PAMv1 server pod, by its Kubernetes service account.
-        authn-jwt/kubernetes/kubernetes.io/namespace: pamv1
+        authn-jwt/kubernetes/kubernetes.io/namespace: pamv2
         authn-jwt/kubernetes/kubernetes.io/serviceaccount/name: pam-server
 
 # It may authenticate through the authenticator, and read the bootstrap
 # secrets through policy.yaml's readers layer — nothing else.
 - !grant
   role: !group conjur/authn-jwt/kubernetes/apps
-  member: !host pamv1/k8s/system:serviceaccount:pamv1:pam-server
+  member: !host pamv1/k8s/system:serviceaccount:pamv2:pam-server
 
 - !grant
   role: !layer pamv1/readers
-  member: !host pamv1/k8s/system:serviceaccount:pamv1:pam-server
+  member: !host pamv1/k8s/system:serviceaccount:pamv2:pam-server

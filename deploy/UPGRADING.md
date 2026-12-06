@@ -1,0 +1,65 @@
+# Upgrading to PAMv2's names
+
+PAMv2's first release, v0.1.0, is the first to publish both programs, and it renamed what a
+deployment is made of. Until then the server's objects were named `pamv1` and the agent
+broker's `pamvmcp`. This page says what an existing PAMv1 or PAMvMCP deployment has to
+rename, what keeps its old name, and how to move. No database migration is involved. The
+programs read the same data, keys and settings as before.
+
+## The server (`pam-server`, the code that was PAMv1)
+
+| What | Before | From v0.1.0 |
+|---|---|---|
+| Image | `ghcr.io/morandeirachema/pamv1` | `ghcr.io/morandeirachema/pamv2` |
+| Helm chart | `deploy/helm/pamv1`, chart `pamv1` | `deploy/helm/pamv2`, chart `pamv2` |
+| Namespace | `pamv1` | `pamv2` |
+| Label `app.kubernetes.io/name` | `pamv1` | `pamv2` |
+| CloudNativePG cluster | `pamv1-pg` (`pamv1-pg-rw`, secret `pamv1-pg-app`) | `pamv2-pg` (`pamv2-pg-rw`, `pamv2-pg-app`) |
+| Flux objects | `GitRepository` and `Kustomization` `pamv1`, `pamv1-secrets`; tag `pamv1/v0.0.82` | `pamv2`, `pamv2-secrets`; tag `v0.1.0` |
+| Terraform defaults | `namespace = "pamv1"`; RDS `name = "pamv1-pg"` | `pamv2`; `pamv2-pg` |
+| Helm values the console exports | `secretKeyRef` named `pamv1-secrets` | `pamv2-secrets` |
+| Appliance | VM `pamv1-appliance`, user and service `pamv1`, `/etc/pamv1`, `/var/lib/pamv1`, `/opt/pamv1` | the same with `pamv2` |
+
+The binary is still `pam-server`, the workload and its Service are still `pam-server`, and the
+compose file's services and volumes were never named `pamv1`, so a compose deployment only
+needs the new image or a rebuild.
+
+**Two ways to move a cluster.** The image does not care what its namespace is called, so the
+least work is to keep the old names:
+
+- **Raw manifests or Terraform, keeping the old names.** Change only the image:
+  `kubectl -n pamv1 set image deployment/pam-server pam-server=ghcr.io/morandeirachema/pamv2:0.1.0`,
+  or pass `-var namespace=pamv1` to Terraform. Do not apply the new manifests wholesale over
+  the old namespace: the Deployment's selector label changed, which Kubernetes refuses to
+  update, the NetworkPolicy would let the server reach only `pamv2-pg`, and a new, empty
+  `pamv2-pg` database cluster would be created beside yours.
+- **Helm, keeping the old names.** `helm upgrade pamv1 deploy/helm/pamv2 -n pamv1 --set nameOverride=pamv1`
+  keeps every object's name and selector. Two defaults also changed, so set them if you use
+  them: `ingress.tls.secretName` (was `pamv1-tls`) and
+  `networkPolicy.postgresPodLabels.cnpg\.io/cluster` (was `pamv1-pg`).
+- **Moving to the new names.** Back up the database and keep the keys apart from it, as the
+  [backup runbook](../docs/BACKUP-AND-RESTORE.md) says; deploy into `pamv2` with the **same**
+  `PAM_MASTER_KEY` (or KEK settings), `PAM_API_KEY` and break-glass hash; restore the dump into
+  `pamv2-pg`; then remove the old namespace. Without the same key the restored credentials do
+  not open.
+
+**Flux.** Both Kustomizations have `prune: true`. Deleting the old `pamv1` Kustomization
+deletes everything it applied. Set `prune: false` on it and let it reconcile once before
+removing it, or keep its name and only move its `GitRepository` to the tag `v0.1.0`.
+
+**Terraform's managed database.** The `cloud-postgres` module's resources were renamed, and its
+`moved` blocks carry an existing state to the new addresses. The instance's identifier is
+`var.name`, whose default changed: set `name = "pamv1-pg"` to keep your instance. Its
+`deletion_protection` refuses the replacement a changed identifier would otherwise plan.
+
+**The appliance.** An `.ova` is a new machine, not an upgrade. An existing PAMv1 appliance keeps
+its names; rebuild its binary from `/opt/pamv1/src`, or move to a new appliance with the same
+backup-and-restore procedure.
+
+**What keeps PAMv1's name.** Strings the server writes into data, onto the wire or into other
+systems keep `pamv1`, because changing one is a format change with a migration, not a rename:
+the Conjur variable prefix (`PAM_CONJUR_POLICY_PREFIX`, default `pamv1`), the RADIUS
+NAS-Identifier default, the key-wrapping and live-session AAD strings, SSH certificate key IDs
+(`pamv1:<actor>@<target>`), the probe's SSH request and channel types (`probe@pamv1`), the web
+terminal's subprotocol, the prefix of a just-in-time database role (`pamv1_zsp_`), the
+Kubernetes field manager, Slack action IDs, and the names of exported files.

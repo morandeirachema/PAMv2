@@ -1,18 +1,18 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "pamv1.fullname" . }}
+  name: {{ include "pamv2.fullname" . }}
   labels:
-    {{- include "pamv1.labels" . | nindent 4 }}
+    {{- include "pamv2.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "pamv1.selectorLabels" . | nindent 6 }}
+      {{- include "pamv2.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "pamv1.selectorLabels" . | nindent 8 }}
+        {{- include "pamv2.selectorLabels" . | nindent 8 }}
       {{- with .Values.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -48,7 +48,7 @@ spec:
               containerPort: 2222
           envFrom:
             - secretRef:
-                name: {{ include "pamv1.secretName" . }}
+                name: {{ include "pamv2.secretName" . }}
           env:
             {{- range $k, $v := .Values.config }}
             - name: {{ $k }}
@@ -56,7 +56,7 @@ spec:
             {{- end }}
             {{- if .Values.guacd.enabled }}
             - name: PAM_GUACD_ADDR
-              value: {{ printf "%s:4822" (include "pamv1.guacdFullname" .) | quote }}
+              value: {{ printf "%s:4822" (include "pamv2.guacdFullname" .) | quote }}
             {{- end }}
           volumeMounts:
             - name: data
@@ -92,7 +92,7 @@ spec:
         - name: data
         {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:
-            claimName: {{ include "pamv1.fullname" . }}-data
+            claimName: {{ include "pamv2.fullname" . }}-data
         {{- else }}
           emptyDir:
             sizeLimit: {{ .Values.persistence.size }}
@@ -114,9 +114,9 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "pamv1.fullname" . }}-data
+  name: {{ include "pamv2.fullname" . }}-data
   labels:
-    {{- include "pamv1.labels" . | nindent 4 }}
+    {{- include "pamv2.labels" . | nindent 4 }}
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:

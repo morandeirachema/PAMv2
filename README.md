@@ -177,7 +177,7 @@ Everything is infrastructure as code: nothing is hand-applied.
 | **In-memory demo** | Trying it, in a minute, with no database | [Quick start](#quick-start) |
 | **Docker Compose** | A single host with a hardened PostgreSQL | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker/README.md) |
 | **Kubernetes** | A cluster, with manifests validated in CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s/README.md) |
-| **Helm** | The server, as a chart | [`deploy/helm/pamv1/`](deploy/helm/pamv1/README.md) |
+| **Helm** | The server, as a chart | [`deploy/helm/pamv2/`](deploy/helm/pamv2/README.md) |
 | **Terraform** | The server on Kubernetes, as a module, and an example module for a managed PostgreSQL | [`deploy/terraform/`](deploy/terraform/README.md) |
 | **Virtual appliance** | A VM to import, built unattended with no secrets baked in | [`deploy/ova/`](deploy/ova/README.md) |
 

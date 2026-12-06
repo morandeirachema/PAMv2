@@ -38,9 +38,9 @@
 #
 #   AWS KMS      kms: 'arn:aws:kms:eu-west-1:111122223333:key/1234abcd-...'
 #                (add `+role: arn:aws:iam::...:role/sops` to assume a role first)
-#   GCP KMS      gcp_kms: projects/my-project/locations/europe-west1/keyRings/sops/cryptoKeys/pamv1
-#   Azure KV     azure_keyvault: https://my-vault.vault.azure.net/keys/pamv1/<version>
-#   HashiCorp    hc_vault_transit_uri: https://vault.example:8200/v1/transit/keys/pamv1
+#   GCP KMS      gcp_kms: projects/my-project/locations/europe-west1/keyRings/sops/cryptoKeys/pamv2
+#   Azure KV     azure_keyvault: https://my-vault.vault.azure.net/keys/pamv2/<version>
+#   HashiCorp    hc_vault_transit_uri: https://vault.example:8200/v1/transit/keys/pamv2
 #
 # Credentials come from the platform's normal chain (instance/pod identity,
 # workload identity federation, `az login`, VAULT_TOKEN) — SOPS does not want a

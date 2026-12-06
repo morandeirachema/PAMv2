@@ -44,8 +44,8 @@ terraform apply \
 | `api_key` | required | `PAM_API_KEY`, the bootstrap administrator's key |
 | `database_url` | required | `PAM_DATABASE_URL` |
 | `break_glass_key_hash` | `""` | SHA-256 of the sealed emergency key; empty leaves break-glass off |
-| `image` | `ghcr.io/morandeirachema/pamv1:0.0.82` | Pin a tag or, better, a digest |
-| `namespace` | `pamv1` | |
+| `image` | `ghcr.io/morandeirachema/pamv2:0.1.0` | Pin a tag or, better, a digest |
+| `namespace` | `pamv2` | |
 | `replicas` | `1` | |
 | `kubeconfig`, `kube_context` | `~/.kube/config`, the current context | |
 
@@ -76,7 +76,7 @@ server needs from any database is small: PostgreSQL reachable over TLS, and a
 |---|---|---|
 | `subnet_group_name` | required | Private subnets for the instance |
 | `security_group_ids` | required | Allow `5432` from the server's workloads only |
-| `name` | `pamv1-pg` | The instance identifier |
+| `name` | `pamv2-pg` | The instance identifier |
 | `instance_class` | `db.t3.small` | |
 | `allocated_storage` | `20` | GiB |
 
@@ -88,4 +88,4 @@ secret is passed on the command line.
 
 Alpha. The Kubernetes module covers the server only: no desktop gateway, no
 network policy, no PostgreSQL in the cluster. For those, apply the
-[raw manifests](../k8s/README.md) or use the [Helm chart](../helm/pamv1/README.md).
+[raw manifests](../k8s/README.md) or use the [Helm chart](../helm/pamv2/README.md).

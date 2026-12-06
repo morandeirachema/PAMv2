@@ -214,8 +214,8 @@ kubectl apply -f namespace.yaml -f postgres-cnpg.yaml
 kubectl apply -f secret.yaml -f configmap.yaml
 kubectl apply -f deployment.yaml -f service.yaml
 
-# Or Helm (deploy/helm/pamv1)
-helm install pamv1 deploy/helm/pamv1 \
+# Or Helm (deploy/helm/pamv2)
+helm install pamv2 deploy/helm/pamv2 \
   --set secret.data.PAM_MASTER_KEY=... \
   --set secret.data.PAM_API_KEY=... \
   --set secret.data.PAM_DATABASE_URL='postgres://...?sslmode=verify-full'

@@ -1,12 +1,12 @@
 # Kubernetes (raw manifests)
 
 Plain manifests for a namespaced PAMv1 install. For a parameterised install use
-the Helm chart in [`../helm/pamv1`](../helm/pamv1) instead — it renders the same
+the Helm chart in [`../helm/pamv2`](../helm/pamv2) instead — it renders the same
 shapes from `values.yaml`.
 
 ```mermaid
 flowchart LR
-    subgraph ns["namespace pamv1"]
+    subgraph ns["namespace pamv2"]
         direction LR
         svc["Service<br/>:8080 portal and API<br/>:2222 SSH gateway"] --> dep["pam-server<br/>Deployment"]
         dep --> pg[("CloudNativePG<br/>cluster")]
@@ -21,12 +21,12 @@ flowchart LR
 
 | File | What it is |
 |---|---|
-| `namespace.yaml` | The `pamv1` namespace |
+| `namespace.yaml` | The `pamv2` namespace |
 | `configmap.example.yaml` | **The env example.** Every non-secret `PAM_*` knob, grouped and commented. Copy to `configmap.yaml`, edit, apply |
 | `secret.example.yaml` | Its secret half: keys, credentials and key-derived hashes. Copy to `secret.yaml` (git-ignored), or encrypt it in-repo with SOPS (`sops/`) |
 | `deployment.yaml` | pam-server: non-root, read-only root FS, all capabilities dropped, `/healthz` + `/readyz` probes. Reads both files above via `envFrom` |
 | `service.yaml` | ClusterIP for the portal/API (8080) and the SSH proxy (2222) |
-| `postgres-cnpg.yaml` | A [CloudNativePG](https://cloudnative-pg.io/) cluster; `pamv1-pg-rw` always resolves to the current primary |
+| `postgres-cnpg.yaml` | A [CloudNativePG](https://cloudnative-pg.io/) cluster; `pamv2-pg-rw` always resolves to the current primary |
 | `guacd.yaml` | The Guacamole proxy daemon behind the in-portal RDP and VNC viewers. Cluster-internal — never expose it |
 | `networkpolicy.yaml` | Default-deny with explicit egress. **Scope the target CIDRs to your own networks before applying** |
 | `sops/` | SOPS + age encryption of the Secret, so it can live encrypted in the IaC repo (Phase 14) |
@@ -46,7 +46,7 @@ kubectl apply -f secret.yaml -f configmap.yaml
 
 kubectl apply -f guacd.yaml               # only if you want RDP/VNC
 kubectl apply -f deployment.yaml -f service.yaml
-kubectl -n pamv1 port-forward svc/pamv1 8080:8080
+kubectl -n pamv2 port-forward svc/pam-server 8080:8080
 ```
 
 Two of the required values have to be generated, not invented:

@@ -40,7 +40,9 @@ sequenceDiagram
 
 At boot, when `PAM_CONJUR_URL` is set, PAMv1 authenticates to Conjur and fills
 **any empty** bootstrap `PAM_*` secret from the variables under
-`PAM_CONJUR_POLICY_PREFIX` (default `pamv1`):
+`PAM_CONJUR_POLICY_PREFIX` (default `pamv1`). The prefix kept PAMv1's name when PAMv2's first
+release renamed the Kubernetes objects: it names variables in your Conjur, which a rename here
+would not move. The variables:
 
 | Bootstrap secret | Conjur variable |
 |---|---|
@@ -128,7 +130,7 @@ a rotation at all. See [Rotating without a restart](#rotating-without-a-restart)
    `deployment.yaml` shows the projected-token volume and the env:
 
    ```
-   PAM_CONJUR_URL=https://conjur.pamv1.svc.cluster.local
+   PAM_CONJUR_URL=https://conjur.pamv2.svc.cluster.local
    PAM_CONJUR_AUTHN_JWT_SERVICE_ID=kubernetes
    PAM_CONJUR_JWT_FILE=/var/run/secrets/conjur/token
    PAM_CONJUR_CACERT=/etc/conjur/ca.pem
