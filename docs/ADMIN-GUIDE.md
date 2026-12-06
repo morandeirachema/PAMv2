@@ -8,7 +8,7 @@ procedure, and read the logs and audit trail.
 > admin-facing behavior changes (config, deployment, management, logging). Add a
 > row to the [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · educational / pre-production.** PAMv2 is a learning project and is
 > currently intended for **pre-production** use. It has not been security-audited.
@@ -4722,6 +4722,13 @@ deployment the forwarder runs under the same **leader lock** as the other
 background workers, so you get one stream, not one per pod. Enabling it starts
 from the current head (it does not flood the SIEM with all prior history).
 
+**What a SIEM rule matches on.** Every record names its source as `PAMv1`, the
+predecessor's name, which the event formats kept: the CEF header is
+`CEF:0|PAMv1|PAMv1|1|<action>|…`, the LEEF header `LEEF:2.0|PAMv1|PAMv1|1|<action>|…`,
+the syslog APP-NAME is `PAMv1`, and an OCSF event's `metadata.product` is
+`{"name": "PAMv1", "vendor_name": "PAMv1"}`. Match on these, and on the action
+(the CEF signature, the LEEF event id, the OCSF `activity_name`).
+
 **Retention.** Recordings and audit rows grow without bound unless you
 prune them. A leader-locked worker (one replica per tick) sweeps on a schedule:
 
@@ -6674,4 +6681,5 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **What a SIEM rule matches on.** §9: the source every forwarded record and OCSF event names (`PAMv1`, in the CEF and LEEF headers, the syslog APP-NAME and `metadata.product`), and the fields to match an action on. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

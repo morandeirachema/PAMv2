@@ -243,6 +243,15 @@ its part of the code is next touched, or as a phase of its own.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
+- **The server still calls itself PAMv1 in text a person reads.** Phase 1 renamed what is
+  deployed; the code's own words were not part of it. About 200 strings: the SSH and database
+  proxies' messages to an operator, API errors, the console's screens, report e-mails, Slack
+  text, the IaC export's header, the browser extension's name and button. Renaming them is a
+  code change with its tests. Three strings that say `PAMv1` are formats, not text, and keep it
+  unless changed with a migration: the AWS KMS encryption context `{"app": "PAMv1"}` (bound
+  into every data key it wraps; it changes only with a re-wrap of every secret), the source
+  that SIEM records name (CEF, LEEF, syslog, OCSF), and the SQL Server proxy's server name.
+  [deploy/UPGRADING.md](deploy/UPGRADING.md) lists every name that kept the old form.
 
 **From the agent broker (PAMvMCP)**
 
