@@ -1,6 +1,6 @@
 # PAMv2 — documentation
 
-> Last updated: 2026-12-05 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [PAMv1's changelog](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
+> Last updated: 2026-12-06 · Reflects: Phases 0–227 and 229–316, and release v0.0.82 (see [PAMv1's changelog](history/PAMv1-CHANGELOG.md)). Those are the server's phases and release, as PAMv1; PAMv2's Phase 0 moved documents and changed nothing they describe.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha. The server is feature-complete
 > against PAMv1's [roadmap](history/PAMv1-ROADMAP.md) and has closed every finding of its own
@@ -20,6 +20,7 @@ flowchart TB
     you(["You"])
     you --> product["<b>The product</b><br/>README · ROADMAP · CHANGELOG<br/>SECURITY · CONTRIBUTING"]
     you --> wiki["<b>The wiki</b><br/>a guided tour:<br/>start, concepts, architecture"]
+    you --> arch["<b>PAMv2's architecture</b><br/>both programs together<br/>ARCHITECTURE.md"]
     you --> server["<b>The server's reference</b><br/>this directory<br/>(pam-server, written as PAMv1)"]
     you --> broker["<b>The agent broker's reference</b><br/>agentbroker/docs/<br/>(pamvmcp, written as PAMvMCP)"]
 
@@ -34,6 +35,7 @@ flowchart TB
 | What | Where | For |
 |---|---|---|
 | **The product** | [README](../README.md) ([español](../README.es.md)) · [ROADMAP](../ROADMAP.md) · [CHANGELOG](../CHANGELOG.md) · [SECURITY](../SECURITY.md) · [CONTRIBUTING](../CONTRIBUTING.md) | What PAMv2 is, where the merge stands, what changed |
+| **Both programs together** | [ARCHITECTURE.md](ARCHITECTURE.md) | How the server and the agent broker fit: shared trust zones, the properties every request keeps, the module and its import rule, data and keys, the merge's target shape, and which document answers what. PAMv2's own, the one document here not written as PAMv1 |
 | **The guided tour** | The [wiki](https://github.com/morandeirachema/PAMv2/wiki), written in [`wiki/`](../wiki) | A newcomer: getting started, concepts, architecture, deployment, operations |
 | **The server** (`pam-server`) | This directory, starting at [SERVER.md](SERVER.md) | Reference documents for the half people use. Written while it was PAMv1, and still under that name |
 | **The agent broker** (`pam-broker`) | [`agentbroker/docs/`](../agentbroker/docs/README.md), starting at [its README](../agentbroker/README.md) | Reference documents for the half AI agents use. Written while it was PAMvMCP, and still under that name |
@@ -80,6 +82,7 @@ flowchart TB
 
 | Document | What it is |
 |---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | PAMv2 as a whole: both programs side by side and where each question is answered. Start here, then go to one program's documents |
 | [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md) | The conceptual view: components, trust zones, data flows |
 | [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md) | The engineer's map: packages, schema, wire formats, the full `PAM_*` table, the audit vocabulary, the invariants. Read it first as a contributor |
 | [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md) | The package graph, data model and REST surface, generated from the code and checked by CI (never hand-edited) |
@@ -167,6 +170,7 @@ Keep the set reading as one product:
 
 | Date | Change |
 |---|---|
+| 2026-12-06 | **PAMv2's architecture document.** [ARCHITECTURE.md](ARCHITECTURE.md), the first architecture document about both programs together, joins the map, the "where" table and the architecture table. The per-program documents are unchanged. |
 | 2026-12-05 | **Every diagram was looked at as GitHub renders it, and the pages start with their subject.** All 84 Mermaid diagrams were loaded in a browser on github.com and asked whether they rendered: 78 did, and 6 showed an error box (a semicolon inside a sequence diagram's text, four of them since they were written). They are fixed and `TestSequenceDiagramsHaveNoBareSemicolon` holds the rule. Fourteen documents opened with a header that had grown into one paragraph of up to 33,000 characters; each now opens with its subject and keeps that account whole under *History of this document*. |
 | 2026-12-05 | **Every README is held to one standard, by a test.** `TestEveryREADMEIsAProductPage` (`internal/releasedocs`): at a glance, a diagram, the status said plainly, a way to check or a checklist; and the sixteen directories people start from each have one. Four were missing and are written (`deploy/`, the Helm chart, the Terraform modules, the agent broker's `deploy/`); the deploy table above lists them. |
 | 2026-12-04 | **Hub restructured to be read, not studied.** A map of the four places the documentation lives (Mermaid), the path picker first and now for both programs, every document in a table, the deploy directories folded into "Every document", and the living-documents rules moved under "Keeping these documents current" ahead of the house style. No rule changed and the house-style numbering is the same. |

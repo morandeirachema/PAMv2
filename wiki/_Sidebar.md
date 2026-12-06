@@ -23,4 +23,5 @@
 
 **Reference**
 - [Documentation hub](https://github.com/morandeirachema/PAMv2/blob/main/docs/README.md)
+- [Architecture document](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE.md)
 - [Repository](https://github.com/morandeirachema/PAMv2)
