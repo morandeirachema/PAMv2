@@ -255,6 +255,14 @@ its part of the code is next touched, or as a phase of its own.
 
 **From the agent broker (PAMvMCP)**
 
+- **`policy.TestWatch` can fail when CI is slow.** It failed once, on 2026-12-06, on a commit
+  that changed only documentation ("bad file reported 1 more times"), and passes 60 runs in a row
+  locally. The test writes its file with `os.WriteFile`, which truncates before it writes, and the
+  watcher polls every 20 ms: a poll between the two sees an empty or partial file, a version of
+  its own, and reports it as one more bad file. Writing the test's file atomically (a temporary
+  file renamed into place) removes the window. In a deployment the same edit made in place costs
+  one extra transient error; the watcher keeps the policy in force.
+
 - **`PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server.** CI runs the SQL Server
   suites with `require`; the two stricter modes have not been run against a real server
   ([`agentbroker/MAC-MINI.md`](agentbroker/MAC-MINI.md)).
@@ -269,6 +277,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Two open items from the documentation audit.** The server still calls itself PAMv1 in text a person reads (about 200 strings), of which three are formats that keep the name; and the agent broker's `policy.TestWatch` can fail on a slow runner, with its cause. |
 | 2026-12-06 | **Phase 1 shipped as v0.1.0.** Both images published, signed and attested; the README, the changelog and the wiki say so. |
 | 2026-12-06 | **Phase 1, under way.** Both programs' images, the chart, the Kubernetes objects, the appliance and the agent broker's binary carry PAMv2's names; the release pipeline publishes both programs; the maintainer chose `v0.1.0`. It ships with that tag. |
 | 2026-12-04 | **Phase 0.** The roadmap is written: where the merge starts, its rules, Phases 0–7, and the open items both predecessors carried. |
