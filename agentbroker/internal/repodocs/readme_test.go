@@ -54,16 +54,16 @@ func mustRead(t *testing.T, root, rel string) string {
 // facts is what the repository says about itself, read from where each fact
 // is decided.
 type facts struct {
-	version string // newest release heading of CHANGELOG.md
-	shipped int    // highest ✅ phase of ROADMAP.md
+	version string // newest release section of PAMv2's CHANGELOG.md
+	shipped int    // highest ✅ phase of PAMv2's ROADMAP.md
 	planned []int  // the phases after it
 	tools   int    // native tools: registered in internal/api/tools.go, or reserved in internal/policy/reserved.go
 	kinds   int    // target kinds declared in internal/store/store.go
 }
 
 var (
-	releaseRE = regexp.MustCompile(`(?m)^## (v\d+\.\d+\.\d+)\b`)
-	phaseRE   = regexp.MustCompile(`(?m)^### Phase (\d+) — (.*)$`)
+	releaseRE = regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`)
+	phaseRE   = regexp.MustCompile(`(?m)^## Phase (\d+) — (.*)$`)
 	toolRE    = regexp.MustCompile(`(?m)^\s*reg\.Register\(&`)
 	// The two tools the front door answers itself (Phase 45) are native tools an
 	// agent is listed, and are declared where their names are reserved.
@@ -75,15 +75,17 @@ func readFacts(t *testing.T, root string) facts {
 	t.Helper()
 	var f facts
 
-	m := releaseRE.FindStringSubmatch(mustRead(t, root, "../docs/history/PAMvMCP-CHANGELOG.md"))
+	// The agent broker ships with PAMv2 since its Phase 1: one tag releases
+	// both programs, so the release and the phases are PAMv2's own.
+	m := releaseRE.FindStringSubmatch(mustRead(t, root, "../CHANGELOG.md"))
 	if m == nil {
-		t.Fatal("CHANGELOG.md: no `## vX.Y.Z` heading")
+		t.Fatal("CHANGELOG.md: no `## [X.Y.Z]` release section")
 	}
-	f.version = m[1]
+	f.version = "v" + m[1]
 
-	phases := phaseRE.FindAllStringSubmatch(mustRead(t, root, "../docs/history/PAMvMCP-ROADMAP.md"), -1)
+	phases := phaseRE.FindAllStringSubmatch(mustRead(t, root, "../ROADMAP.md"), -1)
 	if len(phases) == 0 {
-		t.Fatal("ROADMAP.md: no `### Phase N — …` heading")
+		t.Fatal("ROADMAP.md: no `## Phase N — …` heading")
 	}
 	done := map[int]bool{}
 	f.shipped = -1

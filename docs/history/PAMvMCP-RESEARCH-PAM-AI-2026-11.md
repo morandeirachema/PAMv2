@@ -2,7 +2,7 @@
 
 > **A dated snapshot, not a living document.** Read on 2026-11-28. It is not kept in step with the
 > code or with the vendors; a later reading gets a file of its own. Idira is covered in depth in
-> [RESEARCH-IDIRA-2026-11.md](RESEARCH-IDIRA-2026-11.md) and only summarised here.
+> [RESEARCH-IDIRA-2026-11.md](PAMvMCP-RESEARCH-IDIRA-2026-11.md) and only summarised here.
 
 ## TL;DR
 
@@ -46,7 +46,7 @@
 
 ### Palo Alto Networks: Idira
 
-See the [Idira note](RESEARCH-IDIRA-2026-11.md) for the dated list. In short: an agent is
+See the [Idira note](PAMvMCP-RESEARCH-IDIRA-2026-11.md) for the dated list. In short: an agent is
 registered with an owner; it authenticates to the broker with OAuth 2.1 client credentials, a
 SPIFFE JWT-SVID or an external JWT; a policy ties users, agents and specific tools on a specific
 MCP server together; the broker holds the secrets and injects them; an MCP server can be disabled;
@@ -156,7 +156,7 @@ Read in full:
 - BeyondTrust, through others: [Intelligent CISO on AI Agent Security and the Phantom Labs research](https://www.intelligentciso.com/2026/10/29/beyondtrust-research-reveals-growing-security-risks-from-autonomous-ai-agents/) (2026-10-29); [newswire copy of the Magic Quadrant release](https://www.manilatimes.net/2026/10/26/tmt-newswire/globenewswire/beyondtrust-named-a-leader-in-2026-gartner-magic-quadrant-for-privileged-access-management-for-eighth-consecutive-report-positioned-highest-for-ability-to-execute/2454233/amp) (2026-10-26)
 - Saviynt: [FinTech Global on Identity Security for AI](https://fintech.global/2026/03/25/saviynt-closes-ai-identity-gap-with-new-platform/) (2026-03-25); [Saviynt on the 2026 Magic Quadrant](https://saviynt.com/blog/saviynt-2026-gartner-mq-pam) (2026-10-26)
 - The quadrant: [Consilien's summary](https://consilien.com/news/gartner-magic-quadrant-pam) (updated 2026-11-05), a third party; the Challenger and Niche placements are its reading of another vendor's description, not Gartner's text
-- Palo Alto Networks: the pages listed in the [Idira note](RESEARCH-IDIRA-2026-11.md)
+- Palo Alto Networks: the pages listed in the [Idira note](PAMvMCP-RESEARCH-IDIRA-2026-11.md)
 
 Read only as search-result summaries (the pages did not load, or were not opened):
 
