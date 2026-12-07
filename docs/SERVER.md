@@ -62,8 +62,9 @@ brokering** for SSH, PostgreSQL, WinRM and in-portal RDP and SSH; **RBAC + custo
 AD/Entra/OIDC login and TOTP MFA; **break-glass** with M-of-N quorum unseal; **safes** and
 dependent-account propagation; **Zero Standing Privilege** via ephemeral SSH certificates;
 **supervised sessions** (live watch, command control, in-session step-up, a cluster-wide
-kill switch); an **AI-agent access broker** (policy over the tool *and its arguments*, JIT
-server-side execution, a verifiable audit chain, MCP transport, SPIFFE identity);
+kill switch); **AI agents** through the agent broker it runs in its own process (policy over the tool
+*and its arguments*, JIT server-side execution, a verifiable audit chain, MCP transport,
+SPIFFE identity);
 **access governance** (certification campaigns, an ITSM gate, N-of-M approvals, vendor
 contract grants); **privileged threat analytics** and an **identity blast-radius / CIEM
 engine**; OT adaptation and NIS2 tooling; and the full **5250 console**, keyboard-first.
@@ -125,7 +126,7 @@ flowchart TB
         direction LR
         API["Portal + REST API<br/>authn · RBAC · audit"]
         PROXY["Session proxy<br/>JIT injection · recording"]
-        BROKER["Agent broker<br/>policy · JIT · MCP"]
+        BROKER["Agent broker, in-process<br/>policy · JIT · MCP"]
         VAULT["Vault<br/>AES-256-GCM envelope"]
     end
 
@@ -178,7 +179,7 @@ sequenceDiagram
     PX->>A: session.end (on close)
 ```
 
-The AI-agent broker makes the same move for a tool call: policy decides `allow / deny /
+The agent broker it runs makes the same move for a tool call: policy decides `allow / deny /
 require-approval` on the tool **and its arguments**, an approved call runs server-side with a
 JIT credential, and the agent receives only the result.
 
@@ -235,15 +236,21 @@ What the server does, grouped by area. Every capability is exercised by tests an
 
 - **Hot-swappable configuration** — the identity, SSO and operational-policy settings become editable settings **persisted in the database** and **applied live without a restart** (secrets vault-encrypted at rest, a rejected change rolled back). A read-only effective-config + backend-health screen and an **IaC export** (`env` / Helm / Terraform) round-trip console changes back into code. Bootstrap and networking/TLS deliberately stay environment-only.
 
-### The AI-agent access broker
+### AI agents
 
-PAM for AI agents — the same chokepoint, extended to autonomous tools. Opt-in via
-`PAM_BROKER_POLICY_FILE`.
+PAM for AI agents — the same chokepoint, extended to autonomous tools. Since PAMv2's Phase 5
+the server has no broker of its own: it runs the [agent broker](../agentbroker/README.md) in
+its own process when the agent broker's policy file is set (`PAM_POLICY_FILE`), on a port of
+its own (`PAM_AGENT_BROKER_LISTEN_ADDR`).
 
-- **Policy over tool + arguments** — a sudoers-style [YAML](https://yaml.org/) engine decides `allow / deny / require-approval` on the tool **and its arguments** (first match wins, implicit deny); an approved call runs **server-side with a just-in-time credential** and the agent gets only the result. Tools: `winrm_exec`, `ssh_exec`, `list_targets`, `list_credentials`, `rotate_credential`, and `reveal_credential` (shipped **default-deny**). Agents obey the same target grants and four-eyes gate as humans.
-- **Human approval + single-use resume** — a `require_approval` call parks for a human decision (`/v1/approvals`); on approval it executes and the agent collects the result **exactly once** with a single-use token.
-- **Verifiable audit** — every step is a keyed-**HMAC hash-chained** event (`GET /v1/audit/verify`, plus an ed25519-signed head checkpoint for truncation detection) kept separate from the general trail. The chain's own keys live under **shared custody** — generated once, KEK-sealed in the store, converged on by every replica, re-wrapped by `-rotate-kek` — unless you set them explicitly in the environment, which is also how a signer rotation is driven.
-- **MCP transport + SPIFFE identity** — the broker speaks **[MCP](https://modelcontextprotocol.io/)** (JSON-RPC 2.0 at `POST /mcp`, protocol revisions 2024-11-05 through 2025-06-18 negotiated per client) at parity with REST, and agents authenticate with a static key or a **[SPIFFE](https://spiffe.io/) JWT-SVID** (RS256/ES256/EdDSA, trust-domain JWKS) with [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) delegation chains bounded by a depth cap.
+- **Policy over tool + arguments, approvals, a verifiable trail, MCP and workload identity** —
+  the agent broker's; its [README](../agentbroker/README.md) says what each does.
+- **The server's targets, under the server's gates** — the agent broker's `ssh_exec` and
+  `winrm_exec` reach a target of this server through its agent door. Only a grant to the agent
+  reaches, and the target's safe, its protocol policy, access requests (a person's approval of
+  the call stands in for one), credential-scoped grants, vendor contracts, the command deny
+  list, live supervision and the recording all hold. An agent never receives a secret.
+- **The old broker's chain** stays verifiable (`GET /v1/audit/verify`) until Phase 6.
 
 ### OT / industrial & compliance
 
@@ -335,8 +342,10 @@ PAMv2 is an **educational, alpha** project — not a drop-in replacement for
 **core session/credential loop** it is already at parity — a JIT-injection proxy
 (SSH/WinRM/RDP), tamper-evident hash-chained recordings, rotation + reconciliation +
 checkout leases, M-of-N break-glass, RBAC + AD/Entra/OIDC + MFA, and a verifiable
-audit chain — and its **AI-agent access broker** (policy over the tool *and its
-arguments*, MCP transport, SPIFFE identity) is ahead of most incumbents.
+audit chain — and the **agent broker** it runs (policy over the tool *and its
+arguments*, MCP transport, SPIFFE identity) is ahead of most incumbents. (The tier tables below
+are a record: their rows about AI agents were shipped by the server's own broker, and since
+PAMv2's Phase 5 the agent broker answers for them.)
 
 The gaps below are about **breadth and governance**. Each notes how it fits PAMv2's
 existing chokepoint architecture, and they map to candidate future phases.
@@ -895,7 +904,7 @@ bootstrap and transport keys below stay environment-only.
 | `PAM_REQUIRE_RECORDING` | no | Refuse any session that cannot be recorded — the fail-closed knob; covers every path to a target |
 | `PAM_DB_ADDR` | no | PostgreSQL session proxy listen address, default `off` |
 | `PAM_MSSQL_ADDR` | no | SQL Server (TDS) session proxy listen address, default `off` |
-| `PAM_BROKER_POLICY_FILE` | no | YAML agent-broker policy; set to enable the AI-agent broker |
+| `PAM_POLICY_FILE` | no | The agent broker's policy file; set, the server runs the agent broker in its own process. Every `PAM_BROKER_*` setting but the old chain's keys refuses the start (PAMv2's Phase 5) |
 
 ### Utility flags
 

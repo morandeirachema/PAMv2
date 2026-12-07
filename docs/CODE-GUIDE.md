@@ -30,7 +30,7 @@
 - [7. Credential lifecycle (`internal/rotate`, `lifecycle_handlers.go`, `scheduler.go`)](#7-credential-lifecycle-internalrotate-lifecycle_handlersgo-schedulergo)
 - [8. Zero Standing Privilege (`internal/sshca`)](#8-zero-standing-privilege-internalsshca)
 - [9. Privileged threat analytics (`internal/analytics`)](#9-privileged-threat-analytics-internalanalytics)
-- [10. The AI-agent access broker (`internal/{policy,broker,agentid,auditchain,mcp}`)](#10-the-ai-agent-access-broker-internalpolicybrokeragentidauditchainmcp)
+- [10. AI agents: the agent door (`internal/api/agent_door.go`)](#10-ai-agents-the-agent-door-internalapiagent_doorgo)
 - [10a. Application-secrets API (Tier-4 — `app_secrets_handlers.go`)](#10a-application-secrets-api-tier-4--app_secrets_handlersgo)
 - [11. Break-glass](#11-break-glass)
 - [12. Secret sourcing & the KEK backends](#12-secret-sourcing--the-kek-backends)
@@ -195,12 +195,9 @@ flowchart TB
     maint["maint — KEK rotation"]
     accountscan["accountscan — authenticated account enumeration"]
   end
-  subgraph agents["AI-agent broker"]
-    policy["policy"]
-    broker["broker"]
-    agentid["agentid (keys + SVID)"]
+    subgraph agents["AI agents"]
+    agentsbroker["agents/… — the agent broker, run in-process"]
     auditchain["auditchain"]
-    mcp["mcp"]
   end
   subgraph zsp["Zero Standing Privilege / analytics"]
     sshca["sshca — SSH cert authority"]
@@ -221,7 +218,7 @@ flowchart TB
     recording["recording — sealed session recordings"]
     tds["tds — SQL Server (TDS) parsing"]
     auditfmt["auditfmt — audit-detail sanitiser (Field, OneLine)"]
-    jwtutil["jwtutil — shared JWT/JWKS primitives (oidc + agentid)"]
+    jwtutil["jwtutil — JWT/JWKS primitives (oidc)"]
     auditfwd["auditfwd — audit→SIEM forwarder"]
     ocsf["ocsf — OCSF audit export"]
     ratelimit["ratelimit — per-IP auth throttling"]
@@ -570,8 +567,8 @@ store errors to HTTP codes (`storeError`), and appends an audit event:
 - **sessions / analytics / audit** (`handlers.go`, `analytics_handlers.go`,
   `compliance_handlers.go`) — live-session list + kill + SSE stream, threat
   analytics (§9), and the tamper-evident audit export.
-- **broker** (`broker_*.go`, `mcp_handlers.go`) — the AI-agent access broker (§10),
-  served only when a policy file is configured.
+- **agents** (`agent_door.go`, `agent_tools.go`, `broker_chain_handlers.go`) — the agent
+  broker's door to this server's targets, and the old broker's read-only chain (§10).
 
 The plainest handler shapes are not hand-typed: they are built in the route
 table by `handlers.go`'s `pagedList` (a `(limit, after)` window), `listAll`
@@ -997,138 +994,22 @@ opaque model, so every point of a score traces to a named signal.
 
 ---
 
-## 10. The AI-agent access broker (`internal/{policy,broker,agentid,auditchain,mcp}`)
+## 10. AI agents: the agent door (`internal/api/agent_door.go`)
 
-The loop lives in `internal/broker/broker.go`, wired to REST/MCP by
-`internal/api/broker_*.go`.
+Since PAMv2's Phase 5 this server has no broker of its own: the agent broker (its packages
+under `internal/agents/`) runs in this process when `PAM_POLICY_FILE` is set
+(`cmd/pam-server`'s `agentBrokerConfig`, `program.Run` as one more listener), and its
+`ssh_exec` and `winrm_exec` hand a target they do not hold to `AgentDoor`:
 
-PAM **for AI agents**: an agent holds only an identity key; a policy engine
-decides `allow / require_approval / deny` on a **tool call and its arguments**;
-approved actions execute **server-side with a JIT credential**; the agent receives
-only the result. "Trust the chokepoint, not the agent." Opt-in via
-`PAM_BROKER_POLICY_FILE`.
-
-- **Agent identity** (`agentid`) — static bearer keys (`agent_keys`, SHA-256 hash
-  lookup) → `RoleAgent` + `CapCallTool`. `SVIDVerifier` also validates **SPIFFE
-  JWT-SVIDs** against a file trust-domain JWKS (RS256/ES256/EdDSA), enforcing the
-  SPIFFE subject + audience + expiry (fail-closed), with nested RFC 8693 `act`
-  delegation capped by `PAM_BROKER_MAX_DELEGATION_DEPTH`. A `MultiVerifier` accepts
-  either.
-- **Agent identity** (`agentid`) — a verified `Identity` carries more than a
-  name: `SPIFFEID`, the RFC 8693 `ActorChain` (innermost..outermost), `MayAct`
-  (who the token permits to act for it — enforced when minting,
-  and **issued**), `ExpiresAt`, `KeyID` for a static key, and
-  `TokenID`, the presented token's `jti`, recorded on every brokered call as
-  `svid_jti:` so a mint joins to its uses. Every one of them is read from
-  the verified credential; none is caller-asserted.
-- **Policy engine** (`policy`) — sudoers-style ordered YAML rules, and the
-  analogy is complete: a rule has a **principal side**
-  (`agents:` / `not_agents:`, empty = every agent) and `Evaluate` takes the
-  VERIFIED `policy.Caller` alongside the tool and args, so a condition can read
-  the reserved `caller.*` namespace (`caller.agent`, `caller.spiffe_id`,
-  `caller.on_behalf_of`, `caller.delegation_depth`, `caller.identity_kind`) —
-  values that come from authentication and can never be forged by sending an
-  argument of the same name, because a `caller.` key is a different lookup that
-  never touches the argument map. A `Condition`
-  is exactly one of `eq`/`not`/`in`/`not_in`/`present`/`gte`/`gt`/`lte`/`lt` over
-  the tool name and each argument *value*, and **every one of them requires the
-  argument to be present** (the negative operators used to be
-  satisfied by absence, which made a block-list bypassable by omitting the
-  argument it guarded; `present: true|false` is how absence is now expressed
-  deliberately); `Evaluate` scans top-to-bottom, ANDs all conditions of a rule, and the
-  first full match wins; no match is **implicit deny**. The loader is fail-loud
-  (`KnownFields(true)`, a required id + valid effect per rule, ≥1 approver on an
-  approval rule) — a typo'd operator key fails at load rather than silently
-  enforcing only the valid clause. A matched rule whose `scope` template references
-  a missing argument still **denies** (never runs with an unfillable scope), and
-  numeric args stringify in plain decimal so `10000000` can't miss as `1e+07`.
-- **Agent admission** (`api.agentAuth`) — the gate every brokered call passes,
-  in a deliberate order, cheapest and most local first: verify the bearer
-  (static key or SVID) → **quarantine**, checked against the presenter *and*
-  every actor in its delegation chain → **enrollment**, when the
-  deployment requires an attested identity to have been claimed →
-  **posture**, the only check that leaves the process, so a stopped identity
-  never becomes traffic somebody's EDR system absorbs → rate limit →
-  budget. Each refusal returns the same 401 a bad bearer gets, so an agent
-  learns nothing from the reply about which gate stopped it; the reason is on
-  the audit trail, where the responder looks.
-- **The broker** (`broker.ProcessCall` / `Resume`) — the one loop both REST and MCP
-  share. It caps argument size *before* any work, validates the arguments against
-  the tool's own declared schema, caps the RESULT after a tool runs
-  (shortened with a visible marker rather than refused, since by then
-  the command has already run, and never for a secret-bearing result; the full
-  output lives in the stored transcript), evaluates policy, and then:
-  `allow` → a **capability backstop** re-checks `principal.Can(tool.Capability())`
-  (policy YAML is never the sole authority), records a tamper-evident
-  `broker.tool_call.requested` **before** the side effect and refuses to run if the
-  chain append fails (no executed action is ever unaudited), then executes the tool
-  JIT and returns the result; `require_approval` → **park** the call (bounded by
-  `maxParked`), mint a single-use resume token **bound to the requesting agent's subject** (`collectorSubject`: key row id, else SPIFFE ID; any other presenter is answered as a bad token), and alert an approver; `deny` →
-  refuse. A parked call is **re-validated at decision time** (`revalidateAgent` — a
-  static key disabled/revoked or an SVID expired since parking is refused). The
-  agent collects a post-approval result exactly once via
-  `POST /v1/tool-calls/{id}/resume`: `Resume` *peeks* the token, refuses until the
-  outcome is terminal, then *atomically consumes* the JTI (replays lose the race),
-  and appends `broker.tool_call.resumed` to the chain naming
-  that JTI, so the authoritative record covers the moment the agent actually
-  **took** the result rather than stopping at the human's decision.
-  Self-approval is refused (`ApprovalOwner` vs approver).
-- **The audit action names** are constants (`broker.ActionToolCall*`,
-  `broker.ActionFor(status)`), not concatenations, and the same names go to BOTH
-  trails. That is not tidiness: `internal/ocsf` classifies by exact action name, so
-  a name only one trail can emit is a SIEM rule that never fires. A brokered
-  call's detail also carries `session:`/`client:` (caller-declared run provenance,
-  quoted and bounded, never used for a decision), `target:` when the arguments name
-  one, and `jti:` when a resume token exists.
-- **Tools** (`broker_tools.go`) — `winrm_exec`, `ssh_exec`, `list_targets`,
-  `list_credentials`, `rotate_credential`, and `reveal_credential` (shipped
-  **default-deny**). Each honors the same target gates (protocol allowlist, grants,
-  four-eyes) and never returns a secret except the deliberate, policy-gated reveal.
-  The grant half is one function, `agentCanSeeTarget` — the tools that ACT on a
-  target and the two that merely LIST one call the same check,;
-  before it the listings ignored the principal entirely and answered for the whole
-  estate.
-- **Verifiable audit** (`auditchain`) — a keyed-HMAC per-event hash chain
-  (`broker_audit_events`): each row's HMAC covers the previous row's HMAC, so any
-  edit or truncation breaks the chain; an ed25519-signed head checkpoint detects
-  truncation. Append is serialized across processes under a Postgres advisory lock
-  (`AppendBrokerAuditLinked`) so overlapping pods can't fork the chain.
-  `GET /v1/audit/verify` re-checks it.
-- **MCP transport** (`mcp`) — a hand-rolled JSON-RPC 2.0 server at `POST /mcp`
-  (`initialize`, `tools/list`, `tools/call`, `ping`, `broker/resume`) behind the
-  same agent auth and the same `ProcessCall`/`Resume` loop, so an MCP call is
-  policy-gated, JIT-injected, single-use-resumed, and audited identically to REST.
-  The protocol revision is negotiated (`mcp.Negotiate`): the client's
-  when it is one of `mcp.Supported`, else `mcp.Latest`. Batches are accepted
-  (`Dispatcher.HandleBatch`) and an unsupported `MCP-Protocol-Version` header is
-  refused with 400. The transport itself is the HTTP+SSE pair (`GET /mcp` emits
-  the `endpoint` event); Streamable HTTP is not offered.
-
-```mermaid
-sequenceDiagram
-  participant Ag as AI agent
-  participant B as broker.ProcessCall
-  participant Pol as policy engine
-  participant Ch as auditchain
-  participant T as tool (JIT exec)
-  participant Hu as approver
-  Ag->>B: POST /v1/tool-calls {tool, args} (agent key / SVID)
-  B->>Ch: append broker.tool_call.requested (fail-closed)
-  B->>Pol: decide(tool, args)
-  alt allow
-    B->>T: execute server-side with JIT credential
-    T-->>Ag: result only (never the secret)
-  else require_approval
-    B-->>Ag: pending + single-use resume token
-    Hu->>B: POST /v1/approvals/{id}/decision (revalidate → execute)
-    Ag->>B: POST /v1/tool-calls/{id}/resume (spend token) → result
-    B->>Ch: append broker.tool_call.resumed (jti joins park → collect)
-  else deny
-    B-->>Ag: denied (implicit deny)
-  end
-```
-
----
+- `Reaches(agent, name)` and `Targets(agent)` decide with `auth.CanAccessTargetAt` /
+  `auth.ReachableTargets` and `auth.UngatedDeny`: only a grant to the agent or its role.
+- `Exec(tool, agent, approvedBy, args)` asks `Reaches` again, puts the agent's principal
+  (`agentPrincipal`: the name, role `agent`) on the context, marks a call a person approved
+  (`withApprovedByAPerson`), and runs `sshExecTool` or `winrmExecTool` (`agent_tools.go`),
+  whose gates are the ones this server's own broker used: `authorizeAgentTarget`,
+  `firstUsableCredential`, `vendorGateAgent`, the deny list, supervision, recordings.
+- The chain the old broker wrote is read by `broker_chain_handlers.go` (`GET /v1/audit…`)
+  over `BrokerAuditStore`, when `PAM_BROKER_AUDIT_*` and a row exist.
 
 ## 10a. Application-secrets API (Tier-4 — `app_secrets_handlers.go`)
 
@@ -1290,6 +1171,7 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: §10 describes the agent door; the server's own broker is gone. |
 | 2026-12-07 | Phase 4, step 1: the capability list names `CapUnlimitedVaultAccess` and the agent broker's `CapManageAgents`. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

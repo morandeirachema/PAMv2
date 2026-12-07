@@ -153,7 +153,10 @@ person's `public.sessions`; `SignedInAs(issuer, subject)` reads the server's
 `public.sso_subjects`, the latest name pinned to that subject, and `ProvenAt` takes the later of
 a proof here and a sign-in to the server through that issuer: `broker.SessionAccount` falls back
 to `SignedInAs` when nobody is bound here, so four-eyes knows a call made for a person of a
-directory);
+directory); and the server's own broker's agent keys join this program's `agent_keys` (migration
+`0055`, PAMv2's Phase 5: a name or a token either side holds, a name the rules refuse or keep, a
+name held twice or a key with no owner stops the move, naming it; a key stopped there, quarantined
+or with a budget of zero, moves disabled, its `purpose` saying why; then the server's table goes);
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: on a phase keeps a number whether or not it
@@ -2875,8 +2878,10 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     and the program does not start until they have moved.
 63. In `pam-server` a server target is reached only through the server's own agent door
     (`ServerDoor`, PAMv2's Phase 5): a target this program holds is never handed over, a name
-    both inventories hold is refused, a target with no grant naming the agent or its role is
+        both inventories hold is refused, a target with no grant naming the agent or its role is
     not reached, and in a delegated call every agent of the chain must be granted.
+    `list_targets` adds the server's targets the door says the agent reaches
+    (`ServerDoor.Targets`), marked `inventory: server`, and a name this program holds only once.
 
 ## 7. Testing
 
@@ -3062,6 +3067,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 4: `ServerDoor.Targets` and `list_targets`; migration `0055` (the server's agent keys); invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 3: `ServerDoor` and `viaServer`; invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program` (`Run`, `Options`), which pam-server calls too. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |

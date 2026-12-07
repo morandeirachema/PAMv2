@@ -158,8 +158,9 @@ Para que nadie lo dé por hecho:
 - La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
   hecho con los nombres de los predecesores se traslada como explica
   [deploy/UPGRADING.md](deploy/UPGRADING.md).
-- El servidor contiene además un bróker de agentes propio, más pequeño, anterior a la fusión.
-  La hoja de ruta lo sustituye por el del bróker de agentes.
+- El bróker de agentes propio del servidor, más pequeño y anterior a la fusión, ya no existe:
+  `pam-server` ejecuta en su lugar el bróker de agentes en su propio proceso, y
+  [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) dice qué cambia un despliegue que lo usaba.
 - Nadie ajeno al proyecto ha auditado PAMv2. Las [autoauditorías](docs/SECURITY-GAPS.md)
   recogen lo que el proyecto encontró en sí mismo, incluidos sus errores.
 

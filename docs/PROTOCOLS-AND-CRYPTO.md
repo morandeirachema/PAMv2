@@ -47,8 +47,9 @@ live in [SECURITY-GAPS.md](SECURITY-GAPS.md). This file is the *what and why*.
 - **The audit trail** can be hash-chained with HMAC-SHA-256 and its head signed
   with Ed25519 — tamper-evidence and truncation-evidence respectively. For the
   **primary** trail both are **opt-in and off by default**
-  (`PAM_AUDIT_HMAC_KEY`, `PAM_AUDIT_SIGN_SEED`); the AI-agent broker's separate
-  chain provisions its own keys and is always on when the broker is.
+  (`PAM_AUDIT_HMAC_KEY`, `PAM_AUDIT_SIGN_SEED`); the chain the server's own broker
+  wrote until PAMv2's Phase 5 has keys of its own and is read-only since; the agent broker's
+  chain is its own, always on.
 - **Nothing is trusted because it is on the inside.** Every brokered session
   re-runs authorization, and the durable audit write happens *before* the secret
   is decrypted.
@@ -129,9 +130,9 @@ and holds its own keys under custody, so it is always on when the broker is.
 |---|---|---|---|
 | Primary audit chain (opt-in) | **HMAC-SHA-256** over `prev ‖ canonical(actor, action, detail)` | Editing or deleting a row — **only when `PAM_AUDIT_HMAC_KEY` is set** | `internal/store/store.go`, `pgstore`, `memstore` |
 | Signed head (opt-in) | **Ed25519** over the running head | **Truncating the tail** — which a hash chain alone cannot detect. Needs `PAM_AUDIT_SIGN_SEED` **and** the HMAC key | `internal/auditchain`, `internal/api/handlers.go` |
-| Broker chain (agents) | HMAC-SHA-256 + **in-chain Ed25519 checkpoints** every N events | Same, for the separate AI-agent trail; forging a checkpoint needs the signing key too | `internal/auditchain/auditchain.go` |
+| Broker chain (agents) | HMAC-SHA-256 + **in-chain Ed25519 checkpoints** every N events | Same, for the chain the server's own broker wrote until PAMv2's Phase 5 (read-only since); forging a checkpoint needs the signing key too | `internal/auditchain/auditchain.go` |
 | Truncation floor | `?min_entries=N` against an archived checkpoint's count | Truncation with no out-of-band anchor | `internal/auditchain` (`VerifyFloor`) |
-| Signer publication | **JWKS** (`OKP`/Ed25519, `EdDSA`) at `GET /v1/audit/jwks` | Lets an external verifier check checkpoints, including across a signer rotation | `internal/api/broker_handlers.go` |
+| Signer publication | **JWKS** (`OKP`/Ed25519, `EdDSA`) at `GET /v1/audit/jwks` | Lets an external verifier check checkpoints, including across a signer rotation | `internal/api/broker_chain_handlers.go` |
 
 Timestamps are deliberately **excluded** from the canonical form: a chain that
 covered them would break on any legitimate clock correction, and the ordering is
@@ -277,8 +278,8 @@ posture in §3.4.
 | **OIDC** (`internal/oidc`) | **RS256 only** (alg pinned), `rsa.VerifyPKCS1v15` + SHA-256 against the JWKS key by `kid` | Authorization Code + **PKCE S256**; issuer, audience, nonce and expiry all checked (60 s leeway); metadata reads capped at 1 MiB |
 | **Entra ROPC** (`internal/auth/entra.go`) | RS256 via the same verifier | Expiry **required** (fail closed); tenant (`tid`) checked against config |
 | **SAML 2.0** (`internal/saml`) | **XML-DSig** over Exclusive C14N — RSA- or ECDSA-SHA256/384/512 (and the SHA-1 variants for legacy IdPs), verified by `github.com/crewjam/saml` + `russellhaering/goxmldsig` against the `<KeyDescriptor use="signing">` certificate in the IdP metadata; optional `<EncryptedAssertion>` decryption (XML Encryption: RSA-OAEP key transport — `rsa-1_5` is refused — and AES-128/192/256-CBC or -GCM; the SP metadata lists GCM first) with the SP's own RSA key | SP-initiated only (`AllowIDPInitiated=false`); the Response **or** the Assertion must be signed (a decoy unsigned assertion beside a signed one is never the one acted on); `Destination` == ACS URL, `Issuer` == IdP entity ID, `InResponseTo` == the single-use request ID bound to the browser's state cookie, `IssueInstant`/`NotBefore`/`NotOnOrAfter` within 90 s / 3 min skew, `AudienceRestriction` == SP entity ID; the assertion must carry an `AuthnStatement`, a Subject identifier and one valid bearer `SubjectConfirmation` addressed to the ACS; XML round-trip-validated before parsing; response and metadata reads capped at 1 MiB. **Deliberate library exception, like WebAuthn**; [PAMv1's roadmap](history/PAMv1-ROADMAP.md) records why |
-| **SPIFFE JWT-SVID** (`internal/agentid/svid.go`) | RS256, **ES256** (P-256), **EdDSA** | Expiry and audience mandatory (60s clock leeway, the one permissive edge here — see below); subject must be inside the configured trust domain; RFC 8693 `act` delegation chains bounded by `PAM_BROKER_MAX_DELEGATION_DEPTH`, every delegate in-domain. The verified `act` chain is **load-bearing beyond audit**: quarantine is evaluated against every actor in it, and a policy rule may match on `caller.delegation_depth` and exclude a whole lineage with `not_agents:` |
-| **RFC 9449 proof of possession** (`internal/agentid/pop.go`) | RS256, ES256 (P-256), **EdDSA** — the same closed asymmetric set, reusing `verifySignature`, so `none` and every symmetric alg are refused by construction rather than by a denylist | `typ` must be `dpop+jwt`; the embedded `jwk` must carry **no private material**; `htm`/`htu` must match this request (origin from `PAM_BROKER_PUBLIC_URL`, never `X-Forwarded-*`); `iat` within 60 s either way; `ath` must be the SHA-256 of the token actually presented; the JWK's [RFC 7638](https://datatracker.ietf.org/doc/html/rfc7638) thumbprint must equal the token's `cnf.jkt` (constant-time); and the `jti` must be unseen — a proof is **single-use within its freshness window on the replica that saw it** — the replay cache is in-process, so a multi-replica deployment accepts one replay per replica inside the ±60 s window (RFC 9449's server `nonce` is the standard's answer and is not implemented) — with a per-key quota that fails closed rather than evicting |
+| **SPIFFE JWT-SVID** (the agent broker's `internal/agents/jwtid`, since PAMv2's Phase 5; the server verifies none of its own) | RS256 or ES256, naming a `kid` | The subject must be a SPIFFE ID inside the issuer's trust domain, its keys from the trust bundle (`use: jwt-svid`); the agent broker's [low-level map, §2.15](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#215-jwtid-) |
+| **RFC 9449 proof of possession** (the agent broker's `internal/agents/dpop`, since PAMv2's Phase 5) | ES256, EdDSA or RS256, by the key in the proof's header | `typ` `dpop+jwt`; `htm`, `htu`, `iat` within 60 seconds, a unique `jti` and `ath` binding the credential it accompanies; the agent broker's [manual, §6.3.6](../agentbroker/docs/MANUAL.md#636-credentials-that-are-not-bearers-dpop) |
 
 All five make failures **indistinguishable** to the caller — no oracle telling an
 attacker which check failed.
@@ -590,8 +591,8 @@ For an auditor who wants the whole list on one screen.
   table, wire formats, audit vocabulary and security invariants.
 - [SECURITY-GAPS.md](SECURITY-GAPS.md) — the self-audit: every gap found, and
   whether it was fixed, mitigated or deferred.
-- [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) — the AI-agent broker's threat
-  model, including its separate audit chain.
+- [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md) — the threat model of the agent door,
+  what the server still decides for an agent the agent broker brings.
 - [BACKUP-AND-RESTORE.md](BACKUP-AND-RESTORE.md) — backing up the database and
   the KEK *separately*, and what each key's loss costs.
 - Back to the [documentation hub](README.md).
@@ -600,6 +601,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: agent identity and proof of possession are the agent broker's. |
 | 2026-12-07 | The agent broker's `v1:` tokens, which the shared vault reads since Phase 2 and never writes. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |

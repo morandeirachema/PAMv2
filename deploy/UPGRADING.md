@@ -276,3 +276,48 @@ What else changes, for the agent broker's operators:
 - A test database the agent broker's suites ran on before this step holds people of its own:
   drop it, or merge it as above.
 
+## Phase 5, step 4: the server's own broker gives way
+
+`pam-server` has no broker of its own any more. The agent broker serves AI agents, in the
+server's process when its policy file is set (`PAM_POLICY_FILE`, on
+`PAM_AGENT_BROKER_LISTEN_ADDR`, `:8081`), or as `pam-broker`. What to do:
+
+- **Settings.** Every `PAM_BROKER_*` setting of the server's broker refuses the start, naming
+  itself, so that nothing reads as a control it no longer is. Remove them. Only
+  `PAM_BROKER_AUDIT_KEY`, `PAM_BROKER_AUDIT_SIGN_SEED` and `PAM_BROKER_AUDIT_SIGN_PREV` stay:
+  they read the chain that broker wrote, which stays listable and verifiable
+  (`GET /v1/audit…`) until Phase 6.
+- **The policy file** is the agent broker's from now on (`PAM_POLICY_FILE`).
+  `pam-broker -checkpolicy FILE` names whatever in the old one does not load. Most rules carry
+  over as they are (`id`, `tool`, `when`, `effect`, `approvers`, `ttl_seconds`, `agents`,
+  `scope`); the rest translate:
+
+  | The server's broker | The agent broker |
+  |---|---|
+  | `not_agents: [a, b]` | `when: { caller.agent: { not_in: [a, b] } }` |
+  | `caller.delegation_depth` | a delegated call carries `caller.delegator` and `caller.actor_chain` |
+  | `caller.spiffe_id` | declare the trust domain as a `spiffe:` issuer; the agent is then named by `caller.agent` |
+  | `approvers:` naming a person | a role or a group the person is in (Phase 4) |
+  | `reveal_credential` | dropped: an agent never sees a secret |
+  | `rotate_credential`, `list_credentials` | dropped: rotation is an administrator's act, and a credential's metadata is the agent broker's `list_credentials` for its own targets |
+
+- **Agent keys** move into the agent broker's table on its first start, so an agent keeps its
+  token. The move stops, naming the keys, on any the agent broker would not have made: a name an
+  agent or a person already holds, a name its rules refuse or keep for themselves, a name held
+  twice (a revoked key and its successor), no owner, or a token another key has. A key that was
+  stopped there, quarantined or with a budget of zero calls a day, moves disabled, and its
+  purpose says why. Rename, give an
+  owner, or delete the one not wanted, in the server's `agent_keys`, then start again. Budgets per
+  key are dropped: the agent broker's budgets are per rule.
+- **SPIFFE identities** do not move: declare the trust domain as a `spiffe:` issuer in the agent
+  broker's issuers file and register each agent (`POST /api/agents`, its subject). Quarantine
+  becomes disabling the agent or stopping its run.
+- **The REST door** (`POST /v1/tool-calls`) is gone: an agent that used it speaks MCP to the
+  agent broker's `/mcp`, with the same tools and the same policy. **Token exchange**
+  (`POST /v1/token`) is gone: the agent broker's delegation (`delegate`) replaces it.
+- **Reaching the server's targets.** Grant each to the agent by name (subject type `user`) or to
+  the `agent` role. Only a grant reaches: a target with no grant is not reached by an agent,
+  whatever `PAM_REQUIRE_TARGET_GRANT` says.
+- **The console.** Main menus 20, 26 and 27 are gone; the agent broker's console (menu 43, with
+  `PAM_AGENT_BROKER_URL`) has agents, approvals and the trail.
+

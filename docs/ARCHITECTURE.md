@@ -154,9 +154,9 @@ flowchart TB
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
 | **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` |
-| **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `internal/agents/` (37 packages) |
+| **Code** | `cmd/`, `internal/` (57 packages) | `agentbroker/cmd/`, `internal/agents/` (38 packages) |
 | **Unit of privilege** | a session | a tool call |
-| **Requesters** | people; its own smaller agent broker serves agents too ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
+| **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
 | **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
 | **Audit** | an append-only trail with an actor on every row; an optional HMAC chain and signed checkpoints | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head |
@@ -166,9 +166,10 @@ flowchart TB
 The two programs do not call each other. Since Phase 2 they share the vault, since Phase 3 one
 PostgreSQL database (each its own schema, and the tables both use) and since Phase 4 one table
 of people and one sign-in. Since Phase 5's second step `pam-server` can run the agent broker in
-its own process, on a listener of its own, when the agent broker's policy file is set: one process, still two programs' code, until the server's broker gives way. Since its third
-step that agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through the
-server's own agent door, every gate the server applies to an agent included.
+its own process, on a listener of its own, when the agent broker's policy file is set: one process, still two programs' code. Since its
+third step that agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through
+the server's own agent door, every gate the server applies to an agent included, and since its
+fourth the server has no broker of its own: the agent broker is the only one.
 
 ## 5. Two requests, side by side
 
@@ -236,8 +237,8 @@ flowchart LR
     subgraph module["Go module github.com/morandeirachema/pamv2"]
                 subgraph root["Repository root"]
             rc["cmd/pam-server · cmd/pam-agent · cmd/archgen"]
-            ri["internal/ · the server's 61 packages<br/>the shared core grows here"]
-            ai["internal/agents/ · the agent broker's 37 packages<br/>only shrinks"]
+            ri["internal/ · the server's 57 packages<br/>the shared core grows here"]
+            ai["internal/agents/ · the agent broker's 38 packages<br/>only shrinks"]
         end
         subgraph ab["agentbroker/ · the agent broker's program, deployment, documents"]
             ac["agentbroker/cmd/"]
@@ -341,6 +342,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: the server's own broker is deleted; the requesters row and the package counts (57 and 38) move. |
 | 2026-12-07 | Phase 5, step 3: the agent broker reaches the server's targets through the server's door. |
 | 2026-12-07 | Phase 5, step 2: `pam-server` can run the agent broker in its own process. |
 | 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`; the import direction is the merge's, no longer Go's. |

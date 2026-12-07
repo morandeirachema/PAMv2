@@ -3,7 +3,7 @@
 > **Living document.** Update when the data model or deployment changes. See the
 > [change log](#change-log).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha: its
 > [roadmap](../ROADMAP.md) is still merging the server and the agent broker, nobody outside the
@@ -29,7 +29,8 @@ handling like the vault key):
   archived `GET /api/audit/head` ed25519 checkpoints are your only tail-truncation
   anchor;
 - the **broker audit keys** `PAM_BROKER_AUDIT_KEY` and
-  `PAM_BROKER_AUDIT_SIGN_SEED` back a second, independent HMAC + ed25519 chain,
+  `PAM_BROKER_AUDIT_SIGN_SEED` back a second, independent HMAC + ed25519 chain (the one this
+  server's own broker wrote until PAMv2's Phase 5, read-only since),
   and losing them costs the agent trail exactly what losing
   `PAM_AUDIT_HMAC_KEY` costs the main one. Whether you set them explicitly or
   not, they end up **custody-held** (an explicit value is written through to
@@ -160,4 +161,5 @@ the key matches, it works; if not, the vault key is wrong.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: the old broker's chain is read-only. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |
