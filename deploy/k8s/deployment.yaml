@@ -37,6 +37,10 @@ spec:
               name: http
             - containerPort: 2222
               name: ssh
+            # The agent broker in this process, when PAM_POLICY_FILE is set
+            # (PAMv2's Phase 5): uncomment with its policy volume below.
+            # - containerPort: 8081
+            #   name: agents
           envFrom:
             - secretRef:
                 name: pam-secrets
@@ -57,6 +61,9 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            # - name: agent-policy            # PAM_POLICY_FILE=/etc/pamv2/agent-broker/policy.yaml
+            #   mountPath: /etc/pamv2/agent-broker
+            #   readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -84,3 +91,7 @@ spec:
         # Swap for a PersistentVolumeClaim to retain recordings across restarts.
         - name: data
           emptyDir: {}
+        # The agent broker's policy (a ConfigMap whose key policy.yaml holds it):
+        # - name: agent-policy
+        #   configMap:
+        #     name: pam-agent-policy

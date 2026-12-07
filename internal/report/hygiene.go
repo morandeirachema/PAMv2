@@ -70,7 +70,6 @@ type Administrator struct {
 // report in a browser.
 type HygieneInput struct {
 	Admins      []Administrator
-	AgentKeys   []store.AgentKey
 	Apps        []store.AppKey // for workload_binding_unpinned (Phase 311)
 	Activity    map[string]int
 	Events      []store.AuditEvent
@@ -118,7 +117,6 @@ var HygieneChecks = []string{
 	"too_many_administrators",
 	"administrator_token_never_expires",
 	"shared_administrator_key_in_use",
-	"dormant_agent_key",
 	"workload_binding_unpinned",
 }
 
@@ -295,36 +293,11 @@ func FindHygiene(in HygieneInput) Hygiene {
 		})
 	}
 
-	var idle []string
-	for _, k := range in.AgentKeys {
-		switch {
-		case k.Disabled, k.ExpiresAt != nil && !k.ExpiresAt.After(in.Until):
-			// Already unable to authenticate: nothing left behind.
-		case k.CreatedAt.After(in.Since):
-			out.NotJudged["dormant_agent_key"]++
-		case k.LastUsedAt == nil || k.LastUsedAt.Before(in.Since):
-			idle = append(idle, k.Name)
-		}
-	}
 	var unpinned []string
 	for _, a := range in.Apps {
 		if !a.Disabled && WorkloadSubjectUnpinned(a.OIDCSubject) {
 			unpinned = append(unpinned, a.Name)
 		}
-	}
-	if len(idle) > 0 {
-		add(HygieneFinding{
-			ID: "dormant_agent_key", Theme: ThemeHygiene, Severity: "medium",
-			Title:    "AI-agent keys nobody is using",
-			Subjects: idle,
-			Detail:   fmt.Sprintf("%d enabled agent key(s) have not authenticated a broker call in the last %d days, or ever. A key for an agent that no longer runs still authenticates whoever finds it.", len(idle), days),
-			Remediation: []string{
-				"Ask each key's owner whether the agent still runs.",
-				"Revoke the ones that do not (menu 26, option 4); suspend the ones in doubt (option 5), which is reversible.",
-				"Mint replacements with an expiry, so the next forgotten key ends by itself.",
-				"Verify: run this report again; `dormant_agent_key` is gone.",
-			},
-		})
 	}
 	if len(unpinned) > 0 {
 		add(HygieneFinding{

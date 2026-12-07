@@ -129,11 +129,6 @@ func TestTheHygieneReportJudgesAdministratorsThroughTheRealStore(t *testing.T) {
 		t.Fatalf("create profile: %d %s", code, body)
 	}
 	seedUser(t, srv, "pat", "helpdesk")
-	// A key minted now is inside the window: left out of the dormant check
-	// and counted as not judged.
-	if err := st.CreateAgentKey(context.Background(), &store.AgentKey{Name: "fresh-bot", Owner: "ana", TokenHash: "x"}); err != nil {
-		t.Fatal(err)
-	}
 
 	status, data := do(t, srv, http.MethodGet, "/api/reports/hygiene", testAPIKey, nil)
 	if status != http.StatusOK {
@@ -167,17 +162,17 @@ func TestTheHygieneReportJudgesAdministratorsThroughTheRealStore(t *testing.T) {
 			t.Errorf("%s subjects = %q, want %q (all: %v)", id, subjects[id], want, subjects)
 		}
 	}
-	for _, id := range []string{"dormant_administrator", "too_many_administrators", "dormant_agent_key", "disabled_administrator"} {
+	for _, id := range []string{"dormant_administrator", "too_many_administrators", "disabled_administrator"} {
 		if _, raised := subjects[id]; raised {
 			t.Errorf("%s was raised: %v", id, subjects[id])
 		}
 	}
 	notJudged := m["not_judged"].(map[string]any)
-	if notJudged["dormant_administrator"] != float64(2) || notJudged["dormant_agent_key"] != float64(1) {
+	if notJudged["dormant_administrator"] != float64(2) {
 		t.Errorf("not_judged = %v", notJudged)
 	}
-	if len(m["checks"].([]any)) != 9 {
-		t.Errorf("checks = %v, want all nine named", m["checks"])
+	if len(m["checks"].([]any)) != 8 {
+		t.Errorf("checks = %v, want all eight named", m["checks"])
 	}
 	auditHas(t, st, "report.view", "report:hygiene days:30 administrators:2 findings:4")
 

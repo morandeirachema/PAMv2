@@ -91,8 +91,12 @@ services:
     ports:
       - "127.0.0.1:8080:8080"   # portal + REST API
       - "127.0.0.1:2222:2222"   # SSH session proxy
+      # The agent broker in this process (PAMv2's Phase 5): uncomment with
+      # PAM_POLICY_FILE in `environment` and its policy under `volumes`.
+      # - "127.0.0.1:8081:8081"
     volumes:
       - pamdata:/data
+      # - ./agent-policy.yaml:/etc/pamv2/agent-policy.yaml:ro   # PAM_POLICY_FILE
     read_only: true             # only /data (volume) and /tmp (tmpfs) are writable
     tmpfs:
       - /tmp

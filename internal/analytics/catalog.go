@@ -116,7 +116,7 @@ var catalog = []SignalInfo{
 		Remediation: []string{
 			"Read what was attempted: the audit trail (menu 10) filtered to the actor shows each refusal with the command or tool and the rule that matched.",
 			"Decide whether the attempts are the actor's job. If they are, the policy is wrong for them: adjust the deny list (`PAM_COMMAND_DENY_FILE`), the restriction rule (menu 35) or the agent's policy, on purpose and in review.",
-			"If they are not, end the actor's sessions (menu 4) and lock the account (menu 8, option 6) or suspend the agent (menu 26, option 5) while you ask.",
+			"If they are not, end the actor's sessions (menu 4) and lock the account (menu 8, option 6) or suspend the agent in the agent broker's console (menu 43) while you ask.",
 			"Verify: the actor's next window shows no `command_blocked` signal, or shows only refusals you have decided are acceptable.",
 		},
 		ResponseEligible: true,
@@ -190,7 +190,7 @@ var catalog = []SignalInfo{
 		Remediation: []string{
 			"Compare with what the actor normally does: connection statistics (menu 36) over a longer period.",
 			"Ask whether the volume has a reason — a migration, an incident, a new automation.",
-			"If an AI agent is the outlier, check its budget (menu 26, option 7) and its recent tool calls in the audit trail (menu 10), and suspend it (menu 26, option 5) if the calls are not its task.",
+			"If an AI agent is the outlier, check its recent tool calls and its budget in the agent broker's console (menu 43), and suspend it there if the calls are not its task.",
 			"Verify: the volume is explained, or it returns to the peer range in the following windows.",
 		},
 		ResponseEligible: true,
@@ -215,7 +215,7 @@ var catalog = []SignalInfo{
 		Remediation: []string{
 			"List what was created: the audit trail (menu 10) filtered to the actor shows each `user.create`, `user.token_rotate`, `agent.create`, `agent.identity_register`, `app.create`, `scim.key_create`, `endpoint_agent.create` and `vendor.create`.",
 			"Check each against a request you can point to — a joiner, a new pipeline, a ticket.",
-			"Revoke whatever has none: users (menu 8), AI-agent keys (menu 26), applications (menu 15), SCIM keys (menu 29), endpoint agents (menu 28, option 4), vendor logins (menu 22, option 4).",
+			"Revoke whatever has none: users (menu 8), AI-agent keys (the agent broker's console, menu 43), applications (menu 15), SCIM keys (menu 29), endpoint agents (menu 28, option 4), vendor logins (menu 22, option 4).",
 			"If the actor's own session is in doubt, revoke their logins (menu 25) and rotate their token (menu 8, option 8) AFTER the list is made — the identities they minted do not go with them.",
 			"Verify: every identity created in the window is either accounted for or gone, and the next window has no `access_minting`.",
 		},

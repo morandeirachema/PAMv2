@@ -160,6 +160,25 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 		}
 		out = append(out, row)
 	}
+	// In pam-server, the server's targets the agent may reach through its
+	// door too (PAMv2's Phase 5), marked as the server's; a name this program
+	// holds is its own (a call to it is refused as ambiguous in viaServer).
+	if door := t.s.opts.ServerDoor; door != nil {
+		theirs, err := door.Targets(ctx, p.Name)
+		if err != nil {
+			return broker.Result{}, fmt.Errorf("the server's inventory is unavailable: %w", err)
+		}
+		own := make(map[string]bool, len(ts))
+		for _, x := range ts {
+			own[x.Name] = true
+		}
+		for _, row := range theirs {
+			if name, _ := row["name"].(string); !own[name] {
+				row["inventory"] = "server"
+				out = append(out, row)
+			}
+		}
+	}
 	return broker.Result{Data: map[string]any{"targets": out}}, nil
 }
 

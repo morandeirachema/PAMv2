@@ -82,5 +82,6 @@ the [deployment page of the wiki](../wiki/Deployment.md) shows how to verify its
 deployment made from these files before that release used PAMv1's names (namespace, chart,
 image, appliance): [UPGRADING.md](UPGRADING.md) says what to rename and what keeps its name.
 
-Also here: [`broker-policy.example.yaml`](broker-policy.example.yaml), an example
-policy for the server's own, smaller agent broker (`PAM_BROKER_POLICY_FILE`).
+The server's own, smaller agent broker and its example policy are gone since PAMv2's
+Phase 5: the server runs the agent broker, whose example policy is
+[`agentbroker/deploy/policy.example.yaml`](../agentbroker/deploy/policy.example.yaml).

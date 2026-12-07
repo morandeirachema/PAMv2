@@ -29,13 +29,12 @@ var vaultOpens = map[string]string{
 	"Server.viewerTunnel":            recordedByUse,
 	"Server.CollectSessionForensics": recordedByUse,
 
-	"sshExecTool.Execute":          "a tool of the built-in broker: broker.ProcessCall writes the call's intent to its chain before Execute runs, and does not run it otherwise",
-	"revealCredentialTool.Execute": "a tool of the built-in broker (intent in its chain first), and a delivery: credential.reveal is written through auditAs before the secret is returned",
-	"Server.deliverAppSecret":      "a delivery to an application: mustAuditAs before the secret leaves",
-	"Server.doubleLockReveal":      "a delivery to a person: reveal and checkout call mustAudit before the secret leaves",
-	"Server.setDoubleLock":         "re-seals the secret under a second password; no host is reached and nothing is delivered",
-	"Server.mfaVerify":             "a TOTP seed compared with a typed code; no host is reached",
-	"Server.restoreSecretVersion":  "opens a previous version to prove it still decrypts before making it current; no host is reached",
+	"sshExecTool.Execute":         "the server's agent door's tool (PAMv2's Phase 5): the agent broker writes the call's intent to its chain before the door runs it, and does not run it otherwise",
+	"Server.deliverAppSecret":     "a delivery to an application: mustAuditAs before the secret leaves",
+	"Server.doubleLockReveal":     "a delivery to a person: reveal and checkout call mustAudit before the secret leaves",
+	"Server.setDoubleLock":        "re-seals the secret under a second password; no host is reached and nothing is delivered",
+	"Server.mfaVerify":            "a TOTP seed compared with a typed code; no host is reached",
+	"Server.restoreSecretVersion": "opens a previous version to prove it still decrypts before making it current; no host is reached",
 }
 
 // TestVaultOpensAreRecordedFirst holds invariant 6.4 to the source: every use

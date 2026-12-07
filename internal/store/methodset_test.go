@@ -109,9 +109,13 @@ import (
 // its holder saw still works. The same review added UserStore.ListUsersNamed
 // (1) — the rows that name a person ignoring case, for the controls that
 // restrict one — and SSOSubjectStore (3) — which single-sign-on subject holds
-// which name, so that a second person presenting it is refused.
+// which name, so that a second person presenting it is refused. PAMv2's Phase
+// 5 removed BrokerStore (29) with this server's own broker, which gave way to
+// the agent broker: its agent keys, budgets, reservations, quarantine,
+// identities and resume tokens. BrokerAuditStore (3) stays, to read the chain
+// that broker wrote.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 270
+	const want = 241
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

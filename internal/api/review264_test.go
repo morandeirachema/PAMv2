@@ -17,49 +17,6 @@ import (
 	"github.com/morandeirachema/pamv2/internal/winrm"
 )
 
-// TestBrokerExecHonoursCredentialScopedGrant proves an agent whose only grant
-// on a target is scoped to ONE credential (Phase 252) cannot run a broker
-// exec tool as a different one. Until the review of 250–262 both exec tools
-// authorized at target level — which any grant satisfies — and then logged in
-// as the target's FIRST credential, so a grant to `deploy` executed as
-// the target's first account.
-func TestBrokerExecHonoursCredentialScopedGrant(t *testing.T) {
-	fake := &fakeWinRM{result: winrm.Result{Stdout: "ok", ExitCode: 0}}
-	srv, _ := newTestServerOpts(t, nil, brokerOpts(t, fake, brokerRules))
-	seedWinRMTarget(t, srv, "win-01", "admin-pw") // first credential: svc
-	_, tl := do(t, srv, http.MethodGet, "/api/targets", testAPIKey, nil)
-	var targets []struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(tl, &targets); err != nil || len(targets) != 1 {
-		t.Fatalf("targets: %s", tl)
-	}
-	tid := targets[0].ID
-	code, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{"target_id": tid, "username": "deploy", "secret": "deploy-pw"})
-	if code != http.StatusCreated {
-		t.Fatalf("second credential: %d %s", code, d)
-	}
-	deployID := int64(jsonMap(t, d)["id"].(float64))
-	_, ad := do(t, srv, http.MethodPost, "/v1/agents", testAPIKey, map[string]any{"name": "bot", "owner": "alice"})
-	agentTok, _ := jsonMap(t, ad)["token"].(string)
-	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/grants", tid), testAPIKey, map[string]any{
-		"subject_type": "user", "subject": "bot", "credential_id": deployID,
-	}); code != http.StatusCreated {
-		t.Fatalf("scoped grant: %d %s", code, d)
-	}
-
-	status, data := doBearer(t, srv, http.MethodPost, "/v1/tool-calls", agentTok, map[string]any{
-		"tool": "winrm_exec", "args": map[string]any{"target": "win-01", "command": "whoami"},
-	})
-	if status != http.StatusOK || jsonMap(t, data)["status"] != "executed" {
-		t.Fatalf("the agent is granted `deploy` and must be able to run as it: %d %s", status, data)
-	}
-	if fake.gotUser != "deploy" || fake.gotPass != "deploy-pw" {
-		t.Fatalf("executed as %q — a grant scoped to `deploy` must never log in as another credential", fake.gotUser)
-	}
-}
-
 // TestOperatorCertHonoursCredentialScopedGrant proves a user whose only grant
 // on a target is scoped to `deploy` (Phase 252) cannot have the CA sign an
 // operator certificate for `root` on it. The principal IS a credential on the

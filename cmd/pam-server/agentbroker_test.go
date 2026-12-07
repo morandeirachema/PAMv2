@@ -14,8 +14,8 @@ import (
 
 // TestTheServerRunsTheAgentBroker (PAMv2's Phase 5): pam-server runs the
 // agent broker in its own process when the agent broker's policy file is set,
-// on a listener of its own, from the same environment; not at all without
-// it; and never beside the server's own broker, until that gives way.
+// on a listener of its own, from the same environment; not at all without it;
+// and the server's own broker, which gave way to it, refuses to start.
 func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	t.Setenv("PAM_MASTER_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	t.Setenv("PAM_API_KEY", "bootstrap-key-0123456789")
@@ -27,11 +27,13 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 		t.Fatalf("the agent broker ran with no policy file: %v %v", c, err)
 	}
 
-	// Never beside the server's own broker.
+	// The server's own broker gave way: its policy file refuses the start.
 	t.Setenv("PAM_POLICY_FILE", "../../agentbroker/deploy/policy.example.yaml")
-	if _, err := agentBrokerConfig(&config.Config{BrokerPolicyFile: "/etc/pam/broker.yaml"}); err == nil || !strings.Contains(err.Error(), "one broker runs at a time") {
-		t.Fatalf("both brokers: %v", err)
+	t.Setenv("PAM_BROKER_POLICY_FILE", "/etc/pam/broker.yaml")
+	if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "PAM_BROKER_POLICY_FILE: this server's own broker gave way") {
+		t.Fatalf("the server's own broker's policy file: %v", err)
 	}
+	t.Setenv("PAM_BROKER_POLICY_FILE", "")
 
 	// With it, on its own listener, until the context ends.
 	agentCfg, err := agentBrokerConfig(&config.Config{})

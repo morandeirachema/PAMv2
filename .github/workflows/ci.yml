@@ -293,7 +293,9 @@ jobs:
             --set secret.create=true --set 'secret.data.PAM_MASTER_KEY=x' \
             --set ingress.enabled=true --set guacd.enabled=true \
             --set networkPolicy.enabled=true --set persistence.enabled=true \
-            --set metrics.serviceMonitor.enabled=true > /tmp/rendered-all.yaml
+            --set metrics.serviceMonitor.enabled=true \
+            --set agentBroker.enabled=true \
+            --set-file agentBroker.policy=agentbroker/deploy/policy.example.yaml > /tmp/rendered-all.yaml
           # Pinned by digest (Phase 262): the image reference must be
           # repository@digest, and anything but a bare sha256: digest is refused.
           d=sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -430,7 +432,7 @@ jobs:
           PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
         # -p 1: these packages share one database and each Reset()s it, so they
         # must not run in parallel processes.
-        run: go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker ./agentbroker/cmd/pam-broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+        run: go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker ./agentbroker/cmd/pam-broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestTheServersAgentKeysJoinTheAgentBroker|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
   broker-mssql:
     # db_query's SQL Server leg against a real server: the server's own parse,

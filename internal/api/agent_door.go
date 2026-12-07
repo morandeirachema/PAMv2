@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/auth"
-	"github.com/morandeirachema/pamv2/internal/broker"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -21,12 +20,37 @@ import (
 // decides less than this server's broker did.
 type AgentDoor struct {
 	s     *Server
-	tools map[string]broker.Tool
+	tools map[string]agentTool
+}
+
+// agentTool is one of this server's tools for an agent, run through its door.
+type agentTool interface {
+	Execute(ctx context.Context, p *auth.Principal, args map[string]any) (agentResult, error)
+}
+
+// agentResult is what an agent tool hands back: data for the agent, and
+// whether it is sensitive.
+type agentResult struct {
+	Data      map[string]any
+	Sensitive bool
+}
+
+// approvedKey marks a call a person approved in the agent broker: it stands
+// in for an access request or a typed reason (authorizeAgentTarget).
+type approvedKey struct{}
+
+func withApprovedByAPerson(ctx context.Context) context.Context {
+	return context.WithValue(ctx, approvedKey{}, true)
+}
+
+func approvedByAPerson(ctx context.Context) bool {
+	v, _ := ctx.Value(approvedKey{}).(bool)
+	return v
 }
 
 // AgentDoor is the door for the agent broker that runs in this process.
 func (s *Server) AgentDoor() *AgentDoor {
-	return &AgentDoor{s: s, tools: map[string]broker.Tool{
+	return &AgentDoor{s: s, tools: map[string]agentTool{
 		"ssh_exec":   &sshExecTool{s: s},
 		"winrm_exec": &winrmExecTool{s: s},
 	}}
@@ -64,6 +88,26 @@ func (d *AgentDoor) Reaches(ctx context.Context, agent, name string) (bool, erro
 	return auth.CanAccessTargetAt(agentPrincipal(agent), grants, t.SafeID != nil, personal, auth.UngatedDeny, time.Now(), auth.ActionUse), nil
 }
 
+// Targets lists this server's targets the agent may reach through the door,
+// by the same rule as Reaches (a grant to it or its role, never a target
+// nothing gates), and of the protocols its tools serve.
+func (d *AgentDoor) Targets(ctx context.Context, agent string) ([]map[string]any, error) {
+	reaches, err := auth.ReachableTargets(ctx, d.s.store, agentPrincipal(agent), auth.UngatedDeny)
+	if err != nil {
+		return nil, err
+	}
+	auth.SortReachByName(reaches)
+	out := make([]map[string]any, 0, len(reaches))
+	for _, rc := range reaches {
+		kind := map[string]string{"ssh": "ssh", "winrm": "winrm"}[rc.Target.Protocol]
+		if kind == "" {
+			continue
+		}
+		out = append(out, map[string]any{"name": rc.Target.Name, "kind": kind, "host": rc.Target.Host, "port": rc.Target.Port})
+	}
+	return out, nil
+}
+
 // Exec runs one of this door's tools for the agent. approvedBy is the person
 // who approved this call in the agent broker, "" when nobody did: an approved
 // call is what stands in for an access request or a typed reason, as for a
@@ -84,9 +128,9 @@ func (d *AgentDoor) Exec(ctx context.Context, tool, agent, approvedBy string, ar
 	p := agentPrincipal(agent)
 	ctx = withPrincipal(ctx, p)
 	if approvedBy != "" {
-		ctx = broker.WithApproved(ctx)
+		ctx = withApprovedByAPerson(ctx)
 	}
-	res, err := t.Execute(ctx, p, broker.Args(args))
+	res, err := t.Execute(ctx, p, args)
 	if err != nil {
 		return nil, false, err
 	}
