@@ -161,3 +161,27 @@ func TestPGStoreLeaderLockMutualExclusion(t *testing.T) {
 		t.Fatalf("post-release WithLeaderLock: ran=%v err=%v", ran, err)
 	}
 }
+
+// TestPGStoreTrailContract runs the one trail's conformance suite (PAMv2's
+// Phase 6) against a live PostgreSQL, on an emptied trail.
+func TestPGStoreTrailContract(t *testing.T) {
+	url := os.Getenv("PAM_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PAM_TEST_DATABASE_URL not set; skipping live Postgres trail test")
+	}
+	ctx := context.Background()
+	st, err := pgstore.Open(ctx, url)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `TRUNCATE audit_events RESTART IDENTITY`); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	storetest.RunTrailContract(t, st)
+}

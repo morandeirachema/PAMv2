@@ -223,12 +223,28 @@ func (s *Server) nis2Report(w http.ResponseWriter, r *http.Request) {
 		counts[family]++
 	}
 
+	// The one trail (PAMv2's Phase 6), and the keyed chain written before it
+	// when its key is still set.
 	chainOK, brokeAtID, chainErr := s.store.VerifyAuditChain(r.Context())
+	if chainErr != nil {
+		chainOK, brokeAtID = true, 0
+	}
+	trailOn := s.trail != nil
+	if trailOn {
+		res, err := s.trail.Verify(r.Context(), 0)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		if !res.OK && chainOK {
+			chainOK, brokeAtID = false, res.BrokeAtID
+		}
+	}
 	chain := map[string]any{
-		"enabled": chainErr == nil,
+		"enabled": chainErr == nil || trailOn,
 		"scope":   "whole-chain (bounded-range verification is not supported)",
 	}
-	if chainErr == nil {
+	if chainErr == nil || trailOn {
 		chain["intact"] = chainOK
 		chain["broke_at_id"] = brokeAtID
 	}

@@ -20,3 +20,9 @@ func TestMemstoreAuditChainContract(t *testing.T) {
 func TestMemstoreCloseContract(t *testing.T) {
 	storetest.RunCloseContract(t, New())
 }
+
+// TestMemstoreTrailContract runs the one trail's conformance suite (PAMv2's
+// Phase 6) on a fresh store.
+func TestMemstoreTrailContract(t *testing.T) {
+	storetest.RunTrailContract(t, New())
+}

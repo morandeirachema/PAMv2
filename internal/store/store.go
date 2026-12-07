@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auditfmt"
 	"github.com/morandeirachema/pamv2/internal/timeframe"
 	"slices"
@@ -890,7 +891,28 @@ type AuditEvent struct {
 	// are nil when the chain is not enabled.
 	PrevHash []byte `json:"-"`
 	HMAC     []byte `json:"hmac,omitempty"`
+
+	// The chain library's columns (PAMv2's Phase 6): on whose behalf the actor
+	// acted, in which scope, and in which run (session and client), covered by
+	// the one trail's HMAC; and which chain the row is in (ChainNone,
+	// ChainKeyed, ChainTrail).
+	OnBehalfOf string `json:"on_behalf_of,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+	Client     string `json:"client,omitempty"`
+	Chain      int    `json:"chain,omitempty"`
 }
+
+// The chain an audit row is in (PAMv2's Phase 6).
+const (
+	ChainNone  = 0 // written unchained, before the trail was chained always
+	ChainKeyed = 1 // the server's keyed chain before Phase 6 (AuditMAC)
+	ChainTrail = 2 // the one trail (internal/auditchain)
+)
+
+// TrailOpenedAction is the action of the one trail's first row, whose detail
+// names the head of the chain before it (PAMv2's Phase 6).
+const TrailOpenedAction = "audit.trail_opened"
 
 // AuditCanonical serializes the integrity-relevant fields of an audit event
 // (actor, action, detail) into a stable, length-prefixed byte string. The
@@ -2037,6 +2059,24 @@ type PasswordHistoryStore interface {
 	RecentPasswordHashes(ctx context.Context, credentialID int64, limit int) ([]string, error)
 }
 
+// TrailStore is the one trail (PAMv2's Phase 6): the store side of the chain
+// library (auditchain.Store) over the audit rows of ChainTrail, and the chain
+// AppendAudit writes every row with once it is set (SetTrail).
+type TrailStore interface {
+	// SetTrail makes every AppendAudit from now on a row of the one trail,
+	// chained by c. Call once at startup, before serving.
+	SetTrail(c *auditchain.Chain)
+	// AppendChainLinked appends a row of the one trail, linked to its head
+	// under the store's append lock: link receives the head (nil for the first
+	// row) and returns the row to write.
+	AppendChainLinked(ctx context.Context, link func(head *auditchain.Event) auditchain.Event) (auditchain.Event, error)
+	// ListChainAfter returns the one trail's rows after an id, in id order, at
+	// most limit (0 is no limit).
+	ListChainAfter(ctx context.Context, afterID int64, limit int) ([]auditchain.Event, error)
+	// GetChainHead returns the one trail's last row, or (nil, nil) when it has none.
+	GetChainHead(ctx context.Context) (*auditchain.Event, error)
+}
+
 // AuditStore is the primary audit trail, its optional hash chain, and the
 // reads that export or prune it.
 type AuditStore interface {
@@ -2055,7 +2095,9 @@ type AuditStore interface {
 	// GetAuditHead returns the most recent chained audit event (for a signed
 	// checkpoint that detects tail truncation), or (nil, nil) when the chain is
 	// empty. Unaffected by whether chaining is enabled — it simply reads the latest
-	// row that carries an HMAC.
+	// row that carries an HMAC. Since PAMv2's Phase 6 this and VerifyAuditChain
+	// read the server's keyed chain from before (ChainKeyed) only; the one trail
+	// is TrailStore's.
 	GetAuditHead(ctx context.Context) (*AuditEvent, error)
 	// ListAudit returns the most recent audit events, newest first.
 	//
@@ -2846,6 +2888,7 @@ type Store interface {
 	CheckoutStore
 	PasswordHistoryStore
 	AuditStore
+	TrailStore
 	UserStore
 	LoginSessionStore
 	MFAStore

@@ -8,9 +8,11 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"log/slog"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,7 +31,10 @@ const (
 type PGStore struct {
 	pool     *pgxpool.Pool
 	log      *slog.Logger
-	auditKey []byte // set ⇒ chain the primary audit trail (EnableAuditChain)
+	auditKey []byte // the server's keyed chain from before PAMv2's Phase 6 (EnableAuditChain)
+	// trail, once set (SetTrail), chains every AppendAudit into the one
+	// trail (PAMv2's Phase 6).
+	trail atomic.Pointer[auditchain.Chain]
 }
 
 // Open connects to the Postgres database at url, verifies connectivity, applies
@@ -1342,6 +1347,15 @@ func (s *PGStore) EnableAuditChain(key []byte) { s.auditKey = key }
 // configured it links the event into the tamper-evident chain in the same
 // transaction, under an advisory lock so concurrent writers can't fork the chain.
 func (s *PGStore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
+	if c := s.trail.Load(); c != nil {
+		out, err := c.Append(ctx, auditchain.Event{Actor: e.Actor, OnBehalfOf: e.OnBehalfOf, Action: e.Action, Detail: e.Detail,
+			Scope: e.Scope, SessionID: e.SessionID, Client: e.Client})
+		if err != nil {
+			return err
+		}
+		e.ID, e.TS, e.PrevHash, e.HMAC, e.Chain = out.ID, out.TS, out.PrevHash, out.HMAC, store.ChainTrail
+		return nil
+	}
 	if len(s.auditKey) == 0 {
 		return s.pool.QueryRow(ctx,
 			`INSERT INTO audit_events (actor, action, detail)
@@ -1359,14 +1373,15 @@ func (s *PGStore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
 	}
 	var prev []byte
 	if err := tx.QueryRow(ctx,
-		`SELECT hmac FROM audit_events WHERE hmac IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&prev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		`SELECT hmac FROM audit_events WHERE chain = 1 ORDER BY id DESC LIMIT 1`).Scan(&prev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	e.PrevHash = prev
 	e.HMAC = store.AuditMAC(s.auditKey, prev, e)
+	e.Chain = store.ChainKeyed
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO audit_events (actor, action, detail, prev_hash, hmac)
-		 VALUES ($1, $2, $3, $4, $5) RETURNING id, ts`,
+		`INSERT INTO audit_events (actor, action, detail, prev_hash, hmac, chain)
+		 VALUES ($1, $2, $3, $4, $5, 1) RETURNING id, ts`,
 		e.Actor, e.Action, e.Detail, e.PrevHash, e.HMAC,
 	).Scan(&e.ID, &e.TS); err != nil {
 		return err
@@ -1379,7 +1394,7 @@ func (s *PGStore) GetAuditHead(ctx context.Context) (*store.AuditEvent, error) {
 	var e store.AuditEvent
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, ts, actor, action, detail, prev_hash, hmac
-		 FROM audit_events WHERE hmac IS NOT NULL ORDER BY id DESC LIMIT 1`).
+		 FROM audit_events WHERE chain = 1 ORDER BY id DESC LIMIT 1`).
 		Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Detail, &e.PrevHash, &e.HMAC)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -1398,7 +1413,7 @@ func (s *PGStore) VerifyAuditChain(ctx context.Context) (bool, int64, error) {
 	}
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, actor, action, detail, prev_hash, hmac
-		 FROM audit_events WHERE hmac IS NOT NULL ORDER BY id ASC`)
+		 FROM audit_events WHERE chain = 1 ORDER BY id ASC`)
 	if err != nil {
 		return false, 0, err
 	}

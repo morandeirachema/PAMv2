@@ -2,15 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/morandeirachema/pamv2/internal/auditchain/legacy"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -317,12 +316,53 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 // and reports whether it is intact. It returns 501 when chaining is not enabled
 // (no PAM_AUDIT_HMAC_KEY). A broken chain reports ok=false with the offending id.
 func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
-	ok, brokeAtID, err := s.store.VerifyAuditChain(r.Context())
-	if err != nil {
-		writeError(w, http.StatusNotImplemented, "audit chain is not enabled (set PAM_AUDIT_HMAC_KEY)")
+	// The one trail (PAMv2's Phase 6), and the keyed chain written before it
+	// when PAM_AUDIT_HMAC_KEY still says its key: both must hold.
+	out := map[string]any{}
+	ok, brokeAtID, chained := true, int64(0), false
+	if s.trail != nil {
+		var floor int64
+		if v := r.URL.Query().Get("min_last_id"); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				writeError(w, http.StatusBadRequest, "min_last_id must be a non-negative id")
+				return
+			}
+			floor = n
+		}
+		res, err := s.trail.Verify(r.Context(), floor)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		out["trail"] = res
+		ok, chained = res.OK, true
+		if res.Truncated {
+			// A floor past the head: the tail an archived head names is gone.
+			out["ok"], out["broke_at_id"] = false, int64(0)
+			writeJSON(w, http.StatusConflict, out)
+			return
+		}
+		if !res.OK {
+			brokeAtID = res.BrokeAtID
+		}
+	}
+	if keyedOK, keyedBroke, err := s.store.VerifyAuditChain(r.Context()); err == nil {
+		out["before"] = map[string]any{"ok": keyedOK, "broke_at_id": keyedBroke}
+		chained = true
+		if !keyedOK {
+			ok = false
+			if brokeAtID == 0 {
+				brokeAtID = keyedBroke
+			}
+		}
+	}
+	if !chained {
+		writeError(w, http.StatusNotImplemented, "the audit trail is not chained")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "broke_at_id": brokeAtID})
+	out["ok"], out["broke_at_id"] = ok, brokeAtID
+	writeJSON(w, http.StatusOK, out)
 }
 
 // auditHead returns an ed25519-signed checkpoint of the primary audit chain's
@@ -331,21 +371,18 @@ func (s *Server) verifyAudit(w http.ResponseWriter, r *http.Request) {
 // (last_id, head) against the published public key. Returns 501 when checkpoint
 // signing is not configured (no PAM_AUDIT_SIGN_SEED).
 func (s *Server) auditHead(w http.ResponseWriter, r *http.Request) {
-	if s.auditSignKey == nil {
-		writeError(w, http.StatusNotImplemented, "audit checkpoints are not enabled (set PAM_AUDIT_HMAC_KEY and PAM_AUDIT_SIGN_SEED)")
+	// The one trail's head, signed (PAMv2's Phase 6): to archive out of band,
+	// so that a truncated tail shows (GET /api/audit/verify?min_last_id=).
+	if s.trail == nil {
+		writeError(w, http.StatusNotImplemented, "the audit trail is not chained")
 		return
 	}
-	head, err := s.store.GetAuditHead(r.Context())
+	head, err := s.trail.Head(r.Context())
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	var lastID int64
-	var h []byte
-	if head != nil {
-		lastID, h = head.ID, head.HMAC
-	}
-	writeJSON(w, http.StatusOK, legacy.SignCheckpoint(s.auditSignKey, lastID, h, time.Now()))
+	writeJSON(w, http.StatusOK, map[string]any{"head": head, "public_key": hex.EncodeToString(s.trail.PublicKey())})
 }
 
 // --- helpers ---
