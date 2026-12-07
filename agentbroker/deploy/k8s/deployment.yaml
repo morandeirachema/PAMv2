@@ -67,6 +67,15 @@ spec:
             # - { name: PAM_SIEM_URL, value: "https://collector.example/ingest" }
             # - { name: PAM_SIEM_TOKEN_FILE, value: /var/run/secrets/siem/token }
             # - { name: PAM_SIEM_SYSLOG, value: "tls://syslog.example:6514" }
+            # The vault's root key outside this pod (by default it is the local key,
+            # PAM_MASTER_KEY in the Secret): HashiCorp Vault Transit or AWS KMS, with the
+            # server's settings; a provider's token goes in the Secret. pkcs11 needs an image
+            # built with the pkcs11 tag, which this one is not.
+            # - { name: PAM_KEK_PROVIDER, value: vault-transit }   # local | vault-transit | aws-kms | pkcs11
+            # - { name: PAM_KEK_TRANSIT_ADDR, value: "https://vault.internal:8200" }
+            # - { name: PAM_KEK_TRANSIT_KEY, value: "pamv2-broker" }
+            # - { name: PAM_KEK_AWS_KEY_ID, value: "arn:aws:kms:eu-west-1:123456789012:key/abcd-..." }
+            # - { name: PAM_KEK_AWS_REGION, value: "eu-west-1" }
           envFrom:
             - secretRef: { name: pam-broker-secrets }
           volumeMounts:
