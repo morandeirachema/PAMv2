@@ -120,7 +120,11 @@ func RunTrailContract(t *testing.T, st store.Store) {
 		t.Fatalf("a joining row for an empty old chain: %+v", rows)
 	}
 	old, err := st.AppendBrokerAuditLinked(ctx, func(h *store.BrokerAuditEvent) store.BrokerAuditEvent {
-		return store.BrokerAuditEvent{Actor: "agent", Action: "broker.tool_call.executed", HMAC: []byte(strings.Repeat("h", 32))}
+		prev := []byte{} // the first link is empty, never NULL, as the old broker wrote it
+		if h != nil {
+			prev = h.HMAC
+		}
+		return store.BrokerAuditEvent{Actor: "agent", Action: "broker.tool_call.executed", PrevHash: prev, HMAC: []byte(strings.Repeat("h", 32))}
 	})
 	if err != nil {
 		t.Fatal(err)
