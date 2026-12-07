@@ -643,7 +643,11 @@ type Server struct {
 	// reconfigure rebuilds the runtime snapshot from current stored config; nil
 	// disables hot-swap (changes then apply on the next restart).
 	reconfigure func(context.Context) (*RuntimeConfig, error)
-	trail       *auditchain.Chain
+	// trail is the one audit trail's chain (PAMv2's Phase 6), and signers
+	// keeps it signing with the signer the lineage names, the agent broker's
+	// lineage, in the same settings and key custody.
+	trail   *auditchain.Chain
+	signers *auditchain.Signers
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
 	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
 	// until Phase 6 makes the trails one; nil when its keys are not given.
@@ -957,9 +961,45 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		}
 		s.auditChain = chain.WithRotation(opts.BrokerAuditSignPrevKeys...)
 	}
+	if s.trail != nil {
+		s.signers = trailSigners(s.trail, st, v)
+	}
 	s.routes()
 	s.handler = s.withAccessLog(s.withSourceAllowlist(s.withSecurityHeaders(s.mux)))
 	return s, nil
+}
+
+// trailSigners keeps the trail signing as the signer lineage says (PAMv2's
+// Phase 6): the agent broker rotates the signer, and both programs read its
+// lineage from the settings and a rotated seed from key custody, sealed by the
+// KEK.
+func trailSigners(c *auditchain.Chain, st store.Store, v *vault.Vault) *auditchain.Signers {
+	read := func(ctx context.Context) (string, error) {
+		set, err := st.GetSetting(ctx, auditchain.SettingSignerLineage)
+		if errors.Is(err, store.ErrNotFound) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return set.Value, nil
+	}
+	open := func(ctx context.Context, name string) (string, error) {
+		all, err := st.ListKeyMaterial(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, km := range all {
+			if km.Name == name {
+				if v == nil {
+					return "", errors.New("no vault to open it with")
+				}
+				return v.Decrypt(ctx, km.Value, store.KeyMaterialAAD(name))
+			}
+		}
+		return "", store.ErrNotFound
+	}
+	return auditchain.NewSigners(c, read, open, time.Second)
 }
 
 // ServeHTTP dispatches the request through the server's middleware chain and router.

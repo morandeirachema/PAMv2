@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/auth"
@@ -27,10 +26,10 @@ import (
 const (
 	// settingSignerLineage holds the JSON lineage, oldest first; the last entry
 	// is the signer in force.
-	settingSignerLineage = "signer_lineage"
+	settingSignerLineage = auditchain.SettingSignerLineage
 	// custodySignSeed is the key-material name main.go loads the first signer
 	// from (cmd/pam-broker/custody.go); it is the lineage's root.
-	custodySignSeed = "audit_sign_seed"
+	custodySignSeed = auditchain.RootSignSeed
 	// signerCacheTTL bounds how stale a replica's view of the lineage can be.
 	signerCacheTTL = time.Second
 )
@@ -43,87 +42,31 @@ const ActionSignerRotated = store.ActionSignerRotated
 // which evidence packs carry).
 type signerEntry = auditchain.LineageEntry
 
-// signerCache is what this replica knows about the lineage and which seed its
-// chain signs with.
-type signerCache struct {
-	mu      sync.Mutex
-	at      time.Time
-	name    string
-	lineage []signerEntry
-}
-
 func (s *Server) signerRoutes() {
 	// Only administrators hold manage_users; rotating the signer is theirs.
 	s.mux.Handle("POST /api/audit/signer/rotate", s.authz(auth.CapManageUsers, s.rotateSigner))
 }
 
-// readLineage returns the stored lineage, or the root alone (the custody
-// signer this replica loaded, from row 0) when nothing was ever rotated.
-func (s *Server) readLineage(ctx context.Context) ([]signerEntry, error) {
-	_, lineage, err := s.readLineageRaw(ctx)
-	return lineage, err
-}
-
-// readLineageRaw returns the stored lineage text ("" while unset, when the
-// lineage is the custody root alone) beside its parse, so a rotation can swap
-// from exactly what it read (gap G43).
-func (s *Server) readLineageRaw(ctx context.Context) (string, []signerEntry, error) {
-	raw, err := s.store.GetSetting(ctx, settingSignerLineage)
-	if errors.Is(err, store.ErrNotFound) {
-		pub := s.opts.Broker.Chain().PublicKey()
-		return "", []signerEntry{{Name: custodySignSeed, KID: auditchain.KeyID(pub), PublicKey: hex.EncodeToString(pub)}}, nil
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	var lineage []signerEntry
-	if err := json.Unmarshal([]byte(raw), &lineage); err != nil || len(lineage) == 0 {
-		return "", nil, errors.New("signer lineage is unreadable")
-	}
-	return raw, lineage, nil
-}
-
-// syncSigner makes this replica sign with the signer the lineage names, reading
-// the store at most once per signerCacheTTL, and returns the lineage. The root
-// is what main loaded from custody and needs no fetch; any later entry is a
-// sealed seed in key material, opened with the vault and checked against the
-// public key the lineage recorded for it.
-func (s *Server) syncSigner(ctx context.Context) ([]signerEntry, error) {
-	s.signer.mu.Lock()
-	defer s.signer.mu.Unlock()
-	if s.signer.lineage != nil && time.Since(s.signer.at) < signerCacheTTL {
-		return s.signer.lineage, nil
-	}
-	lineage, err := s.readLineage(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cur := lineage[len(lineage)-1]
-	if cur.Name != s.signer.name {
-		if cur.Name != custodySignSeed {
-			sealed, err := s.store.GetKeyMaterial(ctx, cur.Name)
-			if err != nil {
-				return nil, fmt.Errorf("signer %s: %w", cur.Name, err)
-			}
-			seed, err := s.vault.Decrypt(ctx, sealed, store.KeyMaterialAAD(cur.Name))
-			if err != nil {
-				return nil, fmt.Errorf("signer %s: %w", cur.Name, err)
-			}
-			key, err := auditchain.ParseSignSeedText(seed)
-			if err != nil {
-				return nil, err
-			}
-			if hex.EncodeToString(key.Public().(ed25519.PublicKey)) != cur.PublicKey {
-				return nil, errors.New("signer lineage disagrees with the sealed seed")
-			}
-			if err := s.opts.Broker.Chain().SetSignKey(key); err != nil {
-				return nil, err
-			}
+// newSigners keeps the broker's chain signing as the lineage says
+// (auditchain.Signers, which the server's trail follows too since PAMv2's
+// Phase 6): the lineage from the settings, a rotated seed from key material,
+// opened with the vault.
+func (s *Server) newSigners(c *auditchain.Chain) *auditchain.Signers {
+	read := func(ctx context.Context) (string, error) {
+		raw, err := s.store.GetSetting(ctx, settingSignerLineage)
+		if errors.Is(err, store.ErrNotFound) {
+			return "", nil
 		}
-		s.signer.name = cur.Name
+		return raw, err
 	}
-	s.signer.at, s.signer.lineage = time.Now(), lineage
-	return lineage, nil
+	open := func(ctx context.Context, name string) (string, error) {
+		sealed, err := s.store.GetKeyMaterial(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		return s.vault.Decrypt(ctx, sealed, store.KeyMaterialAAD(name))
+	}
+	return auditchain.NewSigners(c, read, open, signerCacheTTL)
 }
 
 // rotateSigner is POST /api/audit/signer/rotate: a new seed sealed into key
@@ -136,14 +79,12 @@ func (s *Server) rotateSigner(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(ctx)
 	// Sign the hand-over with the key the lineage names now, not one a
 	// one-second cache remembers, and build on exactly what was read (G43).
-	s.signer.mu.Lock()
-	s.signer.at = time.Time{}
-	s.signer.mu.Unlock()
-	if _, err := s.syncSigner(ctx); err != nil {
+	s.signers.Forget()
+	if _, err := s.signers.Sync(ctx); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
 		return
 	}
-	raw, lineage, err := s.readLineageRaw(ctx)
+	raw, lineage, err := s.signers.Lineage(ctx)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
 		return
@@ -209,9 +150,7 @@ func (s *Server) rotateSigner(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "signer error")
 		return
 	}
-	s.signer.mu.Lock()
-	s.signer.name, s.signer.lineage, s.signer.at = name, lineage, time.Now()
-	s.signer.mu.Unlock()
+	s.signers.Signing(name, lineage)
 	if err := s.mustAudit(ctx, p.Name, ActionSignerRotated, fmt.Sprintf("kid:%s previous_kid:%s from_id:%d", kid, auditchain.KeyID(oldPub), row.ID)); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit unavailable; the signer was rotated but not recorded in the trail")
 		return

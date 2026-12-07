@@ -41,6 +41,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/web"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	serverauth "github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
@@ -223,8 +224,9 @@ type Server struct {
 	minter *oauthcc.Minter
 	// scopeAudit throttles the insufficient-scope trail rows per agent (Phase 28).
 	scopeAudit scopeAuditStamps
-	// signer tracks which seed this replica signs heads with (Phase 29).
-	signer signerCache
+	// signers keeps the chain signing with the seed the lineage names (Phase
+	// 29; auditchain.Signers since PAMv2's Phase 6).
+	signers *auditchain.Signers
 	// adminRate remembers when a throttled assistant was last told (Phase 30).
 	adminRate adminRateMemo
 	// linkMemo throttles approval.link_refused rows per address (Phase 38).
@@ -309,6 +311,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, opts Options) 
 		s.approvalLinkRoutes() // Phase 38: decision links, administration mux only
 		s.delegationRoutes()
 		s.upstreamRoutes()
+		s.signers = s.newSigners(opts.Broker.Chain())
 		s.auditRoutes()
 		s.signerRoutes()
 		s.evidenceRoutes() // Phase 43: evidence packs

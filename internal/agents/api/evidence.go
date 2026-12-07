@@ -69,7 +69,7 @@ func (s *Server) exportEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The signer the lineage names now, as for a head (Phase 29).
-	lineage, err := s.syncSigner(ctx)
+	lineage, err := s.signers.Sync(ctx)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
 		return
