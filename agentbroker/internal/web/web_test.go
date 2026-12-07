@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -75,5 +76,60 @@ func TestConsoleCallsTheAPIRelatively(t *testing.T) {
 	}
 	if !strings.Contains(body, `fetch(path.replace(/^\//, ''),`) {
 		t.Error("the api helper does not make its path relative")
+	}
+}
+
+// TestConsoleTakesAHandedKey: the server's console opens this one with a
+// person's key in the address's fragment (PAMv2's Phase 4). The console keeps
+// it as it keeps a typed key, signs on with it, and wipes it from the address
+// at once. The script runs under node against a stand-in page.
+func TestConsoleTakesAHandedKey(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	start := bytes.Index(indexHTML, []byte("<script nonce=\"__CSP_NONCE__\">"))
+	end := bytes.LastIndex(indexHTML, []byte("</script>"))
+	if start < 0 || end < start {
+		t.Fatal("inline script not found")
+	}
+	// Every page object is a stand-in that answers anything with itself;
+	// location, history, sessionStorage and fetch are what the test reads.
+	prelude := `
+const absorb = new Proxy(function () {}, {
+  get: (_, p) => p === Symbol.toPrimitive ? () => '' : p === 'then' ? undefined : absorb,
+  apply: () => absorb, construct: () => absorb,
+});
+globalThis.document = absorb; globalThis.window = absorb; globalThis.navigator = absorb;
+const store = {};
+globalThis.sessionStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+globalThis.localStorage = globalThis.sessionStorage;
+globalThis.location = { hash: '#pam_token=handed%2Bkey', pathname: '/console/', search: '' };
+let replaced = null;
+globalThis.history = { replaceState: (_, __, url) => { replaced = url; } };
+const asked = [];
+globalThis.fetch = (path, init) => { asked.push(init && init.headers && init.headers['X-API-Key']); return new Promise(() => {}); };
+globalThis.setInterval = () => 0; globalThis.setTimeout = () => 0;
+process.on('exit', () => console.log(JSON.stringify({ key: store['pam.key'], replaced, asked })));
+`
+	path := filepath.Join(t.TempDir(), "console.js")
+	if err := os.WriteFile(path, append([]byte(prelude), indexHTML[start+len("<script nonce=\"__CSP_NONCE__\">"):end]...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the console script failed under node: %v\n%s", err, out)
+	}
+	var got struct {
+		Key      string   `json:"key"`
+		Replaced string   `json:"replaced"`
+		Asked    []string `json:"asked"`
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &got); err != nil {
+		t.Fatalf("no report: %v\n%s", err, out)
+	}
+	if got.Key != "handed+key" || got.Replaced != "/console/" || len(got.Asked) == 0 || got.Asked[0] != "handed+key" {
+		t.Fatalf("the handed key: kept %q, address left %q, signed on with %v", got.Key, got.Replaced, got.Asked)
 	}
 }

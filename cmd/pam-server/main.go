@@ -1376,6 +1376,7 @@ func run() error {
 		BrokerRequirePoP:          cfg.BrokerRequirePoP,
 		BrokerMaxCallsPerToken:    cfg.BrokerMaxCallsPerToken,
 		BrokerPublicURL:           cfg.BrokerPublicURL,
+		AgentBrokerURL:            cfg.AgentBrokerURL,
 		BrokerPostureRequired:     cfg.BrokerPostureRequired,
 		BrokerRatePerMin:          cfg.BrokerRatePerMin,
 		BrokerCheckpointEvery:     cfg.BrokerCheckpointEvery,
