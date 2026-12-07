@@ -161,6 +161,7 @@ message naming the variable.
 | `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the audit chain so it holds across replicas; 0 = off. Bounds a burst |
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed sign-ins per client address per minute, on both surfaces; after that the address gets 429 until the minute passes. 0 = off |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Behind N reverse proxies you control, the client address is the Nth-from-last `X-Forwarded-For` entry |
+| `PAM_DEVICE_HEADER` | unset | The header your reverse proxy sets to the client certificate's fingerprint, as in the server: a person whose record binds a device is refused from any other. A person's IP allowlist is always checked |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
 | `PAM_AGENT_BUDGET_PER_DAY` | `0` | Per-agent executed + collected calls per rolling 24 hours, 0 = off. Bounds a total; denials and failures do not count |
@@ -3758,6 +3759,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 2: `PAM_DEVICE_HEADER`; a person's IP allowlist and device hold here as in the server. |
 | 2026-12-07 | Phase 3, step 4: the runtime state lives in the server's `settings`. |
 | 2026-12-07 | The SIEM export: a turn a replica's own shutdown cuts short is no longer recorded or alerted as `siem.export_failed`. |
 | 2026-12-07 | Phase 3, step 3: the keys under custody live in the server's `key_material`; one KEK in a shared database. |

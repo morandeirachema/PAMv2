@@ -12,6 +12,28 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 4, step 2: people resolved one way (2026-12-07)
+
+**Changed**
+
+- **The agent broker resolves people with the server's resolver.** Every human key that is not
+  its own bootstrap key resolves through `internal/auth`'s `Resolver`, and the principal is the
+  server's, which gains a person's approver `Groups` and a `Bootstrap` mark. In this step it
+  still reads the agent broker's own people, in the three roles it provisions, so no one's
+  rights change; the server's code now decides what a person's token or session means in both
+  programs, including locks, deactivation, token expiry, custom profiles and tokens minted for
+  one ceremony (refused here, as the break-glass key is: both are the server's to honour).
+- The server's `Principal.Can` and `IsAdmin` answer false for a nil principal, as the agent
+  broker's did.
+
+**Added**
+
+- Both of the agent broker's human doors (the REST API and the administrators' MCP) hold a
+  person to the IP allowlist and, with `PAM_DEVICE_HEADER` (the server's setting), the device
+  their row allows; a refusal is 403 and audited as `auth.denied`.
+
+
+
 ### Phase 4, step 1: one vocabulary (2026-12-07)
 
 **Changed**
