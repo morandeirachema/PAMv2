@@ -183,7 +183,15 @@ func openStore(ctx context.Context, cfg *config.Config) (store.Store, error) {
 	}
 	octx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return pgstore.Open(octx, cfg.DatabaseURL)
+	return pgstore.OpenIn(octx, cfg.DatabaseURL, cfg.DatabaseSchema)
+}
+
+// schemaOrDefault names the schema the store lives in, for the start-up log.
+func schemaOrDefault(schema string) string {
+	if schema == "" {
+		return "the database's default"
+	}
+	return schema
 }
 
 // buildVault opens the KEK the configuration names (local, Vault Transit, AWS
@@ -229,7 +237,7 @@ func run() error {
 	if cfg.DatabaseURL == "memory" {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
 	} else {
-		log.Info("postgres store ready (migrations applied)")
+		log.Info("postgres store ready (migrations applied)", "schema", schemaOrDefault(cfg.DatabaseSchema))
 		// The control-plane leg carries vault envelopes, token hashes and the
 		// chain; pgx's default sslmode is prefer, which falls back to plaintext
 		// without a word. Say it when it is not verified.

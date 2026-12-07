@@ -530,3 +530,25 @@ func TestMCPURL(t *testing.T) {
 		t.Fatalf("a loopback address: %v", err)
 	}
 }
+
+// TestDatabaseSchema: PAM_DATABASE_SCHEMA (PAMv2's Phase 3) names a plain
+// lower-case schema, never one of PostgreSQL's own, and needs PostgreSQL.
+func TestDatabaseSchema(t *testing.T) {
+	setMinimal(t)
+	t.Setenv("PAM_DATABASE_URL", "postgres://u:p@db:5432/pamv2")
+	t.Setenv("PAM_DATABASE_SCHEMA", "broker")
+	if cfg, err := Load(); err != nil || cfg.DatabaseSchema != "broker" {
+		t.Fatalf("a schema of the server's database: %+v %v", cfg, err)
+	}
+	for _, bad := range []string{"Broker", "pg_temp", "information_schema", "a;b"} {
+		t.Setenv("PAM_DATABASE_SCHEMA", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_DATABASE_SCHEMA") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	t.Setenv("PAM_DATABASE_SCHEMA", "broker")
+	t.Setenv("PAM_DATABASE_URL", "memory")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_DATABASE_SCHEMA needs") {
+		t.Fatalf("a schema with the in-memory store: %v", err)
+	}
+}
