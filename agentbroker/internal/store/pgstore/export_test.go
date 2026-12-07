@@ -30,6 +30,26 @@ func OpenLegacy(ctx context.Context, url string) (*Store, error) {
 	return &Store{pool: pool}, nil
 }
 
+// OpenLegacyIn is OpenLegacy inside schema, as a database shared with the
+// server was left between PAMv2's Phase 3, steps 1 and 3: the agent broker's
+// tables in a schema of their own, migrated up to LegacyLast.
+func OpenLegacyIn(ctx context.Context, url, schema string) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := migrate(ctx, pool, schema, "", LegacyLast); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool: pool}, nil
+}
+
 // LegacyLast is the newest migration a database written before PAMv2's Phase 3
 // can have applied.
 const LegacyLast = legacyLast
