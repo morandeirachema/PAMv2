@@ -266,7 +266,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database |
+| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 31 tables and 43 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database; its keys and settings in the server's tables |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events` | |
 | **Tables both use, the server's** | `key_material` and `settings`, since Phase 3; the agent broker reads and writes them in the default schema | |
@@ -332,6 +332,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The agent broker's table and migration counts after Phase 3's steps 3 and 4: 31 and 43. |
 | 2026-12-07 | Phase 3, step 4: `settings` is the second shared table. |
 | 2026-12-07 | Phase 3, step 3: key material is the first shared table. |
 | 2026-12-07 | Phase 3, step 2: the agent broker's tables live in the schema `broker`. |
