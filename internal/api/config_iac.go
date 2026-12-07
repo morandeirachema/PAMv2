@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,6 +44,10 @@ func (s *Server) iacConfig(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	// Only configuration: since PAMv2's Phase 3 the agent broker keeps its
+	// runtime state in this table too (the kill switch, idle and risk stamps),
+	// under keys that are not PAM_* and that no deployment should carry.
+	settings = slices.DeleteFunc(settings, func(s store.Setting) bool { return !config.IsOverridable(s.Key) })
 	sort.Slice(settings, func(i, j int) bool { return settings[i].Key < settings[j].Key })
 	format := r.URL.Query().Get("format")
 	if format == "" {
