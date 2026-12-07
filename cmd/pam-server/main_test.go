@@ -1181,6 +1181,24 @@ func TestRunRotateKEKAgainstPostgres(t *testing.T) {
 	if _, err := oldVault.Decrypt(ctx, rotated.SecretEnc, aad); err == nil {
 		t.Fatal("secret still decrypts under the OLD KEK; rotation was a no-op")
 	}
+	// The rotation is on the one trail (PAMv2's Phase 6): its intent before
+	// the first secret was opened, its completion after, both chained.
+	rows, err := st.ListChainAfter(ctx, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started, done int64
+	for _, r := range rows {
+		switch r.Action {
+		case "vault.kek_rotation_started":
+			started = r.ID
+		case "vault.kek_rotated":
+			done = r.ID
+		}
+	}
+	if started == 0 || done <= started {
+		t.Fatalf("the rotation's intent and completion are not chained in order: started %d, done %d", started, done)
+	}
 }
 
 // TestRunErrors drives run() through every fail-closed startup path reachable

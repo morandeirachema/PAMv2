@@ -590,8 +590,8 @@ func (d *DBProxy) relay(ctx context.Context, backend *pgproto3.Backend, fe *pgpr
 				if sqlStepUpRefused(relayCtx, &d.listener, &d.pol, cl, actor, target, m.String, sid, false) {
 					continue // paused for a supervisor and denied/timed out; session stays usable
 				}
-				if sqlRecordQuery(ctx, &d.listener, &d.pol, rec, actor, target, m.String, sid) {
-					return // recording cap reached: end the session rather than run it unrecorded
+				if sqlRecordQuery(ctx, &d.listener, &d.pol, rec, actor, target, m.String, sid, cl.refuseFatal) {
+					return // recording cap reached or no record: end the session rather than run it unrecorded
 				}
 			case *pgproto3.Parse:
 				if blocked, _ := sqlBlockedStatement(ctx, &d.listener, &d.pol, cl, actor, target, m.Query, true, rs); blocked {
@@ -602,14 +602,14 @@ func (d *DBProxy) relay(ctx context.Context, backend *pgproto3.Backend, fe *pgpr
 				if sqlStepUpRefused(relayCtx, &d.listener, &d.pol, cl, actor, target, m.Query, sid, true) {
 					return // denied/timed out: fail-closed, end the extended-protocol session
 				}
-				if sqlRecordQuery(ctx, &d.listener, &d.pol, rec, actor, target, m.Query, sid) {
+				if sqlRecordQuery(ctx, &d.listener, &d.pol, rec, actor, target, m.Query, sid, cl.refuseFatal) {
 					return
 				}
 			case *pgproto3.FunctionCall:
 				// The deprecated fast-path call carries no SQL text, so it can't be
 				// command-filtered — but audit it so it can't silently evade the
 				// per-statement trail the Query/Parse paths provide.
-				if sqlRecordQuery(ctx, &d.listener, &d.pol, rec, actor, target, fmt.Sprintf("[fastpath function_call oid=%d]", m.Function), sid) {
+				if sqlRecordQuery(ctx, &d.listener, &d.pol, rec, actor, target, fmt.Sprintf("[fastpath function_call oid=%d]", m.Function), sid, cl.refuseFatal) {
 					return
 				}
 			case *pgproto3.Terminate:

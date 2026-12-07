@@ -100,7 +100,10 @@ func (s *sqlPolicy) queryTag() string {
 
 // sqlRecordQuery audits and records a single SQL statement, and publishes it to
 // the live hub so a supervisor can watch the session. It reports whether the
-// recording size cap was reached, in which case the caller must END the session.
+// caller must END the session without forwarding the statement: the recording
+// size cap was reached, or the statement's record could not be written. A
+// statement runs only on the record (PAMv2's Phase 6), as an agent's call
+// does; tell, when it is set, tells the operator's client why.
 //
 // The write error must not be discarded: Recording.Write LATCHES
 // errRecordingLimit, so past PAM_MAX_RECORDING_MB every subsequent statement
@@ -108,12 +111,18 @@ func (s *sqlPolicy) queryTag() string {
 // indefinitely, with no session.record_limit audit — while the SSH path tears
 // the session down. Both database proxies return limitReached and end the
 // session; a non-limit write error (disk full, IO) is logged, not swallowed.
-func sqlRecordQuery(ctx context.Context, l *listener, pol *sqlPolicy, rec *Recording, actor string, target *store.Target, sql, sid string) (limitReached bool) {
+func sqlRecordQuery(ctx context.Context, l *listener, pol *sqlPolicy, rec *Recording, actor string, target *store.Target, sql, sid string, tell func(msg string)) (end bool) {
 	trimmed := strings.TrimSpace(sql)
 	if trimmed == "" {
 		return false
 	}
-	l.audit(ctx, actor, "db.query", "target:"+target.Name+pol.queryTag()+" sql:"+auditCmd(trimmed))
+	if err := l.auditErr(ctx, actor, "db.query", "target:"+target.Name+pol.queryTag()+" sql:"+auditCmd(trimmed)); err != nil {
+		l.log.Warn("ending session: a statement could not be recorded", "target", target.Name, "actor", actor)
+		if tell != nil {
+			tell("PAMv2: audit log unavailable; the statement was not run and the session ends")
+		}
+		return true
+	}
 	line := []byte(pol.prompt + trimmed + "\r\n")
 	if rec != nil {
 		if _, werr := rec.Write(line); werr != nil {

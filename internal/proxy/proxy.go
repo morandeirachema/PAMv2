@@ -1626,7 +1626,14 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 		if rec != nil {
 			_, _ = io.WriteString(rec, "$ "+m.Command+"\r\n")
 		}
-		p.audit(ctx, actor, "ssh.exec", fmt.Sprintf("target:%s cred_user:%s via:proxy cmd:%s", target.Name, cred.Username, auditCmd(m.Command)))
+		// The command runs only on the record (PAMv2's Phase 6), as an agent's
+		// call does: no row, no forward.
+		if err := p.auditErr(ctx, actor, "ssh.exec", fmt.Sprintf("target:%s cred_user:%s via:proxy cmd:%s", target.Name, cred.Username, auditCmd(m.Command))); err != nil {
+			if rec != nil {
+				_, _ = io.WriteString(rec, "PAMv2: audit log unavailable; command not run\r\n")
+			}
+			return false // do not forward the exec request upstream
+		}
 		return true
 	}
 	// File-transfer control (Phase 32): SFTP rides an SSH "subsystem" channel. The
@@ -2372,11 +2379,12 @@ func (p *Proxy) winrmShellLoop(ctx context.Context, ch ssh.Channel, out io.Write
 	}
 }
 
-// winrmRun executes one WinRM command, durably audits it, and only then streams
-// its output through out (client + recording + live hub), returning the remote
-// exit code. If the audit store is unavailable the output is withheld — the
-// fail-closed contract the REST WinRM endpoint has always had. In observer mode
-// it refuses to run.
+// winrmRun records the credential's use, executes one WinRM command, durably
+// audits it, and only then streams its output through out (client + recording
+// + live hub), returning the remote exit code. If the audit store is
+// unavailable before the run, the command does not run; after it, the output
+// is withheld — the fail-closed contract of the REST WinRM endpoint. In
+// observer mode it refuses to run.
 func (p *Proxy) winrmRun(ctx context.Context, out io.Writer, target *store.Target, cred *store.Credential, secret, actor string, observe bool, command string, rs *restrict.Set, killSession func()) int {
 	// Echo the command into the recording (WinRM output doesn't echo the input the
 	// way an interactive SSH shell does) so the .cast is a faithful record of what
@@ -2405,6 +2413,14 @@ func (p *Proxy) winrmRun(ctx context.Context, out io.Writer, target *store.Targe
 			}
 			return 1
 		}
+	}
+	// Each command presents the credential to the host again: that use is on
+	// the record before it runs, or it does not run (PAMv2's Phase 6), as the
+	// REST WinRM endpoint writes it (recordUse).
+	if err := p.auditErr(ctx, actor, "credential.use",
+		fmt.Sprintf("credential:%d target:%s cred_user:%s op:winrm via:proxy", cred.ID, target.Name, cred.Username)); err != nil {
+		fmt.Fprint(out, "PAMv2: audit log unavailable; command not run\r\n")
+		return 1
 	}
 	res, err := p.winrm.Run(ctx, target.Host, target.Port, cred.Username, secret, command)
 	if err != nil {

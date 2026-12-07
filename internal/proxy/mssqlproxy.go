@@ -662,6 +662,10 @@ func (m *MSSQLProxy) relay(ctx context.Context, client *tds.Conn, up *upstreamMS
 			touch() // any client packet is operator activity (Phase 240 idle timeout)
 			switch typ {
 			case tds.PacketSQLBatch, tds.PacketRPC:
+				// tell answers the operator's client in this request's encoding.
+				tell := func(msg string) {
+					_ = sendClient(tds.PacketTabularResult, tds.Refusal(mssqlErrPolicy, 16, msg, typ, tds72))
+				}
 				reqs, perr := parseTDSRequest(typ, data)
 				if perr != nil {
 					// Unreadable. With a command guard configured this must be
@@ -676,8 +680,8 @@ func (m *MSSQLProxy) relay(ctx context.Context, client *tds.Conn, up *upstreamMS
 							"PAMv2: request could not be parsed for policy inspection", typ, tds72))
 						continue
 					}
-					if sqlRecordQuery(ctx, &m.listener, &m.pol, rec, actor, target, "[unparsed "+tdsKind(typ)+" request]", sid) {
-						return // recording cap reached: end the session, do not run it unrecorded
+					if sqlRecordQuery(ctx, &m.listener, &m.pol, rec, actor, target, "[unparsed "+tdsKind(typ)+" request]", sid, tell) {
+						return // recording cap reached or no record: end the session, do not run it unrecorded
 					}
 					break
 				}
@@ -691,7 +695,7 @@ func (m *MSSQLProxy) relay(ctx context.Context, client *tds.Conn, up *upstreamMS
 				}
 				capped := false
 				for _, req := range reqs {
-					if sqlRecordQuery(ctx, &m.listener, &m.pol, rec, actor, target, req.AuditText, sid) {
+					if sqlRecordQuery(ctx, &m.listener, &m.pol, rec, actor, target, req.AuditText, sid, tell) {
 						capped = true
 						break
 					}

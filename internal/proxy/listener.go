@@ -168,10 +168,17 @@ func (l *listener) Addr() net.Addr {
 // audit appends an audit event, defaulting an empty actor to the proxy's
 // component name and logging (rather than returning) any append failure.
 func (l *listener) audit(ctx context.Context, actor, action, detail string) {
+	_ = l.auditErr(ctx, actor, action, detail)
+}
+
+// auditErr is audit that reports the store error, for a row the action waits
+// on: a statement is forwarded only once its record is written (PAMv2's
+// Phase 6).
+func (l *listener) auditErr(ctx context.Context, actor, action, detail string) error {
 	if actor == "" {
 		actor = l.component
 	}
-	appendAudit(ctx, l.store, l.log, actor, action, detail)
+	return appendAuditErr(ctx, l.store, l.log, actor, action, detail)
 }
 
 // auditClosing writes a session-teardown audit event that must survive graceful
