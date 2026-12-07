@@ -51,7 +51,7 @@ func newDoorServer(t *testing.T, opts api.Options) (*httptest.Server, store.Stor
 // when credID is not nil.
 func grantTo(t *testing.T, srv *httptest.Server, targetID int64, agent string, credID *int64) {
 	t.Helper()
-	body := map[string]any{"subject_type": "user", "subject": agent}
+	body := map[string]any{"subject_type": "agent", "subject": agent}
 	if credID != nil {
 		body["credential_id"] = *credID
 	}

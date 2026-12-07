@@ -616,6 +616,18 @@ const GrantSubjectAgent = "agent"
 // IsDeny reports whether the grant refuses rather than admits.
 func (g TargetGrant) IsDeny() bool { return g.Effect == GrantDeny }
 
+// ForAgents reports whether only an AI agent can hold the grant: one to an
+// agent by name, or to the role agent (PAMv2's Phase 5). Such a grant admits
+// agents and never gates a target for a person, so granting an agent a target
+// people reach openly leaves it open to them.
+func (g TargetGrant) ForAgents() bool { return GrantForAgents(g.SubjectType, g.Subject) }
+
+// GrantForAgents is ForAgents for a subject type and subject; "agent" is the
+// role's name (auth.RoleAgent), which this package cannot import.
+func GrantForAgents(subjectType, subject string) bool {
+	return subjectType == GrantSubjectAgent || (subjectType == "role" && subject == "agent")
+}
+
 // CoversCredential reports whether the grant applies to a request about
 // credID (Phase 252): an unscoped grant covers every credential on its
 // target, a scoped one only its own. A nil credID is a request about the
@@ -752,7 +764,7 @@ type GrantSubject struct {
 type SubjectGrant struct {
 	TargetID    int64  `json:"target_id"`
 	TargetName  string `json:"target_name"`
-	SubjectType string `json:"subject_type"` // user | role
+	SubjectType string `json:"subject_type"` // user | role | agent
 	Subject     string `json:"subject"`
 	Via         string `json:"via"` // grant | safe
 	// SafeID is the safe the grant came through, set only when Via is

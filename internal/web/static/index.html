@@ -2232,8 +2232,8 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
 Grant access to target <span class="white">${esc(targetName(grantsTarget))}</span>.
 
 <form id="f-add" class="indent">
-<label>Subject type  . . . :  <select name="subject_type"><option>role</option><option>user</option></select>   <span class="cyan">role, user</span></label>
-<label>Subject . . . . . . :  <input name="subject" size="24" required autofocus>   <span class="cyan">a role (admin/user/…) or a username</span></label>
+<label>Subject type  . . . :  <select name="subject_type"><option>role</option><option>user</option><option>agent</option></select>   <span class="cyan">role, user, agent</span></label>
+<label>Subject . . . . . . :  <input name="subject" size="24" required autofocus>   <span class="cyan">a role (admin/user/…), a username or an AI agent's name</span></label>
 <label>Credential  . . . . :  <select name="credential_id"><option value="">(whole target)</option>${grantCreds.map((c) => `<option value="${esc(c.id)}">${esc(c.username)}</option>`).join("")}</select>   <span class="cyan">scope to ONE credential (Phase 252); other credentials stay refused</span></label>
 <label>Expires . . . . . . :  <input name="expires_at" type="datetime-local" size="20">   <span class="cyan">blank = no end date (local time)</span></label>
 <label>Time frame  . . . . :  <input name="time_frame" size="36" placeholder="Mon-Fri 08:00-18:00 Europe/Madrid">   <span class="cyan">blank = any time</span></label>

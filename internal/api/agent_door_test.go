@@ -73,7 +73,7 @@ func TestTheAgentDoorKeepsTheServersGates(t *testing.T) {
 
 	// A grant to the agent's name reaches; another agent's does not.
 	tid := targetID(t, srv, "win-door")
-	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/grants", tid), testAPIKey, map[string]any{"subject_type": "user", "subject": "bot"}); code != http.StatusCreated {
+	if code, d := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/grants", tid), testAPIKey, map[string]any{"subject_type": "agent", "subject": "bot"}); code != http.StatusCreated {
 		t.Fatalf("grant: %d %s", code, d)
 	}
 	if ok, err := door.Reaches(ctx, "bot", "win-door"); err != nil || !ok {

@@ -67,11 +67,11 @@ func agentPrincipal(agent string) *auth.Principal {
 // agent may reach. A target it may not reach is not told apart from one
 // that does not exist, as on this server's own agent door.
 //
-// Only a grant reaches: one that names the agent, or the agent role. A
-// target with no grant at all is open to anyone this server lets connect
-// unless PAM_REQUIRE_TARGET_GRANT says otherwise, and was to this server's
-// own agents; through the agent broker it is not, whatever that setting
-// says, because there no grant means invisible and unreachable.
+// Only a grant reaches: one that names the agent (subject type agent), or
+// the agent role. A target with no grant at all is open to anyone this
+// server lets connect unless PAM_REQUIRE_TARGET_GRANT says otherwise; to an
+// agent it never is (auth), because in the agent broker no grant means
+// invisible and unreachable.
 func (d *AgentDoor) Reaches(ctx context.Context, agent, name string) (bool, error) {
 	t, err := d.s.findTarget(ctx, name)
 	if err != nil || t == nil {
@@ -106,6 +106,61 @@ func (d *AgentDoor) Targets(ctx context.Context, agent string) ([]map[string]any
 		out = append(out, map[string]any{"name": rc.Target.Name, "kind": kind, "host": rc.Target.Host, "port": rc.Target.Port})
 	}
 	return out, nil
+}
+
+// Admission is what the server's gates admit an agent to on one of its
+// targets: the target, and the credentials there the agent may use, in id
+// order, each one past the vendor contract its login account needs.
+type Admission struct {
+	Target      *store.Target
+	Credentials []store.Credential
+}
+
+// Admit applies to the agent and the target of that name every gate this
+// server puts on a target or a credential for an agent (PAMv2's Phase 5):
+// grants and safes (only a grant naming the agent or its role reaches), the
+// protocol policy, an access request or a typed reason, which only a person's
+// approval of the call stands in for (approvedBy, "" when nobody approved
+// it), credential-scoped grants, and vendor contracts. A one-time access
+// request is spent by the admission. It is the door the agent broker's tools
+// ask before they open a credential on a target this server holds.
+func (d *AgentDoor) Admit(ctx context.Context, agent, name, approvedBy string) (*Admission, error) {
+	p := agentPrincipal(agent)
+	ctx = withPrincipal(ctx, p)
+	if approvedBy != "" {
+		ctx = withApprovedByAPerson(ctx)
+	}
+	target, err := d.s.authorizeAgentTarget(ctx, p, name, "")
+	if err != nil {
+		return nil, err
+	}
+	creds, err := d.s.store.ListCredentials(ctx, target.ID, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	var refusal error
+	adm := &Admission{Target: target}
+	for _, c := range store.LoginCredentials(creds) { // never a vaulted file or a TOTP seed
+		ok, err := d.s.agentCanUseCredential(ctx, p, target, &c.ID, auth.ActionUse)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if err := d.s.vendorGateAgent(ctx, p, target, c.Username); err != nil {
+			refusal = err
+			continue
+		}
+		adm.Credentials = append(adm.Credentials, c)
+	}
+	if len(adm.Credentials) == 0 {
+		if refusal != nil {
+			return nil, refusal
+		}
+		return nil, fmt.Errorf("agent not authorized for any credential on target %q", name)
+	}
+	return adm, nil
 }
 
 // Exec runs one of this door's tools for the agent. approvedBy is the person

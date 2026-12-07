@@ -305,16 +305,22 @@ func canAccess(p *Principal, grants []store.TargetGrant, credID *int64, safeScop
 	// Only ALLOW rows gate. A deny row subtracts one subject's access; it must
 	// never convert an open target into a gated one, which would let "exclude
 	// the contractors from prod" quietly close prod to everybody (Phase 250).
+	// Nor does a grant only an agent can hold gate a person (PAMv2's Phase 5):
+	// granting an agent a target people reach openly leaves it open to them.
+	agent := p.IsAgent()
 	gating := 0
 	for _, g := range grants {
-		if !g.IsDeny() {
+		if !g.IsDeny() && (agent || !g.ForAgents()) {
 			gating++
 		}
 	}
 	if gating == 0 {
 		// Safe-scoped but no members ⇒ closed (containment), always. An UNGATED
-		// target is open or closed depending on what the deployment decided.
-		if safeScoped || ungated == UngatedDeny {
+		// target is open or closed depending on what the deployment decided,
+		// for a person; an agent reaches only what a grant names, whatever the
+		// deployment decided (PAMv2's Phase 5: in the agent broker no grant
+		// means invisible).
+		if safeScoped || ungated == UngatedDeny || agent {
 			return false
 		}
 		return true
@@ -370,11 +376,15 @@ func (p *Principal) PersonalOverrideUsed(personal bool) bool {
 
 // SubjectMatches reports whether p matches an authorization subject: a "user"
 // with p's name, or a "role" that p holds (any of its effective roles). Shared
-// by target grants and safe membership (Phase 17).
+// by target grants and safe membership (Phase 17). An AI agent is matched by
+// an "agent" subject with its name and never by a "user" one, so a person and
+// an agent of the same name hold nothing of each other's (PAMv2's Phase 5).
 func SubjectMatches(p *Principal, subjectType, subject string) bool {
 	switch subjectType {
+	case store.GrantSubjectAgent:
+		return p.IsAgent() && subject == p.Name
 	case "user":
-		return subject == p.Name
+		return !p.IsAgent() && subject == p.Name
 	case "role":
 		for _, r := range p.effectiveRoles() {
 			if subject == string(r) {
@@ -706,6 +716,20 @@ func (p *Principal) RoleNames() []string {
 		out = append(out, string(r))
 	}
 	return out
+}
+
+// IsAgent reports whether p is an AI agent: the role agent, which no person
+// holds and an agent holds alone.
+func (p *Principal) IsAgent() bool {
+	if p == nil {
+		return false
+	}
+	for _, r := range p.effectiveRoles() {
+		if r == RoleAgent {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Principal) effectiveRoles() []Role {

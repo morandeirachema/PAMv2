@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -367,7 +368,16 @@ type grantIn struct {
 	// Rights narrows the target's sub-protocol set for this subject (Phase
 	// 270); empty is the target's own set.
 	Rights string `json:"rights,omitempty"`
+	// Justification and Namespaces belong to a grant to an AI agent (subject
+	// type "agent", PAMv2's Phase 5): why it was given, and the Kubernetes
+	// namespaces it reaches on a kubernetes target.
+	Justification string   `json:"justification,omitempty"`
+	Namespaces    []string `json:"namespaces,omitempty"`
 }
+
+// agentNameRe is an agent's name, as the agent broker makes one: it is part
+// of an upstream tool's name (<target>__<tool>), so no underscore.
+var agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // validGrantLifetime checks a grant's or membership's optional bounds (Phase
 // 240), writing the 422 itself. It returns the trimmed frame text.
@@ -408,12 +418,27 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case in.SubjectType != "user" && in.SubjectType != "role":
-		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user" or "role"`)
+	case in.SubjectType != "user" && in.SubjectType != "role" && in.SubjectType != store.GrantSubjectAgent:
+		writeError(w, http.StatusUnprocessableEntity, `subject_type must be "user", "role" or "agent"`)
 		return
 	case validName(in.Subject) != nil:
 		writeError(w, http.StatusUnprocessableEntity, "subject "+validName(in.Subject).Error())
 		return
+	case in.SubjectType == store.GrantSubjectAgent && !agentNameRe.MatchString(in.Subject):
+		writeError(w, http.StatusUnprocessableEntity, "an agent's name is lower-case letters, digits and hyphens, 63 at most")
+		return
+	case in.SubjectType != store.GrantSubjectAgent && (in.Justification != "" || len(in.Namespaces) > 0):
+		writeError(w, http.StatusUnprocessableEntity, "justification and namespaces belong to a grant to an agent")
+		return
+	case len(in.Justification) > 500:
+		writeError(w, http.StatusUnprocessableEntity, "justification is 500 characters at most")
+		return
+	}
+	for _, ns := range in.Namespaces {
+		if validName(ns) != nil {
+			writeError(w, http.StatusUnprocessableEntity, "namespace "+validName(ns).Error())
+			return
+		}
 	}
 	if in.SubjectType == "role" {
 		if _, err := auth.ParseGrantRole(in.Subject); err != nil {
@@ -447,7 +472,8 @@ func (s *Server) createTargetGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "rights: "+err.Error())
 		return
 	}
-	g := store.TargetGrant{TargetID: id, CredentialID: in.CredentialID, SubjectType: in.SubjectType, Subject: in.Subject, CreatedBy: actorFrom(r.Context()), ExpiresAt: in.ExpiresAt, TimeFrame: frame, Rights: rights}
+	g := store.TargetGrant{TargetID: id, CredentialID: in.CredentialID, SubjectType: in.SubjectType, Subject: in.Subject, CreatedBy: actorFrom(r.Context()), ExpiresAt: in.ExpiresAt, TimeFrame: frame, Rights: rights,
+		Justification: in.Justification, Namespaces: in.Namespaces}
 	if err := s.store.CreateTargetGrant(r.Context(), &g); err != nil {
 		storeError(w, err)
 		return

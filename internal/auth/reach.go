@@ -81,7 +81,13 @@ func GrantSubjects(p *Principal) []store.GrantSubject {
 	}
 	roles := p.effectiveRoles()
 	out := make([]store.GrantSubject, 0, len(roles)+1)
-	out = append(out, store.GrantSubject{Type: "user", Name: p.Name})
+	// An agent is named by an "agent" subject, a person by a "user" one
+	// (SubjectMatches).
+	self := "user"
+	if p.IsAgent() {
+		self = store.GrantSubjectAgent
+	}
+	out = append(out, store.GrantSubject{Type: self, Name: p.Name})
 	for _, r := range roles {
 		out = append(out, store.GrantSubject{Type: "role", Name: string(r)})
 	}
@@ -181,6 +187,10 @@ func ReachableTargets(ctx context.Context, st ReachStore, p *Principal, ungated 
 			break
 		}
 	}
+	// An agent reaches exactly what a grant names it in (canAccess): never an
+	// open target, and gatedIDs, which says what is gated for a person, does
+	// not count the grants only an agent can hold.
+	agent := p.IsAgent()
 	out := make([]Reach, 0, len(targets))
 	for i := range targets {
 		t := targets[i]
@@ -200,7 +210,7 @@ func ReachableTargets(ctx context.Context, st ReachStore, p *Principal, ungated 
 			out = append(out, Reach{Target: t, Via: ReachViaUnlimited})
 			continue
 		}
-		if _, ok := gated[t.ID]; !ok {
+		if _, ok := gated[t.ID]; !ok && !agent {
 			// Safe-scoped-but-no-members ⇒ closed (containment). An UNGATED target
 			// is open or closed by deployment policy, exactly as CanConnectTarget
 			// reads it — the two must agree or this review stops describing the
@@ -277,7 +287,7 @@ func bestGrant(gs []store.SubjectGrant) (store.SubjectGrant, bool) {
 		if g.Via != store.GrantViaGrant {
 			n += 2
 		}
-		if g.SubjectType != "user" {
+		if g.SubjectType != "user" && g.SubjectType != store.GrantSubjectAgent {
 			n++
 		}
 		return n
