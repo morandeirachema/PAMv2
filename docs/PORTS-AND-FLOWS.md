@@ -5,7 +5,7 @@
 > groups, NetworkPolicies and OT segmentation. The *what and why* of each
 > protocol and cipher lives in [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.1.
 
 Legend: ✅ implemented · 🔷 planned (roadmap phase noted). All ports are TCP
 unless stated. `pam-server` is a single binary exposing the portal/API and the

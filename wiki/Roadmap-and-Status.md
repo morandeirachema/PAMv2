@@ -6,8 +6,8 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 7 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 to 7 are on `main`
-and reach a release with the next tag.
+**Phase 7 of 7 has shipped.** Phase 1 shipped as release v0.1.0, and Phases 2 to 7 as
+release v0.1.1.
 
 | What you can rely on | What is not there yet |
 |---|---|
@@ -15,16 +15,15 @@ and reach a release with the next tag.
 | One CI runs every test suite, boots the one image with the agent broker on, and checks one set of manifests | |
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
-| One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
+| One tag releases PAMv2, signed and attested: v0.1.1 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Each program does everything it did before the merge | |
 | In `pam-server`, one inventory: the agent broker's targets, credentials and grants are the server's | |
 | One audit trail, chained always: in `pam-server` both programs' rows, one SIEM stream, one signed export | |
 | Both git histories and all 159 predecessor release tags are preserved | |
 
-Both programs are at **v0.1.0**: images `ghcr.io/morandeirachema/pamv2` and
-`ghcr.io/morandeirachema/pamv2-broker`, the agent broker's binary `pam-broker`, the chart and the
-Kubernetes objects named for PAMv2. It is the last release with `pam-broker` and its image:
-since Phase 7 the agent broker is part of `pam-server` and of its image. The
+PAMv2 is at **v0.1.1**: the image `ghcr.io/morandeirachema/pamv2`, with the agent broker in it,
+and the chart and the Kubernetes objects named for PAMv2. v0.1.0 was the last release with the
+agent broker's binary, `pam-broker`, and its image, `ghcr.io/morandeirachema/pamv2-broker`. The
 [changelog](https://github.com/morandeirachema/PAMv2/blob/main/CHANGELOG.md) records the digests.
 
 ## The phases

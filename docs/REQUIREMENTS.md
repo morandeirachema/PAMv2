@@ -2,7 +2,7 @@
 
 > **Living document.** Update when a version floor, port, or resource spec changes.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
 
 > ⚠️ **Alpha · for learning purposes. Not production, not externally audited.** These are the
 > specs to *run* PAMv2 in Docker and Kubernetes, plus rough sizing. Validate

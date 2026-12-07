@@ -3,7 +3,7 @@
 > **Living document.** Update whenever the RDP path (guacd handshake, the tunnel
 > prelude, the token endpoint, or the in-portal viewer) changes.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.1.
 
 This is the procedure to verify PAMv2's **RDP function** end to end: an operator
 opens an RDP target from the 5250 portal, the credential is injected server-side

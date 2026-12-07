@@ -50,7 +50,7 @@ español.
   completas en este repositorio.
 - **Estado.** La fase 7 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
-  agentes, una auditoría, un programa. La última versión es la v0.1.0, los dos programas desde una sola
+  agentes, una auditoría, un programa. La última versión es la v0.1.1, el programa único, desde una sola
   etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md)); las fases 2 a 6 llegan a una
   versión con la próxima etiqueta. `pam-server` es el único binario, y ejecuta el bróker de
   agentes en su proceso cuando se le da el archivo de política del bróker.
@@ -155,8 +155,8 @@ Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 Para que nadie lo dé por hecho:
 
-- La v0.1.0 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
-  decisión del mantenedor. La v0.1.0 es también la última
+- La v0.1.1 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
+  decisión del mantenedor. La v0.1.0 fue la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).
 - El bróker de agentes propio del servidor, más pequeño y anterior a la fusión, ya no existe:

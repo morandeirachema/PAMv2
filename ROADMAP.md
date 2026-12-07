@@ -836,6 +836,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Release v0.1.1**: Phases 2 to 7, the one program. |
 | 2026-12-07 | **Phase 7 shipped.** Step 5: `agentbroker/` is gone; its documents are in `docs/`, its examples in `deploy/`, its map in `CLAUDE.md`. "Where it starts" is one column. On 2026-12-04 it measured two: the server (`pam-server`) came from PAMv1 v0.0.82, lived at the repository root, had about 86,000 lines of Go without tests, `v2:` vault tokens, 47 tables and 75 migrations, a 5250 console and the image `ghcr.io/morandeirachema/pamv1:0.0.82`, signed; the agent broker (`pamvmcp`) came from PAMvMCP v0.1.70, lived in `agentbroker/`, had about 52,000 lines, `v1:` tokens (one master key), 33 tables and 41 migrations, a different 5250 console and no published image. |
 | 2026-12-07 | Phase 7, step 4: one binary (`pam-broker`, its image and its manifests retired; `program.Run` only in `pam-server`; CI's `broker-*` jobs folded into the module's; the server refuses the agent broker's tables in its default schema). |
 | 2026-12-07 | Phase 7, step 3: one console (`/agents/` on `pam-server`'s listener, `program.Options.Mount`, the agent broker's listener the agents' door alone). |
