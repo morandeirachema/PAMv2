@@ -66,6 +66,9 @@ func TestVaultTokensTakesNoLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer locker.Close(ctx)
+	if _, err := locker.Exec(ctx, "SET search_path TO "+pgstore.DefaultSchema); err != nil {
+		t.Fatal(err)
+	}
 	tx, err := locker.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

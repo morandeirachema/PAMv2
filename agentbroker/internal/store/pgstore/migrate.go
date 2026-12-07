@@ -40,8 +40,13 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 	defer func() { _, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrationLock) }()
 
 	// The schema is created under the lock: two replicas racing CREATE SCHEMA
-	// IF NOT EXISTS can still collide on PostgreSQL's catalog.
+	// IF NOT EXISTS can still collide on PostgreSQL's catalog. A database
+	// written before PAMv2's Phase 3, step 2 first has its tables moved there.
+	// An empty schema is a test's database as it was before (OpenLegacy).
 	if schema != "" {
+		if err := leaveDefaultSchema(ctx, conn, schema); err != nil {
+			return err
+		}
 		if _, err := conn.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
 			return fmt.Errorf("pgstore: create schema %s: %w", schema, err)
 		}

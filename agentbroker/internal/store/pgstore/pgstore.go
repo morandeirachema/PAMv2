@@ -28,23 +28,29 @@ type Store struct {
 // Open connects, pings and migrates.
 func Open(ctx context.Context, url string) (*Store, error) { return OpenIn(ctx, url, "") }
 
-// OpenIn is Open inside the PostgreSQL schema named, created if it is missing
-// (PAMv2's Phase 3: the agent broker can live in a schema of the server's
-// database, so both programs run against one database before their tables
-// merge). Every pooled connection's search_path is that schema alone, so every
-// unqualified name resolves there, the migrations' included, and none to the
-// server's tables beside it. An empty schema is the database's default, as Open.
+// DefaultSchema is where the agent broker's tables live unless
+// PAM_DATABASE_SCHEMA names another (PAMv2's Phase 3, step 2): out of the
+// database's default schema, public, where the tables both programs share go.
+const DefaultSchema = "broker"
+
+// OpenIn is Open inside the PostgreSQL schema named, DefaultSchema when it is
+// empty, created if it is missing; a database written before PAMv2's Phase 3,
+// step 2 has its tables moved there first (leaveDefaultSchema). Every pooled
+// connection's search_path is that schema alone, so every unqualified name
+// resolves there, the migrations' included, and none to the server's tables
+// in the same database.
 func OpenIn(ctx context.Context, url, schema string) (*Store, error) {
+	if schema == "" {
+		schema = DefaultSchema
+	}
+	if !ValidSchema(schema) {
+		return nil, fmt.Errorf("pgstore: %q is not a schema name this store uses", schema)
+	}
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: %w", err)
 	}
-	if schema != "" {
-		if !ValidSchema(schema) {
-			return nil, fmt.Errorf("pgstore: %q is not a schema name this store uses", schema)
-		}
-		cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: %w", err)
@@ -64,9 +70,10 @@ func OpenIn(ctx context.Context, url, schema string) (*Store, error) {
 // PostgreSQL folds an unquoted name, and never one of PostgreSQL's own.
 var schemaName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 
-// ValidSchema reports whether name is a schema OpenIn accepts.
+// ValidSchema reports whether name is a schema OpenIn accepts: not public,
+// where the shared tables go, and not one of PostgreSQL's own.
 func ValidSchema(name string) bool {
-	return schemaName.MatchString(name) && !strings.HasPrefix(name, "pg_") && name != "information_schema"
+	return schemaName.MatchString(name) && !strings.HasPrefix(name, "pg_") && name != "information_schema" && name != "public"
 }
 
 // Close releases the pool.
