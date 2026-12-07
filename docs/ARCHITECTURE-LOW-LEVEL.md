@@ -114,7 +114,10 @@ Both programs use this package since PAMv2's Phase 2. `ReadsV1(masterKey)` retur
 also opens the agent broker's older `v1:` tokens (the same envelope, its data key wrapped under
 `PAM_MASTER_KEY` with the AAD `pamvmcp-dek`) and never writes one; `IsCurrent` tells a re-wrap
 which tokens to convert, and `vaulttest.SealV1` seals them for tests. `KEKOptionsFromEnv(prefix)`
-reads `PAM_<prefix>KEK_*` and `PAM_<prefix>MASTER_KEY` for both programs' rotations.
+reads `PAM_<prefix>KEK_*` and `PAM_<prefix>MASTER_KEY` for both programs' rotations. Since
+PAMv2's Phase 3 the agent broker's keys under custody live in this program's `key_material`,
+sealed under the same `KeyMaterialAAD`, so `-rotate-kek` re-seals them with the server's; the
+agent broker runs `pgstore.Migrate`, the server's migrations, before its own.
 
 The **KEK is pluggable** (`KEK` interface, `NewKEK(KEKOptions)`):
 
@@ -1435,6 +1438,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 3: `pgstore.Migrate`; `key_material` holds the agent broker's keys too. |
 | 2026-12-07 | Phase 2: `vault` serves both programs; `ReadsV1`, `IsCurrent`, `KEKOptionsFromEnv` and the test-only `vaulttest`. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
