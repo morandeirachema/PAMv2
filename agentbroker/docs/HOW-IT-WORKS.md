@@ -1171,7 +1171,7 @@ the one before it with no row between them.
 
 ### 12.5 Streaming to a SIEM (`internal/agents/siem`)
 
-The primary trail, mapped to OCSF (`internal/agents/ocsf`: an API Activity, or a Detection Finding for
+The primary trail, mapped to OCSF (`internal/ocsf`, both programs' one mapping since PAMv2's Phase 6, through `siem.OCSF`: an API Activity, or a Detection Finding for
 refusal-shaped events), shipped in batches to one sink: an HTTPS collector (NDJSON) or syslog
 over TLS. It never sits in a request's path: it runs on its own goroutine, and a SIEM that is
 down stops the cursor, not the broker.

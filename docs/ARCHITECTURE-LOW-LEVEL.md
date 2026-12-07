@@ -62,7 +62,7 @@ internal/
   banner/      # the login banner and the session (recording-consent) notice, per language
   auditfwd/    # continuous audit→SIEM forwarder (RFC 5424 syslog / CEF, durable cursor)
   auditfmt/    # formats untrusted values for `key:value` audit details (truncate, quote, escape) so input cannot forge fields
-  ocsf/        # maps the audit trail to OCSF for SIEM export: API Activity 6003, Detection Finding 2004
+    ocsf/        # maps both programs' audit trails to OCSF (PAMv2's Phase 6: one mapping): API Activity 6003, Detection Finding 2004
   ratelimit/   # shared per-key fixed-window limiter (API auth, proxies, broker)
   conjur/      # CyberArk Conjur bootstrap-secret sourcing at startup
   ticket/      # ITSM/ticketing gate — regex + webhook ticket validation
@@ -1456,6 +1456,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 2: `ocsf` is both programs' (`Map`, `MapAll`, `IsFinding`, `Record`, `Product`); schema 1.3.0. |
 | 2026-12-07 | Phase 6, step 1: `auditchain` is the one library; the server's copy is `auditchain/legacy` (verify only, and the primary trail's checkpoint). |
 | 2026-12-07 | Phase 5, step 5c: `AdmitIDs`, `UsableIDs`; `ListAgentGrants`, `DeleteAgentGrant`; migration `0080`. |
 | 2026-12-07 | Phase 5, step 5b: grants of subject type `agent` match agents alone and gate no person; `AgentDoor.Admit`. |

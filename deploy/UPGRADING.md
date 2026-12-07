@@ -348,3 +348,20 @@ server's process when its policy file is set (`PAM_POLICY_FILE`, on
   `agent`) or to the role `agent`, its safe, label rules, and every gate the server puts on a
   credential. A target or credential either console makes is one row, which the other sees.
 
+## Phase 6, step 2: one OCSF mapping
+
+Both programs' OCSF output now comes from one mapping. Each keeps the product and vendor names it
+sent (`PAMv1` for the server, `PAMvMCP` for the agent broker). Rules in a SIEM that read these
+fields may need a look:
+
+- **The agent broker's events** (its SIEM stream and `GET /api/audit/ocsf`):
+  - `message` is the event's detail; the action is `metadata.labels[0]`, and `api.operation` or
+    `finding_info.title`. `api.request.data` and `unmapped.detail` are gone: the detail is in
+    `message`, and in `finding_info.desc` for a finding.
+  - Severity is graded as the server grades it, and `status_id` and `actor.user.type_id` are new.
+  - An action whose verb says nothing is activity 99 (Other), not 3 (Update).
+  - `broker.tool_call.pending_approval` is routine API Activity, not a Detection Finding.
+- **The server's events** (its stream, `GET /api/audit/ocsf`):
+  - `metadata.version` is `1.3.0`, and `metadata.logged_time` and `finding_info.desc` are new.
+  - An action ending in `.refused` or `.blocked` is a Detection Finding.
+

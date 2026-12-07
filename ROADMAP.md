@@ -416,7 +416,8 @@ name nothing of the server's.
    `internal` rule forbade. `pam-broker` builds from them as before; `agentbroker/` keeps the
    program, its deployment and its documents. CI keeps each tree's gates, now by path (the
    server's `test` job and its `gosec` leave `internal/agents/` to the agent broker's jobs), and
-   the server's source scans (`archgen`, the reserved actors, the OCSF refusal classes) leave it
+      the server's source scans (`archgen`, the reserved actors, the OCSF refusal classes, which read
+   both trees since Phase 6's second step) leave it
    to the agent broker's own until Phase 6.
 2. **`pam-server` serves the agent broker** (done, 2026-12-07). The agent broker's wiring moved
    out of its `main` into `internal/agents/program` (`Run`: the vault, the store, the chain's
@@ -567,9 +568,18 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
    before the move (`TestTheChainFormatHolds`, `TestTheOldBrokerChainFormatHolds`). As built:
    the in-chain checkpoints and the primary trail's chain join the library with the one trail
    (step 3), where something writes them; until then nothing would.
-2. **One vocabulary and one mapping.** Both programs' action names in one list, without
-   collisions, and one OCSF mapping (`internal/ocsf`) that classifies both; the agent broker's
-   mapping is deleted.
+2. **One vocabulary and one mapping** (done, 2026-12-07). The two vocabularies share twelve
+   names (`audit.export`, `command.blocked`, `grant.expired`, `ssh.cert_issued` and the brokered
+   tool calls' and approvals' outcomes), and each means the same in both: no name collides. One
+   OCSF mapping (`internal/ocsf`: `Map`, `MapAll`, `IsFinding` over a `Record` and a `Product`)
+   classifies both with the union of their rules, the agent broker's exact findings and
+   activities and its `.refused` and `.blocked` suffixes included; the agent broker's mapping is
+   deleted, and its stream and export render through the one (`siem.OCSF`). Each program keeps
+   the product and vendor names it sent; the shape is the server's, with `logged_time` and a
+   finding's `desc`, at schema 1.3.0. One decision the two disagreed on: a call waiting on a
+   person is routine activity, as the server wrote it down, not a finding. The source scans that
+   hold the mapping to the code (`TestFindingExactActionsAreEmittable`,
+   `TestRefusalShapedActionsAreClassified`) read both trees.
 3. **One trail.** `public.audit_events` takes the agent broker's chain columns (`on_behalf_of`,
    `scope`, the run columns) and is chained always, its keys in shared custody; in `pam-server`
    the agent broker writes its records there (its primary rows and its chain's are one row now),
@@ -660,6 +670,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 2: one OCSF mapping for both programs (`internal/ocsf`); the agent broker's is deleted; the vocabularies share twelve names and no collision. |
 | 2026-12-07 | Phase 6, step 1: one chain library (`internal/auditchain`, the agent broker's), the server's old copy a verifier (`auditchain/legacy`), each format pinned. |
 | 2026-12-07 | **Phase 6 planned in steps** from both programs' code: one chain library, one vocabulary and mapping, one trail (the trails written before stay as they are, verifiable, and the one trail starts from their signed heads), one stream and one export. |
 | 2026-12-07 | **Phase 5 shipped.** Step 5c: in `pam-server` the inventory is one (`inventory.Over`, `MoveInventory`), under the server's gates; `pam-broker` alone keeps its own until Phase 7. |
