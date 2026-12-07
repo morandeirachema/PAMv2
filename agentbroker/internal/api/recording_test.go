@@ -383,7 +383,7 @@ func TestSessionRecordingPostgres(t *testing.T) {
 	}
 	// Nothing readable rests in the table.
 	var plain int
-	if err := conn.QueryRow(ctx, `SELECT count(*) FROM call_results WHERE sealed LIKE '%web-01%' OR sealed NOT LIKE 'v1:%'`).Scan(&plain); err != nil || plain != 0 {
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM call_results WHERE sealed LIKE '%web-01%' OR sealed NOT LIKE 'v2:%'`).Scan(&plain); err != nil || plain != 0 {
 		t.Fatalf("plaintext at rest: %d %v", plain, err)
 	}
 	// Moved to another run by SQL: refused there, absent here.
