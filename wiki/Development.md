@@ -45,36 +45,32 @@ The suites that need a real PostgreSQL or SQL Server skip themselves unless
 
 ## Continuous integration
 
-One workflow, twelve jobs, on every push to `main` and every pull request.
+One workflow, eight jobs, on every push to `main` and every pull request.
 
 ```mermaid
 flowchart LR
-    push["Push or pull request"] --> ci{"CI: 12 jobs in parallel"}
-    ci --> s["<b>Server</b><br/>test · pgstore · pkcs11<br/>docker · manifests<br/>terraform · sops"]
-    ci --> b["<b>Agent broker</b><br/>broker-test · broker-pgstore<br/>broker-mssql · broker-image<br/>broker-manifests"]
+    push["Push or pull request"] --> ci{"CI: 8 jobs in parallel"}
+    ci --> s["<b>The module</b><br/>test · pgstore · pkcs11 · docker<br/>manifests · terraform · sops · mssql"]
     s --> ok{"All green?"}
-    b --> ok
     ok -- "yes" --> merge["Mergeable"]
     ok -- "no" --> fix["Fix and push again"]
 ```
 
 | Job | Checks |
 |---|---|
-| `test` | Formatting, `go vet`, `staticcheck`, `govulncheck`, `gosec` (for both trees), the build, the Windows cross-build of the agent, the console's JavaScript, the diagrams, fuzzing of the wire parsers, and the server's tests under the race detector |
+| `test` | Formatting, `go vet`, `staticcheck`, `govulncheck`, `gosec` (for both halves), the build, the Windows cross-build of the agent, both consoles' JavaScript, the diagrams, fuzzing of the wire parsers, and every test of the module under the race detector, with the agent broker's coverage on a line of its own |
 | `pkcs11` | The HSM key provider against SoftHSM |
-| `pgstore` | The server's store against a live PostgreSQL |
-| `docker` | Both of the server's images |
+| `pgstore` | The server's store and the agent broker's suites against a live PostgreSQL, each in a database of its own |
+| `docker` | Both images, and the main one booted with the agent broker on |
 | `manifests` | The Helm chart and the Kubernetes manifests |
 | `terraform` | Formatting and validation of both modules |
 | `sops` | That the committed example secret really is encrypted |
-| `broker-test` | The agent broker's tests under the race detector |
-| `broker-pgstore` | The agent broker's store against a live PostgreSQL |
-| `broker-mssql` | The agent broker's SQL Server leg against a live SQL Server |
-| `broker-image` | The agent broker's image: builds, answers `-version`, boots |
-| `broker-manifests` | The agent broker's Kubernetes manifests and compose file |
+| `mssql` | The agent broker's SQL Server leg against a live SQL Server |
 
-A version tag releases both programs: the release workflow builds, signs and attests the
-server's and the agent broker's images and publishes one GitHub release with their binaries.
+Until Phase 7 the agent broker had five jobs of its own (`broker-test`, `broker-pgstore`,
+`broker-mssql`, `broker-image`, `broker-manifests`). A version tag releases PAMv2: the release
+workflow builds, signs and attests the image and publishes one GitHub release with the
+binaries.
 It refuses a tag whose version the chart and the manifests do not already pin, so bump every
 pin in the release commit first. Pushing a tag is the maintainer's call.
 

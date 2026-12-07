@@ -11,8 +11,8 @@ and reach a release with the next tag.
 
 | What you can rely on | What is not there yet |
 |---|---|
-| Both programs build from one repository and one Go module | One program: they are still two, though `pam-server` can run the agent broker in its process |
-| One CI runs both test suites, both images and both sets of manifests | |
+| One binary, `pam-server`, which runs the agent broker in its process, with one configuration and one console | The agent broker's documents and deployment examples in the root's: they are still under `agentbroker/` |
+| One CI runs every test suite, boots the one image with the agent broker on, and checks one set of manifests | |
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha until Phase 7 |
@@ -23,7 +23,8 @@ and reach a release with the next tag.
 
 Both programs are at **v0.1.0**: images `ghcr.io/morandeirachema/pamv2` and
 `ghcr.io/morandeirachema/pamv2-broker`, the agent broker's binary `pam-broker`, the chart and the
-Kubernetes objects named for PAMv2. The
+Kubernetes objects named for PAMv2. It is the last release with `pam-broker` and its image:
+since Phase 7 the agent broker is part of `pam-server` and of its image. The
 [changelog](https://github.com/morandeirachema/PAMv2/blob/main/CHANGELOG.md) records the digests.
 
 ## The phases

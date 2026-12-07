@@ -60,4 +60,5 @@ phase records the problem that prompted it.
   archived.
 - **Published images.** The server's, up to 0.0.82, are under `ghcr.io/morandeirachema/pamv1`,
   signed by PAMv1's release workflow, and still verify. From v0.1.0, PAMv2's first release, both
-  programs publish under its own names, `pamv2` and `pamv2-broker`.
+  programs publish under its own names, `pamv2` and `pamv2-broker`; since Phase 7 the agent
+  broker is in `pamv2`, and v0.1.0 is the last `pamv2-broker`.

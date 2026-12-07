@@ -62,15 +62,15 @@ under failure, against an agent that is trying to get around them.
 
 ## 2. The parts
 
-One binary, `cmd/pam-broker`. Everything else is `internal/`. About 31,000 lines of Go and 19,400
+No binary of its own since PAMv2's Phase 7: `pam-server` runs it, from `cmd/pam-server`.
+Everything is `internal/agents/`. About 31,000 lines of Go and 19,400
 lines of tests; four direct dependencies (`pgx`, `go-mssqldb`, `yaml.v3`, `x/crypto`). The MCP
 protocol layer, the Kubernetes client, the WinRM client, the JWT verifier and the OAuth minter
 are written on the standard library.
 
 | Package | What it is |
 |---|---|
-| `cmd/pam-broker` | the flags; `verifyexport.go`, `checkpolicy.go`, `merge_people.go` are offline commands |
-| `program` | `Run` wires everything in order (pam-broker's, and pam-server's since PAMv2's Phase 5); `custody.go` keeps the chain keys; `rewrap.go` is `-rewrap` and the start-up vault check |
+| `program` | `Run` wires everything in order, in `pam-server` (PAMv2's Phase 5; `cmd/pam-broker` ran it too until Phase 7); `custody.go` keeps the chain keys; `rewrap.go` is `-rewrap` and the start-up vault check; `checkpolicy.go` and `merge_people.go` are the offline commands `pam-server`'s flags run |
 | `config` | every `PAM_*` variable, parsed strictly, cross-checked before anything listens |
 | `vault` | envelope encryption of every secret at rest |
 | `store` | the persistence contract; `memstore` (tests, demo) and `pgstore` (PostgreSQL) implement it; `storetest` is the suite both must pass |
@@ -546,7 +546,7 @@ condition".
 It does assert presence: a template naming an argument the call did not carry turns the decision
 into a deny.
 
-`pam-broker -checkpolicy FILE` runs the same loader offline. `POST /api/policy/evaluate` answers
+`pam-server -checkpolicy FILE` runs the same loader offline. `POST /api/policy/evaluate` answers
 what the live policy would say to one would-be call, and `POST /api/policy/simulate` replays the
 recorded calls through a candidate file and reports which verdicts would change. Neither runs a
 tool or writes a chain row (`api/simulate.go`).
@@ -619,7 +619,7 @@ an empty secret, and never a credential nobody can account for.
 can carry even the ciphertext. Agent keys, user tokens, resume tokens, delegated bearers and
 approval links are stored only as SHA-256 hashes and returned once.
 
-**Converting and rotating.** `pam-broker -rewrap` converts every `v1:` token to `v2:` under the
+**Converting and rotating.** `pam-server -rewrap` converts every `v1:` token to `v2:` under the
 KEK in use, and with `PAM_NEW_KEK_PROVIDER` or `PAM_NEW_MASTER_KEY` moves every token to that
 KEK, as `pam-server -rotate-kek` does for the server. It is one transaction on PostgreSQL: a
 token that opens under neither KEK aborts the walk and nothing changes. A `v2:` token that
@@ -1161,7 +1161,7 @@ the whole chain at export time, the full arguments behind every digest, the prim
 signed head, the signer lineage, and a posture snapshot (agents by status, standing against
 time-bound grants, review coverage).
 
-`pam-broker -verify-export FILE -trust <key or kid>` checks it offline, with no server and no
+`pam-server -verify-export FILE -trust <key or kid>` checks it offline, with no server and no
 environment. The chain's HMAC key never leaves the server, so the verifier cannot recompute a
 row's HMAC. What it does check: the signature over the pack's exact bytes; the lineage from a key
 the verifier already trusts to the signer; that every row links to the one before it (no row was
@@ -1458,14 +1458,13 @@ is not in it: a database dump alone opens nothing.
 
 ## 18. Deployment and how it is tested
 
-**Deployment is Docker or Kubernetes only.** The image is a static binary on a distroless,
-non-root base with no shell; its health check is the binary's own `-healthcheck` flag. The
-Compose file runs it beside a PostgreSQL that accepts only SCRAM authentication, both with a
-read-only root filesystem, the agent broker itself with every capability dropped. The Kubernetes manifests
-(`deploy/k8s`) run two replicas spread across nodes, non-root with a read-only filesystem, two
-Services (one per listener), a default-deny NetworkPolicy that admits agents to `:8443` and
-administrators to `:8080` by namespace label, and a PodDisruptionBudget. The Secret is created
-out of band, deliberately not listed in the kustomization.
+**Deployment is the server's.** Since PAMv2's Phase 7 the agent broker runs in `pam-server` and
+ships in its image, a static binary on a distroless, non-root base with no shell, whose health
+check is the binary's own `-healthcheck` flag; CI's `docker` job boots it with the agent broker
+on. The server's Compose file, Kubernetes manifests, Helm chart and Terraform module each turn
+it on with its policy file and expose the MCP front door on `:8081`, apart from the console on
+`:8080`. Until then it had an image and manifests of its own: two replicas, two Services, a
+NetworkPolicy and a PodDisruptionBudget, retired with `pam-broker`.
 
 **Test style: prove the property end to end, not with mocks.** Each connector has an in-process
 server that accepts only the right credential: `sshtest` is an sshd that accepts only the
@@ -1531,7 +1530,7 @@ In this order, about a dozen files carry the whole mechanism:
 | The stops | `internal/agents/api/killswitch.go`, `internal/agents/api/target_stop.go` |
 | Policy | `internal/agents/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
 | Identity | `internal/agents/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/agents/auth/auth.go`; a proof by sign-in: `internal/agents/api/signin.go`, `internal/agents/signin/signin.go` |
-| The vault | `internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
+| The vault | `internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `internal/agents/program/rewrap.go` |
 | The record | `internal/auditchain/auditchain.go`, `internal/agents/store/actions.go` |
 | One tool, start to finish | `internal/agents/api/tool_ssh.go`, then `internal/agents/sshexec/sshexec.go` |
 | The gateway | `internal/agents/api/upstream.go`, `internal/agents/api/oauth_login.go` |
@@ -1547,6 +1546,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 7, step 4: one binary. `pam-server` runs the agent broker; the parts, the offline commands and the deployment say so. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program`, which pam-server runs too. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: four-eyes reads the server's sign-ins. |

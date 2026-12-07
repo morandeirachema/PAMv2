@@ -40,7 +40,7 @@ its keys, including the ones that sign its audit chain.
 | Program | Command | Notes |
 |---|---|---|
 | Server | `pam-server -rotate-kek` | Re-encrypts every secret under a new key. Run it with the server stopped. It is also how you move from the local master key to Vault Transit, AWS KMS or an HSM. Keep the old key for as long as you keep encrypted recordings: they are not re-wrapped |
-| Agent broker | `pam-broker -rewrap` | Alone, converts the tokens the agent broker sealed before Phase 2. With `PAM_NEW_MASTER_KEY` or `PAM_NEW_KEK_PROVIDER` it moves every token to that KEK, read as the server's command reads it, which is also how the root key moves to Vault Transit or AWS KMS. One transaction; run it with the broker stopped. The broker refuses to start while any token does not open |
+| Agent broker | `pam-server -rewrap` | Alone, converts the tokens the agent broker sealed before Phase 2. With `PAM_NEW_MASTER_KEY` or `PAM_NEW_KEK_PROVIDER` it moves every token to that KEK, read as the server's command reads it, which is also how the root key moves to Vault Transit or AWS KMS. One transaction; run it with the broker stopped. The broker refuses to start while any token does not open |
 
 ## Rotate the credentials themselves
 

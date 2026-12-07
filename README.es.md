@@ -52,9 +52,10 @@ español.
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
   agentes, una auditoría. La última versión es la v0.1.0, los dos programas desde una sola
   etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md)); las fases 2 a 6 llegan a una
-  versión con la próxima etiqueta. Siguen siendo dos programas, aunque `pam-server` ejecuta el bróker de agentes en su
-  proceso; las fases siguientes los funden en uno.
-- **Pruébalo.** Cada programa arranca en un minuto y sin base de datos: mira
+  versión con la próxima etiqueta. La fase 7 los convierte en un solo programa: desde su cuarto
+  paso `pam-server` es el único binario, y ejecuta el bróker de agentes en su proceso cuando se
+  le da el archivo de política del bróker.
+- **Pruébalo.** Arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
 - **Sigue leyendo.** La [wiki](https://github.com/morandeirachema/PAMv2/wiki) para una visita
   guiada y el [índice de documentación](docs/README.md) para los documentos de referencia.
@@ -81,16 +82,16 @@ solicitante no puede modificar.
 | 🧩 **Una sola pila, sin dispersión** | Un lenguaje, una base de datos (PostgreSQL), un repositorio, una CI. Se despliega como código: Docker Compose, Kubernetes, Helm, Terraform o un appliance virtual. |
 | 🔍 **Legible de principio a fin** | El sistema entero, sus documentos de diseño, sus autoauditorías y sus 385 fases de historia están en este repositorio. Está hecho para estudiarse. |
 
-## Dos programas, un punto de control
+## Dos puertas, un punto de control
 
 | | Personas | Agentes de IA |
 |---|---|---|
-| **Programa** | `pam-server` | `pam-broker` |
+| **Programa** | `pam-server`: el servidor | `pam-server`: el bróker de agentes, activo cuando se le da su archivo de política (`PAM_POLICY_FILE`) |
 | **Unidad de privilegio** | Una sesión: un flujo interactivo en el que escribe una persona | Una llamada a una herramienta: tipada, acotada, decidida de una en una |
 | **Cómo se conecta** | `ssh`, un navegador, `psql`, operaciones al estilo de `kubectl`, RDP y VNC en la consola | Cualquier cliente MCP, por HTTP |
 | **Quién decide** | Roles, perfiles a medida, cajas fuertes, aprobaciones, franjas horarias, MFA | Una política sobre quién llama, qué herramienta y con qué argumentos; una regla puede exigir a una persona |
 | **Qué se registra** | La propia sesión (la grabación del terminal, las sentencias de una base de datos), con su huella en la auditoría | Cada llamada, escrita en una cadena de hashes antes de ejecutarse |
-| **Dónde vive** | La raíz del repositorio: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`agentbroker/`](agentbroker) |
+| **Dónde vive** | La raíz del repositorio: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`internal/agents/`](internal/agents), y sus documentos en [`agentbroker/`](agentbroker) |
 | **Su página** | [El servidor](docs/SERVER.es.md) | [El bróker de agentes](agentbroker/README.md) (en inglés) |
 
 ```mermaid
@@ -98,11 +99,11 @@ flowchart LR
     person["Persona<br/>ssh · navegador · psql"]
     agent["Agente de IA<br/>cualquier cliente MCP"]
 
-    subgraph pamv2["PAMv2"]
+    subgraph pamv2["PAMv2 · pam-server"]
         direction TB
-        server["<b>pam-server</b><br/>pasarela de sesiones · bóveda · rotación<br/>aprobaciones · consola 5250 · API REST"]
-        broker["<b>pam-broker</b><br/>puerta MCP · política · aprobaciones<br/>auditoría encadenada · pasarela a otros MCP"]
-        db[("PostgreSQL<br/>hoy, una base de datos cada uno")]
+        server["<b>El servidor</b><br/>pasarela de sesiones · bóveda · rotación<br/>aprobaciones · consola 5250 · API REST"]
+        broker["<b>El bróker de agentes</b><br/>puerta MCP · política · aprobaciones<br/>pasarela a otros MCP"]
+        db[("PostgreSQL<br/>una base de datos, una auditoría")]
         server --- db
         broker --- db
     end
@@ -115,10 +116,13 @@ flowchart LR
     broker -- "credencial inyectada justo a tiempo" --> targets
 ```
 
-Hoy los dos programas comparten repositorio, módulo de Go y CI, y nada más: cada uno tiene su
-formato de bóveda, su esquema de base de datos, su consola y sus ajustes. La
-[hoja de ruta](ROADMAP.md) elimina esa duplicación fase a fase, y cada fase deja los dos
-programas funcionando.
+Un solo binario ejecuta los dos. El bróker de agentes arranca en el proceso de `pam-server`
+cuando se le da su archivo de política, con una bóveda, una base de datos, un inicio de sesión,
+un inventario y una auditoría; su consola está en `/agents/` en el puerto del servidor, y su
+puerta MCP tiene un puerto propio. La [hoja de ruta](ROADMAP.md) quitó la duplicación fase a
+fase, y cada fase dejó las dos mitades funcionando. Lo que queda de dos es
+[`agentbroker/`](agentbroker): los documentos y los ejemplos de despliegue del bróker de agentes,
+que el último paso de la fase 7 lleva a la raíz.
 
 ## Capacidades
 
@@ -136,7 +140,7 @@ programas funcionando.
 
 Detalles: **[el servidor](docs/SERVER.es.md)**.
 
-### Para agentes de IA: `pam-broker`
+### Para agentes de IA: el bróker de agentes
 
 | Área | Qué hace |
 |---|---|
@@ -152,14 +156,11 @@ Detalles: **[el bróker de agentes](agentbroker/README.md)**.
 
 Para que nadie lo dé por hecho:
 
-- Los dos programas comparten una base de datos, su material de claves, sus ajustes y sus
-  personas, con una sola KEK y un solo inicio de sesión, y en `pam-server` el inventario
-  (objetivos, credenciales, permisos) y la auditoría: un solo registro encadenado, enviado y
-  exportado una vez. `pam-broker` solo conserva un inventario y una auditoría propios hasta la
-  fase 7.
-- La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
-  hecho con los nombres de los predecesores se traslada como explica
-  [deploy/UPGRADING.md](deploy/UPGRADING.md).
+- Los documentos del bróker de agentes, sus ejemplos de despliegue y su `CLAUDE.md` siguen en
+  `agentbroker/`, aparte de los del servidor, hasta el último paso de la fase 7.
+- La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Es también la última
+  versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
+  de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).
 - El bróker de agentes propio del servidor, más pequeño y anterior a la fusión, ya no existe:
   `pam-server` ejecuta en su lugar el bróker de agentes en su propio proceso, y
   [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) dice qué cambia un despliegue que lo usaba.
@@ -187,14 +188,16 @@ Todo es infraestructura como código: nada se aplica a mano.
 | Opción | Para | Dónde |
 |---|---|---|
 | **Demo en memoria** | Probarlo en un minuto, sin base de datos | [Inicio rápido](#inicio-rápido) |
-| **Docker Compose** | Un solo equipo con un PostgreSQL endurecido | [`deploy/docker/`](deploy/docker/README.md) · [`agentbroker/deploy/docker/`](agentbroker/deploy/docker/README.md) |
-| **Kubernetes** | Un clúster, con manifiestos validados en la CI | [`deploy/k8s/`](deploy/k8s/README.md) · [`agentbroker/deploy/k8s/`](agentbroker/deploy/k8s/README.md) |
-| **Helm** | El servidor, como chart | [`deploy/helm/pamv2/`](deploy/helm/pamv2/README.md) |
-| **Terraform** | El servidor en Kubernetes, como módulo, y un módulo de ejemplo para un PostgreSQL gestionado | [`deploy/terraform/`](deploy/terraform/README.md) |
+| **Docker Compose** | Un solo equipo con un PostgreSQL endurecido | [`deploy/docker/`](deploy/docker/README.md) |
+| **Kubernetes** | Un clúster, con manifiestos validados en la CI | [`deploy/k8s/`](deploy/k8s/README.md) |
+| **Helm** | `pam-server` como chart | [`deploy/helm/pamv2/`](deploy/helm/pamv2/README.md) |
+| **Terraform** | `pam-server` en Kubernetes, como módulo, y un módulo de ejemplo para un PostgreSQL gestionado | [`deploy/terraform/`](deploy/terraform/README.md) |
 | **Appliance virtual** | Una máquina virtual para importar, construida sin intervención y sin secretos incluidos | [`deploy/ova/`](deploy/ova/README.md) |
 
-Cómo elegir entre ellas, y qué necesita cualquier despliegue: [`deploy/`](deploy/README.md) para
-el servidor y [`agentbroker/deploy/`](agentbroker/deploy/README.md) para el broker de agentes.
+Compose, los manifiestos, el chart y el módulo de Terraform activan el bróker de agentes con su
+archivo de política. Cómo elegir entre ellas, y qué necesita cualquier despliegue:
+[`deploy/`](deploy/README.md); los ejemplos de política, emisores y detecciones del bróker de
+agentes están en [`agentbroker/deploy/`](agentbroker/deploy/README.md).
 Paso a paso: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** en la
 wiki. Si actualizas un despliegue anterior a PostgreSQL 19:
 [`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
@@ -215,9 +218,8 @@ privado: **[SECURITY.md](SECURITY.md)**.
 
 ## Inicio rápido
 
-Para probarlos basta una instalación de Go (1.26 o posterior), sin base de datos: cada uno usa
-su almacén en memoria cuando `PAM_DATABASE_URL=memory`. Los dos escuchan en `:8080` por
-defecto: ejecuta uno cada vez, o dale al segundo otra dirección con `PAM_LISTEN_ADDR`.
+Para probarlo basta una instalación de Go (1.26 o posterior), sin base de datos: usa su almacén
+en memoria cuando `PAM_DATABASE_URL=memory`.
 
 **El servidor**, para personas:
 
@@ -235,18 +237,17 @@ pasarela usando la clave de la API como contraseña de SSH:
 ssh -p 2222 root@web-01@localhost
 ```
 
-**El bróker de agentes**, para agentes de IA:
+**El bróker de agentes**, para agentes de IA, es el mismo programa, arrancado con su archivo
+de política:
 
 ```bash
-cd agentbroker
-go build ./cmd/pam-broker
-export PAM_MASTER_KEY=$(./pam-broker -genkey) PAM_API_KEY=change-me-to-16-plus-chars \
-       PAM_DATABASE_URL=memory PAM_POLICY_FILE=deploy/policy.example.yaml
-./pam-broker        # consola, API REST y la puerta MCP en :8080
+PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml ./pam-server
+# el servidor como arriba, y el bróker de agentes: su consola en http://localhost:8080/agents/
+# (menú principal 43), y la puerta MCP en :8081
 ```
 
 Crea un agente y concédele un destino (el [manual](agentbroker/docs/MANUAL.md) lo recorre paso
-a paso) y apunta cualquier cliente MCP a `http://localhost:8080/mcp` con
+a paso) y apunta cualquier cliente MCP a `http://localhost:8081/mcp` con
 `Authorization: Bearer <clave del agente>`.
 
 Para un despliegue real con PostgreSQL, mira

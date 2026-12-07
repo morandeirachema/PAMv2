@@ -10,9 +10,10 @@ No. It is an educational project with no outside audit. Use it to learn how priv
 management works, and do not put real privileged credentials in it.
 
 **Is it one program or two?**
-Two today: `pam-server` for people and `pam-broker` for AI agents. They share a repository, a Go
-module and a CI pipeline. The [roadmap](Roadmap-and-Status) merges them into one program, in
-seven phases, and both keep working after each.
+One binary, `pam-server`, with two halves: the server, for people, and the agent broker, for AI
+agents, which it runs when its policy file is set. Until Phase 7 the agent broker was a program
+of its own, `pam-broker`. The [roadmap](Roadmap-and-Status) merges them in seven phases, and
+both keep working after each; its last step folds the agent broker's documents into the root.
 
 **Do I need both?**
 No. Each runs on its own. If only people need access, run the server. If only agents do, run
@@ -50,13 +51,15 @@ to be modernised.
 PostgreSQL only. The in-memory store is for demos and tests.
 
 **Where are the container images?**
-`ghcr.io/morandeirachema/pamv2` for the server and `ghcr.io/morandeirachema/pamv2-broker` for the
-agent broker, both at 0.1.0, signed and attested by this repository's release workflow. The
-manifests pin them. See [Deployment](Deployment).
+`ghcr.io/morandeirachema/pamv2`, signed and attested by this repository's release workflow, and
+pinned by the manifests: since Phase 7 it carries the agent broker too. Release 0.1.0 also
+published the agent broker's own image, `ghcr.io/morandeirachema/pamv2-broker`, the last to do
+so. See [Deployment](Deployment).
 
 **Why do some things still say `pamv1` and `pamvmcp`?**
 Phase 1 renamed what is deployed: the images, the Helm chart, the Kubernetes objects, the
-appliance, and the agent broker's binary, now `pam-broker`. What a program writes into data or
+appliance, and the agent broker's binary, `pam-broker` (since Phase 7 the agent broker runs in
+`pam-server`). What a program writes into data or
 onto the wire kept its old name, because changing it would be a format change with a
 migration. [deploy/UPGRADING.md](https://github.com/morandeirachema/PAMv2/blob/main/deploy/UPGRADING.md)
 lists both. The programs' own words (messages, console screens, e-mails, the browser extension) say
