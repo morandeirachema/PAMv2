@@ -430,7 +430,7 @@ name nothing of the server's.
    step 3 the two brokers do not both run: setting both policy files refuses to start
    (`TestTheServerRunsTheAgentBroker`).
 3. **The agent broker reaches the server's inventory through the server's door** (re-planned
-   from the code, 2026-12-07). The server's broker brokers its tools against the server's
+   from the code, then done, 2026-12-07). The server's broker brokers its tools against the server's
    targets, so it cannot give way before the agent broker reaches them; and the server already
    decides, on its own agent door, every control it puts on a target or a credential (grants
    and safes, protocol policy, an access request a person's approval of the call stands in for,
@@ -438,7 +438,16 @@ name nothing of the server's.
    recordings). So in `pam-server` a target the agent broker's own inventory does not hold is
    handed to the server's own tool for agents, gates and all, and the agent broker's policy,
    approvals and chain wrap the call; a name both inventories hold is refused as ambiguous.
-   `pam-broker` alone reaches its own inventory only.
+   `pam-broker` alone reaches its own inventory only. As built: the server's `AgentDoor`
+   (`Reaches`, `Exec`) runs its own `ssh_exec` and `winrm_exec` for an agent, and the agent
+   broker's tools of those names hand it a target they do not hold (`ServerDoor`, plain types,
+   so neither program imports the other's API). Two things are stricter than on the server's own
+   agent door: a target with no grant at all is not reached, whatever `PAM_REQUIRE_TARGET_GRANT`
+   says, because in the agent broker no grant means invisible; and in a delegated call every
+   agent the authority passed through must be granted, as there. A person's approval of the call
+   in the agent broker reaches the door, where it stands in for an access request or a reason.
+   `TestTheAgentDoorKeepsTheServersGates` and `TestToolsReachTheServersTargetsThroughItsDoor`
+   hold it.
 4. **The server's broker gives way.** Its front is deleted: its policy engine, MCP and REST
    doors, approvals, agent keys and token exchange; its tools' gates stay, as the server's door
    of step 3. What only it did is carried across or dropped, here, with the reason:
@@ -539,6 +548,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 3: the agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through the server's own agent door. |
 | 2026-12-07 | **Phase 5 re-planned from the code:** before the server's broker gives way, the agent broker reaches the server's targets through the server's own agent door, whose gates already decide every control the server puts on a target or a credential; one inventory comes last. |
 | 2026-12-07 | Phase 5, step 2: `pam-server` runs the agent broker in its own process (`internal/agents/program`, `PAM_AGENT_BROKER_LISTEN_ADDR`). |
 | 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`. |
