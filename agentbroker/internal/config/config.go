@@ -38,6 +38,10 @@ type Config struct {
 	// DatabaseURL is a postgres:// URL, or "memory" for the in-memory store
 	// (demo and tests; nothing survives a restart).
 	DatabaseURL string
+	// DatabaseSchema (PAM_DATABASE_SCHEMA) puts every table in that PostgreSQL
+	// schema, created if it is missing, so the agent broker can share the
+	// server's database (PAMv2's Phase 3). Empty: the database's default schema.
+	DatabaseSchema string
 	// MasterKey is PAM_MASTER_KEY (from `pam-broker -genkey`): the key of the
 	// local KEK, and the key the v1: tokens this program sealed before PAMv2's
 	// Phase 2 open under.
@@ -295,6 +299,7 @@ func Load() (*Config, error) {
 		ListenAddr:         envOr("PAM_LISTEN_ADDR", ":8080"),
 		MCPAddr:            strings.TrimSpace(os.Getenv("PAM_MCP_ADDR")),
 		DatabaseURL:        strings.TrimSpace(os.Getenv("PAM_DATABASE_URL")),
+		DatabaseSchema:     strings.TrimSpace(os.Getenv("PAM_DATABASE_SCHEMA")),
 		MasterKey:          strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
 		KEK:                kekOptions(),
 		APIKey:             strings.TrimSpace(os.Getenv("PAM_API_KEY")),
@@ -413,6 +418,14 @@ func validate(cfg *Config) []error {
 		errs = append(errs, errors.New("PAM_DATABASE_URL is required (postgres://... or memory)"))
 	} else if cfg.DatabaseURL != "memory" && !strings.HasPrefix(cfg.DatabaseURL, "postgres://") && !strings.HasPrefix(cfg.DatabaseURL, "postgresql://") {
 		errs = append(errs, errors.New("PAM_DATABASE_URL must be postgres://... or memory"))
+	}
+	if cfg.DatabaseSchema != "" {
+		switch {
+		case !databaseSchema.MatchString(cfg.DatabaseSchema) || strings.HasPrefix(cfg.DatabaseSchema, "pg_") || cfg.DatabaseSchema == "information_schema":
+			errs = append(errs, fmt.Errorf("PAM_DATABASE_SCHEMA %q is not a schema name: lower case, [a-z_][a-z0-9_]*, and not one of PostgreSQL's own", cfg.DatabaseSchema))
+		case cfg.DatabaseURL == "memory":
+			errs = append(errs, errors.New("PAM_DATABASE_SCHEMA needs a PostgreSQL PAM_DATABASE_URL, not memory"))
+		}
 	}
 	switch cfg.KEK.Provider {
 	case "local":
@@ -797,3 +810,7 @@ func kekOptions() vault.KEKOptions {
 	o.MasterKey = strings.TrimSpace(o.MasterKey)
 	return o
 }
+
+// databaseSchema is the shape of PAM_DATABASE_SCHEMA (pgstore.ValidSchema
+// checks it again where the schema is created).
+var databaseSchema = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
