@@ -79,7 +79,7 @@ are written on the standard library.
 | `jwtid` | verifies workload JWTs against trusted issuers' JWKS |
 | `policy` | the decision engine: ordered rules over caller + tool + arguments |
 | `broker` | the one loop every call goes through; parking and approval |
-| `auditchain` | the HMAC hash chain and its ed25519-signed head |
+| `auditchain` | the HMAC hash chain and its ed25519-signed head (the root's `internal/auditchain` since PAMv2's Phase 6) |
 | `mcp` | JSON-RPC 2.0, protocol negotiation, self-authenticating sessions, the upstream client |
 | `api` | the HTTP surface: the MCP front door, the administration REST API, every tool |
 | `sshexec`, `dbexec`, `mssqlexec`, `httpexec`, `k8s`, `winrmexec` | the connectors: one privileged operation each, bounded |
@@ -1532,7 +1532,7 @@ In this order, about a dozen files carry the whole mechanism:
 | Policy | `internal/agents/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
 | Identity | `internal/agents/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/agents/auth/auth.go`; a proof by sign-in: `internal/agents/api/signin.go`, `internal/agents/signin/signin.go` |
 | The vault | `internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
-| The record | `internal/agents/auditchain/auditchain.go`, `internal/agents/store/actions.go` |
+| The record | `internal/auditchain/auditchain.go`, `internal/agents/store/actions.go` |
 | One tool, start to finish | `internal/agents/api/tool_ssh.go`, then `internal/agents/sshexec/sshexec.go` |
 | The gateway | `internal/agents/api/upstream.go`, `internal/agents/api/oauth_login.go` |
 | Every route and its capability | `internal/agents/api/server.go` (`routes`) |

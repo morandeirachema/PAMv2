@@ -29,7 +29,8 @@ programs. Measured on 2026-12-04:
 What the two duplicate, and the roadmap removes:
 
 - **17 packages have the same name in both trees** (`vault`, `store`, `auth`, `policy`,
-  `broker`, `mcp`, `auditchain`, `ocsf`, `api`, `web`, and seven more). No file is identical.
+    `broker`, `mcp`, `auditchain`, `ocsf`, `api`, `web`, and seven more). No file is identical.
+  (Phase 6's first step made `auditchain` one.)
 - **8 tables have the same name and different columns**: `targets`, `credentials`, `users`,
   `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material`.
 - **14 settings have the same name**, among them `PAM_MASTER_KEY`, `PAM_API_KEY`,
@@ -556,11 +557,16 @@ signer, which `pam-broker -verify-export` checks offline). A chain cannot take a
 without being rewritten, which would forge the record it exists to protect; so the trails that
 exist stay as they are, readable and verifiable, and the one trail starts after them.
 
-1. **One chain library.** `internal/auditchain` with both packages' features (rotation with a
-   signed handover and its lineage, in-chain checkpoints, a truncation floor, signed heads,
-   signed evidence) over one event, and the server's primary trail chained through it rather
-   than through its store's own copy; the agent broker's package is deleted. The formats on disk
-   stay what they are, with a test that verifies a chain of each written before.
+1. **One chain library** (done, 2026-12-07). `internal/auditchain` is the agent broker's
+   library (a keyed-HMAC chain, signed heads, a signed signer handover and its lineage, signed
+   evidence), over an event and a store interface of its own; the agent broker's `ChainEvent` is
+   its `Event`, and its package is deleted. The server's copy, whose writer nothing used since
+   Phase 5, is `internal/auditchain/legacy`: it verifies the chain the server's own broker wrote
+   (its in-chain checkpoints and rotated-out signers included) and signs the primary trail's
+   checkpoint, until step 3. A test pins each format on disk, with HMACs computed by the code
+   before the move (`TestTheChainFormatHolds`, `TestTheOldBrokerChainFormatHolds`). As built:
+   the in-chain checkpoints and the primary trail's chain join the library with the one trail
+   (step 3), where something writes them; until then nothing would.
 2. **One vocabulary and one mapping.** Both programs' action names in one list, without
    collisions, and one OCSF mapping (`internal/ocsf`) that classifies both; the agent broker's
    mapping is deleted.
@@ -654,6 +660,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 1: one chain library (`internal/auditchain`, the agent broker's), the server's old copy a verifier (`auditchain/legacy`), each format pinned. |
 | 2026-12-07 | **Phase 6 planned in steps** from both programs' code: one chain library, one vocabulary and mapping, one trail (the trails written before stay as they are, verifiable, and the one trail starts from their signed heads), one stream and one export. |
 | 2026-12-07 | **Phase 5 shipped.** Step 5c: in `pam-server` the inventory is one (`inventory.Over`, `MoveInventory`), under the server's gates; `pam-broker` alone keeps its own until Phase 7. |
 | 2026-12-07 | Phase 5, step 5b: the door admits (`Admit`), grants name agents (subject type `agent`, `broker/0056`), and agent-only grants close nothing to people; `pam-broker` alone keeps its own inventory until Phase 7, re-planned from the code. |

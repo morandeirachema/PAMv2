@@ -154,7 +154,7 @@ flowchart TB
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
 | **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` |
-| **Code** | `cmd/`, `internal/` (57 packages) | `agentbroker/cmd/`, `internal/agents/` (38 packages) |
+| **Code** | `cmd/`, `internal/` (57 packages) | `agentbroker/cmd/`, `internal/agents/` (37 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; agents reach its targets through the agent broker it runs, by its agent door ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
@@ -240,7 +240,7 @@ flowchart LR
                 subgraph root["Repository root"]
             rc["cmd/pam-server · cmd/pam-agent · cmd/archgen"]
             ri["internal/ · the server's 57 packages<br/>the shared core grows here"]
-            ai["internal/agents/ · the agent broker's 38 packages<br/>only shrinks"]
+            ai["internal/agents/ · the agent broker's 37 packages<br/>only shrinks"]
         end
         subgraph ab["agentbroker/ · the agent broker's program, deployment, documents"]
             ac["agentbroker/cmd/"]
@@ -260,10 +260,11 @@ flowchart LR
   and the agent broker's only shrink as each merges with the server's of the same purpose. The
   agent broker imports the server's `internal/vault` (Phase 2), `internal/store/pgstore`'s
   migration runner (Phase 3) and `internal/auth` (Phase 4).
-- **Sixteen packages have the same name in both trees**, and no file is identical: `agentid`,
-  `alert`, `api`, `auditchain`, `auth`, `broker`, `cmdguard`, `config`, `k8s`, `logging`, `mcp`,
-  `ocsf`, `policy`, `ratelimit`, `store`, `web`. Each phase of the roadmap keeps the stronger of
-  a pair and deletes the other; `vault` was the first, and Phase 2 kept the server's.
+- **Fifteen packages have the same name in both trees**, and no file is identical: `agentid`,
+  `alert`, `api`, `auth`, `broker`, `cmdguard`, `config`, `k8s`, `logging`, `mcp`, `ocsf`,
+  `policy`, `ratelimit`, `store`, `web`. Each phase of the roadmap keeps the stronger of a pair
+  and deletes the other: `vault` was the first, and Phase 2 kept the server's; `auditchain` the
+  second, and Phase 6 kept the agent broker's.
 - **One CI**, twelve jobs: the server's seven and the agent broker's five, with the module-wide
   gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
 
@@ -344,6 +345,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 1: `auditchain` is one (the agent broker's); fifteen packages share a name; 37 of the agent broker's. |
 | 2026-12-07 | Phase 5 shipped: in `pam-server` the inventory is one. |
 | 2026-12-07 | Phase 5, step 4: the server's own broker is deleted; the requesters row and the package counts (57 and 38) move. |
 | 2026-12-07 | Phase 5, step 3: the agent broker reaches the server's targets through the server's door. |
