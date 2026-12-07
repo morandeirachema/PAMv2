@@ -80,7 +80,7 @@ hypervisor. Each README says what was and was not run for real, and
 ## Status
 
 Alpha, for learning: not production-hardened and not audited by an outside
-party. The manifests here pin `ghcr.io/morandeirachema/pamv2:0.1.2`, PAMv2's latest release;
+party. The manifests here pin `ghcr.io/morandeirachema/pamv2:0.1.1`, PAMv2's latest release;
 the [deployment page of the wiki](../wiki/Deployment.md) shows how to verify its signature. A
 deployment made from these files before that release used PAMv1's names (namespace, chart,
 image, appliance): [UPGRADING.md](UPGRADING.md) says what to rename and what keeps its name.
