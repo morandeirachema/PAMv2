@@ -154,7 +154,7 @@ flowchart LR
   n_api --> n_web
   n_api --> n_winrm
   n_auditfwd --> n_auditfmt
-  n_auditfwd --> n_logging
+  n_auditfwd --> n_ocsf
   n_auditfwd --> n_store
   n_auth --> n_mfa
   n_auth --> n_oidc
@@ -195,6 +195,7 @@ flowchart LR
   n_pam_server --> n_logging
   n_pam_server --> n_maint
   n_pam_server --> n_memstore
+  n_pam_server --> n_ocsf
   n_pam_server --> n_oidc
   n_pam_server --> n_oncall
   n_pam_server --> n_pgstore

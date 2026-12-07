@@ -40,7 +40,7 @@ func TestExportShipsTheTrailAsOCSF(t *testing.T) {
 	}
 	waits := []time.Duration{}
 	for i := 0; i < 4; i++ {
-		waits = append(waits, e.step(ctx))
+		waits = append(waits, e.Step(ctx))
 	}
 	got := c.received()
 	if len(got) != len(ids) {
@@ -80,7 +80,7 @@ func TestExportShipsTheTrailAsOCSF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.Enabled || s.Sink != "https" || s.Cursor != ids[len(ids)-1] || s.Head != ids[len(ids)-1] || s.Lag != 0 || !s.Leading || s.Leader != e.cfg.Replica || s.Shipped != 7 || s.LastSuccess == nil || s.Failures != 0 {
+	if !s.Enabled || s.Sink != "https" || s.Cursor != ids[len(ids)-1] || s.Head != ids[len(ids)-1] || s.Lag != 0 || !s.Leading || s.Leader != s.Replica || s.Shipped != 7 || s.LastSuccess == nil || s.Failures != 0 {
 		t.Fatalf("status %+v", s)
 	}
 	if !strings.HasSuffix(s.Target, "/ingest") {
@@ -102,14 +102,14 @@ func TestFailureThenRecovery(t *testing.T) {
 	rec := alert.NewRecorder()
 	e, _ := New(st, Config{Sink: c.sink(t, "", ""), Batch: 10, Interval: time.Second, Alerts: rec, Log: quiet(), Now: clk.Now})
 
-	d1 := e.step(ctx)
+	d1 := e.Step(ctx)
 	if cursorOf(t, st) != 0 || len(c.received()) != 0 {
 		t.Fatal("a refused batch moved the cursor")
 	}
 	clk.Add(10 * time.Second)
-	d2 := e.step(ctx)
+	d2 := e.Step(ctx)
 	clk.Add(61 * time.Second)
-	d3 := e.step(ctx)
+	d3 := e.Step(ctx)
 	if d1 < 800*time.Millisecond || d1 > 1200*time.Millisecond || d2 < 1600*time.Millisecond || d2 > 2400*time.Millisecond || d3 < 3200*time.Millisecond || d3 > 4800*time.Millisecond {
 		t.Fatalf("backoff %v %v %v", d1, d2, d3)
 	}
@@ -129,7 +129,7 @@ func TestFailureThenRecovery(t *testing.T) {
 		t.Fatalf("status while failing %+v", s)
 	}
 	for i := 0; i < 5 && cursorOf(t, st) < trailIDs(t, st)[len(trailIDs(t, st))-1]; i++ {
-		e.step(ctx)
+		e.Step(ctx)
 	}
 	a = actions(t, st)
 	if len(a[store.ActionSIEMExportRecovered]) != 1 || !strings.Contains(a[store.ActionSIEMExportRecovered][0].Detail, "failures:3") {
@@ -164,16 +164,16 @@ func TestRestartResumesFromTheCursor(t *testing.T) {
 	c := newCollector(t)
 	clk := newClock()
 	a, _ := New(st, Config{Sink: c.sink(t, "", ""), Batch: 2, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "a"})
-	a.step(ctx)
+	a.Step(ctx)
 	if cur := cursorOf(t, st); cur != first[1] {
 		t.Fatalf("cursor %d after one batch of two", cur)
 	}
-	a.release(ctx)
+	a.Release(ctx)
 	more := appendRows(t, st, 3, "user.delete")
 
 	c2 := newCollector(t)
 	b, _ := New(st, Config{Sink: c2.sink(t, "", ""), Batch: 10, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "b"})
-	b.step(ctx)
+	b.Step(ctx)
 	got := c2.received()
 	want := append(first[2:], more...)
 	if len(got) != len(want) {
@@ -189,15 +189,15 @@ func TestRestartResumesFromTheCursor(t *testing.T) {
 	appendRows(t, st, 2, "agent.disable")
 	c3 := newCollector(t)
 	cc, _ := New(st, Config{Sink: c3.sink(t, "", ""), Batch: 10, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "c"})
-	cc.step(ctx)
+	cc.Step(ctx)
 	if len(c3.received()) != 0 {
 		t.Fatal("a second replica shipped while the lease was held")
 	}
 	if s, _ := cc.Status(ctx); s.Leader != "b" || s.Leading {
 		t.Fatalf("status under b's lease %+v", s)
 	}
-	clk.Add(b.ttl + time.Second)
-	cc.step(ctx)
+	clk.Add(b.LeaseTTL() + time.Second)
+	cc.Step(ctx)
 	if len(c3.received()) != 2 {
 		t.Fatalf("after the lease lapsed got %v", c3.received())
 	}
@@ -263,7 +263,7 @@ func TestTwoExportersOneLeader(t *testing.T) {
 			t.Fatalf("row %d never arrived", id)
 		}
 	}
-	if v, _ := st.GetSetting(context.Background(), LeaseKey); v != leaseFree {
+	if v, _ := st.GetSetting(context.Background(), LeaseKey); v != LeaseFree {
 		t.Fatalf("lease after both stopped: %q", v)
 	}
 }
@@ -286,7 +286,7 @@ func TestTokenRotatesAndNeverLeaks(t *testing.T) {
 	var logs bytes.Buffer
 	clk := newClock()
 	e, _ := New(st, Config{Sink: c.sink(t, tf, ""), Batch: 10, Interval: time.Second, Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), Now: clk.Now})
-	e.step(ctx)
+	e.Step(ctx)
 	if len(c.received()) != 2 {
 		t.Fatalf("with the right token: %v", c.received())
 	}
@@ -296,7 +296,7 @@ func TestTokenRotatesAndNeverLeaks(t *testing.T) {
 	c.token = tokB
 	c.mu.Unlock()
 	appendRows(t, st, 1, "target.delete")
-	e.step(ctx)
+	e.Step(ctx)
 	if len(c.received()) != 3 || c.auths[len(c.auths)-1] != "Bearer "+tokB {
 		t.Fatalf("after rotation: %v %v", c.received(), c.auths)
 	}
@@ -305,14 +305,14 @@ func TestTokenRotatesAndNeverLeaks(t *testing.T) {
 	c.token = "another"
 	c.mu.Unlock()
 	appendRows(t, st, 1, "target.delete")
-	e.step(ctx)
-	if !strings.Contains(e.lastError, "answered 401") {
-		t.Fatalf("last error %q", e.lastError)
+	e.Step(ctx)
+	if !strings.Contains(lastErr(e), "answered 401") {
+		t.Fatalf("last error %q", lastErr(e))
 	}
 	// An unreadable file is a failure naming the file, never its content.
 	_ = os.Remove(tf)
 	clk.Add(2 * time.Minute)
-	e.step(ctx)
+	e.Step(ctx)
 	sj, _ := json.Marshal(func() Status { s, _ := e.Status(ctx); return s }())
 	var trail strings.Builder
 	for _, ev := range must(st.ListAudit(ctx, 1000)) {
@@ -358,15 +358,15 @@ func TestRedirectRefusedAndBodySigned(t *testing.T) {
 	appendRows(t, st, 1, "target.create")
 	s, _ := NewHTTP(HTTPConfig{URL: rs.URL, CA: pool, Timeout: time.Second})
 	e, _ := New(st, Config{Sink: s, Interval: time.Second, Log: quiet()})
-	e.step(ctx)
-	if other.hits.Load() != 0 || cursorOf(t, st) != 0 || !strings.Contains(e.lastError, "answered 307") {
-		t.Fatalf("redirect: other hits %d, cursor %d, err %q", other.hits.Load(), cursorOf(t, st), e.lastError)
+	e.Step(ctx)
+	if other.hits.Load() != 0 || cursorOf(t, st) != 0 || !strings.Contains(lastErr(e), "answered 307") {
+		t.Fatalf("redirect: other hits %d, cursor %d, err %q", other.hits.Load(), cursorOf(t, st), lastErr(e))
 	}
 
 	secret := "shared-signing-secret"
 	e2, _ := New(st, Config{Sink: c.sink(t, "", secret), Interval: time.Second, Log: quiet(), Replica: "signer"})
-	e.release(ctx)
-	e2.step(ctx)
+	e.Release(ctx)
+	e2.Step(ctx)
 	if len(c.bodies) == 0 || !alert.Verify([]byte(secret), c.bodies[0], c.sigs[0]) {
 		t.Fatalf("signature: %v", c.sigs)
 	}
@@ -380,7 +380,7 @@ func TestCorruptCursorRefuses(t *testing.T) {
 	_ = st.PutSetting(ctx, CursorKey, "not-a-number")
 	c := newCollector(t)
 	e, _ := New(st, Config{Sink: c.sink(t, "", ""), Interval: time.Second, Log: quiet()})
-	e.step(ctx)
+	e.Step(ctx)
 	if c.hits.Load() != 0 {
 		t.Fatal("shipped from a cursor it could not read")
 	}
@@ -399,9 +399,9 @@ func TestLagAlert(t *testing.T) {
 	clk := newClock()
 	rec := alert.NewRecorder()
 	e, _ := New(st, Config{Sink: c.sink(t, "", ""), Batch: 5, Interval: time.Second, LagAlert: 10, Alerts: rec, Log: quiet(), Now: clk.Now})
-	e.step(ctx)
+	e.Step(ctx)
 	clk.Add(10 * time.Second)
-	e.step(ctx)
+	e.Step(ctx)
 	var lag []alert.Event
 	for len(rec.Events) > 0 {
 		if ev := <-rec.Events; ev.Type == store.ActionSIEMLagging {
@@ -411,8 +411,8 @@ func TestLagAlert(t *testing.T) {
 	if len(lag) != 1 || !strings.Contains(lag[0].Detail, "behind:10+") {
 		t.Fatalf("lag alerts %+v", lag)
 	}
-	clk.Add(lagAlertEvery)
-	e.step(ctx)
+	clk.Add(5 * time.Minute) // the lag alert is repeated at most every five minutes
+	e.Step(ctx)
 	if ev := drainType(rec, store.ActionSIEMLagging); ev == 0 {
 		t.Fatal("no second lag alert after the window")
 	}
@@ -452,21 +452,21 @@ func TestLeaseReleasedAfterARenewalCutShort(t *testing.T) {
 	appendRows(t, st.Memstore, 2, "user.create")
 	clk := newClock()
 	a, _ := New(st, Config{Sink: newCollector(t).sink(t, "", ""), Batch: 10, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "a"})
-	a.step(ctx)
+	a.Step(ctx)
 	st.armed.Store(true)
 	clk.Add(time.Second)
-	a.step(ctx) // renews: written, answered "cancelled"
+	a.Step(ctx) // renews: written, answered "cancelled"
 	st.armed.Store(false)
-	a.release(ctx)
-	if lease, _ := st.GetSetting(ctx, LeaseKey); lease != leaseFree {
+	a.Release(ctx)
+	if lease, _ := st.GetSetting(ctx, LeaseKey); lease != LeaseFree {
 		t.Fatalf("lease after a stop that followed a renewal cut short: %q", lease)
 	}
 	// Another replica's lease is never ours to free.
 	b, _ := New(st, Config{Sink: newCollector(t).sink(t, "", ""), Batch: 10, Interval: time.Second, Log: quiet(), Now: clk.Now, Replica: "b"})
-	b.step(ctx)
+	b.Step(ctx)
 	held, _ := st.GetSetting(ctx, LeaseKey)
-	a.release(ctx)
-	if lease, _ := st.GetSetting(ctx, LeaseKey); lease != held || lease == leaseFree {
+	a.Release(ctx)
+	if lease, _ := st.GetSetting(ctx, LeaseKey); lease != held || lease == LeaseFree {
 		t.Fatalf("a freed b's lease: %q, was %q", lease, held)
 	}
 }

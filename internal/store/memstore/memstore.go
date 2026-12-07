@@ -3224,6 +3224,18 @@ func (m *Memstore) PutSetting(_ context.Context, s *store.Setting) error {
 	return nil
 }
 
+// SwapSetting is a compare-and-swap on one setting.
+func (m *Memstore) SwapSetting(_ context.Context, key, old, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.settings[key]
+	if (old == "" && ok) || (old != "" && (!ok || cur.Value != old)) {
+		return store.ErrConflict
+	}
+	m.settings[key] = store.Setting{Key: key, Value: value, UpdatedAt: time.Now().UTC()}
+	return nil
+}
+
 // GetSetting returns the override for key, or ErrNotFound.
 func (m *Memstore) GetSetting(_ context.Context, key string) (*store.Setting, error) {
 	return getRow(m, m.settings, key)

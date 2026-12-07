@@ -2674,6 +2674,25 @@ func (s *PGStore) PutSetting(ctx context.Context, st *store.Setting) error {
 		 RETURNING updated_at`, st.Key, st.Value, st.Secret).Scan(&st.UpdatedAt)
 }
 
+// SwapSetting is a compare-and-swap on one setting: an insert when old is ""
+// and the key is absent, else an update while the key still holds old.
+func (s *PGStore) SwapSetting(ctx context.Context, key, old, value string) error {
+	var tag pgconn.CommandTag
+	var err error
+	if old == "" {
+		tag, err = s.pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, key, value)
+	} else {
+		tag, err = s.pool.Exec(ctx, `UPDATE settings SET value = $3, updated_at = now() WHERE key = $1 AND value = $2`, key, old, value)
+	}
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrConflict
+	}
+	return nil
+}
+
 // GetSetting returns the override for key, or ErrNotFound.
 func (s *PGStore) GetSetting(ctx context.Context, key string) (*store.Setting, error) {
 	return getOne(ctx, s.pool, scanSetting,

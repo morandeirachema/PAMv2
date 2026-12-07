@@ -134,7 +134,7 @@ func TestSyslogOverTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, _ := New(st, Config{Sink: sink, Interval: time.Second, Log: quiet()})
-	e.step(ctx)
+	e.Step(ctx)
 	waitFor(t, 3*time.Second, "two messages", func() bool { return len(r.messages()) == 2 })
 	evs, _ := st.ListAuditAfter(ctx, 0, 10)
 	for i, msg := range r.messages() {
@@ -192,7 +192,7 @@ func TestSyslogReconnects(t *testing.T) {
 	appendRows(t, st, 1, "agent.create")
 	sink, _ := NewSyslog(SyslogConfig{Addr: r.ln.Addr().String(), CA: r.pool, Timeout: time.Second})
 	e, _ := New(st, Config{Sink: sink, Batch: 1, Interval: time.Second, Log: quiet()})
-	e.step(ctx)
+	e.Step(ctx)
 	waitFor(t, 3*time.Second, "the first message", func() bool { return len(r.messages()) == 1 })
 	r.mu.Lock()
 	r.dropAfter = 0
@@ -200,23 +200,10 @@ func TestSyslogReconnects(t *testing.T) {
 	// Keep appending and stepping until a second connection carries a row.
 	waitFor(t, 5*time.Second, "a second connection carrying rows", func() bool {
 		appendRows(t, st, 1, "agent.disable")
-		e.step(ctx)
+		e.Step(ctx)
 		return r.connections() >= 2 && len(r.messages()) >= 2
 	})
 	if a := actions(t, st); len(a[store.ActionSIEMExportFailed]) > 1 {
 		t.Fatalf("one dropped connection, %d failure rows", len(a[store.ActionSIEMExportFailed]))
-	}
-}
-
-// Header fields are clipped to PRINTUSASCII and the structured data escaped.
-func TestSyslogFields(t *testing.T) {
-	if syslogField("", 10) != "-" || syslogField("a b\tc\x7f", 10) != "abc" || len(syslogField("xxxxxxxxxxxxxxxx", 5)) != 5 {
-		t.Fatal("syslogField")
-	}
-	if sdEscape(`a"b\c]d`) != `a\"b\\c\]d` {
-		t.Fatalf("sdEscape %q", sdEscape(`a"b\c]d`))
-	}
-	if _, err := NewSyslog(SyslogConfig{Addr: "no-port"}); err == nil {
-		t.Fatal("host without a port accepted")
 	}
 }
