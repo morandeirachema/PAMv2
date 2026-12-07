@@ -28,8 +28,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auditchain"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 )
 
 // Format names this layout; a verifier refuses any other.

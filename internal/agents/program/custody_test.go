@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auditchain"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 

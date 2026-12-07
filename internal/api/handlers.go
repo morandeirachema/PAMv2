@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auditchain/legacy"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/session"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -345,7 +345,7 @@ func (s *Server) auditHead(w http.ResponseWriter, r *http.Request) {
 	if head != nil {
 		lastID, h = head.ID, head.HMAC
 	}
-	writeJSON(w, http.StatusOK, auditchain.SignCheckpoint(s.auditSignKey, lastID, h, time.Now()))
+	writeJSON(w, http.StatusOK, legacy.SignCheckpoint(s.auditSignKey, lastID, h, time.Now()))
 }
 
 // --- helpers ---
