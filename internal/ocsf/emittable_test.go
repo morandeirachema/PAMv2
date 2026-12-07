@@ -50,12 +50,6 @@ func collectGoSources(t *testing.T, roots []string) []string {
 				if filepath.Clean(path) == filepath.Clean(ocsfDir) {
 					return fs.SkipDir
 				}
-				// The agent broker's code, in the shared core since PAMv2's
-				// Phase 5, writes its own trail with its own OCSF mapping
-				// (internal/agents/ocsf) until Phase 6 makes the trails one.
-				if filepath.Clean(path) == filepath.Join("..", "..", "internal", "agents") {
-					return fs.SkipDir
-				}
 				return nil
 			}
 			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {

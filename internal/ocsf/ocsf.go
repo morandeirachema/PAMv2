@@ -1,6 +1,7 @@
-// Package ocsf maps PAMv1 audit events to the Open Cybersecurity Schema
+// Package ocsf maps PAMv2's audit events to the Open Cybersecurity Schema
 // Framework (OCSF) so the trail can be forwarded to a SIEM in a vendor-neutral
-// shape (Phase 27). It is a faithful SUBSET: routine actions become API Activity
+// shape: the one mapping for both programs since PAMv2's Phase 6, which
+// classifies the agent broker's actions as it classifies the server's. It is a faithful SUBSET: routine actions become API Activity
 // events (class 6003, category 6) and security-relevant ones — denials, blocked
 // commands, break-glass, flagged risk — become Detection Findings (class 2004,
 // category 2). The mapping is a pure, table-driven function so it is unit-tested
@@ -11,6 +12,7 @@ package ocsf
 
 import (
 	"strings"
+	"time"
 
 	"github.com/morandeirachema/pamv2/internal/analytics"
 	"github.com/morandeirachema/pamv2/internal/store"
@@ -24,7 +26,7 @@ const (
 	ClassAPIActivity            = 6003
 
 	// SchemaVersion is the OCSF schema version this output targets.
-	SchemaVersion = "1.1.0"
+	SchemaVersion = "1.3.0"
 )
 
 // findingActions are audit actions surfaced as OCSF Detection Findings rather
@@ -130,6 +132,33 @@ var findingExact = map[string]bool{
 	// deployment never exported — a forged or foreign manifest naming
 	// evidence to delete. Refused, and exactly what a detection rule wants.
 	"recording.purge_refused": true,
+	// The agent broker's own (PAMv2's Phase 6: one mapping for both programs).
+	"agent.budget_exhausted":       true,
+	"agent.first_use":              true,
+	"agent.rate_limited":           true,
+	"agent.suspended":              true,
+	"approval.backchannel_refused": true,
+	"approval.link_refused":        true,
+	"auth.bootstrap_refused":       true,
+	"auth.denied":                  true,
+	"auth.dpop_refused":            true,
+	"auth.insufficient_scope":      true,
+	"broker.approval.denied":       true,
+	"broker.tool_call.stopped":     true,
+	"credential.rotation_failed":   true,
+	"db.role_drop_failed":          true,
+	"http.blocked":                 true,
+	"k8s.blocked":                  true,
+	"oauth.login_failed":           true,
+	"oauth.login_refused":          true,
+	"oauth.scope_challenged":       true,
+	"policy.budget_exhausted":      true,
+	"policy.monitor_matched":       true,
+	"policy.pdp_denied":            true,
+	"policy.pdp_unreachable":       true,
+	"siem.export_failed":           true,
+	"upstream.pin_failed":          true,
+	"upstream.tools_drifted":       true,
 }
 
 // isFinding reports whether an action maps to a Detection Finding.
@@ -161,15 +190,46 @@ func isFinding(action string) bool {
 	// this covers, which is why it is not listed in findingExact above.
 	switch {
 	case strings.HasSuffix(action, "_denied"), strings.HasSuffix(action, ".denied"),
-		strings.HasSuffix(action, "_failed"), strings.HasSuffix(action, ".failed"):
+		strings.HasSuffix(action, "_failed"), strings.HasSuffix(action, ".failed"),
+		// The agent broker's suffixes (PAMv2's Phase 6).
+		strings.HasSuffix(action, ".refused"), strings.HasSuffix(action, ".blocked"):
 		return true
 	}
 	return false
 }
 
+// IsFinding reports whether an action maps to a Detection Finding.
+func IsFinding(action string) bool { return isFinding(action) }
+
+// activityExact is the activity of actions whose verb does not say it: the
+// agent broker's (PAMv2's Phase 6).
+var activityExact = map[string]int{
+	"delegation.issued":          1,
+	"delegation.revoked":         4,
+	"delegation.expired":         4,
+	"approval.links_issued":      1,
+	"approval.backchannel_asked": 1,
+	"approval.backchannel_ended": 4,
+	"audit.export":               2,
+	"oauth.login_started":        1,
+	"oauth.login_completed":      1,
+	"oauth.login_expired":        4,
+	"user.subject_bound":         1,
+	"user.subject_unbound":       4,
+}
+
 // activityID classifies an API-activity action into the OCSF activity ids
 // (1 Create, 2 Read, 3 Update, 4 Delete, 99 Other).
 func activityID(action string) int {
+	if a := activityExact[action]; a != 0 {
+		return a
+	}
+	switch {
+	case strings.HasSuffix(action, ".executed"), strings.HasSuffix(action, ".pinned"):
+		return 1 // Create: the agent broker's (Phase 6)
+	case strings.HasSuffix(action, "_read"):
+		return 2 // Read: a person read recorded output
+	}
 	verb := action
 	if i := strings.LastIndex(action, "."); i >= 0 {
 		verb = action[i+1:]
@@ -189,7 +249,23 @@ func activityID(action string) int {
 
 // severityID scores an event on the OCSF severity scale (1 Informational,
 // 3 Medium, 4 High, 5 Critical).
-func severityID(e store.AuditEvent) int {
+// Record is what the mapping reads of an audit row, whichever program wrote it.
+type Record struct {
+	ID     int64
+	TS     time.Time
+	Actor  string
+	Action string
+	Detail string
+}
+
+// Product is the program a record came from, as a SIEM sees it: wire strings,
+// kept as each program always wrote them.
+type Product struct{ Name, Vendor string }
+
+// Server is the server's product, as its exports and stream always named it.
+var Server = Product{Name: "PAMv1", Vendor: "PAMv1"}
+
+func severityID(e Record) int {
 	switch {
 	case e.Actor == "break-glass" || strings.HasPrefix(e.Action, "breakglass."):
 		return 4
@@ -216,6 +292,11 @@ func statusID(action string) int {
 // map). Security-relevant actions become Detection Findings; the rest become API
 // Activity. The mapping never invents fields it cannot fill from the event.
 func FromAudit(e store.AuditEvent) map[string]any {
+	return Map(Record{ID: e.ID, TS: e.TS, Actor: e.Actor, Action: e.Action, Detail: e.Detail}, Server)
+}
+
+// Map renders one record as an OCSF event, from product p.
+func Map(e Record, p Product) map[string]any {
 	finding := isFinding(e.Action)
 	classUID, categoryUID, activity := ClassAPIActivity, CategoryApplicationActivity, activityID(e.Action)
 	if finding {
@@ -234,14 +315,15 @@ func FromAudit(e store.AuditEvent) map[string]any {
 			"user": map[string]any{"name": e.Actor, "type_id": userTypeID(e.Actor)},
 		},
 		"metadata": map[string]any{
-			"uid":     e.ID,
-			"version": SchemaVersion,
-			"product": map[string]any{"name": "PAMv1", "vendor_name": "PAMv1"},
-			"labels":  []string{e.Action},
+			"uid":         e.ID,
+			"version":     SchemaVersion,
+			"product":     map[string]any{"name": p.Name, "vendor_name": p.Vendor},
+			"labels":      []string{e.Action},
+			"logged_time": e.TS.UTC().Format(time.RFC3339Nano),
 		},
 	}
 	if finding {
-		info := map[string]any{"title": e.Action, "uid": e.ID}
+		info := map[string]any{"title": e.Action, "uid": e.ID, "desc": e.Detail}
 		// A risk finding names the signals that raised it, and each signal is
 		// evidence of one MITRE ATT&CK technique (Phase 305) — so the SIEM
 		// can file the finding under a technique instead of under a string.
@@ -254,7 +336,7 @@ func FromAudit(e store.AuditEvent) map[string]any {
 	} else {
 		ev["api"] = map[string]any{
 			"operation": e.Action,
-			"service":   map[string]any{"name": "PAMv1"},
+			"service":   map[string]any{"name": p.Name},
 		}
 	}
 	return ev
@@ -262,7 +344,7 @@ func FromAudit(e store.AuditEvent) map[string]any {
 
 // attacksOf builds the OCSF `attacks` array for a risk finding from the
 // `signals:` field of its audit detail. Empty for every other event.
-func attacksOf(e store.AuditEvent) []map[string]any {
+func attacksOf(e Record) []map[string]any {
 	if e.Action != "analytics.risk_flagged" {
 		return nil
 	}
@@ -301,6 +383,15 @@ func Events(list []store.AuditEvent) []map[string]any {
 	out := make([]map[string]any, 0, len(list))
 	for _, e := range list {
 		out = append(out, FromAudit(e))
+	}
+	return out
+}
+
+// MapAll renders records as OCSF events, in the order given, from product p.
+func MapAll(list []Record, p Product) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, e := range list {
+		out = append(out, Map(e, p))
 	}
 	return out
 }

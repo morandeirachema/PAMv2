@@ -17,10 +17,10 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/api"
 	"github.com/morandeirachema/pamv2/internal/agents/auth"
-	"github.com/morandeirachema/pamv2/internal/agents/ocsf"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -188,7 +188,7 @@ func TestSIEMExportsBrokerRows(t *testing.T) {
 			t.Fatalf("uids out of order: %v after %v", u, last)
 		}
 		last = u
-		seen[r["message"].(string)] = r["class_uid"].(float64)
+		seen[r["metadata"].(map[string]any)["labels"].([]any)[0].(string)] = r["class_uid"].(float64)
 	}
 	if seen[store.ActionToolCallExecuted] != ocsf.ClassAPIActivity || seen[store.ActionToolCallDenied] != ocsf.ClassDetectionFinding || seen["agent.create"] != ocsf.ClassAPIActivity {
 		t.Fatalf("classes: %v", seen)
