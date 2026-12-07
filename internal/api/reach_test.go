@@ -224,16 +224,18 @@ func TestSubjectReachAgentThroughGrants(t *testing.T) {
 		}
 	}
 	if code, body := do(t, srv, http.MethodPost, fmt.Sprintf("/api/targets/%d/grants", targetID(t, srv, "granted")), testAPIKey,
-		map[string]any{"subject_type": "user", "subject": "bot"}); code != http.StatusCreated {
+		map[string]any{"subject_type": "agent", "subject": "bot"}); code != http.StatusCreated {
 		t.Fatalf("grant: %d %s", code, body)
 	}
 	a := getReach(t, srv, "subject=bot&kind=agent")
 	if a.Kind != "agent" || a.Total != 1 || a.Targets[0].Target != "granted" {
 		t.Fatalf("an agent's reach: %+v", a)
 	}
-	// A person with connect still reaches the target nothing gates.
+	// A person with connect still reaches both: the target nothing gates, and
+	// the one only an agent is granted, which a grant only agents can hold
+	// does not close to people (PAMv2's Phase 5).
 	seedUser(t, srv, "uma", "user")
-	if u := getReach(t, srv, "subject=uma"); u.Total != 1 || u.Targets[0].Target != "ungated" {
+	if u := getReach(t, srv, "subject=uma"); u.Total != 2 {
 		t.Fatalf("a person's reach: %+v", u)
 	}
 }

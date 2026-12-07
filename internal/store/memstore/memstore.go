@@ -550,7 +550,8 @@ func (m *Memstore) GatedTargetIDs(_ context.Context) ([]int64, error) {
 func (m *Memstore) gatedTargetIDsLocked() []int64 {
 	gated := make(map[int64]struct{})
 	for _, g := range m.grants {
-		if _, ok := m.targets[g.TargetID]; ok {
+		// A grant only an agent can hold gates no person (PAMv2's Phase 5).
+		if _, ok := m.targets[g.TargetID]; ok && !g.ForAgents() {
 			gated[g.TargetID] = struct{}{}
 		}
 	}

@@ -679,7 +679,8 @@ func (s *PGStore) GatedTargetIDs(ctx context.Context) ([]int64, error) {
 func gatedTargetIDs(ctx context.Context, q reachQuerier) ([]int64, error) {
 	rows, err := q.Query(ctx,
 		`SELECT t.id FROM targets t
-		  WHERE EXISTS (SELECT 1 FROM target_grants g WHERE g.target_id = t.id)
+		  WHERE EXISTS (SELECT 1 FROM target_grants g WHERE g.target_id = t.id
+		                   AND NOT (g.subject_type = 'agent' OR (g.subject_type = 'role' AND g.subject = 'agent')))
 		     OR EXISTS (SELECT 1 FROM safe_members sm WHERE sm.safe_id = t.safe_id)
 		  ORDER BY t.id`)
 	if err != nil {
