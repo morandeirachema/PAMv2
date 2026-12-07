@@ -59,6 +59,17 @@ func RunTrailContract(t *testing.T, st store.Store) {
 		head.SessionID != "run-1" || head.Client != "claude-code/2" {
 		t.Fatalf("GetChainHead: %+v %v", head, err)
 	}
+	// The audit reads return the trail's columns, in both stores.
+	if l, err := st.ListAudit(ctx, 1); err != nil || len(l) != 1 || l[0].ID != e.ID || l[0].Chain != store.ChainTrail ||
+		l[0].OnBehalfOf != "alice" || l[0].Scope != "web-01" || l[0].SessionID != "run-1" || l[0].Client != "claude-code/2" {
+		t.Fatalf("ListAudit: %+v %v", l, err)
+	}
+	if l, err := st.AuditSince(ctx, before.ID, 10); err != nil || len(l) != 2 || l[0].Chain != store.ChainTrail || l[1].SessionID != "run-1" {
+		t.Fatalf("AuditSince: %+v %v", l, err)
+	}
+	if got, err := st.LatestAuditByAction(ctx, "before.two"); err != nil || got == nil || got.Chain != store.ChainKeyed {
+		t.Fatalf("LatestAuditByAction: %+v %v", got, err)
+	}
 	rows, err := st.ListChainAfter(ctx, 0, 0)
 	if err != nil || len(rows) != 2 || rows[0].Action != store.TrailOpenedAction || rows[1].ID != e.ID {
 		t.Fatalf("ListChainAfter: %+v %v", rows, err)
