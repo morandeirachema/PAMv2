@@ -2873,6 +2873,10 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 62. People merge only with an operator's consent: nothing moves this program's people into the
     server's table but `-merge-people -confirm` with the digest of the plan that was printed,
     and the program does not start until they have moved.
+63. In `pam-server` a server target is reached only through the server's own agent door
+    (`ServerDoor`, PAMv2's Phase 5): a target this program holds is never handed over, a name
+    both inventories hold is refused, a target with no grant naming the agent or its role is
+    not reached, and in a delegated call every agent of the chain must be granted.
 
 ## 7. Testing
 
@@ -3058,6 +3062,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 3: `ServerDoor` and `viaServer`; invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program` (`Run`, `Options`), which pam-server calls too. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: `SignedInAs`; `SessionAccount` and `ProvenAt` read the server's sign-ins. |
