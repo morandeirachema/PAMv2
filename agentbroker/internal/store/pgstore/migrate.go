@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
 )
 
 //go:embed migrations/*.sql
@@ -28,7 +30,14 @@ const migrationLock = 7_431_002
 // review), 0038 (Phase 54, a review) and 0050 (Phase 66) name no file and
 // never did. A migration is recorded by its file name, so a gap applies nothing and
 // a shipped file is never renumbered (TestMigrationFiles).
-func migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
+//
+// Since PAMv2's Phase 3 it does three things, in order, under the lock: a
+// database written before step 2 has the agent broker's tables moved out of
+// the default schema, where they would collide with the server's; the server's
+// migrations run there (serverURL), creating the tables both programs share;
+// then the agent broker's own run, and move its rows into those. last, when
+// set, is the newest of its migrations to apply (OpenLegacy).
+func migrate(ctx context.Context, pool *pgxpool.Pool, schema, serverURL, last string) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -49,6 +58,11 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 		}
 		if _, err := conn.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
 			return fmt.Errorf("pgstore: create schema %s: %w", schema, err)
+		}
+	}
+	if serverURL != "" {
+		if err := serverpg.Migrate(ctx, serverURL); err != nil {
+			return fmt.Errorf("pgstore: the server's migrations, which create the shared tables: %w", err)
 		}
 	}
 
@@ -83,6 +97,9 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 	sort.Strings(names)
 	for _, name := range names {
 		version := strings.TrimSuffix(name, ".sql")
+		if last != "" && version > last {
+			break
+		}
 		if applied[version] {
 			continue
 		}

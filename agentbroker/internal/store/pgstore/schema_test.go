@@ -15,8 +15,8 @@ import (
 // agent broker wrote before it, with its tables in the default schema, has them
 // moved into the agent broker's own schema on the first start, rows and
 // migration history with them; a second start moves nothing; and the default
-// schema is then free for the server's tables, which no longer collide with
-// the agent broker's on targets and the other names both define.
+// schema then holds the server's tables, which no longer collide with the
+// agent broker's on targets and the other names both define.
 func TestTablesLeaveTheDefaultSchema(t *testing.T) {
 	ctx := context.Background()
 	dsn := scratchDatabase(t)
@@ -54,17 +54,25 @@ func TestTablesLeaveTheDefaultSchema(t *testing.T) {
 		t.Fatalf("the database as it was: %d tables in public, %d in %s", before, tablesIn(pgstore.DefaultSchema), pgstore.DefaultSchema)
 	}
 
-	// The first start moves everything, in one go.
+	// The first start moves everything, in one go; key_material then joins the
+	// table the server keeps in public (step 3), so one fewer stays in broker.
 	st, err := pgstore.Open(ctx, dsn)
 	if err != nil {
 		t.Fatalf("the first start: %v", err)
 	}
 	defer st.Close()
-	if n := tablesIn("public"); n != 0 {
-		t.Fatalf("%d of the agent broker's tables stayed in public", n)
+	regclass := func(name string) bool {
+		var ok bool
+		if err := conn.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
 	}
-	if n := tablesIn(pgstore.DefaultSchema); n != before {
-		t.Fatalf("%d tables in %s, %d before", n, pgstore.DefaultSchema, before)
+	if regclass("public.chain_events") || !regclass("broker.chain_events") {
+		t.Fatal("chain_events did not move into broker")
+	}
+	if n := tablesIn(pgstore.DefaultSchema); n != before-1 {
+		t.Fatalf("%d tables in %s, %d before, key_material now shared", n, pgstore.DefaultSchema, before)
 	}
 	if ts, err := st.ListTargets(ctx); err != nil || len(ts) != 1 || ts[0].Name != "old-01" {
 		t.Fatalf("the target written before: %+v %v", ts, err)
@@ -73,21 +81,29 @@ func TestTablesLeaveTheDefaultSchema(t *testing.T) {
 		t.Fatalf("the key material written before: %q %v", v, err)
 	}
 	var moved int
-	if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations`).Scan(&moved); err != nil || moved != history {
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations WHERE version <= $1`, pgstore.LegacyLast).Scan(&moved); err != nil || moved != history {
 		t.Fatalf("the migration history moved with them: %d of %d, %v", moved, history, err)
 	}
 
 	// A second start moves nothing and applies nothing.
+	recorded := func() int {
+		var n int
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	afterFirst := recorded()
 	again, err := pgstore.Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	again.Close()
-	if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations`).Scan(&moved); err != nil || moved != history {
-		t.Fatalf("a second start: %d of %d, %v", moved, history, err)
+	if n := recorded(); n != afterFirst {
+		t.Fatalf("a second start applied migrations: %d recorded, %d after the first", n, afterFirst)
 	}
 
-	// The default schema is free: the server migrates there beside it.
+	// The server's own start finds its schema in place beside the agent broker's.
 	server, err := serverpg.Open(ctx, dsn)
 	if err != nil {
 		t.Fatalf("the server in the same database: %v", err)

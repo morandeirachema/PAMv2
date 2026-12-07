@@ -54,7 +54,7 @@ func (s *Store) Rewrap(ctx context.Context, fn func(item store.RewrapItem) (stri
 		}
 	}
 
-	rows, err = tx.Query(ctx, `SELECT name, value FROM key_material ORDER BY name FOR UPDATE`)
+	rows, err = tx.Query(ctx, `SELECT name, value FROM public.key_material ORDER BY name FOR UPDATE`)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (s *Store) Rewrap(ctx context.Context, fn func(item store.RewrapItem) (stri
 			return err
 		}
 		if changed {
-			if _, err := tx.Exec(ctx, `UPDATE key_material SET value = $2 WHERE name = $1`, it.Name, tok); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE public.key_material SET value = $2 WHERE name = $1`, it.Name, tok); err != nil {
 				return err
 			}
 		}
@@ -176,7 +176,7 @@ func (s *Store) VaultTokens(ctx context.Context, fn func(item store.RewrapItem) 
 		}
 	}
 	for _, q := range []struct{ kind, sql string }{
-		{store.RewrapKeyMaterial, `SELECT name, value FROM key_material WHERE name > $1 ORDER BY name LIMIT $2`},
+		{store.RewrapKeyMaterial, `SELECT name, value FROM public.key_material WHERE name > $1 ORDER BY name LIMIT $2`},
 		{store.RewrapCallOutcome, `SELECT call_id, sealed FROM call_outcomes WHERE call_id > $1 ORDER BY call_id LIMIT $2`},
 	} {
 		last := ""

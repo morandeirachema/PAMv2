@@ -133,7 +133,7 @@ func startupVaultCheck(ctx context.Context, st store.RewrapStore, v *vault.Vault
 		return fmt.Errorf("vault check: %w", err)
 	}
 	if bad > 0 {
-		return fmt.Errorf("vault: %d tokens do not open under the configured KEK; set PAM_KEK_* and PAM_MASTER_KEY to the KEK they are sealed under (a v1: token needs the PAM_MASTER_KEY it was sealed with), or finish a rotation with -rewrap", bad)
+		return fmt.Errorf("vault: %d tokens do not open under the configured KEK; set PAM_KEK_* and PAM_MASTER_KEY to the KEK they are sealed under (a v1: token needs the PAM_MASTER_KEY it was sealed with), or finish a rotation with -rewrap. In a database shared with the server both programs hold key material in one table, so they use one KEK", bad)
 	}
 	return nil
 }

@@ -8,6 +8,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// legacyLast is the newest migration of a database written before PAMv2's
+// Phase 3: brokerTables are what migrations up to it create.
+const legacyLast = "0051_backchannel"
+
 // brokerTables are the agent broker's tables as they stood when PAMv2's Phase
 // 3, step 2 moved them out of the database's default schema: every table a
 // database written before then can hold, beside schema_migrations.
