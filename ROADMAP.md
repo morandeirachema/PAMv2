@@ -601,14 +601,19 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       The trail's keys are the ones in custody (`audit_hmac_key`, `audit_sign_seed`); the
       settings only seed custody when it holds none, so an explicit key that differs from the
       agent broker's refuses nothing, and `PAM_AUDIT_HMAC_KEY` keeps verifying the keyed chain
-      before (`"before"` in the answer). The signer's lineage joins with the agent broker's
-      rows (b); retention archives and never prunes, as it did with the chain on.
+      before (`"before"` in the answer). The signer's lineage came with b's first part;
+      retention archives and never prunes, as it did with the chain on.
       `RunTrailContract` holds both stores to it.
    b. **The agent broker writes the one trail in `pam-server`.** Its primary rows and its chain's
       are rows of `public.audit_events` there: its trail's store methods over the server's, as
       its inventory is, and every reader with them (the chain's walk, runs, counts, its stream).
       Its own two tables stay as they are, verifiable, and the one trail carries its chain's
-      signed head where it joins. `pam-broker` alone keeps its own trail until Phase 7.
+            signed head where it joins. `pam-broker` alone keeps its own trail until Phase 7.
+      First part done (2026-12-07), **one signer**: the lineage that rotates the agent broker's
+      head signer (the `signer_lineage` setting, a rotated seed in key custody) is
+      `auditchain.Signers`, which both programs keep their chains signing under, so the server's
+      `GET /api/audit/head` is signed by the signer in force and answers the lineage, as the
+      agent broker's does. Its second part, the rows, follows.
    c. **The intent before the action.** Every path of the server's that opens a secret or a
       session writes its record first and does not act if it cannot, as the agent broker's calls
       do; the paths that do not yet are listed and changed, each with a test.
@@ -696,6 +701,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3b, first part: one signer. `auditchain.Signers` keeps both programs' chains signing under the agent broker's lineage; the server's head answers it. |
 | 2026-12-07 | Phase 6, step 3a: the server's trail is chained always with the library (migration `0081`, `TrailStore`, `OpenTrail`), under keys both programs share. |
 | 2026-12-07 | **Phase 6's third step re-planned from the code:** the server's trail chained always with the library, the agent broker writing it in `pam-server` (eleven store methods over the server's), and the intent before the action on the server's paths. |
 | 2026-12-07 | Phase 6, step 2: one OCSF mapping for both programs (`internal/ocsf`); the agent broker's is deleted; the vocabularies share twelve names and no collision. |

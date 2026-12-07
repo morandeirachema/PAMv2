@@ -160,7 +160,11 @@ the `chain = 2` rows (`AppendChainLinked` under the `pam_audc` lock, `ListChainA
 `GetChainHead`) and `SetTrail`; once set, `AppendAudit` writes every row through the chain.
 `store.OpenTrail` writes the opening row (`audit.trail_opened`, `chain_before:<id>:<hmac>` of
 the keyed chain's head) once and sets the chain; `VerifyAuditChain` and `GetAuditHead` read the
-keyed chain (`chain = 1`) only. `storetest.RunTrailContract` holds both stores to it.
+keyed chain (`chain = 1`) only. `storetest.RunTrailContract` holds both stores to it. The API's
+`trailSigners` keeps the trail signing under the signer lineage (`auditchain.Signers` over the
+`signer_lineage` setting and the `audit_sign_seed.<kid>` seeds in key custody, read at most once
+a second), and `GET /api/audit/head` answers the lineage beside the head (503 while it cannot be
+read).
 
 Since step 5b, `auth.SubjectMatches` reads `agent` as an agent of that name (`Principal.IsAgent`:
 the role `agent`) and `user` as a person only, so neither names the other; `canAccess` and
@@ -1465,6 +1469,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3b: `trailSigners`, the trail signed under the signer lineage (`auditchain.Signers`); the head answers the lineage. |
 | 2026-12-07 | Phase 6, step 3a: the one trail (`TrailStore`, `OpenTrail`, migration `0081`, `chain`); the head and verify handlers over it. |
 | 2026-12-07 | Phase 6, step 2: `ocsf` is both programs' (`Map`, `MapAll`, `IsFinding`, `Record`, `Product`); schema 1.3.0. |
 | 2026-12-07 | Phase 6, step 1: `auditchain` is the one library; the server's copy is `auditchain/legacy` (verify only, and the primary trail's checkpoint). |

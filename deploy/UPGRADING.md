@@ -383,3 +383,13 @@ fields may need a look:
 - **Audit retention archives and no longer prunes**, as it already did with the chain on: set
   `PAM_RETENTION_ARCHIVE_DIR` to keep exporting old rows.
 
+## Phase 6, step 3b: one signer for the trail
+
+- **`GET /api/audit/head`** answers `lineage` beside `head` and `public_key`: the signer lineage,
+  root first, as the agent broker's head does. Check an archived head against the key the
+  lineage names at its `last_id`.
+- **The trail is signed by the signer in force.** When the agent broker has rotated its head
+  signer (`POST /api/audit/signer/rotate` on its listener), the server's heads are signed by the
+  rotated key too, read from the same `signer_lineage` setting and key custody within a second.
+  A lineage that cannot be read refuses the head (503) instead of signing with a stale key.
+

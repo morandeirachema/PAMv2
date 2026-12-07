@@ -417,9 +417,10 @@ come from custody (`internal/agents/program/custody.go`): `KeyMaterial` rows `au
 `SignHandover(next)` is the current signer's ed25519 signature over `"pamvmcp-signer-handover\x00" || next`, checked by `VerifyHandover(prev, next, sig)`.
 `api/signer.go` drives it: `POST /api/audit/signer/rotate` seals a fresh seed as `KeyMaterial` `audit_sign_seed.<kid>`, appends the chain row
 `audit.signer_rotated` (`kid:`, `public_key:`, `previous_kid:`, `name:`, `handover_sig:`), and writes the lineage to the setting `signer_lineage`
-(`[{name, kid, public_key, from_id, at, by, handover_sig}]`, oldest first; the root is the custody seed from row 0). `syncSigner` runs before every
-head signature: at most once a second it re-reads the lineage and, when the current entry is not the seed this replica signs with, opens it from
-key material, checks its public key against the lineage and switches. A concurrent rotation loses on the key-material insert (409). `GET /api/audit/head`
+(`[{name, kid, public_key, from_id, at, by, handover_sig}]`, oldest first; the root is the custody seed from row 0). `auditchain.Signers`
+(the root's since PAMv2's Phase 6, which the server's trail follows too; `Server.signers`) syncs before every head signature: at most once a
+second it re-reads the lineage and, when the current entry is not the seed this replica signs with, opens it from key material, checks its
+public key against the lineage and switches. A concurrent rotation loses on the key-material insert (409). `GET /api/audit/head`
 returns the lineage beside the head, so an archived head is checked against the key current at its `last_id`.
 
 ### 2.7 `policy` ✅
@@ -1190,7 +1191,7 @@ chain (calls with stored arguments, `Rotate` with the hand-over row, `Seal(from,
 
 **The export** (`api/evidence.go`, with the broker): `GET /api/audit/export?from=&to=`
 (`read_audit`; RFC 3339, `to` defaults to and is clamped at now, `from` must precede it):
-`syncSigner` → `Chain().Verify(0)` → `chainPeriod` and `trailPeriod` (`ListChainAfter` /
+`signers.Sync` → `Chain().Verify(0)` → `chainPeriod` and `trailPeriod` (`ListChainAfter` /
 `ListAuditAfter` from the start, skipping rows stamped before `from`, stopping at the first row
 stamped at or after `to`: contiguous by id, and adjacent periods partition the record;
 `maxExportRows` 50 000 each, else 413) → `periodArguments` (`GetCallArgs` per digest,
@@ -3089,6 +3090,7 @@ three tables; `InventoryMoved` is then true, and a store opened there knows it.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 6, step 3b: the signer lineage's sync is `auditchain.Signers` (`Server.signers`), in place of `syncSigner` and its cache; the server's trail follows the same lineage. |
 | 2026-12-07 | PAMv2 Phase 6, step 2: `ocsf` is the root's one mapping (`siem.OCSF`); a parked call is routine activity. |
 | 2026-12-07 | PAMv2 Phase 6, step 1: `auditchain` is the root's library; `store.ChainEvent` aliases its `Event`. |
 | 2026-12-07 | PAMv2 Phase 5, step 5c: `inventory.Over`, `MoveInventory`, `ServerDoor` (`Reaches`, `AdmitIDs`, `UsableIDs`, `Exec`); invariant 63. |
