@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–3 are shipped. Phases 4–7 are planned.**
+**Phases 0–4 are shipped. Phases 5–7 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -279,16 +279,24 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    `TestTablesLeaveTheDefaultSchema`, `TestKeyMaterialIsShared`, `TestSettingsAreShared`,
    `TestOneMigrationHistory`), and the server's own migrations carry its database as before.
 
-## Phase 4 — One identity ⬜
+## Phase 4 — One identity ✅
 
 One set of people, roles and ways to sign in.
 
-- The server's `auth` (roles, capabilities, custom profiles; AD, Entra ID, OIDC and SAML
-  sign-in; MFA) serves both programs. The agent broker's three human roles become profiles of
-  it.
-- Agents keep the agent broker's identity model: keys with an accountable owner, workload
-  identity, delegation chains.
-- `users` becomes one table here, not in Phase 3: the identity decides what a user is.
+**Shipped on 2026-12-07**, on `main`; it reaches a release with the next tag, which is the
+maintainer's to push.
+
+- [x] The server's `auth` serves both programs: one vocabulary of roles and capabilities (the
+  agent broker's three human roles are the server's roles of the same names), one resolver,
+  custom profiles and a directory user's union of roles; a lock, deactivation, token expiry,
+  IP allowlist or device binding placed on a person holds in both.
+- [x] One table of people, `users`, merged with the operator's consent: nobody's rights widen
+  until someone has read who gains what (`pam-broker -merge-people`,
+  [upgrade note](deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)).
+- [x] One sign-in: the server's console opens the agent broker's signed on as the same person,
+  and the server's sign-ins through a provider are proofs in the agent broker's four-eyes.
+- [x] Agents keep the agent broker's identity model (keys with an accountable owner, workload
+  identity, delegation chains), and an agent acts only while the people it acts for can.
 - **Done when** a person signs in once and is the same person, with the same rights, in both
   consoles and both APIs.
 
@@ -346,11 +354,29 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    `TestAPersonInBothStopsTheMerge`, `TestPeopleFromScratch`, `TestNoOneGrantsMoreThanTheyHold`,
    `TestTokensLiveAsLongAsTheServerSays` and `TestAnAgentStopsWithItsOwner` hold it
    ([upgrade note](deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)).
-4. **Sign in once.** The server's console opens the agent broker's with its session, as its
-   single sign-on already hands one to the console, and the agent broker's console accepts it.
-5. **One record of who proved what.** The agent broker's proofs that a person holds a provider
-   subject (`user_subjects`) and the server's record of which subject holds which name
-   (`sso_subjects`) become one.
+4. **Sign in once** (done, 2026-12-07). With `PAM_AGENT_BROKER_URL` set (configuration only,
+   never the console: it says where people's keys go; https, or http to this machine), the
+   server's `/api/me` names the agent broker's console to a person signed in in full, never to a
+   bootstrap or break-glass key, and the portal's menu 43 opens it in a tab of its own with the
+   person's key in the address's fragment, which no server sees, as its single sign-on hands a key
+   back to itself. The agent broker's console takes the key, wipes it from the address, and signs
+   on with it; the agent broker resolves it through the server's tables (step 3).
+   `TestAgentBrokerURL`, `TestMeNamesTheAgentBrokerToAPerson` and `TestConsoleTakesAHandedKey`
+   (the console's script, run under node) hold it.
+5. **The server's sign-ins are proofs here** (done, 2026-12-07). Re-planned from the code: the
+   two records cannot
+   be one table without weakening the server's. The server's `sso_subjects` holds one
+   single-sign-on subject per name, whatever the provider, so that a second provider cannot claim
+   a name; the agent broker's `user_subjects` lets a person prove several subjects, one per
+   provider. What they share is what they mean: the server verified the ID token in which a
+   provider said that subject is that person. So the agent broker reads the server's record too
+   when it asks who is behind a session's subject, and when an issuer's calls may be decided only
+   by someone who proved a subject there (`signin: {approvers: proven}`): a person who signed in
+   to the server through that provider has proven it, without signing in again here. A binding
+   made here still comes first. This also closes what step 3 opened: a person of a directory,
+   who has no row to bind a subject to, can decide calls here since then, and four-eyes now
+   knows the calls made for them (`SignedInAs`, `TestTheServersSignInsNameWhoIsBehindASession`,
+   `TestTheServersSignInsAreProofsHere`).
 
 ## Phase 5 — One agent broker ⬜
 
@@ -459,6 +485,8 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 4 shipped: one identity.** Step 5: the server's sign-ins through a provider are proofs in the agent broker, and four-eyes knows the calls made for a person of a directory. |
+| 2026-12-07 | Phase 4, step 4: sign in once (`PAM_AGENT_BROKER_URL`, the portal's menu 43). Step 5 re-planned from the code: the server's sign-ins count as proofs in the agent broker, since one table would weaken the server's rule of one subject per name. |
 | 2026-12-07 | Phase 4, step 3: one table of people, merged with the operator's consent (`pam-broker -merge-people`). |
 | 2026-12-07 | Phase 4, step 2: the agent broker resolves people with the server's resolver, and holds them to their networks and device. |
 | 2026-12-07 | **Phase 4 re-planned from the code:** people merge only with the operator's consent, because a silent merge would make each program's administrators administrators of the other; the agent broker first resolves people with the server's resolver, then the tables merge, then the consoles share a sign-in. |
