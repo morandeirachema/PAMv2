@@ -703,6 +703,35 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
 - **Done when** the repository has one `cmd` for the server, one `deploy/`, one set of
   reference documents, and this roadmap's "Where it starts" table has one column.
 
+Planned from the code on 2026-12-07, in five steps. Each leaves both programs working until the
+fourth retires `pam-broker`.
+
+1. **`pam-server` does what `pam-broker`'s flags do.** `-checkpolicy` (validate a policy file),
+   `-merge-people` (Phase 4's consented merge of people) and `-rewrap` (convert the agent
+   broker's `v1:` tokens) move into `cmd/pam-server`. `-verify-export` is both programs' since
+   Phase 6, and `-genkey`, `-healthcheck` and `-version` have twins there.
+2. **One configuration.** Both programs read 16 settings: `PAM_API_KEY`, `PAM_AUDIT_HMAC_KEY`,
+   `PAM_COMMAND_DENY_FILE`, `PAM_DATABASE_URL`, `PAM_DEVICE_HEADER`, `PAM_K8S_CA_FILE`,
+   `PAM_LISTEN_ADDR`, `PAM_LOG_FORMAT`, `PAM_LOG_LEVEL`, `PAM_MASTER_KEY`, `PAM_REQUIRE_HTTPS`,
+   `PAM_SSH_KNOWN_HOSTS`, `PAM_TLS_CERT`, `PAM_TLS_KEY`, `PAM_TRUSTED_PROXY_HOPS` and
+   `PAM_USER_TOKEN_TTL_HOURS`. In `pam-server` the server's configuration reads them once, and
+   the agent broker takes their values from it. Where the two meant different things, the
+   server's meaning wins, and the upgrade note names each such setting. A test holds the list
+   to the code; the agent broker's other settings keep their meaning.
+3. **One console.** `pam-server` serves the agent broker's console and API on its own listener,
+   under one path. The person is signed in once, as since Phase 4, and the 5250 main menu offers
+   every screen of both programs. The agent broker's own listener serves only `/mcp`, the
+   agents' door, when it is set.
+4. **One binary.** `pam-broker` is retired, and with it:
+   - its command and image (`ghcr.io/morandeirachema/pamv2-broker`) and its manifests;
+   - the paths only it took: its own inventory, its own trail, its own stream.
+
+   The agent broker runs in `pam-server` alone, and CI's `broker-*` jobs fold into the module's.
+5. **`agentbroker/` is gone.** Its reference documents join the root's `docs/` as one set, its
+   deployment examples (the policy, the issuers, the detections) join `deploy/`, and its
+   `CLAUDE.md` joins the root's. This roadmap's "Where it starts" table describes the one program
+   it ends as, in one column; its two-column measurements of 2026-12-04 stay in its change log.
+
 ---
 
 ## Open items carried over
@@ -771,6 +800,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7 planned from the code: five steps (the flags, one configuration, one console, one binary, `agentbroker/` gone). |
 | 2026-12-07 | **Phase 6 shipped.** Step 4c: one export, the evidence pack (`internal/evidence`) over the one trail, scoped; `pam-server -verify-export`; the old broker chain's head in the trail. |
 | 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server` (`oneStream`, `takeOverCursor`, `program.Options.SIEM`). |
 | 2026-12-07 | Phase 6, step 4a: one engine for both SIEM streams (`internal/auditfwd`), each program's stream as before. |
