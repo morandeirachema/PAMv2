@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/evidence"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/evidence"
 )
 
 // Builder holds the record a pack is cut from.
@@ -151,7 +151,7 @@ func (b *Builder) Seal(from, to time.Time, edit func(*evidence.Body)) []byte {
 	verified, _ := b.Chain.Verify(ctx, 0)
 	head, _ := b.Chain.Head(ctx)
 	body := evidence.Body{GeneratedAt: time.Now().UTC(), GeneratedBy: "auditor", Version: "test", From: from, To: to,
-		Chain: evidence.Chain{Rows: rows, Verified: verified}, Arguments: args, Trail: evidence.Trail{Rows: trail},
+		Chain: evidence.Chain{Rows: rows, Verified: verified}, Arguments: args, Trail: evidence.Trail{Rows: evidence.TrailRows(trail)},
 		Head: head, Lineage: append([]auditchain.LineageEntry(nil), b.Lineage...), Posture: evidence.Posture{At: time.Now().UTC(), Reviews: evidence.ReviewPosture{Coverage: 1}}}
 	if edit != nil {
 		edit(&body)

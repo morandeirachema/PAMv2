@@ -114,7 +114,7 @@ func join(ctx context.Context, own store.Store, srv serverstore.Store, c *auditc
 
 // find reads the joining row, the first if a race left two.
 func find(ctx context.Context, srv serverstore.Store) (Join, bool, error) {
-	rows, err := srv.FindChain(ctx, serverstore.ChainQuery{Action: serverstore.TrailJoinedAction, Limit: 16})
+	rows, err := srv.FindChain(ctx, serverstore.ChainQuery{Action: serverstore.TrailJoinedAction, Contains: []string{"broker_audit_before:"}, Limit: 16})
 	if err != nil || len(rows) == 0 {
 		return Join{}, false, err
 	}

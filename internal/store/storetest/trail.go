@@ -108,6 +108,33 @@ func RunTrailContract(t *testing.T, st store.Store) {
 	}
 	trailReads(t, st)
 
+	// The old broker's frozen chain (PAMv2's Phase 6): nothing to name while
+	// it is empty; then the trail names its head once.
+	if err := store.JoinFrozenChain(ctx, st, c); err != nil {
+		t.Fatalf("JoinFrozenChain (no old chain): %v", err)
+	}
+	if rows, _ := st.FindChain(ctx, store.ChainQuery{Action: store.TrailJoinedAction}); len(rows) != 0 {
+		t.Fatalf("a joining row for an empty old chain: %+v", rows)
+	}
+	old, err := st.AppendBrokerAuditLinked(ctx, func(h *store.BrokerAuditEvent) store.BrokerAuditEvent {
+		return store.BrokerAuditEvent{Actor: "agent", Action: "broker.tool_call.executed", HMAC: []byte(strings.Repeat("h", 32))}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := store.JoinFrozenChain(ctx, st, c); err != nil {
+			t.Fatalf("JoinFrozenChain: %v", err)
+		}
+	}
+	joined, err := st.FindChain(ctx, store.ChainQuery{Action: store.TrailJoinedAction})
+	if want := store.FrozenChainField + ":" + strconv.FormatInt(old.ID, 10) + ":" + hex.EncodeToString(old.HMAC); err != nil || len(joined) != 1 || joined[0].Detail != want {
+		t.Fatalf("the old chain's head in the trail: %+v %v (want %q)", joined, err, want)
+	}
+	if res, err := c.Verify(ctx, 0); err != nil || !res.OK {
+		t.Fatalf("the trail after the old chain's head: %+v %v", res, err)
+	}
+
 	// A row the trail's key did not chain is found.
 	forged, err := st.AppendChainLinked(ctx, func(h *auditchain.Event) auditchain.Event {
 		return auditchain.Event{Actor: "mallory", Action: "audit.edited", Detail: "x", PrevHash: h.HMAC, HMAC: []byte(strings.Repeat("x", 32))}
