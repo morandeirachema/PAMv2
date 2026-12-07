@@ -413,6 +413,21 @@ erDiagram
     string DoubleLockHolder
     time_Time CreatedAt
     ptr_time_Time RotatedAt
+    string HeaderName
+    string TokenURL
+    string ClientID
+    string Scope
+    string PublicKey
+    string Template
+    string RevokeURL
+    string Resource
+    string ForUser
+    string ForUserIssuer
+    ptr_time_Time ConnectedAt
+    string AuthIssuer
+    string Registration
+    string ScopeChallenge
+    string ClientAuth
   }
   CredentialDependency {
     int64 ID
@@ -627,6 +642,14 @@ erDiagram
     bool Critical
     string Scenario
     time_Time CreatedAt
+    string Database
+    string URL
+    arr_string Allow
+    string CA
+    bool UserLogin
+    ptr_time_Time DisabledAt
+    string DisabledBy
+    string DisabledReason
   }
   TargetGrant {
     int64 ID
@@ -640,6 +663,10 @@ erDiagram
     arr_string Permissions
     string Effect
     string Rights
+    string Justification
+    arr_string Namespaces
+    ptr_time_Time LastUsedAt
+    time_Time CreatedAt
   }
   TargetHostKey {
     int64 TargetID

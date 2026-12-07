@@ -250,6 +250,10 @@ func (m *Memstore) UpdateTarget(_ context.Context, t *store.Target) error {
 	}
 	t.SafeID = cur.SafeID
 	t.CreatedAt = cur.CreatedAt
+	// The agent broker's columns are not the server's to edit (PAMv2's
+	// Phase 5): pgstore's UPDATE leaves them, and so does this.
+	t.Database, t.URL, t.Allow, t.CA, t.UserLogin = cur.Database, cur.URL, cur.Allow, cur.CA, cur.UserLogin
+	t.DisabledAt, t.DisabledBy, t.DisabledReason = cur.DisabledAt, cur.DisabledBy, cur.DisabledReason
 	m.targets[t.ID] = *t
 	return nil
 }
@@ -338,6 +342,7 @@ func (m *Memstore) CreateTargetGrant(_ context.Context, g *store.TargetGrant) er
 		}
 	}
 	g.ID = m.id()
+	g.CreatedAt = time.Now().UTC()
 	m.grants[g.ID] = *g
 	return nil
 }
@@ -1487,7 +1492,11 @@ func (m *Memstore) CreateCredential(_ context.Context, c *store.Credential) erro
 	if _, ok := m.targets[c.TargetID]; !ok {
 		return store.ErrNotFound
 	}
-	c.ID = m.id()
+	if c.ID == 0 {
+		c.ID = m.id()
+	} else if _, taken := m.creds[c.ID]; taken {
+		return store.ErrConflict // a reserved id (ReserveCredentialID) is used once
+	}
 	c.CreatedAt = time.Now().UTC()
 	m.creds[c.ID] = *c
 	return nil
