@@ -283,7 +283,7 @@ both projects is here under a prefix: `pamv1/v0.0.82`, `pamvmcp/v0.1.70`, and th
 them.
 
 ```bash
-git log --follow -- agentbroker/internal/broker/broker.go    # the agent broker's history
+git log --follow -- internal/agents/broker/broker.go    # the agent broker's history
 git tag -l 'pamv1/*' 'pamvmcp/*'                             # 159 release tags
 ```
 

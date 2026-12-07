@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/config"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
+	"github.com/morandeirachema/pamv2/internal/agents/auth"
+	"github.com/morandeirachema/pamv2/internal/agents/config"
+	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 )
 
 // runMergePeople is `pam-broker -merge-people`, in the same environment as

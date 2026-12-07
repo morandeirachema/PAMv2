@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/config"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/internal/agents/config"
+	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 

@@ -51,7 +51,7 @@ and never hands them a credential.</p>
   PAMv2's [roadmap](../ROADMAP.md).
 
 The status line is held to PAMv2's `CHANGELOG.md` and `ROADMAP.md`, the tool registry and the
-target kinds by `go test ./internal/repodocs`.
+target kinds by `go test ./internal/agents/repodocs`.
 
 ## The problem
 

@@ -21,8 +21,8 @@
 
 ## 1. Language, layout, dependencies
 
-- **Go** (module `github.com/morandeirachema/pamv2`, shared with the server since PAMv2, so this tree's packages are `github.com/morandeirachema/pamv2/agentbroker/...` and `go.mod` is at the repository root; `go 1.26`; `toolchain go1.27.4` pins the compiler every build uses, bumped as standard-library advisories land, G38).
-- Standard layout: `cmd/` entrypoints, `internal/` non-exported packages.
+- **Go** (module `github.com/morandeirachema/pamv2`, shared with the server since PAMv2, so this program is `github.com/morandeirachema/pamv2/agentbroker/cmd/pam-broker`, its packages are `github.com/morandeirachema/pamv2/internal/agents/...` since PAMv2's Phase 5, and `go.mod` is at the repository root; `go 1.26`; `toolchain go1.27.4` pins the compiler every build uses, bumped as standard-library advisories land, G38).
+- Layout: `agentbroker/cmd/` entrypoints; the packages in the shared core's `internal/agents/`, which the server can import too since PAMv2's Phase 5.
 - Direct dependencies, each where a hand-rolled client would be the wrong trade:
   [`golang.org/x/crypto/ssh`](https://pkg.go.dev/golang.org/x/crypto/ssh) (the `ssh_exec` tool),
   [`gopkg.in/yaml.v3`](https://github.com/go-yaml/yaml) (policy),
@@ -128,7 +128,7 @@ Helpers: `CredentialAAD(targetID, credentialID) = "target:%d/cred:%d"` (the API 
 `AppendChainLinked(ctx, link func(head *ChainEvent) ChainEvent)` reads the head and inserts
 under one serialization so two writers cannot fork the chain.
 
-**pgstore** (`internal/store/pgstore`): `Open(ctx, url)` parses, pings and migrates;
+**pgstore** (`internal/agents/store/pgstore`): `Open(ctx, url)` parses, pings and migrates;
 `OpenIn(ctx, url, schema)` does the same inside a schema (PAMv2's Phase 3), `DefaultSchema`
 (`broker`) when it is empty: under the migration lock `leaveDefaultSchema` first moves a
 database written before step 2 out of `public` (its 33 tables, `brokerTables`, and
@@ -288,7 +288,7 @@ suite only). **storetest** (`storetest.Run(t, open)`) is the contract both imple
 
 ### 2.3 `auth` ✅
 
-Roles and capabilities are the server's (`internal/auth`) since PAMv2's Phase 4: `Role` and
+Roles and capabilities are the server's (`internal/agents/auth`) since PAMv2's Phase 4: `Role` and
 `Capability` are its types, and its matrix (`Role.Can`) is the one checked here. This program
 provisions `admin`, `approver` and `auditor` (humans; `ParseRole`, which refuses the server's
 `user`: nobody connects through the agent broker) and meets `agent` (non-human; assigned only
@@ -786,7 +786,7 @@ front door or not. Console: the credentials screen's `7=Rotate` and its Rotated 
 `PasswordChange`/`PasswordFail`/`PasswordUnusable`/`PasswordStuck`, `HoldPasswordChanges`,
 `Password`, `PasswordChanges`).
 
-### 2.22 Kubernetes discovery (`internal/k8s`, `api/discovery.go`) ✅
+### 2.22 Kubernetes discovery (`internal/agents/k8s`, `api/discovery.go`) ✅
 
 `k8s.Client` talks to one API server: `New(Config{URL, CA, Token, Timeout, MaxBytes})`
 refuses a URL that is not `https://host[:port]` with nothing else, and builds a transport with
@@ -829,7 +829,7 @@ store error to 500 and anything from the API server to 502 with `broker.Field(er
 `RemovePods`, `Requests`) serves `/api/v1/pods` and `/api/v1/namespaces/<ns>/pods` with `key` and
 `key=value` selectors and offset `continue` tokens, and a `Status` 401 for any other bearer.
 
-### 2.23 Approval channels (`internal/alert/cards.go`, `api/approval_links.go`) ✅
+### 2.23 Approval channels (`internal/agents/alert/cards.go`, `api/approval_links.go`) ✅
 
 **Cards.** `alert.Event` gains `Approval *Approval` (`call_id, agent, owner,
 actor_chain, tool, args, rule, reason, expires_at, approvers: [{user, url}], more_approvers`),
@@ -883,7 +883,7 @@ links deleted whenever the parked row was claimed). The page is `html/template`,
 `decide?t=…`. `SweepApprovalLinks` runs on main's minute ticker; nothing is audited (the call's own
 expiry is).
 
-### 2.24 SIEM streaming (`internal/siem`, `api/siem.go`) ✅
+### 2.24 SIEM streaming (`internal/agents/siem`, `api/siem.go`) ✅
 
 What leaves is the primary trail, through `ocsf.Map` (the mapping `GET
 /api/audit/ocsf` serves; `metadata.uid` = the row id); the chain stays in the store.
@@ -935,7 +935,7 @@ bundle and checks the token file at start (fail loud), builds the sink and the e
 `api/siem.go`: `GET /api/siem/status` (`read_audit`; off → `{"enabled": false}`; 503 when the store
 cannot be read). Console option 12, *Display SIEM Export*.
 
-### 2.25 Kubernetes tools (`internal/k8s/tools.go`, `api/tool_k8s.go`) ✅
+### 2.25 Kubernetes tools (`internal/agents/k8s/tools.go`, `api/tool_k8s.go`) ✅
 
 **The table** (`k8s/tools.go`): `readable` maps each kind `k8s_get` may read to its
 `Resource{Group, Version}` (core `v1`: pods, services, configmaps, events, endpoints,
@@ -1004,7 +1004,7 @@ and `!=` selectors, and `Request.ContentType`/`Body`; everything else, exec and 
 `PAM_K8S_TOOL_MAX_BYTES`) → `Options.K8sTools` (set with the front door). Risk weight
 `k8s.blocked` ×5; OCSF Detection Finding.
 
-### 2.26 Windows hosts (`internal/winrmexec`, `api/tool_winrm.go`, `cmdguard/windows.go`) ✅
+### 2.26 Windows hosts (`internal/agents/winrmexec`, `api/tool_winrm.go`, `cmdguard/windows.go`) ✅
 
 **`winrmexec`**, standard library only. `ValidateEndpoint(raw)`: https only (no
 plaintext switch: WinRM Basic sends the password in every request), a host, no user info, query,
@@ -1060,7 +1060,7 @@ bytes. A WinRM password is not `rotatable` (409) and not `RotatableKind` for the
 `list_targets` shows the endpoint. `config.WinRMTimeout` (`PAM_WINRM_TIMEOUT_SEC`) →
 `Options.WinRM` (set with the front door). No migration (`0025` stays unused), no new action.
 
-### 2.27 SQL Server (`internal/mssqlexec`, `api/tool_db.go`) ✅
+### 2.27 SQL Server (`internal/agents/mssqlexec`, `api/tool_db.go`) ✅
 
 **`mssqlexec`** over [`microsoft/go-mssqldb`](https://github.com/microsoft/go-mssqldb)
 (`NewConnectorConfig`: no query-text rewriting; the root package only, so neither Azure nor
@@ -1145,7 +1145,7 @@ from the login (case-insensitive), `read_as:<user>` in the trail. An mssql passw
 `PAM_DB_MAX_ROWS`; set on every instance, as `Options.DB` is); `require` is warned about at
 startup. No migration (`0026` stays unused), no new action, no route change.
 
-### 2.28 Evidence packs and posture (`internal/evidence`, `api/evidence.go`) ✅
+### 2.28 Evidence packs and posture (`internal/agents/evidence`, `api/evidence.go`) ✅
 
 **`auditchain`** gains `LineageEntry` (the signer lineage link, moved here from the api so packs can carry it; `api.signerEntry` is an alias), `VerifyLineage(entries)
 (map[kid]PublicKey, error)` (a root without `handover_sig`; each later key's `VerifyHandover`
@@ -1364,7 +1364,7 @@ rate, budget and risk stay per agent; `agents:`/`not_agents:` name agents. Migra
 route, no action, no env var; one issuer key (`delegation`), one identity input (`client`), one
 caller attribute (`caller.user`), one evaluate input (`user`).
 
-### 2.32 Upstreams that need a login (`internal/oauthlogin`, `api/oauth_login.go`) ✅
+### 2.32 Upstreams that need a login (`internal/agents/oauthlogin`, `api/oauth_login.go`) ✅
 
 The gateway injected a bearer, a header, or a token minted from client credentials.
 An MCP server or an API that accepts only a user's OAuth login could not be fronted. A
@@ -1528,7 +1528,7 @@ alone. Bindings of an issuer later removed from the issuers file stay listed and
 nothing. Migration `0034`, two routes, two actions, no env var. (§2.34 lets the human prove a
 binding, §2.34.)
 
-### 2.34 A binding proven by signing in (`api/signin.go`, `internal/signin`) ✅
+### 2.34 A binding proven by signing in (`api/signin.go`, `internal/agents/signin`) ✅
 
 An administrator's binding is a statement. A human proves one by signing in at the
 identity provider in the browser they are signed on to the console with; the subject of the ID
@@ -1546,7 +1546,7 @@ is what `Verifier.SignIn(issuer)` hands out; `SignInIssuers()` lists them, `Appr
 answers the broker. main refuses to start, and a reload is refused, when an issuer declares
 sign-in and `PAM_PUBLIC_URL` is unset (`signinNeedsPublicURL`).
 
-**The provider** (`internal/signin`). `Discover` reads `<issuer>/.well-known/openid-configuration`
+**The provider** (`internal/agents/signin`). `Discover` reads `<issuer>/.well-known/openid-configuration`
 when a sign-in starts and again at the callback, not at startup, so the agent broker's availability does
 not hang on the provider's: the document must name exactly that `issuer`, an authorization and a
 token endpoint that are `WebURL`s, the code flow and PKCE S256 when it lists them, and S256 for a
@@ -1598,7 +1598,7 @@ Sign-in* (`prove()`: the POST, then `location.assign` to the provider), and *(pr
 subjects. A proof is as good as the browser that holds the agent broker's key. A call parked with no issuer is not subject to the requirement. Migration `0036`, two routes, two
 actions, no env var.
 
-### 2.35 An OAuth client by the rules of MCP 2026-07-28 (`internal/clientkey`, `api/client_key.go`, `api/scope_challenge.go`) ✅
+### 2.35 An OAuth client by the rules of MCP 2026-07-28 (`internal/agents/clientkey`, `api/client_key.go`, `api/scope_challenge.go`) ✅
 
 The logins of §2.32 and the sign-ins of §2.34 follow the client rules of MCP 2026-07-28.
 
@@ -1844,7 +1844,7 @@ TEXT[]`, a partial index on open steps). `PlanStore` (`CreatePlan`, `GetPlan`, `
 `SpendPlanStep`, `EndPlan`, `DeletePlan`, `SweepPlans`); storetest `plans`; pgstore `Reset`
 truncates both. One native tool, one action, one row field, no env var.
 
-### 2.38 What each agent uses (`internal/activity`, `api/activity.go`, `api/idle.go`) ✅
+### 2.38 What each agent uses (`internal/agents/activity`, `api/activity.go`, `api/idle.go`) ✅
 
 **The map.** `activity.Build(evs, since, until)` groups the chain rows of the call actions
 (requested, executed, denied, failed, stopped, withdrawn, pending, resumed, and the approval
@@ -2045,7 +2045,7 @@ Migration `0046_actors` (`agent_keys.actor_issuer` and the binding index over th
 No action, no route, no env var; one issuers-file key (`spiffe`), one request field
 (`identity.actor_issuer`), one row field (`actors:`).
 
-### 2.41 Fetches that cannot be turned inward (`internal/netguard`, `oauthcc`, `oauthlogin`) ✅
+### 2.41 Fetches that cannot be turned inward (`internal/agents/netguard`, `oauthcc`, `oauthlogin`) ✅
 
 An OAuth login makes the agent broker fetch URLs it was told: the resource metadata the
 upstream's 401 names, the authorization server the resource names, the token, registration and
@@ -2171,7 +2171,7 @@ pgstore, so a fragment is never a pattern), `SpendBudget` (one `INSERT … ON CO
 
 Three actions, no route, no env var.
 
-### 2.43 Credentials that are not bearers (`internal/dpop`, `jwtid/jwk.go`, `api/dpop.go`) ✅
+### 2.43 Credentials that are not bearers (`internal/agents/dpop`, `jwtid/jwk.go`, `api/dpop.go`) ✅
 
 A key or a token bound to a key is accepted only with a DPoP proof (RFC 9449) of it.
 
@@ -2259,7 +2259,7 @@ judged and recorded whole. `oauth.login_elicited` is written under the agent.
 
 No migration (`0050` unused), no route, no env var; one action.
 
-### 2.45 Approvals on the approver's phone (`internal/ciba`, `api/backchannel.go`) ✅
+### 2.45 Approvals on the approver's phone (`internal/agents/ciba`, `api/backchannel.go`) ✅
 
 OpenID Client-Initiated Backchannel Authentication (CIBA Core 1.0, Final), poll mode
 only, with the sign-in client of an issuer that declares `signin: {backchannel: {hint,
@@ -2327,7 +2327,7 @@ approver, whichever replica races), `Save`, `Take` (`DELETE … RETURNING`, one 
 No route, no env var; three actions; `ocsf` classifies them (`asked` Create, `ended` Delete,
 `refused` a finding).
 
-### 2.46 An external decision point (`internal/authzen`, `broker/external.go`) ✅
+### 2.46 An external decision point (`internal/agents/authzen`, `broker/external.go`) ✅
 
 With `PAM_AUTHZEN_URL` set, the agent broker is a policy enforcement point of the OpenID
 AuthZEN Authorization API 1.0 (Final, 2026-01-11) as well as its own decision point.
@@ -3056,11 +3056,12 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: `SignedInAs`; `SessionAccount` and `ProvenAt` read the server's sign-ins. |
 | 2026-12-07 | PAMv2 Phase 4, step 4: the console takes a key handed over in the address's fragment. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: people in `public.users` (migration `0054`, `MergePeople`, `-merge-people`); `CapsOf`, `Accountable`, `Reserved`; `mayGrant`, `onlyAdmin`, the owner check at the agent door; invariants 61 and 62. |
 | 2026-12-07 | PAMv2 Phase 4, step 2: people resolve through the server's resolver; the principal is the server's; both human doors check the IP allowlist and device; `PAM_DEVICE_HEADER`. |
-| 2026-12-07 | PAMv2 Phase 4, step 1: roles and capabilities are the server's (`internal/auth`); this program's matrix is deleted. |
+| 2026-12-07 | PAMv2 Phase 4, step 1: roles and capabilities are the server's (`internal/agents/auth`); this program's matrix is deleted. |
 | 2026-12-07 | Phase 3: one migration history; this program's runner is the server's, as a second track. |
 | 2026-12-07 | Phase 3, step 4: `public.settings`, `OpenLegacyIn`, and the tests of the move and of a shared name. |
 | 2026-12-07 | `siem.failed` records nothing for a turn the exporter's own shutdown cut short; `TestAShutdownMidTurnIsNotAFailure`. |

@@ -55,7 +55,7 @@ flowchart TB
 | | The server | The agent broker |
 |---|---|---|
 | Binary | `pam-server` | `pam-broker` |
-| Code | `cmd/`, `internal/` at the repository root | `agentbroker/cmd/`, `agentbroker/internal/` |
+| Code | `cmd/`, `internal/` at the repository root | `agentbroker/cmd/`, `internal/agents/` |
 | Listens on | `:8080` console and API, `:2222` SSH gateway; database proxies when enabled | `:8080` console, API and `/mcp`; a separate MCP listener when `PAM_MCP_ADDR` is set |
 | Store | PostgreSQL, or in memory for a demo | PostgreSQL, or in memory for a demo |
 | Came from | PAMv1 | PAMvMCP |
@@ -70,15 +70,16 @@ One Go module, `github.com/morandeirachema/pamv2`, with one `go.mod` at the root
 | | The server | The agent broker |
 |---|---|---|
 | Programs | `cmd/pam-server`, `cmd/pam-agent` | `agentbroker/cmd/` |
-| Packages | `internal/`, 61 of them | `agentbroker/internal/`, 37 of them |
+| Packages | `internal/`, 61 of them | `internal/agents/`, 37 of them |
 | Database | 48 tables, 79 migrations | 30 tables, 44 migrations, in its own schema; its people, keys and settings in the server's tables |
 
 Sixteen packages have the same name in both trees (`store`, `auth`, `policy`, `broker`, `mcp`,
 `auditchain` and ten more), and no file is identical. `vault` was the seventeenth: since Phase 2
-there is one. Go's `internal` rule sets
-the direction of the merge: the agent broker may import the root's packages and the root cannot
-import the agent broker's, so the shared core grows at the root and `agentbroker/internal/` only
-shrinks. Since Phase 2 the agent broker imports one root package, `internal/vault`.
+there is one. Until Phase 5, Go's `internal` rule set the direction of the merge: the agent broker's packages
+were `agentbroker/internal/`, which the server could not import. Since Phase 5's first step they
+are `internal/agents/`, which it can, and that is how `pam-server` comes to serve the agent
+broker; the shared core still grows in the server's packages, and the agent broker's only shrink
+as each merges with the server's of the same purpose.
 
 ## A person's session, step by step
 
@@ -141,7 +142,8 @@ time. The stronger copy of each wins:
 | Audit chain, OCSF, SIEM stream | both, reconciled | 6 |
 | Console, configuration, the binary | one of each | 7 |
 
-Shared code will live in the root `internal/`; `agentbroker/internal/` shrinks until it is gone.
+Shared code lives in the root `internal/`; the agent broker's packages, `internal/agents/` since
+Phase 5, shrink until none is left.
 
 ## Where to read more
 

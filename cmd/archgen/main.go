@@ -218,6 +218,12 @@ func packageDirs(root string) ([]string, error) {
 			if err != nil || !d.IsDir() {
 				return err
 			}
+			// The agent broker's packages joined the shared core in PAMv2's
+			// Phase 5 (internal/agents); their map is the agent broker's own
+			// low-level document, not this one.
+			if rel, _ := filepath.Rel(root, path); filepath.ToSlash(rel) == "internal/agents" {
+				return filepath.SkipDir
+			}
 			hasGo, e := dirHasGo(path)
 			if e != nil {
 				return e

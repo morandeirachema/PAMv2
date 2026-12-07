@@ -20,9 +20,10 @@ PAMv2/
 └── .github/                one CI workflow, the release workflow, Dependabot
 ```
 
-Go's `internal` rule does real work here. Code under `agentbroker/internal/` can be imported
-only from inside `agentbroker/`, while the root `internal/` can be imported by both. Moving a
-package from the first to the second is how a part of the merge gets done.
+Until Phase 5, Go's `internal` rule kept the agent broker's packages (`agentbroker/internal/`)
+importable only from `agentbroker/`. Since Phase 5's first step they are `internal/agents/`,
+which both programs can import; merging one of them into the server's package of the same
+purpose is how a part of the merge gets done.
 
 ## Build and test
 

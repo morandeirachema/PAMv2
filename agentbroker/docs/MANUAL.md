@@ -1359,7 +1359,7 @@ curl -s -H "X-API-Key: $KEY" "$PAM/api/reviews" | jq .
  ],"certified":1,"idle_days":30,"cred_days":90,"rotate_days":0}
 ```
 
-The ten rules, each one line (`internal/review`; the last two read the record, §6.18):
+The ten rules, each one line (`internal/agents/review`; the last two read the record, §6.18):
 
 | Kind | Fires when | Revoke does |
 |---|---|---|
@@ -3783,6 +3783,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: a sign-in to the server names who is behind a subject, and counts as proven. |
 | 2026-12-07 | PAMv2 Phase 4, step 4: the server's console opens this one signed on as you. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: people are the server's table; `-merge-people`; `approvers:` admits roles and groups; `PAM_USER_TOKEN_TTL_HOURS`; an agent stops with its owner. |

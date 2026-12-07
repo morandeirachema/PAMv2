@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
+	"github.com/morandeirachema/pamv2/internal/agents/policy"
 )
 
 // checkPolicy validates a policy file with the loader the server uses
