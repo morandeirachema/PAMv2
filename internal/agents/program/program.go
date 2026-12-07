@@ -42,6 +42,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/agents/winrmexec"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auditfwd"
 	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"golang.org/x/crypto/ssh"
@@ -130,6 +131,10 @@ type Options struct {
 	// its readers read its own two tables, as they were at the join, then the
 	// trail (trail.Over). pam-server gives it.
 	Trail *auditchain.Signers
+	// SIEM, when set, is pam-server's one SIEM stream over the one trail
+	// (PAMv2's Phase 6, step 4b), which pam-server runs: this program runs no
+	// exporter of its own, and GET /api/siem/status answers from this one.
+	SIEM *auditfwd.Exporter
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
 	// logging up from cfg as pam-broker always did.
@@ -574,12 +579,15 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	// SIEM streaming (Phase 39): the trail after a durable cursor, as OCSF, to
 	// one sink, from whichever replica holds the export lease. It runs on its
 	// own goroutine; nothing in a request waits on it.
-	if cfg.SIEMOn() {
+	ownSIEM := false
+	if o.SIEM != nil {
+		opts.SIEM = o.SIEM // the one stream, run by pam-server
+	} else if cfg.SIEMOn() {
 		exp, err := siemExporter(cfg, st, opts.Alerts, o.Version)
 		if err != nil {
 			return err
 		}
-		opts.SIEM = exp
+		opts.SIEM, ownSIEM = exp, true
 	}
 	srv, err := api.New(st, v, resolver, opts)
 	if err != nil {
@@ -647,7 +655,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		}()
 		log.Info("idle agent lifecycle on", "notice_days", cfg.AgentIdleNoticeDays, "disable_days", cfg.AgentIdleDisableDays)
 	}
-	if opts.SIEM != nil {
+	if ownSIEM {
 		go opts.SIEM.Run(ctx)
 		if cfg.SIEMURL != "" && cfg.SIEMTokenFile == "" && cfg.SIEMSecret == "" {
 			log.Warn("PAM_SIEM_URL set with neither PAM_SIEM_TOKEN_FILE nor PAM_SIEM_SECRET: the collector cannot tell the agent broker's batches from anyone else's")
