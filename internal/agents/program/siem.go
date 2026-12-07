@@ -1,4 +1,4 @@
-package main
+package program
 
 import (
 	"crypto/x509"
@@ -16,7 +16,7 @@ import (
 // siemExporter builds the trail's export to a SIEM (Phase 39) or says why it
 // cannot: an unreadable CA bundle or token file. Fail loud, at start; once
 // running, a SIEM that is down only stops the cursor.
-func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier) (*siem.Exporter, error) {
+func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier, version string) (*siem.Exporter, error) {
 	var pool *x509.CertPool
 	if cfg.SIEMCA != "" {
 		pem, err := os.ReadFile(cfg.SIEMCA) // #nosec G304 -- operator-configured CA bundle
@@ -38,7 +38,7 @@ func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier) (*s
 		sink = h
 	} else {
 		u, _ := url.Parse(cfg.SIEMSyslog) // validated by config: tls://host:port
-		s, err := siem.NewSyslog(siem.SyslogConfig{Addr: u.Host, CA: pool, Timeout: cfg.SIEMTimeout, Version: buildInfo()})
+		s, err := siem.NewSyslog(siem.SyslogConfig{Addr: u.Host, CA: pool, Timeout: cfg.SIEMTimeout, Version: version})
 		if err != nil {
 			return nil, err
 		}
@@ -46,7 +46,7 @@ func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier) (*s
 	}
 	return siem.New(st, siem.Config{
 		Sink:     sink,
-		Product:  "pamvmcp " + buildInfo(),
+		Product:  "pamvmcp " + version,
 		Batch:    cfg.SIEMBatch,
 		Interval: cfg.SIEMInterval,
 		Timeout:  cfg.SIEMTimeout,

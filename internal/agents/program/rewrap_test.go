@@ -1,4 +1,4 @@
-package main
+package program
 
 import (
 	"bytes"
@@ -302,7 +302,7 @@ func TestRewrapRotatesFromV1(t *testing.T) {
 // variable set refuses before it opens anything, rather than guessing.
 func TestRewrapRefusesTheOldVariable(t *testing.T) {
 	t.Setenv("PAM_MASTER_KEY_OLD", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
-	if err := runRewrap(); err == nil || !strings.Contains(err.Error(), "PAM_NEW_KEK") {
+	if err := RunRewrap(); err == nil || !strings.Contains(err.Error(), "PAM_NEW_KEK") {
 		t.Fatalf("PAM_MASTER_KEY_OLD must be refused, naming what replaced it: %v", err)
 	}
 }
