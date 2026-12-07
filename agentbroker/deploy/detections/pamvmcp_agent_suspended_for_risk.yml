@@ -1,10 +1,10 @@
-title: "PAMvMCP agent suspended for its risk score"
+title: "PAMv2 agent suspended for its risk score"
 id: 1ab92d4e-2426-4110-a31e-a5fe0f3619ec
 status: experimental
-description: "An agent's denials, blocked commands, redactions and first uses crossed the configured threshold, and PAMvMCP suspended it and withdrew its parked calls."
+description: "An agent's denials, blocked commands, redactions and first uses crossed the configured threshold, and the agent broker suspended it and withdrew its parked calls."
 references:
   - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
-author: PAMvMCP
+author: PAMv2
 date: 2026-12-01
 tags:
   - attack.privilege-escalation

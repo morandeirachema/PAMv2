@@ -39,7 +39,7 @@ var escapeHatches = []*regexp.Regexp{
 }
 
 // ErrEscapeHatch is returned for a statement that matches escapeHatches.
-var ErrEscapeHatch = errors.New("statement uses a server-side capability PAMvMCP does not broker (file, program, link, signal, role or configuration access)")
+var ErrEscapeHatch = errors.New("statement uses a server-side capability PAMv2 does not broker (file, program, link, signal, role or configuration access)")
 
 // RefusedByTripwire reports whether sql hits a built-in escape hatch.
 func RefusedByTripwire(sql string) bool {

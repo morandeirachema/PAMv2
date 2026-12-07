@@ -94,7 +94,7 @@ func (s *Server) elicitMethods(d mcp.Dispatcher, id *agentid.Identity) {
 				"params": map[string]any{
 					"mode":    "url",
 					"url":     where,
-					"message": fmt.Sprintf("PAMvMCP holds no login of yours on %s. Open the PAMvMCP console, sign on as yourself, prove your sign-in, and connect your login on %s (Work with My Logins). Then retry.", target, target),
+					"message": fmt.Sprintf("The agent broker holds no login of yours on %s. Open the agent broker's console, sign on as yourself, prove your sign-in, and connect your login on %s (Work with My Logins). Then retry.", target, target),
 				},
 			}},
 		}, nil

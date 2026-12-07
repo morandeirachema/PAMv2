@@ -24,7 +24,7 @@ type winrmExecTool struct{ s *Server }
 
 func (t *winrmExecTool) Name() string { return "winrm_exec" }
 func (t *winrmExecTool) Description() string {
-	return "Run one non-interactive command on a granted winrm (Windows) target, through cmd.exe over WinRM/HTTPS. PAMvMCP " +
+	return "Run one non-interactive command on a granted winrm (Windows) target, through cmd.exe over WinRM/HTTPS. PAMv2 " +
 		"authenticates with the vaulted password; the agent receives stdout, stderr, exit_code and truncated, never the credential. " +
 		"cmd's ^ escape outside quotes, %VAR:...% editing, cmd /v, PowerShell -EncodedCommand and backtick escapes are refused."
 }

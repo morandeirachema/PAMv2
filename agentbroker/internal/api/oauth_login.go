@@ -494,12 +494,12 @@ func (s *Server) beginLogin(w http.ResponseWriter, r *http.Request, t *store.Tar
 	case in.Registration == regMetadata:
 		why := "the authorization server does not take a client metadata document with a signed assertion (client_id_metadata_document_supported, private_key_jwt with ES256)"
 		if documentURL == "" {
-			why = "PAMvMCP publishes no client metadata document: PAM_PUBLIC_URL is not https"
+			why = "the agent broker publishes no client metadata document: PAM_PUBLIC_URL is not https"
 		}
 		writeError(w, http.StatusConflict, "registration metadata was asked for, but "+why)
 		return
 	default:
-		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMvMCP"); err != nil {
+		if client, err = s.finder.Register(ctx, srv, s.loginRedirectURI(), "PAMv2 agent broker"); err != nil {
 			s.audit(ctx, startedBy, store.ActionOAuthLoginFailed, fmt.Sprintf("target:%s%s stage:registration issuer:%s reason:%s", t.Name, loginFor(whose.Issuer, whose.Sub), broker.Field(srv.Issuer, 160), broker.Field(err.Error(), 200)))
 			writeError(w, http.StatusBadGateway, "registration at the authorization server failed: "+err.Error())
 			return
@@ -900,7 +900,7 @@ var (
 // errNoLogin tells a call made for a user who has not consented where a
 // connection is made.
 func errNoLogin(t *store.Target) error {
-	return broker.NeedsLogin(fmt.Errorf("no login on %s for this user: the user connects their own from the PAMvMCP console (Prove Sign-in, then Connect Login on %s; POST /api/me/logins {\"target\": %q})", t.Name, t.Name, t.Name), t.Name)
+	return broker.NeedsLogin(fmt.Errorf("no login on %s for this user: the user connects their own from the agent broker's console (Prove Sign-in, then Connect Login on %s; POST /api/me/logins {\"target\": %q})", t.Name, t.Name, t.Name), t.Name)
 }
 
 // defaultTokenTimeout is the minter's own bound on a token request when the
@@ -1106,15 +1106,15 @@ func (s *Server) loginPage(w http.ResponseWriter, status int, d loginPageData) {
 
 var loginPageTmpl = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>PAMvMCP - OAuth login</title>
+<meta name="referrer" content="no-referrer"><title>PAMv2 agent broker - OAuth login</title>
 <style nonce="{{.Nonce}}">
 body{background:#000;color:#3f3;font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px}
 main{max-width:780px}h1{font-size:15px;color:#fff;margin:0 0 4px}.sub{color:#7fdbff;margin:0 0 14px}
 .err{color:#f55}.done{color:#fff}
 </style></head><body><main>
-<h1>PAMVMCP  OAUTH LOGIN</h1>
+<h1>PAMV2 BROKER  OAUTH LOGIN</h1>
 {{if .Error}}<p class="err">{{.Error}}</p>
 {{else if .Done}}<p class="done">Connected: {{.Target}}{{if .For}} for {{.For}}{{end}}.</p>
-<p class="sub">The refresh token rests in the vault. Agents granted this target reach it through PAMvMCP and are shown neither token. You can close this page.</p>{{end}}
+<p class="sub">The refresh token rests in the vault. Agents granted this target reach it through the agent broker and are shown neither token. You can close this page.</p>{{end}}
 </main></body></html>
 `))

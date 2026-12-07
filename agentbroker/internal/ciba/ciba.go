@@ -81,7 +81,7 @@ func (e *Refused) Error() string {
 // fetch, or that does not offer the poll delivery mode, is refused.
 func Discover(ctx context.Context, c jwtid.SignInClient) (*Provider, error) {
 	if c.HTTP == nil || !jwtid.WebURL(c.Issuer) {
-		return nil, errors.New("ciba: the issuer is not one PAMvMCP can reach")
+		return nil, errors.New("ciba: the issuer is not one the agent broker can reach")
 	}
 	if !c.Backchannel || c.ClientSecret == "" {
 		return nil, errors.New("ciba: the issuer declares no backchannel, or no client secret to make a request with")

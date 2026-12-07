@@ -143,7 +143,7 @@ func Document(publicURL, redirectURI string) map[string]any {
 	base := strings.TrimRight(publicURL, "/")
 	return map[string]any{
 		"client_id":                       base + DocumentPath,
-		"client_name":                     "PAMvMCP",
+		"client_name":                     "PAMv2 agent broker",
 		"client_uri":                      base + "/",
 		"redirect_uris":                   []string{redirectURI},
 		"grant_types":                     []string{"authorization_code", "refresh_token"},

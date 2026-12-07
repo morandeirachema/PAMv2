@@ -75,7 +75,7 @@ func (s *Server) protectedResourceMetadata(w http.ResponseWriter, _ *http.Reques
 		"authorization_servers":    s.authorizationServers(),
 		"bearer_methods_supported": []string{"header"},
 		"scopes_supported":         scopesSupported,
-		"resource_name":            "PAMvMCP",
+		"resource_name":            "PAMv2 agent broker",
 	})
 }
 

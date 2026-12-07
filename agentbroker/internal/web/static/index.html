@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PAMVMCP — Privileged Access Management for AI agents</title>
+<title>PAMV2 BROKER — Privileged Access Management for AI agents</title>
 <style nonce="__CSP_NONCE__">
   :root {
     color-scheme: dark;
@@ -97,7 +97,7 @@ const screens = {
     render() {
       return header('Sign On') + `
 
-                 <span class="white">PAMvMCP — Privileged Access Management for AI agents</span>
+                 <span class="white">PAMv2 agent broker — Privileged Access Management for AI agents</span>
                  <span class="dim">Humans administer, approve and audit. Agents connect elsewhere.</span>
 
                  Access key . . . . . . <input type="password" id="f-key" size="44" autocomplete="off">
@@ -138,7 +138,7 @@ const screens = {
     },
     render() {
       const rows = this.items().map(([n, t]) => `     ${pad(n, 3)} ${t}`).join('\n');
-      return header('PAMvMCP Main Menu') + `
+      return header('PAMv2 Broker Main Menu') + `
  Select one of the following:
 
 ${rows}
@@ -187,7 +187,7 @@ ${rows}
           // completes only in the browser that started it.
           if (t.user_login) return say(`${t.name} takes each user's own login: each user connects theirs (main menu 15, Work with My Logins)`, true);
           const body = {};
-          const cid = prompt('Client id registered at the authorization server (leave empty to let PAMvMCP register itself):', ''); if (cid === null) return;
+          const cid = prompt('Client id registered at the authorization server (leave empty to let the agent broker register itself):', ''); if (cid === null) return;
           if (cid.trim()) { body.client_id = cid.trim(); const sec = prompt('Client secret (leave empty for a public client):', ''); if (sec === null) return; if (sec) body.client_secret = sec; }
           try {
             const r = await api('POST', `/api/targets/${t.id}/oauth/start`, body);
@@ -832,7 +832,7 @@ function header(title) {
   const who = S.me ? `${S.me.name} (${S.me.role})` : '';
   // While the kill switch holds, every screen says so (Phase 22).
   const stop = (S.kill && S.kill.engaged) ? `<div class="row"><span class="red">*** KILL SWITCH ENGAGED *** ${esc(S.kill.reason || '')}</span><span class="red">by ${esc(S.kill.by || '?')}</span></div>` : '';
-  return `<div class="row"><span class="white">PAMVMCP</span><span class="white">${esc(title)}</span><span class="dim">${esc(who)}</span></div><div class="row"><span class="dim">${now()}</span><span class="dim">System: PAMVMCP</span></div>${stop}<hr>`;
+  return `<div class="row"><span class="white">PAMV2 BROKER</span><span class="white">${esc(title)}</span><span class="dim">${esc(who)}</span></div><div class="row"><span class="dim">${now()}</span><span class="dim">System: PAMV2 BROKER</span></div>${stop}<hr>`;
 }
 function msg() { return `<div class="msg ${S.err ? 'err' : ''}">${esc(S.msg)}</div>`; }
 function fkeys(s) { return `<hr><div class="fkeys">${esc(s)}</div>`; }

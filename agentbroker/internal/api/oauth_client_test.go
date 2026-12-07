@@ -73,7 +73,7 @@ func TestLoginByMetadataDocument(t *testing.T) {
 	// The document and its key set are public, and say what they must.
 	status, doc, raw := getPublic(t, r.mcpHarness, "/oauth/client.json")
 	if status != 200 || doc["client_id"] != docURL || fmt.Sprint(doc["redirect_uris"]) != "["+loginPublicURL+"/api/oauth/callback]" ||
-		doc["token_endpoint_auth_method"] != "private_key_jwt" || doc["jwks_uri"] != loginPublicURL+"/oauth/jwks.json" || doc["client_name"] != "PAMvMCP" ||
+		doc["token_endpoint_auth_method"] != "private_key_jwt" || doc["jwks_uri"] != loginPublicURL+"/oauth/jwks.json" || doc["client_name"] != "PAMv2 agent broker" ||
 		strings.Contains(raw, "secret") {
 		t.Fatalf("the document: %d %s", status, raw)
 	}

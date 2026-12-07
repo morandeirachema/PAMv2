@@ -58,7 +58,7 @@ type Provider struct {
 // S256 listed.
 func Discover(ctx context.Context, c jwtid.SignInClient) (*Provider, error) {
 	if c.HTTP == nil || !jwtid.WebURL(c.Issuer) {
-		return nil, errors.New("signin: the issuer is not one PAMvMCP can reach")
+		return nil, errors.New("signin: the issuer is not one the agent broker can reach")
 	}
 	where := strings.TrimRight(c.Issuer, "/") + "/.well-known/openid-configuration"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where, nil)

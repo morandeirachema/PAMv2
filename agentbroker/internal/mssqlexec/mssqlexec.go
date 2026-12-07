@@ -98,7 +98,7 @@ var escapeHatches = []*regexp.Regexp{
 }
 
 // ErrEscapeHatch is returned for a statement that matches escapeHatches.
-var ErrEscapeHatch = errors.New("statement uses a server-side capability PAMvMCP does not broker (distributed query, file, program, configuration or role access)")
+var ErrEscapeHatch = errors.New("statement uses a server-side capability PAMv2 does not broker (distributed query, file, program, configuration or role access)")
 
 // Precheck refuses what needs no connection to refuse: an empty statement, a
 // control character other than tab and line breaks, and the escape hatches.

@@ -135,7 +135,7 @@ func TestApprovalOnThePhone(t *testing.T) {
 		t.Fatalf("the first tick took %d questions", n)
 	}
 	qs := r.idp.Questions()
-	if len(qs) != 1 || qs[0].Hint != bobSub || qs[0].Binding != "PAMvMCP:"+callID[:8]+":copilot:ssh_exec" || qs[0].RequestedExpiry != 300 {
+	if len(qs) != 1 || qs[0].Hint != bobSub || qs[0].Binding != "PAMv2:"+callID[:8]+":copilot:ssh_exec" || qs[0].RequestedExpiry != 300 {
 		t.Fatalf("the question as the provider read it: %+v", qs)
 	}
 	row := r.rows()[0]

@@ -1,10 +1,10 @@
-title: "PAMvMCP upstream MCP tool changed after it was pinned"
+title: "PAMv2 upstream MCP tool changed after it was pinned"
 id: b9d67a5f-981a-4188-b1b5-7da0bf829f05
 status: experimental
-description: "An upstream MCP server changed a tool PAMvMCP had pinned (its name, description or schema). PAMvMCP hides the tool everywhere and refuses it until an administrator re-pins it; a change nobody expected is how a poisoned tool description arrives."
+description: "An upstream MCP server changed a tool the agent broker had pinned (its name, description or schema). The agent broker hides the tool everywhere and refuses it until an administrator re-pins it; a change nobody expected is how a poisoned tool description arrives."
 references:
   - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
-author: PAMvMCP
+author: PAMv2
 date: 2026-12-01
 tags:
   - attack.initial-access
