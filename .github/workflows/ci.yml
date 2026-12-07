@@ -68,15 +68,15 @@ jobs:
         #
         # Two runs since PAMv2 put the agent broker in this module, so each tree
         # keeps exactly the gate it had: the server's with the latest gosec and
-        # the exclusions above, the agent broker's (agentbroker/, and its
-        # packages under internal/agents/ since PAMv2's Phase 5) with gosec
-        # pinned, because a new release adds rules, and without the G306
-        # exclusion it never needed.
+        # the exclusions above, the agent broker's (its packages under
+        # internal/agents/ since PAMv2's Phase 5) with gosec pinned, because a
+        # new release adds rules, and without the G306 exclusion it never
+        # needed.
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@latest
-          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115,G306 -exclude-dir=agentbroker -exclude-dir=agents ./...
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115,G306 -exclude-dir=agents ./...
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
-          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./agentbroker/... ./internal/agents/...
+          "$(go env GOPATH)/bin/gosec" -quiet -confidence high -exclude=G104,G115 ./internal/agents/...
       - name: build
         run: go build ./...
       - name: build pam-agent for windows
@@ -125,7 +125,12 @@ jobs:
           done
           go test -run '^$' -fuzz FuzzSFTPInspector -fuzztime 3000x ./internal/proxy
       - name: test
-        # -coverpkg over every package of the server measures coverage across
+        # `node --version` first and on its own line: both consoles' scripts are
+        # parsed by `node --check` inside the web packages' tests (internal/web
+        # and internal/agents/web), which skip themselves without node. That
+        # skip must never be how CI passes.
+        #
+        # -coverpkg over every package of the module measures coverage across
         # its WHOLE tree rather than per-package. It matters here because this codebase deliberately tests
         # at the integration level: internal/api's tests drive most of the other
         # packages, and per-package accounting attributes none of that back to
@@ -133,14 +138,12 @@ jobs:
         # really 85% — a number low enough to send a reviewer chasing the wrong
         # problem, which is exactly what happened once.
         #
-        # The agent broker's (agentbroker/, and internal/agents/ since PAMv2's
-        # Phase 5) are tested by the
-        # broker-test job, in parallel: one job for both would instrument every
-        # test binary for both trees and report one blended coverage figure that
-        # describes neither.
+        # The agent broker's packages (internal/agents/) had a job of their own,
+        # broker-test, until PAMv2's Phase 7 made the two programs one; the
+        # summary below still gives them a figure of their own.
         run: |
-          pkgs=$(go list ./... | grep -v -e '/pamv2/agentbroker' -e '/pamv2/internal/agents')
-          go test -race -coverpkg="$(echo "$pkgs" | paste -sd, -)" -coverprofile=coverage.out $pkgs
+          node --version
+          go test -race -coverpkg="$(go list ./... | paste -sd, -)" -coverprofile=coverage.out ./...
       - name: coverage summary
         # Printed, not gated. A threshold picked today would be arbitrary; the
         # first useful thing is that a slide is visible in the log.
@@ -158,12 +161,18 @@ jobs:
         #
         # All three come from `go tool cover` on filtered copies of the same
         # profile, so they are the same measurement and cannot disagree by method.
+        # Since PAMv2's Phase 7 the profile is the whole module's: the two store
+        # packages that need a database (internal/store/pgstore and the agent
+        # broker's internal/agents/store/pgstore) are both set apart, and a
+        # fourth line gives the agent broker's packages alone.
         run: |
           grep -v '/store/pgstore/' coverage.out > coverage-nopg.out
           grep -E '^(mode:|.*/store/pgstore/)' coverage.out > coverage-pg.out
+          grep -E '^(mode:|.*/internal/agents/)' coverage.out > coverage-agents.out
           printf 'total, as measured here       : %s\n' "$(go tool cover -func=coverage.out    | tail -1 | awk '{print $NF}')"
-          printf 'excluding internal/store/pgstore: %s   <- what this job exercises\n' "$(go tool cover -func=coverage-nopg.out | tail -1 | awk '{print $NF}')"
-          printf 'internal/store/pgstore alone  : %s   <- needs a database; see the pgstore job\n' "$(go tool cover -func=coverage-pg.out   | tail -1 | awk '{print $NF}')"
+          printf 'excluding the pgstore packages: %s   <- what this job exercises\n' "$(go tool cover -func=coverage-nopg.out | tail -1 | awk '{print $NF}')"
+          printf 'the pgstore packages alone    : %s   <- need a database; see the pgstore job\n' "$(go tool cover -func=coverage-pg.out   | tail -1 | awk '{print $NF}')"
+          printf 'internal/agents/ alone        : %s   <- the agent broker\n' "$(go tool cover -func=coverage-agents.out | tail -1 | awk '{print $NF}')"
           echo "--- full function report tail ---"
           go tool cover -func=coverage.out | tail -1
           echo "--- lowest-covered packages ---"
@@ -247,6 +256,18 @@ jobs:
         # package looked untested in every report, because the only job that
         # measured it could not run it.
         run: go tool cover -func=coverage-pgstore.out | tail -1
+      - name: the agent broker's suites (live Postgres)
+        # A job of their own, broker-pgstore, until PAMv2's Phase 7: its store
+        # conformance suite (the only thing holding its memstore and pgstore to
+        # identical semantics) and the Postgres-gated tests of the packages that
+        # use the store, in a database of their own on the same server.
+        # -p 1: these packages share that database and each Reset()s it, so
+        # they must not run in parallel processes.
+        env:
+          PAM_TEST_DATABASE_URL: postgres://pam:pam@localhost:5432/pam_agents?sslmode=disable
+        run: |
+          docker exec ${{ job.services.postgres.id }} createdb -U pam pam_agents
+          go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTheTrailJoinsOnPostgres|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestTheServersAgentKeysJoinTheAgentBroker|TestAPersonsGrantNamingAnAgentBecomesTheAgents|TestTheAgentBrokersInventoryMovesIntoTheServers|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
   # Both images are built, not just the default one: the PKCS#11 flavour has its
   # own base, its own cgo build and its own build args, so it can break on its
@@ -267,6 +288,27 @@ jobs:
         run: docker build -f deploy/docker/Dockerfile -t pamv2:ci .
       - name: build pkcs11 image
         run: docker build -f deploy/docker/Dockerfile.pkcs11 -t pamv2:ci-pkcs11 .
+      - name: the image boots, the agent broker in it
+        # The agent broker's own image went with pam-broker in PAMv2's Phase 7;
+        # this is the boot check its job ran (broker-image), on the one image:
+        # the in-memory store, the example policy, and both programs answering.
+        # The server's /healthz, the agent broker's console under /agents/ on
+        # the same listener, and the agents' MCP door on its own, which asks
+        # who is calling (401) and serves nothing else (404).
+        run: |
+          set -euo pipefail
+          KEY=$(docker run --rm pamv2:ci -genkey)
+          CID=$(docker run -d -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 \
+            -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory \
+            -e PAM_POLICY_FILE=/etc/pamv2/agent-policy.yaml \
+            -v "$PWD/agentbroker/deploy/policy.example.yaml:/etc/pamv2/agent-policy.yaml:ro" pamv2:ci)
+          trap 'docker logs "$CID" 2>&1 | tail -30; docker rm -f "$CID" >/dev/null' EXIT
+          for i in $(seq 1 30); do docker exec "$CID" /pam-server -healthcheck && break || sleep 1; done
+          docker exec "$CID" /pam-server -healthcheck
+          curl -fsS http://127.0.0.1:8080/agents/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/mcp)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/targets)" = 404
+          docker logs "$CID" 2>&1 | grep -q 'mcp listening'
 
   # A broken chart or manifest should fail here, not at `kubectl apply` time:
   # helm lint, a full render of the chart (defaults and everything-on, so the
@@ -378,63 +420,16 @@ jobs:
         run: ./deploy/k8s/sops/verify.sh
 
   # ---------------------------------------------------------------------------
-  # The agent broker (agentbroker/, the tree that was PAMvMCP). The module-wide
-  # gates above (gofmt, vet, staticcheck, govulncheck, gosec, build) already
-  # cover it; these jobs are its own tests, its two live databases, its image
-  # and its manifests, as its CI ran them before PAMv2: on a pinned runner
-  # (ubuntu-24.04, not ubuntu-latest), so that a move to the next Ubuntu is a
-  # change made on purpose and not one the runner makes for it.
+  # SQL Server, for the agent broker's db_query. The agent broker's other jobs
+  # (broker-test, broker-pgstore, broker-image, broker-manifests) folded into
+  # the module's in PAMv2's Phase 7: its tests into test, its Postgres suites
+  # into pgstore, and its image's boot check into docker; its manifests went
+  # with pam-broker, and the two RBAC examples it kept are deploy/k8s's now,
+  # which the manifests job checks. This one keeps the pinned runner its CI
+  # chose (ubuntu-24.04, not ubuntu-latest), so that a move to the next Ubuntu
+  # is a change made on purpose and not one the runner makes for it.
   # ---------------------------------------------------------------------------
-  broker-test:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27"
-          check-latest: true
-      - name: test
-        # `node --version` first and on its own line: the console's script is
-        # parsed by `node --check` inside the web package's tests, which skip
-        # themselves without node. That skip must never be how CI passes.
-        #
-        # -coverpkg over the broker's own tree because it tests at the
-        # integration level: its api tests drive most of its other packages.
-        run: |
-          node --version
-          go test -race -coverpkg=./agentbroker/...,./internal/agents/... -coverprofile=coverage.out ./agentbroker/... ./internal/agents/...
-      - name: coverage summary
-        run: go tool cover -func=coverage.out | tail -1
-
-  broker-pgstore:
-    # The broker's store conformance suite against a live PostgreSQL: the only
-    # thing holding its memstore and pgstore to identical semantics.
-    runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: pamtest
-          POSTGRES_PASSWORD: pamtest
-          POSTGRES_DB: pamvmcp_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U pamtest -d pamvmcp_test"
-          --health-interval 5s --health-timeout 3s --health-retries 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27"
-          check-latest: true
-      - name: pgstore contract suite
-        env:
-          PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
-        # -p 1: these packages share one database and each Reset()s it, so they
-        # must not run in parallel processes.
-        run: go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker ./agentbroker/cmd/pam-broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTheTrailJoinsOnPostgres|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestTheServersAgentKeysJoinTheAgentBroker|TestAPersonsGrantNamingAnAgentBecomesTheAgents|TestTheAgentBrokersInventoryMovesIntoTheServers|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
-
-  broker-mssql:
+  mssql:
     # db_query's SQL Server leg against a real server: the server's own parse,
     # the read-only user, ApplicationIntent and the commit. The container's
     # certificate is its self-signed fallback, hence require.
@@ -461,51 +456,3 @@ jobs:
           PAM_TEST_MSSQL_TLS: require
         # -p 1: both packages build the same fixture in the same database.
         run: go test -race -count=1 -p 1 -v ./internal/agents/mssqlexec ./internal/agents/api -run 'TestMSSQLLive'
-
-  broker-image:
-    # The build context is the repository root (one module, one go.mod); the
-    # Dockerfile is the broker's.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: docker build
-        run: docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=${GITHUB_REF_NAME} --build-arg COMMIT=${GITHUB_SHA::7} -t pam-broker:ci .
-      - name: image smoke
-        # The binary answers -version from inside the distroless image.
-        run: docker run --rm pam-broker:ci -version
-      - name: image boots
-        # Start it for real on the memory store and let the HEALTHCHECK command
-        # (the binary's own -healthcheck, there is no shell or curl) prove it
-        # serves; then the log proves the MCP listener came up.
-        run: |
-          KEY=$(docker run --rm pam-broker:ci -genkey)
-          CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=ci-admin-key-0123456789 -e PAM_DATABASE_URL=memory pam-broker:ci)
-          for i in $(seq 1 20); do docker exec "$CID" /pam-broker -healthcheck && break || sleep 1; done
-          docker exec "$CID" /pam-broker -healthcheck
-          docker logs "$CID" | grep -q "mcp listening"
-          docker rm -f "$CID"
-
-  broker-manifests:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: kubeconform
-        # Pinned releases verified by SHA-256: this job used to fetch `latest`
-        # and run an install script from `master`, which is both a supply-chain
-        # exposure and a flake source (it failed once on a docs-only commit).
-        env:
-          KUBECONFORM_VERSION: v0.8.0
-          KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
-          KUSTOMIZE_VERSION: v5.8.3
-          KUSTOMIZE_SHA256: cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
-        run: |
-          set -euo pipefail
-          curl -sSLo kubeconform.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
-          echo "${KUBECONFORM_SHA256}  kubeconform.tgz" | sha256sum -c -
-          tar xzf kubeconform.tgz kubeconform
-          curl -sSLo kustomize.tgz "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
-          echo "${KUSTOMIZE_SHA256}  kustomize.tgz" | sha256sum -c -
-          tar xzf kustomize.tgz kustomize
-          ./kustomize build agentbroker/deploy/k8s | ./kubeconform -strict -summary
-      - name: compose config
-        run: cd agentbroker/deploy/docker && cp .env.example .env && docker compose config -q

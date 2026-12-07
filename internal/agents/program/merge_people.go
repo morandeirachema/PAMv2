@@ -13,14 +13,13 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/store/pgstore"
 )
 
-// RunMergePeople is `-merge-people` (PAMv2's Phase 4), of the binary named
-// prog (pam-server's since Phase 7, and pam-broker's until it retires), in
-// the same environment as the program. Alone it prints who gains what when the agent
+// RunMergePeople is `pam-server -merge-people` (PAMv2's Phase 4; pam-broker's
+// until Phase 7), in the same environment as the program. Alone it prints who gains what when the agent
 // broker's people move into the server's table of people, and the plan's
 // digest; with -confirm and that digest it moves them, in one transaction,
 // and records it. Until it has run, no replica of the agent broker starts:
 // run it while none is running.
-func RunMergePeople(prog, same, confirm string, out io.Writer) error {
+func RunMergePeople(same, confirm string, out io.Writer) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -40,12 +39,12 @@ func RunMergePeople(prog, same, confirm string, out io.Writer) error {
 	if plan == nil {
 		return err
 	}
-	printPlan(out, prog, plan, names)
+	printPlan(out, plan, names)
 	return err
 }
 
 // printPlan writes the plan, what stops it, its digest and what to do next.
-func printPlan(out io.Writer, prog string, plan *pgstore.MergePlan, same []string) {
+func printPlan(out io.Writer, plan *pgstore.MergePlan, same []string) {
 	for _, l := range plan.Lines {
 		fmt.Fprintln(out, l)
 	}
@@ -65,7 +64,7 @@ func printPlan(out io.Writer, prog string, plan *pgstore.MergePlan, same []strin
 	case len(plan.Stops) > 0:
 		fmt.Fprintln(out, "Settle what stops the merge, then run this again.")
 	default:
-		cmd := prog + " -merge-people"
+		cmd := "pam-server -merge-people"
 		if len(same) > 0 {
 			cmd += " -same " + strings.Join(same, ",")
 		}

@@ -20,8 +20,6 @@ pam-server
 **/*_key
 **/*.agekey
 **/recordings/
-agentbroker/pam-broker
-pam-broker
 # Docs and deploy manifests are not needed to build the binary.
 docs/
 deploy/
@@ -30,14 +28,11 @@ deploy/
 !deploy/docker/Dockerfile
 !deploy/docker/Dockerfile.pkcs11
 README*.md
-# The agent broker's tree (PAMv2: one module, one build context for both
-# images). Same rule one level down: no docs and no manifests; only its
-# Dockerfile and the two example files that Dockerfile copies into the image.
+# The agent broker's tree (PAMv2: one module; its program runs in pam-server
+# since Phase 7, from the one image). Same rule one level down: no docs and no
+# deployment examples.
 agentbroker/docs/
 agentbroker/deploy/
-!agentbroker/deploy/docker/Dockerfile
-!agentbroker/deploy/policy.example.yaml
-!agentbroker/deploy/command-deny.example.txt
 agentbroker/*.md
 # The wiki's sources are documentation too.
 wiki/

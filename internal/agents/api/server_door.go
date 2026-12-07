@@ -41,8 +41,8 @@ type ServerDoor interface {
 // pam-server (PAMv2's Phase 5): this program's own rules first (grantedTarget:
 // the server's reach for every agent the authority passed through, a target a
 // person stopped), then the server's tool, with its gates, supervision and
-// recording. It answers handled false in pam-broker alone, which serves the
-// call itself.
+// recording. It answers handled false without a server door, which since
+// PAMv2's Phase 7 only this package's own tests build: the call is served here.
 func (s *Server) viaServer(ctx context.Context, tool string, p *auth.Principal, args broker.Args) (broker.Result, bool, error) {
 	door := s.opts.ServerDoor
 	if door == nil {
@@ -60,8 +60,8 @@ func (s *Server) viaServer(ctx context.Context, tool string, p *auth.Principal, 
 }
 
 // usableCredentials is the target's credentials a tool may open for the
-// agent: every one in pam-broker alone; in pam-server, those the server's
-// door admits by its gates (PAMv2's Phase 5).
+// agent: in pam-server, those the server's door admits by its gates (PAMv2's
+// Phase 5); without a door (this package's own tests), every one.
 func (s *Server) usableCredentials(ctx context.Context, agent string, t *store.Target) ([]store.Credential, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil || s.opts.ServerDoor == nil {
@@ -92,9 +92,9 @@ func (s *Server) callerCredentials(ctx context.Context, t *store.Target) ([]stor
 }
 
 // listableCredentials is the target's credentials list_credentials names for
-// the agent: every one in pam-broker alone; in pam-server, those the server's
-// grants cover for it (UsableIDs), so a grant scoped to one credential does
-// not name the others.
+// the agent: in pam-server, those the server's grants cover for it
+// (UsableIDs), so a grant scoped to one credential does not name the others;
+// without a door (this package's own tests), every one.
 func (s *Server) listableCredentials(ctx context.Context, agent string, t *store.Target) ([]store.Credential, error) {
 	creds, err := s.store.ListCredentials(ctx, t.ID)
 	if err != nil || s.opts.ServerDoor == nil {

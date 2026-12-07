@@ -142,15 +142,21 @@ type Options struct {
 	Mount func(http.Handler)
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
-	// logging up from cfg as pam-broker always did.
+	// logging up from cfg, as pam-broker did until PAMv2's Phase 7.
 	Log *slog.Logger
 }
 
 // Run is the agent broker, from a loaded configuration until ctx ends:
-// the vault, the store, the chain's keys, policy, the broker, the API and its
-// listeners (PAMv2's Phase 5: pam-broker runs it, and pam-server too, in its
-// own process, when PAM_POLICY_FILE is set).
+// the vault, the store, the chain's keys, policy, the broker, the API and the
+// agents' door. pam-server runs it in its own process when PAM_POLICY_FILE is
+// set (PAMv2's Phase 5), and since Phase 7 nothing else does: Run refuses to
+// start without the server's door, inventory, trail and listener.
 func Run(ctx context.Context, cfg *config.Config, o Options) error {
+	// One binary (PAMv2's Phase 7): the agent broker runs in pam-server,
+	// which gives it the server's door, inventory, trail and listener.
+	if o.ServerDoor == nil || o.Inventory == nil || o.Trail == nil || o.Mount == nil {
+		return errors.New("the agent broker runs in pam-server since PAMv2's Phase 7: set its policy file, PAM_POLICY_FILE, in the server's environment")
+	}
 	log := o.Log
 	if log == nil {
 		log = logging.Setup(cfg.LogLevel, cfg.LogFormat).With("service", "server")
@@ -178,9 +184,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	if err != nil {
 		return err
 	}
-	if joined != nil {
-		st = joined
-	}
+	st = joined
 	if cfg.DatabaseURL == "memory" {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
 	} else {
@@ -222,7 +226,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: cfg.MCPAddr != "" || o.Mount != nil, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: true, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
 	} else {
@@ -264,19 +268,16 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		// built on it, and it is where an authorization server sends a
 		// browser back to. Unset, a login cannot be started.
 		opts.PublicURL = cfg.PublicURL
-		chain, err := auditchain.New(hmacKey, signKey, st)
+		// The one trail (PAMv2's Phase 6): the broker chains with the server's
+		// chain and signs under its lineage, and the chain this program kept
+		// until the join stays verifiable under the same key.
+		chain := o.Trail.Chain()
+		opts.Signers = o.Trail
+		before, err := auditchain.New(hmacKey, signKey, joined.Own())
 		if err != nil {
 			return err
 		}
-		if joined != nil {
-			// The one trail (PAMv2's Phase 6): the broker chains with the
-			// server's chain and signs under its lineage, and the chain this
-			// program kept until the join stays verifiable under the same key.
-			chain, opts.Signers = o.Trail.Chain(), o.Trail
-			if opts.ChainBefore, err = auditchain.New(hmacKey, signKey, joined.Own()); err != nil {
-				return err
-			}
-		}
+		opts.ChainBefore = before
 		log.Info("audit chain ready", "signer_kid", auditchain.KeyID(chain.PublicKey()))
 		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes).WithApproval(st, v, cfg.ApprovalTTL)
 		// Parked calls past their window are swept so a stale entry can neither
@@ -581,19 +582,9 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	if cfg.RotateAfterDays > 0 {
 		log.Info("password rotation period set", "rotate_after_days", cfg.RotateAfterDays, "ssh_command", cfg.RotateSSHCommand)
 	}
-	// SIEM streaming (Phase 39): the trail after a durable cursor, as OCSF, to
-	// one sink, from whichever replica holds the export lease. It runs on its
-	// own goroutine; nothing in a request waits on it.
-	ownSIEM := false
-	if o.SIEM != nil {
-		opts.SIEM = o.SIEM // the one stream, run by pam-server
-	} else if cfg.SIEMOn() {
-		exp, err := siemExporter(cfg, st, opts.Alerts, o.Version)
-		if err != nil {
-			return err
-		}
-		opts.SIEM, ownSIEM = exp, true
-	}
+	// SIEM streaming (Phase 39): pam-server's one stream over the one trail
+	// (PAMv2's Phase 6), which it runs; GET /api/siem/status answers for it.
+	opts.SIEM = o.SIEM
 	srv, err := api.New(st, v, resolver, opts)
 	if err != nil {
 		return err
@@ -660,12 +651,6 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		}()
 		log.Info("idle agent lifecycle on", "notice_days", cfg.AgentIdleNoticeDays, "disable_days", cfg.AgentIdleDisableDays)
 	}
-	if ownSIEM {
-		go opts.SIEM.Run(ctx)
-		if cfg.SIEMURL != "" && cfg.SIEMTokenFile == "" && cfg.SIEMSecret == "" {
-			log.Warn("PAM_SIEM_URL set with neither PAM_SIEM_TOKEN_FILE nor PAM_SIEM_SECRET: the collector cannot tell the agent broker's batches from anyone else's")
-		}
-	}
 	if cfg.MCPEnabled() && cfg.ConfigReload > 0 {
 		// Policy and deny-list edits take effect within PAM_CONFIG_RELOAD_SEC: a
 		// good file swaps in and is audited; a bad one is refused, audited and
@@ -729,13 +714,10 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		}
 	}
 
-	httpSrv := newHTTPServer(cfg.ListenAddr, srv.Handler())
-	if o.Mount != nil {
-		// One console (PAMv2's Phase 7): the administration is pam-server's
-		// listener's; this one is the agents' door.
-		o.Mount(srv.Handler())
-		httpSrv = newHTTPServer(cfg.ListenAddr, srv.MCPHandler())
-	}
+	// One console (PAMv2's Phase 7): the administration is pam-server's
+	// listener's; this one is the agents' door.
+	o.Mount(srv.Handler())
+	httpSrv := newHTTPServer(cfg.ListenAddr, srv.MCPHandler())
 	errc := make(chan error, 2)
 	serve := func(name string, s *http.Server) {
 		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())
@@ -749,7 +731,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 			errc <- err
 		}
 	}
-	go serve("admin", httpSrv)
+	go serve("mcp", httpSrv)
 	var mcpSrv *http.Server
 	if cfg.MCPEnabled() && cfg.MCPAddr != "" {
 		mcpSrv = newHTTPServer(cfg.MCPAddr, srv.MCPHandler())
@@ -780,26 +762,19 @@ func signinNeedsPublicURL(v *jwtid.Verifier, publicURL string) error {
 	return nil
 }
 
-// movable is a store whose inventory can move into the server's tables, and
-// can say whether it has (pgstore).
+// movable is a store whose inventory can move into the server's tables
+// (pgstore).
 type movable interface {
 	MoveInventory(ctx context.Context, v pgstore.Sealer) error
-	InventoryMoved() bool
 }
 
 // oneInventory makes the inventory one in pam-server (PAMv2's Phase 5, step
 // 5c): this program's targets, credentials and grants move into the server's
 // tables at the first start on PostgreSQL, and st reads them there from then
-// on, in memory too. pam-broker alone keeps an inventory of its own until
-// Phase 7, and so refuses a database whose inventory moved.
+// on, in memory too. Until Phase 7 pam-broker alone kept an inventory of its
+// own and refused a database whose inventory had moved.
 func oneInventory(ctx context.Context, st store.Store, v *vault.Vault, o Options, log *slog.Logger) (store.Store, error) {
 	m, onPostgres := st.(movable)
-	if o.Inventory == nil {
-		if onPostgres && m.InventoryMoved() {
-			return st, errors.New("this database's agent inventory is the server's since PAMv2's Phase 5: run the agent broker in pam-server (its policy file, PAM_POLICY_FILE, in the server's environment), not as pam-broker alone")
-		}
-		return st, nil
-	}
 	if onPostgres {
 		if err := m.MoveInventory(ctx, v); err != nil {
 			return st, err
@@ -813,15 +788,9 @@ func oneInventory(ctx context.Context, st store.Store, v *vault.Vault, o Options
 // pam-server (PAMv2's Phase 6, step 3b): at the first start the trail's ids
 // are lifted above this program's own and a joining row records where its
 // own two tables end, with its chain's head signed by the trail's signer;
-// from then on its rows are the trail's. It returns nil when no trail is
-// given (pam-broker alone keeps its own until Phase 7).
+// from then on its rows are the trail's. Until Phase 7 pam-broker alone kept
+// a trail of its own.
 func oneTrail(ctx context.Context, st store.Store, o Options, log *slog.Logger) (*trail.Store, error) {
-	if o.Trail == nil {
-		return nil, nil
-	}
-	if o.Inventory == nil {
-		return nil, errors.New("the one audit trail is the server's store's: give Inventory with Trail")
-	}
 	// The joining head is signed by the signer in force, when the lineage
 	// can be read; else by the one the chain holds, which the lineage names too.
 	if _, err := o.Trail.Sync(ctx); err != nil {

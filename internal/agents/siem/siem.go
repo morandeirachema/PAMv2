@@ -5,9 +5,12 @@
 // replica holds the export lease.
 //
 // Since PAMv2's Phase 6 the exporter, its sinks and its lease are
-// internal/auditfwd, both programs' stream; this package binds it to the agent
-// broker's store (pam-broker alone, until Phase 7) and keeps the agent broker's
-// names for it: its product, its alerts, its sink defaults.
+// internal/auditfwd, both programs' stream; this package keeps the agent
+// broker's names for it: its product, its alerts, its sink defaults, which
+// pam-server's one stream uses for the agent broker's PAM_SIEM_* settings.
+// New binds the engine to the agent broker's own store, which pam-broker ran
+// until Phase 7; no program runs it since, and it stays as the fixture the
+// exporter's tests drive the one engine through.
 package siem
 
 import (
@@ -89,7 +92,9 @@ type Config struct {
 	Now      func() time.Time
 }
 
-// New builds the exporter over the agent broker's store.
+// New builds the exporter over the agent broker's store: what pam-broker ran
+// until PAMv2's Phase 7, and the exporter's tests run now (see the package
+// comment).
 func New(st Store, cfg Config) (*Exporter, error) {
 	if st == nil {
 		return nil, errors.New("siem: a store and a sink are required")

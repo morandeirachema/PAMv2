@@ -138,7 +138,8 @@ func startupVaultCheck(ctx context.Context, st store.RewrapStore, v *vault.Vault
 	return nil
 }
 
-// RunRewrap is `pam-broker -rewrap`, in the same environment as the server.
+// RunRewrap is `pam-server -rewrap` (pam-broker's until PAMv2's Phase 7), in
+// the same environment as the server.
 // Alone, it converts v1: tokens under the KEK in use. With PAM_NEW_KEK_PROVIDER
 // or PAM_NEW_MASTER_KEY it rotates to that KEK, read as pam-server -rotate-kek
 // reads it; then point PAM_KEK_* and PAM_MASTER_KEY at the new KEK and restart.

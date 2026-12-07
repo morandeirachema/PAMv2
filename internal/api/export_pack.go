@@ -24,7 +24,7 @@ var packArgsRE = regexp.MustCompile(`\bargs_sha256:([0-9a-f]{64})\b`)
 // exportPack is GET /api/audit/export?format=pack (PAMv2's Phase 6): the one
 // trail's rows of the period, and of the scope when actor or action is given,
 // as an evidence pack signed by the trail's signer, which pam-server
-// -verify-export (and pam-broker's) checks offline. The arguments behind an
+// -verify-export checks offline. The arguments behind an
 // agent's calls stay in the agent broker's store: their digests are listed as
 // not resolved here.
 func (s *Server) exportPack(w http.ResponseWriter, r *http.Request, since, until time.Time) {

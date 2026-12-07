@@ -27,8 +27,8 @@ const (
 	// settingSignerLineage holds the JSON lineage, oldest first; the last entry
 	// is the signer in force.
 	settingSignerLineage = auditchain.SettingSignerLineage
-	// custodySignSeed is the key-material name main.go loads the first signer
-	// from (cmd/pam-broker/custody.go); it is the lineage's root.
+	// custodySignSeed is the key-material name the program loads the first
+	// signer from (internal/agents/program's custody); it is the lineage's root.
 	custodySignSeed = auditchain.RootSignSeed
 	// signerCacheTTL bounds how stale a replica's view of the lineage can be.
 	signerCacheTTL = time.Second
