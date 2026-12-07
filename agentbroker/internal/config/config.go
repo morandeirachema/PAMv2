@@ -38,9 +38,10 @@ type Config struct {
 	// DatabaseURL is a postgres:// URL, or "memory" for the in-memory store
 	// (demo and tests; nothing survives a restart).
 	DatabaseURL string
-	// DatabaseSchema (PAM_DATABASE_SCHEMA) puts every table in that PostgreSQL
-	// schema, created if it is missing, so the agent broker can share the
-	// server's database (PAMv2's Phase 3). Empty: the database's default schema.
+	// DatabaseSchema (PAM_DATABASE_SCHEMA) is the PostgreSQL schema every table
+	// lives in, created if it is missing, so the agent broker can share the
+	// server's database (PAMv2's Phase 3). Empty: "broker" (pgstore.DefaultSchema).
+	// Never public, where the tables both programs share go.
 	DatabaseSchema string
 	// MasterKey is PAM_MASTER_KEY (from `pam-broker -genkey`): the key of the
 	// local KEK, and the key the v1: tokens this program sealed before PAMv2's
@@ -421,6 +422,8 @@ func validate(cfg *Config) []error {
 	}
 	if cfg.DatabaseSchema != "" {
 		switch {
+		case cfg.DatabaseSchema == "public":
+			errs = append(errs, errors.New("PAM_DATABASE_SCHEMA cannot be public: the tables both programs share live there; leave it empty for broker"))
 		case !databaseSchema.MatchString(cfg.DatabaseSchema) || strings.HasPrefix(cfg.DatabaseSchema, "pg_") || cfg.DatabaseSchema == "information_schema":
 			errs = append(errs, fmt.Errorf("PAM_DATABASE_SCHEMA %q is not a schema name: lower case, [a-z_][a-z0-9_]*, and not one of PostgreSQL's own", cfg.DatabaseSchema))
 		case cfg.DatabaseURL == "memory":

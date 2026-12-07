@@ -540,7 +540,7 @@ func TestDatabaseSchema(t *testing.T) {
 	if cfg, err := Load(); err != nil || cfg.DatabaseSchema != "broker" {
 		t.Fatalf("a schema of the server's database: %+v %v", cfg, err)
 	}
-	for _, bad := range []string{"Broker", "pg_temp", "information_schema", "a;b"} {
+	for _, bad := range []string{"Broker", "pg_temp", "information_schema", "a;b", "public"} {
 		t.Setenv("PAM_DATABASE_SCHEMA", bad)
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PAM_DATABASE_SCHEMA") {
 			t.Fatalf("%q: %v", bad, err)

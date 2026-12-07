@@ -21,33 +21,11 @@ import (
 // database's default schema and the agent broker in a schema of its own run
 // against one database. Each migrates, keeps its own history and reads only
 // its own rows, although both define a table named targets; a second start of
-// each applies nothing. It uses a database of its own, created and dropped
-// here, because the other tests keep the agent broker's tables in this one's
-// default schema.
+// each applies nothing. It uses a scratch database: the shared test database
+// belongs to the other tests.
 func TestBothProgramsInOneDatabase(t *testing.T) {
-	base := os.Getenv("PAM_TEST_DATABASE_URL")
-	if base == "" {
-		t.Skip("PAM_TEST_DATABASE_URL not set")
-	}
 	ctx := context.Background()
-	admin, err := pgx.Connect(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close(ctx)
-	name := fmt.Sprintf("pamv2_one_database_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
-	})
-	u, err := url.Parse(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	dsn := u.String()
+	dsn := scratchDatabase(t)
 
 	server, err := serverpg.Open(ctx, dsn)
 	if err != nil {
@@ -135,11 +113,41 @@ func TestBothProgramsInOneDatabase(t *testing.T) {
 	}
 }
 
+// scratchDatabase creates a database of its own for one test, dropped when it
+// ends, and returns its URL; the test is skipped without PAM_TEST_DATABASE_URL.
+// The other tests keep the agent broker's tables in the shared test database.
+func scratchDatabase(t *testing.T) string {
+	t.Helper()
+	base := os.Getenv("PAM_TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("PAM_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	admin, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("pamv2_scratch_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+		_ = admin.Close(context.Background())
+	})
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	return u.String()
+}
+
 // TestOpenInRefusesASchemaItWouldNotCreate: the name goes into CREATE SCHEMA,
 // so OpenIn takes only a plain lower-case name, and never one of PostgreSQL's
 // own, before it connects anywhere.
 func TestOpenInRefusesASchemaItWouldNotCreate(t *testing.T) {
-	for _, bad := range []string{"Broker", "pg_toast", "information_schema", "a-b", `x"; DROP TABLE targets; --`, "1st"} {
+	for _, bad := range []string{"Broker", "pg_toast", "information_schema", "public", "a-b", `x"; DROP TABLE targets; --`, "1st"} {
 		if pgstore.ValidSchema(bad) {
 			t.Fatalf("ValidSchema(%q) accepted it", bad)
 		}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +44,43 @@ func TestMigrationFiles(t *testing.T) {
 			t.Fatalf("%04d is recorded as unused but a file carries it", n)
 		case !has && !gap:
 			t.Fatalf("%04d names no file and is not recorded as unused: say why in migrate.go, or do not skip it", n)
+		}
+	}
+}
+
+// TestBrokerTablesAreTheMigrations: the tables leaveDefaultSchema moves are
+// exactly the ones the migrations create, so a database written before PAMv2's
+// Phase 3, step 2 leaves nothing of the agent broker's behind in public.
+func TestBrokerTablesAreTheMigrations(t *testing.T) {
+	entries, err := migrationFS.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := regexp.MustCompile(`(?i)CREATE TABLE(?: IF NOT EXISTS)?\s+(\w+)`)
+	drop := regexp.MustCompile(`(?i)DROP TABLE(?: IF EXISTS)?\s+(\w+)`)
+	made := map[string]bool{}
+	for _, e := range entries {
+		b, err := migrationFS.ReadFile("migrations/" + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range create.FindAllStringSubmatch(string(b), -1) {
+			made[strings.ToLower(m[1])] = true
+		}
+		for _, m := range drop.FindAllStringSubmatch(string(b), -1) {
+			delete(made, strings.ToLower(m[1]))
+		}
+	}
+	listed := map[string]bool{}
+	for _, name := range brokerTables {
+		listed[name] = true
+		if !made[name] {
+			t.Errorf("%s is in brokerTables but no migration creates it", name)
+		}
+	}
+	for name := range made {
+		if !listed[name] {
+			t.Errorf("a migration creates %s, which brokerTables does not move", name)
 		}
 	}
 }

@@ -189,7 +189,7 @@ func openStore(ctx context.Context, cfg *config.Config) (store.Store, error) {
 // schemaOrDefault names the schema the store lives in, for the start-up log.
 func schemaOrDefault(schema string) string {
 	if schema == "" {
-		return "the database's default"
+		return pgstore.DefaultSchema
 	}
 	return schema
 }
