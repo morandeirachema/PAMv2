@@ -59,7 +59,7 @@ func OpenIn(ctx context.Context, url, schema string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("pgstore: ping: %w", err)
 	}
-	if err := migrate(ctx, pool, schema); err != nil {
+	if err := migrate(ctx, pool, schema, url, ""); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -825,14 +825,14 @@ func (s *Store) PinsVersion(ctx context.Context) (string, error) {
 
 func (s *Store) GetKeyMaterial(ctx context.Context, name string) (string, error) {
 	var v string
-	if err := s.pool.QueryRow(ctx, `SELECT value FROM key_material WHERE name = $1`, name).Scan(&v); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT value FROM public.key_material WHERE name = $1`, name).Scan(&v); err != nil {
 		return "", mapErr(err)
 	}
 	return v, nil
 }
 
 func (s *Store) PutKeyMaterial(ctx context.Context, name, value string) error {
-	tag, err := s.pool.Exec(ctx, `INSERT INTO key_material (name, value) VALUES ($1,$2) ON CONFLICT (name) DO NOTHING`, name, value)
+	tag, err := s.pool.Exec(ctx, `INSERT INTO public.key_material (name, value) VALUES ($1,$2) ON CONFLICT (name) DO NOTHING`, name, value)
 	if err != nil {
 		return mapErr(err)
 	}

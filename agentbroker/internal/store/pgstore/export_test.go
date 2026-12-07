@@ -15,17 +15,21 @@ func SetAuditSettle(d time.Duration) func() {
 	return func() { auditSettle = old }
 }
 
-// OpenLegacy opens url as the agent broker did before PAMv2's Phase 3, step 2:
-// its tables in the database's default schema. It is how a test builds such a
-// database.
+// OpenLegacy opens url as the agent broker did before PAMv2's Phase 3: its
+// tables in the database's default schema, migrated up to LegacyLast and no
+// further. It is how a test builds such a database.
 func OpenLegacy(ctx context.Context, url string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, pool, ""); err != nil {
+	if err := migrate(ctx, pool, "", "", LegacyLast); err != nil {
 		pool.Close()
 		return nil, err
 	}
 	return &Store{pool: pool}, nil
 }
+
+// LegacyLast is the newest migration a database written before PAMv2's Phase 3
+// can have applied.
+const LegacyLast = legacyLast

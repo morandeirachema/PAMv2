@@ -49,6 +49,20 @@ func loadMigrations() ([]migration, error) {
 // transaction, and records them in schema_migrations. Safe to run on every
 // startup and on a database created by the pre-migrations idempotent schema
 // (0001 uses IF NOT EXISTS).
+// Migrate applies the server's migrations to the database at url and closes
+// what it opened. The agent broker runs it before its own since PAMv2's Phase 3,
+// so the tables both programs share exist in the default schema whichever
+// program starts first; the advisory lock below serialises it with a server
+// starting at the same moment.
+func Migrate(ctx context.Context, url string) error {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	return migrate(ctx, pool)
+}
+
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	// Serialize migrations across replicas (the HA scenario 0004 exists for):
 	// hold a session-level advisory lock on a dedicated connection so two

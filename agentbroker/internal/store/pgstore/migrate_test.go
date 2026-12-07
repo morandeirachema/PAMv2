@@ -60,6 +60,9 @@ func TestBrokerTablesAreTheMigrations(t *testing.T) {
 	drop := regexp.MustCompile(`(?i)DROP TABLE(?: IF EXISTS)?\s+(\w+)`)
 	made := map[string]bool{}
 	for _, e := range entries {
+		if strings.TrimSuffix(e.Name(), ".sql") > legacyLast {
+			continue // after the move: such a database has not applied it
+		}
 		b, err := migrationFS.ReadFile("migrations/" + e.Name())
 		if err != nil {
 			t.Fatal(err)
