@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"sort"
 	"strings"
 
@@ -27,7 +28,7 @@ const migrationLock = 7_431_002
 // review), 0038 (Phase 54, a review) and 0050 (Phase 66) name no file and
 // never did. A migration is recorded by its file name, so a gap applies nothing and
 // a shipped file is never renumbered (TestMigrationFiles).
-func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+func migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -37,6 +38,14 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	defer func() { _, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrationLock) }()
+
+	// The schema is created under the lock: two replicas racing CREATE SCHEMA
+	// IF NOT EXISTS can still collide on PostgreSQL's catalog.
+	if schema != "" {
+		if _, err := conn.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
+			return fmt.Errorf("pgstore: create schema %s: %w", schema, err)
+		}
+	}
 
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return err
