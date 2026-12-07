@@ -43,7 +43,7 @@ The pgstore conformance suite needs a live database and is skipped otherwise:
 ```bash
 PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
   go test -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker ./cmd/pam-broker \
-  -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+  -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 # -p 1: the packages share the database and Reset() it; the database must use password auth
 # (scram), not trust, or the wrong-password proofs cannot fail
 ```
