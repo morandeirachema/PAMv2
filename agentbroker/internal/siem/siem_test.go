@@ -468,3 +468,56 @@ func TestLeaseReleasedAfterARenewalCutShort(t *testing.T) {
 		t.Fatalf("a freed b's lease: %q, was %q", lease, held)
 	}
 }
+
+// TestAShutdownMidTurnIsNotAFailure: stopping the exporter while one of its own
+// store calls is on the way (reading the trail, here; reading or moving the
+// cursor take the same path) cuts the turn short, which is not the sink or the
+// store failing. Nothing is counted, no siem.export_failed row is written and
+// no alert is sent; the cursor stays, so the next leader ships the batch again.
+// Before, such a turn was recorded as a failure, and on PostgreSQL, where those
+// calls take real time, a stopped leader wrote one row more into the trail.
+func TestAShutdownMidTurnIsNotAFailure(t *testing.T) {
+	ms := memstore.New()
+	appendRows(t, ms, 3, "grant.create")
+	entered := make(chan struct{}, 1)
+	st := slowTrail{Memstore: ms, entered: entered}
+	c := newCollector(t)
+	rec := alert.NewRecorder()
+	e, _ := New(st, Config{Sink: c.sink(t, "", ""), Batch: 10, Interval: 10 * time.Millisecond, Alerts: rec, Log: quiet()})
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+	<-entered
+	stop()
+	<-done
+	if a := actions(t, ms); len(a[store.ActionSIEMExportFailed]) != 0 {
+		t.Fatalf("a turn the shutdown cut short was recorded as a failure: %+v", a[store.ActionSIEMExportFailed])
+	}
+	select {
+	case ev := <-rec.Events:
+		t.Fatalf("a shutdown alerted: %+v", ev)
+	default:
+	}
+	if s, _ := e.Status(context.Background()); s.Failures != 0 || s.LastError != "" {
+		t.Fatalf("status after a shutdown %+v", s)
+	}
+	if cursorOf(t, ms) != 0 || len(c.received()) != 0 {
+		t.Fatal("a batch moved or was sent although its turn was cut short")
+	}
+}
+
+// slowTrail is a store whose read of the trail waits until the caller's context
+// ends, as a PostgreSQL query does when the exporter stops during it.
+type slowTrail struct {
+	*memstore.Memstore
+	entered chan struct{}
+}
+
+func (c slowTrail) ListAuditAfter(ctx context.Context, after int64, limit int) ([]store.AuditEvent, error) {
+	select {
+	case c.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
