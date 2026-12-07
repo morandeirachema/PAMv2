@@ -435,8 +435,8 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ALERT_EMAIL_SMTP` / `_FROM` / `_TO` | | (off) | SMTP server (`host:port`), envelope sender, and comma-separated recipients for email alerts — **all three or none** (validated fail-loud). `PAM_ALERT_EMAIL_USER` / `_PASS` add SMTP auth. |
 | `PAM_REVEAL_DISABLED` | | `false` | Make `reveal` break-glass-only . |
 | `PAM_REQUIRE_TARGET_GRANT` | | `false` | Refuse a connection to a target with **no grants at all** (no direct grant, and not in a safe with members). Off, such a target is reachable by every principal with the connect capability, which is the historical behaviour. |
-| `PAM_AUDIT_HMAC_KEY` | | (off) | base64 32-byte key enabling the **tamper-evident HMAC chain** over the primary audit trail; verify with `GET /api/audit/verify`. See §9.2. |
-| `PAM_AUDIT_SIGN_SEED` | | (off) | base64 32-byte ed25519 seed (needs `PAM_AUDIT_HMAC_KEY`) enabling **signed checkpoints** (`GET /api/audit/head`) so an auditor can detect **tail truncation**. See §9.2. |
+| `PAM_AUDIT_HMAC_KEY` | | (custody) | base64 32-byte key: seeds the audit trail's chain key in shared custody (`audit_hmac_key`) when it holds none, and verifies the keyed chain written before PAMv2's Phase 6. The trail is chained whether or not it is set (`GET /api/audit/verify`). |
+| `PAM_AUDIT_SIGN_SEED` | | (custody) | base64 32-byte ed25519 seed: seeds the trail's head signer in shared custody (`audit_sign_seed`) when it holds none. The signed head is `GET /api/audit/head`. |
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
 | `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is skipped while the HMAC chain is on. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
@@ -4034,7 +4034,7 @@ flowchart LR
     m["Anything an administrator<br/>or the system changes"] --> au[("Audit trail<br/>in the database")]
     rec -. "its SHA-256" .-> au
     tr -. "its SHA-256" .-> au
-    au --> chain["Hash chain and signed head<br/>when PAM_AUDIT_HMAC_KEY is set"]
+    au --> chain["Hash chain and signed head<br/>always (PAMv2's Phase 6)"]
     au --> siem["Your SIEM<br/>syslog, or OCSF export"]
     au --> rep["Reports · the NIS2 report ·<br/>certification campaigns"]
     p["The process itself"] --> log["Operational log<br/>stdout"]
@@ -4143,33 +4143,30 @@ See the [NIS2 Compliance Pack](NIS2-COMPLIANCE.md) for the full Art. 21 control
 matrix and the Art. 23 reporting workflow, and §9.2b below for a live report
 against that same matrix rather than a raw event slice.
 
-**Tamper-evident audit trail (optional).** By default the audit table is a plain
-log; an attacker with database write access could edit or delete rows. Set a
-32-byte HMAC key to chain the whole trail — each event is HMAC-linked to the
-previous one, so any edit, reorder, or deletion is detectable:
+**Tamper-evident audit trail.** Since PAMv2's Phase 6 every audit event is chained: each
+is HMAC-linked to the one before it, so any edit, reorder or mid-history deletion is detectable.
+The chain is the agent broker's (`internal/auditchain`), and its keys are in shared custody,
+sealed by the KEK (`audit_hmac_key`, `audit_sign_seed`); `PAM_AUDIT_HMAC_KEY` and
+`PAM_AUDIT_SIGN_SEED`, when set, seed them the first time:
 
 ```bash
-export PAM_AUDIT_HMAC_KEY=$(openssl rand -base64 32)   # keep it OUT of the database
-# ... (re)start pam-server; every new event is now chained ...
 curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/verify
-# → {"ok":true,"broke_at_id":0}      (ok:false + the offending id if the chain was broken)
+# → {"ok":true,"broke_at_id":0,"trail":{"ok":true,"count":…},"before":{…}}
 ```
 
-Keep the key outside the database (a secret manager / env), so an attacker who
-compromises only the database cannot recompute a forged chain. This is the same
-keyed-HMAC scheme the agent brokers' audit chains use, extended to the primary
-trail. Enabling it is non-breaking — pre-existing rows stay unchained and are
-skipped by the verifier; only events appended after you set the key are chained.
+The trail's first row (`audit.trail_opened`) names the head of the keyed chain written before
+it, which `PAM_AUDIT_HMAC_KEY` keeps verifying (`"before"`); rows written unchained before
+either stay as they are.
 
 The HMAC chain catches edits, reorders, and mid-history deletions, but **not tail
 truncation** (deleting the newest events leaves a shorter, still-valid chain). To
-catch that, also set an ed25519 signing seed and periodically fetch and archive a
-**signed checkpoint**:
+catch that, periodically fetch and archive the **signed head**:
 
 ```bash
-export PAM_AUDIT_SIGN_SEED=$(openssl rand -base64 32)   # keep it OUT of the database
-curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/head > checkpoint-$(date +%F).json
-# → {"last_id":12345,"head":"…","ts":"…","signature":"…","public_key":"…"}
+curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/head > head-$(date +%F).json
+# → {"head":{"last_id":12345,"head":"…","kid":"…","sig":"…","ts":"…"},"public_key":"…"}
+curl -H "X-API-Key: $PAM_API_KEY" "http://localhost:8080/api/audit/verify?min_last_id=12345"
+# → 409 when the trail no longer reaches the archived head's last_id
 ```
 
 Store each checkpoint out-of-band (a WORM bucket, a ticket, a signed email). Later,
@@ -4221,9 +4218,9 @@ export PAM_RETENTION_INTERVAL_HOURS=24    # sweep daily (default)
 ```
 
 Recording pruning preserves the `.chain` head (and any non-recording file), so it
-never corrupts the recordings' hash chain. **Audit pruning is refused while the
-tamper-evident HMAC chain is enabled** (`PAM_AUDIT_HMAC_KEY`): deleting old rows
-would break `GET /api/audit/verify`, so the worker declines the delete and logs a
+never corrupts the recordings' hash chain. **Audit pruning is refused**: the trail is
+chained always (PAMv2's Phase 6), and deleting old rows would break
+`GET /api/audit/verify`, so the worker archives and declines the delete, and logs a
 warning. Both windows default to `0` (keep forever). Each sweep audits what it
 removed (`recording.pruned`, `audit.pruned`).
 
@@ -6086,6 +6083,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3a: the audit trail is chained always; the head and verify answers; retention archives only. |
 | 2026-12-07 | Phase 5, step 5b: agents are granted with subject type `agent`; an agent's grant closes nothing to people. |
 | 2026-12-07 | Phase 5, step 4: this server's own broker gave way to the agent broker; §7.5's agent section, the settings, campaigns and the access review say so. |
 | 2026-12-07 | Phase 5, step 3: the agent broker reaches this server's targets through its agent gates. |

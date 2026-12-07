@@ -129,7 +129,7 @@ database to verify end-to-end (see [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.
 | **Zero Standing Privilege** | `ssh_ca` credentials store no secret; a short-lived SSH certificate is minted per session | ✅ |
 | **Privileged threat analytics** | Behavioral risk scoring over the audit trail — history-aware since 86 (baseline from the preceding window, new-target novelty, peer-outlier vs the group median); automated response on the actor's own actions: revoke logins (step-up) or kill sessions | ✅ |
 | **Application-secrets API** | Conjur-style pull of explicitly-granted secrets by a non-agent app (bearer key) | ✅ |
-| **Tamper-evident audit** | Optional HMAC chain over the primary trail + ed25519 signed checkpoints | ✅ 2026-07 hardening |
+| **Tamper-evident audit** | HMAC chain over the whole trail, always (PAMv2's Phase 6), + an ed25519-signed head | ✅ |
 
 ## 3a. Roles (RBAC)
 
@@ -218,6 +218,7 @@ flowchart LR
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3a: the trail is chained always. |
 | 2026-12-07 | Phase 5, step 4: the server's own broker gave way to the agent broker; the feature table says so. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

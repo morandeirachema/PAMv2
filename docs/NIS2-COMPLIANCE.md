@@ -20,7 +20,7 @@ Privileged access is where many of those measures are enforced.
 | # | NIS2 Art. 21(2) measure | How PAMv2 supports it | Status |
 |---|---|---|---|
 | (a) | Risk analysis & information-system security policies | Roles, per-target grants, approval policy are declarative config (IaC); [template](#4-risk-management-documentation-template) below | 🟡 partial (docs) |
-| (b) | Incident handling | Append-only audit trail, optionally **HMAC-chained** and cryptographically verifiable (`GET /api/audit/verify`) with ed25519 signed checkpoints (`/api/audit/head`), plus a [tamper-evident export](#2-incident-reporting-art-23) for early-warning/notification. A live session can be terminated **cluster-wide** from any replica, and a broadcast that fails is reported as a failure rather than a false success; the risk engine can auto-kill a critical actor's sessions (`PAM_ANALYTICS_AUTO_KILL`); and audit events reach the SIEM in real time by push, from a durable cursor | ✅ |
+| (b) | Incident handling | Append-only audit trail, **HMAC-chained** always (PAMv2's Phase 6) and cryptographically verifiable (`GET /api/audit/verify`), with an ed25519-signed head (`/api/audit/head`), plus a [tamper-evident export](#2-incident-reporting-art-23) for early-warning/notification. A live session can be terminated **cluster-wide** from any replica, and a broadcast that fails is reported as a failure rather than a false success; the risk engine can auto-kill a critical actor's sessions (`PAM_ANALYTICS_AUTO_KILL`); and audit events reach the SIEM in real time by push, from a durable cursor | ✅ |
 | (c) | Business continuity, backup, crisis mgmt | [Backup & restore runbook](BACKUP-AND-RESTORE.md); break-glass emergency access | ✅ |
 | (d) | Supply-chain security | A dedicated third-party gate: vendor access needs a **customer-approved, time-boxed contract grant** — the approver cannot be the vendor — with **live employment attestation** checked at approval, so a technician the vendor no longer employs is refused. Disabling a vendor triggers an **instant offboard cascade** (grants revoked, live sessions cut cluster-wide), a sweeper ends sessions when the contract window closes, the gate is enforced on every connect path, and `GET /api/vendors/{id}/evidence` produces a per-vendor SOC 2 / DORA bundle with a SHA-256. No standing vendor credentials | ✅ |
 | (e) | Security in acquisition/development/maintenance, vuln handling | Versioned DB migrations; CI gates `gofmt`/`vet`/`staticcheck`/`govulncheck`/`gosec`/`test -race`; SBOM + cosign-signed releases + SLSA provenance (`.github/workflows/release.yml`) | ✅ — releases are published, cosign-signed and attested (SPDX SBOM + SLSA provenance); the current is **v0.1.0 (2026-12-06)**, both images (`ghcr.io/morandeirachema/pamv2`, `ghcr.io/morandeirachema/pamv2-broker`) from one tag, verifiable with the commands in [SERVER.md](SERVER.md#verifying-a-release) |
@@ -77,10 +77,9 @@ curl -H "X-API-Key: $PAM_API_KEY" \
 
 - **Query params:** `since`, `until` (RFC3339), `actor` (substring), `action`
   (exact), `format` (`json` | `csv`).
-- **Tamper evidence — two layers.** *At rest:* enable the primary audit chain
-  (`PAM_AUDIT_HMAC_KEY`) and every event is HMAC-linked to the previous one, so any
-  edit, reorder, or deletion is detectable via `GET /api/audit/verify`; add
-  `PAM_AUDIT_SIGN_SEED` and archive the ed25519-signed checkpoint from
+- **Tamper evidence — two layers.** *At rest:* every event is HMAC-linked to the previous
+  one (the trail is chained always since PAMv2's Phase 6), so any edit, reorder, or deletion is
+  detectable via `GET /api/audit/verify`; archive the ed25519-signed head from
   `GET /api/audit/head` to also catch tail-truncation. *In transit:* the export
   carries a **SHA-256** over the exact delivered bytes, in the
   `X-PAM-Export-SHA256` header — so `sha256sum <downloaded file>` matches, for
@@ -99,8 +98,8 @@ curl -H "X-API-Key: $PAM_API_KEY" \
 
 - **Retention:** audit rows are append-only in normal operation.
   `PAM_AUDIT_RETENTION_DAYS` opts into deleting rows older than N
-  days — and is **refused while `PAM_AUDIT_HMAC_KEY` is set**, because deleting
-  the oldest rows would break `GET /api/audit/verify`. Set
+  days — and is **refused**, because the trail is chained always since PAMv2's Phase 6 and
+  deleting the oldest rows would break `GET /api/audit/verify`. Set
   `PAM_RETENTION_ARCHIVE_DIR` and aged rows are first exported to
   write-once storage as digest-stamped JSON Lines, with the delete running **only
   if that archive succeeded** — a failed archive costs disk, never evidence. Set
@@ -144,5 +143,6 @@ A minimal record an operator can keep alongside PAMv2 (Art. 21(2)(a)):
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3a: the trail is chained always; retention archives only. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

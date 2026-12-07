@@ -586,15 +586,24 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
    are in two tables (`audit_events`, unchained, and `chain_events`, chained), which eleven of its
    store's methods read and write (the chain's walk, runs, counts, its stream's cursor). So:
 
-   a. **The server's trail is chained always, with the library.** `public.audit_events` takes the
+      a. **The server's trail is chained always, with the library** (done, 2026-12-07). `public.audit_events` takes the
       library's columns (`on_behalf_of`, `scope`, `session_id`, `client`) and says which chain a
       row is in (none, the server's keyed chain from before, or the one trail). From the first
       start of this step every row the server writes is chained with `internal/auditchain` under
       the one trail's keys: `PAM_AUDIT_HMAC_KEY` and `PAM_AUDIT_SIGN_SEED` when set, else
       generated once into shared custody under the names the agent broker's chain uses, so that
       both programs, in one process or two, chain with one key. Its first row opens the trail and
-      carries the head of the chain before it; `GET /api/audit/verify` verifies both, and
-      `GET /api/audit/head` signs the one trail's head, with the signer's lineage.
+            carries the head of the chain before it; `GET /api/audit/verify` verifies both, and
+      `GET /api/audit/head` signs the one trail's head, with the signer's lineage. As built:
+      migration `0081` (the columns and `chain`: 0 none, 1 keyed before, 2 the one trail),
+      `store.TrailStore` (the library's store side), `store.OpenTrail` (the opening row, named
+      `audit.trail_opened`, with `chain_before:<id>:<hmac>`), and `pam-server`'s `openTrail`.
+      The trail's keys are the ones in custody (`audit_hmac_key`, `audit_sign_seed`); the
+      settings only seed custody when it holds none, so an explicit key that differs from the
+      agent broker's refuses nothing, and `PAM_AUDIT_HMAC_KEY` keeps verifying the keyed chain
+      before (`"before"` in the answer). The signer's lineage joins with the agent broker's
+      rows (b); retention archives and never prunes, as it did with the chain on.
+      `RunTrailContract` holds both stores to it.
    b. **The agent broker writes the one trail in `pam-server`.** Its primary rows and its chain's
       are rows of `public.audit_events` there: its trail's store methods over the server's, as
       its inventory is, and every reader with them (the chain's walk, runs, counts, its stream).
@@ -687,6 +696,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3a: the server's trail is chained always with the library (migration `0081`, `TrailStore`, `OpenTrail`), under keys both programs share. |
 | 2026-12-07 | **Phase 6's third step re-planned from the code:** the server's trail chained always with the library, the agent broker writing it in `pam-server` (eleven store methods over the server's), and the intent before the action on the server's paths. |
 | 2026-12-07 | Phase 6, step 2: one OCSF mapping for both programs (`internal/ocsf`); the agent broker's is deleted; the vocabularies share twelve names and no collision. |
 | 2026-12-07 | Phase 6, step 1: one chain library (`internal/auditchain`, the agent broker's), the server's old copy a verifier (`auditchain/legacy`), each format pinned. |
