@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 2: one OCSF mapping (2026-12-07)
+
+**Changed**
+
+- One OCSF mapping classifies both programs' audit trails (`internal/ocsf`), with the union of
+  their rules. `internal/agents/ocsf` is gone.
+- What a SIEM sees changes, for both programs' streams and OCSF exports. Each program keeps its
+  product and vendor names. The upgrade note lists every change.
+- A call waiting on a person's approval is routine activity in both programs, not a finding.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-2-one-ocsf-mapping).
+
 ### Phase 6, step 1: one chain library (2026-12-07)
 
 **Changed**
