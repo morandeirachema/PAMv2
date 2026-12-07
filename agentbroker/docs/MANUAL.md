@@ -3577,9 +3577,10 @@ screen shows each login as `PENDING` or `connected`, and for whom.
   history with them, in one transaction; the database role needs the right to create a schema,
   which a database's owner has. Pointed at the server's database, both programs run against one
   database, one backup and one connection string, and keep separate tables, keys and migration
-  histories until Phase 3 merges them. Key material is the first table they share: the agent
-  broker's keys under custody live in the server's `key_material`, so the two use one KEK, and
-  either program's rotation re-seals both programs' keys. Moving an existing database in is one `pg_dump
+  histories until Phase 3 merges them. Key material and settings are the first tables they share: the agent broker's keys under
+  custody live in the server's `key_material`, so the two use one KEK and either program's
+  rotation re-seals both programs' keys, and its runtime state (the kill switch, idle and risk
+  stamps) in the server's `settings`, which the server does not read as configuration. Moving an existing database in is one `pg_dump
   --schema=broker` into `pg_restore` (`deploy/UPGRADING.md` in the repository). A query that
   reads these tables directly names the schema (`broker.audit_events`).
 - **Backups.** The database and `PAM_MASTER_KEY` are backed up **separately**; a dump without
@@ -3757,6 +3758,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 4: the runtime state lives in the server's `settings`. |
 | 2026-12-07 | The SIEM export: a turn a replica's own shutdown cuts short is no longer recorded or alerted as `siem.export_failed`. |
 | 2026-12-07 | Phase 3, step 3: the keys under custody live in the server's `key_material`; one KEK in a shared database. |
 | 2026-12-07 | Phase 3, step 2: every table in the schema `broker`; a database written before moves there on the first start. |
