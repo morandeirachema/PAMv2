@@ -646,6 +646,11 @@ type Config struct {
 	// URL (http only on a loopback host), with no query or fragment; set only
 	// here, never in the console, because it says where people's keys go.
 	AgentBrokerURL string
+	// AgentBrokerListenAddr — PAM_AGENT_BROKER_LISTEN_ADDR — where the agent
+	// broker listens when this process runs it (PAMv2's Phase 5: with
+	// PAM_POLICY_FILE set, as in pam-broker): its own listener, because its API
+	// and this server's share paths. Default ":8081".
+	AgentBrokerListenAddr string
 	// BrokerPublicURL — PAM_BROKER_PUBLIC_URL — the base URL agents address the
 	// broker at (e.g. https://pam.example.com), used to check an RFC 9449 proof's
 	// `htu` claim. Unset derives it per request, which is wrong behind a
@@ -1078,6 +1083,7 @@ func Load() (*Config, error) {
 		BrokerMaxCallsPerToken:     integer("PAM_BROKER_MAX_CALLS_PER_TOKEN", 0),
 		BrokerPublicURL:            strings.TrimRight(strings.TrimSpace(os.Getenv("PAM_BROKER_PUBLIC_URL")), "/"),
 		AgentBrokerURL:             strings.TrimSpace(os.Getenv("PAM_AGENT_BROKER_URL")),
+		AgentBrokerListenAddr:      getenv("PAM_AGENT_BROKER_LISTEN_ADDR", ":8081"),
 		BrokerRatePerMin:           integer("PAM_BROKER_RATE_PER_MIN", 0),
 		BrokerCheckpointEvery:      integer("PAM_BROKER_AUDIT_CHECKPOINT_EVERY", 0),
 		BrokerAuditSignPrev:        getenv("PAM_BROKER_AUDIT_SIGN_PREV", ""),

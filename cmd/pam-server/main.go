@@ -22,6 +22,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	agentconfig "github.com/morandeirachema/pamv2/internal/agents/config"
+	"github.com/morandeirachema/pamv2/internal/agents/program"
 	"io"
 	"log/slog"
 	"net"
@@ -1514,6 +1516,23 @@ func run() error {
 	if cfg.DBAddr == "off" {
 		close(dbProxyDone)
 	}
+	// agentBrokerDone closes when the agent broker, run in this process since
+	// PAMv2's Phase 5, has stopped; at once when it is not run.
+	agentBrokerDone := make(chan struct{})
+	agentCfg, err := agentBrokerConfig(cfg)
+	if err != nil {
+		return err
+	}
+	if agentCfg == nil {
+		close(agentBrokerDone)
+	} else {
+		serveProxy(ctx, "agent broker", func(ctx context.Context) error {
+			return program.Run(ctx, agentCfg, program.Options{
+				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
+				Log: log.With("program", "agent-broker"),
+			})
+		}, agentBrokerDone, errc, log)
+	}
 	if cfg.SSHAddr != "off" {
 		// Shared custody (Phase 42): every replica ends up serving the SAME host key,
 		// so an operator hitting a different pod does not get a host-key-changed
@@ -1715,7 +1734,29 @@ func run() error {
 		{"ssh proxy", proxyDone},
 		{"database proxy", dbProxyDone},
 		{"sql server proxy", mssqlProxyDone},
+		{"agent broker", agentBrokerDone},
 	})
+}
+
+// agentBrokerConfig is the agent broker's configuration when this process is
+// to run it (PAMv2's Phase 5): its policy file turns it on, PAM_POLICY_FILE,
+// as in pam-broker, and the rest of its settings are read from the same
+// environment, where a name both programs read means the same thing (the
+// database, the vault, the bootstrap key, TLS, the deny list). nil when it is
+// not to run. Until the server's own broker gives way, the two do not both
+// run: a deployment that sets both policy files is refused.
+func agentBrokerConfig(cfg *config.Config) (*agentconfig.Config, error) {
+	if os.Getenv("PAM_POLICY_FILE") == "" {
+		return nil, nil
+	}
+	if cfg.BrokerPolicyFile != "" {
+		return nil, errors.New("PAM_POLICY_FILE (the agent broker) and PAM_BROKER_POLICY_FILE (this server's own broker) are both set: one broker runs at a time, and the server's gives way to the agent broker in PAMv2's Phase 5 (ROADMAP.md)")
+	}
+	agentCfg, err := agentconfig.Load()
+	if err != nil {
+		return nil, fmt.Errorf("the agent broker's configuration: %w", err)
+	}
+	return agentCfg, nil
 }
 
 // serveProxy runs one session listener until ctx ends, closing done when it

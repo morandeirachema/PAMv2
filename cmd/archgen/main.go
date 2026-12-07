@@ -160,7 +160,14 @@ func writePackageGraph(b *strings.Builder, root, module string) error {
 			if !strings.HasPrefix(imp, module+"/") {
 				continue // external dependency: out of scope for the internal graph
 			}
-			to := shortName(strings.TrimPrefix(imp, module+"/"))
+			rel := strings.TrimPrefix(imp, module+"/")
+			to := shortName(rel)
+			// The agent broker's packages (internal/agents since PAMv2's
+			// Phase 5) are not mapped here, but an edge to one is: named so
+			// that it reads as the agent broker's, not the server's.
+			if strings.HasPrefix(rel, "internal/agents/") {
+				to = "agents/" + to
+			}
 			if to == short {
 				continue
 			}
