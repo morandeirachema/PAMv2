@@ -7,10 +7,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 	serverauth "github.com/morandeirachema/pamv2/internal/auth"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
+	servermem "github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
 func TestMatrix(t *testing.T) {
@@ -96,7 +99,7 @@ func TestResolver(t *testing.T) {
 	if err != nil || p.Role != RoleApprover || p.Name != "alice" {
 		t.Fatalf("user token: %+v %v", p, err)
 	}
-	groups := p.ApproverGroups()
+	groups := ApproverNames(p)
 	if len(groups) != 3 || groups[2] != "sre-oncall" {
 		t.Fatalf("approver groups: %v", groups)
 	}
@@ -138,5 +141,81 @@ func TestResolverKeepsNoBootstrapKey(t *testing.T) {
 	// No key configured: nothing is the bootstrap key, the empty string least of all.
 	if p, err := NewResolver("", nil).Resolve(ctx, ""); err == nil {
 		t.Fatalf("a resolver with no bootstrap key accepted the empty key: %+v", p)
+	}
+}
+
+// TestResolverIsTheServers proves that a person here is resolved by the
+// server's resolver (PAMv2's Phase 4), over this program's own people and,
+// with Over, over the server's: the principal is the server's, a row's lock,
+// deactivation and token expiry refuse it, a custom profile's capabilities
+// hold, and a token minted for one ceremony, or the break-glass key's
+// session, does not act here at all.
+func TestResolverIsTheServers(t *testing.T) {
+	ctx := context.Background()
+
+	// This program's own people.
+	own := memstore.New()
+	if err := own.CreateUser(ctx, &store.User{Username: "ada", Role: "approver", Groups: []string{"sre"}, TokenHash: TokenHash("ada-token")}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewResolver("bootstrap-key-0123456789", own)
+	p, err := r.Resolve(ctx, "ada-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var _ *serverauth.Principal = p
+	if p.Role != RoleApprover || !p.Can(CapApprove) || p.Can(CapManageAgents) || !slices.Equal(ApproverNames(p), []string{"ada", "approver", "sre"}) {
+		t.Fatalf("own person: %+v, approver names %v", p, ApproverNames(p))
+	}
+
+	// The server's people, as Over reads them.
+	srv := servermem.New()
+	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	for _, u := range []serverstore.User{
+		{Username: "sam", Role: "admin", Active: true, TokenHash: TokenHash("sam-token")},
+		{Username: "off", Role: "admin", TokenHash: TokenHash("off-token")},
+		{Username: "lou", Role: "admin", Active: true, LockedReason: "left", LockedUntil: &future, TokenHash: TokenHash("lou-token")},
+		{Username: "old", Role: "admin", Active: true, TokenExpiresAt: &past, TokenHash: TokenHash("old-token")},
+		{Username: "pat", Role: "agent-keeper", Active: true, TokenHash: TokenHash("pat-token")},
+	} {
+		if err := srv.CreateUser(ctx, &u); err != nil {
+			t.Fatal(err)
+		}
+		if u.Username == "off" { // deactivated, as SCIM deprovisioning does
+			if err := srv.UpdateUserActive(ctx, u.ID, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := srv.CreateProfile(ctx, &serverstore.Profile{Name: "agent-keeper", Capabilities: []string{"read_inventory", "manage_agents"}}); err != nil {
+		t.Fatal(err)
+	}
+	for scope, token := range map[string]string{
+		"": "full", serverauth.SessionScopeMFAPending: "mfa", serverauth.SessionScopeEnroll: "enroll",
+		serverauth.SessionScopeExtension: "ext", serverauth.SessionScopeWatch: "watch",
+		serverauth.SessionScopeBreakGlass: "glass", serverauth.SessionScopeRDP: "rdp",
+	} {
+		if err := srv.CreateSession(ctx, &serverstore.Session{Username: "sam", Role: "admin", Scope: scope, TokenHash: TokenHash(token), ExpiresAt: future}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = NewResolver("bootstrap-key-0123456789", own).Over(srv, srv)
+	if p, err := r.Resolve(ctx, "sam-token"); err != nil || !p.IsAdmin() || !p.Can(CapManageAgents) {
+		t.Fatalf("a server admin's token: %+v %v", p, err)
+	}
+	if p, err := r.Resolve(ctx, "full"); err != nil || p.Name != "sam" || !p.IsAdmin() {
+		t.Fatalf("a full session of the server's sign-in: %+v %v", p, err)
+	}
+	if p, err := r.Resolve(ctx, "pat-token"); err != nil || !p.Can(CapManageAgents) || p.Can(CapManageUsers) || p.IsAdmin() {
+		t.Fatalf("a custom profile's capabilities: %+v %v", p, err)
+	}
+	for _, refused := range []string{"off-token", "lou-token", "old-token", "mfa", "enroll", "ext", "watch", "glass", "rdp", "ada-token"} {
+		if p, err := r.Resolve(ctx, refused); err == nil {
+			t.Errorf("%s resolved as %+v; it must be refused here", refused, p)
+		}
+	}
+	// The bootstrap key is still this program's own.
+	if p, err := r.Resolve(ctx, "bootstrap-key-0123456789"); err != nil || !p.Bootstrap || !p.IsAdmin() {
+		t.Fatalf("bootstrap key: %+v %v", p, err)
 	}
 }

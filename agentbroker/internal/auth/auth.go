@@ -22,7 +22,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -75,35 +74,28 @@ const (
 	CapCallTool          = serverauth.CapCallTool          // invoke a brokered tool (agents)
 )
 
-// Principal is a resolved identity.
-type Principal struct {
-	Name string
-	Role Role
-	// Groups are the approver groups a human belongs to (User.Groups).
-	Groups []string
-	// Bootstrap marks the PAM_API_KEY administrator, who has no user row.
-	Bootstrap bool
-}
+// Principal is the server's (PAMv2's Phase 4): a person resolved here is the
+// one the server resolves, with the server's capabilities, custom profiles
+// and union of a directory user's roles. Can and IsAdmin answer false for a
+// nil principal.
+type Principal = serverauth.Principal
 
-// Can reports whether the principal holds the capability.
-func (p *Principal) Can(c Capability) bool { return p != nil && p.Role.Can(c) }
-
-// IsAdmin reports the built-in superuser role.
-func (p *Principal) IsAdmin() bool { return p != nil && p.Role == RoleAdmin }
-
-// ApproverGroups is the membership set a policy rule's `approvers:` is matched
-// against: the human's own name, their role name and their groups.
-func (p *Principal) ApproverGroups() []string {
-	out := []string{p.Name, string(p.Role)}
+// ApproverNames is what a policy rule's `approvers:` is matched against here:
+// the person's own name, every role or profile they hold, and their groups.
+// The server's Principal.ApproverGroups, for the server's own broker, leaves
+// the name out on purpose (a name lives where a user-manager can create it);
+// which rule both programs keep is Phase 4's merge of people to decide.
+func ApproverNames(p *Principal) []string {
+	if p == nil {
+		return nil
+	}
+	out := append([]string{p.Name}, p.RoleNames()...)
 	return append(out, p.Groups...)
 }
 
-// TokenHash is the one hashing function for every bearer PAMvMCP stores (user
-// tokens, agent keys, resume tokens): hex SHA-256.
-func TokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
+// TokenHash is the one hashing function for every bearer the agent broker
+// stores (user tokens, agent keys, resume tokens): hex SHA-256, the server's.
+func TokenHash(token string) string { return serverauth.TokenHash(token) }
 
 // Bootstrap-key modes (PAM_API_KEY_MODE, Phase 29).
 const (
@@ -135,6 +127,9 @@ type Resolver struct {
 	// their guess had the right length.
 	apiKeyHash []byte
 	users      store.UserStore
+	// people is the server's resolver (PAMv2's Phase 4): every key that is
+	// not this program's bootstrap key resolves there, over Over's directory.
+	people *serverauth.Resolver
 	// The bootstrap-only gate (Phase 29): once an administrator exists the
 	// bootstrap key is refused. The answer is re-read at most every five
 	// seconds per replica; a refusal is written to the trail at most once a
@@ -156,6 +151,27 @@ func NewResolver(apiKey string, users store.UserStore) *Resolver {
 		sum := sha256.Sum256([]byte(apiKey))
 		r.apiKeyHash = sum[:]
 	}
+	if users != nil {
+		r.Over(OwnPeople(users), nil)
+	}
+	return r
+}
+
+// Over has the server's resolver read people from dir, and custom profiles
+// from profiles when it is not nil. NewResolver starts it over this
+// program's own people (OwnPeople). Call it before the resolver serves.
+func (r *Resolver) Over(dir serverauth.Directory, profiles serverauth.ProfileSource) *Resolver {
+	// No bootstrap key and no break-glass hash: both are handled, or
+	// refused, here and not by the server's resolver.
+	people, err := serverauth.NewResolver(dir, "", "")
+	if err != nil {
+		r.people = nil // refuses every person: fail closed
+		return r
+	}
+	if profiles != nil {
+		people.WithProfiles(profiles)
+	}
+	r.people = people
 	return r
 }
 
@@ -185,18 +201,21 @@ func (r *Resolver) Resolve(ctx context.Context, key string) (*Principal, error) 
 		}
 		return &Principal{Name: "admin", Role: RoleAdmin, Bootstrap: true}, nil
 	}
-	if r.users == nil {
+	if r.people == nil {
 		return nil, ErrUnauthorized
 	}
-	u, err := r.users.GetUserByTokenHash(ctx, TokenHash(key))
+	p, err := r.people.Resolve(ctx, key)
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
-	role, err := ParseRole(u.Role)
-	if err != nil {
+	// Only a whole identity acts here. A token minted for one ceremony (MFA
+	// pending or enrolment, a tunnel, a terminal, a watch, a ticket, the
+	// extension) is the server's to honour where it was minted for, and the
+	// break-glass key is the server's, audited loudly there.
+	if p.NarrowScope() != serverauth.ScopeNone || p.BreakGlass {
 		return nil, ErrUnauthorized
 	}
-	return &Principal{Name: u.Username, Role: role, Groups: u.Groups}, nil
+	return p, nil
 }
 
 // adminExists answers "is there a user with the admin role", cached for
