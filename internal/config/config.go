@@ -519,15 +519,8 @@ type Config struct {
 	// deployment with no NAT'd endpoints to reach.
 	EndpointAgentsEnabled bool
 
-	// Broker (Phase 13, AI-agent access broker). Setting BrokerPolicyFile enables
-	// the broker. The audit key + seed may be set explicitly — that is also how a
-	// signing-key rotation is driven — and when left unset each is generated under
-	// shared custody: sealed by the KEK into the store's key_material, converged
-	// on by every replica, and re-wrapped by -rotate-kek like every other key.
-	BrokerPolicyFile    string        // PAM_BROKER_POLICY_FILE — YAML policy rules; enables the broker
-	BrokerAuditKey      string        // PAM_BROKER_AUDIT_KEY — base64 32-byte HMAC chain key (unset = shared custody)
-	BrokerAuditSignSeed string        // PAM_BROKER_AUDIT_SIGN_SEED — base64 32-byte ed25519 seed (unset = shared custody)
-	BrokerTokenTTL      time.Duration // PAM_BROKER_TOKEN_TTL_MIN — approval resume-token lifetime (default 15m)
+	BrokerAuditKey      string // PAM_BROKER_AUDIT_KEY — base64 32-byte HMAC chain key (unset = shared custody)
+	BrokerAuditSignSeed string // PAM_BROKER_AUDIT_SIGN_SEED — base64 32-byte ed25519 seed (unset = shared custody)
 	// CertRemindDays is how many days before a certification campaign's due date
 	// the first reminder fires (PAM_CERT_REMIND_DAYS, default 7; 0 disables
 	// reminders entirely). After the first, a campaign with pending items is
@@ -574,28 +567,8 @@ type Config struct {
 	// ConjurRefreshMin is how often, in minutes, the refreshable bootstrap
 	// secrets are re-read from Conjur (0 = off, the default). Only the secrets
 	// that can be adopted by a running server are refreshed; see internal/conjur.
-	ConjurRefreshMin  int
-	BrokerMaxArgBytes int // PAM_BROKER_MAX_ARG_BYTES — cap on a tool call's serialized args (0 = off)
-	// BrokerMaxResultBytes — PAM_BROKER_MAX_RESULT_BYTES — cap on how much of a
-	// tool's RESULT travels back to the agent (0 = off). The durable transcript
-	// still holds the full output; this bounds the copy that reaches the model's
-	// context, which is both a cost and a prompt-injection surface.
-	BrokerMaxResultBytes int
-	// BrokerBudgetPerDay — PAM_BROKER_BUDGET_PER_DAY — default cumulative cap on
-	// brokered tool calls per agent over a ROLLING 24 hours (0 = unlimited). A
-	// per-agent budget on the key overrides it. The rate limit bounds bursts;
-	// this bounds the total, which a rate limit cannot express: 60/minute is
-	// still 86,400 privileged calls a day that nobody chose.
-	BrokerBudgetPerDay int
-	BrokerRatePerMin   int // PAM_BROKER_RATE_PER_MIN — per-agent tool-call rate limit (0 = off)
-	// Audit-chain checkpoints + signing-key rotation (Phase 27).
-	BrokerCheckpointEvery int    // PAM_BROKER_AUDIT_CHECKPOINT_EVERY — emit a signed in-chain checkpoint every N events (0 = off)
-	BrokerAuditSignPrev   string // PAM_BROKER_AUDIT_SIGN_PREV — comma-separated base64 ed25519 PUBLIC keys still trusted after a signing-key rotation (overlap window)
-	// SPIFFE JWT-SVID agent identity (Phase 13d). Setting the JWKS path enables it.
-	BrokerTrustDomainJWKS string // PAM_BROKER_TRUST_DOMAIN_JWKS — file with the trust-domain JWKS
-	BrokerTrustDomain     string // PAM_BROKER_TRUST_DOMAIN — SPIFFE trust domain host (e.g. example.org)
-	BrokerAudience        string // PAM_BROKER_AUDIENCE — required SVID audience
-	BrokerMaxDelegation   int    // PAM_BROKER_MAX_DELEGATION_DEPTH — RFC 8693 act-chain cap (default 1)
+	ConjurRefreshMin    int
+	BrokerAuditSignPrev string // PAM_BROKER_AUDIT_SIGN_PREV — comma-separated base64 ed25519 PUBLIC keys still trusted after a signing-key rotation (overlap window)
 	// RequireTargetGrant — PAM_REQUIRE_TARGET_GRANT — refuse a connection to a
 	// target that has NO grants at all: no direct grant, and not in a safe with
 	// members.
@@ -613,33 +586,6 @@ type Config struct {
 	// this. Admins still bypass (an explicit decision about a role), and a
 	// safe-scoped target was already default-deny.
 	RequireTargetGrant bool
-	// BrokerRequireEnrolledSVID — PAM_BROKER_REQUIRE_ENROLLED_SVID — refuse an
-	// SVID whose SPIFFE ID has not been enrolled in agent_identities (Phase 174).
-	// Off by default, because turning it on is a policy decision about the trust
-	// domain: with it off, any workload the trust domain vouches for may call and
-	// PAMv1 records that it did; with it on, the trust domain's word is necessary
-	// but no longer sufficient, and somebody has to have claimed the identity
-	// first. Static agent keys are unaffected — PAMv1 issued those itself.
-	BrokerRequireEnrolledSVID bool
-	// BrokerRequireKnownOwner — PAM_BROKER_REQUIRE_KNOWN_OWNER — refuse a broker
-	// approval when the calling agent's owner matches no PAMv1 user (Phase 176).
-	// Off by default: a team address is a legitimate owner, and an owner that is
-	// merely unrecognised is audited rather than blocked. On, the deployment is
-	// saying that four-eyes it cannot verify is four-eyes it will not accept.
-	BrokerRequireKnownOwner bool
-	// BrokerMaxCallsPerToken — PAM_BROKER_MAX_CALLS_PER_TOKEN — cap how many
-	// brokered calls may be spent while presenting ONE token, keyed on its `jti`
-	// (Phase 209). 0 = off. Separate from BrokerBudgetPerDay rather than a
-	// replacement: the budget bounds an agent's day, this bounds one
-	// credential's whole life. A static agent key carries no token id and is
-	// unaffected — its ceiling is the per-day budget on its own row.
-	BrokerMaxCallsPerToken int
-	// BrokerRequirePoP — PAM_BROKER_REQUIRE_POP — refuse an SVID-authenticated
-	// agent whose token is not key-bound (RFC 7800 `cnf`, Phase 206), making
-	// sender-constrained tokens mandatory instead of merely available. Off by
-	// default: turning it on refuses every unbound token already in circulation.
-	// Static agent keys carry no claims and are exempt by construction.
-	BrokerRequirePoP bool
 	// AgentBrokerURL — PAM_AGENT_BROKER_URL — the address of the agent broker's
 	// console (PAMv2's Phase 4): the portal opens it with the person's key, so
 	// one sign-in serves both consoles. Unset offers nothing. An absolute https
@@ -651,26 +597,6 @@ type Config struct {
 	// PAM_POLICY_FILE set, as in pam-broker): its own listener, because its API
 	// and this server's share paths. Default ":8081".
 	AgentBrokerListenAddr string
-	// BrokerPublicURL — PAM_BROKER_PUBLIC_URL — the base URL agents address the
-	// broker at (e.g. https://pam.example.com), used to check an RFC 9449 proof's
-	// `htu` claim. Unset derives it per request, which is wrong behind a
-	// TLS-terminating proxy. Must be an absolute http(s) URL with no path.
-	BrokerPublicURL string
-	// BrokerPostureRequired — PAM_BROKER_POSTURE_REQUIRED — also ask the posture
-	// webhook about AGENT identities, not only human operators (Phase 180).
-	// Separate from PAM_POSTURE_ATTEST_URL on purpose: a deployment that has been
-	// attesting laptops has a webhook that knows laptops, and pointing agent
-	// names at it unannounced would refuse every brokered call. Off by default;
-	// when on, an unanswerable posture check refuses the call, like everywhere
-	// else posture is enforced.
-	BrokerPostureRequired bool
-
-	// Token exchange (Phase 57): the MINTING half of delegation. Off by default —
-	// issuing delegated identities is a privilege an operator opts into, separate
-	// from merely verifying SVIDs.
-	BrokerTokenExchange bool          // PAM_BROKER_TOKEN_EXCHANGE — enable POST /v1/token (RFC 8693)
-	BrokerExchangeTTL   time.Duration // PAM_BROKER_EXCHANGE_TTL_MIN — delegated-token lifetime (default 5m)
-	BrokerTokenSignSeed string        // PAM_BROKER_TOKEN_SIGN_SEED — base64 32-byte ed25519 seed (unset = shared custody)
 
 	// WinRMHTTPS uses HTTPS (5986) for WinRM; WinRMInsecure skips TLS verify (dev).
 	WinRMHTTPS    bool
@@ -854,12 +780,6 @@ func ValidateBootstrapAPIKey(key, databaseURL string) error {
 	}
 	return nil
 }
-
-// maxCallsPerToken bounds what PAM_BROKER_MAX_CALLS_PER_TOKEN may be set to. A
-// ceiling far above any real task is indistinguishable from none while still
-// reading to an operator as a control, which is the shape this validator refuses
-// elsewhere too.
-const maxCallsPerToken = 100_000
 
 // Load reads the full configuration from PAM_* environment variables into a
 // Config, applying defaults and validating as it goes. A required variable
@@ -1055,10 +975,8 @@ func Load() (*Config, error) {
 		K8sInsecureSkipVerify:      boolean("PAM_K8S_INSECURE_SKIP_VERIFY", false),
 		K8sTimeoutSec:              integer("PAM_K8S_TIMEOUT_SEC", 30),
 		K8sMaxResponseKB:           integer("PAM_K8S_MAX_RESPONSE_KB", 1024),
-		BrokerPolicyFile:           os.Getenv("PAM_BROKER_POLICY_FILE"),
 		BrokerAuditKey:             os.Getenv("PAM_BROKER_AUDIT_KEY"),
 		BrokerAuditSignSeed:        os.Getenv("PAM_BROKER_AUDIT_SIGN_SEED"),
-		BrokerTokenTTL:             time.Duration(integer("PAM_BROKER_TOKEN_TTL_MIN", 15)) * time.Minute,
 		CertRemindDays:             integer("PAM_CERT_REMIND_DAYS", 7),
 		PasswordMinLength:          integer("PAM_PASSWORD_MIN_LENGTH", 24),
 		DoubleLockMinLength:        integer("PAM_DOUBLELOCK_MIN_LENGTH", 0),
@@ -1072,48 +990,30 @@ func Load() (*Config, error) {
 		CredentialFileMaxKB:        integer("PAM_CREDENTIAL_FILE_MAX_KB", 1024),
 		ExtensionTokenTTLHours:     integer("PAM_EXTENSION_TOKEN_TTL_HOURS", 24),
 		ConjurRefreshMin:           integer("PAM_CONJUR_REFRESH_MIN", 0),
-		BrokerMaxArgBytes:          integer("PAM_BROKER_MAX_ARG_BYTES", 16384),
-		BrokerMaxResultBytes:       integer("PAM_BROKER_MAX_RESULT_BYTES", 65536),
-		BrokerBudgetPerDay:         integer("PAM_BROKER_BUDGET_PER_DAY", 0),
 		RequireTargetGrant:         boolean("PAM_REQUIRE_TARGET_GRANT", false),
-		BrokerRequireEnrolledSVID:  boolean("PAM_BROKER_REQUIRE_ENROLLED_SVID", false),
-		BrokerRequireKnownOwner:    boolean("PAM_BROKER_REQUIRE_KNOWN_OWNER", false),
-		BrokerPostureRequired:      boolean("PAM_BROKER_POSTURE_REQUIRED", false),
-		BrokerRequirePoP:           boolean("PAM_BROKER_REQUIRE_POP", false),
-		BrokerMaxCallsPerToken:     integer("PAM_BROKER_MAX_CALLS_PER_TOKEN", 0),
-		BrokerPublicURL:            strings.TrimRight(strings.TrimSpace(os.Getenv("PAM_BROKER_PUBLIC_URL")), "/"),
 		AgentBrokerURL:             strings.TrimSpace(os.Getenv("PAM_AGENT_BROKER_URL")),
 		AgentBrokerListenAddr:      getenv("PAM_AGENT_BROKER_LISTEN_ADDR", ":8081"),
-		BrokerRatePerMin:           integer("PAM_BROKER_RATE_PER_MIN", 0),
-		BrokerCheckpointEvery:      integer("PAM_BROKER_AUDIT_CHECKPOINT_EVERY", 0),
 		BrokerAuditSignPrev:        getenv("PAM_BROKER_AUDIT_SIGN_PREV", ""),
 
-		BrokerTrustDomainJWKS: os.Getenv("PAM_BROKER_TRUST_DOMAIN_JWKS"),
-		BrokerTrustDomain:     os.Getenv("PAM_BROKER_TRUST_DOMAIN"),
-		BrokerAudience:        os.Getenv("PAM_BROKER_AUDIENCE"),
-		BrokerMaxDelegation:   integer("PAM_BROKER_MAX_DELEGATION_DEPTH", 1),
-		BrokerTokenExchange:   boolean("PAM_BROKER_TOKEN_EXCHANGE", false),
-		BrokerExchangeTTL:     time.Duration(integer("PAM_BROKER_EXCHANGE_TTL_MIN", 5)) * time.Minute,
-		BrokerTokenSignSeed:   os.Getenv("PAM_BROKER_TOKEN_SIGN_SEED"),
-		WinRMHTTPS:            boolean("PAM_WINRM_HTTPS", true), // default HTTPS
-		WinRMInsecure:         boolean("PAM_WINRM_INSECURE_SKIP_VERIFY", false),
-		WinRMNTLM:             os.Getenv("PAM_WINRM_AUTH") == "ntlm",
-		ProxyWinRM:            boolean("PAM_PROXY_WINRM", false),
-		GuacdAddr:             os.Getenv("PAM_GUACD_ADDR"),
-		GuacdRecordingPath:    os.Getenv("PAM_GUACD_RECORDING_PATH"),
-		GuacdRDPSecurity:      os.Getenv("PAM_GUACD_RDP_SECURITY"),
-		GuacdIgnoreCert:       boolean("PAM_GUACD_IGNORE_CERT", false),
-		RDPClipboard:          strings.ToLower(getenv("PAM_RDP_CLIPBOARD", "allow")),
-		KEKProvider:           getenv("PAM_KEK_PROVIDER", "local"),
-		TransitAddr:           os.Getenv("PAM_KEK_TRANSIT_ADDR"),
-		TransitToken:          os.Getenv("PAM_KEK_TRANSIT_TOKEN"),
-		TransitKey:            os.Getenv("PAM_KEK_TRANSIT_KEY"),
-		AWSKMSKeyID:           os.Getenv("PAM_KEK_AWS_KEY_ID"),
-		AWSRegion:             os.Getenv("PAM_KEK_AWS_REGION"),
-		PKCS11Module:          os.Getenv("PAM_KEK_PKCS11_MODULE"),
-		PKCS11Pin:             os.Getenv("PAM_KEK_PKCS11_PIN"),
-		PKCS11KeyLabel:        os.Getenv("PAM_KEK_PKCS11_KEY_LABEL"),
-		PKCS11TokenLabel:      os.Getenv("PAM_KEK_PKCS11_TOKEN_LABEL"),
+		WinRMHTTPS:         boolean("PAM_WINRM_HTTPS", true), // default HTTPS
+		WinRMInsecure:      boolean("PAM_WINRM_INSECURE_SKIP_VERIFY", false),
+		WinRMNTLM:          os.Getenv("PAM_WINRM_AUTH") == "ntlm",
+		ProxyWinRM:         boolean("PAM_PROXY_WINRM", false),
+		GuacdAddr:          os.Getenv("PAM_GUACD_ADDR"),
+		GuacdRecordingPath: os.Getenv("PAM_GUACD_RECORDING_PATH"),
+		GuacdRDPSecurity:   os.Getenv("PAM_GUACD_RDP_SECURITY"),
+		GuacdIgnoreCert:    boolean("PAM_GUACD_IGNORE_CERT", false),
+		RDPClipboard:       strings.ToLower(getenv("PAM_RDP_CLIPBOARD", "allow")),
+		KEKProvider:        getenv("PAM_KEK_PROVIDER", "local"),
+		TransitAddr:        os.Getenv("PAM_KEK_TRANSIT_ADDR"),
+		TransitToken:       os.Getenv("PAM_KEK_TRANSIT_TOKEN"),
+		TransitKey:         os.Getenv("PAM_KEK_TRANSIT_KEY"),
+		AWSKMSKeyID:        os.Getenv("PAM_KEK_AWS_KEY_ID"),
+		AWSRegion:          os.Getenv("PAM_KEK_AWS_REGION"),
+		PKCS11Module:       os.Getenv("PAM_KEK_PKCS11_MODULE"),
+		PKCS11Pin:          os.Getenv("PAM_KEK_PKCS11_PIN"),
+		PKCS11KeyLabel:     os.Getenv("PAM_KEK_PKCS11_KEY_LABEL"),
+		PKCS11TokenLabel:   os.Getenv("PAM_KEK_PKCS11_TOKEN_LABEL"),
 
 		LDAPURL:                os.Getenv("PAM_LDAP_URL"),
 		LDAPBindDN:             os.Getenv("PAM_LDAP_BIND_DN"),
@@ -1196,6 +1096,34 @@ func Load() (*Config, error) {
 // combinations that are only wrong together — and returns every problem it
 // finds. Load runs it after parsing, so a deployment sees its parse errors
 // first and its validation errors after, in one startup failure.
+
+// retiredBrokerSettings are the settings of this server's own broker, which
+// gave way to the agent broker in PAMv2's Phase 5: validate refuses each one
+// that is still set. The three keys of its old chain (PAM_BROKER_AUDIT_KEY,
+// PAM_BROKER_AUDIT_SIGN_SEED, PAM_BROKER_AUDIT_SIGN_PREV) are read still.
+var retiredBrokerSettings = []string{
+	"PAM_BROKER_POLICY_FILE",
+	"PAM_BROKER_TOKEN_TTL_MIN",
+	"PAM_BROKER_MAX_ARG_BYTES",
+	"PAM_BROKER_MAX_RESULT_BYTES",
+	"PAM_BROKER_BUDGET_PER_DAY",
+	"PAM_BROKER_RATE_PER_MIN",
+	"PAM_BROKER_AUDIT_CHECKPOINT_EVERY",
+	"PAM_BROKER_TRUST_DOMAIN_JWKS",
+	"PAM_BROKER_TRUST_DOMAIN",
+	"PAM_BROKER_AUDIENCE",
+	"PAM_BROKER_MAX_DELEGATION_DEPTH",
+	"PAM_BROKER_REQUIRE_ENROLLED_SVID",
+	"PAM_BROKER_REQUIRE_KNOWN_OWNER",
+	"PAM_BROKER_POSTURE_REQUIRED",
+	"PAM_BROKER_REQUIRE_POP",
+	"PAM_BROKER_MAX_CALLS_PER_TOKEN",
+	"PAM_BROKER_PUBLIC_URL",
+	"PAM_BROKER_TOKEN_EXCHANGE",
+	"PAM_BROKER_EXCHANGE_TTL_MIN",
+	"PAM_BROKER_TOKEN_SIGN_SEED",
+}
+
 func validate(cfg *Config) []string {
 	var errs []string
 	// MasterKey is required only for the local KEK provider; a KMS-backed
@@ -1230,27 +1158,6 @@ func validate(cfg *Config) []string {
 	if cfg.BreakGlassThreshold >= 2 && cfg.BreakGlassShares < cfg.BreakGlassThreshold {
 		errs = append(errs, "PAM_BREAK_GLASS_SHARES must be >= PAM_BREAK_GLASS_THRESHOLD")
 	}
-	// The broker's audit-chain keys are deliberately NOT required here: when unset
-	// they are generated under shared custody at startup (sealed by the KEK in
-	// key_material), so the verifiable log always has a key — the fail-loud check
-	// on an explicitly-set malformed value lives in cmd/pam-server's buildBroker.
-	// SPIFFE SVID identity needs its trust domain and audience to verify a subject
-	// and reject cross-audience token replay; a JWKS file with neither would accept
-	// any well-formed token in any trust domain.
-	// Token exchange mints delegated identities, which only exist inside the SVID
-	// world: the delegator must be SVID-authenticated and the minted token's actor
-	// chain is verified against the trust domain. Enabling it without that is a
-	// configuration that could never issue anything — fail loud rather than serve
-	// an endpoint that refuses every request.
-	if cfg.BrokerTokenExchange && cfg.BrokerTrustDomainJWKS == "" {
-		errs = append(errs, "PAM_BROKER_TOKEN_EXCHANGE needs PAM_BROKER_TRUST_DOMAIN_JWKS: only an SVID-authenticated agent can delegate")
-	}
-	if cfg.BrokerTokenExchange && cfg.BrokerPolicyFile == "" {
-		errs = append(errs, "PAM_BROKER_TOKEN_EXCHANGE needs the agent broker enabled (PAM_BROKER_POLICY_FILE)")
-	}
-	if cfg.BrokerTrustDomainJWKS != "" && (cfg.BrokerTrustDomain == "" || cfg.BrokerAudience == "") {
-		errs = append(errs, "PAM_BROKER_TRUST_DOMAIN and PAM_BROKER_AUDIENCE are required when PAM_BROKER_TRUST_DOMAIN_JWKS is set")
-	}
 	// Slack chat-ops approval (Phase 234) needs both halves or neither: the
 	// webhook posts a message with no way to decide it back if there is no
 	// signing secret to verify the click came from Slack, and a signing
@@ -1259,49 +1166,11 @@ func validate(cfg *Config) []string {
 	if (cfg.SlackWebhookURL == "") != (cfg.SlackSigningSecret == "") {
 		errs = append(errs, "PAM_SLACK_WEBHOOK_URL and PAM_SLACK_SIGNING_SECRET must be set together: one enables notifying Slack, the other verifies the click back")
 	}
-	// A control that is ON but cannot act is the failure this batch keeps
-	// closing, one level up: not a dead field in the code, but a live field in
-	// the CONFIGURATION whose prerequisite is absent. Each of these reads to an
-	// operator as "the agents are gated", and each does nothing at all without
-	// the thing it gates on — so each fails the startup loudly rather than
-	// serving a deployment that believes it is stricter than it is.
-	if cfg.BrokerRequireEnrolledSVID && cfg.BrokerTrustDomainJWKS == "" {
-		errs = append(errs, "PAM_BROKER_REQUIRE_ENROLLED_SVID needs PAM_BROKER_TRUST_DOMAIN_JWKS: without it no agent authenticates with an SVID, so there is no enrollment to require")
-	}
-	if cfg.BrokerPostureRequired && cfg.PostureAttestURL == "" {
-		errs = append(errs, "PAM_BROKER_POSTURE_REQUIRED needs PAM_POSTURE_ATTEST_URL: there is no posture system to ask")
-	}
-	// Same shape again for proof of possession (Phase 206): it constrains
-	// SVID-authenticated agents, so without an SVID verifier it is a refusal that
-	// can never fire — and an operator reading it would believe the agent fleet
-	// was sender-constrained when nothing was.
-	if cfg.BrokerRequirePoP && cfg.BrokerTrustDomainJWKS == "" {
-		errs = append(errs, "PAM_BROKER_REQUIRE_POP needs PAM_BROKER_TRUST_DOMAIN_JWKS: without it no agent authenticates with an SVID, so there is no token that could carry a key binding")
-	}
-	// A ceiling must be a sane positive number. Negative is meaningless, and a
-	// value far above any real task is indistinguishable from no ceiling while
-	// reading to an operator as one — the shape this validator already refuses
-	// elsewhere.
-	if cfg.BrokerMaxCallsPerToken < 0 || cfg.BrokerMaxCallsPerToken > maxCallsPerToken {
-		errs = append(errs, "PAM_BROKER_MAX_CALLS_PER_TOKEN must be between 0 (off) and 100000")
-	}
 	// A DoubleLock minimum below the built-in floor is silently ignored, and an
 	// absurdly high one makes the feature unusable; refuse both rather than
 	// surprise the operator. 0 means "use the built-in floor of 16".
 	if cfg.DoubleLockMinLength < 0 || cfg.DoubleLockMinLength > 1024 {
 		errs = append(errs, "PAM_DOUBLELOCK_MIN_LENGTH must be between 0 (use the default) and 1024")
-	}
-	// The origin a proof is checked against must be an ORIGIN. A value with a
-	// path, a query or a missing scheme would silently never match any request,
-	// refusing every bound agent with nothing in the config to point at.
-	if cfg.BrokerPublicURL != "" {
-		u, err := url.Parse(cfg.BrokerPublicURL)
-		switch {
-		case err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https"):
-			errs = append(errs, fmt.Sprintf("PAM_BROKER_PUBLIC_URL %q must be an absolute http(s) URL, e.g. https://pam.example.com", cfg.BrokerPublicURL))
-		case u.Path != "" || u.RawQuery != "" || u.Fragment != "":
-			errs = append(errs, fmt.Sprintf("PAM_BROKER_PUBLIC_URL %q must be a bare origin with no path, query or fragment", cfg.BrokerPublicURL))
-		}
 	}
 	// The agent broker's console receives a person's key in the address's
 	// fragment: only over TLS, or to this machine.
@@ -1322,28 +1191,13 @@ func validate(cfg *Config) []string {
 			errs = append(errs, fmt.Sprintf("PAM_AGENT_BROKER_URL %q must have no query, fragment or credentials", cfg.AgentBrokerURL))
 		}
 	}
-	// The broker's own knobs, checked as a group so a future one is covered by
-	// adding a line here rather than by remembering to. Numeric caps are
-	// harmless when the broker is off; these three are refusals, and a refusal
-	// that cannot happen is worth failing over.
-	if cfg.BrokerPolicyFile == "" {
-		for _, k := range []struct {
-			name string
-			set  bool
-		}{
-			{"PAM_BROKER_REQUIRE_KNOWN_OWNER", cfg.BrokerRequireKnownOwner},
-			{"PAM_BROKER_REQUIRE_ENROLLED_SVID", cfg.BrokerRequireEnrolledSVID},
-			{"PAM_BROKER_POSTURE_REQUIRED", cfg.BrokerPostureRequired},
-			{"PAM_BROKER_REQUIRE_POP", cfg.BrokerRequirePoP},
-			{"PAM_BROKER_MAX_CALLS_PER_TOKEN", cfg.BrokerMaxCallsPerToken > 0},
-			// Added by the 2026-08-26 audit (T-4): four documents claimed this
-			// knob "fails the startup loudly" without its prerequisite, and it
-			// did not — only its URL shape was checked.
-			{"PAM_BROKER_PUBLIC_URL", cfg.BrokerPublicURL != ""},
-		} {
-			if k.set {
-				errs = append(errs, k.name+" needs the agent broker enabled (PAM_BROKER_POLICY_FILE)")
-			}
+	// The server's own broker gave way to the agent broker in PAMv2's Phase 5.
+	// Its settings govern nothing now, and a setting that does nothing must not
+	// read to an operator as a control: each one still set refuses the start,
+	// naming what replaced it. Only the keys that read its old chain remain.
+	for _, name := range retiredBrokerSettings {
+		if os.Getenv(name) != "" {
+			errs = append(errs, name+": this server's own broker gave way to the agent broker in PAMv2's Phase 5; its settings are the agent broker's now (PAM_POLICY_FILE and its own), see deploy/UPGRADING.md")
 		}
 	}
 	// Business-hours bounds must be a valid, non-empty window (the off-hours risk
@@ -1598,9 +1452,6 @@ func validate(cfg *Config) []string {
 	}
 	if cfg.SessionMaxDuration < 0 || cfg.SessionIdleTimeout < 0 {
 		errs = append(errs, "PAM_SESSION_MAX_MIN / PAM_SESSION_IDLE_MIN must be >= 0 (0 disables)")
-	}
-	if cfg.BrokerRatePerMin < 0 || cfg.BrokerMaxArgBytes < 0 || cfg.BrokerMaxResultBytes < 0 || cfg.BrokerBudgetPerDay < 0 {
-		errs = append(errs, "PAM_BROKER_RATE_PER_MIN, PAM_BROKER_MAX_ARG_BYTES, PAM_BROKER_MAX_RESULT_BYTES and PAM_BROKER_BUDGET_PER_DAY must be >= 0")
 	}
 	// Email alerting is all-or-nothing: a partial config silently drops the
 	// detective break-glass alert channel while the operator believes it is armed.

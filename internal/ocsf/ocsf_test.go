@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/broker"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
@@ -130,11 +129,11 @@ func TestSuffixSeparatorsBothMatch(t *testing.T) {
 // routine API Activity: a record of intent, of success, or of a call waiting on
 // a human is not a detection.
 func TestBrokerToolCallOutcomesClassified(t *testing.T) {
-	findings := []string{broker.ActionToolCallDenied, broker.ActionToolCallFailed}
+	findings := []string{"broker.tool_call.denied", "broker.tool_call.failed"}
 	routine := []string{
-		broker.ActionToolCallRequested, broker.ActionToolCallExecuted,
-		broker.ActionToolCallPending, broker.ActionToolCallResumed,
-		broker.ActionToolCallWithdrawn,
+		"broker.tool_call.requested", "broker.tool_call.executed",
+		"broker.tool_call.pending_approval", "broker.tool_call.resumed",
+		"broker.tool_call.withdrawn",
 	}
 	for _, a := range findings {
 		if !isFinding(a) {
@@ -156,8 +155,8 @@ func TestBrokerToolCallOutcomesClassified(t *testing.T) {
 	// suffix rule, so an explicit findingExact entry would be redundant. If a
 	// future change adds one, this assertion is the note explaining why it was
 	// left out — decide consciously, do not add it by reflex.
-	if findingExact[broker.ActionToolCallFailed] {
-		t.Errorf("%s has a findingExact entry that duplicates the .failed suffix rule; keep one mechanism, not two", broker.ActionToolCallFailed)
+	if findingExact["broker.tool_call.failed"] {
+		t.Errorf("%s has a findingExact entry that duplicates the .failed suffix rule; keep one mechanism, not two", "broker.tool_call.failed")
 	}
 }
 

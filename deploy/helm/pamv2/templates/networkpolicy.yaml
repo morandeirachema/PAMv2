@@ -20,6 +20,11 @@ spec:
           port: {{ .Values.service.httpPort }}
         - protocol: TCP
           port: {{ .Values.service.sshPort }}
+        {{- if .Values.agentBroker.enabled }}
+        # The agent broker's port: AI agents and its console.
+        - protocol: TCP
+          port: {{ .Values.agentBroker.port }}
+        {{- end }}
   egress:
     # DNS.
     - to:

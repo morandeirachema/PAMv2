@@ -1,0 +1,13 @@
+{{- if .Values.agentBroker.enabled }}
+# The agent broker's policy, which pam-server reads as PAM_POLICY_FILE and
+# reloads when it changes (PAMv2's Phase 5).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pamv2.fullname" . }}-agent-policy
+  labels:
+    {{- include "pamv2.labels" . | nindent 4 }}
+data:
+  policy.yaml: |
+    {{- required "agentBroker.policy must hold the agent broker's policy (YAML) when agentBroker.enabled is true" .Values.agentBroker.policy | nindent 4 }}
+{{- end }}

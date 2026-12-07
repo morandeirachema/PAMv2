@@ -79,6 +79,9 @@ func TestTheAgentDoorKeepsTheServersGates(t *testing.T) {
 	if ok, err := door.Reaches(ctx, "bot", "win-door"); err != nil || !ok {
 		t.Fatalf("a granted target: %v %v", ok, err)
 	}
+	if listed, err := door.Targets(ctx, "bot"); err != nil || len(listed) != 1 || listed[0]["name"] != "win-door" || listed[0]["kind"] != "winrm" {
+		t.Fatalf("the targets listed for the agent: %v %v", listed, err)
+	}
 	if ok, err := door.Reaches(ctx, "other-bot", "win-door"); err != nil || ok {
 		t.Fatalf("another agent's grant: %v %v", ok, err)
 	}
@@ -118,4 +121,19 @@ func targetID(t *testing.T, srv *httptest.Server, name string) int64 {
 	}
 	t.Fatalf("no target %s", name)
 	return 0
+}
+
+// seedWinRMTarget adds a WinRM target with one password credential.
+// whose secret is distinct from the name, so a leak check is meaningful.
+func seedWinRMTarget(t *testing.T, srv *httptest.Server, name, secret string) {
+	t.Helper()
+	_, td := do(t, srv, http.MethodPost, "/api/targets", testAPIKey, map[string]any{
+		"name": name, "host": "10.0.0.9", "port": 5985, "os_type": "windows", "protocol": "winrm",
+	})
+	tid := int64(jsonMap(t, td)["id"].(float64))
+	if st, d := do(t, srv, http.MethodPost, "/api/credentials", testAPIKey, map[string]any{
+		"target_id": tid, "username": "svc", "secret": secret,
+	}); st != http.StatusCreated {
+		t.Fatalf("seed credential: %d %s", st, d)
+	}
 }

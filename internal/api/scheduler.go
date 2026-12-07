@@ -544,20 +544,6 @@ func (s *Server) RunGC(ctx context.Context) {
 			} else if n > 0 {
 				s.log.Debug("login session GC swept expired sessions", "deleted", n)
 			}
-			if s.broker == nil {
-				continue
-			}
-			if n, err := s.store.DeleteExpiredBrokerTokens(sysCtx); err != nil {
-				s.log.Warn("broker token GC failed", "err", err)
-			} else if n > 0 {
-				s.log.Debug("broker token GC swept expired/used tokens", "deleted", n)
-			}
-			if expired := s.broker.SweepExpiredParked(ctx, time.Now()); len(expired) > 0 {
-				s.log.Debug("broker swept abandoned parked approvals", "evicted", len(expired))
-				for _, callID := range expired {
-					s.settleParkedSpend(sysCtx, callID, false) // never executed: give the slot back
-				}
-			}
 		}
 	}
 }

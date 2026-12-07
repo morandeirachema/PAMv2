@@ -450,50 +450,13 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/config", s.authz(auth.CapManageUsers, s.putConfig))
 	s.mux.Handle("DELETE /api/config/{key}", s.authz(auth.CapManageUsers, s.deleteConfig))
 
-	// AI-agent access broker (Phase 13), served only when a policy is configured.
-	// Agent-facing routes authenticate an agent bearer key/SVID; operator-facing
-	// routes reuse the human RBAC capabilities.
-	if s.broker != nil {
-		s.mux.HandleFunc("POST /v1/tool-calls", s.agentAuth(s.processToolCall))
-		s.mux.HandleFunc("GET /v1/tool-calls/{id}", s.agentAuth(s.getToolCall))
-		s.mux.HandleFunc("POST /v1/tool-calls/{id}/resume", s.agentAuth(s.resumeToolCall))
-		s.mux.HandleFunc("POST /mcp", s.agentAuth(s.serveMCP))
-		s.mux.HandleFunc("GET /mcp", s.agentAuth(s.serveMCPStream)) // MCP SSE transport (Phase 27)
-		s.mux.Handle("GET /v1/approvals", s.authz(auth.CapApprove, s.listBrokerApprovals))
-		s.mux.Handle("POST /v1/approvals/{id}/decision", s.authz(auth.CapApprove, s.decideBrokerApproval))
-		s.mux.Handle("POST /v1/agents", s.authz(auth.CapManageUsers, s.createAgentKey))
-		s.mux.Handle("GET /v1/agents", s.authz(auth.CapManageUsers, s.listAgentKeys))
-		s.mux.Handle("DELETE /v1/agents/{id}", s.authz(auth.CapManageUsers, s.deleteByID(s.store.DeleteAgentKey, "agent.revoke", "agent")))
-		// Containment (Phase 159): suspend/resume one key, and the subject-keyed
-		// quarantine that also covers an SVID agent with no key row. The literal
-		// "quarantine" segment is registered before "{id}" only for readability —
-		// ServeMux prefers the more specific pattern regardless of order.
-		s.mux.Handle("POST /v1/agents/quarantine", s.authz(auth.CapManageUsers, s.quarantineAgent))
-		s.mux.Handle("GET /v1/agents/quarantine", s.authz(auth.CapManageUsers, listAll(s.store.ListAgentQuarantine)))
-		s.mux.Handle("DELETE /v1/agents/quarantine/{id}", s.authz(auth.CapManageUsers, s.releaseAgentQuarantine))
-		// Accountability for the identity kind PAMv1 never issued a key to
-		// (Phase 170): who owns a SPIFFE-attested agent. Read by the broker's
-		// four-eyes refusal and by the offboarding cascade. Like "quarantine",
-		// the literal "identities" segment is registered before "{id}" only for
-		// readability — ServeMux prefers the more specific pattern regardless.
-		s.mux.Handle("POST /v1/agents/identities", s.authz(auth.CapManageUsers, s.createAgentIdentity))
-		s.mux.Handle("GET /v1/agents/identities", s.authz(auth.CapManageUsers, s.listAgentIdentities))
-		s.mux.Handle("POST /v1/agents/identities/{id}/owner", s.authz(auth.CapManageUsers, s.setAgentIdentityOwner))
-		// Removing a registration is audited as loudly as creating one: that SPIFFE
-		// identity has no recorded owner again, and its parked calls can no longer
-		// be approved by anyone until one is recorded — a fail-closed consequence an
-		// operator should be able to trace.
-		s.mux.Handle("DELETE /v1/agents/identities/{id}", s.authz(auth.CapManageUsers, s.deleteByID(s.store.DeleteAgentIdentity, "agent.identity_remove", "identity")))
-		s.mux.Handle("POST /v1/agents/{id}/disable", s.authz(auth.CapManageUsers, s.disableAgentKey))
-		s.mux.Handle("POST /v1/agents/{id}/enable", s.authz(auth.CapManageUsers, s.enableAgentKey))
-		s.mux.Handle("POST /v1/agents/{id}/budget", s.authz(auth.CapManageUsers, s.setAgentBudget))
+	// The chain this server's own broker wrote until PAMv2's Phase 5, when
+	// that broker gave way to the agent broker: read-only, so its records stay
+	// listable and verifiable until Phase 6 makes the trails one.
+	if s.auditChain != nil {
 		s.mux.Handle("GET /v1/audit", s.authz(auth.CapReadAudit, s.listBrokerAudit))
 		s.mux.Handle("GET /v1/audit/verify", s.authz(auth.CapReadAudit, s.verifyBrokerAudit))
 		s.mux.Handle("GET /v1/audit/head", s.authz(auth.CapReadAudit, s.brokerAuditHead))
 		s.mux.Handle("GET /v1/audit/jwks", s.authz(auth.CapReadAudit, s.brokerAuditJWKS))
-		// RFC 8693 token exchange (Phase 57). Mounted with the broker but 404s
-		// unless a signing key was configured, like the app-secrets surface.
-		s.mux.HandleFunc("POST /v1/token", s.agentAuth(s.exchangeToken))
-		s.mux.Handle("GET /v1/token/jwks", s.authz(auth.CapReadAudit, s.tokenJWKS))
 	}
 }

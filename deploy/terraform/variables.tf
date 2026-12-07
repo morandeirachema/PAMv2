@@ -58,3 +58,15 @@ variable "database_url" {
   type        = string
   sensitive   = true
 }
+
+variable "agent_broker_policy" {
+  description = "The agent broker's policy (YAML). Set, pam-server runs the agent broker in its own process (PAMv2's Phase 5) on agent_broker_port, which the Service exposes; empty, it does not."
+  type        = string
+  default     = ""
+}
+
+variable "agent_broker_port" {
+  description = "The port of the agent broker in pam-server's process (PAM_AGENT_BROKER_LISTEN_ADDR)."
+  type        = number
+  default     = 8081
+}

@@ -461,22 +461,18 @@
   let editTarget = null, editSafe = null, editUser = null; // 2=Change subjects (Phase 44)
   // Phase 45: the remaining console screens.
   let vendors = [], vendorGrants = [], grantsVendor = 0, newVendor = null, editVendor = null;
-  let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "", agents = [], newAgent = null;
+  let sshCerts = [], caInfo = null, loginSessions = [], myLogins = [], myLoginsNote = "";
   let endpointAgents = [], newEndpointAgent = null; // Phase 153: outbound-only endpoint agents
   let probes = [], probeView = null, probeRules = []; // Phase 266: session probes (Windows telemetry & blocking)
   let hostKeyTarget = null, hostKey = null; // Phase 272: a target's pinned SSH host key (null = none pinned)
   let ssoSubjects = [];  // which single sign-on subject holds which name (menu 42)
   let restrictions = []; // Phase 275: per-subject restriction rules (command patterns, transfer sizes)
   let banners = { login: "", session: "" }; // Phase 276: the login banner (sign-on) and the session notice (desktop consent)
-  let quarantine = []; // Phase 159: quarantined agent identities (agent-key name, or a full SPIFFE ID)
   let dlockCred = null;  // Phase 187: the credential DoubleLock is being set on
   let dlockAsk = null;   // Phase 309: {cred, op} waiting for a DoubleLock password
   let scimKeys = [];     // Phase 187: SCIM client keys (menu 29)
   let newScimKey = null; // shown once, like an agent key
   let extToken = null;   // Phase 187: a minted browser-extension token, shown once
-  let identities = []; // Phase 170: SPIFFE agent identities and the human accountable for each
-  let ownerIdentity = null; // the registration whose owner is being reassigned
-  let budgetAgent = null; // Phase 167: the agent whose daily call budget option 7 is editing
   let kubeTarget = null, kubeResult = null, kubeErr = ""; // Phase 155: brokered kubectl operations
   let smfaTicket = null; // Phase 244: a session-MFA ticket shown once
   // Phase 189: the answer to "what can this subject reach?" — the grant model
@@ -528,7 +524,7 @@
     { name: "grants", path: "/api/inventory/grants.csv", exp: "manage_targets", imp: "manage_targets", note: "target and credential by name" },
   ];
   let assignItem = null, myQueue = [];
-  let brokerApprovals = [], stepUps = [];
+  let stepUps = [];
   let watchSess = null, watchAbort = null, watchText = "";
   let liveTimer = null;
   // Session-sharing (Phase 116): roster is the current watch session's joined
@@ -539,7 +535,6 @@
   let recordings = [], replay = null; // replay = one loaded recording + player state
   let recSearchQuery = "", recSearchHits = null, recSearchErr = ""; // null = no search run yet
   let replaySource = "recordings"; // where F12 returns from recplay: the list, or a search that led here
-  let tokenKeys = null, tokenEvents = []; // RFC 8693 signing key + delegation history
 
   // The Apache Guacamole client (vendored) powers the in-portal RDP viewer. It is
   // imported on demand — the first time an operator opens RDP — so the ~75KB module
@@ -774,15 +769,6 @@
     go("grants");
   }
   const grantCredName = (id) => { if (id == null) return "(all)"; const c = grantCreds.find((x) => x.id === id); return c ? c.username : String(id); };
-  // Broker approvals (Phase 43): a parked agent tool call waits for a human. The
-  // routes exist only when the broker is enabled, so a 404 shows a hint rather
-  // than an error, matching the application-secrets screen.
-  async function openBrokerApprovals() {
-    brokerApprovals = [];
-    try { brokerApprovals = await api("GET", "/v1/approvals"); }
-    catch (e) { if (e.status === 404) say("AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)."); }
-    go("brokerapprovals");
-  }
   // Safe policy (Phase 58): a safe can require approval for every target it holds
   // and set a dual-control floor. Rendered short for the 5250 list column.
   function safePolicy(s) {
@@ -1038,45 +1024,7 @@
     return out;
   }
 
-  // openTokenExchange loads the RFC 8693 view (Phase 57's console follow-on):
-  // the broker's signing key, and the delegations it has actually issued.
-  //
-  // The chains come from the audit trail rather than from any live table because
-  // there is no live table to read: a delegated SVID is stateless once minted —
-  // the broker signs it and forgets it — so the audited broker.token.exchanged
-  // event is the only record that a delegation ever existed. That is also why
-  // this screen is read-only: minting is an agent presenting its own credential
-  // to POST /v1/token, which a human at a terminal cannot do on its behalf, and
-  // should not be able to.
-  async function openTokenExchange() {
-    tokenKeys = null; tokenEvents = [];
-    try { tokenKeys = await api("GET", "/v1/token/jwks"); }
-    catch (e) { if (e.status === 404) tokenKeys = { disabled: true }; }
-    try {
-      const ev = await api("GET", "/api/audit?limit=500");
-      tokenEvents = (ev || []).filter((e) => e.action === "broker.token.exchanged" || e.action === "broker.token.refused");
-    } catch (e) { tokenEvents = []; }
-    go("tokenexchange");
-  }
 
-  async function openAgents() {
-    agents = [];
-    try { agents = await api("GET", "/v1/agents"); }
-    catch (e) { if (e.status === 404) say("AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)."); }
-    go("agents");
-  }
-  // Phase 159: the quarantine list, reached with F7 from the agent-key screen.
-  // It is keyed by the agent's CANONICAL SUBJECT — the agent-key name for a
-  // static key, the full SPIFFE ID for an agent that authenticates with an SVID.
-  // An SVID agent has no key row here to revoke or suspend (its identity is
-  // minted by the workload API, not by PAMv1), so quarantining its subject is
-  // the ONLY stop button it has.
-  async function openQuarantine() {
-    quarantine = [];
-    try { quarantine = await api("GET", "/v1/agents/quarantine"); }
-    catch (e) { if (e.status === 404) say("AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)."); }
-    go("quarantine");
-  }
   // Phase 187: SCIM client keys (menu 29) and the extension token (menu 30) —
   // both had routes and no screen at all, so the only way to mint either was a
   // curl command in the admin guide.
@@ -1103,16 +1051,6 @@
   async function mintExtToken() {
     try { extToken = await api("POST", "/api/extension-token", {}); render(); }
     catch (e) { say("CPF9999: " + e.message, true); render(); }
-  }
-  // Phase 170: the SPIFFE owner registry, reached with F8 from the agent-key
-  // screen. It answers the one question an attested agent could not answer —
-  // who is accountable for it — which is what the broker's four-eyes refusal
-  // compares an approver against, and what the offboarding cascade follows.
-  async function openIdentities() {
-    identities = [];
-    try { identities = await api("GET", "/v1/agents/identities"); }
-    catch (e) { if (e.status === 404) say("AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)."); }
-    go("identities");
   }
   // Phase 155: one brokered Kubernetes operation against a kubernetes target.
   // The form is the whole vocabulary — there is no free-text kubectl here,
@@ -2030,14 +1968,11 @@ ${fkeys("")}
           line(17, can("read_audit"), "Certification campaigns") +
           line(18, can("read_audit"), "Risk analytics") +
           line(19, can("read_audit"), "Session recordings (replay)") +
-          line(20, can("approve"), "Approve AI-agent tool calls") +
           line(21, can("read_audit"), "In-session step-up decisions") +
           line(22, can("read_inventory"), "Work with vendors & contract grants") +
           line(23, can("read_inventory"), "Work with operator SSH certificates") +
           line(24, can("read_audit"), "Identity blast radius (CIEM)") +
           line(25, can("manage_users"), "Work with login sessions") +
-          line(26, can("manage_users"), "Work with AI-agent keys") +
-          line(27, can("read_audit"), "Delegated agent tokens (RFC 8693)") +
           line(28, can("read_inventory"), "Work with endpoint agents (outbound-only)") +
           line(29, can("manage_users"), "Work with SCIM client keys (IdP provisioning)") +
           line(30, can("reveal_secret"), "Browser-extension token (autofill)") +
@@ -2071,9 +2006,9 @@ ${fkeys("F3=Sign off   F5=Refresh")}`;
             "8": openUsers, "9": openMfa, "10": openAudit, "11": () => go("breakglass"),
             "12": openProfiles, "13": openConfig, "14": openEffective,
             "15": openApps, "16": openSafes, "17": openCampaigns, "18": openRisk,
-            "19": openRecordings, "20": openBrokerApprovals, "21": openStepUps,
+            "19": openRecordings, "21": openStepUps,
             "22": openVendors, "23": openSSHCerts, "24": () => go("blast"),
-            "25": openLoginSessions, "26": openAgents, "27": openTokenExchange,
+            "25": openLoginSessions,
             "28": openEndpointAgents, "29": openScimKeys, "30": openExtToken,
             "31": () => openReach(""),
             "32": openLabelRules,
@@ -2677,50 +2612,6 @@ Token . . . . . . . :  <span class="white">${esc(t.token)}</span>
 ${fkeys("F3=Exit   F12=Cancel")}`;
       },
 
-      // Broker approvals (Phase 43). A parked agent tool call shows what the agent
-      // asked for AND its arguments — the arguments are what policy gated on, so an
-      // approver who cannot see them is not really deciding. Approving executes the
-      // call server-side with a just-in-time credential; the agent never sees it.
-      brokerapprovals() {
-        back = "main";
-        // How many hands this call passed through (Phase 183). The queue could
-        // say WHICH agent asked and never "on whose authority, through how many
-        // delegations" — a direct call and one that arrived down a chain of
-        // sub-agents looked identical to the human approving them. Depth counts
-        // HOPS, so a one-element chain (an agent acting for itself) is 0.
-        const hops = (a) => {
-          const chain = a.actor_chain || [];
-          const n = Math.max(0, chain.length - 1);
-          if (!n) return pad("direct", 8);
-          return `<span class="amber" title="${esc(chain.join(" > "))}">${pad(n + " hop" + (n > 1 ? "s" : ""), 8)}</span>`;
-        };
-        term.innerHTML = `${head("PAMBRKAPR", "Approve AI-Agent Tool Calls")}
-Parked calls awaiting a human decision. Type options, press Enter.
-  <span class="cyan">5=Approve (executes server-side)   6=Reject</span>
-
-<form id="f-list"><table>
-<tr><th>Opt</th><th>Call</th><th>Agent</th><th>On behalf of</th><th>Hops</th><th>Tool</th><th>Arguments</th><th>Rule</th><th>Approvers</th><th>Waiting since</th><th>Decide by</th></tr>
-${brokerApprovals.map((a) => `<tr><td>${opt(a.call_id)}</td><td>${pad(String(a.call_id).slice(0, 8), 9)}</td><td class="white">${cell(a.agent, 10)}</td><td>${cell(a.on_behalf_of || "-", 10)}</td><td>${hops(a)}</td><td class="amber">${cell(a.tool, 14)}</td><td>${cell(Object.entries(a.args || {}).map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`).join(" ") || "-", 30)}</td><td>${cell(a.rule_id || "-", 10)}</td><td class="cyan">${cell((a.approvers || []).join(",") || "any", 12)}</td><td class="cyan">${fmtTime(a.requested_at)}</td><td class="amber">${fmtTime(a.expires_at)}</td></tr>`).join("")}
-</table>${brokerApprovals.length ? "" : `<div class="cyan indent">(No parked tool calls.)</div>`}
-<input type="submit" hidden></form>
-<span class="cyan">Four-eyes: you cannot approve a call made by an agent you own — including one that acts for an agent
-you own. Separation of duties: the rule's approver groups decide. DECIDE BY is the deadline: after it the
-call is swept and reported to the agent as failed. A rule's ttl_seconds sets it, else the server default.
-HOPS is how many delegations the call passed through — hover it for the chain, innermost first.</span>
-${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
-        document.getElementById("f-list").onsubmit = async (ev) => {
-          ev.preventDefault();
-          try {
-            for (const a of brokerApprovals) {
-              const o = optVal(ev.target, a.call_id);
-              if (o === "5") { await api("POST", `/v1/approvals/${a.call_id}/decision`, { approve: true }); say(`CALL ${String(a.call_id).slice(0, 8)} APPROVED AND EXECUTED.`); }
-              else if (o === "6") { await api("POST", `/v1/approvals/${a.call_id}/decision`, { approve: false }); say(`CALL ${String(a.call_id).slice(0, 8)} REJECTED.`); }
-              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
-            }
-            await openBrokerApprovals();
-          } catch (e) { say("CPF9999: " + e.message, true); render(); }
-        };
-      },
 
       // In-session step-up (Phase 43). Unlike every other list in this console
       // these entries EXPIRE: a paused statement is refused when PAM_DB_STEPUP_TTL_SEC
@@ -3037,247 +2928,8 @@ ${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
         };
       },
 
-      // Menu 26 — agent keys. Phase 159 gives a key a LIFECYCLE rather than just
-      // an on/off existence: it may carry an expiry, it records its last use,
-      // and it can be suspended (a pause the owner can undo) as well as revoked
-      // (permanent, the token is gone). A key past its expires_at is already
-      // dead server-side, so it is shown as `expired` — the row explains itself
-      // instead of looking active.
-      agents() {
-        back = "main";
-        const nowMs = Date.now();
-        const expired = (a) => !!a.expires_at && Date.parse(a.expires_at) <= nowMs;
-        // Three fixed-width markers, so the status column cannot widen with data.
-        const status = (a) => a.disabled ? '<span class="red">suspended</span>'
-          : expired(a) ? '<span class="red">expired  </span>'
-          : '<span class="green">active   </span>';
-        // Four timestamps on one 5250 row would run past the 980px terminal, so
-        // Created is shown day-precision (its clock time carries nothing here)
-        // and so, from Phase 167, is Expires: an expiry is MINTED in whole days
-        // on PAMADDAGT, so its clock time was never a fact an operator chose.
-        // Last used keeps its minutes, because staleness is read in hours. Both
-        // are fmtTime's output, sliced — never a second date format.
-        const day = (t) => pad(fmtTime(t).slice(0, 10), 10);
-        const mins = (t) => pad(fmtTime(t).slice(0, 16), 16);
-        // Phase 167 — the cumulative DAILY call budget. Two facts have to be
-        // readable at a glance in one fixed-width cell: how close this agent is
-        // to its cap, and whether that cap is ITS OWN or merely the server
-        // default it happens to inherit. The fraction carries the first; square
-        // brackets around the limit carry the second — [500] reads as "not this
-        // agent's number, the server's" — so a deliberate cap can be told from an
-        // unconfigured one without opening a second screen.
-        //
-        // The distinction is not cosmetic, because ZERO means opposite things on
-        // the two sides of it. An agent with NO budget_per_day of its own and an
-        // effective limit of 0 is inheriting a server default of "no limit"; an
-        // agent whose OWN budget_per_day is 0 is a deliberate hard stop that may
-        // make no calls at all. Collapsing them would render the strictest
-        // setting in the feature as the most permissive one, so they are never
-        // computed from the same number: `[∞]` (bracketed, cyan) can only ever be
-        // the inherited one, and `/0` + STOP (red) can only ever be the explicit
-        // one. FULL is the third red case — a real cap that today has spent.
-        const ownBudget = (a) => a.budget_per_day !== undefined && a.budget_per_day !== null;
-        const budgetCell = (a) => {
-          const own = ownBudget(a), used = Number(a.budget_used_today || 0);
-          const lim = Number((own ? a.budget_per_day : a.budget_limit_effective) || 0);
-          const blocked = own && lim === 0;          // its own cap of zero: no calls at all
-          const unlimited = !own && lim === 0;       // inheriting a server default of "no limit"
-          const shown = unlimited ? "∞" : String(lim);
-          const full = !blocked && lim > 0 && used >= lim;
-          const mark = blocked ? "STOP" : full ? "FULL" : "";
-          // cell() truncates, so a pathological counter cannot widen the row. The
-          // fraction gives up one column when a marker follows it, spending it on
-          // the separating space — so the marker always starts at the SAME offset
-          // whether or not the row above it has one, and the cell is 15 wide
-          // either way. A marker word that drifts left and right down the column
-          // is a marker nobody scans. Eleven columns is what an exhausted
-          // INHERITED cap needs at four digits (1000/[1000]), which is the widest
-          // shape this cell takes in practice; the Owner column paid for it.
-          // Amber from four fifths spent is the "about to run out" cue that
-          // comes before either red one.
-          const frac = used + "/" + (own ? shown : "[" + shown + "]");
-          const tone = blocked || full ? "red" : unlimited ? "cyan" : used >= lim * 0.8 ? "amber" : "green";
-          return `<td class="${tone}">${mark ? cell(frac, 10) + " " : cell(frac, 11)}${pad(mark, 4)}</td>`;
-        };
-        term.innerHTML = `${head("PAMWRKAGT", "Work with AI-Agent Keys")}
-Non-human identities for the access broker: an agent may only request brokered tool
-calls — never a credential. Every call is attributed to its accountable owner.
-Budget is today's brokered calls against the daily cap. <span class="white">430/500</span> is the agent's OWN cap;
-<span class="white">430/[500]</span> in brackets is the server default it inherits; <span class="cyan">12/[∞]</span> is that default set to no
-limit. <span class="red">FULL</span> means a real cap is spent for today; <span class="red">3/0 STOP</span> is an agent capped at zero — it
-is BLOCKED from every brokered call, which is the opposite of ∞, never the same thing.
-Type options, press Enter.  <span class="cyan">4=Revoke (permanent)   5=Suspend   6=Resume   7=Budget   8=What can it reach</span>
 
-<form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>Name</th><th>Owner</th><th>Status</th><th>Budget</th><th>Created</th><th>Expires</th><th>Last used</th></tr>
-${agents.map((a) => `<tr><td>${opt(a.id)}</td><td>${esc(a.id)}</td><td class="white">${cell(a.name, 13)}</td><td class="${a.owner_known === false ? "red" : ""}">${cell((a.owner || "-") + (a.owner_known === false ? " ?" : ""), 11)}</td><td>${status(a)}</td>${budgetCell(a)}<td class="cyan">${day(a.created_at)}</td><td class="${a.expires_at ? (expired(a) ? "red" : "amber") : "cyan"}">${day(a.expires_at || "never")}</td><td class="cyan">${mins(a.last_used_at || "never used")}</td></tr>`).join("")}
-</table>${agents.length ? "" : `<div class="cyan indent">(No agent keys. Press F6 to mint one — requires the broker to be enabled.)</div>`}
-<input type="submit" hidden></form>
-<div class="cyan">An owner shown in red with a <span class="red">?</span> matches no PAMv2 user, so deleting that human will
-never suspend this agent — usually a typo. Fix it by re-minting under the right owner.
-Suspend is reversible (5/6); revoke is not. An agent that presents a SPIFFE SVID has no key row
-here at all — stop that one with F7=Quarantine list, and record who owns it with F8=SPIFFE owners
-(without an owner its parked calls cannot be approved). Parked calls awaiting a human are on menu 20.
-Option 7 sets or clears the daily budget: a rate limit bounds a burst, a budget bounds the day.</div>
-${fkeys("F3=Exit   F5=Refresh   F6=Mint agent key   F7=Quarantine list   F8=SPIFFE owners   F12=Cancel")}`;
-        document.getElementById("f-list").onsubmit = async (ev) => {
-          ev.preventDefault();
-          try {
-            for (const a of agents) {
-              const o = optVal(ev.target, a.id);
-              if (o === "4") { await api("DELETE", `/v1/agents/${a.id}`); say(`AGENT ${String(a.name).toUpperCase()} REVOKED.`); }
-              else if (o === "5") { await api("POST", `/v1/agents/${a.id}/disable`, {}); say(`AGENT ${String(a.name).toUpperCase()} SUSPENDED — ITS TOKEN STOPS RESOLVING UNTIL RESUMED.`); }
-              else if (o === "6") { await api("POST", `/v1/agents/${a.id}/enable`, {}); say(`AGENT ${String(a.name).toUpperCase()} RESUMED.`); }
-              // 7 is a prompt, not a verb: it carries the row to PAMAGTBGT and
-              // stops reading the subfile, the same way 2=Change does elsewhere.
-              else if (o === "7") { budgetAgent = a; return go("agentbudget"); }
-              // 8 is the same kind of prompt: what this agent stands to reach,
-              // which is the question its owner has to answer at review time.
-              else if (o === "8") { return openReach(a.name, "agent"); }
-              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
-            }
-            await openAgents();
-          } catch (e) { say("CPF9999: " + e.message, true); render(); }
-        };
-      },
 
-      // Phase 167 — option 7 on PAMWRKAGT: an agent identity's cumulative DAILY
-      // budget of brokered tool calls. Until now the only volume control was an
-      // opt-in per-minute rate limit, which bounds a burst and not a day: an
-      // agent capped at 60 calls a minute can still make 86,400 privileged calls
-      // before the day rolls over, and nobody ever chose that number. This screen
-      // is where somebody chooses it.
-      //
-      // Blank is a real answer here rather than an unfilled field: it CLEARS the
-      // per-agent cap so the agent rides the server default again. That is the
-      // one thing on this screen an operator could not guess, so the prompt says
-      // it in words — and there is deliberately no separate "delete budget"
-      // option to get out of step with it.
-      //
-      // Blank is also NOT the same as 0. An explicit 0 is this agent's own cap of
-      // zero: a hard stop that admits no brokered call at all. The two are
-      // opposites — blank is the most permissive answer on the screen and 0 the
-      // strictest — so the prompt says that too, in red, rather than leaving an
-      // operator to discover which one an empty-looking field meant.
-      agentbudget() {
-        back = "agents";
-        const a = budgetAgent || {};
-        const own = a.budget_per_day !== undefined && a.budget_per_day !== null;
-        const eff = Number((own ? a.budget_per_day : a.budget_limit_effective) || 0);
-        // Zero read two ways: its own zero is a block, an inherited zero is no
-        // limit. The screen must never let one be mistaken for the other.
-        const blocked = own && eff === 0;
-        const unlimited = !own && eff === 0;
-        // When the agent has no cap of its own, the limit in force IS the server
-        // default, so the prompt can name the number blank would fall back to.
-        const fallback = own ? "the server default" :
-          `the server default (currently ${unlimited ? "unlimited" : esc(eff) + " calls/day"})`;
-        term.innerHTML = `${head("PAMAGTBGT", "Set Agent Daily Budget")}
-A daily ceiling on the brokered tool calls this agent may make. It counts every call the
-broker admits, resets when the day rolls over, and refuses the rest once the day is spent.
-
-<div class="indent">
-Agent . . . . . . . :  <span class="white">${esc(a.name)}</span> (id ${esc(a.id)})
-Owner . . . . . . . :  <span class="white">${esc(a.owner || "-")}</span>
-Used today  . . . . :  <span class="white">${esc(Number(a.budget_used_today || 0))}</span> call(s)
-In force now  . . . :  ${blocked ? '<span class="red">0 — BLOCKED, no brokered calls at all</span>'
-  : unlimited ? '<span class="cyan">unlimited</span>'
-  : `<span class="white">${esc(eff)}</span> call(s)/day`}   <span class="${own ? "white" : "cyan"}">${own ? "(this agent's own cap)" : "(inherited — the server default)"}</span>
-</div>
-
-<form id="f-bgt" class="indent">
-<label>Calls per day . . . :  <input name="budget_per_day" size="12" inputmode="numeric" value="${own ? esc(a.budget_per_day) : ""}" placeholder="blank = server default" autofocus></label>
-<input type="submit" hidden>
-</form>
-<div class="cyan indent">Type a number to give this agent a cap of its own.
-<span class="white">Leave the field EMPTY and press Enter to CLEAR that cap</span> — the agent then goes back to
-${fallback}.
-Emptying the field is the only way to remove a per-agent budget — there is no separate
-option for it, so an empty field here is an answer, not an unfilled one.
-<span class="red">A cap of 0 is a BLOCK, not "no limit"</span> — the agent may then make no brokered call at all.
-Blank is how you hand it back to the server default; 0 is how you stop it.</div>
-${fkeys("F3=Exit   F12=Cancel")}`;
-        document.getElementById("f-bgt").onsubmit = async (ev) => {
-          ev.preventDefault();
-          const raw = String(new FormData(ev.target).get("budget_per_day") || "").trim();
-          // Empty must never fall through to Number("") === 0, because 0 is this
-          // screen's HARDEST setting: it would block the agent outright where the
-          // operator asked only to hand it back to the server default. The API
-          // takes an explicit null for the clear, so that is what blank sends.
-          const body = { budget_per_day: raw === "" ? null : Number(raw) };
-          if (raw !== "" && !(Number.isInteger(body.budget_per_day) && body.budget_per_day >= 0)) {
-            say("CPF0002: CALLS PER DAY MUST BE A WHOLE NUMBER 0 OR MORE (0 BLOCKS THE AGENT), OR BLANK FOR THE SERVER DEFAULT.", true);
-            return render();
-          }
-          const name = String(a.name).toUpperCase();
-          try {
-            await api("POST", `/v1/agents/${a.id}/budget`, body);
-            say(raw === "" ? `AGENT ${name} BUDGET CLEARED — IT NOW USES THE SERVER DEFAULT.`
-              : body.budget_per_day === 0 ? `AGENT ${name} CAPPED AT 0 — IT IS BLOCKED FROM EVERY BROKERED CALL.`
-              : `AGENT ${name} BUDGET SET TO ${body.budget_per_day} CALL(S)/DAY.`);
-            await openAgents();
-          } catch (e) { say("CPF9898: " + (e.status === 404 ? "AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)." : e.message), true); render(); }
-        };
-      },
-
-      // Menu 27 — the RFC 8693 token exchange (Phase 57), which shipped
-      // curl-only. Read-only by nature: minting is an agent presenting its own
-      // credential, so there is nothing here for a human to press.
-      tokenexchange() {
-        back = "main";
-        const k = (tokenKeys && tokenKeys.keys && tokenKeys.keys[0]) || null;
-        const off = !tokenKeys || tokenKeys.disabled;
-        // A SPIFFE ID is `spiffe://<trust-domain>/<path>`, and every row on this
-        // screen shares the same trust domain — so repeating it per cell spends
-        // ~24 columns carrying no information, and a chain of two of them ran
-        // off the 980px terminal, taking the reason column with it. The prefix is
-        // shown once, above; the rows show paths.
-        const shortID = (s) => String(s ?? "").replace(/^spiffe:\/\/[^/]+/, "");
-        // The trust domain the ids below are relative to, taken from the first id
-        // that has one. Every SVID this broker accepts is in one trust domain.
-        let domain = "";
-        for (const e of tokenEvents) {
-          const m = /spiffe:\/\/([^/\s"]+)/.exec(e.detail || "");
-          if (m) { domain = m[1]; break; }
-        }
-        const rows = tokenEvents.map((e) => {
-          const f = detailFields(e.detail);
-          const refused = e.action === "broker.token.refused";
-          // The chain is delegator-outward (actor first); showing it as
-          // actor>delegator>… is the direction accountability is read in.
-          const chain = refused ? "-" : (f.chain || "-").split(">").map(shortID).join(">");
-          const who = shortID(refused ? (f.delegator || e.actor) : (f.actor || "-"));
-          return `<tr>
-<td class="cyan">${fmtTime(e.ts)}</td>
-<td>${refused ? '<span class="red">refused</span>' : "issued "}</td>
-<td class="white">${cell(who, 22)}</td>
-<td>${cell(chain, 34)}</td>
-<td>${refused ? cell(f.reason || "-", 18) : cell((f.expires_in || "-") + "s", 18)}</td>
-</tr>`;
-        }).join("");
-        term.innerHTML = `${head("PAMWRKTKX", "Delegated Agent Tokens (RFC 8693)")}
-An agent delegates its OWN authority to a sub-agent and the broker signs a short-lived
-JWT-SVID whose actor chain grows by exactly one link. Impersonation is refused: the
-intermediary is always recorded, so every brokered call names the party accountable for it.
-
-<div class="indent">Signing key . . . . :  ${off
-  ? '<span class="red">TOKEN EXCHANGE IS DISABLED</span>  <span class="cyan">(set PAM_BROKER_TOKEN_EXCHANGE)</span>'
-  : `<span class="white">${esc((k && k.kid) || "-")}</span>`}${off ? "" : `
-Algorithm . . . . . :  ${esc((k && k.kty) || "-")} ${esc((k && k.crv) || "")} / ${esc((k && k.alg) || "-")}
-Published at  . . . :  <span class="cyan">GET /v1/token/jwks</span>  (read_audit — the same gate as this screen)`}
-</div>
-
-Delegations, newest first. <span class="cyan">Minting is POST /v1/token, presented by the agent itself.</span>
-${domain ? `<div class="indent cyan">Identities below are paths within the trust domain <span class="white">${esc(domain)}</span>; a refused row names the delegator that asked.</div>` : ""}
-<table>
-<tr><th>When</th><th>Result</th><th>Actor / delegator</th><th>Chain (actor&gt;delegator&gt;…)</th><th>TTL / reason</th></tr>
-${rows}
-</table>${tokenEvents.length ? "" : `<div class="cyan indent">(No delegation has been issued or refused in the last 500 audit events.)</div>`}
-<div class="cyan">A minted token is stateless — the broker signs it and forgets it — so the audit
-trail above is the only record that a delegation existed. It is bounded by the delegator's
-own expiry, and its chain is capped by PAM_BROKER_MAX_DELEGATION_DEPTH.</div>
-${fkeys("F3=Exit   F5=Refresh   F12=Cancel")}`;
-      },
 
       // Phase 155 — one discrete, audited Kubernetes operation against a
       // kubernetes target: the same JIT-injected credential, command control,
@@ -3638,218 +3290,12 @@ ${fkeys("F3=Exit   F12=Cancel")}`;
         };
       },
 
-      agentadd() {
-        back = "agents";
-        term.innerHTML = `${head("PAMADDAGT", "Mint Agent Key")}
-A bearer key for an AI agent (token shown once). Owner is the accountable human or
-service recorded in every audit entry the agent produces.
-<span class="cyan">Expiry is optional but recommended: an agent key that never expires outlives the task it was
-minted for. Leave it blank for a key that never expires.</span>
 
-<form id="f-add" class="indent">
-<label>Agent name  . . . . :  <input name="name" size="20" required autofocus></label>
-<label>Owner . . . . . . . :  <input name="owner" size="20" required></label>
-<label>Expires in (days) . :  <input name="expires_in_days" size="6" inputmode="numeric" placeholder="never"></label>
-<input type="submit" hidden>
-</form>
-${fkeys("F3=Exit   F12=Cancel")}`;
-        document.getElementById("f-add").onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = Object.fromEntries(new FormData(ev.target));
-          // Blank means "never expires", and the API reads that as the field
-          // being absent — a "" would not survive its number decoding — so the
-          // key is only sent, as a number, when the operator typed one.
-          const days = String(f.expires_in_days || "").trim();
-          if (days) f.expires_in_days = Number(days); else delete f.expires_in_days;
-          if (days && !(Number.isFinite(f.expires_in_days) && f.expires_in_days > 0)) {
-            say("CPF0002: EXPIRES IN (DAYS) MUST BE A POSITIVE NUMBER, OR BLANK FOR NEVER.", true); return render();
-          }
-          try { newAgent = await api("POST", "/v1/agents", f); go("agentcreated"); }
-          catch (e) { say("CPF9898: " + (e.status === 404 ? "AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)." : e.message), true); render(); }
-        };
-      },
 
-      agentcreated() {
-        back = "agents";
-        const a = newAgent || {};
-        term.innerHTML = `${head("PAMAGTTOK", "Agent Access Token")}
-<span class="red blink">COPY THIS TOKEN NOW — IT IS SHOWN ONLY ONCE.</span>
 
-<div class="indent">
-Agent . . . . . . . :  <span class="white">${esc(a.name)}</span>
-Owner . . . . . . . :  <span class="white">${esc(a.owner)}</span>
 
-Access token  . . . :  <span class="white">${esc(a.token)}</span>
-</div>
-<div class="cyan indent">The agent presents it on /v1/tool-calls or /mcp; only its hash is stored.</div>
-${fkeys("F3=Exit   F12=Cancel")}`;
-      },
 
-      // Phase 159 — the quarantine list. Entries are keyed by the agent's
-      // CANONICAL SUBJECT: the agent-key NAME for a static key, and the FULL
-      // SPIFFE ID (spiffe://trust-domain/path) for an agent that authenticates
-      // with an SVID. That distinction is the whole point of this screen: an
-      // SVID agent has no key row on PAMWRKAGT — its identity is minted by the
-      // workload API, not by PAMv1 — so there is nothing to revoke or suspend,
-      // and quarantining its subject is the ONLY stop button it has. A
-      // quarantined subject is refused at the door, before any tool call is
-      // matched against policy.
-      quarantine() {
-        back = "agents";
-        term.innerHTML = `${head("PAMAGTQAR", "Quarantine Agent Identities")}
-A quarantined subject is refused at the broker door — before policy, before any tool call.
-Subject is the agent-key NAME for a static key, or the FULL SPIFFE ID for an SVID agent
-(an SVID agent has no key to revoke, so this is the only way to stop one).
-Type options, press Enter.  <span class="cyan">4=Release (the subject may call again)</span>
 
-<form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>Subject</th><th>Reason</th><th>By</th><th>When</th></tr>
-${quarantine.map((q) => `<tr><td>${opt(q.id)}</td><td>${esc(q.id)}</td><td class="white">${cell(q.subject, 32)}</td><td class="amber">${cell(q.reason || "-", 20)}</td><td>${cell(q.created_by || "-", 10)}</td><td class="cyan">${fmtTime(q.created_at)}</td></tr>`).join("")}
-</table>${quarantine.length ? "" : `<div class="cyan indent">(Nothing quarantined. Press F6 to stop an identity — it takes effect on its next call.)</div>`}
-<input type="submit" hidden></form>
-<div class="cyan">Quarantine is a containment switch, not a lifecycle change: a static key stays minted (suspend it
-on PAMWRKAGT to pause the key), and an SVID keeps being issued — it just stops being served here.</div>
-${fkeys("F3=Exit   F5=Refresh   F6=Quarantine an identity   F12=Cancel")}`;
-        document.getElementById("f-list").onsubmit = async (ev) => {
-          ev.preventDefault();
-          try {
-            for (const q of quarantine) {
-              const o = optVal(ev.target, q.id);
-              if (o === "4") { await api("DELETE", `/v1/agents/quarantine/${q.id}`); say(`SUBJECT ${String(q.subject).toUpperCase()} RELEASED FROM QUARANTINE.`); }
-              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
-            }
-            await openQuarantine();
-          } catch (e) { say("CPF9999: " + e.message, true); render(); }
-        };
-      },
-
-      quarantineadd() {
-        back = "quarantine";
-        term.innerHTML = `${head("PAMADDQAR", "Quarantine an Identity")}
-Stops one agent identity at the broker door. The subject must be written exactly as the
-broker sees it: the <span class="white">agent-key name</span> for a static key, or the
-<span class="white">full SPIFFE ID</span> for an SVID agent, e.g. spiffe://example.org/ns/prod/sa/planner.
-The reason is carried into the audit trail, so write it for whoever reads it next.
-
-<form id="f-add" class="indent">
-<label>Subject . . . . . . :  <input name="subject" size="52" required autofocus></label>
-<label>Reason  . . . . . . :  <input name="reason" size="52" required></label>
-<input type="submit" hidden>
-</form>
-${fkeys("F3=Exit   F12=Cancel")}`;
-        document.getElementById("f-add").onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = Object.fromEntries(new FormData(ev.target));
-          try {
-            await api("POST", "/v1/agents/quarantine", { subject: String(f.subject || "").trim(), reason: String(f.reason || "").trim() });
-            say(`SUBJECT ${String(f.subject).trim().toUpperCase()} QUARANTINED.`);
-            await openQuarantine();
-          } catch (e) { say("CPF9898: " + (e.status === 404 ? "AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)." : e.message), true); render(); }
-        };
-      },
-
-      // Phase 170 — who owns a SPIFFE-attested agent. A static key carries its
-      // owner on its own row (PAMWRKAGT); an SVID agent has no row at all, so
-      // until this registry existed nothing recorded the human accountable for
-      // it — and the broker's four-eyes refusal, which compares that owner
-      // against the approver, could never fire on the attested path.
-      identities() {
-        back = "agents";
-        // ENROLLED means a human claimed this identity; SEEN means PAMv1 created
-        // the row itself the first time that SPIFFE ID authenticated (Phase 174)
-        // — an inventory that only held what somebody remembered to type would
-        // not be one. A SEEN row has no owner, and an identity with no owner
-        // cannot have its parked calls approved by anyone.
-        const state = (a) => a.enrolled
-          ? `<span class="green">${pad("enrolled", 8)}</span>`
-          : `<span class="amber">${pad("seen", 8)}</span>`;
-        const seenAt = (t) => pad(fmtTime(t).slice(0, 16), 16);
-        term.innerHTML = `${head("PAMAGTOWN", "SPIFFE Agent Identities")}
-Every SPIFFE-attested agent PAMv2 has seen, and who is accountable for each. The broker refuses
-an approval from a human who owns any agent in the calling chain (four-eyes), and deleting a
-human quarantines the identities they owned — both read this list.
-<span class="cyan">SEEN rows are workloads that authenticated but nobody has claimed: their parked calls cannot be
-approved by anyone until an owner is set (option 5, which also enrols them). Where
-PAM_BROKER_REQUIRE_ENROLLED_SVID is on, a SEEN identity is refused at the door entirely.</span>
-Type options, press Enter.  <span class="cyan">4=Remove   5=Set owner (enrols)</span>
-
-<form id="f-list"><table>
-<tr><th>Opt</th><th>ID</th><th>SPIFFE ID</th><th>Owner</th><th>State</th><th>Note</th><th>Last seen</th></tr>
-${identities.map((a) => `<tr><td>${opt(a.id)}</td><td>${esc(a.id)}</td><td class="white">${cell(a.spiffe_id, 32)}</td><td class="${a.owner_known === false ? "red" : "green"}">${cell((a.owner || "-") + (a.owner_known === false ? " ?" : ""), 11)}</td><td>${state(a)}</td><td>${cell(a.note || "-", 12)}</td><td class="cyan">${seenAt(a.last_seen || "never")}</td></tr>`).join("")}
-</table>${identities.length ? "" : `<div class="cyan indent">(No SPIFFE identities yet — none has called, and none is registered. Press F6 to record one ahead of its first call.)</div>`}
-<input type="submit" hidden></form>
-<div class="cyan">Enrolling is NOT attestation: it admits nothing and proves nothing about the workload — the trust
-domain already decided who may authenticate. It records who answers for the agent.</div>
-${fkeys("F3=Exit   F5=Refresh   F6=Register an identity   F12=Cancel")}`;
-        document.getElementById("f-list").onsubmit = async (ev) => {
-          ev.preventDefault();
-          try {
-            for (const a of identities) {
-              const o = optVal(ev.target, a.id);
-              if (o === "4") { await api("DELETE", `/v1/agents/identities/${a.id}`); say(`IDENTITY ${String(a.spiffe_id).toUpperCase()} REMOVED.`); }
-              else if (o === "5") { ownerIdentity = a; return go("identityowner"); }
-              else if (o) { say("CPF0002: OPTION " + o.toUpperCase() + " NOT VALID.", true); }
-            }
-            await openIdentities();
-          } catch (e) { say("CPF9999: " + e.message, true); render(); }
-        };
-      },
-
-      identityadd() {
-        back = "identities";
-        term.innerHTML = `${head("PAMADDOWN", "Register a SPIFFE Identity")}
-Record the human accountable for an agent that authenticates with a SPIFFE SVID. Write the
-SPIFFE ID exactly as the broker sees it, e.g. spiffe://example.org/ns/prod/sa/planner.
-Register every identity in a delegation chain: a call made by a sub-agent is refused at
-approval time if any link in its chain has no owner.
-
-<form id="f-add" class="indent">
-<label>SPIFFE ID . . . . . :  <input name="spiffe_id" size="52" required autofocus></label>
-<label>Owner (username)  . :  <input name="owner" size="20" required></label>
-<label>Note  . . . . . . . :  <input name="note" size="40"></label>
-<input type="submit" hidden>
-</form>
-${fkeys("F3=Exit   F12=Cancel")}`;
-        document.getElementById("f-add").onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = Object.fromEntries(new FormData(ev.target));
-          try {
-            await api("POST", "/v1/agents/identities", {
-              spiffe_id: String(f.spiffe_id || "").trim(),
-              owner: String(f.owner || "").trim(),
-              note: String(f.note || "").trim(),
-            });
-            say(`IDENTITY ${String(f.spiffe_id).trim().toUpperCase()} REGISTERED.`);
-            await openIdentities();
-          } catch (e) { say("CPF9898: " + (e.status === 404 ? "AI-AGENT BROKER IS DISABLED (set PAM_BROKER_POLICY_FILE)." : e.message), true); render(); }
-        };
-      },
-
-      identityowner() {
-        back = "identities";
-        const a = ownerIdentity || {};
-        term.innerHTML = `${head("PAMCHGOWN", "Change Accountable Owner")}
-Hand one SPIFFE identity to a different human. The row is kept, so when it was first
-registered and by whom survives the handover.
-
-<div class="indent">SPIFFE ID . . . . . :  <span class="white">${esc(a.spiffe_id || "")}</span>
-Current owner . . . :  <span class="green">${esc(a.owner || "")}</span></div>
-
-<form id="f-add" class="indent">
-<label>New owner . . . . . :  <input name="owner" size="20" required autofocus></label>
-<input type="submit" hidden>
-</form>
-${fkeys("F3=Exit   F12=Cancel")}`;
-        document.getElementById("f-add").onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = Object.fromEntries(new FormData(ev.target));
-          try {
-            await api("POST", `/v1/agents/identities/${a.id}/owner`, { owner: String(f.owner || "").trim() });
-            say(`IDENTITY ${String(a.spiffe_id).toUpperCase()} NOW OWNED BY ${String(f.owner).trim().toUpperCase()}.`);
-            await openIdentities();
-          } catch (e) { say("CPF9999: " + e.message, true); render(); }
-        };
-      },
 
       doublelock() {
         back = "creds";
@@ -5998,7 +5444,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
   }
   function signoff() { stopLive(); stopWatch(); apiKey = ""; me = null; sessionStorage.removeItem("pam_api_key"); say("SIGN OFF COMPLETE."); go("signon"); }
 
-  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, brokerapprovals: openBrokerApprovals, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, agents: openAgents, quarantine: openQuarantine, identities: openIdentities, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, tokenexchange: openTokenExchange, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
+  const refreshers = { targets: openTargets, creds: openCreds, sessions: openSessions, checkouts: openCheckouts, users: openUsers, mfa: openMfa, audit: openAudit, reconcile: openReconcile, requests: openRequests, grants: () => openGrants(grantsTarget), profiles: openProfiles, config: openConfig, effective: openEffective, apps: openApps, appgrants: () => openAppGrants(grantsApp), safes: openSafes, safemembers: () => openSafeMembers(membersSafe), campaigns: openCampaigns, campitems: () => campView && openCampaign(campView.campaign.id), myqueue: openMyQueue, risk: openRisk, risksignals: openRiskSignals, hygiene: openHygiene, recordings: openRecordings, stepups: openStepUps, vendors: openVendors, vendorgrants: () => openVendorGrants(grantsVendor), sshcerts: openSSHCerts, loginsessions: openLoginSessions, mylogins: openMyLogins, secretversions: () => openSecretVersions(secretVersionsCred), reccollections: openRecCollections, reccollection: () => openRecCollection(recCollectionID), credgroups: openCredGroups, credgroup: () => openCredGroup(credGroupID), mycollections: openMyCollections, scimkeys: openScimKeys, endpointagents: openEndpointAgents, hostkey: () => hostKeyTarget && openHostKey(hostKeyTarget), restrictions: openRestrictions, ssosubjects: openSSOSubjects, probes: openProbes, probeview: () => probeView && openProbe(probeView.key), proberules: openProbeRules, deps: () => depsCred && openDeps(depsCred.id), nis2report: openNIS2Report, shareinvites: () => openShareInvites(shareInviteSid), reach: () => openReach(reachSubject, reachKind), labelrules: openLabelRules, reports: openReports };
   // cycleTheme rotates green → amber → slate → green, persists the choice, and
   // re-renders so the F-key hint's confirmation message shows immediately.
   function cycleTheme() {
@@ -6011,7 +5457,7 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
     render();
   }
 
-  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), agents: () => go("agentadd"), quarantine: () => go("quarantineadd"), identities: () => go("identityadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
+  const adders = { risk: () => openRiskSignals(), reports: () => openHygiene(), reccollections: () => { if (can("manage_users") && can("read_audit")) go("reccollectionadd"); }, credgroups: () => { if (can("manage_credentials")) go("credgroupadd"); }, targets: () => go("targetadd"), creds: () => go("credadd"), grants: () => go("grantadd"), users: () => go("useradd"), requests: () => go("requestadd"), profiles: () => go("profileadd"), config: () => go("configset"), apps: () => go("appadd"), appgrants: () => go("appgrantadd"), safes: () => go("safeadd"), safemembers: () => go("safememberadd"), campaigns: openCampaignAdd, vendors: () => go("vendoradd"), vendorgrants: () => go("vendorgrantadd"), scimkeys: () => go("scimkeyadd"), exttoken: mintExtToken, endpointagents: () => { if (can("manage_targets")) go("endpointagentadd"); }, deps: () => go("depadd"), sesswatch: () => { shareInviteSid = watchSess && watchSess.id; go("shareinvitenew"); }, shareinvites: () => go("shareinvitenew"), mfawebauthn: () => go("mfawebauthnadd"), labelrules: () => { if (can("manage_targets")) go("labelruleadd"); }, proberules: () => { if (can("manage_targets")) go("proberuleadd"); }, restrictions: () => { if (can("manage_users")) go("restrictionadd"); }, hostkey: async () => { if (!hostKey || !can("manage_targets") || !window.confirm(`RESET THE PINNED HOST KEY FOR ${String((hostKeyTarget || {}).name).toUpperCase()}? The next key seen will be trusted.`)) return; await api("DELETE", `/api/targets/${hostKeyTarget.id}/host-key`); say("HOST KEY PIN RESET; THE NEXT CONNECTION PINS THE KEY IT SEES."); await openHostKey(hostKeyTarget); } };
 
   window.addEventListener("keydown", async (ev) => {
     // While the RDP viewer is open it owns the keyboard (its own capture-phase
@@ -6057,8 +5503,8 @@ ${fkeys("Space=Pause/Play   F5=Restart   F6=Speed   F3=Exit   F12=Back")}`;
       else if (k === "F4") { if (screen === "recordings") openRecSearch(); }
       else if (k === "F5") { const r = refreshers[screen]; if (r) await r(); else render(); }
       else if (k === "F6") { if (screen === "effective") await exportIaC("env"); else if (screen === "audit") await verifyChain(); else { const a = adders[screen]; if (a) a(); } }
-      else if (k === "F7") { if (screen === "recordings") go("recarchive"); else if (screen === "effective") await exportIaC("helm"); else if (screen === "agents") await openQuarantine(); else if (screen === "audit") await fetchAuditHead(); else if (screen === "campaigns" && can("approve")) await openMyQueue(); else if (screen === "sesswatch" && watchSess) await openShareInvites(watchSess.id); }
-      else if (k === "F8") { if (screen === "effective") await exportIaC("terraform"); else if (screen === "audit") await openNIS2Report(); else if (screen === "agents") await openIdentities(); else if (screen === "sesswatch" && watchSess && can("approve")) await toggleSuspend(); }
+      else if (k === "F7") { if (screen === "recordings") go("recarchive"); else if (screen === "effective") await exportIaC("helm"); else if (screen === "audit") await fetchAuditHead(); else if (screen === "campaigns" && can("approve")) await openMyQueue(); else if (screen === "sesswatch" && watchSess) await openShareInvites(watchSess.id); }
+      else if (k === "F8") { if (screen === "effective") await exportIaC("terraform"); else if (screen === "audit") await openNIS2Report(); else if (screen === "sesswatch" && watchSess && can("approve")) await toggleSuspend(); }
       else if (k === "F9") { if (screen === "recarchive" && can("manage_users")) uploadArchive("/api/recordings/archive", "Import", (d) => `${d.imported} imported, ${d.exists} already stored, ${d.conflicts} conflicts, ${d.errors} errors`); else if (screen === "audit") await exportAudit(); else if (screen === "users") await reconcileIdentities(); else if (screen === "sshcerts") await download("/api/ca/ssh/krl", "pamv1-revoked-certs.krl", "KRL"); else if (screen === "reports") await download("/api/reports/connections?format=csv" + (repQuery() ? "&" + repQuery() : ""), "pamv1-connections.csv", "CONNECTIONS CSV"); else if (screen === "risk") await download("/api/analytics/risk?format=csv" + (riskWin ? "&window_min=" + encodeURIComponent(riskWin) : "") + (riskMin ? "&min_level=" + encodeURIComponent(riskMin) : ""), "pamv1-risk-findings.csv", "RISK FINDINGS CSV"); else if (screen === "nis2report") await download("/api/compliance/nis2" + (nis2Query() ? "?" + nis2Query() : ""), "pamv1-nis2-report.json", "NIS2 REPORT"); }
       else if (k === "F10") { if (screen === "recarchive" && can("manage_users") && window.confirm("Delete from disk every recording this archive holds, where the stored bytes still match it? Keep the archive: it becomes the only copy.")) uploadArchive("/api/recordings/purge", "Purge", (d) => `${d.purged} purged, ${d.absent} already gone, ${d.changed} changed since export (kept), ${d.errors} errors`); else if (screen === "audit") await download("/api/audit/ocsf", "pamv1-audit-ocsf.json", "OCSF"); else if (screen === "probes") await openProbeRules(); }
       else if (k === "F12") { go(back); }

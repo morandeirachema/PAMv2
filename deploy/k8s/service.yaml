@@ -16,3 +16,7 @@ spec:
     - name: ssh
       port: 2222
       targetPort: ssh
+    # Uncomment with the agent broker in this process (PAM_POLICY_FILE):
+    # - name: agents
+    #   port: 8081
+    #   targetPort: agents

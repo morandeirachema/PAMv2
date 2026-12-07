@@ -41,9 +41,6 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"audit forward bad format", map[string]string{"PAM_AUDIT_FORWARD_ADDR": "siem:514", "PAM_AUDIT_FORWARD_PROTO": "tls", "PAM_AUDIT_FORWARD_FORMAT": "xml"}, "PAM_AUDIT_FORWARD_FORMAT"},
 		{"audit forward CA without tls", map[string]string{"PAM_AUDIT_FORWARD_ADDR": "siem:514", "PAM_AUDIT_FORWARD_PROTO": "tcp", "PAM_AUDIT_FORWARD_CA": "/ca.pem"}, "PAM_AUDIT_FORWARD_CA requires"},
 		{"negative max sessions", map[string]string{"PAM_MAX_SESSIONS_PER_USER": "-1"}, "PAM_MAX_SESSIONS_PER_USER"},
-		{"negative broker rate", map[string]string{"PAM_BROKER_RATE_PER_MIN": "-1"}, "PAM_BROKER_RATE_PER_MIN"},
-		{"token exchange without jwks", map[string]string{"PAM_BROKER_TOKEN_EXCHANGE": "true"}, "PAM_BROKER_TOKEN_EXCHANGE needs PAM_BROKER_TRUST_DOMAIN_JWKS"},
-		{"jwks without domain and audience", map[string]string{"PAM_BROKER_TRUST_DOMAIN_JWKS": "/jwks.json"}, "PAM_BROKER_TRUST_DOMAIN and PAM_BROKER_AUDIENCE"},
 		{"inverted business hours", map[string]string{"PAM_ANALYTICS_BUSINESS_START": "18", "PAM_ANALYTICS_BUSINESS_END": "9"}, "PAM_ANALYTICS_BUSINESS_START/_END"},
 		{"zsp cert ttl too short", map[string]string{"PAM_SSH_CA_KEY": "/data/ca", "PAM_SSH_CERT_TTL_MIN": "0"}, "PAM_SSH_CERT_TTL_MIN must be >= 1"},
 	}
@@ -91,7 +88,6 @@ func TestLoadAcceptsRichValidConfig(t *testing.T) {
 		"PAM_RETENTION_INTERVAL_HOURS":   "24",
 		"PAM_MAX_SESSIONS_PER_USER":      "5",
 		"PAM_MAX_SESSIONS_TOTAL":         "50",
-		"PAM_BROKER_RATE_PER_MIN":        "60",
 		"PAM_AUDIT_FORWARD_ADDR":         "siem.example:6514",
 		"PAM_AUDIT_FORWARD_PROTO":        "tls",
 		"PAM_AUDIT_FORWARD_FORMAT":       "cef",

@@ -60,9 +60,6 @@ func TestACleanDeploymentHasNoFindings(t *testing.T) {
 // TestEveryHygieneCheckFires builds one deployment that is wrong in every way
 // the report knows, and holds each finding to its subjects.
 func TestEveryHygieneCheckFires(t *testing.T) {
-	used := hyUntil.Add(-48 * time.Hour)
-	stale := hySince.Add(-24 * time.Hour)
-	past := hyUntil.Add(-time.Hour)
 	in := HygieneInput{
 		Admins: []Administrator{
 			admin("active1"), admin("active2"), admin("active3"), admin("active4"),
@@ -72,14 +69,6 @@ func TestEveryHygieneCheckFires(t *testing.T) {
 			admin("gone", func(a *Administrator) { a.User.Active = false }),
 			admin("fromdirectory", func(a *Administrator) { a.HasSecondFactor = false; a.User.ExternalID = "00u1" }),
 			admin("joiner", func(a *Administrator) { a.User.CreatedAt = hyUntil.AddDate(0, 0, -2) }),
-		},
-		AgentKeys: []store.AgentKey{
-			{Name: "never-used", CreatedAt: hyOld},
-			{Name: "went-quiet", CreatedAt: hyOld, LastUsedAt: &stale},
-			{Name: "busy", CreatedAt: hyOld, LastUsedAt: &used},
-			{Name: "switched-off", CreatedAt: hyOld, Disabled: true},
-			{Name: "lapsed", CreatedAt: hyOld, ExpiresAt: &past},
-			{Name: "brand-new", CreatedAt: hyUntil.AddDate(0, 0, -1)},
 		},
 		Apps: []store.AppKey{
 			{Name: "pr-checks", OIDCSubject: "repo:acme/web:pull_request"},
@@ -111,7 +100,6 @@ func TestEveryHygieneCheckFires(t *testing.T) {
 		"too_many_administrators":             {"active1", "active2", "active3", "active4", "forever", "fromdirectory", "joiner", "nofactor", "sleeper"},
 		"administrator_token_never_expires":   {"forever"},
 		"shared_administrator_key_in_use":     {BootstrapActor},
-		"dormant_agent_key":                   {"never-used", "went-quiet"},
 		"workload_binding_unpinned":           {"pr-checks"},
 	}
 	if len(h.Findings) != len(want) {
@@ -128,7 +116,7 @@ func TestEveryHygieneCheckFires(t *testing.T) {
 		}
 	}
 	// What was left out on purpose is counted, not silently dropped.
-	if h.NotJudged["dormant_administrator"] != 1 || h.NotJudged["administrator_without_second_factor"] != 1 || h.NotJudged["dormant_agent_key"] != 1 {
+	if h.NotJudged["dormant_administrator"] != 1 || h.NotJudged["administrator_without_second_factor"] != 1 {
 		t.Errorf("not_judged = %v", h.NotJudged)
 	}
 	// Findings come in the order the checks are declared.
@@ -172,17 +160,15 @@ func TestHygieneFindingsAreComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := hySince.Add(-24 * time.Hour)
 	h := FindHygiene(HygieneInput{
 		Admins: []Administrator{
 			admin("a"), admin("b"), admin("c"), admin("d"), admin("e"),
 			admin("f", func(a *Administrator) { a.HasSecondFactor = false; a.User.TokenExpiresAt = nil }),
 			admin("g", func(a *Administrator) { a.User.Active = false }),
 		},
-		AgentKeys: []store.AgentKey{{Name: "k", CreatedAt: hyOld, LastUsedAt: &stale}},
-		Apps:      []store.AppKey{{Name: "pr", OIDCSubject: "repo:o/r:pull_request"}},
-		Events:    []store.AuditEvent{signIn("a"), signIn(BootstrapActor)},
-		Since:     hySince, Until: hyUntil,
+		Apps:   []store.AppKey{{Name: "pr", OIDCSubject: "repo:o/r:pull_request"}},
+		Events: []store.AuditEvent{signIn("a"), signIn(BootstrapActor)},
+		Since:  hySince, Until: hyUntil,
 	})
 	if len(h.Findings) != len(HygieneChecks) {
 		t.Fatalf("this fixture is meant to raise every check; got %d of %d", len(h.Findings), len(HygieneChecks))

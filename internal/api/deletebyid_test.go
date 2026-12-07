@@ -5,17 +5,17 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/store"
 )
 
-// TestDeleteByIDRoutes pins the six plain delete routes — the ones built by
+// TestDeleteByIDRoutes pins the plain delete routes — the ones built by
 // deleteByID — to their exact contract: 204, one audit row whose action and
 // detail are byte-for-byte what each handler wrote when it was hand-typed, and
-// 404 (with no second row) for an id that is already gone. Two of the six,
-// DELETE /api/profiles/{id} and DELETE /v1/apps/{id}, had no test at all.
+// 404 (with no second row) for an id that is already gone. (The two of the
+// server's own broker went with it in PAMv2's Phase 5.)
 func TestDeleteByIDRoutes(t *testing.T) {
-	opts := brokerOpts(t, &fakeWinRM{}, approvalRules)
-	opts.AppSecretsEnabled = true
+	opts := api.Options{AppSecretsEnabled: true}
 	opts.ScimEnabled = true
 	srv, st := newTestServerOpts(t, nil, opts)
 	ctx := context.Background()
@@ -27,21 +27,11 @@ func TestDeleteByIDRoutes(t *testing.T) {
 		action string
 		field  string
 	}{
-		{"agent identity", func() (int64, error) {
-			a := store.AgentIdentity{SPIFFEID: "spiffe://example.org/agent/del", Owner: "alice"}
-			err := st.CreateAgentIdentity(ctx, &a)
-			return a.ID, err
-		}, "/v1/agents/identities/", "agent.identity_remove", "identity"},
 		{"app key", func() (int64, error) {
 			k := store.AppKey{Name: "app-del", Owner: "platform", TokenHash: "h-app"}
 			err := st.CreateAppKey(ctx, &k)
 			return k.ID, err
 		}, "/v1/apps/", "app.revoke", "app"},
-		{"agent key", func() (int64, error) {
-			k := store.AgentKey{Name: "agent-del", Owner: "alice", TokenHash: "h-agent"}
-			err := st.CreateAgentKey(ctx, &k)
-			return k.ID, err
-		}, "/v1/agents/", "agent.revoke", "agent"},
 		{"profile", func() (int64, error) {
 			p := store.Profile{Name: "profile-del", Capabilities: []string{"read_inventory"}}
 			err := st.CreateProfile(ctx, &p)

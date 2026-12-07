@@ -46,6 +46,10 @@ spec:
               containerPort: 8080
             - name: ssh
               containerPort: 2222
+            {{- if .Values.agentBroker.enabled }}
+            - name: agents
+              containerPort: {{ .Values.agentBroker.port }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "pamv2.secretName" . }}
@@ -58,9 +62,20 @@ spec:
             - name: PAM_GUACD_ADDR
               value: {{ printf "%s:4822" (include "pamv2.guacdFullname" .) | quote }}
             {{- end }}
+            {{- if .Values.agentBroker.enabled }}
+            - name: PAM_POLICY_FILE
+              value: /etc/pamv2/agent-broker/policy.yaml
+            - name: PAM_AGENT_BROKER_LISTEN_ADDR
+              value: {{ printf ":%v" .Values.agentBroker.port | quote }}
+            {{- end }}
           volumeMounts:
             - name: data
               mountPath: /data
+            {{- if .Values.agentBroker.enabled }}
+            - name: agent-policy
+              mountPath: /etc/pamv2/agent-broker
+              readOnly: true
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -96,6 +111,11 @@ spec:
         {{- else }}
           emptyDir:
             sizeLimit: {{ .Values.persistence.size }}
+        {{- end }}
+        {{- if .Values.agentBroker.enabled }}
+        - name: agent-policy
+          configMap:
+            name: {{ include "pamv2.fullname" . }}-agent-policy
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

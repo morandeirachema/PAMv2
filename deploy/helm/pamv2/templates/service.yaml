@@ -15,3 +15,8 @@ spec:
     - name: ssh
       port: {{ .Values.service.sshPort }}
       targetPort: ssh
+    {{- if .Values.agentBroker.enabled }}
+    - name: agents
+      port: {{ .Values.agentBroker.port }}
+      targetPort: agents
+    {{- end }}

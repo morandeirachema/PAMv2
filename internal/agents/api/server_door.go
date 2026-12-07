@@ -20,6 +20,9 @@ type ServerDoor interface {
 	// Reaches reports whether the server holds a target named name that the
 	// agent may reach; one it may not reach is not told apart from none.
 	Reaches(ctx context.Context, agent, name string) (bool, error)
+	// Targets lists the server's targets the agent may reach, for list_targets:
+	// name, kind (ssh or winrm, the two its tools serve), host and port.
+	Targets(ctx context.Context, agent string) ([]map[string]any, error)
 	// Exec runs the server's agent tool of that name (ssh_exec, winrm_exec)
 	// for the agent, through every gate the server applies to it. approvedBy
 	// is the person who approved this call here, "" when nobody did.

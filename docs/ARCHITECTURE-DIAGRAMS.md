@@ -49,11 +49,7 @@ flowchart LR
     n_winrm[winrm]
   end
   subgraph n_Built_in_agent_broker["Built-in agent broker"]
-    n_agentid[agentid]
     n_auditchain[auditchain]
-    n_broker[broker]
-    n_mcp[mcp]
-    n_policy[policy]
   end
   subgraph n_Platform["Platform"]
     n_alert[alert]
@@ -107,15 +103,10 @@ flowchart LR
     n_vaulttest[vaulttest]
     n_vendor[vendor]
   end
-  n_agentid --> n_auditfmt
-  n_agentid --> n_auth
-  n_agentid --> n_jwtutil
-  n_agentid --> n_store
   n_alert --> n_auditfmt
   n_alert --> n_logging
   n_analytics --> n_store
   n_api --> n_accountscan
-  n_api --> n_agentid
   n_api --> n_alert
   n_api --> n_analytics
   n_api --> n_auditchain
@@ -123,7 +114,6 @@ flowchart LR
   n_api --> n_auth
   n_api --> n_banner
   n_api --> n_blast
-  n_api --> n_broker
   n_api --> n_cmdguard
   n_api --> n_config
   n_api --> n_csvcell
@@ -135,13 +125,11 @@ flowchart LR
   n_api --> n_k8s
   n_api --> n_logging
   n_api --> n_maint
-  n_api --> n_mcp
   n_api --> n_metrics
   n_api --> n_mfa
   n_api --> n_ocsf
   n_api --> n_oidc
   n_api --> n_oncall
-  n_api --> n_policy
   n_api --> n_posture
   n_api --> n_probe
   n_api --> n_ratelimit
@@ -171,14 +159,6 @@ flowchart LR
   n_auth --> n_oidc
   n_auth --> n_radius
   n_auth --> n_store
-  n_broker --> n_agentid
-  n_broker --> n_alert
-  n_broker --> n_auditchain
-  n_broker --> n_auditfmt
-  n_broker --> n_auth
-  n_broker --> n_logging
-  n_broker --> n_policy
-  n_broker --> n_store
   n_conjur --> n_logging
   n_endpointagent --> n_probe
   n_guacd --> n_auditfmt
@@ -194,7 +174,6 @@ flowchart LR
   n_pam_agent --> n_endpointagent
   n_pam_agent --> n_logging
   n_pam_agent --> n_probe
-  n_pam_server --> n_agentid
   n_pam_server --> n_agents_config
   n_pam_server --> n_agents_program
   n_pam_server --> n_alert
@@ -216,7 +195,6 @@ flowchart LR
   n_pam_server --> n_oidc
   n_pam_server --> n_oncall
   n_pam_server --> n_pgstore
-  n_pam_server --> n_policy
   n_pam_server --> n_posture
   n_pam_server --> n_probe
   n_pam_server --> n_proxy
@@ -748,7 +726,7 @@ erDiagram
 
 ## 3. REST API surface
 
-The 267 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 245 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
@@ -968,8 +946,6 @@ The 267 routes registered on the API mux, with the capability or guard each enfo
 | POST | `/api/webauthn/register/finish` | authenticated |
 | GET | `/approve.html` | public |
 | GET | `/healthz` | public |
-| GET | `/mcp` | agent credential |
-| POST | `/mcp` | agent credential |
 | GET | `/metrics` | public |
 | GET | `/readyz` | public |
 | GET | `/scim/v2/ServiceProviderConfig` | SCIM client key |
@@ -982,23 +958,8 @@ The 267 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/share.html` | public |
 | GET | `/static/guacamole-common.min.js` | public |
 | GET | `/static/xterm.js` | public |
-| GET | `/v1/agents` | CapManageUsers |
-| POST | `/v1/agents` | CapManageUsers |
-| GET | `/v1/agents/identities` | CapManageUsers |
-| POST | `/v1/agents/identities` | CapManageUsers |
-| DELETE | `/v1/agents/identities/{id}` | CapManageUsers |
-| POST | `/v1/agents/identities/{id}/owner` | CapManageUsers |
-| GET | `/v1/agents/quarantine` | CapManageUsers |
-| POST | `/v1/agents/quarantine` | CapManageUsers |
-| DELETE | `/v1/agents/quarantine/{id}` | CapManageUsers |
-| DELETE | `/v1/agents/{id}` | CapManageUsers |
-| POST | `/v1/agents/{id}/budget` | CapManageUsers |
-| POST | `/v1/agents/{id}/disable` | CapManageUsers |
-| POST | `/v1/agents/{id}/enable` | CapManageUsers |
 | GET | `/v1/app-secrets/by-alias/{alias}` | application key |
 | GET | `/v1/app-secrets/{id}` | application key |
-| GET | `/v1/approvals` | CapApprove |
-| POST | `/v1/approvals/{id}/decision` | CapApprove |
 | GET | `/v1/apps` | CapManageUsers |
 | POST | `/v1/apps` | CapManageUsers |
 | DELETE | `/v1/apps/{id}` | CapManageUsers |
@@ -1013,10 +974,5 @@ The 267 routes registered on the API mux, with the capability or guard each enfo
 | GET | `/v1/scim-keys` | CapManageUsers |
 | POST | `/v1/scim-keys` | CapManageUsers |
 | DELETE | `/v1/scim-keys/{id}` | CapManageUsers |
-| POST | `/v1/token` | agent credential |
-| GET | `/v1/token/jwks` | CapReadAudit |
-| POST | `/v1/tool-calls` | agent credential |
-| GET | `/v1/tool-calls/{id}` | agent credential |
-| POST | `/v1/tool-calls/{id}/resume` | agent credential |
 | GET | `/{$}` | public |
 

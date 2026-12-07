@@ -19,18 +19,9 @@ import (
 // that surface to its own promise. What is listed below is the surface reachable
 // WITHOUT a human principal at all.
 var nonHumanReach = map[string]map[string]string{
-	// An AI-agent credential: a pamv1-issued static key, or a SPIFFE-attested
-	// SVID. Policy decides which TOOL a call may run; these routes are the
-	// transport that carries it, so widening this set widens what every agent
-	// in the deployment can address.
-	"agent credential": {
-		"POST /v1/tool-calls":             "submit a brokered tool call",
-		"GET /v1/tool-calls/{id}":         "poll the call's own result",
-		"POST /v1/tool-calls/{id}/resume": "resume a call parked for approval",
-		"POST /v1/token":                  "exchange for a delegated, on-behalf-of token",
-		"POST /mcp":                       "the MCP transport for the same broker",
-		"GET /mcp":                        "the MCP SSE stream for the same broker",
-	},
+	// (An AI-agent credential has no route here since PAMv2's Phase 5: this
+	// server's own broker gave way to the agent broker, whose front door is
+	// its own listener and holds its own list.)
 	// An IdP's SCIM client key. This surface CREATES AND DELETES USERS, which is
 	// why it is worth a written list: a route added here is reachable by a
 	// bearer token an IdP holds, with no PAMv1 capability check anywhere.

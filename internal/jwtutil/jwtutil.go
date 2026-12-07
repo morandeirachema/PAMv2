@@ -1,10 +1,10 @@
-// Package jwtutil holds the JWT/JWKS primitives shared by the two independent
-// token verifiers in PAMv1 — internal/oidc (OpenID Connect id_tokens) and
-// internal/agentid (SPIFFE JWT-SVIDs). Both base64url-decode JWT segments,
-// check the "aud" claim, and rebuild an RSA public key from a JWK; keeping one
-// copy of each means a security-relevant validator (the audience check
-// especially) cannot drift between them, the way the audience check once did —
-// one copy guarded an empty claim and the other did not.
+// Package jwtutil holds the JWT/JWKS primitives of internal/oidc (OpenID
+// Connect id_tokens): base64url-decoding JWT segments, checking the "aud"
+// claim, and rebuilding an RSA public key from a JWK. It was written to be
+// shared by the two independent token verifiers in PAMv1, oidc and agentid
+// (SPIFFE JWT-SVIDs), so that a security-relevant validator (the audience
+// check especially) could not drift between them, the way the audience check
+// once did; agentid went with the server's own broker in PAMv2's Phase 5.
 //
 // This package is a leaf: it imports only the standard library, so any verifier
 // can depend on it without a cycle.

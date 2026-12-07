@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -215,9 +216,6 @@ func b64Bytes(t *testing.T, n int) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// minimalPolicy is the smallest broker policy file internal/policy accepts.
-const minimalPolicy = "rules:\n  - id: r1\n    effect: allow\n"
-
 // selfSignedCert writes a throwaway self-signed certificate and key for
 // 127.0.0.1 and returns their paths, for the native-TLS serving branch.
 func selfSignedCert(t *testing.T) (certPath, keyPath string) {
@@ -375,7 +373,28 @@ func TestKekOptionsFromEnv(t *testing.T) {
 // of having them), fully wired on explicit env values, and — when the keys are
 // not set — resolved from shared custody so every replica converges on ONE
 // chain key and ONE signer identity instead of each inventing its own.
-func TestBuildBroker(t *testing.T) {
+// chainKeysOf is brokerChainKeys over a store whose chain holds a row, which
+// is when the keys of the chain the server's own broker wrote are loaded; the
+// first result is always nil, where the broker's policy engine used to be.
+func chainKeysOf(ctx context.Context, st store.Store, v *vault.Vault, cfg *config.Config, log *slog.Logger) (any, []byte, ed25519.PrivateKey, error) {
+	if rows, err := st.ListBrokerAudit(ctx, 1); err != nil {
+		return nil, nil, nil, err
+	} else if len(rows) == 0 {
+		if _, err := st.AppendBrokerAuditLinked(ctx, func(*store.BrokerAuditEvent) store.BrokerAuditEvent {
+			return store.BrokerAuditEvent{Actor: "bot", Action: "broker.tool_call.executed"}
+		}); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	key, signer, _, err := brokerChainKeys(ctx, st, v, cfg, log)
+	return nil, key, signer, err
+}
+
+// TestBrokerChainKeys: the keys of the chain this server's own broker wrote
+// until PAMv2's Phase 5 are loaded only when that chain holds a row, and kept
+// as they always were: from the environment, else from shared custody,
+// converged on by every replica, and rotated rather than forked.
+func TestBrokerChainKeys(t *testing.T) {
 	ctx := context.Background()
 	log := discardLogger()
 	newVault := func(t *testing.T) *vault.Vault {
@@ -386,67 +405,58 @@ func TestBuildBroker(t *testing.T) {
 		}
 		return v
 	}
-	t.Run("disabled", func(t *testing.T) {
-		engine, key, signer, err := buildBroker(ctx, memstore.New(), newVault(t), &config.Config{}, log)
-		if engine != nil || key != nil || signer != nil || err != nil {
-			t.Fatalf("want all nil when no policy file, got %v %v %v %v", engine, key, signer, err)
-		}
-	})
-	t.Run("policy file missing", func(t *testing.T) {
-		cfg := &config.Config{BrokerPolicyFile: filepath.Join(t.TempDir(), "nope.yaml")}
-		if _, _, _, err := buildBroker(ctx, memstore.New(), newVault(t), cfg, log); err == nil {
-			t.Fatal("missing policy file accepted")
+	t.Run("no chain, no keys", func(t *testing.T) {
+		key, signer, prev, err := brokerChainKeys(ctx, memstore.New(), newVault(t), &config.Config{}, log)
+		if key != nil || signer != nil || prev != nil || err != nil {
+			t.Fatalf("want all nil when the chain holds nothing, got %v %v %v %v", key, signer, prev, err)
 		}
 	})
 	t.Run("bad audit key", func(t *testing.T) {
 		cfg := &config.Config{
-			BrokerPolicyFile: writeTemp(t, "policy.yaml", minimalPolicy),
-			BrokerAuditKey:   b64Bytes(t, 8), // wrong size
+			BrokerAuditKey: b64Bytes(t, 8), // wrong size
 		}
-		_, _, _, err := buildBroker(ctx, memstore.New(), newVault(t), cfg, log)
+		_, _, _, err := chainKeysOf(ctx, memstore.New(), newVault(t), cfg, log)
 		if err == nil || !strings.Contains(err.Error(), "PAM_BROKER_AUDIT_KEY") {
 			t.Fatalf("want audit-key size error, got %v", err)
 		}
 	})
 	t.Run("bad sign seed", func(t *testing.T) {
 		cfg := &config.Config{
-			BrokerPolicyFile:    writeTemp(t, "policy.yaml", minimalPolicy),
 			BrokerAuditKey:      b64Bytes(t, 32),
 			BrokerAuditSignSeed: "not-base64!!!",
 		}
-		_, _, _, err := buildBroker(ctx, memstore.New(), newVault(t), cfg, log)
+		_, _, _, err := chainKeysOf(ctx, memstore.New(), newVault(t), cfg, log)
 		if err == nil || !strings.Contains(err.Error(), "PAM_BROKER_AUDIT_SIGN_SEED") {
 			t.Fatalf("want sign-seed error, got %v", err)
 		}
 	})
 	t.Run("valid env values", func(t *testing.T) {
 		cfg := &config.Config{
-			BrokerPolicyFile:    writeTemp(t, "policy.yaml", minimalPolicy),
 			BrokerAuditKey:      b64Bytes(t, 32),
 			BrokerAuditSignSeed: b64Bytes(t, 32),
 		}
-		engine, key, signer, err := buildBroker(ctx, memstore.New(), newVault(t), cfg, log)
+		_, key, signer, err := chainKeysOf(ctx, memstore.New(), newVault(t), cfg, log)
 		if err != nil {
 			t.Fatalf("valid broker config rejected: %v", err)
 		}
-		if engine == nil || len(key) != 32 || signer == nil {
-			t.Fatalf("incomplete broker wiring: engine=%v keylen=%d signer=%v", engine, len(key), signer)
+		if len(key) != 32 || signer == nil {
+			t.Fatalf("incomplete chain keys: keylen=%d signer=%v", len(key), signer)
 		}
 	})
 	t.Run("unset keys come from shared custody and converge", func(t *testing.T) {
 		st, v := memstore.New(), newVault(t)
-		cfg := &config.Config{BrokerPolicyFile: writeTemp(t, "policy.yaml", minimalPolicy)}
-		engine, key1, signer1, err := buildBroker(ctx, st, v, cfg, log)
+		cfg := &config.Config{}
+		_, key1, signer1, err := chainKeysOf(ctx, st, v, cfg, log)
 		if err != nil {
 			t.Fatalf("custody path failed: %v", err)
 		}
-		if engine == nil || len(key1) != 32 || signer1 == nil {
-			t.Fatalf("incomplete custody wiring: engine=%v keylen=%d signer=%v", engine, len(key1), signer1)
+		if len(key1) != 32 || signer1 == nil {
+			t.Fatalf("incomplete custody wiring: keylen=%d signer=%v", len(key1), signer1)
 		}
 		// A second resolution against the SAME store — another replica, or a
 		// restart — must yield the identical chain key and signer identity;
 		// divergence would make honest events read as tampering.
-		_, key2, signer2, err := buildBroker(ctx, st, v, cfg, log)
+		_, key2, signer2, err := chainKeysOf(ctx, st, v, cfg, log)
 		if err != nil {
 			t.Fatalf("second custody resolution failed: %v", err)
 		}
@@ -454,7 +464,7 @@ func TestBuildBroker(t *testing.T) {
 			t.Fatal("two replicas resolved different broker audit keys from one store")
 		}
 		// A different store is a different deployment: keys must differ.
-		_, key3, _, err := buildBroker(ctx, memstore.New(), v, cfg, log)
+		_, key3, _, err := chainKeysOf(ctx, memstore.New(), v, cfg, log)
 		if err != nil {
 			t.Fatalf("fresh-store custody failed: %v", err)
 		}
@@ -465,10 +475,9 @@ func TestBuildBroker(t *testing.T) {
 	t.Run("env key with custody seed mixes", func(t *testing.T) {
 		envKey := b64Bytes(t, 32)
 		cfg := &config.Config{
-			BrokerPolicyFile: writeTemp(t, "policy.yaml", minimalPolicy),
-			BrokerAuditKey:   envKey,
+			BrokerAuditKey: envKey,
 		}
-		_, key, signer, err := buildBroker(ctx, memstore.New(), newVault(t), cfg, log)
+		_, key, signer, err := chainKeysOf(ctx, memstore.New(), newVault(t), cfg, log)
 		if err != nil {
 			t.Fatalf("mixed sources rejected: %v", err)
 		}
@@ -482,19 +491,18 @@ func TestBuildBroker(t *testing.T) {
 	t.Run("env values seed custody so unsetting them cannot fork the chain", func(t *testing.T) {
 		st, v := memstore.New(), newVault(t)
 		cfg := &config.Config{
-			BrokerPolicyFile:    writeTemp(t, "policy.yaml", minimalPolicy),
 			BrokerAuditKey:      b64Bytes(t, 32),
 			BrokerAuditSignSeed: b64Bytes(t, 32),
 		}
-		_, key1, signer1, err := buildBroker(ctx, st, v, cfg, log)
+		_, key1, signer1, err := chainKeysOf(ctx, st, v, cfg, log)
 		if err != nil {
 			t.Fatalf("env boot failed: %v", err)
 		}
 		// The same store without the env values — the upgrade path that used to
 		// fork the chain — must resolve the identical key and signer from the
 		// custody rows the first boot wrote through.
-		bare := &config.Config{BrokerPolicyFile: cfg.BrokerPolicyFile}
-		_, key2, signer2, err := buildBroker(ctx, st, v, bare, log)
+		bare := &config.Config{}
+		_, key2, signer2, err := chainKeysOf(ctx, st, v, bare, log)
 		if err != nil {
 			t.Fatalf("custody boot after env boot failed: %v", err)
 		}
@@ -504,25 +512,25 @@ func TestBuildBroker(t *testing.T) {
 	})
 	t.Run("explicit HMAC key that disagrees with custody is fatal", func(t *testing.T) {
 		st, v := memstore.New(), newVault(t)
-		cfg := &config.Config{BrokerPolicyFile: writeTemp(t, "policy.yaml", minimalPolicy)}
-		if _, _, _, err := buildBroker(ctx, st, v, cfg, log); err != nil { // custody generates both keys
+		cfg := &config.Config{}
+		if _, _, _, err := chainKeysOf(ctx, st, v, cfg, log); err != nil { // custody generates both keys
 			t.Fatalf("custody boot failed: %v", err)
 		}
 		cfg.BrokerAuditKey = b64Bytes(t, 32) // different from what custody holds
-		_, _, _, err := buildBroker(ctx, st, v, cfg, log)
+		_, _, _, err := chainKeysOf(ctx, st, v, cfg, log)
 		if err == nil || !strings.Contains(err.Error(), "refusing to fork") {
 			t.Fatalf("mismatched explicit HMAC key accepted: %v", err)
 		}
 	})
 	t.Run("explicit sign seed rotates custody instead of resurrecting later", func(t *testing.T) {
 		st, v := memstore.New(), newVault(t)
-		cfg := &config.Config{BrokerPolicyFile: writeTemp(t, "policy.yaml", minimalPolicy)}
-		_, _, signer0, err := buildBroker(ctx, st, v, cfg, log) // custody-held seed
+		cfg := &config.Config{}
+		_, _, signer0, err := chainKeysOf(ctx, st, v, cfg, log) // custody-held seed
 		if err != nil {
 			t.Fatal(err)
 		}
 		cfg.BrokerAuditSignSeed = b64Bytes(t, 32)
-		_, _, signer1, err := buildBroker(ctx, st, v, cfg, log) // the documented rotation
+		_, _, signer1, err := chainKeysOf(ctx, st, v, cfg, log) // the documented rotation
 		if err != nil {
 			t.Fatalf("sign-seed rotation refused: %v", err)
 		}
@@ -530,7 +538,7 @@ func TestBuildBroker(t *testing.T) {
 			t.Fatal("rotation did not change the signer")
 		}
 		cfg.BrokerAuditSignSeed = "" // variable dropped after the rotation
-		_, _, signer2, err := buildBroker(ctx, st, v, cfg, log)
+		_, _, signer2, err := chainKeysOf(ctx, st, v, cfg, log)
 		if err != nil {
 			t.Fatalf("custody boot after rotation failed: %v", err)
 		}
@@ -1305,29 +1313,14 @@ func TestRunErrors(t *testing.T) {
 			want: "ssh known_hosts",
 		},
 		{
-			name: "broker policy malformed",
-			setup: func(t *testing.T) map[string]string {
-				return map[string]string{
-					"PAM_BROKER_POLICY_FILE":     writeTemp(t, "policy.yaml", "rules: []\n"),
-					"PAM_BROKER_AUDIT_KEY":       b64Bytes(t, 32),
-					"PAM_BROKER_AUDIT_SIGN_SEED": b64Bytes(t, 32),
-				}
-			},
-			want: "policy",
+			name: "the server's own broker's policy file",
+			env:  map[string]string{"PAM_BROKER_POLICY_FILE": "/etc/pam/broker.yaml"},
+			want: "PAM_BROKER_POLICY_FILE: this server's own broker gave way",
 		},
 		{
 			name: "broker previous signer keys malformed",
 			env:  map[string]string{"PAM_BROKER_AUDIT_SIGN_PREV": "!!!"},
 			want: "PAM_BROKER_AUDIT_SIGN_PREV",
-		},
-		{
-			name: "svid jwks unreadable",
-			env: map[string]string{
-				"PAM_BROKER_TRUST_DOMAIN_JWKS": "/nonexistent/jwks.json",
-				"PAM_BROKER_TRUST_DOMAIN":      "example.org",
-				"PAM_BROKER_AUDIENCE":          "PAMv1",
-			},
-			want: "broker SVID verifier",
 		},
 		{
 			// Token exchange mints identities that only exist inside the SVID
@@ -1568,9 +1561,6 @@ func TestRunServesAndShutsDownGracefully(t *testing.T) {
 	t.Setenv("PAM_COMMAND_DENY_FILE", writeTemp(t, "deny.txt", "^rm -rf /\n"))
 	t.Setenv("PAM_SSH_SFTP_DENY_FILE", writeTemp(t, "paths.txt", "id_rsa\n"))
 	t.Setenv("PAM_DB_STEPUP_FILE", writeTemp(t, "stepup.txt", "^DROP \n"))
-	// The broker audit keys are deliberately NOT set: this boot proves they are
-	// generated under shared custody (sealed into key_material) when absent.
-	t.Setenv("PAM_BROKER_POLICY_FILE", writeTemp(t, "policy.yaml", minimalPolicy))
 	t.Setenv("PAM_TICKET_PATTERN", "^CHG[0-9]+$")
 	t.Setenv("PAM_BREAK_GLASS_KEY_HASH", func() string {
 		sum := sha256.Sum256([]byte("sealed-emergency-key"))

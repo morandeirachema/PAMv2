@@ -14,6 +14,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/api"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,9 +26,7 @@ const dlPassword = "a-long-second-password-for-two"
 
 func TestADoubleLockedSecretIsNotDeliveredToAMachine(t *testing.T) {
 	fake := &fakeWinRM{result: winrm.Result{Stdout: "ok\r\n"}}
-	opts := brokerOpts(t, fake, brokerVendorRules)
-	opts.AppSecretsEnabled = true
-	srv, st := newTestServerOpts(t, nil, opts)
+	srv, st, door := newDoorServer(t, api.Options{WinRM: fake, AppSecretsEnabled: true})
 	seedWinRMTarget(t, srv, "win-dl", "vaulted-pw")
 	creds, err := st.ListCredentials(context.Background(), 0, 0, 0)
 	if err != nil || len(creds) != 1 {
@@ -39,24 +38,17 @@ func TestADoubleLockedSecretIsNotDeliveredToAMachine(t *testing.T) {
 		t.Fatalf("set DoubleLock: %d %s", code, data)
 	}
 
-	// An agent.
-	_, ad := do(t, srv, http.MethodPost, "/v1/agents", testAPIKey, map[string]any{"name": "dl-bot", "owner": "alice"})
-	tok, _ := jsonMap(t, ad)["token"].(string)
-	if tok == "" {
-		t.Fatalf("no agent token: %s", ad)
+	// An agent, which since PAMv2's Phase 5 reaches this server's credentials
+	// only through the agent broker's door: that door has no tool that hands a
+	// secret over (an agent never sees one), and server-side use is not
+	// delivery, so the agent can still run a command.
+	grantTo(t, srv, targetID(t, srv, "win-dl"), "dl-bot", nil)
+	if _, _, err := door.Exec(context.Background(), "reveal_credential", "dl-bot", "", map[string]any{"credential_id": credID}); err == nil {
+		t.Fatal("the agent door hands a secret over")
 	}
-	_, rd := doBearer(t, srv, http.MethodPost, "/v1/tool-calls", tok, map[string]any{
-		"tool": "reveal_credential", "args": map[string]any{"credential_id": credID},
-	})
-	if m := jsonMap(t, rd); m["status"] == "executed" || strings.Contains(string(rd), "vaulted-pw") {
-		t.Fatalf("an agent was given a DoubleLocked secret: %s", rd)
-	}
-	// Server-side use is not delivery: the agent can still run a command.
-	_, rd = doBearer(t, srv, http.MethodPost, "/v1/tool-calls", tok, map[string]any{
-		"tool": "winrm_exec", "args": map[string]any{"target": "win-dl", "command": "whoami"},
-	})
-	if m := jsonMap(t, rd); m["status"] != "executed" || fake.gotPass != "vaulted-pw" {
-		t.Fatalf("server-side use of a DoubleLocked credential: %s", rd)
+	ran, _, err := door.Exec(context.Background(), "winrm_exec", "dl-bot", "", map[string]any{"target": "win-dl", "command": "whoami"})
+	if err != nil || fake.gotPass != "vaulted-pw" || strings.Contains(fmt.Sprint(ran), "vaulted-pw") {
+		t.Fatalf("server-side use of a DoubleLocked credential: %v %v", ran, err)
 	}
 
 	// An application.
@@ -76,27 +68,20 @@ func TestADoubleLockedSecretIsNotDeliveredToAMachine(t *testing.T) {
 		t.Fatalf("a refused delivery was audited as a reveal: %d rows", n)
 	}
 	denied := auditRows(t, st, "credential.doublelock_denied")
-	var agent, application bool
+	application := false
 	for _, e := range denied {
-		agent = agent || strings.Contains(e.Detail, "op:agent-reveal")
 		application = application || strings.Contains(e.Detail, "op:app-secret")
 	}
-	if !agent || !application {
-		t.Fatalf("want a credential.doublelock_denied row for each path, got %+v", denied)
+	if !application {
+		t.Fatalf("want a credential.doublelock_denied row for the application, got %+v", denied)
 	}
 
-	// With DoubleLock removed (which takes the password), both are delivered.
+	// With DoubleLock removed (which takes the password), it is delivered.
 	if code, data := do(t, srv, http.MethodDelete, fmt.Sprintf("/api/credentials/%d/doublelock", credID), testAPIKey,
 		map[string]any{"password": dlPassword}); code != http.StatusNoContent {
 		t.Fatalf("clear DoubleLock: %d %s", code, data)
 	}
 	if s, b := appGet(t, srv, fmt.Sprintf("/v1/app-secrets/%d", credID), appTok); s != http.StatusOK {
 		t.Fatalf("an application after DoubleLock is removed: %d %s", s, b)
-	}
-	_, rd = doBearer(t, srv, http.MethodPost, "/v1/tool-calls", tok, map[string]any{
-		"tool": "reveal_credential", "args": map[string]any{"credential_id": credID},
-	})
-	if m := jsonMap(t, rd); m["status"] != "executed" {
-		t.Fatalf("an agent after DoubleLock is removed: %s", rd)
 	}
 }
