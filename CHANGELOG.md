@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 3, step 4: the inventory's columns (2026-12-07)
+
+**Changed**
+
+- **The server's `targets`, `credentials` and `target_grants` carry the agent broker's columns**
+  (migration `0078`: a target's URL, allow list, CA, database, per-user logins and stop; a
+  credential's OAuth and header fields; a grant's date, justification, last use and namespaces),
+  empty on every row the server writes, so the agent broker's inventory can move in. Nothing the
+  server does changes: every statement it runs on these tables names its columns, and
+  `TestTheInventoryCarriesTheAgentBrokersColumns` shows its updates and rotations leaving what
+  the agent broker wrote untouched.
+
+
 ### Phase 3, step 4: settings shared (2026-12-07)
 
 **Changed**
