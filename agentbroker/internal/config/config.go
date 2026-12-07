@@ -21,6 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/authzen"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/mcp"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/netguard"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // Config is the flat, fully-parsed runtime configuration. The table of every
@@ -37,8 +38,14 @@ type Config struct {
 	// DatabaseURL is a postgres:// URL, or "memory" for the in-memory store
 	// (demo and tests; nothing survives a restart).
 	DatabaseURL string
-	// MasterKey is the local KEK (PAM_MASTER_KEY, from `pam-broker -genkey`).
+	// MasterKey is PAM_MASTER_KEY (from `pam-broker -genkey`): the key of the
+	// local KEK, and the key the v1: tokens this program sealed before PAMv2's
+	// Phase 2 open under.
 	MasterKey string
+	// KEK selects the vault's Key Encryption Key with the server's settings:
+	// PAM_KEK_PROVIDER (local, the default; vault-transit; aws-kms; pkcs11) and
+	// the PAM_KEK_* variables of the provider chosen.
+	KEK vault.KEKOptions
 	// APIKey is the bootstrap administrator key presented as X-API-Key.
 	APIKey string
 	// APIKeyMode says when the bootstrap key is accepted (PAM_API_KEY_MODE,
@@ -289,6 +296,7 @@ func Load() (*Config, error) {
 		MCPAddr:            strings.TrimSpace(os.Getenv("PAM_MCP_ADDR")),
 		DatabaseURL:        strings.TrimSpace(os.Getenv("PAM_DATABASE_URL")),
 		MasterKey:          strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")),
+		KEK:                kekOptions(),
 		APIKey:             strings.TrimSpace(os.Getenv("PAM_API_KEY")),
 		APIKeyMode:         strings.ToLower(envOr("PAM_API_KEY_MODE", "bootstrap")),
 		PolicyFile:         strings.TrimSpace(os.Getenv("PAM_POLICY_FILE")),
@@ -406,8 +414,14 @@ func validate(cfg *Config) []error {
 	} else if cfg.DatabaseURL != "memory" && !strings.HasPrefix(cfg.DatabaseURL, "postgres://") && !strings.HasPrefix(cfg.DatabaseURL, "postgresql://") {
 		errs = append(errs, errors.New("PAM_DATABASE_URL must be postgres://... or memory"))
 	}
-	if cfg.MasterKey == "" {
-		errs = append(errs, errors.New("PAM_MASTER_KEY is required (generate one with -genkey)"))
+	switch cfg.KEK.Provider {
+	case "local":
+		if cfg.MasterKey == "" {
+			errs = append(errs, errors.New("PAM_MASTER_KEY is required for the local KEK (generate one with -genkey), or set PAM_KEK_PROVIDER"))
+		}
+	case "vault-transit", "aws-kms", "pkcs11":
+	default:
+		errs = append(errs, fmt.Errorf("PAM_KEK_PROVIDER %q is not one of local, vault-transit, aws-kms, pkcs11", cfg.KEK.Provider))
 	}
 	if cfg.APIKey == "" {
 		errs = append(errs, errors.New("PAM_API_KEY is required"))
@@ -774,4 +788,12 @@ func intEnv(key string, def int, errs *[]error) int {
 		return def
 	}
 	return n
+}
+
+// kekOptions reads the KEK settings as the server reads them, with the master
+// key trimmed as every other value here is.
+func kekOptions() vault.KEKOptions {
+	o := vault.KEKOptionsFromEnv("")
+	o.MasterKey = strings.TrimSpace(o.MasterKey)
+	return o
 }

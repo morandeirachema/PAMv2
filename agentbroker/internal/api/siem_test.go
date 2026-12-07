@@ -21,7 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/siem"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // siemCollector is an in-process HTTPS SIEM: it parses each NDJSON batch and

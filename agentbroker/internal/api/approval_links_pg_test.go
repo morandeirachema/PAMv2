@@ -22,7 +22,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec/sshtest"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // TestApprovalLinksAcrossReplicasPostgres runs the link story on the engine

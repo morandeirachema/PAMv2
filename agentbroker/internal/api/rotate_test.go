@@ -21,7 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/sshexec/sshtest"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 const rotPolicy = `

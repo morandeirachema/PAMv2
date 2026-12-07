@@ -11,7 +11,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 const approvalPolicy = `
@@ -93,7 +93,7 @@ func TestApprovalFlow(t *testing.T) {
 		t.Fatal("not removed from the queue")
 	}
 	// The sealed outcome sits in the store until collected; never plaintext.
-	if sealed, err := ms.GetCallOutcome(ctx, out.CallID); err != nil || !strings.HasPrefix(sealed, "v1:") {
+	if sealed, err := ms.GetCallOutcome(ctx, out.CallID); err != nil || !strings.HasPrefix(sealed, "v2:") {
 		t.Fatalf("outcome not sealed in the store: %q %v", sealed, err)
 	}
 	// The agent collects once.

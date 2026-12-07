@@ -9,7 +9,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // TestBootstrapKeyIsBootstrapOnly: with no administrator the bootstrap key
