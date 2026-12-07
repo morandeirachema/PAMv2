@@ -4,262 +4,122 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"fmt"
 	"testing"
-	"time"
-
-	"github.com/morandeirachema/pamv2/internal/store"
-	"github.com/morandeirachema/pamv2/internal/store/memstore"
 )
 
-// tamperStore wraps a real memstore but can rewrite what ListBrokerAudit returns,
-// so a test can simulate a tampered or truncated audit table.
-type tamperStore struct {
-	*memstore.Memstore
-	mutate func([]store.BrokerAuditEvent) []store.BrokerAuditEvent
-}
-
-func (s *tamperStore) ListBrokerAudit(ctx context.Context, limit int) ([]store.BrokerAuditEvent, error) {
-	evs, err := s.Memstore.ListBrokerAudit(ctx, limit)
-	if err != nil || s.mutate == nil {
-		return evs, err
-	}
-	return s.mutate(evs), nil
-}
-
-func newChain(t *testing.T, st store.Store) *Chain {
+func newChain(t *testing.T) (*Chain, *memStore) {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	kt, _ := GenerateKeyText()
+	key, err := ParseKeyText(kt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := make([]byte, KeySize)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
-	}
-	c, err := New(context.Background(), key, priv, st)
+	st, _ := GenerateSignSeedText()
+	sk, err := ParseSignSeedText(st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	ms := newMemStore()
+	c, err := New(key, sk, ms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, ms
 }
 
-func appendN(t *testing.T, c *Chain, n int) {
-	t.Helper()
-	for i := 0; i < n; i++ {
-		if _, err := c.Append(context.Background(), store.BrokerAuditEvent{
-			Actor: "agent-1", Action: "tool.call", Detail: fmt.Sprintf("call:%d", i), Scope: "target:web:exec",
-		}); err != nil {
+func TestAppendVerifyTamper(t *testing.T) {
+	c, ms := newChain(t)
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		if _, err := c.Append(ctx, Event{Actor: "bot", OnBehalfOf: "alice", Action: "broker.tool_call.executed", Detail: "n"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-}
+	res, err := c.Verify(ctx, 0)
+	if err != nil || !res.OK || res.Count != 5 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	head, _ := c.Head(ctx)
+	if !VerifyHead(c.PublicKey(), head) || head.LastID != 5 {
+		t.Fatalf("head does not verify: %+v", head)
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	if VerifyHead(other, head) {
+		t.Fatal("head verified under a stranger's key")
+	}
 
-// TestChainRestartContinuity proves a fresh Chain built over an existing store
-// (a server restart) resumes the chain — it seeds its head from the store, and
-// events appended after the restart still verify from genesis.
-func TestChainRestartContinuity(t *testing.T) {
-	ctx := context.Background()
-	st := memstore.New()
-	key := make([]byte, KeySize)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
-	}
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	newC := func() *Chain {
-		c, err := New(ctx, key, priv, st)
-		if err != nil {
-			t.Fatal(err)
+	// Edit row 3's content behind the chain's back.
+	evs, _ := ms.ListChain(ctx, 0)
+	edited := evs[2]
+	edited.Detail = "forged"
+	// memstore has no edit API; rebuild through the linked append path is not
+	// possible either, so poke the slice via a fresh store that replays rows.
+	ms2 := newMemStore()
+	for i, ev := range evs {
+		row := ev
+		if i == 2 {
+			row = edited
 		}
-		return c
+		_, _ = ms2.AppendChainLinked(ctx, func(*Event) Event { return row })
 	}
-	c1 := newC()
-	for i := 0; i < 3; i++ {
-		if _, err := c1.Append(ctx, store.BrokerAuditEvent{Actor: "a", Action: "x", Detail: fmt.Sprintf("pre:%d", i)}); err != nil {
-			t.Fatal(err)
+	c2, _ := New(c.key, c.signKey, ms2)
+	res, _ = c2.Verify(ctx, 0)
+	if res.OK || res.BrokeAtID == 0 {
+		t.Fatalf("edit not detected: %+v", res)
+	}
+
+	// Truncation: fewer rows than the archived head claims.
+	ms3 := newMemStore()
+	for _, ev := range evs[:3] {
+		row := ev
+		_, _ = ms3.AppendChainLinked(ctx, func(*Event) Event { return row })
+	}
+	c3, _ := New(c.key, c.signKey, ms3)
+	res, _ = c3.Verify(ctx, head.LastID)
+	if res.OK || !res.Truncated {
+		t.Fatalf("truncation not detected: %+v", res)
+	}
+}
+
+// TestRunColumnsCovered: the run provenance columns are inside the HMAC, so
+// blanking, moving or forging them is detected, while rows written before the
+// columns existed still verify.
+func TestRunColumnsCovered(t *testing.T) {
+	c, ms := newChain(t)
+	ctx := context.Background()
+	_, _ = c.Append(ctx, Event{Actor: "bot", Action: "a", Detail: "d"})
+	_, _ = c.Append(ctx, Event{Actor: "bot", Action: "a", Detail: "d", SessionID: "run-1", Client: "cc/1"})
+	evs, _ := ms.ListChain(ctx, 0)
+	if res, _ := c.Verify(ctx, 0); !res.OK {
+		t.Fatal("honest chain with mixed old/new rows must verify")
+	}
+	cases := map[string]func(rows []Event){
+		"blank session": func(r []Event) { r[1].SessionID = "" },
+		"move session":  func(r []Event) { r[1].SessionID = "run-2" },
+		"change client": func(r []Event) { r[1].Client = "other" },
+		"forge old row": func(r []Event) { r[0].SessionID = "forged" },
+		"forge client":  func(r []Event) { r[0].Client = "x" },
+	}
+	for name, mutate := range cases {
+		rows := append([]Event(nil), evs...)
+		mutate(rows)
+		ms2 := newMemStore()
+		for _, row := range rows {
+			row := row
+			_, _ = ms2.AppendChainLinked(ctx, func(*Event) Event { return row })
+		}
+		c2, _ := New(c.key, c.signKey, ms2)
+		if res, _ := c2.Verify(ctx, 0); res.OK {
+			t.Fatalf("%s: not detected", name)
 		}
 	}
-	// "Restart": same key + store, new Chain instance.
-	c2 := newC()
-	if _, err := c2.Append(ctx, store.BrokerAuditEvent{Actor: "a", Action: "x", Detail: "post"}); err != nil {
-		t.Fatal(err)
-	}
-	ok, id, err := c2.Verify(ctx)
-	if err != nil || !ok || id != 0 {
-		t.Fatalf("post-restart verify: ok=%v brokeAt=%d err=%v", ok, id, err)
-	}
-	if cp, _ := c2.Head(ctx, time.Now()); cp.LastID != 4 {
-		t.Fatalf("head after restart+append = %d, want 4", cp.LastID)
-	}
 }
 
-// TestVerifyCleanChain proves an untampered chain verifies.
-func TestVerifyCleanChain(t *testing.T) {
-	c := newChain(t, memstore.New())
-	appendN(t, c, 6)
-	ok, id, err := c.Verify(context.Background())
-	if err != nil || !ok || id != 0 {
-		t.Fatalf("clean chain: ok=%v brokeAt=%d err=%v", ok, id, err)
+func TestBadKeys(t *testing.T) {
+	if _, err := ParseKeyText("c2hvcnQ="); err == nil {
+		t.Fatal("short key accepted")
 	}
-}
-
-// TestVerifyDetectsContentTamper proves editing an event's content breaks the chain.
-func TestVerifyDetectsContentTamper(t *testing.T) {
-	ts := &tamperStore{Memstore: memstore.New()}
-	c := newChain(t, ts)
-	appendN(t, c, 5)
-	ts.mutate = func(evs []store.BrokerAuditEvent) []store.BrokerAuditEvent {
-		out := append([]store.BrokerAuditEvent(nil), evs...)
-		out[2].Detail = "TAMPERED" // rewrite the 3rd event
-		return out
-	}
-	ok, id, err := c.Verify(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok {
-		t.Fatal("verify passed on a tampered chain")
-	}
-	if id != 3 { // ids are 1-based; the 3rd event has id 3
-		t.Fatalf("broke at id %d, want 3", id)
-	}
-}
-
-// TestSignedHeadDetectsTruncation proves a saved checkpoint catches tail deletion,
-// and that the checkpoint signature verifies against the published public key.
-func TestSignedHeadDetectsTruncation(t *testing.T) {
-	ts := &tamperStore{Memstore: memstore.New()}
-	c := newChain(t, ts)
-	appendN(t, c, 5)
-	now := time.Now()
-
-	cp, err := c.Head(context.Background(), now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cp.LastID != 5 {
-		t.Fatalf("checkpoint last_id = %d, want 5", cp.LastID)
-	}
-	// The checkpoint signature must verify against the broker's public key.
-	if !ed25519.Verify(cp.PublicKey, checkpointMsg(cp.LastID, cp.Head), cp.Signature) {
-		t.Fatal("checkpoint signature did not verify")
-	}
-
-	// Simulate tail truncation: drop the last event. The remaining chain still
-	// verifies, but a new head no longer matches the saved checkpoint's last_id.
-	ts.mutate = func(evs []store.BrokerAuditEvent) []store.BrokerAuditEvent {
-		return evs[:len(evs)-1]
-	}
-	// GetBrokerAuditHead still reports id 5 (memstore not truncated), so simulate a
-	// verifier that only trusts the visible (truncated) list length.
-	visible, _ := ts.ListBrokerAudit(context.Background(), 0)
-	if int64(len(visible)) >= cp.LastID {
-		t.Fatalf("truncation not simulated: %d visible >= checkpoint %d", len(visible), cp.LastID)
-	}
-}
-
-// TestInChainCheckpointsEmitted proves periodic in-chain checkpoints are appended
-// at the configured interval and all verify against the trusted key.
-func TestInChainCheckpointsEmitted(t *testing.T) {
-	ctx := context.Background()
-	st := memstore.New()
-	c := newChain(t, st).WithCheckpointEvery(3)
-	appendN(t, c, 6) // 6 events → a checkpoint after #3 and after #6
-
-	res, err := c.VerifyFloor(ctx, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.OK || res.BrokeAtID != 0 || res.BadCheckpoint != 0 {
-		t.Fatalf("verify: %+v", res)
-	}
-	if res.Checkpoints != 2 {
-		t.Fatalf("checkpoints = %d, want 2", res.Checkpoints)
-	}
-	// 6 tool events + 2 checkpoint events = 8 rows.
-	if res.Count != 8 {
-		t.Fatalf("count = %d, want 8", res.Count)
-	}
-}
-
-// TestCheckpointCatchesKeyCompromiseEdit proves the ed25519 checkpoint layer is
-// defense-in-depth over the HMAC: an attacker who edits history AND recomputes
-// every downstream HMAC (i.e. the HMAC key leaked) still cannot forge the
-// checkpoint's signed head — the anchored head no longer matches, so the
-// checkpoint is flagged even though the HMAC chain reproduces.
-func TestCheckpointCatchesKeyCompromiseEdit(t *testing.T) {
-	ts := &tamperStore{Memstore: memstore.New()}
-	c := newChain(t, ts).WithCheckpointEvery(3)
-	appendN(t, c, 5) // events 1..5 + a checkpoint after #3 (id 4)
-
-	ts.mutate = func(evs []store.BrokerAuditEvent) []store.BrokerAuditEvent {
-		out := append([]store.BrokerAuditEvent(nil), evs...)
-		out[0].Detail = "EVIL" // edit the first event's content
-		// Recompute every HMAC with the (compromised) key so the HMAC walk passes.
-		var head []byte
-		for i := range out {
-			out[i].HMAC = c.mac(head, out[i])
-			out[i].PrevHash = head
-			head = out[i].HMAC
-		}
-		return out
-	}
-	res, err := c.VerifyFloor(context.Background(), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.BrokeAtID != 0 {
-		t.Fatalf("HMAC walk should pass (attacker recomputed): broke at %d", res.BrokeAtID)
-	}
-	if res.OK || res.BadCheckpoint == 0 {
-		t.Fatalf("checkpoint signature must catch the edit: %+v", res)
-	}
-}
-
-// TestRotationTrustsPreviousSigner proves that after a signing-key rotation a
-// checkpoint signed by the rotated-out key still verifies when the old public key
-// is trusted via WithRotation — and fails without it.
-func TestRotationTrustsPreviousSigner(t *testing.T) {
-	ctx := context.Background()
-	st := memstore.New()
-	// Chain A signs a checkpoint with key1.
-	c1 := newChain(t, st).WithCheckpointEvery(2)
-	oldPub := c1.TrustedKeys()[0]
-	appendN(t, c1, 2) // → one checkpoint signed by key1
-
-	// "Rotate": a new Chain over the same store with a fresh signing key.
-	key := c1.key // reuse the HMAC key so the chain stays continuous
-	_, newPriv, _ := ed25519.GenerateKey(rand.Reader)
-	c2, err := New(ctx, key, newPriv, st)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Without trusting the old key, the old checkpoint is untrusted → flagged.
-	if res, _ := c2.VerifyFloor(ctx, 0); res.OK || res.BadCheckpoint == 0 {
-		t.Fatalf("old checkpoint must be untrusted after rotation without overlap: %+v", res)
-	}
-	// With the overlap (old public key trusted), it verifies again.
-	c2.WithRotation(oldPub)
-	if res, _ := c2.VerifyFloor(ctx, 0); !res.OK || res.BadCheckpoint != 0 {
-		t.Fatalf("old checkpoint must verify during the rotation overlap: %+v", res)
-	}
-}
-
-// TestTruncationFloor proves the min-entries floor detects tail truncation.
-func TestTruncationFloor(t *testing.T) {
-	ctx := context.Background()
-	c := newChain(t, memstore.New())
-	appendN(t, c, 5)
-	if res, _ := c.VerifyFloor(ctx, 10); !res.Truncated || res.OK {
-		t.Fatalf("floor above count must flag truncation: %+v", res)
-	}
-	if res, _ := c.VerifyFloor(ctx, 5); res.Truncated || !res.OK {
-		t.Fatalf("floor equal to count must pass: %+v", res)
-	}
-	if res, _ := c.VerifyFloor(ctx, 0); res.Truncated || !res.OK {
-		t.Fatalf("no floor must pass: %+v", res)
+	if _, err := ParseSignSeedText("bm9wZQ=="); err == nil {
+		t.Fatal("short seed accepted")
 	}
 }

@@ -4,9 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"testing"
-
-	"github.com/morandeirachema/pamv2/internal/agents/store"
-	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 )
 
 // TestSignerHandover: SetSignKey switches which key signs heads without
@@ -19,13 +16,13 @@ func TestSignerHandover(t *testing.T) {
 	sk1, _ := ParseSignSeedText(seed1)
 	seed2, _ := GenerateSignSeedText()
 	sk2, _ := ParseSignSeedText(seed2)
-	st := memstore.New()
+	st := newMemStore()
 	c, err := New(key, sk1, st)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := c.Append(ctx, store.ChainEvent{Actor: "bot", Action: "a", Detail: "d"}); err != nil {
+	if _, err := c.Append(ctx, Event{Actor: "bot", Action: "a", Detail: "d"}); err != nil {
 		t.Fatal(err)
 	}
 	pub1 := c.PublicKey()
@@ -51,7 +48,7 @@ func TestSignerHandover(t *testing.T) {
 		t.Fatal("the head is not signed by the new key alone")
 	}
 	// Rows are untouched: the chain still verifies under the same HMAC key.
-	if _, err := c.Append(ctx, store.ChainEvent{Actor: "bot", Action: "b", Detail: "d"}); err != nil {
+	if _, err := c.Append(ctx, Event{Actor: "bot", Action: "b", Detail: "d"}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := c.Verify(ctx, 0)

@@ -1,13 +1,14 @@
-// Package auditchain implements the broker's tamper-evident, keyed-HMAC
-// hash-chained audit log. Each appended event's HMAC covers the previous event's
-// HMAC and the event's semantic content, so any content edit, reorder, or
-// mid-history deletion breaks the chain; tail truncation is caught by an
-// ed25519-signed head checkpoint. The broker is the sole writer, and a mutex
-// serializes appends so rows chain in a deterministic order.
+// Package auditchain is PAMv2's tamper-evident trail library (Phase 6): a
+// keyed-HMAC hash chain over every recorded event plus an ed25519-signed head,
+// with a signed signer handover and its lineage, and signed evidence. It was
+// the agent broker's; the server's earlier chain formats, which it only
+// verifies now, are its subpackage legacy. Each row's HMAC
+// covers the previous row's HMAC and the row's semantic content, so an edit, a
+// reorder or a mid-history deletion breaks the chain; the signed head, archived
+// out of band, catches tail truncation, which a chain alone cannot.
 //
-// The event timestamp is recorded but deliberately NOT part of the HMAC input,
-// so the chain survives a database timestamp-precision round-trip; content,
-// ordering, and truncation are all still covered.
+// The timestamp is recorded but deliberately NOT covered, so a database
+// precision round-trip cannot make honest history read as tampering.
 package auditchain
 
 import (
@@ -21,393 +22,332 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/morandeirachema/pamv2/internal/store"
 )
 
-// KeySize is the required HMAC key length in bytes.
+// KeySize is the HMAC key length.
 const KeySize = 32
 
-// GenerateKeyText returns a fresh chain HMAC key — KeySize random bytes — as
-// standard-base64 text, the same form PAM_BROKER_AUDIT_KEY carries. Text rather
-// than raw bytes because the caller stores it under key custody, where every
-// value is a printable artifact (the SSH keys are PEM), and because it keeps
-// one decode path whether the key came from the environment or from custody.
-func GenerateKeyText() ([]byte, error) {
-	return generateB64(KeySize)
-}
+// GenerateKeyText returns a fresh HMAC key as standard-base64 text, the form
+// PAM_AUDIT_HMAC_KEY carries and key custody stores.
+func GenerateKeyText() (string, error) { return generateB64(KeySize) }
 
-// GenerateSignSeedText returns a fresh ed25519 checkpoint-signing seed as
-// standard-base64 text, the same form PAM_BROKER_AUDIT_SIGN_SEED carries.
-func GenerateSignSeedText() ([]byte, error) {
-	return generateB64(ed25519.SeedSize)
-}
+// GenerateSignSeedText returns a fresh ed25519 seed as standard-base64 text.
+func GenerateSignSeedText() (string, error) { return generateB64(ed25519.SeedSize) }
 
-// generateB64 returns n cryptographically random bytes encoded as
-// standard-base64 text.
-func generateB64(n int) ([]byte, error) {
+func generateB64(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		return nil, err
+		return "", err
 	}
-	return []byte(base64.StdEncoding.EncodeToString(b)), nil
+	return base64.StdEncoding.EncodeToString(b), nil
 }
 
-// CheckpointAction is the audit action of an in-chain signed checkpoint event
-// (Phase 27). A checkpoint is a normal chain event whose detail carries an
-// ed25519 signature over the running head at its position, so a verifier reading
-// only the chain gets periodic independent anchors — a mid-history edit fails the
-// nearest checkpoint's signature even if the HMAC key leaked.
-const CheckpointAction = "broker.audit.checkpoint"
+// ParseKeyText decodes a base64 HMAC key and checks its size.
+func ParseKeyText(s string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != KeySize {
+		return nil, fmt.Errorf("auditchain: HMAC key must be the base64 of %d bytes", KeySize)
+	}
+	return b, nil
+}
 
-// Chain appends and verifies broker audit events against a store.
+// ParseSignSeedText decodes a base64 ed25519 seed into a private key.
+func ParseSignSeedText(s string) (ed25519.PrivateKey, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != ed25519.SeedSize {
+		return nil, fmt.Errorf("auditchain: sign seed must be the base64 of %d bytes", ed25519.SeedSize)
+	}
+	return ed25519.NewKeyFromSeed(b), nil
+}
+
+// Chain appends and verifies events against a store.
 type Chain struct {
-	mu         sync.Mutex
-	key        []byte
-	signKey    ed25519.PrivateKey
-	verifyKeys []ed25519.PublicKey // trusted checkpoint signers: current + rotated-out previous
-	cpEvery    int                 // emit an in-chain checkpoint every N events (0 = disabled)
-	sinceCP    int                 // events appended since the last checkpoint
-	st         store.BrokerAuditStore
-	head       []byte // last event's HMAC, kept in memory
+	mu      sync.Mutex
+	key     []byte
+	signKey ed25519.PrivateKey
+	st      Store
 }
 
-// New builds a Chain, seeding its in-memory head from the store's latest event.
-// The HMAC key must be KeySize bytes and signKey a valid ed25519 private key. The
-// current signing key's public half is trusted for checkpoint verification;
-// WithRotation adds rotated-out predecessors, WithCheckpointEvery enables periodic
-// in-chain checkpoints.
-func New(ctx context.Context, key []byte, signKey ed25519.PrivateKey, st store.BrokerAuditStore) (*Chain, error) {
+// New builds a Chain. The HMAC key must be KeySize bytes.
+func New(key []byte, signKey ed25519.PrivateKey, st Store) (*Chain, error) {
 	if len(key) != KeySize {
 		return nil, fmt.Errorf("auditchain: HMAC key must be %d bytes, got %d", KeySize, len(key))
 	}
 	if len(signKey) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("auditchain: invalid ed25519 signing key")
 	}
-	c := &Chain{key: key, signKey: signKey, st: st}
-	c.verifyKeys = []ed25519.PublicKey{signKey.Public().(ed25519.PublicKey)}
-	head, err := st.GetBrokerAuditHead(ctx)
+	return &Chain{key: key, signKey: signKey, st: st}, nil
+}
+
+// PublicKey is the head signer's public key, for out-of-band verifiers.
+func (c *Chain) PublicKey() ed25519.PublicKey { return c.signer().Public().(ed25519.PublicKey) }
+
+// signer is the key heads are signed with right now, read under the lock so a
+// rotation and a head signature never interleave.
+func (c *Chain) signer() ed25519.PrivateKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.signKey
+}
+
+// SetSignKey switches the head signer (Phase 29, signer rotation). Rows are
+// untouched: the HMAC key is not the signer, so verification of the chain
+// itself does not change, only which public key a head from now on checks
+// against.
+func (c *Chain) SetSignKey(k ed25519.PrivateKey) error {
+	if len(k) != ed25519.PrivateKeySize {
+		return fmt.Errorf("auditchain: invalid ed25519 signing key")
+	}
+	c.mu.Lock()
+	c.signKey = k
+	c.mu.Unlock()
+	return nil
+}
+
+// SignHandover endorses a successor's public key with the current signer: the
+// signature the rotation row carries, so a verifier walking the lineage can
+// check that each key was introduced by the one before it.
+func (c *Chain) SignHandover(next ed25519.PublicKey) string {
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(c.signer(), handoverMsg(next)))
+}
+
+// VerifyHandover checks a SignHandover signature by the previous signer.
+func VerifyHandover(prev, next ed25519.PublicKey, sig string) bool {
+	raw, err := base64.StdEncoding.DecodeString(sig)
 	if err != nil {
-		return nil, err
+		return false
 	}
-	if head != nil {
-		c.head = head.HMAC
-	}
-	return c, nil
+	return ed25519.Verify(prev, handoverMsg(next), raw)
 }
 
-// WithRotation trusts additional (rotated-out) public keys when verifying
-// checkpoints, so checkpoints signed before a signing-key rotation still verify
-// during the overlap window. The current signing key stays trusted. Duplicates
-// and the current key are ignored.
-func (c *Chain) WithRotation(prev ...ed25519.PublicKey) *Chain {
-	for _, p := range prev {
-		if len(p) != ed25519.PublicKeySize {
-			continue
+// handoverMsg is the domain-separated message a handover signature covers.
+func handoverMsg(next ed25519.PublicKey) []byte {
+	return append([]byte("pamvmcp-signer-handover\x00"), next...)
+}
+
+// LineageEntry is one link of the head signer's lineage (Phase 29): which
+// sealed seed signs heads from which chain row on, endorsed by the previous
+// signer. The lineage is stored oldest first; the last entry is the signer in
+// force. Evidence packs carry it (Phase 43), so a verifier holding nothing but
+// a key it trusts can follow every later key back to it.
+type LineageEntry struct {
+	Name      string `json:"name"`
+	KID       string `json:"kid"`
+	PublicKey string `json:"public_key"` // hex
+	FromID    int64  `json:"from_id"`
+	At        string `json:"at,omitempty"`
+	By        string `json:"by,omitempty"`
+	// Handover is the previous signer's base64 ed25519 signature over this
+	// public key (VerifyHandover); empty for the root.
+	Handover string `json:"handover_sig,omitempty"`
+}
+
+// VerifyLineage checks a lineage on its own: a root with no endorsement, every
+// later key endorsed by the one before it, each kid the fingerprint of its key,
+// and each key in force from a later chain row than the last. It returns the
+// public keys by kid.
+func VerifyLineage(lineage []LineageEntry) (map[string]ed25519.PublicKey, error) {
+	if len(lineage) == 0 {
+		return nil, fmt.Errorf("auditchain: empty signer lineage")
+	}
+	keys := make(map[string]ed25519.PublicKey, len(lineage))
+	var prev ed25519.PublicKey
+	for i, e := range lineage {
+		raw, err := hex.DecodeString(e.PublicKey)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("auditchain: lineage entry %d: not an ed25519 public key", i)
 		}
-		dup := false
-		for _, e := range c.verifyKeys {
-			if e.Equal(p) {
-				dup = true
-				break
-			}
+		pub := ed25519.PublicKey(raw)
+		if KeyID(pub) != e.KID {
+			return nil, fmt.Errorf("auditchain: lineage entry %d: kid %q is not its key's", i, e.KID)
 		}
-		if !dup {
-			c.verifyKeys = append(c.verifyKeys, p)
+		switch {
+		case i == 0 && e.Handover != "":
+			return nil, fmt.Errorf("auditchain: the lineage root carries an endorsement")
+		case i > 0 && !VerifyHandover(prev, pub, e.Handover):
+			return nil, fmt.Errorf("auditchain: lineage entry %d (kid %s) is not endorsed by kid %s", i, e.KID, lineage[i-1].KID)
+		case i > 0 && e.FromID <= lineage[i-1].FromID:
+			return nil, fmt.Errorf("auditchain: lineage entry %d does not start after the one before it", i)
 		}
+		if _, dup := keys[e.KID]; dup {
+			return nil, fmt.Errorf("auditchain: kid %s appears twice in the lineage", e.KID)
+		}
+		keys[e.KID] = pub
+		prev = pub
 	}
-	return c
+	return keys, nil
 }
 
-// WithCheckpointEvery makes the chain append a signed in-chain checkpoint after
-// every n appended events (0 disables it). The checkpoint is best-effort: a
-// checkpoint-append failure never fails the event that triggered it.
-func (c *Chain) WithCheckpointEvery(n int) *Chain {
-	if n > 0 {
-		c.cpEvery = n
+// SignEvidence signs an evidence pack's body with the current head signer
+// (Phase 43) and returns the signer's kid with the signature. The message is
+// domain-separated from heads and handovers, so no signature of one kind can
+// be presented as another.
+func (c *Chain) SignEvidence(body []byte) (kid, sig string) {
+	sk := c.signer()
+	return KeyID(sk.Public().(ed25519.PublicKey)), base64.StdEncoding.EncodeToString(ed25519.Sign(sk, evidenceMsg(body)))
+}
+
+// VerifyEvidence checks a SignEvidence signature.
+func VerifyEvidence(pub ed25519.PublicKey, body []byte, sig string) bool {
+	raw, err := base64.StdEncoding.DecodeString(sig)
+	if err != nil {
+		return false
 	}
-	return c
+	return ed25519.Verify(pub, evidenceMsg(body), raw)
 }
 
-// TrustedKeys returns the public keys trusted to sign checkpoints (current first,
-// then rotated-out predecessors), for JWKS publication.
-func (c *Chain) TrustedKeys() []ed25519.PublicKey {
-	out := make([]ed25519.PublicKey, len(c.verifyKeys))
-	copy(out, c.verifyKeys)
-	return out
+// evidenceMsg is the domain-separated message an evidence signature covers:
+// the SHA-256 of the body's exact bytes.
+func evidenceMsg(body []byte) []byte {
+	sum := sha256.Sum256(body)
+	return append([]byte("pamvmcp-evidence-pack\x00"), sum[:]...)
 }
 
-// KeyID returns the short fingerprint identifying an ed25519 public key in
-// checkpoints and JWKS (hex of the first 8 bytes of its SHA-256).
+// KeyID is the short fingerprint of a public key used in signed heads.
 func KeyID(pub ed25519.PublicKey) string {
 	sum := sha256.Sum256(pub)
 	return hex.EncodeToString(sum[:8])
 }
 
-// Append chains and persists ev; its PrevHash/HMAC (and ID/TS from the store) are
-// set on the returned copy. The HMAC is computed from the head the store reads
-// back under its append lock, not from c.head, so concurrent writers (rolling
-// deploy, HA) can't fork the chain; c.head is kept only as an advisory hint. When
-// periodic checkpoints are enabled (WithCheckpointEvery), a signed in-chain
-// checkpoint is appended after every N events (best-effort — never fails ev).
-func (c *Chain) Append(ctx context.Context, ev store.BrokerAuditEvent) (store.BrokerAuditEvent, error) {
+// Append chains and persists ev. The HMAC is computed from the head the store
+// reads back under its own append lock, never from a cached value, so
+// concurrent writers cannot fork the chain.
+func (c *Chain) Append(ctx context.Context, ev Event) (Event, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out, err := c.appendLocked(ctx, ev)
-	if err != nil {
-		return store.BrokerAuditEvent{}, err
-	}
-	// A checkpoint event does not itself count toward the next checkpoint (avoids
-	// self-triggering recursion).
-	if out.Action != CheckpointAction && c.cpEvery > 0 {
-		c.sinceCP++
-		if c.sinceCP >= c.cpEvery {
-			c.sinceCP = 0
-			if _, cerr := c.appendCheckpointLocked(ctx, time.Now()); cerr != nil {
-				return out, nil // checkpoint is best-effort; the event itself is durable
-			}
-		}
-	}
-	return out, nil
-}
-
-// appendLocked performs one linked store append; the caller holds c.mu.
-func (c *Chain) appendLocked(ctx context.Context, ev store.BrokerAuditEvent) (store.BrokerAuditEvent, error) {
-	out, err := c.st.AppendBrokerAuditLinked(ctx, func(head *store.BrokerAuditEvent) store.BrokerAuditEvent {
+	return c.st.AppendChainLinked(ctx, func(head *Event) Event {
 		var prev []byte
 		if head != nil {
 			prev = head.HMAC
 		}
 		ev.HMAC = c.mac(prev, ev)
-		// Store an empty (non-nil) prev_hash at genesis so a NOT NULL column
-		// accepts it; verify recomputes from the running head, so the value is
-		// informational.
 		ev.PrevHash = prev
 		if ev.PrevHash == nil {
 			ev.PrevHash = []byte{}
 		}
 		return ev
 	})
-	if err != nil {
-		return store.BrokerAuditEvent{}, err
+}
+
+// mac computes HMAC-SHA256(key, prev || canonical(ev)). The canonical form is a
+// JSON array of the covered fields in fixed order — actor, on_behalf_of, action,
+// detail, scope, and session_id + client when either is set; the timestamp and
+// id are not covered (see the package comment).
+func (c *Chain) mac(prev []byte, ev Event) []byte {
+	m := hmac.New(sha256.New, c.key)
+	m.Write(prev)
+	fields := []string{ev.Actor, ev.OnBehalfOf, ev.Action, ev.Detail, ev.Scope}
+	// Run provenance is covered whenever a row carries it. Rows written before
+	// Phase 11 carry neither and keep their five-field form, so an upgrade does
+	// not read as tampering; a seven-field and a five-field array never collide,
+	// so blanking, adding or changing either column breaks the HMAC.
+	if ev.SessionID != "" || ev.Client != "" {
+		fields = append(fields, ev.SessionID, ev.Client)
 	}
-	c.head = out.HMAC
-	return out, nil
+	canon, _ := json.Marshal(fields)
+	m.Write(canon)
+	return m.Sum(nil)
 }
 
-// appendCheckpointLocked appends a signed in-chain checkpoint anchoring the head
-// the STORE reads back under its append lock (the real previous row), not the
-// triggering event's head. This keeps the anchor correct under multi-writer / HA
-// operation: if another replica appends between the triggering event and this
-// checkpoint, the checkpoint still signs the actual running head at its own
-// position, so VerifyFloor never raises a false tamper alarm. The caller holds c.mu.
-func (c *Chain) appendCheckpointLocked(ctx context.Context, now time.Time) (store.BrokerAuditEvent, error) {
-	kid := KeyID(c.signKey.Public().(ed25519.PublicKey))
-	ts := now.UTC().Format(time.RFC3339)
-	out, err := c.st.AppendBrokerAuditLinked(ctx, func(head *store.BrokerAuditEvent) store.BrokerAuditEvent {
-		var prev []byte
-		var anchorID int64
-		if head != nil {
-			prev, anchorID = head.HMAC, head.ID
-		}
-		cp := inChainCheckpoint{
-			LastID: anchorID,
-			Head:   hex.EncodeToString(prev),
-			KID:    kid,
-			Sig:    base64.StdEncoding.EncodeToString(ed25519.Sign(c.signKey, checkpointMsg(anchorID, prev))),
-			TS:     ts,
-		}
-		detail, _ := json.Marshal(cp)
-		ev := store.BrokerAuditEvent{Actor: "system", Action: CheckpointAction, Detail: string(detail)}
-		ev.HMAC = c.mac(prev, ev)
-		ev.PrevHash = prev
-		if ev.PrevHash == nil {
-			ev.PrevHash = []byte{}
-		}
-		return ev
-	})
-	if err != nil {
-		return store.BrokerAuditEvent{}, err
-	}
-	c.head = out.HMAC
-	return out, nil
-}
+// verifyPage is how many rows Verify reads per store round trip.
+const verifyPage = 1000
 
-// inChainCheckpoint is the JSON payload stored in a checkpoint event's detail: an
-// ed25519 signature over the running head at LastID, plus the signer fingerprint.
-type inChainCheckpoint struct {
-	LastID int64  `json:"last_id"`
-	Head   string `json:"head"` // hex HMAC anchored
-	KID    string `json:"kid"`  // signer fingerprint (see KeyID)
-	Sig    string `json:"sig"`  // base64 ed25519 over checkpointMsg(last_id, head)
-	TS     string `json:"ts"`
-}
-
-// Verify walks the whole chain oldest-first, recomputing each HMAC. It returns
-// ok=false and the id of the first event whose HMAC does not reproduce (a
-// content edit or a mid-history deletion).
-func (c *Chain) Verify(ctx context.Context) (ok bool, brokeAtID int64, err error) {
-	r, err := c.VerifyFloor(ctx, 0)
-	if err != nil {
-		return false, 0, err
-	}
-	return r.OK, r.BrokeAtID, nil
-}
-
-// VerifyResult reports a full chain verification (Phase 27): the HMAC walk, the
-// in-chain signed checkpoints, and — when a floor is supplied — tail-truncation
-// detection.
+// VerifyResult reports a full chain verification.
 type VerifyResult struct {
-	OK            bool  `json:"ok"`             // HMAC chain reproduces (no edit / mid-history deletion)
-	BrokeAtID     int64 `json:"broke_at_id"`    // first event whose HMAC failed (0 if none)
-	Count         int64 `json:"count"`          // events in the chain now
-	Checkpoints   int   `json:"checkpoints"`    // in-chain signed checkpoints found
-	BadCheckpoint int64 `json:"bad_checkpoint"` // first checkpoint event whose signature failed or was untrusted (0 = none)
-	Truncated     bool  `json:"truncated"`      // Count is below the requested min-entries floor
+	OK        bool  `json:"ok"`
+	BrokeAtID int64 `json:"broke_at_id"` // first event whose HMAC did not reproduce (0 = none)
+	Count     int64 `json:"count"`
+	// Truncated is set when a floor was requested and the highest id is below it.
+	Truncated bool `json:"truncated"`
 }
 
-// VerifyFloor walks the chain, recomputing each HMAC (edit / mid-deletion
-// detection) and independently verifying every in-chain checkpoint's ed25519
-// signature against the trusted key set and the running head at its position (so
-// a forged checkpoint, or one signed by an untrusted key, is caught). When
-// minEntries > 0 it also reports Truncated if the chain now holds fewer events —
-// the tail-truncation floor an auditor drives from a previously archived
-// checkpoint count. OK is true only when the HMAC chain reproduces AND every
-// checkpoint verified AND the floor (if any) is met.
-func (c *Chain) VerifyFloor(ctx context.Context, minEntries int64) (VerifyResult, error) {
-	events, err := c.st.ListBrokerAudit(ctx, 0)
-	if err != nil {
-		return VerifyResult{}, err
-	}
-	res := VerifyResult{OK: true, Count: int64(len(events))}
+// Verify walks the chain oldest-first, recomputing every HMAC. With
+// minLastID > 0 (an archived signed head's LastID) it also reports Truncated
+// when the chain's highest id is below it.
+func (c *Chain) Verify(ctx context.Context, minLastID int64) (VerifyResult, error) {
+	// Walked in pages (gap G13), so a long chain never has to fit in memory and
+	// a slow one does not hit a statement timeout in one query.
+	res := VerifyResult{OK: true}
 	var head []byte
 	var maxID int64
-	for i := range events {
-		ev := events[i]
-		if !hmac.Equal(c.mac(head, ev), ev.HMAC) {
-			res.OK, res.BrokeAtID = false, ev.ID
-			return res, nil
+	for {
+		events, err := c.st.ListChainAfter(ctx, maxID, verifyPage)
+		if err != nil {
+			return VerifyResult{}, err
 		}
-		if ev.Action == CheckpointAction {
-			res.Checkpoints++
-			// The checkpoint anchors `head` — the running head of every event
-			// BEFORE it. Verify its signature against a trusted key and that the
-			// anchored head matches; a mismatch means a forged/untrusted checkpoint.
-			if !c.checkpointValid(ev, head) && res.BadCheckpoint == 0 {
-				res.OK, res.BadCheckpoint = false, ev.ID
+		if len(events) == 0 {
+			break
+		}
+		for _, ev := range events {
+			res.Count++
+			if !hmac.Equal(c.mac(head, ev), ev.HMAC) {
+				res.OK, res.BrokeAtID = false, ev.ID
+				return res, nil
+			}
+			head = ev.HMAC
+			if ev.ID > maxID {
+				maxID = ev.ID
 			}
 		}
-		if ev.ID > maxID {
-			maxID = ev.ID
+		if len(events) < verifyPage {
+			break
 		}
-		head = ev.HMAC
 	}
-	// The floor is compared against the highest event ID, not the row count: an
-	// archived checkpoint records a BIGSERIAL upper bound (Count == LastID), and a
-	// rolled-back insert leaves an ID gap — so a true row count would raise a false
-	// truncation alarm. Tail truncation drops the highest IDs, which this catches.
-	if minEntries > 0 && maxID < minEntries {
+	if minLastID > 0 && maxID < minLastID {
 		res.OK, res.Truncated = false, true
 	}
 	return res, nil
 }
 
-// checkpointValid reports whether a checkpoint event's stored signature verifies
-// against a trusted key and anchors the given running head.
-func (c *Chain) checkpointValid(ev store.BrokerAuditEvent, runningHead []byte) bool {
-	var cp inChainCheckpoint
-	if err := json.Unmarshal([]byte(strings.TrimSpace(ev.Detail)), &cp); err != nil {
-		return false
-	}
-	anchored, err := hex.DecodeString(cp.Head)
-	if err != nil || !hmac.Equal(anchored, runningHead) {
-		return false // the checkpoint anchors a head other than the actual chain state
-	}
-	sig, err := base64.StdEncoding.DecodeString(cp.Sig)
-	if err != nil {
-		return false
-	}
-	msg := checkpointMsg(cp.LastID, anchored)
-	for _, pub := range c.verifyKeys {
-		if KeyID(pub) == cp.KID && ed25519.Verify(pub, msg, sig) {
-			return true
-		}
-	}
-	return false // no trusted key matches the fingerprint / signature
+// SignedHead is the chain's current head, signed, for out-of-band archiving.
+type SignedHead struct {
+	LastID int64  `json:"last_id"`
+	Head   string `json:"head"` // hex HMAC of the last event ("" at genesis)
+	KID    string `json:"kid"`
+	Sig    string `json:"sig"` // base64 ed25519 over headMsg(last_id, head)
+	TS     string `json:"ts"`
 }
 
-// Checkpoint is a signed anchor of the chain at a point in time. An auditor
-// stores it and later detects tail truncation if the current chain no longer
-// reproduces this (LastID, Head), verified against the broker's ed25519 public key.
-type Checkpoint struct {
-	LastID    int64     `json:"last_id"`
-	Count     int64     `json:"count"`
-	Head      []byte    `json:"head"`      // last event's HMAC (base64 in JSON)
-	TS        time.Time `json:"ts"`        // when the checkpoint was produced
-	Signature []byte    `json:"signature"` // ed25519 over (last_id || head)
-	PublicKey []byte    `json:"public_key"`
-}
-
-// Head returns a freshly signed checkpoint of the chain's current head.
-func (c *Chain) Head(ctx context.Context, now time.Time) (Checkpoint, error) {
-	head, err := c.st.GetBrokerAuditHead(ctx)
+// Head returns the current signed head.
+func (c *Chain) Head(ctx context.Context) (SignedHead, error) {
+	h, err := c.st.GetChainHead(ctx)
 	if err != nil {
-		return Checkpoint{}, err
+		return SignedHead{}, err
 	}
 	var lastID int64
-	var h []byte
-	if head != nil {
-		lastID, h = head.ID, head.HMAC
+	var head []byte
+	if h != nil {
+		lastID, head = h.ID, h.HMAC
 	}
-	return SignCheckpoint(c.signKey, lastID, h, now), nil
+	sk := c.signer()
+	return SignedHead{
+		LastID: lastID,
+		Head:   hex.EncodeToString(head),
+		KID:    KeyID(sk.Public().(ed25519.PublicKey)),
+		Sig:    base64.StdEncoding.EncodeToString(ed25519.Sign(sk, headMsg(lastID, head))),
+		TS:     time.Now().UTC().Format(time.RFC3339),
+	}, nil
 }
 
-// SignCheckpoint builds an ed25519-signed Checkpoint anchoring a hash chain at
-// (lastID, head). Shared by the broker chain and the primary audit trail: an
-// auditor stores the returned checkpoint and later detects tail truncation if the
-// current chain no longer reproduces this signed (LastID, Head). Count mirrors
-// LastID (a BIGSERIAL upper bound, not an exact row count — rolled-back inserts
-// leave gaps; truncation detection relies on the signed LastID/Head).
-func SignCheckpoint(signKey ed25519.PrivateKey, lastID int64, head []byte, now time.Time) Checkpoint {
-	cp := Checkpoint{
-		LastID:    lastID,
-		Count:     lastID,
-		Head:      head,
-		TS:        now.UTC(),
-		PublicKey: signKey.Public().(ed25519.PublicKey),
+// VerifyHead checks a signed head against a public key.
+func VerifyHead(pub ed25519.PublicKey, sh SignedHead) bool {
+	head, err := hex.DecodeString(sh.Head)
+	if err != nil {
+		return false
 	}
-	cp.Signature = ed25519.Sign(signKey, checkpointMsg(cp.LastID, cp.Head))
-	return cp
+	sig, err := base64.StdEncoding.DecodeString(sh.Sig)
+	if err != nil {
+		return false
+	}
+	return ed25519.Verify(pub, headMsg(sh.LastID, head), sig)
 }
 
-// mac computes HMAC-SHA256(key, prev || canonical(ev)).
-func (c *Chain) mac(prev []byte, ev store.BrokerAuditEvent) []byte {
-	m := hmac.New(sha256.New, c.key)
-	m.Write(prev)
-	m.Write(canonical(ev))
-	return m.Sum(nil)
-}
-
-// canonical is the deterministic serialization of an event's semantic content
-// (not id/ts/prev_hash/hmac) that the chain protects.
-func canonical(ev store.BrokerAuditEvent) []byte {
-	b, _ := json.Marshal(struct {
-		Actor      string `json:"actor"`
-		OnBehalfOf string `json:"on_behalf_of"`
-		ActorChain string `json:"actor_chain"`
-		Action     string `json:"action"`
-		Detail     string `json:"detail"`
-		Scope      string `json:"scope"`
-	}{ev.Actor, ev.OnBehalfOf, ev.ActorChain, ev.Action, ev.Detail, ev.Scope})
-	return b
-}
-
-// checkpointMsg is the ed25519-signed message: big-endian last_id followed by head.
-func checkpointMsg(lastID int64, head []byte) []byte {
-	msg := make([]byte, 8, 8+len(head))
-	binary.BigEndian.PutUint64(msg, uint64(lastID))
+// headMsg is the domain-separated message a head signature covers.
+func headMsg(lastID int64, head []byte) []byte {
+	msg := make([]byte, 0, 24+len(head))
+	msg = append(msg, "pamvmcp-chain-head\x00"...)
+	msg = binary.BigEndian.AppendUint64(msg, uint64(lastID)) // #nosec G115 -- ids are non-negative
 	return append(msg, head...)
 }

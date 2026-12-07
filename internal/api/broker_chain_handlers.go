@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auditchain/legacy"
 )
 
 // The chain this server's own broker wrote until PAMv2's Phase 5, when that
@@ -58,7 +58,7 @@ func (s *Server) brokerAuditJWKS(w http.ResponseWriter, r *http.Request) {
 	for _, k := range keys {
 		jwks = append(jwks, map[string]any{
 			"kty": "OKP", "crv": "Ed25519", "use": "sig", "alg": "EdDSA",
-			"kid": auditchain.KeyID(k),
+			"kid": legacy.KeyID(k),
 			"x":   base64.RawURLEncoding.EncodeToString(k),
 		})
 	}

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/auditchain"
 	"github.com/morandeirachema/pamv2/internal/agents/evidence"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 )
 
 // mark is a moment strictly between the rows written before it and after.
