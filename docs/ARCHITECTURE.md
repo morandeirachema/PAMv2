@@ -293,8 +293,8 @@ Back up the database and the key **apart**: the
 
 ## 8. Where it is going
 
-The [roadmap](../ROADMAP.md) turns the two programs into one, a phase at a time, and each phase
-leaves both programs working. Of two copies of anything, the stronger is kept and the weaker
+The [roadmap](../ROADMAP.md) turned the two programs into one, a phase at a time, and each phase
+left both programs working; Phase 7 shipped on 2026-12-07. Of two copies of anything, the stronger is kept and the weaker
 deleted:
 
 | Phase | What becomes one | Kept from |
@@ -346,6 +346,7 @@ directory and its deployment examples in `deploy/agent-broker/`.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7 shipped, step 5: `agentbroker/` is gone; the agent broker's documents are `AGENT-BROKER-*` here and its examples `deploy/agent-broker/`. |
 | 2026-12-07 | Phase 7, step 4: one binary. `pam-broker` is retired; the at-a-glance table says what the two halves share, the code map has no `agentbroker/cmd/`. |
 | 2026-12-07 | Phase 6 shipped: one audit trail; `evidence` moves to the root (58 packages of the server's, 35 of the agent broker's). |
 | 2026-12-07 | Phase 6, step 3b: in `pam-server` the agent broker's rows are the one trail's. |

@@ -53,14 +53,14 @@ ever holds the credential, so a stolen laptop or a hijacked agent has nothing to
 
 ## Where PAMv2 stands
 
-PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 6 of 7 has shipped**: both live in one repository, one Go module and one CI, under one
+PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 7 of 7 has shipped**: both live in one repository, one Go module and one CI, under one
 name; one tag releases both, both seal their secrets with one vault, both can run on one
 database with one migration history, and both know the same people, signed in once; `pam-server`
 runs the agent broker in its process, where the agent broker's targets, credentials and grants are
-the server's and its audit rows are the server's one trail. Phase 7 makes them **one program**:
+the server's and its audit rows are the server's one trail. Phase 7 made them **one program**:
 `pam-server` is the one binary, with one configuration and one console, and runs the agent
-broker when its policy file is set. What is left is folding the agent broker's documents into
-the root; the [roadmap](Roadmap-and-Status) tracks it.
+broker when its policy file is set; the agent broker's documents are the repository's own. The
+[roadmap](Roadmap-and-Status) says how it got here.
 
 | | Version | Published image |
 |---|---|---|

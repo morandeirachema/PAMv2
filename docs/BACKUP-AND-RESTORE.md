@@ -5,9 +5,8 @@
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
-> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha: its
-> [roadmap](../ROADMAP.md) is still merging the server and the agent broker, nobody outside the
-> project has audited either, and it is not production-ready.
+> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
+> nobody outside the project has audited it, and it is not production-ready.
 
 PAMv2 has **two** things to protect, and they must be backed up **separately** —
 backing them up together defeats the encryption:

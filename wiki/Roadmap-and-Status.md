@@ -6,7 +6,7 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 6 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 to 6 are on `main`
+**Phase 7 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 to 7 are on `main`
 and reach a release with the next tag.
 
 | What you can rely on | What is not there yet |
@@ -15,7 +15,7 @@ and reach a release with the next tag.
 | One CI runs every test suite, boots the one image with the agent broker on, and checks one set of manifests | |
 | Both programs seal their secrets with one vault and the same key providers | |
 | Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
-| One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha until Phase 7 |
+| One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha, and leaving alpha is the maintainer's decision |
 | Each program does everything it did before the merge | |
 | In `pam-server`, one inventory: the agent broker's targets, credentials and grants are the server's | |
 | One audit trail, chained always: in `pam-server` both programs' rows, one SIEM stream, one signed export | |
@@ -40,7 +40,7 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | ✅ Shipped |
 | 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | ✅ Shipped |
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | Planned |
-| 7 | **One program.** One console, one configuration, one binary | Planned |
+| 7 | **One program.** One console, one configuration, one binary | ✅ Shipped |
 
 ```mermaid
 flowchart LR

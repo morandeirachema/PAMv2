@@ -19,9 +19,8 @@ in flight.
 > protocol, cipher, key, TLS posture or transport-security env var changes, this
 > file changes with it.
 
-> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha: its
-> [roadmap](../ROADMAP.md) is still merging the server and the agent broker, nobody outside the
-> project has audited either, and it is not production-ready.
+> ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
+> nobody outside the project has audited it, and it is not production-ready.
 
 Two audiences: an **auditor** asking "what protects this secret, and how", and a
 **network engineer** asking "what will this process speak, and to whom". Ports

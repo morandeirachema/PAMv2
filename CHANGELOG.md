@@ -12,6 +12,27 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 7: one program (2026-12-07)
+
+The two programs are one: `pam-server`, which runs the agent broker in its process when its
+policy file is set. Both read one configuration, its console is the server's under `/agents/`,
+`pam-broker` and its image are retired, and `agentbroker/` is gone: the agent broker's documents
+are in `docs/`, its examples in `deploy/agent-broker/`. The steps below record how. A deployment
+changes as [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-7-step-1-pam-server-takes-the-agent-brokers-flags)
+and the notes after it say.
+
+### Phase 7, step 5: `agentbroker/` is gone (2026-12-07)
+
+**Changed**
+
+- The agent broker's documents are in `docs/`: `AGENT-BROKER.md` (its README),
+  `AGENT-BROKER-MANUAL.md`, `AGENT-BROKER-HOW-IT-WORKS.md`, `AGENT-BROKER-ARCHITECTURE-*.md`,
+  `AGENT-BROKER-SECURITY-GAPS.md` and `MAC-MINI.md`. There is one agent threat model, with the
+  server's agent door as a section of it, and one documentation hub.
+- Its examples are in `deploy/agent-broker/` (the policy, the issuers, the detections), and the
+  command deny list is `deploy/command-deny.example.txt`, one for both halves.
+- `CLAUDE.md` holds the agent broker's map as its last section.
+
 ### Phase 7, step 4: one binary (2026-12-07)
 
 **Removed**
