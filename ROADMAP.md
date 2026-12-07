@@ -307,17 +307,31 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    `TestOneVocabularyChangesNoRight` holds every role the agent broker uses to the capabilities
    its matrix gave, and an admin's `/api/me` in either program now lists the same nine. The
    server's own broker keeps its agent keys under `manage_users` until Phase 5 replaces it.
-2. **One table of people.** The agent broker's `users` move into the server's, which gains
-   `groups`: a migration with no secret in it (a token is kept as its hash). A name both programs
-   hold is one person only if an operator says so: the move stops on such a name, naming it, and
-   nothing moves, so no one's rights ever merge silently. A server `user`, who connects to
-   targets, holds no right in the agent broker.
-3. **Sign in once.** The agent broker resolves a key the way the server does, from the shared
-   tables: a person's token, and a session the server's sign-in issued (a directory, Entra ID,
-   OIDC or SAML, with MFA). The server's console opens the agent broker's with that session, as
-   its single sign-on already hands one to the console. The agent broker's `auth` package is
-   deleted; its bootstrap key stays its own deployment's.
-4. **One record of who proved what.** The agent broker's proofs that a person holds a provider
+2. **Resolved one way.** The agent broker resolves a human key with the server's resolver
+   (`auth.Resolver`), whose `Principal` it takes (that gains the agent broker's approver
+   `groups`), over a directory that is still its own people in this step. So custom profiles,
+   a directory user's union of roles and the refusal of a token scoped to one ceremony (MFA
+   pending or enrolment, a tunnel, a terminal, a watch, a ticket, the extension) are the
+   server's code in both programs, and the agent broker's API checks a person's IP allowlist
+   as the server's does. Its bootstrap key and bootstrap-only mode stay its own deployment's.
+3. **One table of people, merged with the operator's consent.** Reading both programs' code
+   showed that merging people silently would widen rights: an administrator of the agent broker
+   would become one of the server, able to reveal its secrets, and the server's administrators
+   would start deciding agents' calls, without anyone having chosen it. So the agent broker's
+   people move into the server's `users` (which gains `groups`) only after an operator has seen
+   who gains what: `pam-broker -merge-people` prints it (each of the agent broker's people takes
+   their role into the server; each of the server's people takes theirs into the agent broker;
+   a name both hold stops the merge unless `-same` says it is one person, who keeps the server's
+   row and role and gains the agent broker's groups and proofs), and `-confirm <digest>` applies
+   exactly that plan, in one transaction. Until then the agent broker refuses to start and says
+   why. From then on it resolves through the server's tables: a person's token, or a session
+   the server's sign-in issued (a directory, Entra ID, OIDC or SAML, with MFA), so a lock,
+   deactivation, token expiry or IP allowlist placed on a person holds in both programs; and
+   managing a person from the agent broker follows the server's rule that no one grants or
+   manages more than they hold.
+4. **Sign in once.** The server's console opens the agent broker's with its session, as its
+   single sign-on already hands one to the console, and the agent broker's console accepts it.
+5. **One record of who proved what.** The agent broker's proofs that a person holds a provider
    subject (`user_subjects`) and the server's record of which subject holds which name
    (`sso_subjects`) become one.
 
@@ -428,6 +442,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 4 re-planned from the code:** people merge only with the operator's consent, because a silent merge would make each program's administrators administrators of the other; the agent broker first resolves people with the server's resolver, then the tables merge, then the consoles share a sign-in. |
 | 2026-12-07 | Phase 4, step 1: one vocabulary. The agent broker's roles and capabilities are the server's, which gains `manage_agents`. |
 | 2026-12-07 | **Phase 4, planned in steps** from both programs' code: one vocabulary, one table of people (a name both hold stops the move), sign in once through the shared tables and the server's session, one record of who proved which subject. |
 | 2026-12-07 | **Phase 3 shipped: one database, one migration history.** The inventory moves with Phase 5, where the agent broker's calls come under the server's governance (decided from the code: sharing it sooner would let each program use the other's credentials under its own rules). |
