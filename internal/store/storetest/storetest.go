@@ -3339,6 +3339,26 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	if _, err := st.GetSetting(ctx, "PAM_MFA_REQUIRED"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("deleted setting must be gone")
 	}
+	// A compare-and-swap (PAMv2's Phase 6): the first writer of an absent key
+	// wins, then each writer only from the value it read.
+	if err := st.SwapSetting(ctx, "siem.cursor", "", "10"); err != nil {
+		t.Fatalf("SwapSetting(absent): %v", err)
+	}
+	if err := st.SwapSetting(ctx, "siem.cursor", "", "11"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("SwapSetting(absent, but present): want ErrConflict, got %v", err)
+	}
+	if err := st.SwapSetting(ctx, "siem.cursor", "9", "11"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("SwapSetting(from a stale value): want ErrConflict, got %v", err)
+	}
+	if err := st.SwapSetting(ctx, "siem.cursor", "10", "12"); err != nil {
+		t.Fatalf("SwapSetting(from the value read): %v", err)
+	}
+	if got, err := st.GetSetting(ctx, "siem.cursor"); err != nil || got.Value != "12" {
+		t.Fatalf("after SwapSetting: %+v %v", got, err)
+	}
+	if err := st.DeleteSetting(ctx, "siem.cursor"); err != nil {
+		t.Fatal(err)
+	}
 
 	// --- profiles (custom RBAC, Phase 12) ---
 	if _, err := st.GetProfile(ctx, "nope"); !errors.Is(err, store.ErrNotFound) {

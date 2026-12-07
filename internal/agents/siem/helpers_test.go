@@ -282,3 +282,9 @@ func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
 	}
 	t.Fatalf("timed out waiting for %s", what)
 }
+
+// lastErr is the exporter's last error, as its status reports it.
+func lastErr(e *Exporter) string {
+	s, _ := e.Status(context.Background())
+	return s.LastError
+}

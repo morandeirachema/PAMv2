@@ -1,10 +1,13 @@
-package siem
+package auditfwd
 
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/morandeirachema/pamv2/internal/agents/alert"
 )
 
 // HTTPConfig configures the HTTPS sink.
@@ -128,7 +129,7 @@ func (h *HTTPSink) Send(ctx context.Context, recs []Record) error {
 	req.Header.Set(HeaderBatch, strconv.FormatInt(recs[0].Event.ID, 10)+"-"+strconv.FormatInt(recs[len(recs)-1].Event.ID, 10))
 	req.Header.Set(HeaderRecords, strconv.Itoa(len(recs)))
 	if len(h.secret) > 0 {
-		req.Header.Set(alert.SignatureHeader, alert.Sign(h.secret, body.Bytes()))
+		req.Header.Set(SignatureHeader, Sign(h.secret, body.Bytes()))
 	}
 	if h.tokenFile != "" {
 		tok, err := h.token()
@@ -171,4 +172,16 @@ func (h *HTTPSink) token() (string, error) {
 		return "", errors.New("siem: the token file must hold one token, no spaces or control characters")
 	}
 	return tok, nil
+}
+
+// SignatureHeader carries `sha256=<hex HMAC-SHA256(secret, body)>`, the
+// agent broker's webhook signature, on a batch to a collector that holds the
+// shared secret.
+const SignatureHeader = "X-PAMvMCP-Signature"
+
+// Sign is the value of SignatureHeader for body.
+func Sign(secret, body []byte) string {
+	m := hmac.New(sha256.New, secret)
+	m.Write(body)
+	return "sha256=" + hex.EncodeToString(m.Sum(nil))
 }

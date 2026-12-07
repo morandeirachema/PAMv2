@@ -53,6 +53,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/keycustody"
 	"github.com/morandeirachema/pamv2/internal/logging"
 	"github.com/morandeirachema/pamv2/internal/maint"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
 	"github.com/morandeirachema/pamv2/internal/oidc"
 	"github.com/morandeirachema/pamv2/internal/oncall"
 	"github.com/morandeirachema/pamv2/internal/posture"
@@ -1497,18 +1498,15 @@ func run() error {
 		AuditChained:  true, // the one trail is chained always (PAMv2's Phase 6): archived, never pruned by itself
 		ArchiveDir:    cfg.RetentionArchiveDir,
 	})
-	// SIEM audit forwarding (Phase 35): stream every audit event to a collector.
+	// SIEM audit forwarding (Phase 35): stream every audit event to a collector,
+	// with the agent broker's engine since PAMv2's Phase 6 (a lease, at-least-
+	// once batches, backoff, a lag alert), in the server's formats.
 	if cfg.AuditForwardAddr != "" {
-		fwd, ferr := auditfwd.New(st, auditfwd.Config{
-			Network:   cfg.AuditForwardProto,
-			Addr:      cfg.AuditForwardAddr,
-			Format:    auditfwd.Format(cfg.AuditForwardFormat),
-			TLSCAFile: cfg.AuditForwardCA,
-		})
+		fwd, ferr := serverStream(cfg, st, alerter, log)
 		if ferr != nil {
 			return fmt.Errorf("audit forwarder: %w", ferr)
 		}
-		go fwd.Run(ctx, time.Duration(cfg.AuditForwardIntervalSec)*time.Second)
+		go fwd.Run(ctx)
 		log.Info("audit SIEM forwarding enabled", "addr", cfg.AuditForwardAddr, "proto", cfg.AuditForwardProto, "format", cfg.AuditForwardFormat)
 	}
 
@@ -2118,4 +2116,32 @@ func buildTicketProvider(cfg *config.Config) (ticket.Provider, error) {
 	default:
 		return nil, fmt.Errorf("PAM_TICKET_PROVIDER must be webhook, servicenow or jira (got %q)", cfg.TicketProvider)
 	}
+}
+
+// serverStream is the server's SIEM stream (PAM_AUDIT_FORWARD_*): the one
+// engine (auditfwd.Exporter) over the server's store, with its own cursor and
+// lease, starting at the trail's head as the server's forwarder did, and a
+// syslog sink in its format.
+func serverStream(cfg *config.Config, st store.Store, alerter alert.Notifier, log *slog.Logger) (*auditfwd.Exporter, error) {
+	var ca *x509.CertPool
+	if cfg.AuditForwardCA != "" {
+		pool, err := auditfwd.LoadCA(cfg.AuditForwardCA)
+		if err != nil {
+			return nil, err
+		}
+		ca = pool
+	}
+	sink, err := auditfwd.NewSyslog(auditfwd.SyslogConfig{Network: cfg.AuditForwardProto, Addr: cfg.AuditForwardAddr,
+		Format: auditfwd.Format(cfg.AuditForwardFormat), CA: ca, App: "PAMv1"})
+	if err != nil {
+		return nil, err
+	}
+	return auditfwd.New(auditfwd.ServerSource(st), auditfwd.Config{
+		Sink: sink, Product: ocsf.Server, Interval: time.Duration(cfg.AuditForwardIntervalSec) * time.Second,
+		CursorKey: auditfwd.ServerCursorKey, LeaseKey: auditfwd.ServerLeaseKey, StartAtHead: true,
+		Log: log.With("component", "auditfwd"),
+		Notify: func(ctx context.Context, typ, detail string) {
+			alerter.Notify(ctx, alert.Event{Type: typ, Actor: "system", Detail: detail, Time: time.Now().UTC()})
+		},
+	})
 }

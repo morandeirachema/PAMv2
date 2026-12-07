@@ -2907,6 +2907,11 @@ type SettingStore interface {
 	ListSettings(ctx context.Context) ([]Setting, error)
 	// DeleteSetting removes the override for key, or ErrNotFound.
 	DeleteSetting(ctx context.Context, key string) error
+	// SwapSetting writes value under key only while key holds old (absent when
+	// old is ""), else ErrConflict: a compare-and-swap for state two replicas
+	// may change at once, such as the SIEM stream's cursor and lease (PAMv2's
+	// Phase 6; the agent broker's, on the same table).
+	SwapSetting(ctx context.Context, key, old, value string) error
 }
 
 // SessionBusStore is the cross-replica session surface: the kill broadcast,
