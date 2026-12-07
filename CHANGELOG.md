@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5, step 1: the agent broker's code joins the shared core (2026-12-07)
+
+**Changed**
+
+- The agent broker's 37 packages moved from `agentbroker/internal/` to `internal/agents/`,
+  unchanged but for their import paths, so that `pam-server` can import them (Go's `internal`
+  rule forbade it). `agentbroker/` keeps the program (`agentbroker/cmd/pam-broker`), its
+  deployment and its documents; commands for its packages now run from the repository root
+  (`go test ./internal/agents/...`). CI keeps each tree's gates by path.
+
+
+
 ### Phase 4: one identity (2026-12-07)
 
 One set of people, roles and ways to sign in for both programs; the steps below record how. An

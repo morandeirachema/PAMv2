@@ -37,7 +37,7 @@ weak, and keeping two vaults, two schemas and two consoles in step by hand was t
   PAMv2 release, and none can start one.
 
 ```bash
-git log --oneline --follow -- agentbroker/internal/broker/broker.go   # the agent broker, back to its first commit
+git log --oneline --follow -- internal/agents/broker/broker.go   # the agent broker, back to its first commit
 git log --oneline --follow -- docs/SERVER.md                          # PAMv1's README, across its move
 git tag -l 'pamv1/*' | wc -l                                          # 88
 git show pamvmcp/v0.1.70                                              # PAMvMCP's last release

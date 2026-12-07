@@ -47,7 +47,7 @@ run is what checks these, none of which the stub can:
    `BatchSequence/Batch/Statements/StmtSimple`, and the `StatementType` strings
    (`SELECT`, `SELECT WITHOUT QUERY`, `SELECT INTO`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`). If
    a type comes back spelled otherwise, adjust `readTypes`/`writeTypes` in
-   `internal/mssqlexec/mssqlexec.go`.
+   `internal/agents/mssqlexec/mssqlexec.go`.
 2. `EXECUTE AS USER = N'…' WITH NO REVERT;` in the setup batch, then `SET SHOWPLAN_XML ON` alone
    in its batch, are both accepted, and the plan is compiled with the reader's permissions.
 3. `BEGIN TRANSACTION` / `IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION` / `COMMIT TRANSACTION` sent as
@@ -72,7 +72,7 @@ until docker exec pamvmcp-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U
 
 export PAM_TEST_MSSQL_URL='sqlserver://sa:Pam-Test-Pa55-2022@127.0.0.1:1433?database=master&encrypt=true&TrustServerCertificate=true'
 export PAM_TEST_MSSQL_TLS=require   # the container's certificate is its self-signed fallback
-go test -race -count=1 -p 1 -v ./internal/mssqlexec ./internal/api -run 'TestMSSQLLive'
+go test -race -count=1 -p 1 -v ./internal/agents/mssqlexec ./internal/agents/api -run 'TestMSSQLLive'
 
 docker rm -f pamvmcp-mssql
 ```
@@ -97,7 +97,7 @@ docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pa
   -p 5432:5432 postgres:19-alpine
 
 PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
-  go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker ./cmd/pam-broker \
+  go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker ./cmd/pam-broker \
   -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
 docker rm -f pamvmcp-pg

@@ -14,7 +14,7 @@ tool, a burst of denials, a human approving their own agent's call.
 | **Reads** | The OCSF records the agent broker streams when `PAM_SIEM_URL` or `PAM_SIEM_SYSLOG` is set ([manual, §8](../../docs/MANUAL.md#8-audit)) |
 | **Log source** | `product: pamvmcp`, `service: ocsf`: map it to the index or table the stream lands in |
 | **Status** | Every rule is `experimental`. Tune thresholds to your own traffic |
-| **Kept honest by** | `go test ./internal/repodocs`: every action a rule names is one the agent broker writes |
+| **Kept honest by** | `go test ./internal/agents/repodocs`: every action a rule names is one the agent broker writes |
 
 ```mermaid
 flowchart LR

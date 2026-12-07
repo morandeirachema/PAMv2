@@ -7,10 +7,10 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/alert"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/config"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/siem"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/internal/agents/alert"
+	"github.com/morandeirachema/pamv2/internal/agents/config"
+	"github.com/morandeirachema/pamv2/internal/agents/siem"
+	"github.com/morandeirachema/pamv2/internal/agents/store"
 )
 
 // siemExporter builds the trail's export to a SIEM (Phase 39) or says why it

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	"github.com/morandeirachema/pamv2/internal/agents/auditchain"
+	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 

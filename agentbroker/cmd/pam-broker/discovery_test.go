@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morandeirachema/pamv2/agentbroker/internal/config"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/jwtid/jwtidtest"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/k8s/k8stest"
+	"github.com/morandeirachema/pamv2/internal/agents/config"
+	"github.com/morandeirachema/pamv2/internal/agents/jwtid"
+	"github.com/morandeirachema/pamv2/internal/agents/jwtid/jwtidtest"
+	"github.com/morandeirachema/pamv2/internal/agents/k8s/k8stest"
 )
 
 // Phase 37: discovery starts only against a reachable configuration and an

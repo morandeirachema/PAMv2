@@ -154,7 +154,7 @@ flowchart TB
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
 | **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` |
-| **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `agentbroker/internal/` (37 packages) |
+| **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `internal/agents/` (37 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; its own smaller agent broker serves agents too ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
@@ -226,18 +226,18 @@ Each program states these as invariants that tests hold: the
 [server's §6](ARCHITECTURE-LOW-LEVEL.md#6-security-relevant-invariants-do-not-regress) and the
 [agent broker's §6](../agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#6-security-relevant-invariants-do-not-regress).
 
-## 6. Code: one module, two trees, one direction
+## 6. Code: one module, one direction
 
 ```mermaid
 flowchart LR
     subgraph module["Go module github.com/morandeirachema/pamv2"]
-        subgraph root["Repository root · the server"]
+                subgraph root["Repository root"]
             rc["cmd/pam-server · cmd/pam-agent · cmd/archgen"]
-            ri["internal/ · 61 packages<br/>the shared core grows here"]
+            ri["internal/ · the server's 61 packages<br/>the shared core grows here"]
+            ai["internal/agents/ · the agent broker's 37 packages<br/>only shrinks"]
         end
-        subgraph ab["agentbroker/ · the agent broker"]
+        subgraph ab["agentbroker/ · the agent broker's program, deployment, documents"]
             ac["agentbroker/cmd/"]
-            ai["agentbroker/internal/ · 37 packages<br/>only shrinks"]
         end
     end
     rc --> ri
@@ -247,9 +247,13 @@ flowchart LR
 
 - **One module, one `go.mod`** at the root. `go build ./...` builds both programs, and
   `go test ./...` runs both suites.
-- **The import rule is Go's own.** A package under `agentbroker/internal/` may import the root's
-  `internal/…`; a root package cannot import anything under `agentbroker/internal/`. So the
-  shared core can only grow at the root, and the agent broker's tree can only shrink. Since Phase 2 the agent broker imports one root package, `internal/vault`.
+- **The direction is the merge's.** Until Phase 5 the agent broker's packages were
+  `agentbroker/internal/`, which Go's `internal` rule let only the agent broker import. Since
+  Phase 5's first step they are `internal/agents/`, so `pam-server` can import them, which is
+  how it comes to serve the agent broker; the shared core still grows in the server's packages,
+  and the agent broker's only shrink as each merges with the server's of the same purpose. The
+  agent broker imports the server's `internal/vault` (Phase 2), `internal/store/pgstore`'s
+  migration runner (Phase 3) and `internal/auth` (Phase 4).
 - **Sixteen packages have the same name in both trees**, and no file is identical: `agentid`,
   `alert`, `api`, `auditchain`, `auth`, `broker`, `cmdguard`, `config`, `k8s`, `logging`, `mcp`,
   `ocsf`, `policy`, `ratelimit`, `store`, `web`. Each phase of the roadmap keeps the stronger of
@@ -334,6 +338,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`; the import direction is the merge's, no longer Go's. |
 | 2026-12-07 | Phase 4 shipped: one identity. |
 | 2026-12-07 | Phase 4, step 4: one sign-in for both consoles. |
 | 2026-12-07 | Phase 4, step 3: one table of people (the server's `users`); 79 and 44 migrations, 30 tables of the agent broker. |
