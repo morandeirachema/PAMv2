@@ -34,6 +34,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -1372,6 +1373,19 @@ func run() error {
 		log.Info("applications may authenticate with OIDC workload tokens", "issuer", cfg.AppOIDCIssuer, "audience", cfg.AppOIDCAudience)
 	}
 
+	// The agent broker, run in this process when its policy file is set
+	// (PAMv2's Phase 5): its configuration first, so that its console can be
+	// mounted on this listener (Phase 7).
+	agentCfg, err := agentBrokerConfig(cfg)
+	if err != nil {
+		return err
+	}
+	var agents *agentsMount
+	var agentsHTTP http.Handler
+	if agentCfg != nil {
+		agents = &agentsMount{}
+		agentsHTTP = agents
+	}
 	handler, err := api.New(st, v, resolver, authn, api.Options{
 		Sessions:                sessions,
 		Live:                    liveHub,
@@ -1454,6 +1468,7 @@ func run() error {
 		Reconfigure:             reconfigure,
 		AuditTrail:              trail,
 		AuditSigners:            trailSigners,
+		AgentBroker:             agentsHTTP,
 		BrokerAuditKey:          brokerAuditKey,
 		BrokerAuditSignKey:      brokerSignKey,
 		AgentBrokerURL:          cfg.AgentBrokerURL,
@@ -1574,10 +1589,6 @@ func run() error {
 	// agentBrokerDone closes when the agent broker, run in this process since
 	// PAMv2's Phase 5, has stopped; at once when it is not run.
 	agentBrokerDone := make(chan struct{})
-	agentCfg, err := agentBrokerConfig(cfg)
-	if err != nil {
-		return err
-	}
 	// The SIEM stream (Phase 35): one over the one trail (PAMv2's Phase 6), set
 	// by the server's settings or by the agent broker's when it runs here.
 	stream, err := oneStream(ctx, cfg, agentCfg, st, alerter, log)
@@ -1594,7 +1605,7 @@ func run() error {
 			return program.Run(ctx, agentCfg, program.Options{
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
-				Trail: trailSigners, SIEM: stream,
+				Trail: trailSigners, SIEM: stream, Mount: agents.set,
 			})
 		}, agentBrokerDone, errc, log)
 	}
@@ -2241,4 +2252,19 @@ func takeOverCursor(ctx context.Context, st store.Store) error {
 		}
 	}
 	return nil
+}
+
+// agentsMount is the agent broker's console and API on this listener (PAMv2's
+// Phase 7), under /agents/: set once program.Run has built them; until then a
+// request for them is answered 503.
+type agentsMount struct{ h atomic.Pointer[http.Handler] }
+
+func (m *agentsMount) set(h http.Handler) { m.h.Store(&h) }
+
+func (m *agentsMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p := m.h.Load(); p != nil {
+		(*p).ServeHTTP(w, r)
+		return
+	}
+	http.Error(w, "the agent broker is starting", http.StatusServiceUnavailable)
 }

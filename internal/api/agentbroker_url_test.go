@@ -44,3 +44,39 @@ func TestMeNamesTheAgentBrokerToAPerson(t *testing.T) {
 		t.Fatalf("an agent broker console nobody configured: %v", got)
 	}
 }
+
+// TestTheAgentBrokerIsMountedHere (PAMv2's Phase 7): with the agent broker's
+// console and API mounted, they answer under /agents/ on this listener, with
+// the prefix stripped, /agents redirects there, /api/me names /agents/ as the
+// console to a person, and the server's own routes are untouched.
+func TestTheAgentBrokerIsMountedHere(t *testing.T) {
+	var seen []string
+	agents := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusTeapot)
+	})
+	srv, _ := newTestServerOpts(t, nil, api.Options{AgentBroker: agents})
+	if code, _ := do(t, srv, http.MethodPost, "/agents/api/targets", testAPIKey, map[string]any{"name": "x"}); code != http.StatusTeapot {
+		t.Fatalf("the agent broker's API under /agents/: %d", code)
+	}
+	if len(seen) != 1 || seen[0] != "POST /api/targets" {
+		t.Fatalf("the prefix is not stripped: %v", seen)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(srv.URL + "/agents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusMovedPermanently || resp.Header.Get("Location") != "/agents/" {
+		t.Fatalf("/agents: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	_, ud := do(t, srv, http.MethodPost, "/api/users", testAPIKey, map[string]any{"username": "pia", "role": "auditor"})
+	tok, _ := jsonMap(t, ud)["token"].(string)
+	if _, pd := do(t, srv, http.MethodGet, "/api/me", tok, nil); jsonMap(t, pd)["agent_broker_url"] != "/agents/" {
+		t.Fatalf("a person is not offered the mounted console: %s", pd)
+	}
+	if code, _ := do(t, srv, http.MethodGet, "/api/targets", testAPIKey, nil); code != http.StatusOK {
+		t.Fatalf("the server's own routes: %d", code)
+	}
+}

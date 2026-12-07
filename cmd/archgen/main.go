@@ -410,7 +410,8 @@ func mermaidType(e ast.Expr) string {
 // --- REST route map -----------------------------------------------------------
 
 var (
-	reRoute = regexp.MustCompile(`s\.mux\.Handle(?:Func)?\("([A-Z]+) ([^"]+)",\s*(.*)$`)
+	// A pattern without a method takes every method: the table says ANY.
+	reRoute = regexp.MustCompile(`s\.mux\.Handle(?:Func)?\("(?:([A-Z]+) )?(/[^"]*)",\s*(.*)$`)
 	reCap   = regexp.MustCompile(`auth\.Cap(\w+)`)
 )
 
@@ -448,6 +449,9 @@ var guardByWrapper = []struct{ needle, label string }{
 	// else runs, the same shape as the token-authenticated guest routes
 	// above.
 	{"slackInteractivity", "Slack request signature (HMAC)"},
+	// The agent broker's console and API, mounted under /agents/ (PAMv2's
+	// Phase 7): every route it serves carries its own authorization.
+	{"s.agentBroker", "the agent broker's own, per route"},
 }
 
 // publicRoutes is the allowlist of routes that genuinely carry NO credential,
@@ -463,6 +467,7 @@ var publicRoutes = map[string]string{
 	"GET /static/xterm.js":                "vendored terminal renderer for the in-portal SSH terminal, a static asset",
 	"GET /approve.html":                   "magic-link approval guest page; the decision itself needs the token",
 	"GET /share.html":                     "session-share guest page; the session itself needs the token",
+	"GET /agents":                         "redirects to /agents/, where the agent broker authenticates every route it serves",
 }
 
 // withRateLimit annotates a real scheme with the throttle wrapped around it, so
@@ -538,6 +543,9 @@ func writeRouteMap(b *strings.Builder, root string) error {
 		m := reRoute.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
 			continue
+		}
+		if m[1] == "" {
+			m[1] = "ANY"
 		}
 		guard, err := routeGuard(m[1], m[2], m[3])
 		if err != nil {

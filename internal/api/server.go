@@ -443,6 +443,11 @@ type Options struct {
 	// PAMv2's Phase 4): /api/me names it to a person, whose console opens it
 	// with their key. Empty offers nothing.
 	AgentBrokerURL string
+	// AgentBroker, when set, is the agent broker's console and API, served
+	// under /agents/ on this listener (PAMv2's Phase 7): pam-server mounts the
+	// agent broker it runs, and /api/me names /agents/ as its console unless
+	// AgentBrokerURL names another.
+	AgentBroker http.Handler
 	// CA (optional) is the Zero Standing Privilege SSH certificate authority
 	// (Phase 22). When set, GET /api/ca/ssh publishes its public key so operators
 	// can install it in a target's TrustedUserCAKeys; nil disables ZSP. It also
@@ -524,20 +529,22 @@ type Server struct {
 	leaseLocks sync.Map
 	// leaseSlots bounds the lease operations that hold the store's lock at once
 	// (leaseConcurrency); made on first use.
-	leaseSlots                                 chan struct{}
-	leaseSlotsOnce                             sync.Once
-	store                                      store.Store
-	vault                                      *vault.Vault
-	resolver                                   *auth.Resolver
-	winrm                                      winrm.Runner
-	recordingDir                               string
-	webAuthn                                   *webauthn.WebAuthn
-	certRemindDays                             int
-	passwordPolicy                             rotate.PasswordPolicy
-	passwordHistoryCount                       int
-	rotatePrevalidate                          bool
-	requireConnectReason                       bool
-	agentBrokerURL                             string
+	leaseSlots           chan struct{}
+	leaseSlotsOnce       sync.Once
+	store                store.Store
+	vault                *vault.Vault
+	resolver             *auth.Resolver
+	winrm                winrm.Runner
+	recordingDir         string
+	webAuthn             *webauthn.WebAuthn
+	certRemindDays       int
+	passwordPolicy       rotate.PasswordPolicy
+	passwordHistoryCount int
+	rotatePrevalidate    bool
+	requireConnectReason bool
+	agentBrokerURL       string
+	// agentBroker is mounted under /agents/ (PAMv2's Phase 7).
+	agentBroker                                http.Handler
 	secretVersions                             int
 	credentialFileMaxKB                        int
 	extensionTokenTTL                          time.Duration
@@ -843,6 +850,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		rotatePrevalidate:    opts.RotatePrevalidate,
 		requireConnectReason: opts.RequireConnectReason,
 		agentBrokerURL:       opts.AgentBrokerURL,
+		agentBroker:          opts.AgentBroker,
 		secretVersions:       opts.SecretVersions,
 		credentialFileMaxKB:  opts.CredentialFileMaxKB,
 		extensionTokenTTL:    opts.ExtensionTokenTTL,
@@ -967,6 +975,9 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 	}
 	if s.signers = opts.AuditSigners; s.signers == nil && s.trail != nil {
 		s.signers = TrailSigners(s.trail, st, v)
+	}
+	if s.agentBroker != nil && s.agentBrokerURL == "" {
+		s.agentBrokerURL = "/agents/"
 	}
 	s.routes()
 	s.handler = s.withAccessLog(s.withSourceAllowlist(s.withSecurityHeaders(s.mux)))
