@@ -10,10 +10,11 @@ import (
 )
 
 // OwnPeople is this program's own people as the server's resolver reads
-// people (PAMv2's Phase 4): each a users row with a token, active and
-// unrestricted, in one of the three roles this program provisions, and no
-// login sessions, which are the server's sign-in's. It is the directory
-// until the two tables of people are one.
+// people (PAMv2's Phase 4): each a users row with a token and its expiry,
+// active and unrestricted, in one of the three roles this program
+// provisions, and no login sessions, which are the server's sign-in's. It is
+// the directory of the in-memory store; on PostgreSQL the people are the
+// server's, read through the server's store.
 func OwnPeople(users store.UserStore) serverauth.Directory { return ownPeople{users} }
 
 type ownPeople struct{ users store.UserStore }
@@ -55,6 +56,6 @@ func asServerUser(u *store.User) (*serverstore.User, error) {
 	}
 	return &serverstore.User{
 		ID: u.ID, Username: u.Username, Role: u.Role, Groups: u.Groups,
-		TokenHash: u.TokenHash, CreatedAt: u.CreatedAt, Active: true,
+		TokenHash: u.TokenHash, TokenExpiresAt: u.TokenExpiresAt, CreatedAt: u.CreatedAt, Active: true,
 	}, nil
 }

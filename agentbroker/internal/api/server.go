@@ -107,6 +107,10 @@ type Options struct {
 	// certificate's fingerprint; with it, a person whose row binds a device
 	// is refused from any other (PAMv2's Phase 4). Empty checks no device.
 	DeviceHeader string
+	// UserTokenTTL is how long a person's token works from when it is issued
+	// or rotated here: the server's PAM_USER_TOKEN_TTL_HOURS (PAMv2's Phase
+	// 4). Zero never expires.
+	UserTokenTTL time.Duration
 	// BudgetPerDay caps executed + collected calls per agent per rolling day
 	// (0 = off), counted from the chain.
 	BudgetPerDay int

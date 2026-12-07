@@ -555,8 +555,15 @@ func cloneUser(u store.User) store.User {
 	if u.Groups != nil {
 		u.Groups = append([]string(nil), u.Groups...)
 	}
+	if u.TokenExpiresAt != nil {
+		t := *u.TokenExpiresAt
+		u.TokenExpiresAt = &t
+	}
 	return u
 }
+
+// EndSessions ends none: the in-memory store keeps no sign-in sessions.
+func (m *Memstore) EndSessions(context.Context, string) (int, error) { return 0, nil }
 
 // --- audit ---
 
@@ -1073,14 +1080,14 @@ func (m *Memstore) SetAgentKeyToken(_ context.Context, id int64, tokenHash strin
 	return nil
 }
 
-func (m *Memstore) SetUserToken(_ context.Context, id int64, tokenHash string) error {
+func (m *Memstore) SetUserToken(_ context.Context, id int64, tokenHash string, expiresAt *time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[id]
 	if !ok {
 		return store.ErrNotFound
 	}
-	u.TokenHash = tokenHash
-	m.users[id] = u
+	u.TokenHash, u.TokenExpiresAt = tokenHash, expiresAt
+	m.users[id] = cloneUser(u)
 	return nil
 }

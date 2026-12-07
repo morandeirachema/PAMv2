@@ -53,6 +53,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec"
+	serverpg "github.com/morandeirachema/pamv2/internal/store/pgstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -73,6 +74,9 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit 0 if healthy")
 	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
 	checkpolicy := flag.String("checkpolicy", "", "validate a policy file with the server's loader and exit (0 = ok)")
+	mergePeople := flag.Bool("merge-people", false, "show who gains what when the agent broker's people join the server's (PAMv2 Phase 4); with -confirm, move them; then exit")
+	sameNames := flag.String("same", "", "with -merge-people: names both programs hold that are one person, comma-separated")
+	confirmDigest := flag.String("confirm", "", "with -merge-people: the digest of the plan you read; moves the people")
 	doRewrap := flag.Bool("rewrap", false, "re-seal every vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export) offline and exit (0 = verified)")
 	var vx verifyExportArgs
@@ -107,6 +111,10 @@ func main() {
 		}
 	case *doRewrap:
 		if err := runRewrap(); err != nil {
+			fatal(err)
+		}
+	case *mergePeople:
+		if err := runMergePeople(*sameNames, *confirmDigest, os.Stdout); err != nil {
 			fatal(err)
 		}
 	case *healthcheck:
@@ -253,6 +261,20 @@ func run() error {
 	}
 
 	resolver := auth.NewResolver(cfg.APIKey, st)
+	// People are the server's (PAMv2's Phase 4): on PostgreSQL a key resolves
+	// through the server's store, its people, sign-in sessions and custom
+	// profiles, so a lock, a deactivation, an expiry or an allowlist placed on
+	// a person holds here as in the server. In memory they are this program's.
+	if cfg.DatabaseURL != "memory" {
+		octx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		people, err := serverpg.Open(octx, cfg.DatabaseURL)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("the server's people: %w", err)
+		}
+		defer people.Close()
+		resolver.Over(people, people)
+	}
 	if cfg.APIKeyMode == auth.BootstrapModeOnly {
 		// The bootstrap key mints the first administrator and then stops
 		// working (Phase 29); PAM_API_KEY_MODE=always keeps the old behaviour.
@@ -261,7 +283,7 @@ func run() error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader}
+	opts := api.Options{Version: buildInfo(), SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
 	} else {

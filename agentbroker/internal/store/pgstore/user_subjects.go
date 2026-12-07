@@ -25,8 +25,8 @@ func (s *Store) UnbindUserSubject(ctx context.Context, userID, id int64) error {
 }
 
 func (s *Store) UserBySubject(ctx context.Context, issuer, subject string) (*store.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `SELECT u.id, u.username, u.role, u.groups, u.token_hash, u.created_at
-		FROM user_subjects b JOIN users u ON u.id = b.user_id WHERE b.issuer = $1 AND b.subject = $2`, issuer, subject))
+	return scanUser(s.pool.QueryRow(ctx, `SELECT u.id, u.username, u.role, u.groups, u.token_hash, u.created_at, u.token_expires_at
+		FROM user_subjects b JOIN public.users u ON u.id = b.user_id WHERE b.issuer = $1 AND b.subject = $2`, issuer, subject))
 }
 
 func (s *Store) ListUserSubjects(ctx context.Context) ([]store.UserSubject, error) {
@@ -116,7 +116,7 @@ func (s *Store) RestoreUserSubject(ctx context.Context, p store.Proof) error {
 
 func (s *Store) ProvenAt(ctx context.Context, username, issuer string) (time.Time, error) {
 	var at *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT max(b.proven_at) FROM user_subjects b JOIN users u ON u.id = b.user_id WHERE u.username = $1 AND b.issuer = $2 AND b.proven_at IS NOT NULL`,
+	err := s.pool.QueryRow(ctx, `SELECT max(b.proven_at) FROM user_subjects b JOIN public.users u ON u.id = b.user_id WHERE u.username = $1 AND b.issuer = $2 AND b.proven_at IS NOT NULL`,
 		username, issuer).Scan(&at)
 	if err != nil {
 		return time.Time{}, err

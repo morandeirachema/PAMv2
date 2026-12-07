@@ -99,8 +99,11 @@ func TestResolver(t *testing.T) {
 	if err != nil || p.Role != RoleApprover || p.Name != "alice" {
 		t.Fatalf("user token: %+v %v", p, err)
 	}
-	groups := ApproverNames(p)
-	if len(groups) != 3 || groups[2] != "sre-oncall" {
+	// A rule's approvers: admits roles and groups, never a person's name
+	// (PAMv2's Phase 4, the server's rule): a name lives where someone who
+	// manages people can create it.
+	groups := p.ApproverGroups()
+	if !slices.Equal(groups, []string{"approver", "sre-oncall"}) {
 		t.Fatalf("approver groups: %v", groups)
 	}
 	for _, bad := range []string{"", "nope", "bootstrap-key-012345678"} {
@@ -164,8 +167,8 @@ func TestResolverIsTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var _ *serverauth.Principal = p
-	if p.Role != RoleApprover || !p.Can(CapApprove) || p.Can(CapManageAgents) || !slices.Equal(ApproverNames(p), []string{"ada", "approver", "sre"}) {
-		t.Fatalf("own person: %+v, approver names %v", p, ApproverNames(p))
+	if p.Role != RoleApprover || !p.Can(CapApprove) || p.Can(CapManageAgents) || !slices.Equal(p.ApproverGroups(), []string{"approver", "sre"}) {
+		t.Fatalf("own person: %+v, approver groups %v", p, p.ApproverGroups())
 	}
 
 	// The server's people, as Over reads them.

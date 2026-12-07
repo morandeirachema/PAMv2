@@ -2133,6 +2133,18 @@ func RunStoreContract(t *testing.T, st store.Store) {
 	}
 
 	// --- users ---
+	// A person's approver groups round-trip on their row (PAMv2's Phase 4);
+	// one created with none reads back none.
+	grouped := &store.User{Username: "u-grouped", Role: "approver", Groups: []string{"sre", "dba"}, TokenHash: "tokhash-grouped"}
+	if err := st.CreateUser(ctx, grouped); err != nil {
+		t.Fatalf("CreateUser with groups: %v", err)
+	}
+	if got, err := st.GetUserByTokenHash(ctx, "tokhash-grouped"); err != nil || len(got.Groups) != 2 || got.Groups[0] != "sre" || got.Groups[1] != "dba" {
+		t.Fatalf("groups did not round-trip: %+v %v", got, err)
+	}
+	if err := st.DeleteUser(ctx, grouped.ID); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
 	u := &store.User{Username: "u1", Role: "admin", TokenHash: "tokhash1"}
 	if err := st.CreateUser(ctx, u); err != nil {
 		t.Fatalf("CreateUser: %v", err)
