@@ -131,7 +131,7 @@ message naming the variable.
 | `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
 | `PAM_MCP_ADDR` | *(empty)* | Separate listener for the agent front door `/mcp`; `off` disables it |
 | `PAM_DATABASE_URL` | — | `postgres://…` (migrated at start), or `memory` for demos and tests |
-| `PAM_DATABASE_SCHEMA` | *(empty)* | A PostgreSQL schema for every table, created if it is missing: with it the agent broker can share the server's database (§12). Empty: the database's default schema |
+| `PAM_DATABASE_SCHEMA` | `broker` | The PostgreSQL schema every table lives in, created if it is missing, so the agent broker can share the server's database (§12). Never `public`, where the tables both programs will share go |
 | `PAM_MASTER_KEY` | — | The local KEK's key, from `-genkey`; required while `PAM_KEK_PROVIDER` is `local`. With another provider it only opens the `v1:` tokens sealed before PAMv2's Phase 2, until `-rewrap` converts them. Back it up separately from the database |
 | `PAM_KEK_PROVIDER` | `local` | Where the vault's root key lives: `local` (`PAM_MASTER_KEY`), `vault-transit`, `aws-kms`, or `pkcs11` (a build tagged `pkcs11`, which the published image is not). The server's setting, with the same `PAM_KEK_*` options |
 | `PAM_KEK_TRANSIT_ADDR`, `PAM_KEK_TRANSIT_TOKEN`, `PAM_KEK_TRANSIT_KEY` | — | HashiCorp Vault Transit: its address, a token allowed to encrypt and decrypt with the key, and the key's name |
@@ -3569,12 +3569,15 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 ## 12. Operations
 
-- **Sharing the server's database.** With `PAM_DATABASE_SCHEMA=broker` and the server's
-  `PAM_DATABASE_URL`, every agent broker table lives in the schema `broker` of the server's
-  database, and both programs run against one database, one backup and one connection string.
-  The two keep separate tables, keys and migration histories until PAMv2's Phase 3 merges them.
-  Moving an existing database in is a dump and a restore (`deploy/UPGRADING.md` in the
-  repository).
+- **Its own schema, and sharing the server's database.** Every agent broker table lives in the
+  schema `broker` (or the one `PAM_DATABASE_SCHEMA` names). A database written before PAMv2's
+  Phase 3 has them in the default schema until the first start moves them, rows and migration
+  history with them, in one transaction; the database role needs the right to create a schema,
+  which a database's owner has. Pointed at the server's database, both programs run against one
+  database, one backup and one connection string, and keep separate tables, keys and migration
+  histories until Phase 3 merges them. Moving an existing database in is one `pg_dump
+  --schema=broker` into `pg_restore` (`deploy/UPGRADING.md` in the repository). A query that
+  reads these tables directly names the schema (`broker.audit_events`).
 - **Backups.** The database and `PAM_MASTER_KEY` are backed up **separately**; a dump without
   the key yields ciphertext only. Losing the key loses every credential.
 - **The bootstrap key is bootstrap only.** With `PAM_API_KEY_MODE=bootstrap` (the default
@@ -3750,6 +3753,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 2: every table in the schema `broker`; a database written before moves there on the first start. |
 | 2026-12-07 | Phase 3, step 1: `PAM_DATABASE_SCHEMA`, and sharing the server's database (§12). |
 | 2026-12-07 | Phase 2: the vault is the server's. The `PAM_KEK_*` settings, `-rewrap` converting `v1:` tokens and rotating from `PAM_NEW_KEK_*`, and the start-up error's new words. |
 | 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. §7: replace a watched file whole, or a re-read can catch it half-written. |

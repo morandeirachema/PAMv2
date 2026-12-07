@@ -196,12 +196,15 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    string before any table is merged. An agent broker database moves in with `pg_dump` and
    `pg_restore` ([upgrade note](deploy/UPGRADING.md#phase-3-step-1-one-database)); CI's `broker-pgstore` job runs both programs
    against one database (`TestBothProgramsInOneDatabase`).
-2. **The agent broker's tables leave the default schema.** The shared tables will live where
-   the server's do, in the default schema, and a database with only the agent broker in it
-   would collide there on `targets` and the six other names both define. So the agent broker's
-   own tables move to a schema of their own, `broker` unless `PAM_DATABASE_SCHEMA` names
-   another: a database that still has them in the default schema moves them on the first start,
-   in one transaction, before anything else runs. A server's tables never move.
+2. **The agent broker's tables leave the default schema** (done, 2026-12-07). The shared
+   tables will live where the server's do, in the default schema, and a database with only the
+   agent broker in it would collide there on `targets` and the six other names both define. So
+   the agent broker's own tables live in a schema of their own, `broker` unless
+   `PAM_DATABASE_SCHEMA` names another (never `public`): a database that still has them in the
+   default schema moves them on the first start, rows and history with them, in one transaction,
+   before anything else runs ([upgrade note](deploy/UPGRADING.md#phase-3-step-2-the-agent-brokers-own-schema)). A server's tables never move.
+   `TestTablesLeaveTheDefaultSchema` moves such a database and then migrates the server beside
+   it; `TestBrokerTablesAreTheMigrations` holds the list of tables moved to the migrations.
 3. **One KEK, and the first shared table: `key_material`.** From here a table holds rows both
    programs sealed. Both build the AAD the same way (`keymaterial:<name>`,
    `target:<id>/cred:<id>`), so with one KEK each can open the other's rows, and each refuses
@@ -332,6 +335,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3, step 2: the agent broker's tables leave the default schema.** They live in `broker`; a database written before moves them on the first start. |
 | 2026-12-07 | **Phase 3's plan, refined after step 1.** The agent broker's tables leave the default schema before any table is shared (a database with only them would collide with the server's on seven names), and the first shared table, `key_material`, comes with one KEK: both programs build the same AADs. |
 | 2026-12-07 | **Phase 3, step 1: one database, two schemas.** `PAM_DATABASE_SCHEMA` puts the agent broker in a schema of the server's database; CI runs both programs against one. |
 | 2026-12-07 | **Phase 3, planned in steps.** One database with two schemas first, then one KEK, then the eight shared tables one at a time, the rest of the agent broker's tables, and the two old databases' migrations; measured from both schemas as they are. |

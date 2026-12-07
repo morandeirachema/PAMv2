@@ -12,6 +12,26 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 3, step 2: the agent broker's own schema (2026-12-07)
+
+**Changed**
+
+- **The agent broker's tables live in the schema `broker`**, or the one `PAM_DATABASE_SCHEMA`
+  names, which can no longer be `public`: the tables both programs will share go there. A
+  database written before keeps them in the default schema until the first start moves them,
+  rows and migration history with them, in one transaction before anything else runs. The
+  agent broker's database role needs the right to create a schema, which a database's owner
+  has ([deploy/UPGRADING.md](deploy/UPGRADING.md#phase-3-step-2-the-agent-brokers-own-schema)).
+- Moving an agent broker database into the server's is now one `pg_dump --schema=broker`
+  piped into `pg_restore`, once the agent broker has started on this release.
+
+**Added**
+
+- `TestTablesLeaveTheDefaultSchema` (in CI's `broker-pgstore` job) builds a database as it was
+  before, starts the agent broker on it, checks that every table, row and migration moved, and
+  migrates the server into the freed default schema; `TestBrokerTablesAreTheMigrations` holds the
+  list of tables moved to what the migrations create.
+
 ### Phase 3, step 1: one database, two schemas (2026-12-07)
 
 **Added**
