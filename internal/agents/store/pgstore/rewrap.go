@@ -30,31 +30,35 @@ func (s *Store) Rewrap(ctx context.Context, fn func(item store.RewrapItem) (stri
 		return tok, tok != item.Token, nil
 	}
 
-	rows, err := tx.Query(ctx, `SELECT id, target_id, secret_enc FROM credentials ORDER BY id FOR UPDATE`)
-	if err != nil {
-		return err
-	}
-	creds, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RewrapItem, error) {
-		it := store.RewrapItem{Kind: store.RewrapCredential}
-		err := r.Scan(&it.ID, &it.TargetID, &it.Token)
-		return it, err
-	})
-	if err != nil {
-		return err
-	}
-	for _, it := range creds {
-		tok, changed, err := visit(it)
+	// Once the inventory moved (PAMv2's Phase 5) the credentials are the
+	// server's, and inventory.Over walks them there.
+	if !s.elsewhere.Load() {
+		rows, err := tx.Query(ctx, `SELECT id, target_id, secret_enc FROM credentials ORDER BY id FOR UPDATE`)
 		if err != nil {
 			return err
 		}
-		if changed {
-			if _, err := tx.Exec(ctx, `UPDATE credentials SET secret_enc = $2 WHERE id = $1`, it.ID, tok); err != nil {
+		creds, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.RewrapItem, error) {
+			it := store.RewrapItem{Kind: store.RewrapCredential}
+			err := r.Scan(&it.ID, &it.TargetID, &it.Token)
+			return it, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, it := range creds {
+			tok, changed, err := visit(it)
+			if err != nil {
 				return err
+			}
+			if changed {
+				if _, err := tx.Exec(ctx, `UPDATE credentials SET secret_enc = $2 WHERE id = $1`, it.ID, tok); err != nil {
+					return err
+				}
 			}
 		}
 	}
 
-	rows, err = tx.Query(ctx, `SELECT name, value FROM public.key_material ORDER BY name FOR UPDATE`)
+	rows, err := tx.Query(ctx, `SELECT name, value FROM public.key_material ORDER BY name FOR UPDATE`)
 	if err != nil {
 		return err
 	}
@@ -152,7 +156,8 @@ func (s *Store) VaultTokens(ctx context.Context, fn func(item store.RewrapItem) 
 		return fn(it)
 	}
 	var lastID int64
-	for {
+	// Once the inventory moved the credentials are the server's: inventory.Over visits them.
+	for !s.elsewhere.Load() {
 		rows, err := s.pool.Query(ctx, `SELECT id, target_id, secret_enc FROM credentials WHERE id > $1 ORDER BY id LIMIT $2`, lastID, page)
 		if err != nil {
 			return err

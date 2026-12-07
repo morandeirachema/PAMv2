@@ -79,8 +79,15 @@ func TestTheAgentDoorKeepsTheServersGates(t *testing.T) {
 	if ok, err := door.Reaches(ctx, "bot", "win-door"); err != nil || !ok {
 		t.Fatalf("a granted target: %v %v", ok, err)
 	}
-	if listed, err := door.Targets(ctx, "bot"); err != nil || len(listed) != 1 || listed[0]["name"] != "win-door" || listed[0]["kind"] != "winrm" {
-		t.Fatalf("the targets listed for the agent: %v %v", listed, err)
+	// The ids the agent broker's tools may open, and list.
+	if ids, err := door.AdmitIDs(ctx, "bot", "win-door", ""); err != nil || len(ids) != 1 {
+		t.Fatalf("the credentials admitted for the agent: %v %v", ids, err)
+	}
+	if ids, err := door.UsableIDs(ctx, "bot", "win-door"); err != nil || len(ids) != 1 {
+		t.Fatalf("the credentials the agent's grants cover: %v %v", ids, err)
+	}
+	if ids, err := door.UsableIDs(ctx, "other-bot", "win-door"); err != nil || len(ids) != 0 {
+		t.Fatalf("the credentials another agent's grants cover: %v %v", ids, err)
 	}
 	if ok, err := door.Reaches(ctx, "other-bot", "win-door"); err != nil || ok {
 		t.Fatalf("another agent's grant: %v %v", ok, err)

@@ -84,7 +84,7 @@ func (s *Server) k8sOpen(ctx context.Context, p *auth.Principal, tool string, ar
 		s.alert(ctx, store.ActionK8sBlocked, p.Name, fmt.Sprintf("agent %s on %s: %s in namespace %s", p.Name, target.Name, tool, broker.Field(namespace, 64)))
 		return nil, nil, fmt.Errorf("namespace %s is outside this agent's grant on %s", namespace, target.Name)
 	}
-	cred, err := s.k8sCredential(ctx, target.ID, username)
+	cred, err := s.k8sCredential(ctx, p.Name, target, username)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,8 +112,8 @@ func (s *Server) k8sOpen(ctx context.Context, p *auth.Principal, tool string, ar
 // k8sCredential chooses the service-account token: the one named by username,
 // or the target's only one. Several and no username is a refusal, not a
 // guess — which RBAC a call runs under is a policy matter.
-func (s *Server) k8sCredential(ctx context.Context, targetID int64, username string) (*store.Credential, error) {
-	creds, err := s.store.ListCredentials(ctx, targetID)
+func (s *Server) k8sCredential(ctx context.Context, agent string, target *store.Target, username string) (*store.Credential, error) {
+	creds, err := s.usableCredentials(ctx, agent, target)
 	if err != nil {
 		return nil, fmt.Errorf("inventory unavailable: %w", err)
 	}

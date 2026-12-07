@@ -162,7 +162,7 @@ func (s *Server) pickLogin(creds []store.Credential, u userRef) *store.Credentia
 // or for a user who has not consented, is refused before anything is opened,
 // and another user's connection is never a fallback.
 func (s *Server) injectedHeaderFor(ctx context.Context, t *store.Target, user userRef) (http.Header, *redactor, error) {
-	creds, err := s.store.ListCredentials(ctx, t.ID)
+	creds, err := s.callerCredentials(ctx, t)
 	if err != nil {
 		return nil, nil, fmt.Errorf("inventory unavailable: %w", err)
 	}

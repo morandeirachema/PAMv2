@@ -107,3 +107,29 @@ func nonNilStrings(s []string) []string {
 	}
 	return s
 }
+
+// ListAgentGrants reads the agents' grants, of one target or of all.
+func (s *PGStore) ListAgentGrants(ctx context.Context, targetID int64) ([]store.TargetGrant, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id, rights,
+		        justification, namespaces, last_used_at, created_at
+		   FROM target_grants WHERE subject_type = $1 AND ($2::bigint = 0 OR target_id = $2::bigint) ORDER BY id`,
+		store.GrantSubjectAgent, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.TargetGrant, error) {
+		var g store.TargetGrant
+		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.CreatedBy, &g.ExpiresAt, &g.TimeFrame, &g.CredentialID, &g.Rights,
+			&g.Justification, &g.Namespaces, &g.LastUsedAt, &g.CreatedAt)
+		if len(g.Namespaces) == 0 {
+			g.Namespaces = nil
+		}
+		return g, err
+	})
+}
+
+// DeleteAgentGrant is one DELETE held to agents' grants.
+func (s *PGStore) DeleteAgentGrant(ctx context.Context, id int64) error {
+	return execExpectingRow(ctx, s.pool, `DELETE FROM target_grants WHERE id = $1 AND subject_type = $2`, id, store.GrantSubjectAgent)
+}

@@ -142,3 +142,22 @@ func (m *Memstore) DeleteAgentGrants(_ context.Context, targetID int64, agent st
 	}
 	return n, nil
 }
+
+// ListAgentGrants returns the agents' grants, of one target or of all.
+func (m *Memstore) ListAgentGrants(_ context.Context, targetID int64) ([]store.TargetGrant, error) {
+	return listRows(m, m.grants, func(g store.TargetGrant) int64 { return g.ID },
+		func(g store.TargetGrant) bool {
+			return g.SubjectType == store.GrantSubjectAgent && (targetID == 0 || g.TargetID == targetID)
+		}), nil
+}
+
+// DeleteAgentGrant removes an agent's grant by id.
+func (m *Memstore) DeleteAgentGrant(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if g, ok := m.grants[id]; !ok || g.SubjectType != store.GrantSubjectAgent {
+		return store.ErrNotFound
+	}
+	delete(m.grants, id)
+	return nil
+}

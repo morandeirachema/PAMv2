@@ -77,6 +77,12 @@ func TestRotateVaultKEK(t *testing.T) {
 	if err := st.UpdateCredentialSecretEnc(ctx, cred.ID, credEnc); err != nil {
 		t.Fatal(err)
 	}
+	// An OAuth login nobody completed holds no secret yet (the agent broker's,
+	// since PAMv2's Phase 5): the rotation passes over it.
+	pending := &store.Credential{TargetID: target.ID, Username: "svc", SecretType: "oauth_login", ForUser: "carol"}
+	if err := st.CreateCredential(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
 	mfaEnc, _ := from.Encrypt(ctx, "TOTPSECRET", store.MFAAAD("alice"))
 	if err := st.UpsertMFAEnrollment(ctx, &store.MFAEnrollment{Username: "alice", SecretEnc: mfaEnc, Confirmed: true}); err != nil {
 		t.Fatal(err)
