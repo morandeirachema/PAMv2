@@ -580,7 +580,7 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
    person is routine activity, as the server wrote it down, not a finding. The source scans that
    hold the mapping to the code (`TestFindingExactActionsAreEmittable`,
    `TestRefusalShapedActionsAreClassified`) read both trees.
-3. **One trail** (re-planned from the code, 2026-12-07). The server's primary trail is chained
+3. **One trail** (re-planned from the code, 2026-12-07; done, 2026-12-07). The server's primary trail is chained
    only when `PAM_AUDIT_HMAC_KEY` is set, under its own encoding (length-prefixed actor, action
    and detail, `store.AuditMAC`), and its head is a `legacy` checkpoint; the agent broker's rows
    are in two tables (`audit_events`, unchained, and `chain_events`, chained), which eleven of its
@@ -626,9 +626,21 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       (`auditchain.Joins`), and so does the pack after one that ends before it. The server's store
       gained the agent broker's reads (`TrailReadStore`: the chain's walk, runs, counts, a window,
       the backlog). Until step 4 both programs' SIEM exports read the one trail.
-   c. **The intent before the action.** Every path of the server's that opens a secret or a
+   c. **The intent before the action** (done, 2026-12-07). Every path of the server's that opens a secret or a
       session writes its record first and does not act if it cannot, as the agent broker's calls
-      do; the paths that do not yet are listed and changed, each with a test.
+      do; the paths that do not yet are listed and changed, each with a test. Already so: every
+      proxy's session start (before a secret is opened or a certificate minted), every vault open
+      in the API (`TestVaultOpensAreRecordedFirst`), every delivery, a shared session's join, a
+      graphical watch, a recording's playback. Changed, each with a test in an
+      `intent_first_test.go`, the record now first and the action refused without it: an operator
+      certificate (`ssh.cert_issued`, before it leaves), a watch of a text session
+      (`session.monitor`, before a frame leaves), a request under the break-glass key
+      (`breakglass.access`, 503 without it), an SSH `exec` through the proxy (`ssh.exec`, not
+      forwarded without it), each SQL statement in both database proxies (`db.query`; without it
+      the statement is not forwarded and the session ends), each WinRM command through the proxy
+      (`credential.use`, `op:winrm`, as the REST endpoint writes it; before, the command ran and
+      only its output was withheld), and `-rotate-kek` (`vault.kek_rotation_started` before any
+      secret is opened; its rows are the one trail's, where until now they were unchained).
 4. **One stream and one export.** One stream to a SIEM over the one trail, with both programs'
    formats (OCSF, JSON, CEF, LEEF) and transports, from one replica after one cursor; and one
    export, a scoped slice that is also a signed pack, verified offline. Of each two copies of a
@@ -713,6 +725,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3c: the intent before the action on the server's paths; step 3, one trail, done. |
 | 2026-12-07 | Phase 6, step 3b done: the agent broker's rows are the one trail's in `pam-server` (`trail.Open`, `trail.Over`, the joining row); its readers read its own tables, then the trail. |
 | 2026-12-07 | Phase 6, step 3b, first part: one signer. `auditchain.Signers` keeps both programs' chains signing under the agent broker's lineage; the server's head answers it. |
 | 2026-12-07 | Phase 6, step 3a: the server's trail is chained always with the library (migration `0081`, `TrailStore`, `OpenTrail`), under keys both programs share. |
