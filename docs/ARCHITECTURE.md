@@ -163,9 +163,11 @@ flowchart TB
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
 | **Deploys as** | Docker, Kubernetes (manifests, Helm, Terraform, Flux), a virtual appliance | Docker, Kubernetes (manifests) |
 
-The two programs do not call each other. Since Phase 2 the agent broker imports one root
-package, the vault; since Phase 3's first step they can share one PostgreSQL database, each in
-its own schema, but not its tables.
+The two programs do not call each other. Since Phase 2 they share the vault, since Phase 3 one
+PostgreSQL database (each its own schema, and the tables both use) and since Phase 4 one table
+of people and one sign-in. Since Phase 5's second step `pam-server` can run the agent broker in
+its own process, on a listener of its own, when the agent broker's policy file is set: one
+process, still two programs' code, until the server's broker gives way.
 
 ## 5. Two requests, side by side
 
@@ -338,6 +340,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 2: `pam-server` can run the agent broker in its own process. |
 | 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`; the import direction is the merge's, no longer Go's. |
 | 2026-12-07 | Phase 4 shipped: one identity. |
 | 2026-12-07 | Phase 4, step 4: one sign-in for both consoles. |

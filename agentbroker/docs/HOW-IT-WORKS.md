@@ -69,7 +69,8 @@ are written on the standard library.
 
 | Package | What it is |
 |---|---|
-| `cmd/pam-broker` | `main.go` wires everything in order; `custody.go` keeps the chain keys; `rewrap.go`, `verifyexport.go`, `checkpolicy.go` are the offline commands |
+| `cmd/pam-broker` | the flags; `verifyexport.go`, `checkpolicy.go`, `merge_people.go` are offline commands |
+| `program` | `Run` wires everything in order (pam-broker's, and pam-server's since PAMv2's Phase 5); `custody.go` keeps the chain keys; `rewrap.go` is `-rewrap` and the start-up vault check |
 | `config` | every `PAM_*` variable, parsed strictly, cross-checked before anything listens |
 | `vault` | envelope encryption of every secret at rest |
 | `store` | the persistence contract; `memstore` (tests, demo) and `pgstore` (PostgreSQL) implement it; `storetest` is the suite both must pass |
@@ -104,7 +105,7 @@ The routes are registered on two separate `http.ServeMux` values (`api.Server.mu
 
 ## 3. Start-up: what happens before it listens
 
-`run()` in `cmd/pam-broker/main.go`. The order is the design: each step refuses to continue rather
+`Run` in `internal/agents/program/program.go`. The order is the design: each step refuses to continue rather
 than start degraded.
 
 1. **Configuration.** `config.Load` reads the environment. A boolean must be `true|false|1|0`; an
@@ -119,7 +120,7 @@ than start degraded.
 4. **Vault check.** `startupVaultCheck` walks every vault token the store holds (credentials,
    keys in custody, sealed outcomes, retained results) and opens each under the master key. One
    that does not open refuses the start: a credential that would fail the moment an agent needs
-   it fails now instead (`cmd/pam-broker/rewrap.go`).
+   it fails now instead (`internal/agents/program/rewrap.go`).
 5. **Humans.** `auth.NewResolver` over the bootstrap key and the user table.
 6. **Policy.** `policy.LoadFile`. A file that does not load, or holds no rule, refuses the start.
 7. **Chain keys.** `loadChainKeys` (`custody.go`) reads the chain's HMAC key and the head signer's
@@ -582,7 +583,7 @@ chain rows (`pdp:permit pdp_request:"…"`). `DecideAt` asks nobody.
 
 ## 8. The vault: how a secret is held
 
-`../internal/vault`, the server's vault, since PAMv2's Phase 2. Envelope encryption:
+`internal/vault`, the server's vault, since PAMv2's Phase 2. Envelope encryption:
 
 ```
 plaintext ──AES-256-GCM(DEK, random nonce, AAD)──▶ ciphertext
@@ -1523,14 +1524,14 @@ In this order, about a dozen files carry the whole mechanism:
 
 | To understand | Read |
 |---|---|
-| How it is wired | `cmd/pam-broker/main.go` (`run`), `cmd/pam-broker/custody.go` |
+| How it is wired | `internal/agents/program/program.go` (`Run`), `internal/agents/program/custody.go` |
 | The front door | `internal/agents/api/mcp_handlers.go`, `internal/agents/mcp/session.go` |
 | The decision loop | `internal/agents/broker/broker.go` (`ProcessCall`, `execute`, `finish`) |
 | Approval | `internal/agents/broker/park.go` (`park`, `Decide`, `Resume`), `internal/agents/api/tool_parked.go` |
 | The stops | `internal/agents/api/killswitch.go`, `internal/agents/api/target_stop.go` |
 | Policy | `internal/agents/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
 | Identity | `internal/agents/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/agents/auth/auth.go`; a proof by sign-in: `internal/agents/api/signin.go`, `internal/agents/signin/signin.go` |
-| The vault | `../internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
+| The vault | `internal/vault/vault.go` (the server's), `internal/agents/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
 | The record | `internal/agents/auditchain/auditchain.go`, `internal/agents/store/actions.go` |
 | One tool, start to finish | `internal/agents/api/tool_ssh.go`, then `internal/agents/sshexec/sshexec.go` |
 | The gateway | `internal/agents/api/upstream.go`, `internal/agents/api/oauth_login.go` |
@@ -1546,6 +1547,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program`, which pam-server runs too. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: four-eyes reads the server's sign-ins. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: `approvers:` admits roles and groups. |
