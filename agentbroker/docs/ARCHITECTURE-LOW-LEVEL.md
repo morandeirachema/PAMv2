@@ -135,8 +135,10 @@ database written before step 2 out of `public` (its 33 tables, `brokerTables`, a
 `schema_migrations`, in one transaction, when `public.chain_events` exists and the schema's does
 not), then the schema is created; every pooled connection's `search_path` is that schema alone,
 and `ValidSchema` takes only a plain lower-case name that is neither `public` nor PostgreSQL's
-own. Between the two, still under the lock, the server's migrations run (`serverpg.Migrate`),
-so the tables both programs share exist in `public`: key material is read and written there
+own. Then, still under the lock, the server's runner applies both programs' migrations as two
+tracks of one history (`serverpg.MigrateTracks`, `brokerTrack`: this program's applied in its
+schema and recorded under `broker/`, the history it kept in its schema adopted), the server's
+first, so the tables both programs share exist in `public`: key material is read and written there
 (`public.key_material`, migration `0052` moved the agent broker's rows; the re-wrap walk and
 `VaultTokens` cover the server's keys too), and so are settings (`public.settings`, migration
 `0053`; the server reads only `PAM_*` keys as configuration);
@@ -2852,6 +2854,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts)
 - `main.TestADatabaseFromBeforePhase2` and its `Postgres` twin (a store as the agent broker left it, every token `v1:`, starts and hands back its custody keys; `-rewrap` converts all five in one walk; a `v2:`-only vault then opens everything; a second run keeps it), `main.TestRewrapRotatesFromV1`, `main.TestRewrapRefusesTheOldVariable`
 - `pgstore.TestSettingsAreShared` (the runtime state moves into the server's table, swaps there, and the server's `ApplyOverrides` ignores it), `pgstore.TestASharedNameStopsTheMove` (a key both programs hold stops the move with its name and moves nothing; the agent broker's side seeded with plain SQL in its schema, as `OpenLegacyIn` left it)
+- `pgstore.TestOneMigrationHistory` (a shared database as step 1 left it: its own history adopted under `broker/`, versions and dates kept, its table dropped; a second start of either program adds nothing), `pgstore.TestOneMigrationHistoryFromScratch`
 - `pgstore.TestKeyMaterialIsShared` (a database from before moves its key into the server's table; beside the server's own, `maint.RotateVaultKEK` re-seals both, and the agent broker's walk opens both under the new KEK)
 - `pgstore.TestTablesLeaveTheDefaultSchema` (a database as it was before step 2, built with `OpenLegacy`, moves every table, row and migration into `broker` on the first start, moves nothing on the second, and leaves `public` free for the server, which then migrates there), `pgstore.TestBrokerTablesAreTheMigrations`
 - `pgstore.TestBothProgramsInOneDatabase` (the server in the default schema and the agent broker in its own run against one database, a scratch one created and dropped by the test: each migrates, keeps its own history and reads only its own `targets`; a second start applies nothing), `pgstore.TestOpenInRefusesASchemaItWouldNotCreate`
@@ -3009,6 +3012,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3: one migration history; this program's runner is the server's, as a second track. |
 | 2026-12-07 | Phase 3, step 4: `public.settings`, `OpenLegacyIn`, and the tests of the move and of a shared name. |
 | 2026-12-07 | `siem.failed` records nothing for a turn the exporter's own shutdown cut short; `TestAShutdownMidTurnIsNotAFailure`. |
 | 2026-12-07 | Phase 3, step 3: `public.key_material`, the server's migrations first, and `TestKeyMaterialIsShared`. |

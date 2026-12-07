@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–2 are shipped. Phases 3–7 are planned.**
+**Phases 0–3 are shipped. Phases 4–7 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -162,16 +162,25 @@ maintainer's to push.
   and on PostgreSQL in CI) and `TestACredentialSealedBeforePhase2ServesACall`. Golden tokens
   printed by the agent broker's own vault code, before it was deleted, pin the `v1:` format.
 
-## Phase 3 — One store ⬜
+## Phase 3 — One store ✅
 
 One PostgreSQL database and one migration history.
 
-- The tables both define are reconciled, each with a migration that carries existing rows:
-  `key_material`, `settings`, and the inventory (`targets`, `credentials`, `target_grants`).
-  `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they
-  mean (step 4 below says why).
-- The other tables move across unchanged. There is one `store.Store`, one in-memory store and
-  one conformance suite that both stores pass.
+**Shipped on 2026-12-07**, on `main`; it reaches a release with the next tag, which is the
+maintainer's to push.
+
+- [x] Both programs run against one database: the server in the default schema, the agent
+  broker in a schema of its own (`broker`), and a database of either predecessor moves there
+  with no row lost.
+- [x] One migration history: one runner applies both programs' migrations as two tracks and
+  records them in one `schema_migrations`, the agent broker's under `broker/`; the history the
+  agent broker kept in its own schema is adopted.
+- [x] The tables whose meaning both programs share are one: `key_material`, under one KEK, and
+  `settings`. The server's inventory tables carry the agent broker's columns.
+- The inventory (`targets`, `credentials`, `target_grants`) becomes one with Phase 5, and
+  `users`, `agent_keys` and `audit_events` with Phases 4, 5 and 6: the phases that decide what
+  they mean (step 4 below says why). The Go store packages merge with the tables they serve,
+  so one `store.Store` arrives with them, not here.
 - **Done when** both programs run against the same database, and a database from either
   predecessor migrates to it with no row lost.
 
@@ -239,6 +248,16 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    a person or a group (the server's) or an agent (the agent broker's), with the namespaces an
    agent's grant can carry.
 
+      **Decided 2026-12-07: the inventory moves with Phase 5.** Reading both programs' code showed
+   that sharing it sooner opens a hole: each program would see the other's targets and
+   credentials and use them under its own rules, not the other's. The agent broker would open,
+   for an agent's call, a credential the server keeps under double lock or in a safe, and an
+   administrator of the agent broker could stop or delete a target people connect to. In Phase 5
+   the agent broker's calls come under the server's governance (safes, double lock, approvals), so
+   one inventory is safe from the moment it exists; the merge above is how it happens then. The
+   alternative, moving it now with each row owned by one program and every statement of both
+   programs filtered by owner, is work Phase 5 would undo.
+
    Three of the eight names move with the phase that decides what they mean, because sharing
    them sooner would mean deciding it twice: `users` with Phase 4, one identity; `agent_keys`
    with Phase 5, whose agents they are until the server's own agent broker gives way; and
@@ -246,11 +265,19 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    every process sharing the database, and a row the agent broker wrote without that key would
    break the chain until there is one trail.
 
-5. **The rest moves across.** The agent broker's other 25 tables join the root's schema and
-   migration history unchanged; `agentbroker/internal/store` (its memstore, pgstore and
-   conformance suite) is deleted, and one suite holds one store.
-6. **Either predecessor's database reaches the one schema with no row lost**, each proved by a
-   test that starts from that database as it was left.
+5. **One migration history** (done, 2026-12-07). One runner, the server's (`MigrateTracks`),
+   applies both programs' migrations as two tracks under one advisory lock and records them in
+   one `schema_migrations`: the server's by number, as always, the agent broker's under
+   `broker/` and its file's name, applied in its schema. The history the agent broker kept in its
+   own schema is adopted on its next start, every version and when it was applied, and its table
+   dropped, in one transaction; its own runner is gone
+   ([upgrade note](deploy/UPGRADING.md#phase-3-last-step-one-migration-history)). `TestOneMigrationHistory` adopts one, and
+   `TestOneMigrationHistoryFromScratch` starts empty. The agent broker's other tables stay in its
+   schema, recorded in the one history, until the phase that merges what they belong to.
+6. **Either predecessor's database reaches the one schema with no row lost** (done): each step's
+   test starts from a database as the agent broker left it (`TestADatabaseFromBeforePhase2`,
+   `TestTablesLeaveTheDefaultSchema`, `TestKeyMaterialIsShared`, `TestSettingsAreShared`,
+   `TestOneMigrationHistory`), and the server's own migrations carry its database as before.
 
 ## Phase 4 — One identity ⬜
 
@@ -276,6 +303,9 @@ The server's own agent broker gives way to the agent broker's.
   broker did is either carried across as a tool or recorded here as dropped, with the reason.
 - `agent_keys` becomes one table here, not in Phase 3: until the server's broker is gone, its
   agents and the agent broker's are not the same kind of key.
+- The inventory becomes one here: `targets`, `credentials` and `target_grants` (Phase 3's step
+  4 says how the vocabularies and ids meet), once the agent broker's calls come under the
+  server's governance. The Go store packages merge with the tables they serve.
 - **Done when** an agent that worked against either predecessor works against `pam-server`,
   and the server has one policy file.
 
@@ -369,6 +399,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3 shipped: one database, one migration history.** The inventory moves with Phase 5, where the agent broker's calls come under the server's governance (decided from the code: sharing it sooner would let each program use the other's credentials under its own rules). |
 | 2026-12-07 | **Phase 3, step 4: the server's inventory tables carry the agent broker's columns** (migration `0078`), ready for its rows. |
 
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
