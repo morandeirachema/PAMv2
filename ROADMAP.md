@@ -395,6 +395,37 @@ The server's own agent broker gives way to the agent broker's.
 - **Done when** an agent that worked against either predecessor works against `pam-server`,
   and the server has one policy file.
 
+**How it goes, step by step** (planned 2026-12-07, from both programs' code). The server's broker
+brokers six tools (`ssh_exec`, `winrm_exec`, `list_targets`, `list_credentials`,
+`rotate_credential`, `reveal_credential`) over the server's own inventory and governance (the
+command guard, live supervision), through a REST door (`/v1/tool-calls`) and MCP (`/mcp`), with
+its own policy file (`PAM_BROKER_POLICY_FILE`), agent keys (`/v1/agents`, quarantine, SPIFFE
+identities), approvals (`/v1/approvals`) and token exchange: about 7,700 lines. The agent broker
+does the same things and more over an inventory of its own. The two policy formats share their
+core (`id`, `tool`, `when`, `effect`, `approvers`, `ttl_seconds`); the two programs read sixteen
+settings of the same name, which mean the same thing in one process (the database, the vault,
+the bootstrap key, the listener, TLS, the deny list), and the agent broker's other seventy-one
+name nothing of the server's.
+
+1. **The agent broker's code joins the shared core.** Its packages move from
+   `agentbroker/internal/` to `internal/agents/`, unchanged but for their import paths, so that
+   `pam-server` can import them, which Go's `internal` rule forbade. `pam-broker` builds from
+   them as before; CI keeps each tree's gates, now by path.
+2. **`pam-server` serves the agent broker.** With the agent broker's settings in its environment
+   (`PAM_POLICY_FILE` turns it on, as in `pam-broker`), `pam-server` runs the agent broker's
+   server in-process over the same database, vault and people: the MCP front door on `/mcp`,
+   the administrators' MCP, and its API and console under a path of their own. Until step 3 the
+   two brokers do not both run: setting both policy files refuses to start.
+3. **The server's broker gives way.** Its packages, routes and tools are deleted. What only it
+   did is carried across or dropped, here, with the reason: `reveal_credential` is dropped (an
+   agent never sees a secret); its agent keys join the agent broker's (`agent_keys` becomes one
+   table); its policy file loads in the agent broker's engine; its REST door and its other
+   tools are carried across or dropped as reading them decides.
+4. **One inventory.** The agent broker's tools act on the server's targets, credentials and
+   grants, under the server's governance (safes, double lock, approvals, live supervision), and
+   its own inventory moves into the server's tables, which carry its columns since Phase 3, with
+   a migration that loses no row and stops on a name both hold.
+
 ## Phase 6 — One audit trail ⬜
 
 One record of everything, for people and agents alike.
@@ -485,6 +516,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 5, planned in steps** from both programs' code: the agent broker's code joins the shared core; `pam-server` serves it; the server's broker gives way; one inventory. |
 | 2026-12-07 | **Phase 4 shipped: one identity.** Step 5: the server's sign-ins through a provider are proofs in the agent broker, and four-eyes knows the calls made for a person of a directory. |
 | 2026-12-07 | Phase 4, step 4: sign in once (`PAM_AGENT_BROKER_URL`, the portal's menu 43). Step 5 re-planned from the code: the server's sign-ins count as proofs in the agent broker, since one table would weaken the server's rule of one subject per name. |
 | 2026-12-07 | Phase 4, step 3: one table of people, merged with the operator's consent (`pam-broker -merge-people`). |
