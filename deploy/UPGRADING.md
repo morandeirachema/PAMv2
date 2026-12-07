@@ -61,16 +61,20 @@ systems keep `pamv1`, because changing one is a format change with a migration, 
 the Conjur variable prefix (`PAM_CONJUR_POLICY_PREFIX`, default `pamv1`), the RADIUS
 NAS-Identifier default, the key-wrapping and live-session AAD strings, SSH certificate key IDs
 (`pamv1:<actor>@<target>`), the probe's SSH request and channel types (`probe@pamv1`), the web
-terminal's subprotocol, the prefix of a just-in-time database role (`pamv1_zsp_`), the
-Kubernetes field manager, Slack action IDs, and the names of exported files. Three keep the
-capitalised `PAMv1`:
+terminal's subprotocol, the prefix of a just-in-time database role (`pamv1_zsp_`), the Kubernetes field manager, Slack action IDs, and the names of exported files. These keep
+the capitalised `PAMv1`, because another system stores or matches on them:
 
 - **The AWS KMS encryption context**, `{"app": "PAMv1"}`. KMS binds it into every data key it
   wraps, so a key wrapped under one context does not unwrap under another: it can only change
   together with a re-wrap of every secret (`pam-server -rotate-kek`).
 - **The SIEM records' source**: the vendor and product of the CEF and LEEF headers, the syslog
-  APP-NAME, and an OCSF event's `metadata.product`. SIEM rules match on them.
+  APP-NAME of forwarded records and of syslog alerts, and an OCSF event's `metadata.product`.
+  SIEM rules match on them.
 - **The SQL Server proxy's server name** in the error messages it sends a client.
+- **The User-Agent of the server's Kubernetes API requests**, which a cluster's audit log
+  records.
+- **The comment of the key revocation list** the SSH certificate authority serves, a file the
+  targets hold.
 
 ## The agent broker (`pam-broker`, the code that was PAMvMCP)
 
@@ -107,6 +111,31 @@ the old `pamvmcp` container.
 onto the wire or into other systems keeps `pamvmcp`: the key-derivation and audit-chain labels,
 the evidence pack's format, cookie and OAuth state names, the label and annotation keys
 `pamvmcp.io/agent`, `pamvmcp.io/agents` and `pamvmcp.io/admin` (your namespaces and workloads
-carry them), SQL application names, the SIEM product field and the Sigma rules that match it,
-the MCP `serverInfo` names, and the configuration directory `/etc/pamvmcp` in the image, where
-deployments mount their policy.
+carry them), SQL application names, the SIEM product field and the Sigma rules that match it, the MCP
+`serverInfo` names, and the configuration directory `/etc/pamvmcp` in the image, where
+deployments mount their policy. The capitalised `PAMvMCP` stays where a receiver matches on
+it: the `X-PAMvMCP-Signature`, `X-PAMvMCP-Batch` and `X-PAMvMCP-Records` headers of alert
+and SIEM deliveries, and an OCSF event's `metadata.product.vendor_name`.
+
+## After v0.1.0: what the programs say
+
+v0.1.0 renamed what a deployment is made of. The release after it renames what the two
+programs say to people. Nothing is migrated and no setting changes, but a mail filter, an
+`expect` script or a search that matched the old words needs the new ones:
+
+| What | Until v0.1.0 | After |
+|---|---|---|
+| The server's messages to an operator (SSH, PostgreSQL, SQL Server, Telnet, WinRM) and the notes it writes into recordings | `PAMv1: …` | `PAMv2: …` |
+| The WinRM command loop's prompt | `PAMv1 <target>> ` | `PAMv2 <target>> ` |
+| Subjects of alert and daily-report e-mails | `[PAMv1] …` | `[PAMv2] …` |
+| The truncation marker on output cut at 4 MiB | `[PAMv1: output truncated at 4 MiB]` | `[PAMv2: output truncated at 4 MiB]` |
+| The issuer a new TOTP enrolment shows in an authenticator app | `PAMv1` | `PAMv2`; an existing enrolment keeps its label and keeps working |
+| The browser extension | **PAMv1 Autofill** | **PAMv2 Autofill**; reload it from `extension/` |
+| The agent broker's CIBA binding message, shown on a phone | `PAMvMCP:<call>:<agent>:<tool>` | `PAMv2:<call>:<agent>:<tool>` |
+| The name the agent broker's OAuth client and protected resource give themselves | `PAMvMCP` | `PAMv2 agent broker`, which an authorization server shows on its consent screen; a dynamic registration made before keeps the name it registered |
+| The agent broker's detection rules | titled `PAMvMCP …` | titled `PAMv2 …`; ids and what they match are unchanged |
+
+A recording made before keeps its own notes, so a search over recordings should match both
+prefixes. The tool descriptions an agent reads name PAMv2 now: an MCP client that pins the
+descriptions it was first shown sees them change once. Every name listed under "What keeps"
+above stays as it is.

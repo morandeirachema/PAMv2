@@ -52,7 +52,7 @@ internal/
   maint/       # offline maintenance (vault KEK rotation)
   rotate/      # credential rotation/verify connectors (SSH chpasswd, ssh_key, WinRM)
   discovery/   # TCP port scan → onboard targets (ssh/winrm/rdp)
-  accountscan/ # parses a fixed read-only account enumeration run on a target PAMv1 holds a credential for: which accounts exist, which are managed
+  accountscan/ # parses a fixed read-only account enumeration run on a target the server holds a credential for: which accounts exist, which are managed
   blast/       # read-only identity blast-radius / CIEM engine: AWS IAM effective permissions + escalation paths over an identity graph
   metrics/     # dependency-free Prometheus /metrics
   session/     # live-session registry + hub + cross-replica kill/live/step-up buses, shared proxy↔api
@@ -87,7 +87,7 @@ internal/
   restrict/    # per-subject restriction sets: regex over a command per sub-protocol, SFTP size rules; kill|notify; loaded once at admission
   report/      # operational reports read back from the audit trail: connections by user/target/protocol/day, unused users and targets, the CSV writer and the daily digest text
   inventorycsv/ # the bulk inventory CSV format: five classes referenced by name, strict headers, a 5000-row cap; format only — rows are validated by the API create handlers they are replayed through
-  csvcell/     # CSV formula-injection guard shared by every CSV PAMv1 writes and reads back
+  csvcell/     # CSV formula-injection guard shared by every CSV the server writes and reads back
   telnet/      # the client half of TELNET (RFC 854/855) for telnet targets: data with negotiation stripped, IAC/CR escaping, ECHO/SGA accepted, TTYPE/NAWS offered, everything else refused, each (verb, option) answered once
   expect/      # SEND/EXPECT startup scenarios: parse/validate/canonicalise, ${login}/${password} in a send only, Run against a Stream with a per-step timeout, the transcript never returned
   recording/   # at-rest encryption for session recordings (chunked AEAD under the KEK)
@@ -1428,5 +1428,6 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

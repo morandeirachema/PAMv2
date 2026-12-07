@@ -1,14 +1,14 @@
-# PAMv1 Autofill (browser extension)
+# PAMv2 Autofill (browser extension)
 
 Fills the username and password of a login form from a credential vaulted in
-PAMv1, when you click its button. The password goes from the vault to the form;
+PAMv2, when you click its button. The password goes from the vault to the form;
 you never see it, type it or keep it. It is the server's counterpart of Delinea's Web Password Filler and BeyondTrust's Workforce Passwords.
 
 | | |
 |---|---|
-| **For** | People who sign in to web consoles with a shared or privileged account kept in PAMv1 |
+| **For** | People who sign in to web consoles with a shared or privileged account kept in PAMv2 |
 | **Browsers** | Chromium-based: Chrome, Edge. Firefox is not verified (see [Limits](#limits-you-should-know)) |
-| **Server side** | Nothing to install. It uses two routes PAMv1 already has: `POST /api/extension-token` and `POST /api/credentials/{id}/reveal` |
+| **Server side** | Nothing to install. It uses two routes PAMv2 already has: `POST /api/extension-token` and `POST /api/credentials/{id}/reveal` |
 | **Asks the browser for** | `storage`, and access to all sites, which it uses to look for a password field on the sites you map and nothing else |
 | **Installed** | Unpacked, from this directory. It is not in a browser store |
 | **Status** | Alpha. Its logic is tested under node; the project has not run it in a real browser |
@@ -18,8 +18,8 @@ sequenceDiagram
     participant U as You
     participant C as The page (content script)
     participant B as The extension (background)
-    participant P as PAMv1
-    U->>C: click the PAMv1 button beside the password field
+    participant P as PAMv2
+    U->>C: click the PAMv2 button beside the password field
     C->>B: "fill this site"
     B->>B: which credential is this site mapped to?
     B->>P: POST /api/credentials/{id}/reveal, with the extension token
@@ -40,7 +40,7 @@ sequenceDiagram
   else. It carries your own access and no more: every grant, safe membership and
   approval that applies to you revealing a credential applies to it.
 - **It fills, and that is all.** It never captures a password you type, never
-  writes to PAMv1 and never sends page content anywhere.
+  writes to PAMv2 and never sends page content anywhere.
 - **It cannot browse the vault.** You map one site to one credential id, by
   hand, in its settings. There is no "find the right credential for this site".
 
@@ -55,11 +55,11 @@ sequenceDiagram
    curl -H "X-API-Key: $YOUR_TOKEN" -X POST https://pam.example.com/api/extension-token
    # → {"token":"...", "expires_at":"..."}
    ```
-3. **Connect it.** Click the toolbar icon to open its settings; enter the PAMv1
+3. **Connect it.** Click the toolbar icon to open its settings; enter the PAMv2
    address and paste the token.
 4. **Map a site to a credential.** Type the site (`intranet.example.com`) and
    the credential's numeric id, which the portal's credential list shows.
-5. **Use it.** On the mapped site a small **🔑 PAMv1** button appears beside
+5. **Use it.** On the mapped site a small **🔑 PAMv2** button appears beside
    each password field. Click it.
 
 ## When it fills
@@ -86,7 +86,7 @@ it into settings.
 
 ## What it keeps, and where
 
-The PAMv1 address, the token and your site mappings live in the browser's own
+The PAMv2 address, the token and your site mappings live in the browser's own
 storage for this extension (`chrome.storage.local`). Nothing is written
 elsewhere and nothing syncs. The password itself is never stored: it is fetched
 on each click and put into the form.
@@ -112,6 +112,6 @@ the [administrator guide](../docs/ADMIN-GUIDE.md#browser-extension-password-auto
 | File | Purpose |
 |---|---|
 | `manifest.json` | Manifest V3: permissions and where the scripts run |
-| `background.js` | The only script that talks to PAMv1. Decides which credential a page's site is mapped to |
+| `background.js` | The only script that talks to PAMv2. Decides which credential a page's site is mapped to |
 | `content.js` | Runs on pages. Shows the button on a mapped site and fills the form on a person's click |
-| `options.html`, `options.js` | Settings: the PAMv1 address, the token, the site mappings |
+| `options.html`, `options.js` | Settings: the PAMv2 address, the token, the site mappings |

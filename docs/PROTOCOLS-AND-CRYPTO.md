@@ -531,7 +531,7 @@ toggle, and the two documented database trust-any fallbacks above — each carry
 a `#nosec G402` or `//nolint:gosec` annotation with its reason. The fourth,
 `PAM_WINRM_INSECURE_SKIP_VERIFY`, will **not** show up in such a grep: the skip
 happens inside the `masterzen/winrm` dependency, which PAMv2 hands the flag to.
-An unexplained skip in PAMv1's own code is a review finding; this list is the
+An unexplained skip in the server's own code is a review finding; this list is the
 whole set.
 
 **Air-gapped deployments** (`PAM_OT_AIRGAP`) refuse to start alongside the
@@ -569,9 +569,9 @@ For an auditor who wants the whole list on one screen.
 | DES (56-bit, 8-char key) | Classic VNC authentication only — performed by **guacd**, not by PAMv2, and mandated by RFB security type 2. Listed because it bounds how much a vaulted VNC password can protect (§3.5) |
 | NTLMv2 (MD4 NT hash, HMAC-MD5) | Optional WinRM auth (`PAM_WINRM_AUTH=ntlm`) — implemented by the `go-ntlmssp`/`bodgit` dependencies, not by PAMv2. Legacy by nature; prefer HTTPS + Basic, or Kerberos at the target |
 | Ed25519 | SSH host key, SSH CA, rotated SSH keys, audit checkpoints, JWKS, and `EdDSA` SPIFFE-SVID token verification |
-| RSA-OAEP + AES-CBC/GCM (XML Encryption; RSA-1.5 key transport refused) | SAML `<EncryptedAssertion>` decryption only, when an SP key pair is configured — by `crewjam/saml/xmlenc`, not PAMv1's own code |
-| RSA (PKCS#1 v1.5 + SHA-256) | OIDC/Entra/SVID token verification; SAML XML-DSig verification and optional AuthnRequest signing (by `crewjam/saml`/`goxmldsig`, not PAMv1's own code — SHA-1/384/512 variants also accepted for legacy IdPs) |
-| ECDSA P-256 | SVID `ES256` verification; WebAuthn assertion/attestation signature verification (by `go-webauthn`, not PAMv1's own code) — an authenticator may use another COSE-registered algorithm instead, this is the common one |
+| RSA-OAEP + AES-CBC/GCM (XML Encryption; RSA-1.5 key transport refused) | SAML `<EncryptedAssertion>` decryption only, when an SP key pair is configured — by `crewjam/saml/xmlenc`, not the server's own code |
+| RSA (PKCS#1 v1.5 + SHA-256) | OIDC/Entra/SVID token verification; SAML XML-DSig verification and optional AuthnRequest signing (by `crewjam/saml`/`goxmldsig`, not the server's own code — SHA-1/384/512 variants also accepted for legacy IdPs) |
+| ECDSA P-256 | SVID `ES256` verification; WebAuthn assertion/attestation signature verification (by `go-webauthn`, not the server's own code) — an authenticator may use another COSE-registered algorithm instead, this is the common one |
 | PBKDF2-HMAC-SHA-256 | SCRAM salted password; DoubleLock verifier + key (600 000 iterations, count stored per record) |
 | Shamir over GF(2^8) | Break-glass M-of-N quorum |
 | TLS 1.2+ | Every configured TLS surface sets an explicit `MinVersion`, except two client-side fallbacks that inherit Go's own 1.2 floor: the PostgreSQL upstream trust-any config and the SMTP StartTLS config |
@@ -598,5 +598,6 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

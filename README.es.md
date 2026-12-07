@@ -151,9 +151,6 @@ Detalles: **[el bróker de agentes](agentbroker/README.md)**.
 Para que nadie lo dé por hecho:
 
 - Los dos programas no comparten bóveda, base de datos, usuarios ni auditoría.
-- El servidor aún se llama PAMv1 en parte de lo que dice: mensajes al operador, pantallas de
-  la consola, la extensión del navegador. La [hoja de ruta](ROADMAP.md#open-items-carried-over)
-  lo recoge.
 - La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
   hecho con los nombres de los predecesores se traslada como explica
   [deploy/UPGRADING.md](deploy/UPGRADING.md).

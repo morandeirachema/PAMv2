@@ -50,7 +50,7 @@ de fósforo verde** sin concesiones, porque tocar un PAM debe *sentirse* serio.
 > superficie de ataque.
 
 <p align="center">
-  <img src="img/portal-main-menu.svg" alt="Menú principal de PAMv1 — consola AS/400 / 5250 de fósforo verde" width="720">
+  <img src="img/portal-main-menu.svg" alt="Menú principal de PAMv2 — consola AS/400 / 5250 de fósforo verde" width="720">
   <br><em>La consola de gestión — pantalla verde AS/400 / IBM 5250, orientada al teclado (el ratón es opcional).</em>
 </p>
 
