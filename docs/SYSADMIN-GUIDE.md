@@ -3,7 +3,7 @@
 > **Living document.** Update when the operator-facing behavior or the runbook
 > recipes change. See the [change log](#change-log).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha: its
 > [roadmap](../ROADMAP.md) is still merging the server and the agent broker, nobody outside the
@@ -19,7 +19,7 @@
 Every example uses two shell variables so you can paste as-is:
 
 ```bash
-PAM=https://pam.example          # your PAMv1 API/portal (front it with TLS)
+PAM=https://pam.example          # your PAMv2 API/portal (front it with TLS)
 KEY=$PAM_API_KEY                 # your admin key (or a per-user token)
 api() { curl -fsS -H "X-API-Key: $KEY" "$@"; }   # tiny helper used below
 ```
@@ -571,4 +571,5 @@ Postgres), and Terraform. Full detail is in the [Administrator Guide](ADMIN-GUID
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The example names the server as PAMv2. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

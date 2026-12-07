@@ -2438,7 +2438,7 @@ export PAM_SOURCE_ALLOWLIST=10.0.0.0/8,192.0.2.0/24   # restart to change
 - **Exempt**: `/healthz` and `/readyz` (a load balancer or kubelet probes from
   wherever it runs), and the break-glass key, which may come from anywhere and
   is audited loudly on its own.
-- **Refusals**: `403 this network may not reach PAMv1` on the API, audited
+- **Refusals**: `403 this network may not reach PAMv2` on the API, audited
   `access.source_denied` at most once a minute per source address so a scan
   cannot fill the trail; on the proxies, `session.denied` /
   `db.session.denied reason:source-network-not-allowed`.
@@ -2594,7 +2594,7 @@ Setup in Azure: create an **app registration**, define **app roles** (e.g.
 `pam.admin`) and assign users/groups to them, add a **client secret**, and enable
 the ROPC (password) grant for the app. If both LDAP and Entra are configured,
 PAMv2 tries each (chain). **Caveats:** ROPC does not trigger Entra Conditional
-Access or IdP-side MFA — layer PAMv1's own TOTP MFA on top; the OIDC auth-code
+Access or IdP-side MFA — layer the server's own TOTP MFA on top; the OIDC auth-code
 flow is the production-recommended upgrade (roadmap). Always use HTTPS.
 
 #### OIDC single sign-on (recommended for Entra)
@@ -2622,7 +2622,7 @@ for an IdP without a discovery document. `PAM_OIDC_SCOPES` replaces the requeste
 scopes (default `openid profile`) when your IdP needs an extra one to emit the
 role or group claim. Users click
 **Single sign-on** on the portal (or hit `/api/auth/oidc/start`); after the IdP,
-the callback issues a PAMv2 session and returns to the portal. Note: PAMv1's own
+the callback issues a PAMv2 session and returns to the portal. Note: the server's own
 TOTP is not layered on OIDC (the IdP owns MFA there). The OIDC login state is
 held in a shared store, so the callback can land on any replica in HA.
 
@@ -2684,9 +2684,9 @@ landing the OIDC callback uses, so the console needs nothing SAML-specific.
 Enable it:
 
 ```bash
-PAM_SAML_SP_URL=https://pam.example.com                 # PAMv1's PUBLIC base URL (presence enables SAML)
+PAM_SAML_SP_URL=https://pam.example.com                 # the server's PUBLIC base URL (presence enables SAML)
 PAM_SAML_IDP_METADATA_URL=https://adfs.corp.example/FederationMetadata/2007-06/FederationMetadata.xml
-#   …or, air-gapped / metadata endpoint unreachable from PAMv1:
+#   …or, air-gapped / metadata endpoint unreachable from the server:
 # PAM_SAML_IDP_METADATA_FILE=/etc/pamv1/idp-metadata.xml
 PAM_SAML_ROLE_ADMIN=PAM-Admins                          # group / role attribute VALUE -> role
 PAM_SAML_ROLE_USER=PAM-Users
@@ -3607,7 +3607,7 @@ How each way in gives one:
 ```bash
 ssh -p 2222 root@db-admin-01@pam.example
 # root@db-admin-01@pam.example's password:
-# PAMv1: this target requires a justification, which is recorded with the session.
+# PAMv2: this target requires a justification, which is recorded with the session.
 # Reason for access: CHG-4411 rotate the replication certificate
 
 curl -H "X-API-Key: $TOKEN" -H "X-PAM-Reason: INC-2207 restart the spooler" \
@@ -5677,7 +5677,7 @@ point during the wait (on any replica, per the cross-replica relay in 9.4)
 releases the session immediately; most sessions never notice the check, since a
 supervisor who is already watching the queue satisfies it before the channel
 even opens. A session that times out unwatched is refused
-(`PAMv1: no supervisor attached to watch this session; refused`) and audited
+(`PAMv2: no supervisor attached to watch this session; refused`) and audited
 `session.unsupervised` with the target, credential username and configured
 timeout — nothing reaches the target.
 
@@ -5704,7 +5704,7 @@ principal **decides**.
 ```bash
 # 1. Request a share on a live session (needs `connect` — the operator
 #    running it). mode: view_only | view_control. kind: internal (a named
-#    PAMv1 user, by username) or external (an email address — no account
+#    PAMv2 user, by username) or external (an email address — no account
 #    needed). The email must be one bare address (422 otherwise): it is the
 #    name the guest's audit rows carry, guest:<address>.
 curl -sX POST https://pam.example/api/sessions/<id>/share -H "X-API-Key: $OPERATOR" \
@@ -6516,7 +6516,7 @@ are capped at 4 MiB. Every analysis is audited `blast.analyze`.
 ### 9.9 What can this subject reach?
 
 §9.8 asks the structural question about a graph you submit; this asks it about
-**PAMv1's own grants**, and it is the question an investigator actually starts
+**the server's own grants**, and it is the question an investigator actually starts
 with. Every grant lookup inside PAMv2 is target-indexed — "who may reach this
 target" — which is what the connect gate needs and the reverse of what a review
 needs. Answering the review's question used to mean opening every target in turn
@@ -6650,12 +6650,13 @@ entitlement.
 | `PAM_MASTER_KEY is required` at startup | Env var unset — generate with `-genkey`. |
 | Portal shows empty panels for a non-admin | Expected: panels the role can't read stay empty (403s are tolerated). |
 | `SSO FAILED: NAME_TAKEN` | Another OIDC subject already signed in under this name (`login.failed reason:name-held-by-another-subject`). If it is the same person with a new account at the provider, release the name: `GET` then `DELETE /api/sso-subjects/{id}` (§7.2). If it is not, somebody gave themselves another person's name. |
-| `SSO FAILED: INVALID_NAME`, or `403 this account's name cannot be used with PAMv1` at sign-in | The name the directory or the provider signs this person in under has a colon or a control character, or is one PAMv2 acts under itself (`system`, `break-glass`, …). The audit row is `login.failed reason:invalid-name`. Change the attribute at the provider (§5, the naming rule). |
+| `SSO FAILED: INVALID_NAME`, or `403 this account's name cannot be used with PAMv2` at sign-in | The name the directory or the provider signs this person in under has a colon or a control character, or is one PAMv2 acts under itself (`system`, `break-glass`, …). The audit row is `login.failed reason:invalid-name`. Change the attribute at the provider (§5, the naming rule). |
 
 ## Change log
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. The SIEM source fields keep `PAMv1` (§9). |
 | 2026-12-07 | Audit: sentences that told how something behaved before a PAMv1 phase are gone, and features are named for what they are rather than the phase that built them. Two notes stay on purpose: tokens minted by a release older than token expiry have none (they can still be in a migrated database), and a known gap points at the record that explains it. |
 | 2026-12-07 | **What a SIEM rule matches on.** §9: the source every forwarded record and OCSF event names (`PAMv1`, in the CEF and LEEF headers, the syslog APP-NAME and `metadata.product`), and the fields to match an action on. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

@@ -4,7 +4,7 @@
 
 > 🟢 **Living document** — updated in the same change as the code (see the [docs hub](README.md)).
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 This is the administrator's and operator's manual: how to install the agent broker, configure it, put
 targets and credentials in it, give an AI agent an identity and a grant, write the policy that
@@ -529,7 +529,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials \
   -d "{\"username\":\"deploy\",\"kind\":\"ssh_ca\",\"secret\":$(jq -Rs . < pamvmcp_ca)}"
 # OAuth client-credentials registration toward an upstream MCP server (§11): the MCP
-# server then only ever sees a short-lived token PAMvMCP mints; the secret goes to token_url
+# server then only ever sees a short-lived token the agent broker mints; the secret goes to token_url
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/3/credentials \
   -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw","scope":"mcp:tools","secret":"<client secret>"}'
 # an http target (§6.12) takes the same three kinds as an mcp target, one per target:
@@ -2094,6 +2094,9 @@ the policy file and the deny list are re-read every `PAM_CONFIG_RELOAD_SEC` (30 
 takes effect at the next call and is audited (`policy.reloaded`); an edit that does not load is
 refused, the previous file stays in force, and `policy.reload_failed` is audited and alerted —
 so a ConfigMap change never silently allows or denies anything.
+Replace the file whole (write a new one and rename it over the old, as a ConfigMap update
+does): a re-read that lands while an editor is still writing the file in place can read it
+half-written, refuse it and alert, before the next re-read loads the finished file.
 
 ### 7.1 Rehearsing a policy change
 
@@ -2257,7 +2260,7 @@ of the OpenID **AuthZEN Authorization API 1.0**. **Both must permit.**
 
 ```bash
 PAM_AUTHZEN_URL=https://pdp.example.com          # the decision point's identifier
-PAM_AUTHZEN_TOKEN_FILE=/run/secrets/pdp-token    # the bearer PAMvMCP presents, re-read per question
+PAM_AUTHZEN_TOKEN_FILE=/run/secrets/pdp-token    # the bearer the agent broker presents, re-read per question
 PAM_AUTHZEN_CA=/etc/pamvmcp/pdp-ca.pem           # optional: instead of the system roots
 PAM_AUTHZEN_TIMEOUT_MS=2000                      # one question's bound (100–30000)
 PAM_AUTHZEN_SEND_ARGS=false                      # true: the call's arguments ride in the question
@@ -2819,7 +2822,7 @@ input request:
 { "resultType": "input_required",
   "inputRequests": { "connect_login": { "method": "elicitation/create",
     "params": { "mode": "url", "url": "https://pam.example.com/?connect=notes",
-                "message": "PAMvMCP holds no login of yours on notes. …" } } } }
+                "message": "The agent broker holds no login of yours on notes. …" } } } }
 ```
 
 The URL is the agent broker's own console (`PAM_PUBLIC_URL`, which must be https) and nothing else: it
@@ -3200,7 +3203,7 @@ administrator's statement of a subject is not enough. At most five humans are as
 call. `GET /api/approvals` shows them as `asked`.
 
 **What the human sees.** Their authenticator shows the provider's prompt with the binding
-message `PAMvMCP:<first 8 of the call id>:<agent>:<tool>`. It does not show the arguments: read
+message `PAMv2:<first 8 of the call id>:<agent>:<tool>`. It does not show the arguments: read
 them on the card or in the queue, where the same call id is. Authenticating **is the approval**:
 the call runs at once, under their name, as from the console.
 
@@ -3245,10 +3248,10 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"bearer","secret":"…"}'
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"header","header_name":"X-Api-Key","secret":"…"}'
 #    …or an OAuth client-credentials registration (secretless: the MCP server only ever sees
-#    a short-lived token PAMvMCP mints per call; the client secret goes to token_url alone)
+#    a short-lived token the agent broker mints per call; the client secret goes to token_url alone)
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/credentials -d '{"kind":"oauth_client","token_url":"https://idp.internal/oauth/token","client_id":"pamvmcp-gw","scope":"mcp:tools","secret":"…"}'
 #    …or, for a server that takes none of these and wants a user's login: §11.1
-# 3. PIN its tools: PAMvMCP connects, lists them, stores name + description + schema + hash
+# 3. PIN its tools: the agent broker connects, lists them, stores name + description + schema + hash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/pin
 curl -s -H "X-API-Key: $KEY" $PAM/api/targets/<id>/tools
 # 4. grant the agent, and write policy per tool
@@ -3365,7 +3368,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/<id>/oauth/start
 #  "client_id":"https://pam.example.com/oauth/client.json","registration":"metadata","registered":false,
 #  "redirect_uri":"https://pam.example.com/api/oauth/callback"}
 # 3. in that same browser, sign in to the upstream and consent.
-#    The browser lands on PAMvMCP: "Connected: notes".
+#    The browser lands on the agent broker: "Connected: notes".
 # 4. pin and grant as in §11.
 ```
 
@@ -3726,4 +3729,5 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. §7: replace a watched file whole, or a re-read can catch it half-written. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

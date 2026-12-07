@@ -12,6 +12,37 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Both programs say PAMv2 (2026-12-07)
+
+Not a phase: no schema, setting, route or data format changed.
+
+**Changed**
+
+- **What the programs say names PAMv2.** The server: its messages to an operator over SSH,
+  PostgreSQL, SQL Server, Telnet and WinRM (`PAMv2: …`) and the notes it writes into
+  recordings, its API errors, the console's screens, report and alert e-mails (`[PAMv2] …`),
+  Slack replies, the IaC export's header, the issuer a new TOTP enrolment shows, and the
+  browser extension, now **PAMv2 Autofill**. The agent broker: its console, approval cards and
+  pages, errors and logs, the tool descriptions an agent reads, the CIBA binding message
+  (`PAMv2:<call>:<agent>:<tool>`), the name its OAuth client and protected resource give
+  themselves (`PAMv2 agent broker`), and its detection rules' titles. The comments of the
+  deployment examples and the appliance's scripts name PAMv2 as well.
+- **What another system stores or matches on keeps the old name**: the AWS KMS encryption
+  context `{"app": "PAMv1"}`, the source SIEM records and syslog alerts name, the SQL Server
+  proxy's server name, the User-Agent of the server's Kubernetes requests, the agent broker's
+  `X-PAMvMCP-*` headers and OCSF vendor, and every lowercase identifier. A mail filter, an
+  `expect` script or a search over recordings that matched the old words needs the new ones:
+  [deploy/UPGRADING.md](deploy/UPGRADING.md#after-v010-what-the-programs-say) lists them.
+
+**Fixed**
+
+- **`policy.TestWatch` and `cmdguard.TestWatch` write each version whole**, by rename, as a
+  ConfigMap update does. A truncating write let a 20 ms poll see an empty file, a version
+  nobody wrote: the policy test failed once in CI, and the deny-list test could pass on the
+  wrong refusal. The agent broker's manual now says to replace a watched file the same way.
+- **The documents' house style named PAMv2 as its own predecessor** and listed the image and
+  binary names from before v0.1.0. It names PAMv1 and PAMvMCP, and the identifiers as they are.
+
 ### Documentation, rewritten for PAMv2 (2026-12-06 to 2026-12-07)
 
 Not a phase: no code, schema, setting or route changed.
@@ -33,13 +64,6 @@ Not a phase: no code, schema, setting or route changed.
 - Stale claims fixed: three documents still named v0.0.82 as the current release, and the
   server's list of deferred capabilities named WebAuthn, CIEM analysis and SQL Server, which
   have shipped.
-
-The code's own words are not documentation: where the server still says "PAMv1" (operator
-messages, the console, the browser extension), the documents quote it as written, and the
-rename is an open item of the [roadmap](ROADMAP.md#open-items-carried-over). Three of those
-strings are formats that keep the name: the AWS KMS encryption context, the source SIEM records
-name, and the SQL Server proxy's server name, now stated in [deploy/UPGRADING.md](deploy/UPGRADING.md)
-and, for SIEM rules, in the administrator guide.
 
 ## [0.1.0] - 2026-12-06
 

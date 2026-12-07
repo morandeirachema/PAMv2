@@ -1,6 +1,6 @@
 # PAMv2 — documentation
 
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: its [roadmap](../ROADMAP.md) is still
 > merging the server and the agent broker, nobody outside the project has audited either, and
@@ -159,7 +159,7 @@ Keep the set reading as one product:
 5. **Change-log table** at the foot of any doc that evolves — `| Date | Change |`, newest first, ISO dates. Bump the `Last updated` line to the newest change-log date.
 6. **Diagrams are [Mermaid](https://mermaid.js.org/), never ASCII** (repo hard rule); wrap wide diagrams so they scroll, not the page.
 7. **Cross-links are relative paths**: bare `FILE.md` for siblings here, `history/…` for the predecessors' records, `../ROADMAP.md` / `../README.md` for PAMv2's own, `../deploy/…` for code; deep-link a section with `#anchor`. No absolute GitHub URLs for in-repo files, with one exception: a wiki page (`wiki/*.md`) is served from another address, so it links into the repository by full address and to another page by its bare name. `TestMarkdownLinksResolve` follows all of them.
-8. **Fixed vocabulary**: *target* (an onboarded machine/database), *credential* (the vaulted object) vs *secret* (its plaintext), *operator* (a human using the proxy) vs *user* (the RBAC role), *portal* (the web app) vs *console* (its 5250 UI), **PAM token** (a per-user/session token) vs **bootstrap API key** (`PAM_API_KEY`), and **PAMv2** (the project, in prose and in GitHub links; **PAMv2** and **PAMvMCP** are its two predecessors, and the names their own documents still use) vs `pamv2` / `pamv1` / `pamvmcp` (identifiers that must stay lowercase — the Go module path `github.com/morandeirachema/pamv2`, the image `ghcr.io/morandeirachema/pamv1`, Kubernetes and Helm names, the `pamvmcp` binary, file paths). `TestProjectNameCasing` in `internal/releasedocs` enforces the casing of `pamv2` and `pamv1` across every tracked file; when it fails, write the name as prose does, or put the identifier in backticks.
+8. **Fixed vocabulary**: *target* (an onboarded machine/database), *credential* (the vaulted object) vs *secret* (its plaintext), *operator* (a human using the proxy) vs *user* (the RBAC role), *portal* (the web app) vs *console* (its 5250 UI), **PAM token** (a per-user/session token) vs **bootstrap API key** (`PAM_API_KEY`), and **PAMv2** (the project, in prose and in GitHub links; **PAMv1** and **PAMvMCP** are its two predecessors, named only for their records and as the origin of each program) vs `pamv2` / `pamv1` / `pamvmcp` (identifiers that must stay lowercase — the Go module path `github.com/morandeirachema/pamv2`, the images `ghcr.io/morandeirachema/pamv2` and `…/pamv2-broker`, Kubernetes and Helm names, file paths, and the strings a program writes into data or onto the wire, which keep `pamv1` and `pamvmcp`). `TestProjectNameCasing` in `internal/releasedocs` enforces the casing of `pamv2` and `pamv1` across every tracked file; when it fails, write the name as prose does, or put the identifier in backticks.
 9. **No doc is a dead end** — every reader-facing doc links onward, back to this hub or the [README](SERVER.md), or to the next doc in its path. Reference docs that are always reached *from* somewhere may rely on their inbound links instead.
 10. **Update the doc in the same commit as the code it describes** — that is what keeps this set trustworthy.
 
@@ -167,4 +167,5 @@ Keep the set reading as one product:
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | House style §8 names the predecessors PAMv1 and PAMvMCP, and lists the identifiers as they are since v0.1.0. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

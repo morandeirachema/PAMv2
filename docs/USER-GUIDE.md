@@ -481,13 +481,13 @@ themselves.
 | `your role does not permit this action` (403) | Your role can't do that — expected. Ask an admin if you need more access. |
 | SSH: `your role may not open sessions` | You're an auditor/approver; only `user`/`admin` can connect. |
 | SSH: `unknown target "x"` | The target name in your SSH username doesn't exist — check spelling with your admin. |
-| SSH: `PAMv1: this invite was not issued to you` / `PAMv1: this invite must be redeemed via its emailed link` | The `join:<token>` you used names someone else, or is an **external** invite — those redeem only through the emailed web link, never SSH. |
+| SSH: `PAMv2: this invite was not issued to you` / `PAMv2: this invite must be redeemed via its emailed link` | The `join:<token>` you used names someone else, or is an **external** invite — those redeem only through the emailed web link, never SSH. |
 | SSH: `upstream connection failed` | PAMv2 reached your token fine, but couldn't reach the target (down, or bad vaulted credential). Tell your admin. |
 | `too many attempts; try again shortly` | Repeated failed sign-ins from your address were rate-limited. Wait a minute and retry with the correct token. |
 | `command blocked by policy` (SSH exec / WinRM / SQL) | That specific command matched a command-control deny rule and was refused before reaching the target. The session continues; run something else or ask your admin. |
 | SSH/psql: `connection requires an approved access request` right after a session that worked | Your approval was **one-time** and the previous connection consumed it. File a new access request. |
 | The same message on a request that is still approved and in-window, at a site that uses change tickets | The **change ticket** on your request is no longer accepted by the ITSM — usually the change was closed or cancelled, drifted outside its change window, or (with a ServiceNow/Jira connector) **does not name you**. Get it fixed or re-opened, or file a new request with a current ticket. Your approval was not spent by the refusal. |
-| `psql`: `PAMv1: authentication failed` | Your PAM token (the psql password) is wrong or deleted — check it, or ask for a new one. |
+| `psql`: `PAMv2: authentication failed` | Your PAM token (the psql password) is wrong or deleted — check it, or ask for a new one. |
 | Portal panels are empty | Normal — your role can't read those panels. |
 | Your session ended abruptly / `connection closed` mid-session | An admin may have revoked your login or your grant to that target — revocation now ends live sessions. Confirm your access. |
 
@@ -500,8 +500,8 @@ working as configured. If you hit one, quote it to your administrator.
 
 | What you see | What it means |
 |---|---|
-| `PAMv1: session recording is unavailable; session refused` (SSH), `PAMv1: session recording unavailable` (psql), or **503 recording is required but not configured** in the portal | Your site requires every session to be recorded and recording is not configured for that path. Nothing to do at your end |
-| `PAMv1: statement requires supervisor approval (denied or timed out)` | Your statement matched the step-up policy and paused for a second person. Nobody decided in time, or they refused. **A simple query leaves the session open**; one sent over the extended protocol ends it |
+| `PAMv2: session recording is unavailable; session refused` (SSH), `PAMv2: session recording unavailable` (psql), or **503 recording is required but not configured** in the portal | Your site requires every session to be recorded and recording is not configured for that path. Nothing to do at your end |
+| `PAMv2: statement requires supervisor approval (denied or timed out)` | Your statement matched the step-up policy and paused for a second person. Nobody decided in time, or they refused. **A simple query leaves the session open**; one sent over the extended protocol ends it |
 | An SFTP transfer fails with "permission denied" **partway through a large file** | Your site records transfer content with a per-file size cap, and the file crossed it. The bytes up to the cap moved; the rest were refused. Split the file or ask your admin about the limit |
 | `session limit reached` (or HTTP 429) | You are at your concurrent-session cap. Close one and retry |
 | `vendor access requires an approved, in-window contract grant for this account` | You are a third-party user and your contract grant has not been approved, or its window has closed |
@@ -514,5 +514,6 @@ guard against connections that open and never authenticate, not a fault.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

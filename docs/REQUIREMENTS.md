@@ -2,7 +2,7 @@
 
 > **Living document.** Update when a version floor, port, or resource spec changes.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes. Not production, not externally audited.** These are the
 > specs to *run* PAMv2 in Docker and Kubernetes, plus rough sizing. Validate
@@ -29,7 +29,7 @@
 | 5433/tcp | PostgreSQL session proxy | Operators `psql "host=... port=5433 user=<cred>@<target> dbname=..."`. Enable with `PAM_DB_ADDR` (off by default). |
 | 1433/tcp | SQL Server session proxy | Operators `sqlcmd -S host,1433 -U '<cred>@<target>' -P "$PAM_TOKEN"`. Enable with `PAM_MSSQL_ADDR` (off by default); set `PAM_TLS_CERT/KEY` — TDS clients require encryption. |
 | 5900/tcp | Outbound — guacd to VNC targets | **guacd**, not pam-server, makes this connection (plaintext RFB; see [PROTOCOLS-AND-CRYPTO.md](PROTOCOLS-AND-CRYPTO.md) §3.5). |
-| 636/5986/4822/5432 | Outbound to targets/IdP | LDAPS to AD, WinRM-HTTPS, **guacd on 4822** (it is *guacd*, not pam-server, that then reaches RDP on 3389), PostgreSQL to `postgres` targets — **egress** from PAMv1, not listeners. See [PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md). |
+| 636/5986/4822/5432 | Outbound to targets/IdP | LDAPS to AD, WinRM-HTTPS, **guacd on 4822** (it is *guacd*, not pam-server, that then reaches RDP on 3389), PostgreSQL to `postgres` targets — **egress** from the server, not listeners. See [PORTS-AND-FLOWS.md](PORTS-AND-FLOWS.md). |
 
 ## Prerequisites (secrets)
 
@@ -187,4 +187,5 @@ and rotate/archive it per your retention policy (see [NIS2-COMPLIANCE.md](NIS2-C
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

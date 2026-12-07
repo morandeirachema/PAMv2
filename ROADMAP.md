@@ -242,25 +242,27 @@ its part of the code is next touched, or as a phase of its own.
 - **Its own list of what is left**: test gaps, the feature rows not yet struck in Tiers 8–10,
   the agent broker batch, and one flaky test whose cause is narrowed but not closed
   ([PAMv1 roadmap, "What is left"](docs/history/PAMv1-ROADMAP.md#what-is-left-)).
-- **The server still calls itself PAMv1 in text a person reads.** Phase 1 renamed what is
-  deployed; the code's own words were not part of it. About 200 strings: the SSH and database
-  proxies' messages to an operator, API errors, the console's screens, report e-mails, Slack
-  text, the IaC export's header, the browser extension's name and button. Renaming them is a
-  code change with its tests. Three strings that say `PAMv1` are formats, not text, and keep it
-  unless changed with a migration: the AWS KMS encryption context `{"app": "PAMv1"}` (bound
-  into every data key it wraps; it changes only with a re-wrap of every secret), the source
-  that SIEM records name (CEF, LEEF, syslog, OCSF), and the SQL Server proxy's server name.
-  [deploy/UPGRADING.md](deploy/UPGRADING.md) lists every name that kept the old form.
+- **Done, 2026-12-07: the server says PAMv2 in text a person reads**, and so does the agent
+  broker: messages to an operator, API errors, both consoles, e-mails, Slack text, the IaC
+  export's header, the browser extension, the tool descriptions an agent reads, the detection
+  rules' titles. What another system stores or matches on keeps the old name: the AWS KMS
+  encryption context `{"app": "PAMv1"}` (bound into every data key it wraps; it changes only
+  with a re-wrap of every secret), the source SIEM records and syslog alerts name, the SQL
+  Server proxy's server name, the User-Agent of the server's Kubernetes requests, the agent
+  broker's `X-PAMvMCP-*` headers and OCSF vendor, and every lowercase identifier.
+  [deploy/UPGRADING.md](deploy/UPGRADING.md) lists them, and what a filter or script that
+  matched the old words has to change.
 
 **From the agent broker (PAMvMCP)**
 
-- **`policy.TestWatch` can fail when CI is slow.** It failed once, on 2026-12-06, on a commit
-  that changed only documentation ("bad file reported 1 more times"), and passes 60 runs in a row
-  locally. The test writes its file with `os.WriteFile`, which truncates before it writes, and the
-  watcher polls every 20 ms: a poll between the two sees an empty or partial file, a version of
-  its own, and reports it as one more bad file. Writing the test's file atomically (a temporary
-  file renamed into place) removes the window. In a deployment the same edit made in place costs
-  one extra transient error; the watcher keeps the policy in force.
+- **Done, 2026-12-07: `policy.TestWatch` no longer fails on a slow runner.** It failed once, on
+  2026-12-06, with "bad file reported 1 more times": the test wrote its file with
+  `os.WriteFile`, which truncates before it writes, and a 20 ms poll between the two saw an
+  empty file, a version of its own. The test now writes each version whole and renames it into
+  place, and so does `cmdguard.TestWatch`, which could pass on the wrong refusal for the same
+  reason (300 runs of each under `-race`). In a deployment the same in-place edit can cost
+  one transient refusal while the previous policy stays in force; the manual says to replace
+  the file whole.
 
 - **`PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server.** CI runs the SQL Server
   suites with `require`; the two stricter modes have not been run against a real server
@@ -276,6 +278,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Both open items from the documentation audit done.** Both programs say PAMv2 in what a person reads, and what other systems match on keeps the old name; the two watch tests write each version whole. |
 | 2026-12-07 | **Two open items from the documentation audit.** The server still calls itself PAMv1 in text a person reads (about 200 strings), of which three are formats that keep the name; and the agent broker's `policy.TestWatch` can fail on a slow runner, with its cause. |
 | 2026-12-06 | **Phase 1 shipped as v0.1.0.** Both images published, signed and attested; the README, the changelog and the wiki say so. |
 | 2026-12-06 | **Phase 1, under way.** Both programs' images, the chart, the Kubernetes objects, the appliance and the agent broker's binary carry PAMv2's names; the release pipeline publishes both programs; the maintainer chose `v0.1.0`. It ships with that tag. |
