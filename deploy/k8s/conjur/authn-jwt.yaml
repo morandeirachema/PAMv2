@@ -1,4 +1,4 @@
-# PAMv1 Conjur authn-jwt policy (Phase 18) — the Kubernetes-native path that
+# PAMv2 Conjur authn-jwt policy — the Kubernetes-native path that
 # deployment.yaml uses by default: the pod presents its projected
 # service-account token, and no bootstrap secret lives in Git at all.
 #
@@ -42,7 +42,7 @@
     - !host
       id: system:serviceaccount:pamv2:pam-server
       annotations:
-        description: The PAMv1 server pod, by its Kubernetes service account.
+        description: The PAMv2 server pod, by its Kubernetes service account.
         authn-jwt/kubernetes/kubernetes.io/namespace: pamv2
         authn-jwt/kubernetes/kubernetes.io/serviceaccount/name: pam-server
 

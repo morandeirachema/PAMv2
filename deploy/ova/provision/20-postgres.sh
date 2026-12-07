@@ -9,7 +9,7 @@
 # where the password must be generated anyway so that no two appliances share one.
 #
 # Two deliberate choices, both least privilege:
-#   - PAMv1 connects as `pam`, which OWNS its database but is NOT a superuser.
+#   - PAMv2 connects as `pam`, which OWNS its database but is NOT a superuser.
 #     The vault's KEK lives outside the database, so a database-only compromise
 #     yields ciphertext — but since Phase 55 that same connection also carries the
 #     cross-replica live-monitoring relay, so the role is worth more than it used

@@ -1,4 +1,4 @@
-# PAMvMCP broker policy — the ONLY thing standing between an agent's tool call
+# The agent broker's policy — the ONLY thing standing between an agent's tool call
 # and a privileged action. Rules are evaluated top to bottom; the first match
 # wins; no match is an implicit DENY. Every value operator requires the argument
 # to be PRESENT, so a rule can never be defeated by omitting the argument it

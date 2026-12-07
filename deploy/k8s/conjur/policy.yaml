@@ -1,5 +1,5 @@
-# PAMv1 Conjur policy (Phase 18) — policy-as-code for the bootstrap secrets that
-# PAMv1 sources at startup instead of from a sealed manifest.
+# PAMv2 Conjur policy — policy-as-code for the bootstrap secrets that
+# PAMv2 sources at startup instead of from a sealed manifest.
 #
 # Load it (as a Conjur admin):
 #   conjur policy load -b root -f policy.yaml
@@ -17,7 +17,7 @@
 - !policy
   id: pamv1
   body:
-    # The bootstrap secrets PAMv1 sources at startup.
+    # The bootstrap secrets PAMv2 sources at startup.
     - &secrets
       - !variable master-key
       - !variable api-key
@@ -37,7 +37,7 @@
     - !host
       id: pam-server
       annotations:
-        description: The PAMv1 server process; reads its own bootstrap secrets.
+        description: The PAMv2 server process; reads its own bootstrap secrets.
 
     - !grant
       role: !layer readers

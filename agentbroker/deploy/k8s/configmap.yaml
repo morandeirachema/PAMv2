@@ -1,4 +1,4 @@
-# The policy and the deny list. Replace the contents with your own; PAMvMCP
+# The policy and the deny list. Replace the contents with your own; the agent broker
 # fails loudly at start on a policy it cannot load or a deny list with no
 # patterns, and while running re-reads both every PAM_CONFIG_RELOAD_SEC: a bad
 # edit is refused and audited with the previous file kept in force, so a change

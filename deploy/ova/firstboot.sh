@@ -30,9 +30,9 @@ if [ -z "$(ls -A /etc/ssh/ssh_host_*_key 2>/dev/null || true)" ]; then
 	systemctl restart ssh || true
 fi
 
-# --- 1/2/3. PAMv1 + database secrets ----------------------------------------
+# --- 1/2/3. PAMv2 + database secrets ----------------------------------------
 MASTER_KEY="$(/usr/local/bin/pam-server -genkey)"
-# 32 urlsafe-base64 bytes: comfortably past the 16-character floor PAMv1 enforces
+# 32 urlsafe-base64 bytes: comfortably past the 16-character floor PAMv2 enforces
 # against a real database.
 API_KEY="pamk_$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"
 DB_PASS="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"
@@ -59,7 +59,7 @@ umask 027
 cat > "$ENV_FILE" <<EOF
 # Generated on first boot by pamv2-firstboot. Unique to this appliance.
 #
-# Every other knob PAMv1 reads is documented in
+# Every other knob PAMv2 reads is documented in
 #   /opt/pamv2/src/deploy/docker/.env.example
 # and its Kubernetes twin under /opt/pamv2/src/deploy/k8s/. Add what you need
 # below, then: systemctl restart pamv2

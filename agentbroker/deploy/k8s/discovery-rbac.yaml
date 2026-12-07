@@ -1,4 +1,4 @@
-# OPTIONAL — Kubernetes discovery (Phase 37). PAMvMCP lists the pods labelled
+# OPTIONAL — Kubernetes discovery. The agent broker lists the pods labelled
 # pamvmcp.io/agent with its own service account and binds one to an agent on
 # request. Not in kustomization.yaml by default: uncomment it there, then in
 # deployment.yaml set `serviceAccountName: pam-broker` and
