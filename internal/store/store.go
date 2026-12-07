@@ -899,6 +899,10 @@ type User struct {
 	// Empty means none — a request against a chain with a manager tier is
 	// refused at creation rather than left waiting for nobody.
 	Manager string `json:"manager,omitempty"`
+	// Groups are the approver groups the agent broker matches a policy rule's
+	// `approvers:` against (PAMv2's Phase 4); the server decides nothing on
+	// them.
+	Groups []string `json:"groups,omitempty"`
 	// LockedReason, when non-empty, is an administrator's lock on this
 	// identity (Phase 242): its token does not resolve, a login session
 	// minted for it does not resolve, no new session is issued, a Slack

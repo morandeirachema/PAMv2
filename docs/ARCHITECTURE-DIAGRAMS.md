@@ -676,6 +676,7 @@ erDiagram
     string ExternalID
     string SlackUserID
     string Manager
+    arr_string Groups
     string LockedReason
     ptr_time_Time LockedUntil
     ptr_time_Time TokenExpiresAt

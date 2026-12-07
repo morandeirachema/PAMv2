@@ -41,6 +41,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/web"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/winrmexec"
+	serverauth "github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
@@ -102,6 +103,10 @@ type Options struct {
 	// the client when PAMvMCP sits behind proxies you control.
 	AuthFailures     *ratelimit.Limiter
 	TrustedProxyHops int
+	// DeviceHeader names the header a trusted proxy sets to the client
+	// certificate's fingerprint; with it, a person whose row binds a device
+	// is refused from any other (PAMv2's Phase 4). Empty checks no device.
+	DeviceHeader string
 	// BudgetPerDay caps executed + collected calls per agent per rolling day
 	// (0 = off), counted from the chain.
 	BudgetPerDay int
@@ -437,6 +442,9 @@ func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler 
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		if !s.passesSourceGates(w, r, p, ip) {
+			return
+		}
 		if !p.Can(cap) {
 			s.audit(r.Context(), p.Name, "auth.denied", fmt.Sprintf("capability:%s method:%s path:%s", cap, r.Method, r.URL.Path))
 			writeError(w, http.StatusForbidden, "forbidden: requires "+cap.String())
@@ -444,6 +452,25 @@ func (s *Server) authz(cap auth.Capability, next http.HandlerFunc) http.Handler 
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 	})
+}
+
+// passesSourceGates holds a person to the networks and the device their row
+// allows, as the server's API does (PAMv2's Phase 4): an IP allowlist, and a
+// device binding when DeviceHeader is set. A refusal is 403, audited under
+// the person's name. The bootstrap key has no row and passes.
+func (s *Server) passesSourceGates(w http.ResponseWriter, r *http.Request, p *auth.Principal, ip string) bool {
+	reason, msg := "", ""
+	switch {
+	case !serverauth.IPAllowed(p.IPAllowlist, ip):
+		reason, msg = "source-ip-not-allowed", "your account may not connect from this network"
+	case s.opts.DeviceHeader != "" && p.DeviceFingerprint != "" && r.Header.Get(s.opts.DeviceHeader) != p.DeviceFingerprint:
+		reason, msg = "device-not-trusted", "this device is not enrolled for your account"
+	default:
+		return true
+	}
+	s.audit(r.Context(), p.Name, "auth.denied", fmt.Sprintf("reason:%s method:%s path:%s", reason, r.Method, r.URL.Path))
+	writeError(w, http.StatusForbidden, msg)
+	return false
 }
 
 // clientIP is the address the failed-authentication limiter keys on: the TCP
