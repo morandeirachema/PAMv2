@@ -112,9 +112,9 @@ than start degraded.
    checked here (TLS certificate and key together, a policy file whenever the front door is on,
    decision links only with a webhook and a public URL, one SIEM sink, and so on).
 2. **Vault.** `vault.New` parses `PAM_MASTER_KEY` (32 bytes, base64url). A bad key stops here.
-3. **Store.** `memory` or PostgreSQL. `pgstore.Open` pings and applies the embedded migrations
-   under an advisory lock, so two replicas booting together cannot both apply one, in the schema
-   `broker` (`PAM_DATABASE_SCHEMA`); a database written before PAMv2's Phase 3 has its tables
+3. **Store.** `memory` or PostgreSQL. `pgstore.Open` pings and hands the embedded migrations to the server's runner, which applies
+   both programs' as one history under an advisory lock, so two replicas booting together cannot
+   both apply one; this program's tables live in the schema `broker` (`PAM_DATABASE_SCHEMA`); a database written before PAMv2's Phase 3 has its tables
    moved there first, in one transaction.
 4. **Vault check.** `startupVaultCheck` walks every vault token the store holds (credentials,
    keys in custody, sealed outcomes, retained results) and opens each under the master key. One
@@ -1545,6 +1545,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3: the migrations are one history, applied by the server's runner. |
 | 2026-12-07 | Phase 3, step 2: the store lives in the schema `broker`. |
 | 2026-12-07 | Phase 2: the vault is the server's; its providers, the `v1:` tokens it still reads, and `-rewrap` converting and rotating. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

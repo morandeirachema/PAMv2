@@ -43,10 +43,10 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 2 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
-  one CI, one name, one vault. The latest release is v0.1.0, both programs from one tag, signed
-  and attested ([changelog](CHANGELOG.md)); Phase 2 reaches a release with the next tag. They still run as two programs; the phases that follow
-  merge them into one.
+- **Status.** Phase 3 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+  one CI, one name, one vault, one database. The latest release is v0.1.0, both programs from
+  one tag, signed and attested ([changelog](CHANGELOG.md)); Phases 2 and 3 reach a release with
+  the next tag. They still run as two programs; the phases that follow merge them into one.
 - **Try it.** Each program runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
   the [documentation hub](docs/README.md) for the reference documents.
@@ -146,9 +146,9 @@ Details: **[the agent broker](agentbroker/README.md)**.
 
 So nobody assumes it:
 
-- The two programs do not share tables, users, or an audit trail. They can share one
-  PostgreSQL database, each in its own schema, and they share the vault's code and its key
-  providers; each still seals its own secrets under its own key.
+- The two programs share one database, its key material and its settings, under one KEK, but
+  not the inventory (targets, credentials, grants), users, or an audit trail: Phases 4–6 merge
+  those, each when it decides what they mean.
 - v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. A deployment made under the
   predecessors' names moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
 - The server also contains a smaller agent broker of its own, from before the merge. The
@@ -265,7 +265,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 0 | **One repository.** Both histories, one Go module, one CI, one set of product documents | ✅ |
 | 1 | **One name, first release.** Images, chart and binaries named for PAMv2; a signed release of both programs, v0.1.0 | ✅ |
 | 2 | **One vault.** The agent broker adopts the server's envelope encryption and its key providers | ✅ |
-| 3 | **One store.** One PostgreSQL schema and one migration history | Planned |
+| 3 | **One store.** One PostgreSQL database and one migration history | ✅ |
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | Planned |
 | 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | Planned |
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | Planned |

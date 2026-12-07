@@ -226,3 +226,12 @@ moves. Nothing has to change. The server reads only the keys it knows as configu
 IaC export (menu 14) carries only those. A query that read the agent broker's state reads
 `public.settings` now.
 
+## Phase 3, last step: one migration history
+
+Both programs' migrations are now recorded in one `schema_migrations`, in the default schema:
+the server's by number, as before, the agent broker's under `broker/` and its file's name. On its
+first start on this release the agent broker adopts the history it kept in its own schema, every
+version and when it was applied, and drops that table, in one transaction. Nothing has to
+change; a script that read `broker.schema_migrations` reads
+`public.schema_migrations WHERE version LIKE 'broker/%'` instead.
+

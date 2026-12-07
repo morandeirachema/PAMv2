@@ -12,6 +12,29 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 3: one database, one migration history (2026-12-07)
+
+Both programs run against one PostgreSQL database with one migration history; the steps below
+record how. What an existing deployment does is in
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-3-last-step-one-migration-history).
+
+**Changed**
+
+- **One migration history.** The server's runner (`MigrateTracks`) applies both programs'
+  migrations as two tracks under one advisory lock and records them in one `schema_migrations`:
+  the server's by number, the agent broker's under `broker/` and its file's name, applied in its
+  schema. The history the agent broker kept in its own schema is adopted on its next start,
+  every version and when it was applied kept, and that table dropped, in one transaction. Its
+  own runner is gone.
+- **The inventory moves with Phase 5, not here** (decided from the code): sharing targets and
+  credentials sooner would let each program use the other's under its own rules, such as the
+  agent broker opening for an agent a credential the server keeps under double lock. `users`,
+  `agent_keys` and `audit_events` move with Phases 4, 5 and 6.
+
+**Added**
+
+- `TestOneMigrationHistory` and `TestOneMigrationHistoryFromScratch` (CI's `broker-pgstore` job).
+
 ### Phase 3, step 4: the inventory's columns (2026-12-07)
 
 **Changed**

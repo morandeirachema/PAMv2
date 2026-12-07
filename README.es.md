@@ -48,11 +48,11 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 2 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
-  módulo de Go, una CI, un nombre, una bóveda. La última versión es la v0.1.0, los dos programas
-  desde una sola etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md)); la fase 2 llega a
-  una versión con la próxima etiqueta. Siguen siendo dos
-  programas; las fases siguientes los funden en uno.
+- **Estado.** La fase 3 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+  módulo de Go, una CI, un nombre, una bóveda, una base de datos. La última versión es la v0.1.0,
+  los dos programas desde una sola etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md));
+  las fases 2 y 3 llegan a una versión con la próxima etiqueta. Siguen siendo dos programas; las
+  fases siguientes los funden en uno.
 - **Pruébalo.** Cada programa arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
 - **Sigue leyendo.** La [wiki](https://github.com/morandeirachema/PAMv2/wiki) para una visita
@@ -151,9 +151,9 @@ Detalles: **[el bróker de agentes](agentbroker/README.md)**.
 
 Para que nadie lo dé por hecho:
 
-- Los dos programas no comparten tablas, usuarios ni auditoría. Pueden compartir una base de
-  datos PostgreSQL, cada uno en su propio esquema, y comparten el código de la bóveda y sus
-  proveedores de claves; cada uno sella aún sus secretos con su propia clave.
+- Los dos programas comparten una base de datos, su material de claves y sus ajustes, con una
+  sola KEK, pero no el inventario (objetivos, credenciales, permisos), los usuarios ni la
+  auditoría: las fases 4–6 los funden, cada una cuando decide qué significan.
 - La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
   hecho con los nombres de los predecesores se traslada como explica
   [deploy/UPGRADING.md](deploy/UPGRADING.md).
@@ -257,7 +257,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 0 | **Un repositorio.** Las dos historias, un módulo de Go, una CI, una documentación de producto | ✅ |
 | 1 | **Un nombre, primera versión.** Imágenes, chart y binarios con el nombre de PAMv2; una versión firmada de los dos programas, la v0.1.0 | ✅ |
 | 2 | **Una bóveda.** El bróker de agentes adopta el cifrado de sobre del servidor y sus proveedores de claves | ✅ |
-| 3 | **Un almacén.** Un esquema de PostgreSQL y una historia de migraciones | Planificada |
+| 3 | **Un almacén.** Una base de datos PostgreSQL y una historia de migraciones | ✅ |
 | 4 | **Una identidad.** Los mismos usuarios, roles e inicio de sesión para los dos programas | Planificada |
 | 5 | **Un bróker de agentes.** El bróker pequeño del servidor deja paso al del bróker de agentes | Planificada |
 | 6 | **Una auditoría.** Un registro encadenado, un mapeo OCSF, un envío a un SIEM | Planificada |
