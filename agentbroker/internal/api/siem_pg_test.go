@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -75,8 +77,12 @@ func TestSIEMExportPostgres(t *testing.T) {
 	c.delay = 3 * time.Millisecond
 	var mu sync.Mutex
 	var writes []int64
-	a, _ := siem.New(cursorWatch{stA, &mu, &writes}, siem.Config{Sink: c.sink(t), Batch: 7, Interval: 10 * time.Millisecond, Log: quietLog(), Replica: "replica-a"})
-	b, _ := siem.New(cursorWatch{stB, &mu, &writes}, siem.Config{Sink: c.sink(t), Batch: 7, Interval: 10 * time.Millisecond, Log: quietLog(), Replica: "replica-b"})
+	// The exporters' own log is kept, not discarded: a hand-over that stalls
+	// prints it with the lease and both replicas' status.
+	var logs lockedLog
+	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	a, _ := siem.New(cursorWatch{stA, &mu, &writes}, siem.Config{Sink: c.sink(t), Batch: 7, Interval: 10 * time.Millisecond, Log: logger, Replica: "replica-a"})
+	b, _ := siem.New(cursorWatch{stB, &mu, &writes}, siem.Config{Sink: c.sink(t), Batch: 7, Interval: 10 * time.Millisecond, Log: logger, Replica: "replica-b"})
 	ctxA, stopA := context.WithCancel(ctx)
 	ctxB, stopB := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -94,16 +100,26 @@ func TestSIEMExportPostgres(t *testing.T) {
 	head := func() int64 { _, h, _ := stA.AuditBacklog(ctx, 0, 0); return h }
 	waitUntil(t, "the first rows exported", func() bool { return cursor() >= 30 })
 	sa, _ := a.Status(ctx)
-	survivor := b
+	survivor, survivorName := b, "replica-b"
 	if sa.Leading {
 		stopA()
 	} else {
 		stopB()
-		survivor = a
+		survivor, survivorName = a, "replica-a"
 	}
 	appendTrail(20, "target.delete")
 	want := head()
-	waitUntil(t, "the survivor at the head", func() bool { return cursor() == want })
+	deadline := time.Now().Add(10 * time.Second)
+	for cursor() != want {
+		if time.Now().After(deadline) {
+			lease, lerr := stA.GetSetting(ctx, siem.LeaseKey)
+			stA2, _ := a.Status(ctx)
+			stB2, _ := b.Status(ctx)
+			t.Fatalf("timed out waiting for the survivor at the head (%s survives)\nlease %q (%v), cursor %d, want %d, head %d\nreplica-a %+v\nreplica-b %+v\nexporters' log:\n%s",
+				survivorName, lease, lerr, cursor(), want, head(), stA2, stB2, logs.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 
 	// The status, as either replica's administration API serves it.
 	mk, _ := vault.GenerateMasterKey()
@@ -148,4 +164,22 @@ func TestSIEMExportPostgres(t *testing.T) {
 	if lease, _ := stA.GetSetting(ctx, siem.LeaseKey); lease != "free" {
 		t.Fatalf("lease after both stopped: %q", lease)
 	}
+}
+
+// lockedLog is a log both exporters write to from their own goroutines.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
