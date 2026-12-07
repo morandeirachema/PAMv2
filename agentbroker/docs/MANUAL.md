@@ -161,6 +161,7 @@ message naming the variable.
 | `PAM_AGENT_RATE_PER_MIN` | `120` | Per-agent calls per minute, counted from the audit chain so it holds across replicas; 0 = off. Bounds a burst |
 | `PAM_AUTH_RATE_PER_MIN` | `30` | Failed sign-ins per client address per minute, on both surfaces; after that the address gets 429 until the minute passes. 0 = off |
 | `PAM_TRUSTED_PROXY_HOPS` | `0` | Behind N reverse proxies you control, the client address is the Nth-from-last `X-Forwarded-For` entry |
+| `PAM_USER_TOKEN_TTL_HOURS` | `0` | How long a person's token works from when it is issued or rotated, as in the server; 0 = never expires |
 | `PAM_DEVICE_HEADER` | unset | The header your reverse proxy sets to the client certificate's fingerprint, as in the server: a person whose record binds a device is refused from any other. A person's IP allowlist is always checked |
 | `PAM_APPROVAL_GRACE_MIN` | `5` | After a human decides, how long the agent may still collect the result even if the approval window has lapsed |
 | `PAM_CONFIG_RELOAD_SEC` | `30` | How often the policy file and deny list are checked and reloaded; 0 = restart to change them |
@@ -222,7 +223,9 @@ admin API.
 ## 4. Authenticating as a human
 
 Every `/api/*` call carries either `X-API-Key: <key>` or `Authorization: Bearer <key>`. The key
-is the bootstrap `PAM_API_KEY` (→ `admin`) or a user token minted in §5. Find out who you are:
+is the bootstrap `PAM_API_KEY` (→ `admin`), a user token minted in §5, or, on PostgreSQL, a
+person's token or sign-in session from the server: people are PAMv2's (§5). Find out who you
+are:
 
 ```bash
 export PAM=http://localhost:8080
@@ -284,13 +287,28 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users \
 | `approver` | read inventory and audit; decide parked calls | manage anything |
 | `auditor` | read inventory and audit | manage, approve |
 
-`groups` are the names a policy rule's `approvers:` list may use (§7). A user's effective
-approver set is their username, their role name and their groups.
+`groups` are the names a policy rule's `approvers:` list may use (§7). A person's approver set
+is the roles (or profile) they hold and their groups. Since PAMv2's Phase 4 it no longer holds
+their username, as the server's never did: a name lives where whoever manages people can
+create it, so a rule names a role or a group.
+
+**People are PAMv2's.** On PostgreSQL the agent broker reads and writes the server's table of
+people (PAMv2's Phase 4): a person created here is a person of the server with the same role,
+and the server's people are people here, with their roles, custom profiles, locks, expiry, IP
+allowlists and sign-in sessions (a directory, Entra ID, OIDC or SAML, with MFA). The server's
+`user` role, someone who connects to targets, reads the inventory here and nothing else.
+Someone who manages people through a custom profile, not as an administrator, creates, rotates
+and deletes only people whose capabilities they hold, and gives only groups they are in. A token
+expires after `PAM_USER_TOKEN_TTL_HOURS` when that is set, as in the server, and rotating it or
+deleting the person ends their sign-in sessions. A database from before keeps its own people
+until an operator merges them with `pam-broker -merge-people`, which first prints who gains what
+([upgrade note](../../deploy/UPGRADING.md#phase-4-step-3-one-table-of-people)); until then the agent broker does not start on it.
 
 List, rotate and delete: `GET /api/users`, `POST /api/users/{id}/rotate` (new token, shown once;
-the old one stops at once), `DELETE /api/users/{id}`. Deleting a user **suspends every
-agent they own** (the accountable human is gone, so the agents stop; the rows stay for the
-record) and the response says how many. `admin`, `approver`, `auditor`, `agent`, `system`,
+the old one stops at once), `DELETE /api/users/{id}`. Deleting a user **suspends every agent they own** (the accountable human is gone, so the
+agents stop; the rows stay for the record) and the response says how many. An owner the server
+deletes, deactivates or locks takes their agents with them too, at the agent's next call
+(`agent.disable` with `reason:owner-not-accountable`). `admin`, `approver`, `auditor`, `agent`, `system`,
 `bootstrap` and `anonymous` are reserved and cannot be usernames, and neither can a name an
 agent has (§6.3): a row of the trail names its actor and nothing else, so one name is one
 thing.
@@ -303,7 +321,7 @@ recognises them in two ways:
 
 - their username equals the `sub` (case-insensitively), which only happens when your
   identity provider issues usernames as subjects;
-- an administrator has **bound** them to that subject. Most identity providers issue an opaque
+- an administrator (only an administrator, since PAMv2's Phase 4) has **bound** them to that subject. Most identity providers issue an opaque
   id (`00u7f3a9…`, `auth0|6a1f…`), so this is the one you will need.
 
 ```bash
@@ -2049,7 +2067,7 @@ rules:
     tool: ssh_exec
     when: { args.target: { in: [prd-db-01] } }
     effect: require_approval
-    approvers: [sre-oncall, admin]        # groups/roles/usernames that may decide
+        approvers: [sre-oncall, admin]        # groups and roles that may decide (not usernames)
     ttl_seconds: 300                      # narrows PAM_APPROVAL_TTL_MIN; only valid here
     reason: "production change"
 ```
@@ -2874,8 +2892,8 @@ When a rule says `require_approval`, the agent's call is **parked**: nothing run
 gets `{status: pending_approval, call_id, resume_token, expires_at, next}`, and the call appears in
 the queue above for the humans who may decide it (the rule's `approvers`, and administrators). Who may decide:
 
-- someone in one of the rule's `approvers` (matched against the human's username, role and
-  groups), or an `admin`, who may decide any rule;
+- someone in one of the rule's `approvers` (matched against the roles and groups they hold,
+  not their username), or an `admin`, who may decide any rule;
 - **never the agent's owner**, whatever their role. The accountable human and the approving
   human are two people, always.
 - **never the person the call was made for**, when the session has one (§6.3.4): the queue
@@ -2981,7 +2999,7 @@ argument cannot become a link, a mention or a heading. `json` (the default) keep
 already parse. The `X-PAMvMCP-Signature` header signs whatever body is sent.
 
 **Decision links.** With `PAM_APPROVAL_LINKS=true` the card carries one button per human who may
-decide: someone the rule's `approvers` names by username, role or group, who holds `approve` and
+decide: someone the rule's `approvers` names by role or group, who holds `approve` and
 owns no agent in the call. The owner never gets one (four-eyes), nor does an administrator the rule
 does not name (they keep the console), nor an auditor. At most 25 per call; the rest use the
 console. Each button is a link built on `PAM_PUBLIC_URL`:
@@ -3759,6 +3777,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 3: people are the server's table; `-merge-people`; `approvers:` admits roles and groups; `PAM_USER_TOKEN_TTL_HOURS`; an agent stops with its owner. |
 | 2026-12-07 | PAMv2 Phase 4, step 2: `PAM_DEVICE_HEADER`; a person's IP allowlist and device hold here as in the server. |
 | 2026-12-07 | Phase 3, step 4: the runtime state lives in the server's `settings`. |
 | 2026-12-07 | The SIEM export: a turn a replica's own shutdown cuts short is no longer recorded or alerted as `siem.export_failed`. |
