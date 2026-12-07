@@ -268,7 +268,8 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 |---|---|---|
 | **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
-| **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material` | |
+| **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events` | |
+| **Tables both use, the server's** | `key_material` and `settings`, since Phase 3; the agent broker reads and writes them in the default schema | |
 | **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | the same choice, from the same settings, since Phase 2 |
 | **Keys kept in the database** | sealed by the vault: the SSH host key, the certificate authority, live-session keys | sealed by the vault: the chain's HMAC key and the head signer's seed, in the server's `key_material` table since Phase 3, under one KEK |
 | **Rotating the outer key** | `pam-server -rotate-kek`, offline | `pam-broker -rewrap`, offline, from the same `PAM_NEW_KEK_*` settings, in one transaction; it also converts the `v1:` tokens |
@@ -331,6 +332,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 4: `settings` is the second shared table. |
 | 2026-12-07 | Phase 3, step 3: key material is the first shared table. |
 | 2026-12-07 | Phase 3, step 2: the agent broker's tables live in the schema `broker`. |
 | 2026-12-07 | Phase 3, step 1: the agent broker can live in a schema of the server's database. "Do not import each other's code" was left over from before Phase 2. |

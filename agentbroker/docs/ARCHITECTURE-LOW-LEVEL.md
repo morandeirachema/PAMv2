@@ -138,7 +138,8 @@ and `ValidSchema` takes only a plain lower-case name that is neither `public` no
 own. Between the two, still under the lock, the server's migrations run (`serverpg.Migrate`),
 so the tables both programs share exist in `public`: key material is read and written there
 (`public.key_material`, migration `0052` moved the agent broker's rows; the re-wrap walk and
-`VaultTokens` cover the server's keys too);
+`VaultTokens` cover the server's keys too), and so are settings (`public.settings`, migration
+`0053`; the server reads only `PAM_*` keys as configuration);
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: on a phase keeps a number whether or not it
@@ -2850,6 +2851,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - `jwtid` (RS256, ES256 and EdDSA against a live JWKS; every refusal wraps `ErrInvalid`: audience, array audience, expired, not yet valid, issued in the future, no expiry, no subject, `alg: none`, unknown issuer, unknown kid, not a JWS, tampered payload, tampered signature; a token inside the skew accepted; refresh on an unknown kid rate-limited, a rotated key picked up after the window and the retired one refused, an unreachable JWKS refused; `jwks_file`; the loader's ten refusals; a nil verifier refuses; `Watch` swaps a good file and reports a bad one); `storetest` gains `agentBinding` (sentinel, round trip, one live binding per pair, a key agent untouched, disabled reported, retirement releases the pair); `api.TestWorkloadIdentity` (binding needs a configured issuer and both halves; no key returned; a second binding 409; rotate 409; the token authenticates and its call is attributed; the key agent is denied by `caller.identity_kind: jwt`; a session is bound to the row; eight opaque 401s; a disabled binding; the trail names the binding; `evaluate` says `jwt`; the rotated issuer key refused before the window; binding refused without an issuers file).
 - `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts)
 - `main.TestADatabaseFromBeforePhase2` and its `Postgres` twin (a store as the agent broker left it, every token `v1:`, starts and hands back its custody keys; `-rewrap` converts all five in one walk; a `v2:`-only vault then opens everything; a second run keeps it), `main.TestRewrapRotatesFromV1`, `main.TestRewrapRefusesTheOldVariable`
+- `pgstore.TestSettingsAreShared` (the runtime state moves into the server's table, swaps there, and the server's `ApplyOverrides` ignores it), `pgstore.TestASharedNameStopsTheMove` (a key both programs hold stops the move with its name and moves nothing; the agent broker's side seeded with plain SQL in its schema, as `OpenLegacyIn` left it)
 - `pgstore.TestKeyMaterialIsShared` (a database from before moves its key into the server's table; beside the server's own, `maint.RotateVaultKEK` re-seals both, and the agent broker's walk opens both under the new KEK)
 - `pgstore.TestTablesLeaveTheDefaultSchema` (a database as it was before step 2, built with `OpenLegacy`, moves every table, row and migration into `broker` on the first start, moves nothing on the second, and leaves `public` free for the server, which then migrates there), `pgstore.TestBrokerTablesAreTheMigrations`
 - `pgstore.TestBothProgramsInOneDatabase` (the server in the default schema and the agent broker in its own run against one database, a scratch one created and dropped by the test: each migrates, keeps its own history and reads only its own `targets`; a second start applies nothing), `pgstore.TestOpenInRefusesASchemaItWouldNotCreate`
@@ -3007,6 +3009,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 4: `public.settings`, `OpenLegacyIn`, and the tests of the move and of a shared name. |
 | 2026-12-07 | `siem.failed` records nothing for a turn the exporter's own shutdown cut short; `TestAShutdownMidTurnIsNotAFailure`. |
 | 2026-12-07 | Phase 3, step 3: `public.key_material`, the server's migrations first, and `TestKeyMaterialIsShared`. |
 | 2026-12-07 | Phase 3, step 2: `DefaultSchema`, `leaveDefaultSchema` and its tests. |

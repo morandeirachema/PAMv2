@@ -174,7 +174,7 @@ agent broker in a schema of its own (step 2). To move an agent broker database i
    ```bash
    pg_dump --format=custom --no-owner --schema=broker --dbname="$BROKER_DATABASE_URL" \
      | pg_restore --no-owner --role="$BROKER_ROLE" --dbname="$SERVER_DATABASE_URL"
-   pg_dump --format=custom --no-owner --data-only --table=public.key_material --dbname="$BROKER_DATABASE_URL" \
+   pg_dump --format=custom --no-owner --data-only --table=public.key_material --table=public.settings --dbname="$BROKER_DATABASE_URL" \
      | pg_restore --no-owner --data-only --dbname="$SERVER_DATABASE_URL"
    ```
 
@@ -216,4 +216,13 @@ never collide: a name both programs hold stops the move, and nothing moves.
 cannot open. Put the agent broker on the server's KEK before it joins the server's database
 (step 1 says when); the server's `-rotate-kek` and the agent broker's `-rewrap` then each re-seal
 both programs' keys, and both programs move to the new KEK together.
+
+## Phase 3, step 4: shared settings
+
+The agent broker's settings now live in the server's `settings` table: runtime state such as
+the kill switch, the idle and risk stamps, the OAuth client keys' list and the usage clock. The
+first start moves them in one transaction; a key both programs hold stops the move, and nothing
+moves. Nothing has to change. The server reads only the keys it knows as configuration, and its
+IaC export (menu 14) carries only those. A query that read the agent broker's state reads
+`public.settings` now.
 

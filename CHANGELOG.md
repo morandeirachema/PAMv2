@@ -12,6 +12,27 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 3, step 4: settings shared (2026-12-07)
+
+**Changed**
+
+- **The agent broker's settings live in the server's `settings` table.** They are runtime state
+  (the kill switch, idle and risk stamps, the OAuth client keys' list, the usage clock), never
+  secret, and never named `PAM_*` as the server's configuration is; its migration `0053` moves
+  them in one transaction, and a key both programs hold stops it. The server reads only the keys
+  it knows as configuration ([deploy/UPGRADING.md](deploy/UPGRADING.md#phase-3-step-4-shared-settings)).
+
+**Fixed**
+
+- **The server's configuration export (`GET /api/config/iac`) carries only configuration.** It
+  rendered every row of `settings`, so a row that is not an overridable `PAM_*` key, such as the
+  agent broker's state in a shared database, would have reached a deployment's IaC.
+
+**Added**
+
+- `TestSettingsAreShared` and `TestASharedNameStopsTheMove` (CI's `broker-pgstore` job), and
+  `OpenLegacyIn` for a test that needs a database as the agent broker left it in a schema.
+
 ### Fixed: a stopping SIEM exporter reported a failure (2026-12-07)
 
 - **The agent broker's SIEM export no longer records a turn its own shutdown cut short as a
