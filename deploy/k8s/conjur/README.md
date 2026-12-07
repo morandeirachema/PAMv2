@@ -93,7 +93,7 @@ a rotation at all. See [Rotating without a restart](#rotating-without-a-restart)
 
    The two audit-chain keys belong to the server's own AI-agent broker, which gave way to
    the agent broker in PAMv2's Phase 5: they only read the chain it wrote, which stays
-   verifiable until Phase 6. Leave them out, the default, unless you held them in Conjur
+   verifiable as a record (the one trail names its head since Phase 6). Leave them out, the default, unless you held them in Conjur
    before: PAMv2 keeps each in shared custody, sealed by the KEK. A
    `pamv1/broker-audit-key` that differs from the custody key stops the server (it refuses
    to read the chain under another key), and a rotated sign seed verifies earlier

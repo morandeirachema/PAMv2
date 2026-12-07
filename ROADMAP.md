@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–5 are shipped. Phases 6–7 are planned.**
+**Phases 0–6 are shipped. Phase 7 is planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -528,7 +528,7 @@ name nothing of the server's.
       `TestInPamServerTheInventoryIsOneAndTheServerDecides` and
       `TestTheAgentBrokersContractOverTheServersInventory` hold it.
 
-## Phase 6 — One audit trail ⬜
+## Phase 6 — One audit trail ✅
 
 One record of everything, for people and agents alike.
 
@@ -553,7 +553,7 @@ Each program has its OCSF mapping (`internal/ocsf`, `internal/agents/ocsf`), its
 after a durable cursor (the server's `internal/auditfwd`: syslog in JSON, CEF or LEEF, over UDP,
 TCP or TLS; the agent broker's `internal/agents/siem`: OCSF over HTTP or syslog, from one replica),
 and its export (the server's `GET /api/audit/export`: a scoped slice in JSON or CSV with a SHA-256
-of its bytes; the agent broker's `internal/agents/evidence`: packs signed by the chain's head
+of its bytes; the agent broker's `internal/agents/evidence` (the root's `internal/evidence` since step 4c): packs signed by the chain's head
 signer, which `pam-broker -verify-export` checks offline). A chain cannot take another's rows
 without being rewritten, which would forge the record it exists to protect; so the trails that
 exist stay as they are, readable and verifiable, and the one trail starts after them.
@@ -641,7 +641,7 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       (`credential.use`, `op:winrm`, as the REST endpoint writes it; before, the command ran and
       only its output was withheld), and `-rotate-kek` (`vault.kek_rotation_started` before any
       secret is opened; its rows are the one trail's, where until now they were unchained).
-4. **One stream and one export** (re-planned from the code, 2026-12-07). The server streams its
+4. **One stream and one export** (re-planned from the code, 2026-12-07; done, 2026-12-07). The server streams its
    trail with `internal/auditfwd`. It renders each row as RFC 5424, CEF or LEEF and sends it over
    UDP, TCP or TLS. Its cursor is a setting, advanced after each write under a leader lock.
 
@@ -679,11 +679,19 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
       starting at the trail's head when no cursor exists. `takeOverCursor` moves the forwarder's
       cursor to `siem.cursor` when that is unset and drops the forwarder's two settings. The agent
       broker takes it as `program.Options.SIEM`.
-   c. **One export.** The evidence pack wins. It becomes the export of the one trail, scoped as
+   c. **One export** (done, 2026-12-07). The evidence pack wins. It becomes the export of the one trail, scoped as
       the server's export is (period, actor, action), signed by the trail's signer. JSON and CSV
       are renderings of the same rows. The offline verifier moves to the root
       (`internal/evidence`), and `pam-server -verify-export` checks a pack as
-      `pam-broker -verify-export` does.
+      `pam-broker -verify-export` does. As built: `GET /api/audit/export?format=pack` on the
+      server is the one trail's period (`ListChainBetween`), scoped by `actor` and `action` as the
+      export always was, sealed by the trail's signer. A scoped pack is a selection
+      (`Body.Scope`): the verifier checks each row's form, order, period and scope, not links
+      between rows a selection left out, and the signature vouches for it. The offline check is
+      `evidence.CheckFile`, which both programs' `-verify-export` run. The arguments behind an
+      agent's calls stay in the agent broker's store, and the server's pack lists their digests as
+      not resolved there. The one trail also names, once, the head of the chain the server's own
+      broker wrote until Phase 5 (`store.JoinFrozenChain`), which stays readable as a record.
 
 ## Phase 7 — One program ⬜
 
@@ -763,6 +771,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 6 shipped.** Step 4c: one export, the evidence pack (`internal/evidence`) over the one trail, scoped; `pam-server -verify-export`; the old broker chain's head in the trail. |
 | 2026-12-07 | Phase 6, step 4b: one SIEM stream in `pam-server` (`oneStream`, `takeOverCursor`, `program.Options.SIEM`). |
 | 2026-12-07 | Phase 6, step 4a: one engine for both SIEM streams (`internal/auditfwd`), each program's stream as before. |
 | 2026-12-07 | Phase 6's fourth step re-planned from the code: one engine, one stream, one export (a, b, c). |

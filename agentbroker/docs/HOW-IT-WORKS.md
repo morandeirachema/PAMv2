@@ -1154,7 +1154,7 @@ the chain's `executed` row: `verified: true` means what is served is what the ch
 The read itself is written to the trail first; if that row cannot be written, the result is not
 served.
 
-### 12.4 Evidence packs (`internal/agents/evidence`, `GET /api/audit/export`)
+### 12.4 Evidence packs (`internal/evidence`, `GET /api/audit/export`)
 
 One signed file for a period: the chain rows with their links, the server's own verification of
 the whole chain at export time, the full arguments behind every digest, the primary trail, the

@@ -461,3 +461,19 @@ An operator sees the refusal, and the audit store's health is what to check:
   reached the join (step 3b), the one stream reads the server's trail from that cursor. The agent
   broker's own rows after it stay in its own table, where an evidence export still finds them.
 
+## Phase 6, step 4c: one export
+
+- **A signed pack of the trail**: `GET /api/audit/export?format=pack&since=&until=` (with
+  `actor` and `action` as before) on the server answers an evidence pack. Check it offline with
+  `pam-server -verify-export pack.json -trust <kid or public key>`, as
+  `pam-broker -verify-export` checks the agent broker's. `format=json` and `format=csv` answer
+  as before.
+- **A scoped pack is a selection.** The check proves each row is inside the period and the
+  scope and is signed with the rest, but not that no matching row was left out, which the
+  signer vouches for. Export the whole period for that.
+- **The old broker's chain** (`GET /v1/audit…`) stays readable and verifiable as a record. At
+  the first start of this release the one trail names its head once (`audit.trail_joined`,
+  `server_broker_chain_before:`), so its tail cannot be cut unseen.
+- **The report** of `-verify-export` names the version as `(version …)` where it said
+  `(pamvmcp …)`.
+

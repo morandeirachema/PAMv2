@@ -170,6 +170,11 @@ reads them (`ListChain`, `ListChainBySession`, `FindChain`, `CountChainActions`,
 `ListChainBetween` over `chain = 2`; `CountAuditActions` and `AuditBacklog` over every row).
 `ReserveAuditIDs` lifts the id sequence above a mark under the trail's lock, once, when the agent
 broker's trail joins, before the joining row (`TrailJoinedAction`, `audit.trail_joined`).
+`JoinFrozenChain` names, once, the head of the chain the server's own broker wrote until Phase 5
+(`server_broker_chain_before:`). `GET /api/audit/export?format=pack` (`export_pack.go`) seals the
+trail's period, scoped by `actor` and `action`, as an evidence pack (`internal/evidence`, moved
+from the agent broker; a scoped pack is a selection, `Body.Scope`), and `pam-server
+-verify-export` checks one offline (`evidence.CheckFile`).
 
 Since step 5b, `auth.SubjectMatches` reads `agent` as an agent of that name (`Principal.IsAgent`:
 the role `agent`) and `user` as a person only, so neither names the other; `canAccess` and
@@ -1246,7 +1251,7 @@ cancelled shutdown context so they are not dropped mid-drain.
 | `PAM_SAML_GROUP_ATTR` | — (`groups`, `memberOf`, `role`, ADFS Token-Groups/Role and Entra `…/claims/groups`) | comma-separated attribute names whose values are the group/role claims |
 | `PAM_SAML_ROLE_ADMIN` / `_USER` / `_AUDITOR` / `_APPROVER` | — | SAML group/role attribute value → role |
 | `PAM_PORTAL_URL` | `/` | OIDC callback / SAML ACS redirect base. Also the base a session-share invite's emailed link is built from — external (email+QR) invites additionally need it set to an ABSOLUTE `http(s)://` URL, since the recipient has no other browser context to resolve a relative path against |
-| `PAM_BROKER_AUDIT_KEY` | — (shared custody, loaded only when the chain holds a row) | The key of the chain this server's own broker wrote until PAMv2's Phase 5: read, never written (`GET /v1/audit…`, `broker_chain_handlers.go`), until Phase 6. Every other `PAM_BROKER_*` refuses the start (`config.retiredBrokerSettings`) |
+| `PAM_BROKER_AUDIT_KEY` | — (shared custody, loaded only when the chain holds a row) | The key of the chain this server's own broker wrote until PAMv2's Phase 5: read, never written (`GET /v1/audit…`, `broker_chain_handlers.go`), a record whose head the one trail names since Phase 6 (`store.JoinFrozenChain`). Every other `PAM_BROKER_*` refuses the start (`config.retiredBrokerSettings`) |
 | `PAM_BROKER_AUDIT_SIGN_SEED` | — (shared custody) | base64 32-byte ed25519 seed for signed head checkpoints; unset = shared custody like the HMAC key. Set it explicitly to drive a signing-key rotation |
 | `PAM_BROKER_AUDIT_SIGN_PREV` | — | Comma-separated base64 ed25519 **public** keys still trusted to verify older checkpoints during a signing-key rotation overlap |
 | `PAM_REQUIRE_TARGET_GRANT` | `false` | Refuse a connection to a target with **no grants at all** — no direct grant, and not in a safe with members. Off by default, which is PAMv2's historical behaviour: such a target is reachable by every connect-capable principal, human or agent. That is an estate-wide default rather than a decision about a particular system, which is why the reachability review renders those targets red. Turning it on is a real change for a running estate — read menu 31 first, grant the `open` targets deliberately, then set it. Admins still bypass; a safe-scoped target with no members was already default-deny |
@@ -1484,6 +1489,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 4c: `internal/evidence` (moved; `Scope`, `CheckFile`), the server's pack export, `-verify-export`, `JoinFrozenChain`. |
 | 2026-12-07 | Phase 6, step 4b: `pam-server`'s `oneStream` (either program's settings, `siem.cursor`, `takeOverCursor`); the agent broker's `Options.SIEM`. |
 | 2026-12-07 | Phase 6, step 4a: `auditfwd` is the one SIEM engine (`Exporter`, `NewSyslog`, `NewHTTP`, `ServerSource`); `SwapSetting`. |
 | 2026-12-07 | Phase 6, step 3c: invariant 4 covers sessions, capabilities and each brokered command (record first, refuse without it); `vault.kek_rotation_started`; `listener.auditErr`. |
