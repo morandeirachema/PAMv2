@@ -44,7 +44,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.0** · Phases 0–4 shipped · Phases 5–7 planned · 15 native tools ·
+- **Status**: **v0.1.0** · Phases 0–5 shipped · Phases 6–7 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -298,7 +298,8 @@ The agent broker is maintained by one person, as part of PAMv2, and has no comme
 
 The [server](../docs/SERVER.md) is the other half of PAMv2: it brokers a human's SSH, RDP,
 WinRM or database *session*, and since PAMv2's Phase 5 runs this one in its own process (its
-own, smaller AI-agent broker gave way to it). The agent broker
+own, smaller AI-agent broker gave way to it), where this program's targets, credentials and
+grants are the server's, under the server's gates. The agent broker
 inverts the proportions: agents are the only requesters, and there is no human session path at
 all. Same language, same high- and low-level architecture, same conventions, one kind of
 requester. If you want to understand how a PAM thinks about agents, this is the smaller codebase

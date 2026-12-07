@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–4 are shipped. Phases 5–7 are planned.**
+**Phases 0–5 are shipped. Phases 6–7 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -316,7 +316,7 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    `user`), its principals and its resolver. No row changes, and no right in either program:
    `TestOneVocabularyChangesNoRight` holds every role the agent broker uses to the capabilities
    its matrix gave, and an admin's `/api/me` in either program now lists the same nine. The
-   server's own broker keeps its agent keys under `manage_users` until Phase 5 replaces it.
+   server's own broker kept its agent keys under `manage_users` until Phase 5 deleted it.
 2. **Resolved one way** (done, 2026-12-07). The agent broker resolves a human key with the
    server's resolver (`auth.Resolver`), whose `Principal` it takes (that gains the agent broker's
    approver `Groups` and a `Bootstrap` mark), over a directory that is still its own people in
@@ -380,7 +380,7 @@ adds only `ManageAgents`, an approver's groups, and its proof of a provider subj
    knows the calls made for them (`SignedInAs`, `TestTheServersSignInsNameWhoIsBehindASession`,
    `TestTheServersSignInsAreProofsHere`).
 
-## Phase 5 — One agent broker ⬜
+## Phase 5 — One agent broker ✅
 
 The server's own agent broker gives way to the agent broker's.
 
@@ -505,15 +505,26 @@ name nothing of the server's.
       registry and live hub, recordings, the WinRM client, approvals, the protocol policy) built
       by a second copy of its wiring; Phase 7 makes the two programs one, so `pam-broker` alone
       keeps an inventory of its own until then, as it keeps its own people in memory.
-   c. **One table, in `pam-server`.** In `pam-server` the agent broker's targets, credentials
+      c. **One table, in `pam-server`** (done, 2026-12-07). In `pam-server` the agent broker's targets, credentials
       and grants move into the server's tables at its first start: in Go, under the migration
       lock, in one transaction, with the vault (an id kept where the server's table has none by
       that number, else a new one and its credentials re-sealed, as their AAD binds the ids; a
       name both hold stops the move, naming it); its other tables' references follow, its three
       tables go, and a test moves a database of the old format. Its inventory there is the
       server's store, through one adapter in both stores' vocabularies, in memory too, and every
-      tool asks `Admit` before it opens a credential. `pam-broker` alone refuses a database
-      whose inventory moved, naming the way to run it (in `pam-server`).
+            tool asks `Admit` before it opens a credential. `pam-broker` alone refuses a database
+      whose inventory moved, naming the way to run it (in `pam-server`). As built: the agent
+      broker's store over the server's is `internal/agents/store/inventory` (the agent broker's
+      whole store contract holds over it), the move is `pgstore.MoveInventory`, which also seals a
+      token still in its old `v1:` format as `v2:`, and the server's store takes the agent
+      broker's rule of one OAuth login per target and person (migration `0080`). In `pam-server`
+      who reaches a target is the server's answer (`Reaches`, a grant to the agent or to the role
+      `agent`), a target a person stopped stays stopped, `ssh_exec` and `winrm_exec` run through
+      the server's tools, every other tool opens only what `AdmitIDs` admits, and
+      `list_credentials` names only what the agent's grants cover (`UsableIDs`).
+      `TestTheAgentBrokersInventoryMovesIntoTheServers`,
+      `TestInPamServerTheInventoryIsOneAndTheServerDecides` and
+      `TestTheAgentBrokersContractOverTheServersInventory` hold it.
 
 ## Phase 6 — One audit trail ⬜
 
@@ -605,6 +616,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 5 shipped.** Step 5c: in `pam-server` the inventory is one (`inventory.Over`, `MoveInventory`), under the server's gates; `pam-broker` alone keeps its own until Phase 7. |
 | 2026-12-07 | Phase 5, step 5b: the door admits (`Admit`), grants name agents (subject type `agent`, `broker/0056`), and agent-only grants close nothing to people; `pam-broker` alone keeps its own inventory until Phase 7, re-planned from the code. |
 | 2026-12-07 | Phase 5, step 5a: the server's store learns the agent broker's inventory (`AgentInventoryStore`, the columns of `0078`, grants to agents). |
 | 2026-12-07 | **Phase 5's last step re-planned from the code:** one table read by a program that does not ask the server's gates would be Phase 3's hole, so the server's store learns the agent broker's inventory, the server's door admits every tool in both programs (`pam-broker` alone builds one), and then the table becomes one. |
