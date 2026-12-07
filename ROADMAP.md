@@ -429,15 +429,25 @@ name nothing of the server's.
    stops, the server stops with it, and it drains with the server's other listeners. Until
    step 3 the two brokers do not both run: setting both policy files refuses to start
    (`TestTheServerRunsTheAgentBroker`).
-3. **The server's broker gives way.** Its packages, routes and tools are deleted. What only it
-   did is carried across or dropped, here, with the reason: `reveal_credential` is dropped (an
-   agent never sees a secret); its agent keys join the agent broker's (`agent_keys` becomes one
-   table); its policy file loads in the agent broker's engine; its REST door and its other
-   tools are carried across or dropped as reading them decides.
-4. **One inventory.** The agent broker's tools act on the server's targets, credentials and
-   grants, under the server's governance (safes, double lock, approvals, live supervision), and
-   its own inventory moves into the server's tables, which carry its columns since Phase 3, with
-   a migration that loses no row and stops on a name both hold.
+3. **The agent broker reaches the server's inventory through the server's door** (re-planned
+   from the code, 2026-12-07). The server's broker brokers its tools against the server's
+   targets, so it cannot give way before the agent broker reaches them; and the server already
+   decides, on its own agent door, every control it puts on a target or a credential (grants
+   and safes, protocol policy, an access request a person's approval of the call stands in for,
+   a reason, credential-scoped grants, vendor contracts, the command guard, live supervision,
+   recordings). So in `pam-server` a target the agent broker's own inventory does not hold is
+   handed to the server's own tool for agents, gates and all, and the agent broker's policy,
+   approvals and chain wrap the call; a name both inventories hold is refused as ambiguous.
+   `pam-broker` alone reaches its own inventory only.
+4. **The server's broker gives way.** Its front is deleted: its policy engine, MCP and REST
+   doors, approvals, agent keys and token exchange; its tools' gates stay, as the server's door
+   of step 3. What only it did is carried across or dropped, here, with the reason:
+   `reveal_credential` is dropped (an agent never sees a secret); its agent keys join the agent
+   broker's (`agent_keys` becomes one table); its policy file loads in the agent broker's engine.
+5. **One inventory.** The agent broker's own targets, credentials and grants move into the
+   server's tables, which carry its columns since Phase 3, as Phase 3's step 4 decided (one
+   vocabulary of protocols and of credential types; ids kept, or re-sealed where they collide;
+   a name both hold stops the move), each under the server's controls from then on.
 
 ## Phase 6 — One audit trail ⬜
 
@@ -529,6 +539,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 5 re-planned from the code:** before the server's broker gives way, the agent broker reaches the server's targets through the server's own agent door, whose gates already decide every control the server puts on a target or a credential; one inventory comes last. |
 | 2026-12-07 | Phase 5, step 2: `pam-server` runs the agent broker in its own process (`internal/agents/program`, `PAM_AGENT_BROKER_LISTEN_ADDR`). |
 | 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`. |
 | 2026-12-07 | **Phase 5, planned in steps** from both programs' code: the agent broker's code joins the shared core; `pam-server` serves it; the server's broker gives way; one inventory. |
