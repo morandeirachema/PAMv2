@@ -12,6 +12,21 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 4b: one SIEM stream in `pam-server` (2026-12-07)
+
+**Changed**
+
+- In `pam-server` one exporter streams the one trail to a SIEM.
+- It is set by the server's settings (`PAM_AUDIT_FORWARD_*`) or by the agent broker's
+  (`PAM_SIEM_URL` / `PAM_SIEM_SYSLOG`, when it runs there). Setting both refuses the start.
+- Its cursor and lease are `siem.cursor` and `siem.lease`, taking over the server forwarder's
+  cursor when it had one.
+- The agent broker running in `pam-server` starts no exporter of its own, and its
+  `GET /api/siem/status` answers for the one stream.
+- `pam-broker` alone keeps its own stream until Phase 7.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-4b-one-siem-stream-in-pam-server).
+
 ### Phase 6, step 4a: one engine for the SIEM streams (2026-12-07)
 
 **Changed**
