@@ -365,3 +365,21 @@ fields may need a look:
   - `metadata.version` is `1.3.0`, and `metadata.logged_time` and `finding_info.desc` are new.
   - An action ending in `.refused` or `.blocked` is a Detection Finding.
 
+## Phase 6, step 3a: the audit trail is chained always
+
+- **Every new audit row is chained**, with or without `PAM_AUDIT_HMAC_KEY`. The first one opens
+  the trail and names the head of the keyed chain before it (`audit.trail_opened`,
+  `chain_before:<id>:<hmac>`). The rows before stay as they are, and `PAM_AUDIT_HMAC_KEY`, when
+  set, still verifies the keyed ones.
+- **The keys are in shared custody**: `audit_hmac_key` and `audit_sign_seed`, sealed by the KEK,
+  the names the agent broker's chain uses, so that both programs chain with one key.
+  `PAM_AUDIT_HMAC_KEY` and `PAM_AUDIT_SIGN_SEED` seed them only when custody has none. Back up the
+  database and the KEK: custody is in them.
+- **`GET /api/audit/head`** answers `{"head": {"last_id", "head", "kid", "sig", "ts"}, "public_key"}`
+  (the chain library's signed head, as the agent broker serves it) instead of the old checkpoint,
+  and always, not only with `PAM_AUDIT_SIGN_SEED`. Archive it as before.
+- **`GET /api/audit/verify`** answers `ok` and `broke_at_id` over both chains, with `trail` and
+  `before`; `?min_last_id=` set to an archived head's `last_id` answers 409 when the tail is gone.
+- **Audit retention archives and no longer prunes**, as it already did with the chain on: set
+  `PAM_RETENTION_ARCHIVE_DIR` to keep exporting old rows.
+

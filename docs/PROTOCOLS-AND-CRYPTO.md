@@ -46,8 +46,8 @@ live in [SECURITY-GAPS.md](SECURITY-GAPS.md). This file is the *what and why*.
   you configure a certificate. §4 is the honest table.
 - **The audit trail** can be hash-chained with HMAC-SHA-256 and its head signed
   with Ed25519 — tamper-evidence and truncation-evidence respectively. For the
-  **primary** trail both are **opt-in and off by default**
-  (`PAM_AUDIT_HMAC_KEY`, `PAM_AUDIT_SIGN_SEED`); the chain the server's own broker
+    **primary** trail both are **on always since PAMv2's Phase 6**, their keys in shared custody
+  (`PAM_AUDIT_HMAC_KEY`, `PAM_AUDIT_SIGN_SEED` seed them); the chain the server's own broker
   wrote until PAMv2's Phase 5 has keys of its own and is read-only since; the agent broker's
   chain is its own, always on.
 - **Nothing is trusted because it is on the inside.** Every brokered session
@@ -121,10 +121,9 @@ Recordings are evidence, so they get both confidentiality and integrity.
 
 ### 2.3 The audit trail
 
-The primary chain is **opt-in**: with no `PAM_AUDIT_HMAC_KEY` the trail is an
-ordinary append-only table, and `GET /api/audit/head` answers `501` until
-`PAM_AUDIT_SIGN_SEED` is set too. The broker chain is different — it generates
-and holds its own keys under custody, so it is always on when the broker is.
+The primary chain is **on always** since PAMv2's Phase 6: every row is chained with the chain
+library under keys in shared custody, and `GET /api/audit/head` answers its signed head; the
+rows written before stay as they were, the keyed ones verifiable with `PAM_AUDIT_HMAC_KEY`.
 
 | Mechanism | Algorithm | Protects against | Where |
 |---|---|---|---|
@@ -601,6 +600,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3a: the primary trail is chained always. |
 | 2026-12-07 | Phase 5, step 4: agent identity and proof of possession are the agent broker's. |
 | 2026-12-07 | The agent broker's `v1:` tokens, which the shared vault reads since Phase 2 and never writes. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |

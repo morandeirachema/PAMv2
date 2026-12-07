@@ -12,6 +12,22 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 3a: the audit trail is chained always (2026-12-07)
+
+**Changed**
+
+- Every row the server writes to its audit trail is chained with the chain library, whether or
+  not `PAM_AUDIT_HMAC_KEY` is set. The keys are in shared custody (`audit_hmac_key`,
+  `audit_sign_seed`, the agent broker's names), seeded by the settings when set and generated
+  once when not.
+- The first such row opens the trail and names the head of the keyed chain before it, which
+  stays verifiable (migration `0081`).
+- `GET /api/audit/verify` checks both chains; a `min_last_id` past the head answers 409.
+- `GET /api/audit/head` answers the trail's signed head, with its public key, always.
+- Audit retention archives and no longer prunes.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-3a-the-audit-trail-is-chained-always).
+
 ### Phase 6, step 2: one OCSF mapping (2026-12-07)
 
 **Changed**
