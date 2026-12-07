@@ -160,9 +160,11 @@ func limitArg(limit int) any {
 // CreateTarget inserts a target, populating its ID and CreatedAt; ErrConflict if the name is taken.
 func (s *PGStore) CreateTarget(ctx context.Context, t *store.Target) error {
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO targets (name, host, port, os_type, protocol, require_approval, rdp_clipboard, rdp_clipboard_audit, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id, created_at`,
+		`INSERT INTO targets (name, host, port, os_type, protocol, require_approval, rdp_clipboard, rdp_clipboard_audit, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason,
+		                      database, url, allow, ca, user_login)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id, created_at`,
 		t.Name, t.Host, t.Port, t.OSType, t.Protocol, t.RequireApproval, t.RDPClipboard, t.RDPClipboardAudit, t.RequireSessionMFA, t.Labels, t.ApprovalTiers, t.Rights, t.Critical, t.Scenario, t.RequireReason,
+		t.Database, t.URL, nonNilStrings(t.Allow), t.CA, t.UserLogin,
 	).Scan(&t.ID, &t.CreatedAt)
 	if pgCode(err) == pgUniqueViolation {
 		return store.ErrConflict
@@ -215,11 +217,21 @@ func (s *PGStore) DeleteTarget(ctx context.Context, id int64) error {
 // CreateCredential inserts a credential, populating its ID and CreatedAt;
 // ErrNotFound if the target does not exist.
 func (s *PGStore) CreateCredential(ctx context.Context, c *store.Credential) error {
+	// An ID reserved with ReserveCredentialID is kept (COALESCE of NULLIF:
+	// zero takes the sequence's next value, as every server caller does).
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO credentials (target_id, username, secret_type, secret_enc, is_provisioner)
-		 VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
-		c.TargetID, c.Username, c.SecretType, c.SecretEnc, c.Provisioner,
+		`INSERT INTO credentials (id, target_id, username, secret_type, secret_enc, is_provisioner,
+		                          header_name, token_url, client_id, scope, public_key, template, revoke_url, oauth_resource,
+		                          for_user, for_user_issuer, connected_at, auth_issuer, registration, scope_challenge, client_auth)
+		 VALUES (COALESCE(NULLIF($1::bigint, 0), nextval(pg_get_serial_sequence('credentials', 'id'))), $2, $3, $4, $5, $6,
+		         $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id, created_at`,
+		c.ID, c.TargetID, c.Username, c.SecretType, c.SecretEnc, c.Provisioner,
+		c.HeaderName, c.TokenURL, c.ClientID, c.Scope, c.PublicKey, c.Template, c.RevokeURL, c.Resource,
+		c.ForUser, c.ForUserIssuer, c.ConnectedAt, c.AuthIssuer, c.Registration, c.ScopeChallenge, c.ClientAuth,
 	).Scan(&c.ID, &c.CreatedAt)
+	if pgCode(err) == pgUniqueViolation {
+		return store.ErrConflict
+	}
 	if pgCode(err) == pgForeignKeyViolation {
 		return store.ErrNotFound
 	}
@@ -231,7 +243,7 @@ func (s *PGStore) CreateCredential(ctx context.Context, c *store.Credential) err
 // interface doc comment (store.Store) for why this must stay full-fidelity.
 func (s *PGStore) ListCredentials(ctx context.Context, targetID int64, limit int, afterID int64) ([]store.Credential, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, target_id, username, secret_type, secret_enc, is_provisioner, double_lock_holder, double_lock_verifier, double_lock_enc, created_at, rotated_at
+		`SELECT `+credentialCols+`
 		 FROM credentials WHERE ($1 = 0 OR target_id = $1) AND id > $2 ORDER BY id LIMIT $3`,
 		targetID, afterID, limitArg(limit))
 	if err != nil {
@@ -245,7 +257,7 @@ func (s *PGStore) ListCredentials(ctx context.Context, targetID int64, limit int
 // callers this is, and is not, safe for.
 func (s *PGStore) ListCredentialsMeta(ctx context.Context, targetID int64, limit int, afterID int64) ([]store.Credential, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, target_id, username, secret_type, is_provisioner, double_lock_holder, created_at, rotated_at
+		`SELECT `+credentialMetaCols+`
 		 FROM credentials WHERE ($1 = 0 OR target_id = $1) AND id > $2 ORDER BY id LIMIT $3`,
 		targetID, afterID, limitArg(limit))
 	if err != nil {
@@ -257,7 +269,7 @@ func (s *PGStore) ListCredentialsMeta(ctx context.Context, targetID int64, limit
 // GetCredential returns the credential with the given ID, or ErrNotFound.
 func (s *PGStore) GetCredential(ctx context.Context, id int64) (*store.Credential, error) {
 	return getOne(ctx, s.pool, scanCredential,
-		`SELECT id, target_id, username, secret_type, secret_enc, is_provisioner, double_lock_holder, double_lock_verifier, double_lock_enc, created_at, rotated_at
+		`SELECT `+credentialCols+`
 		 FROM credentials WHERE id = $1`, id)
 }
 
@@ -309,9 +321,10 @@ func (s *PGStore) CreateTargetGrant(ctx context.Context, g *store.TargetGrant) e
 		}
 	}
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO target_grants (target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id, rights) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		g.TargetID, g.SubjectType, g.Subject, g.CreatedBy, g.ExpiresAt, g.TimeFrame, g.CredentialID, g.Rights,
-	).Scan(&g.ID)
+		`INSERT INTO target_grants (target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id, rights, justification, namespaces)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, created_at`,
+		g.TargetID, g.SubjectType, g.Subject, g.CreatedBy, g.ExpiresAt, g.TimeFrame, g.CredentialID, g.Rights, g.Justification, nonNilStrings(g.Namespaces),
+	).Scan(&g.ID, &g.CreatedAt)
 	switch pgCode(err) {
 	case pgUniqueViolation:
 		return store.ErrConflict
@@ -324,13 +337,18 @@ func (s *PGStore) CreateTargetGrant(ctx context.Context, g *store.TargetGrant) e
 // ListTargetGrants returns the grants for a target, ordered by ID.
 func (s *PGStore) ListTargetGrants(ctx context.Context, targetID int64) ([]store.TargetGrant, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id, rights FROM target_grants WHERE target_id = $1 ORDER BY id`, targetID)
+		`SELECT id, target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id, rights,
+		        justification, namespaces, last_used_at, created_at FROM target_grants WHERE target_id = $1 ORDER BY id`, targetID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.TargetGrant, error) {
 		var g store.TargetGrant
-		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.CreatedBy, &g.ExpiresAt, &g.TimeFrame, &g.CredentialID, &g.Rights)
+		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.CreatedBy, &g.ExpiresAt, &g.TimeFrame, &g.CredentialID, &g.Rights,
+			&g.Justification, &g.Namespaces, &g.LastUsedAt, &g.CreatedAt)
+		if len(g.Namespaces) == 0 {
+			g.Namespaces = nil
+		}
 		return g, err
 	})
 }
@@ -345,10 +363,10 @@ func (s *PGStore) DeleteTargetGrant(ctx context.Context, id int64) error {
 // members (Phase 17).
 func (s *PGStore) EffectiveTargetGrants(ctx context.Context, targetID int64) ([]store.TargetGrant, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, target_id, subject_type, subject, expires_at, time_frame, NULL::text, credential_id, rights FROM target_grants
+		`SELECT id, target_id, subject_type, subject, expires_at, time_frame, NULL::text, credential_id, rights, namespaces FROM target_grants
 		  WHERE target_id = $1
 		 UNION
-		 SELECT sm.id, $1::bigint, sm.subject_type, sm.subject, sm.expires_at, sm.time_frame, sm.permissions, NULL::bigint, ''::text
+		 SELECT sm.id, $1::bigint, sm.subject_type, sm.subject, sm.expires_at, sm.time_frame, sm.permissions, NULL::bigint, ''::text, '{}'::text[]
 		   FROM safe_members sm JOIN targets t ON t.safe_id = sm.safe_id
 		  WHERE t.id = $1
 		 ORDER BY id`, targetID)
@@ -361,9 +379,12 @@ func (s *PGStore) EffectiveTargetGrants(ctx context.Context, targetID int64) ([]
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.TargetGrant, error) {
 		var g store.TargetGrant
 		var perms *string
-		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.ExpiresAt, &g.TimeFrame, &perms, &g.CredentialID, &g.Rights)
+		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.ExpiresAt, &g.TimeFrame, &perms, &g.CredentialID, &g.Rights, &g.Namespaces)
 		if perms != nil {
 			g.Permissions = store.ParseSafePermissions(*perms)
+		}
+		if len(g.Namespaces) == 0 {
+			g.Namespaces = nil
 		}
 		return g, err
 	})
@@ -457,13 +478,16 @@ func (s *PGStore) SweepExpiredGrants(ctx context.Context, now time.Time) ([]stor
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx,
 		`DELETE FROM target_grants WHERE expires_at IS NOT NULL AND expires_at <= $1
-		 RETURNING id, target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id`, now)
+		 RETURNING id, target_id, subject_type, subject, created_by, expires_at, time_frame, credential_id, justification, namespaces`, now)
 	if err != nil {
 		return nil, nil, err
 	}
 	gs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.TargetGrant, error) {
 		var g store.TargetGrant
-		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.CreatedBy, &g.ExpiresAt, &g.TimeFrame, &g.CredentialID)
+		err := row.Scan(&g.ID, &g.TargetID, &g.SubjectType, &g.Subject, &g.CreatedBy, &g.ExpiresAt, &g.TimeFrame, &g.CredentialID, &g.Justification, &g.Namespaces)
+		if len(g.Namespaces) == 0 {
+			g.Namespaces = nil
+		}
 		return g, err
 	})
 	if err != nil {
@@ -3300,13 +3324,18 @@ func (s *PGStore) Close() {
 // scanTarget maps one result row into a store.Target.
 func scanTarget(row pgx.CollectableRow) (store.Target, error) {
 	var t store.Target
-	err := row.Scan(&t.ID, &t.Name, &t.Host, &t.Port, &t.OSType, &t.Protocol, &t.RequireApproval, &t.SafeID, &t.RDPClipboard, &t.RDPClipboardAudit, &t.CreatedAt, &t.RequireSessionMFA, &t.Labels, &t.ApprovalTiers, &t.Rights, &t.Critical, &t.Scenario, &t.RequireReason)
+	err := row.Scan(&t.ID, &t.Name, &t.Host, &t.Port, &t.OSType, &t.Protocol, &t.RequireApproval, &t.SafeID, &t.RDPClipboard, &t.RDPClipboardAudit, &t.CreatedAt, &t.RequireSessionMFA, &t.Labels, &t.ApprovalTiers, &t.Rights, &t.Critical, &t.Scenario, &t.RequireReason,
+		&t.Database, &t.URL, &t.Allow, &t.CA, &t.UserLogin, &t.DisabledAt, &t.DisabledBy, &t.DisabledReason)
+	if len(t.Allow) == 0 {
+		t.Allow = nil
+	}
 	return t, err
 }
 
 // targetCols is the column list scanTarget reads, in its order — one
 // definition, for the reason sessionCols is one (Phase 301 added the last).
-const targetCols = `id, name, host, port, os_type, protocol, require_approval, safe_id, rdp_clipboard, rdp_clipboard_audit, created_at, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason`
+const targetCols = `id, name, host, port, os_type, protocol, require_approval, safe_id, rdp_clipboard, rdp_clipboard_audit, created_at, require_session_mfa, labels, approval_tiers, rights, critical, scenario, require_reason,
+	database, url, allow, ca, user_login, disabled_at, disabled_by, disabled_reason`
 
 // scanAccessRequest maps one result row into a store.AccessRequest.
 func scanAccessRequest(row pgx.CollectableRow) (store.AccessRequest, error) {
@@ -3322,9 +3351,24 @@ func scanAccessRequest(row pgx.CollectableRow) (store.AccessRequest, error) {
 func scanCredential(row pgx.CollectableRow) (store.Credential, error) {
 	var c store.Credential
 	err := row.Scan(&c.ID, &c.TargetID, &c.Username, &c.SecretType, &c.SecretEnc, &c.Provisioner,
-		&c.DoubleLockHolder, &c.DoubleLockVerifier, &c.DoubleLockEnc, &c.CreatedAt, &c.RotatedAt)
+		&c.DoubleLockHolder, &c.DoubleLockVerifier, &c.DoubleLockEnc, &c.CreatedAt, &c.RotatedAt,
+		&c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.RevokeURL, &c.Resource,
+		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth)
 	return c, err
 }
+
+// credentialAgentCols are the agent broker's credential columns (migration
+// 0078), read by both scanners in this order.
+const credentialAgentCols = `header_name, token_url, client_id, scope, public_key, template, revoke_url, oauth_resource,
+	for_user, for_user_issuer, connected_at, auth_issuer, registration, scope_challenge, client_auth`
+
+// credentialCols is the column list scanCredential reads, in its order.
+const credentialCols = `id, target_id, username, secret_type, secret_enc, is_provisioner, double_lock_holder, double_lock_verifier, double_lock_enc, created_at, rotated_at,
+	` + credentialAgentCols
+
+// credentialMetaCols is the column list scanCredentialMeta reads, in its order.
+const credentialMetaCols = `id, target_id, username, secret_type, is_provisioner, double_lock_holder, created_at, rotated_at,
+	` + credentialAgentCols
 
 // scanCredentialMeta mirrors scanCredential for ListCredentials' narrower
 // column list (Phase 145) — SecretEnc, DoubleLockVerifier and DoubleLockEnc
@@ -3333,7 +3377,9 @@ func scanCredential(row pgx.CollectableRow) (store.Credential, error) {
 func scanCredentialMeta(row pgx.CollectableRow) (store.Credential, error) {
 	var c store.Credential
 	err := row.Scan(&c.ID, &c.TargetID, &c.Username, &c.SecretType, &c.Provisioner,
-		&c.DoubleLockHolder, &c.CreatedAt, &c.RotatedAt)
+		&c.DoubleLockHolder, &c.CreatedAt, &c.RotatedAt,
+		&c.HeaderName, &c.TokenURL, &c.ClientID, &c.Scope, &c.PublicKey, &c.Template, &c.RevokeURL, &c.Resource,
+		&c.ForUser, &c.ForUserIssuer, &c.ConnectedAt, &c.AuthIssuer, &c.Registration, &c.ScopeChallenge, &c.ClientAuth)
 	return c, err
 }
 
