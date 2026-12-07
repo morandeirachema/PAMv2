@@ -35,6 +35,7 @@ var vaultOpens = map[string]string{
 	"Server.setDoubleLock":        "re-seals the secret under a second password; no host is reached and nothing is delivered",
 	"Server.mfaVerify":            "a TOTP seed compared with a typed code; no host is reached",
 	"Server.restoreSecretVersion": "opens a previous version to prove it still decrypts before making it current; no host is reached",
+	"trailSigners":                "opens the audit trail's rotated head signer from key custody (PAMv2's Phase 6) to sign heads; no host is reached and nothing is delivered",
 }
 
 // TestVaultOpensAreRecordedFirst holds invariant 6.4 to the source: every use

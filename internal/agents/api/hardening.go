@@ -214,7 +214,7 @@ func (s *Server) verifyChain(w http.ResponseWriter, r *http.Request) {
 func (s *Server) chainHead(w http.ResponseWriter, r *http.Request) {
 	// The signer may have been rotated on another replica (Phase 29): follow
 	// the lineage before signing, and hand the lineage to the verifier.
-	lineage, err := s.syncSigner(r.Context())
+	lineage, err := s.signers.Sync(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
 		return
