@@ -196,21 +196,28 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    string before any table is merged. An agent broker database moves in with `pg_dump` and
    `pg_restore` ([upgrade note](deploy/UPGRADING.md#phase-3-step-1-one-database)); CI's `broker-pgstore` job runs both programs
    against one database (`TestBothProgramsInOneDatabase`).
-2. **One KEK.** From the first shared table on, a table holds rows sealed by both programs, and
-   each refuses to start on a token it cannot open, so both use the same KEK.
-   `pam-broker -rewrap` with `PAM_NEW_*` set to the server's KEK gets there (Phase 2); the
-   start-up check names the requirement.
-3. **The eight tables, one at a time**, nearest first: `key_material`, `settings`,
-   `audit_events`, `agent_keys`, `users`, `targets`, `credentials`, `target_grants`. For each,
-   the root's `store` learns what the agent broker needs of the table (columns, methods), a
-   migration widens the server's table and moves the agent broker's rows into it (new ids where
-   they collide; a moved credential is re-sealed under its new ids, which the AAD binds), and
-   the agent broker reads and writes the shared table through the root's store. Its own copy is
-   dropped.
-4. **The rest moves across.** The agent broker's other 25 tables join the root's schema and
+2. **The agent broker's tables leave the default schema.** The shared tables will live where
+   the server's do, in the default schema, and a database with only the agent broker in it
+   would collide there on `targets` and the six other names both define. So the agent broker's
+   own tables move to a schema of their own, `broker` unless `PAM_DATABASE_SCHEMA` names
+   another: a database that still has them in the default schema moves them on the first start,
+   in one transaction, before anything else runs. A server's tables never move.
+3. **One KEK, and the first shared table: `key_material`.** From here a table holds rows both
+   programs sealed. Both build the AAD the same way (`keymaterial:<name>`,
+   `target:<id>/cred:<id>`), so with one KEK each can open the other's rows, and each refuses
+   to start on a token it cannot open. The agent broker moves to the server's KEK with
+   `-rewrap` and `PAM_NEW_*` (Phase 2); its key material moves into the server's table (the
+   names do not collide), and both programs' rotations then cover all of it.
+4. **The other seven tables, one at a time**, nearest first: `settings`, `audit_events`,
+   `agent_keys`, `users`, `targets`, `credentials`, `target_grants`. Each as `key_material`: the
+   root's `store` learns what the agent broker needs of the table (columns, methods), a migration
+   moves the agent broker's rows into the shared table (new ids where they collide; a moved
+   credential is re-sealed under its new ids, which the AAD binds), and the agent broker reads
+   and writes it through the root's store. Its own copy is dropped.
+5. **The rest moves across.** The agent broker's other 25 tables join the root's schema and
    migration history unchanged; `agentbroker/internal/store` (its memstore, pgstore and
    conformance suite) is deleted, and one suite holds one store.
-5. **Either predecessor's database reaches the one schema with no row lost**, each proved by a
+6. **Either predecessor's database reaches the one schema with no row lost**, each proved by a
    test that starts from that database as it was left.
 
 ## Phase 4 — One identity ⬜
@@ -325,6 +332,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3's plan, refined after step 1.** The agent broker's tables leave the default schema before any table is shared (a database with only them would collide with the server's on seven names), and the first shared table, `key_material`, comes with one KEK: both programs build the same AADs. |
 | 2026-12-07 | **Phase 3, step 1: one database, two schemas.** `PAM_DATABASE_SCHEMA` puts the agent broker in a schema of the server's database; CI runs both programs against one. |
 | 2026-12-07 | **Phase 3, planned in steps.** One database with two schemas first, then one KEK, then the eight shared tables one at a time, the rest of the agent broker's tables, and the two old databases' migrations; measured from both schemas as they are. |
 | 2026-12-07 | **Phase 2 shipped.** The agent broker seals with the server's vault and its KEK providers; its `v1:` tokens still open and `-rewrap` converts them; KEK rotation reads the same variables in both programs. |
