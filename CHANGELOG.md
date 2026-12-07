@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 1: one chain library (2026-12-07)
+
+**Changed**
+
+- `internal/auditchain` is the one chain library: the agent broker's (keyed-HMAC chain, signed
+  heads, signer handover and lineage, signed evidence), with an event and a store interface of
+  its own. `internal/agents/auditchain` is gone.
+- The server's earlier copy is `internal/auditchain/legacy`: it verifies the chain the server's
+  own broker wrote, which nothing writes any more, and signs the primary trail's checkpoint.
+  Its writer is gone.
+- Both chain formats are pinned by tests, with HMACs computed before the move. Nothing on disk
+  changes.
+
 ### Phase 5: one agent broker (2026-12-07)
 
 The agent broker's code is part of the shared core. `pam-server` runs it in its own process, and

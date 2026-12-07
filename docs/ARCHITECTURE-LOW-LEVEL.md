@@ -73,7 +73,8 @@ internal/
   slack/       # interactive Slack access-request approvals: post the message, verify and decode the button callback
   icap/        # minimal RFC 3507 ICAP client: submit a whole object as RESPMOD, report clean or flagged (SFTP and desktop transfer scanning)
   auth/        # roles, capabilities, Principal, Resolver (RBAC), LDAP/Entra/OIDC
-    auditchain/  # keyed-HMAC tamper-evident chain + ed25519 signed checkpoints (primary audit; the old broker's chain, read-only)
+    auditchain/  # the chain library both programs use (PAMv2's Phase 6): keyed-HMAC chain, signed heads, signer lineage, signed evidence
+      legacy/    # the server's earlier formats: the old broker's chain, verified only; the primary trail's signed checkpoint
   agents/      # the agent broker's packages since PAMv2's Phase 5 (mapped in agentbroker/docs/), which this server runs in-process
   store/       # Store interface + domain types + CredentialAAD
     memstore/  # in-memory impl (tests, demo)
@@ -1455,6 +1456,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 1: `auditchain` is the one library; the server's copy is `auditchain/legacy` (verify only, and the primary trail's checkpoint). |
 | 2026-12-07 | Phase 5, step 5c: `AdmitIDs`, `UsableIDs`; `ListAgentGrants`, `DeleteAgentGrant`; migration `0080`. |
 | 2026-12-07 | Phase 5, step 5b: grants of subject type `agent` match agents alone and gate no person; `AgentDoor.Admit`. |
 | 2026-12-07 | Phase 5, step 5a: the server's store carries the agent broker's inventory columns and `AgentInventoryStore` (9 methods); grants of subject type `agent`. |

@@ -129,9 +129,9 @@ and holds its own keys under custody, so it is always on when the broker is.
 | Mechanism | Algorithm | Protects against | Where |
 |---|---|---|---|
 | Primary audit chain (opt-in) | **HMAC-SHA-256** over `prev ‖ canonical(actor, action, detail)` | Editing or deleting a row — **only when `PAM_AUDIT_HMAC_KEY` is set** | `internal/store/store.go`, `pgstore`, `memstore` |
-| Signed head (opt-in) | **Ed25519** over the running head | **Truncating the tail** — which a hash chain alone cannot detect. Needs `PAM_AUDIT_SIGN_SEED` **and** the HMAC key | `internal/auditchain`, `internal/api/handlers.go` |
-| Broker chain (agents) | HMAC-SHA-256 + **in-chain Ed25519 checkpoints** every N events | Same, for the chain the server's own broker wrote until PAMv2's Phase 5 (read-only since); forging a checkpoint needs the signing key too | `internal/auditchain/auditchain.go` |
-| Truncation floor | `?min_entries=N` against an archived checkpoint's count | Truncation with no out-of-band anchor | `internal/auditchain` (`VerifyFloor`) |
+| Signed head (opt-in) | **Ed25519** over the running head | **Truncating the tail** — which a hash chain alone cannot detect. Needs `PAM_AUDIT_SIGN_SEED` **and** the HMAC key | `internal/auditchain/legacy`, `internal/api/handlers.go` |
+| Broker chain (agents) | HMAC-SHA-256 + **in-chain Ed25519 checkpoints** every N events | Same, for the chain the server's own broker wrote until PAMv2's Phase 5 (read-only since); forging a checkpoint needs the signing key too | `internal/auditchain/legacy` |
+| Truncation floor | `?min_entries=N` against an archived checkpoint's count | Truncation with no out-of-band anchor | `internal/auditchain/legacy` (`VerifyFloor`) |
 | Signer publication | **JWKS** (`OKP`/Ed25519, `EdDSA`) at `GET /v1/audit/jwks` | Lets an external verifier check checkpoints, including across a signer rotation | `internal/api/broker_chain_handlers.go` |
 
 Timestamps are deliberately **excluded** from the canonical form: a chain that
