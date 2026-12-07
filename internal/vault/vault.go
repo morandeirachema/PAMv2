@@ -5,6 +5,11 @@
 // key for dev/test, or a KMS/HSM (e.g. HashiCorp Vault Transit) in production,
 // so the root key never lives beside the ciphertext. Tokens are versioned
 // ("v2:") to allow the format and keys to evolve.
+//
+// Both programs use this vault. The agent broker's own vault, until PAMv2's
+// Phase 2, wrote "v1:" tokens: the same envelope, its data key wrapped under
+// PAM_MASTER_KEY with another AAD. A vault built with ReadsV1 still opens them;
+// none writes one, and `pam-broker -rewrap` converts them.
 package vault
 
 import (
@@ -23,12 +28,20 @@ const (
 	tokenPrefix = "v2:"
 	dekSize     = 32 // AES-256 data key
 	nonceSize   = 12 // GCM nonce
+
+	// v1Prefix and v1KEKAAD are the agent broker's token format before
+	// PAMv2's Phase 2: read through ReadsV1, never written.
+	v1Prefix = "v1:"
+	v1KEKAAD = "pamvmcp-dek"
 )
 
 var ErrInvalidToken = errors.New("vault: invalid or tampered token")
 
 type Vault struct {
 	kek KEK
+	// v1 opens the data keys of v1: tokens (AES-256-GCM under the master key
+	// they were sealed with). Nil unless the vault was built with ReadsV1.
+	v1 cipher.AEAD
 }
 
 // GenerateMasterKey returns a fresh 256-bit key, urlsafe-base64 encoded,
@@ -56,6 +69,27 @@ func NewWithKEK(kek KEK) *Vault { return &Vault{kek: kek} }
 
 // KEKID reports the underlying KEK/provider identifier (for logging).
 func (v *Vault) KEKID() string { return v.kek.ID() }
+
+// ReadsV1 returns a vault over the same KEK that also opens the agent broker's
+// v1: tokens, whose data keys its own vault wrapped under masterKey (a
+// PAM_MASTER_KEY) with the AAD "pamvmcp-dek". It writes v2: like any other:
+// a v1: token is read until a re-wrap converts it, and never written again.
+func (v *Vault) ReadsV1(masterKey string) (*Vault, error) {
+	key, err := decodeB64(strings.TrimSpace(masterKey))
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("vault: the master key of v1: tokens must be 32 bytes, urlsafe-base64 encoded")
+	}
+	defer zero(key)
+	aead, err := newGCM(key)
+	if err != nil {
+		return nil, err
+	}
+	return &Vault{kek: v.kek, v1: aead}, nil
+}
+
+// IsCurrent reports whether token is in the format Encrypt writes. A token that
+// opens but is not current is one a re-wrap converts.
+func IsCurrent(token string) bool { return strings.HasPrefix(token, tokenPrefix) }
 
 // Encrypt seals plaintext bound to aad (e.g. "target:42") under a fresh data
 // key wrapped by the KEK. The token only decrypts with the same aad, so a token
@@ -103,9 +137,13 @@ func (v *Vault) Encrypt(ctx context.Context, plaintext, aad string) (string, err
 // token, wrong aad, or a KEK/unwrap error — returns ErrInvalidToken without
 // distinguishing the cause.
 func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) {
+	unwrap := v.kek.Unwrap
 	raw, ok := strings.CutPrefix(token, tokenPrefix)
 	if !ok {
-		return "", fmt.Errorf("%w: unknown token version", ErrInvalidToken)
+		if raw, ok = strings.CutPrefix(token, v1Prefix); !ok || v.v1 == nil {
+			return "", fmt.Errorf("%w: unknown token version", ErrInvalidToken)
+		}
+		unwrap = v.unwrapV1
 	}
 	blob, err := decodeB64(raw)
 	if err != nil || len(blob) < 2 {
@@ -119,7 +157,7 @@ func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) 
 	nonce := blob[2+wl : 2+wl+nonceSize]
 	ct := blob[2+wl+nonceSize:]
 
-	dek, err := v.kek.Unwrap(ctx, wrapped)
+	dek, err := unwrap(ctx, wrapped)
 	if err != nil {
 		return "", ErrInvalidToken
 	}
@@ -134,6 +172,20 @@ func (v *Vault) Decrypt(ctx context.Context, token, aad string) (string, error) 
 		return "", ErrInvalidToken
 	}
 	return string(pt), nil
+}
+
+// unwrapV1 opens a data key the agent broker's own local KEK wrapped:
+// nonce(12) || AES-256-GCM(master key, dek, "pamvmcp-dek").
+func (v *Vault) unwrapV1(_ context.Context, wrapped []byte) ([]byte, error) {
+	n := v.v1.NonceSize()
+	if len(wrapped) <= n {
+		return nil, ErrInvalidToken
+	}
+	dek, err := v.v1.Open(nil, wrapped[:n], wrapped[n:], []byte(v1KEKAAD))
+	if err != nil {
+		return nil, ErrInvalidToken
+	}
+	return dek, nil
 }
 
 // newGCM builds an AES-256-GCM AEAD from a 32-byte key.

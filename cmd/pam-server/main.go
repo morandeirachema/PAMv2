@@ -361,11 +361,11 @@ func parseEd25519PubKeys(s string) ([]ed25519.PublicKey, error) {
 // from a compromised KEK possible with the shipped tooling. Run it offline, then
 // point the live PAM_KEK_*/PAM_MASTER_KEY at the new KEK and restart.
 func runRotateKEK() error {
-	oldKEK, err := vault.NewKEK(kekOptionsFromEnv(""))
+	oldKEK, err := vault.NewKEK(vault.KEKOptionsFromEnv(""))
 	if err != nil {
 		return fmt.Errorf("current KEK: %w", err)
 	}
-	newOpts := kekOptionsFromEnv("NEW_")
+	newOpts := vault.KEKOptionsFromEnv("NEW_")
 	if newOpts.Provider == "local" && newOpts.MasterKey == "" {
 		return fmt.Errorf("PAM_NEW_MASTER_KEY is required for a local new KEK (generate one with -genkey), or set PAM_NEW_KEK_PROVIDER")
 	}
@@ -459,30 +459,6 @@ chain, which is the tamper evidence the sealing exists to provide.
 Keep the old KEK available for at least as long as you retain these recordings,
 or they become permanently unreadable.
 `, sealed, dir, oldKEKID)
-}
-
-// kekOptionsFromEnv reads a KEK option set from PAM_<prefix>KEK_* variables
-// (prefix "" for the current KEK, "NEW_" for the rotation target), so both sides
-// of a KEK rotation support every provider, not just the local master key.
-func kekOptionsFromEnv(prefix string) vault.KEKOptions {
-	env := func(suffix string) string { return os.Getenv("PAM_" + prefix + suffix) }
-	provider := env("KEK_PROVIDER")
-	if provider == "" {
-		provider = "local"
-	}
-	return vault.KEKOptions{
-		Provider:         provider,
-		MasterKey:        env("MASTER_KEY"),
-		TransitAddr:      env("KEK_TRANSIT_ADDR"),
-		TransitToken:     env("KEK_TRANSIT_TOKEN"),
-		TransitKey:       env("KEK_TRANSIT_KEY"),
-		AWSRegion:        env("KEK_AWS_REGION"),
-		AWSKMSKeyID:      env("KEK_AWS_KEY_ID"),
-		PKCS11Module:     env("KEK_PKCS11_MODULE"),
-		PKCS11Pin:        env("KEK_PKCS11_PIN"),
-		PKCS11KeyLabel:   env("KEK_PKCS11_KEY_LABEL"),
-		PKCS11TokenLabel: env("KEK_PKCS11_TOKEN_LABEL"),
-	}
 }
 
 // buildVault constructs the vault from the loaded config: it opens the pluggable
