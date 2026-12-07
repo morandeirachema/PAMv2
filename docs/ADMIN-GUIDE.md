@@ -486,7 +486,9 @@ require a restart; they are deliberately *not* overridable.
   (`GET /api/config/iac?format=env|helm|terraform`, function keys F6/F7/F8) that
   renders your console-set overrides back into env / Helm values / Terraform locals
   so they can be committed to the IaC that owns the deployment. Secrets export as
-  secret-store placeholders, never plaintext.
+  secret-store placeholders, never plaintext. Only overridable `PAM_*` keys are exported: in a
+  database shared with the agent broker, the same table holds its runtime state, which no
+  deployment carries.
 
 These endpoints require the `manage_users` capability (admin, or a custom profile
 that includes it).
@@ -6656,6 +6658,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Menu 14: the IaC export carries only overridable `PAM_*` keys, not the agent broker's state in a shared `settings` table. |
 | 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. The SIEM source fields keep `PAMv1` (§9). |
 | 2026-12-07 | Audit: sentences that told how something behaved before a PAMv1 phase are gone, and features are named for what they are rather than the phase that built them. Two notes stay on purpose: tokens minted by a release older than token expiry have none (they can still be in a migrated database), and a known gap points at the record that explains it. |
 | 2026-12-07 | **What a SIEM rule matches on.** §9: the source every forwarded record and OCSF event names (`PAMv1`, in the CEF and LEEF headers, the syslog APP-NAME and `metadata.product`), and the fields to match an action on. |
