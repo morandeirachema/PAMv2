@@ -91,8 +91,8 @@ solicitante no puede modificar.
 | **Cómo se conecta** | `ssh`, un navegador, `psql`, operaciones al estilo de `kubectl`, RDP y VNC en la consola | Cualquier cliente MCP, por HTTP |
 | **Quién decide** | Roles, perfiles a medida, cajas fuertes, aprobaciones, franjas horarias, MFA | Una política sobre quién llama, qué herramienta y con qué argumentos; una regla puede exigir a una persona |
 | **Qué se registra** | La propia sesión (la grabación del terminal, las sentencias de una base de datos), con su huella en la auditoría | Cada llamada, escrita en una cadena de hashes antes de ejecutarse |
-| **Dónde vive** | La raíz del repositorio: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`internal/agents/`](internal/agents), y sus documentos en [`agentbroker/`](agentbroker) |
-| **Su página** | [El servidor](docs/SERVER.es.md) | [El bróker de agentes](agentbroker/README.md) (en inglés) |
+| **Dónde vive** | La raíz del repositorio: [`cmd/`](cmd), [`internal/`](internal), [`deploy/`](deploy), [`docs/`](docs) | [`internal/agents/`](internal/agents), y sus documentos en [`docs/`](docs/AGENT-BROKER.md) |
+| **Su página** | [El servidor](docs/SERVER.es.md) | [El bróker de agentes](docs/AGENT-BROKER.md) (en inglés) |
 
 ```mermaid
 flowchart LR
@@ -120,9 +120,9 @@ Un solo binario ejecuta los dos. El bróker de agentes arranca en el proceso de 
 cuando se le da su archivo de política, con una bóveda, una base de datos, un inicio de sesión,
 un inventario y una auditoría; su consola está en `/agents/` en el puerto del servidor, y su
 puerta MCP tiene un puerto propio. La [hoja de ruta](ROADMAP.md) quitó la duplicación fase a
-fase, y cada fase dejó las dos mitades funcionando. Lo que queda de dos es
-[`agentbroker/`](agentbroker): los documentos y los ejemplos de despliegue del bróker de agentes,
-que el último paso de la fase 7 lleva a la raíz.
+fase, y cada fase dejó las dos mitades funcionando. Los documentos del bróker de agentes están en
+[`docs/`](docs/AGENT-BROKER.md), junto a los del servidor, y sus ejemplos en
+[`deploy/agent-broker/`](deploy/agent-broker/README.md).
 
 ## Capacidades
 
@@ -150,14 +150,12 @@ Detalles: **[el servidor](docs/SERVER.es.md)**.
 | **Personas en el circuito** | Una regla puede dejar una llamada en espera hasta que decida un aprobador, desde la consola, una API o un enlace firmado; el principio de los cuatro ojos excluye a todos los que están detrás de la llamada. |
 | **Evidencia** | Una auditoría encadenada escrita *antes* de ejecutar, paquetes de evidencia firmados y verificables sin conexión, y envío OCSF a un SIEM. |
 
-Detalles: **[el bróker de agentes](agentbroker/README.md)**.
+Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 ### Lo que todavía no es cierto
 
 Para que nadie lo dé por hecho:
 
-- Los documentos del bróker de agentes, sus ejemplos de despliegue y su `CLAUDE.md` siguen en
-  `agentbroker/`, aparte de los del servidor, hasta el último paso de la fase 7.
 - La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Es también la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).
@@ -197,7 +195,7 @@ Todo es infraestructura como código: nada se aplica a mano.
 Compose, los manifiestos, el chart y el módulo de Terraform activan el bróker de agentes con su
 archivo de política. Cómo elegir entre ellas, y qué necesita cualquier despliegue:
 [`deploy/`](deploy/README.md); los ejemplos de política, emisores y detecciones del bróker de
-agentes están en [`agentbroker/deploy/`](agentbroker/deploy/README.md).
+agentes están en [`deploy/agent-broker/`](deploy/agent-broker/README.md).
 Paso a paso: **[Deployment](https://github.com/morandeirachema/PAMv2/wiki/Deployment)** en la
 wiki. Si actualizas un despliegue anterior a PostgreSQL 19:
 [`deploy/docker/README.md`](deploy/docker/README.md#upgrading-from-postgresql-17-or-18).
@@ -241,12 +239,12 @@ ssh -p 2222 root@web-01@localhost
 de política:
 
 ```bash
-PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml ./pam-server
+PAM_POLICY_FILE=deploy/agent-broker/policy.example.yaml ./pam-server
 # el servidor como arriba, y el bróker de agentes: su consola en http://localhost:8080/agents/
 # (menú principal 43), y la puerta MCP en :8081
 ```
 
-Crea un agente y concédele un destino (el [manual](agentbroker/docs/MANUAL.md) lo recorre paso
+Crea un agente y concédele un destino (el [manual](docs/AGENT-BROKER-MANUAL.md) lo recorre paso
 a paso) y apunta cualquier cliente MCP a `http://localhost:8081/mcp` con
 `Authorization: Bearer <clave del agente>`.
 

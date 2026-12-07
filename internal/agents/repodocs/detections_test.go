@@ -17,7 +17,7 @@ import (
 // suffix (`.resumed`) completes the first action's prefix.
 func vocabulary(t *testing.T, root string) map[string]bool {
 	t.Helper()
-	doc := mustRead(t, root, "docs/ARCHITECTURE-LOW-LEVEL.md")
+	doc := mustRead(t, root, "docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md")
 	start := strings.Index(doc, "## 5. Audit action vocabulary")
 	end := strings.Index(doc, "## 6. ")
 	if start < 0 || end < start {
@@ -52,14 +52,14 @@ func vocabulary(t *testing.T, root string) map[string]bool {
 
 var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// TestDetectionRules (Phase 59): every Sigma rule under deploy/detections is
+// TestDetectionRules (Phase 59): every Sigma rule under deploy/agent-broker/detections is
 // shaped for PAMvMCP's stream (an id, a title, a level, the pamvmcp/ocsf
 // log source, a condition), every action it keys on is one the audit
 // vocabulary names, and a correlation counts a rule that exists.
 func TestDetectionRules(t *testing.T) {
 	root := repoRoot(t)
 	vocab := vocabulary(t, root)
-	files, err := filepath.Glob(filepath.Join(root, "deploy", "detections", "*.yml"))
+	files, err := filepath.Glob(filepath.Join(root, "deploy", "agent-broker", "detections", "*.yml"))
 	if err != nil || len(files) < 10 {
 		t.Fatalf("%d detection rules (%v)", len(files), err)
 	}

@@ -110,7 +110,7 @@ the server's, under `/agents/`.
 | Helm | `--set agentBroker.enabled=true --set-file agentBroker.policy=policy.yaml` |
 | Terraform | `agent_broker_policy` |
 
-[`agentbroker/deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/README.md)
+[`deploy/agent-broker/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/deploy/agent-broker/README.md)
 has what it adds to a deployment, a checklist before agents use it, its example policy and
 issuers, and the Sigma rules for its audit stream.
 

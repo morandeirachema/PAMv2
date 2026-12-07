@@ -78,8 +78,7 @@ func TestEveryREADMEIsAProductPage(t *testing.T) {
 		"README.md", "README.es.md", "docs/README.md", "extension/README.md",
 		"deploy/README.md", "deploy/docker/README.md", "deploy/k8s/README.md", "deploy/helm/pamv2/README.md",
 		"deploy/terraform/README.md", "deploy/ova/README.md",
-		"agentbroker/README.md", "agentbroker/docs/README.md", "agentbroker/deploy/README.md",
-		"agentbroker/deploy/detections/README.md",
+		"deploy/agent-broker/README.md", "deploy/agent-broker/detections/README.md",
 	} {
 		if !seen[want] {
 			t.Errorf("%s is missing: a directory people start from needs a README", want)

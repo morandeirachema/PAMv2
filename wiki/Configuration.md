@@ -67,8 +67,8 @@ each name mean one thing in one program.
 
 - The server: [low-level architecture, configuration](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE-LOW-LEVEL.md)
   lists every variable, its default and the package that reads it.
-- The agent broker: [manual](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/MANUAL.md)
-  and [low-level architecture](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md).
+- The agent broker: [manual](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-MANUAL.md)
+  and [low-level architecture](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md).
 
 ## Commands that do one job and exit
 

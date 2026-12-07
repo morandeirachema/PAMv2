@@ -1,14 +1,12 @@
 # PAMv2 agent broker — High-Level Architecture
 
-> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
-
 > **Living document.** Update this on every change that alters components, boundaries, data
 > flows or trust zones. Keep it conceptual — implementation detail belongs in
-> [ARCHITECTURE-LOW-LEVEL.md](ARCHITECTURE-LOW-LEVEL.md).
+> [AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md](AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md).
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
-> ⚠️ Educational project — see the note at the top of the [README](../README.md).
+> ⚠️ Educational project — see the note at the top of [AGENT-BROKER.md](AGENT-BROKER.md).
 
 **On this page**
 
@@ -49,7 +47,7 @@ decides to attempt.
 
 ### How this differs from PAMv2
 
-PAMv2, now [the server of PAMv2](../../docs/SERVER.md), is a general PAM: a human's SSH, RDP, WinRM or
+PAMv2, now [the server of PAMv2](SERVER.md), is a general PAM: a human's SSH, RDP, WinRM or
 database **session** is brokered through a proxy, with an AI-agent broker added alongside (which
 gave way to this one in PAMv2's Phase 5).
 The agent broker inverts the proportions: the agent broker **is** the product, and there is no human
@@ -502,4 +500,4 @@ the second wait for a human, whatever rule allowed them.
 | 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The deployment shapes are the server's, with the agent broker on. |
 | 2026-12-07 | Phase 2: the vault is the server's, with its KEK providers. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
-| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

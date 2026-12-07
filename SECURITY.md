@@ -12,7 +12,7 @@ Each has swept itself: the server closed every finding of its own
 [security self-audit](docs/SECURITY-GAPS.md) and of its two dated audit passes
 ([2026-08-26](docs/history/PAMv1-SECURITY-AUDIT-2026-08-26.md),
 [2026-08-27](docs/history/PAMv1-SECURITY-AUDIT-2026-08-27.md)); the agent broker keeps
-[its own](agentbroker/docs/SECURITY-GAPS.md), eight reviews deep. Neither **has
+[its own](docs/AGENT-BROKER-SECURITY-GAPS.md), eight reviews deep. Neither **has
 been audited by anyone outside the project**, and PAMv2 is **not
 production-ready**.
 
@@ -83,7 +83,7 @@ Anything that breaks one of the invariants this project is built around:
 Also in scope: privilege escalation between roles, authentication bypass on any
 of the bearer surfaces, injection into a brokered session, and anything that lets
 an agent's call escape the policy or approval gates described in the agent
-threat models ([the agent broker's](agentbroker/docs/AGENT-THREAT-MODEL.md),
+threat models ([the agent broker's](docs/AGENT-THREAT-MODEL.md),
 and [the server's](docs/AGENT-THREAT-MODEL.md) for its agent door):
 tool poisoning, a pinned upstream tool that changes unnoticed, a confused
 deputy, argument smuggling past a rule.
@@ -111,7 +111,7 @@ already been swept:
   self-audit: every gap found, whether it was fixed, mitigated or deferred, and
   the reasoning. It includes a post-beta sweep of 30 findings and the six more
   that reviewing those fixes uncovered.
-- [agentbroker/docs/SECURITY-GAPS.md](agentbroker/docs/SECURITY-GAPS.md) — the
+- [docs/AGENT-BROKER-SECURITY-GAPS.md](docs/AGENT-BROKER-SECURITY-GAPS.md) — the
   agent broker's, with every gap ranked and its status.
 - CI gates every change on `gofmt`, `go vet`, `staticcheck`, `govulncheck`,
   `gosec`, `go test -race`, a live-PostgreSQL store contract for each program,
@@ -120,10 +120,9 @@ already been swept:
   encrypted. A reachable advisory that does not apply is accepted only in
   [.github/govulncheck-accepted.txt](.github/govulncheck-accepted.txt),
   each entry with its proof.
-- The agent threat models map agent access against the OWASP LLM Top 10 (and,
-  for the agent broker, MITRE ATLAS and the MCP-specific threats), and record
-  which test proves each control:
-  [agentbroker/docs/AGENT-THREAT-MODEL.md](agentbroker/docs/AGENT-THREAT-MODEL.md),
+- The agent threat model maps agent access against the OWASP LLM Top 10, MITRE
+  ATLAS and the MCP-specific threats, the server's agent door among the
+  controls, and records which test proves each:
   [docs/AGENT-THREAT-MODEL.md](docs/AGENT-THREAT-MODEL.md).
 
 ## Supported versions

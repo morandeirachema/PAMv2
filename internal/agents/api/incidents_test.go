@@ -114,7 +114,7 @@ func TestIncidentDelayedRugPull(t *testing.T) {
 // other: the shipped deny list refuses the harvest before a credential is
 // opened, records it and counts it against the agent.
 func TestIncidentPoisonedResult(t *testing.T) {
-	guard, err := cmdguard.Load("../../../agentbroker/deploy/command-deny.example.txt")
+	guard, err := cmdguard.Load("../../../deploy/command-deny.example.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

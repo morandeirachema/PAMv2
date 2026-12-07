@@ -1,6 +1,0 @@
-*.test
-coverage*.out
-dist/
-.env
-*.key
-*.agekey

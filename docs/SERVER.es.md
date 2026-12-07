@@ -1,7 +1,7 @@
 # El servidor (`pam-server`)
 
 > 🧭 **Este es el servidor de [PAMv2](../README.es.md)**, el programa `pam-server`: la mitad de
-> PAMv2 que usan las personas. El [bróker de agentes](../agentbroker/README.md) es la otra
+> PAMv2 que usan las personas. El [bróker de agentes](AGENT-BROKER.md) es la otra
 > mitad, y la [hoja de ruta](../ROADMAP.md) de PAMv2 funde las dos. El servidor fue un proyecto
 > propio, PAMv2, hasta el 2026-12-04; su registro se conserva como referencia en
 > [docs/history/](history/PAMv1-ROADMAP.md).
@@ -231,12 +231,12 @@ Lo que hace el servidor, agrupado por área. Cada capacidad está cubierta por t
 
 PAM para agentes de IA — el mismo punto de estrangulamiento, extendido a herramientas autónomas.
 Desde la Fase 5 de PAMv2 el servidor no tiene bróker propio: ejecuta el
-[bróker de agentes](../agentbroker/README.md) en su propio proceso cuando se fija el fichero de
+[bróker de agentes](AGENT-BROKER.md) en su propio proceso cuando se fija el fichero de
 política de este (`PAM_POLICY_FILE`), en un puerto propio (`PAM_AGENT_BROKER_LISTEN_ADDR`).
 
 - **Política sobre herramienta + argumentos, aprobaciones, un registro verificable, MCP e
   identidad de carga de trabajo** — los del bróker de agentes; su
-  [README](../agentbroker/README.md) dice qué hace cada uno.
+  [README](AGENT-BROKER.md) dice qué hace cada uno.
 - **Los objetivos del servidor, bajo las puertas del servidor** — en este proceso los objetivos,
   las credenciales y las concesiones del bróker de agentes son los del servidor (un inventario):
   `ssh_exec` y `winrm_exec` pasan por la puerta de agentes del servidor, y sus demás herramientas
@@ -553,7 +553,7 @@ inglés. Aquí, lo que cerró cada una y lo que queda abierto:
   entregada, los **grupos de credenciales** (315, menú 41: las cuentas que
   comparten una contraseña se rotan juntas, todas o ninguna). Intermediar
   el acceso de los agentes a servidores MCP de terceros no es una fila del servidor: en
-  PAMv2 es el modo upstream del [bróker de agentes](../agentbroker/README.md).
+  PAMv2 es el modo upstream del [bróker de agentes](AGENT-BROKER.md).
 
 ### No-objetivo deliberado
 

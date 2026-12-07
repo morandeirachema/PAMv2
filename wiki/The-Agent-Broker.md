@@ -120,9 +120,9 @@ whichever revision each one does.
 
 | Document | For |
 |---|---|
-| [The agent broker's own page](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/README.md) | The problem, the idea, the status of every phase |
-| [Manual](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/MANUAL.md) | Install, configure, onboard, write policy, connect, approve, audit |
-| [How it works](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/HOW-IT-WORKS.md) | The mechanism end to end, written from the code |
-| [Agent threat model](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/AGENT-THREAT-MODEL.md) | OWASP LLM Top 10, MITRE ATLAS and MCP-specific threats, each mapped to a control |
-| [Security gaps](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/SECURITY-GAPS.md) | The self-audit: every known gap and its status |
-| [Detection rules](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/detections) | Sigma-style rules over the audit vocabulary |
+| [The agent broker's own page](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER.md) | The problem, the idea, the status of every phase |
+| [Manual](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-MANUAL.md) | Install, configure, onboard, write policy, connect, approve, audit |
+| [How it works](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-HOW-IT-WORKS.md) | The mechanism end to end, written from the code |
+| [Agent threat model](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-THREAT-MODEL.md) | OWASP LLM Top 10, MITRE ATLAS and MCP-specific threats, each mapped to a control |
+| [Security gaps](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-SECURITY-GAPS.md) | The self-audit: every known gap and its status |
+| [Detection rules](https://github.com/morandeirachema/PAMv2/tree/main/deploy/agent-broker/detections) | Sigma-style rules over the audit vocabulary |

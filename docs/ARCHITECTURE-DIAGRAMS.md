@@ -13,7 +13,7 @@ them inline.
 
 ## 1. Package dependency graph
 
-Every Go package of the server (the root `cmd/` and `internal/`) and the imports between them. Arrows point from a package to the packages it imports. The agent broker's packages, under `agentbroker/`, are not drawn: its map is `agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md`.
+Every Go package of the server (the root `cmd/` and `internal/`) and the imports between them. Arrows point from a package to the packages it imports. The agent broker's packages, under `internal/agents/`, are not drawn: its map is `docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md`.
 
 ```mermaid
 flowchart LR

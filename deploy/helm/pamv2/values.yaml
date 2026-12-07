@@ -72,11 +72,12 @@ networkPolicy:
 # Anything whose value is a path needs the file mounted into the pod — see the
 # volume example in that file.
 # The agent broker, run in pam-server's process (PAMv2's Phase 5): AI agents'
-# MCP front door, its API and its console, on a port of their own, reaching this
-# server's targets through its agent door. Its policy is the agent broker's
-# (agentbroker/deploy/policy.example.yaml), mounted from a ConfigMap and
-# reloaded when it changes; its other settings go in `config`
-# (agentbroker/docs/MANUAL.md). The Service and the NetworkPolicy open the port.
+# MCP front door on a port of its own, reaching this server's targets through
+# its agent door; its console and API are pam-server's, under /agents/
+# (Phase 7). Its policy (deploy/agent-broker/policy.example.yaml is an example)
+# is mounted from a ConfigMap and reloaded when it changes; its other settings
+# go in `config` (docs/AGENT-BROKER-MANUAL.md). The Service and the
+# NetworkPolicy open the port.
 agentBroker:
   enabled: false
   port: 8081

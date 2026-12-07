@@ -7,7 +7,7 @@ or apply something by hand that is not in a file.
 The agent broker runs in `pam-server`, turned on by its policy file (`PAM_POLICY_FILE`): the
 Docker Compose file, the Kubernetes manifests, the Helm chart and the Terraform module each say
 how. Its policy, issuers and detection examples are in
-[`agentbroker/deploy/`](../agentbroker/deploy/README.md); `pam-broker`, which deployed it alone,
+[`deploy/agent-broker/`](agent-broker/README.md); `pam-broker`, which deployed it alone,
 is retired since PAMv2's Phase 7 ([upgrading](UPGRADING.md#phase-7-step-4-one-binary)).
 
 ## At a glance
@@ -87,4 +87,4 @@ image, appliance): [UPGRADING.md](UPGRADING.md) says what to rename and what kee
 
 The server's own, smaller agent broker and its example policy are gone since PAMv2's
 Phase 5: the server runs the agent broker, whose example policy is
-[`agentbroker/deploy/policy.example.yaml`](../agentbroker/deploy/policy.example.yaml).
+[`deploy/agent-broker/policy.example.yaml`](agent-broker/policy.example.yaml).

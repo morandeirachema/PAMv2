@@ -3,7 +3,7 @@ id: ddf942ec-e073-4ff7-b209-93ad3867dbef
 status: experimental
 description: "An agent nobody has used for the notice period still holds its identity and grants: a dormant identity is one an attacker can borrow unnoticed. Retire it or let the disable threshold take it."
 references:
-  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMv2
 date: 2026-12-01
 tags:

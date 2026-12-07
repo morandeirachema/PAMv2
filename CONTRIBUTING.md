@@ -30,8 +30,8 @@ flowchart LR
 | If you are changing… | Look in | Its docs |
 |---|---|---|
 | How people reach machines (SSH, databases, RDP, Kubernetes) | [`internal/`](internal) at the root | [`docs/`](docs) |
-| How AI agents call tools | [`internal/agents/`](internal/agents) | [`agentbroker/docs/`](agentbroker/docs) |
-| A deployment | `deploy/` or `agentbroker/deploy/` | The directory's README and the wiki's *Deployment* |
+| How AI agents call tools | [`internal/agents/`](internal/agents) | [`docs/AGENT-BROKER*`](docs/AGENT-BROKER.md) |
+| A deployment | `deploy/` (the agent broker's examples in `deploy/agent-broker/`) | The directory's README and the wiki's *Deployment* |
 | What a newcomer reads first | [`wiki/`](wiki), the root README | Held by `internal/releasedocs` |
 
 ## Two trees, one module
@@ -42,7 +42,8 @@ PAMv2 is the merge of two projects, and for now two programs:
   `internal/`, `deploy/` and `docs/` at the repository root.
 - **The agent broker** (the code that was PAMvMCP) runs in `pam-server` when
   its policy file is set. Its packages are [`internal/agents/`](internal/agents);
-  its documents and deployment examples are under [`agentbroker/`](agentbroker).
+  its documents are [`docs/AGENT-BROKER*`](docs/AGENT-BROKER.md) and its deployment
+  examples [`deploy/agent-broker/`](deploy/agent-broker/README.md).
 
 They share one Go module, one CI and these rules. [ROADMAP.md](ROADMAP.md)
 merges them phase by phase; a change that moves the merge forward follows its
@@ -59,13 +60,13 @@ weaker is deleted, and shared code goes to the root `internal/`.
    and READMEs are living documents (see [docs/README.md](docs/README.md)):
    if you change structure, packages, schema, wire formats, env vars or the
    audit vocabulary, update the relevant doc — and its change-log table — in
-   the same PR. The server's are in [`docs/`](docs), the agent broker's in
-   [`agentbroker/docs/`](agentbroker/docs), and what a newcomer reads first is
+   the same PR. Both halves' are in [`docs/`](docs) (the agent broker's are
+   `AGENT-BROKER*`), and what a newcomer reads first is
    the wiki, edited in [`wiki/`](wiki).
 3. **Security invariants are non-negotiable.** They are listed in each tree's
    low-level architecture, §6
    ([server](docs/ARCHITECTURE-LOW-LEVEL.md),
-   [agent broker](agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md)) —
+   [agent broker](docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md)) —
    constant-time comparisons, secrets never serialized or logged, every secret
    use audited, AAD built only via the `store.*AAD` helpers. Treat them as
    tests written in prose.
@@ -83,15 +84,15 @@ Go ≥ 1.26 (`go.mod` names toolchain go1.27.4: an older Go fetches it on first 
 ```bash
 go build ./...                # build everything: both programs
 go test -race ./...           # what CI runs (the two trees in two jobs)
-go test -race ./agentbroker/...   # one tree only
+go test -race ./internal/agents/...   # the agent broker's packages only
 gofmt -l .                    # must print nothing
 go vet ./...
 staticcheck ./...             # go install honnef.co/go/tools/cmd/staticcheck@latest
 govulncheck ./...             # go install golang.org/x/vuln/cmd/govulncheck@latest; CI accepts
                               #   the advisories in .github/govulncheck-accepted.txt
 # gosec, once per tree: each keeps the gate it had before the merge
-gosec -confidence high -exclude=G104,G115,G306 -exclude-dir=agentbroker ./...
-gosec -confidence high -exclude=G104,G115 ./agentbroker/...    # CI pins v2.30.0 for this one
+gosec -confidence high -exclude=G104,G115,G306 -exclude-dir=agents ./...
+gosec -confidence high -exclude=G104,G115 ./internal/agents/...    # CI pins v2.30.0 for this one
 go run ./cmd/archgen          # regenerates docs/ARCHITECTURE-DIAGRAMS.md; CI diffs it
 go test ./internal/releasedocs   # the documents: status lines, every Markdown link, name casing
 ```
@@ -109,7 +110,7 @@ export PAM_DATABASE_URL=memory
 And with the agent broker, in the same process:
 
 ```bash
-export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+export PAM_POLICY_FILE=deploy/agent-broker/policy.example.yaml
 ./pam-server                  # and the agent broker: its console under /agents/, /mcp on :8081
 ```
 

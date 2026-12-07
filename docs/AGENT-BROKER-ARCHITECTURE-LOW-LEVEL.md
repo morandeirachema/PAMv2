@@ -1,10 +1,8 @@
 # PAMv2 agent broker — Low-Level Architecture
 
-> 🧭 Since PAMv2 this tree is `agentbroker/` in the [PAMv2](../../README.md) repository: paths and commands here are relative to `agentbroker/` unless they say otherwise, `go.mod` and the CI workflow are at the repository root, and this tree's CI jobs are named `broker-…`.
-
 > **Living document.** Update this whenever code structure, packages, schemas, wire formats,
 > env vars or algorithms change. This is the engineer's map of the codebase; the conceptual
-> view lives in [ARCHITECTURE-HIGH-LEVEL.md](ARCHITECTURE-HIGH-LEVEL.md).
+> view lives in [AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md](AGENT-BROKER-ARCHITECTURE-HIGH-LEVEL.md).
 >
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
@@ -83,7 +81,7 @@ deploy/
 ### 2.1 `vault` (the root's `internal/vault`) ✅
 
 Since PAMv2's Phase 2 this program has no vault of its own: it uses the server's, mapped in the
-server's [low-level architecture](../../docs/ARCHITECTURE-LOW-LEVEL.md#21-vault).
+server's [low-level architecture](ARCHITECTURE-LOW-LEVEL.md#21-vault).
 
 - `Encrypt(ctx, plaintext, aad string) (token string, error)` →
   `"v2:" + base64url( uint16(len(wrappedDEK)) || wrappedDEK || nonce(12) || ciphertext )`.
@@ -1947,7 +1945,7 @@ disable must come after notice.
 **Upstream credentials.** `redactor.used` collects each injected credential's id;
 `upstream.call` ends in `credentials:` (`credentialsField`).
 
-**Detection rules.** `deploy/detections/*.yml`, Sigma over the OCSF stream (`logsource:
+**Detection rules.** `deploy/agent-broker/detections/*.yml`, Sigma over the OCSF stream (`logsource:
 pamvmcp/ocsf`, keyed on `api.operation`). `repodocs.TestDetectionRules` holds each rule to an
 id, a level, the log source and a condition, every action named to §5 below, and a correlation
 to a named rule.
@@ -3163,4 +3161,4 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 | 2026-12-07 | Phase 3, step 1: `pgstore.OpenIn` and `PAM_DATABASE_SCHEMA`; the test that runs both programs against one database. |
 | 2026-12-07 | Phase 2: §2.1 is the root's vault; `PAM_KEK_*` and `PAM_NEW_KEK_*` in the settings; the tests that prove the phase. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
-| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |
+| 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

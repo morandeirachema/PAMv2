@@ -4,7 +4,7 @@ name: pamvmcp_tool_call_denied
 status: experimental
 description: "A tool call the agent broker denied: policy, a delegated subset, a stop. One is the system working; the correlation below counts them."
 references:
-  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMv2
 date: 2026-12-01
 logsource:
@@ -23,7 +23,7 @@ id: 43428395-a1bc-48d1-97c8-4b4e2489bf1f
 status: experimental
 description: "Ten or more calls of one agent denied within five minutes: an agent steered to try what it may not, or a prompt injection looking for a way through."
 references:
-  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMv2
 date: 2026-12-01
 tags:

@@ -815,7 +815,7 @@ its part of the code is next touched, or as a phase of its own.
 
 - **`PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server.** CI runs the SQL Server
   suites with `require`; the two stricter modes have not been run against a real server
-  ([`agentbroker/MAC-MINI.md`](agentbroker/MAC-MINI.md)).
+  ([`agentbroker/MAC-MINI.md`](docs/MAC-MINI.md)).
 
 **A scope decision the merge supersedes**
 

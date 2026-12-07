@@ -3,7 +3,7 @@ id: 70b88d89-7ab7-41aa-9748-f3abf853c05a
 status: experimental
 description: "A human stopped every agent call on every replica. It is an incident action: whatever made someone pull it is what to investigate."
 references:
-  - https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
+  - https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-BROKER-ARCHITECTURE-LOW-LEVEL.md#5-audit-action-vocabulary
 author: PAMv2
 date: 2026-12-01
 tags:

@@ -742,7 +742,7 @@ Not a phase. A review of the server after the merge, the fixes it led to, and th
 updates that were waiting. Several entries change what a deployment sees: read **Security** and
 **Changed** before you update one. The findings, with what is still open, are in the server's
 [self-audit](docs/SECURITY-GAPS.md) (CQ to DJ; CX is the one still open, and DF is closed for OIDC with its SAML half stated) and, for the
-agent broker, in [its own](agentbroker/docs/SECURITY-GAPS.md) (G79 and G80, both closed).
+agent broker, in [its own](docs/AGENT-BROKER-SECURITY-GAPS.md) (G79 and G80, both closed).
 
 **Security**
 
