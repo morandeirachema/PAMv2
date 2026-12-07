@@ -113,10 +113,10 @@ import (
 // 5 removed BrokerStore (29) with this server's own broker, which gave way to
 // the agent broker: its agent keys, budgets, reservations, quarantine,
 // identities and resume tokens. BrokerAuditStore (3) stays, to read the chain
-// that broker wrote. Its last step added AgentInventoryStore (9): what only
+// that broker wrote. Its last step added AgentInventoryStore (11): what only
 // the agent broker asked of its inventory, before it reads the server's.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 250
+	const want = 252
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

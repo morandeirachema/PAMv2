@@ -45,12 +45,16 @@ func (s *Store) RetireAgentKey(ctx context.Context, id int64, at time.Time) (int
 	if err != nil {
 		return 0, mapErr(err)
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM target_grants WHERE agent = $1`, name)
-	if err != nil {
-		return 0, err
+	var removed int64
+	if !s.elsewhere.Load() { // else the agents' grants are the server's (inventory.Over)
+		tag, err := tx.Exec(ctx, `DELETE FROM target_grants WHERE agent = $1`, name)
+		if err != nil {
+			return 0, err
+		}
+		removed = tag.RowsAffected()
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	return int(tag.RowsAffected()), nil
+	return int(removed), nil
 }

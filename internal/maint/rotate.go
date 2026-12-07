@@ -89,6 +89,9 @@ func RotateVaultKEK(ctx context.Context, st VaultRotationStore, from, to *vault.
 		return n, fmt.Errorf("list credentials: %w", err)
 	}
 	for _, c := range creds {
+		if c.SecretEnc == "" {
+			continue // a credential with no secret yet: an OAuth login nobody completed (PAMv2's Phase 5)
+		}
 		aad := store.CredentialAAD(c.TargetID, c.ID)
 		// Idempotent/resumable: if this secret already decrypts under the new KEK
 		// (a prior run rotated it before crashing), skip it rather than failing on

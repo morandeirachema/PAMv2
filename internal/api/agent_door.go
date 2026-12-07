@@ -88,26 +88,6 @@ func (d *AgentDoor) Reaches(ctx context.Context, agent, name string) (bool, erro
 	return auth.CanAccessTargetAt(agentPrincipal(agent), grants, t.SafeID != nil, personal, auth.UngatedDeny, time.Now(), auth.ActionUse), nil
 }
 
-// Targets lists this server's targets the agent may reach through the door,
-// by the same rule as Reaches (a grant to it or its role, never a target
-// nothing gates), and of the protocols its tools serve.
-func (d *AgentDoor) Targets(ctx context.Context, agent string) ([]map[string]any, error) {
-	reaches, err := auth.ReachableTargets(ctx, d.s.store, agentPrincipal(agent), auth.UngatedDeny)
-	if err != nil {
-		return nil, err
-	}
-	auth.SortReachByName(reaches)
-	out := make([]map[string]any, 0, len(reaches))
-	for _, rc := range reaches {
-		kind := map[string]string{"ssh": "ssh", "winrm": "winrm"}[rc.Target.Protocol]
-		if kind == "" {
-			continue
-		}
-		out = append(out, map[string]any{"name": rc.Target.Name, "kind": kind, "host": rc.Target.Host, "port": rc.Target.Port})
-	}
-	return out, nil
-}
-
 // Admission is what the server's gates admit an agent to on one of its
 // targets: the target, and the credentials there the agent may use, in id
 // order, each one past the vendor contract its login account needs.
@@ -161,6 +141,47 @@ func (d *AgentDoor) Admit(ctx context.Context, agent, name, approvedBy string) (
 		return nil, fmt.Errorf("agent not authorized for any credential on target %q", name)
 	}
 	return adm, nil
+}
+
+// AdmitIDs is Admit for the agent broker, in plain types: the ids of the
+// credentials on the target the agent may use (PAMv2's Phase 5).
+func (d *AgentDoor) AdmitIDs(ctx context.Context, agent, name, approvedBy string) ([]int64, error) {
+	adm, err := d.Admit(ctx, agent, name, approvedBy)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(adm.Credentials))
+	for _, c := range adm.Credentials {
+		ids = append(ids, c.ID)
+	}
+	return ids, nil
+}
+
+// UsableIDs answers the ids of the credentials on the target that the agent's
+// grants cover (a credential-scoped grant covers its own), and nothing more:
+// no access request is asked for or spent, no secret is opened. It is for a
+// listing; a tool asks AdmitIDs.
+func (d *AgentDoor) UsableIDs(ctx context.Context, agent, name string) ([]int64, error) {
+	p := agentPrincipal(agent)
+	target, err := d.s.findTarget(ctx, name)
+	if err != nil || target == nil {
+		return nil, err
+	}
+	creds, err := d.s.store.ListCredentials(ctx, target.ID, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, c := range store.LoginCredentials(creds) {
+		ok, err := d.s.agentCanUseCredential(ctx, p, target, &c.ID, auth.ActionUse)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
 }
 
 // Exec runs one of this door's tools for the agent. approvedBy is the person

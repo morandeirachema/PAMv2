@@ -1467,7 +1467,7 @@ func run() error {
 		serveProxy(ctx, "agent broker", func(ctx context.Context) error {
 			return program.Run(ctx, agentCfg, program.Options{
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
-				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(),
+				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
 			})
 		}, agentBrokerDone, errc, log)
 	}

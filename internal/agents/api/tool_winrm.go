@@ -63,7 +63,7 @@ func (t *winrmExecTool) Execute(ctx context.Context, p *auth.Principal, args bro
 		}
 		return broker.Result{}, errors.New("command blocked by the deny list")
 	}
-	cred, err := t.pickCredential(ctx, target.ID, username)
+	cred, err := t.pickCredential(ctx, p.Name, target, username)
 	if err != nil {
 		return broker.Result{}, err
 	}
@@ -97,8 +97,8 @@ func cutBuiltin(pattern string) (string, bool) {
 
 // pickCredential chooses the account: the named username, or the target's
 // only password. Several and no username is a refusal, as for ssh_exec.
-func (t *winrmExecTool) pickCredential(ctx context.Context, targetID int64, username string) (*store.Credential, error) {
-	creds, err := t.s.store.ListCredentials(ctx, targetID)
+func (t *winrmExecTool) pickCredential(ctx context.Context, agent string, target *store.Target, username string) (*store.Credential, error) {
+	creds, err := t.s.usableCredentials(ctx, agent, target)
 	if err != nil {
 		return nil, fmt.Errorf("inventory unavailable: %w", err)
 	}

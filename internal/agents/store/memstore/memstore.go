@@ -16,8 +16,11 @@ import (
 
 // Memstore implements store.Store behind one mutex.
 type Memstore struct {
-	mu           sync.Mutex
-	nextID       int64
+	mu     sync.Mutex
+	nextID int64
+	// elsewhere is set when the inventory is another store's (PAMv2's Phase
+	// 5, inventory.Over): its targets and credentials are not in these maps.
+	elsewhere    bool
 	targets      map[int64]store.Target
 	creds        map[int64]store.Credential
 	agentKeys    map[int64]store.AgentKey
@@ -94,6 +97,16 @@ func (m *Memstore) id() int64 {
 
 // Close implements store.Store.
 func (m *Memstore) Close() error { return nil }
+
+// InventoryElsewhere stops this store looking for targets and credentials in
+// its own maps: they are another store's (PAMv2's Phase 5, inventory.Over).
+// DeleteTarget and DeleteCredential then delete only what this store keeps of
+// them (upstream pins, pending OAuth logins), for the other store's row.
+func (m *Memstore) InventoryElsewhere() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.elsewhere = true
+}
 
 // Ping implements store.Store.
 func (m *Memstore) Ping(context.Context) error { return nil }
@@ -197,7 +210,7 @@ func (m *Memstore) ListTargets(_ context.Context) ([]store.Target, error) {
 func (m *Memstore) DeleteTarget(_ context.Context, id int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.targets[id]; !ok {
+	if _, ok := m.targets[id]; !ok && !m.elsewhere {
 		return store.ErrNotFound
 	}
 	delete(m.targets, id)
@@ -298,7 +311,7 @@ func (m *Memstore) ListCredentials(_ context.Context, targetID int64) ([]store.C
 func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.creds[id]; !ok {
+	if _, ok := m.creds[id]; !ok && !m.elsewhere {
 		return store.ErrNotFound
 	}
 	delete(m.creds, id)
@@ -716,7 +729,7 @@ func (m *Memstore) ConsumeResumeToken(_ context.Context, jti, subject string, no
 func (m *Memstore) ReplacePins(_ context.Context, targetID int64, pins []store.UpstreamPin) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.targets[targetID]; !ok {
+	if _, ok := m.targets[targetID]; !ok && !m.elsewhere {
 		return store.ErrNotFound
 	}
 	cp := make([]store.UpstreamPin, len(pins))
