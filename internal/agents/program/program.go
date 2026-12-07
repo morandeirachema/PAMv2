@@ -111,6 +111,9 @@ type Options struct {
 	// cfg.ListenAddr: in pam-server PAM_LISTEN_ADDR is the server's, so the
 	// agent broker takes PAM_AGENT_BROKER_LISTEN_ADDR (PAMv2's Phase 5).
 	ListenAddr string
+	// ServerDoor, when set, is the server's own door for an agent onto its
+	// inventory: pam-server gives it (PAMv2's Phase 5, step 3).
+	ServerDoor api.ServerDoor
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
 	// logging up from cfg as pam-broker always did.
@@ -183,7 +186,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
 	} else {
