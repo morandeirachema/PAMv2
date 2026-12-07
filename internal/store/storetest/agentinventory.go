@@ -161,6 +161,42 @@ func agentInventoryContract(t *testing.T, st store.Store) {
 	if eff, err := st.EffectiveTargetGrants(ctx, other.ID); err != nil || len(eff) != 1 || len(eff[0].Namespaces) != 2 {
 		t.Fatalf("EffectiveTargetGrants carries the namespaces: %+v %v", eff, err)
 	}
+	// A grant only an agent can hold gates no person (PAMv2's Phase 5, step
+	// 5b): by name, or to the role agent. A person's grant still does.
+	gatedNow := func() bool {
+		ids, err := st.GatedTargetIDs(ctx)
+		if err != nil {
+			t.Fatalf("GatedTargetIDs: %v", err)
+		}
+		for _, id := range ids {
+			if id == other.ID {
+				return true
+			}
+		}
+		return false
+	}
+	if gatedNow() {
+		t.Fatal("a target only an agent is granted is gated for people")
+	}
+	role := &store.TargetGrant{TargetID: other.ID, SubjectType: "role", Subject: "agent"}
+	if err := st.CreateTargetGrant(ctx, role); err != nil {
+		t.Fatalf("CreateTargetGrant (the role agent): %v", err)
+	}
+	if gatedNow() {
+		t.Fatal("a target only the role agent is granted is gated for people")
+	}
+	person := &store.TargetGrant{TargetID: other.ID, SubjectType: "user", Subject: "dana"}
+	if err := st.CreateTargetGrant(ctx, person); err != nil {
+		t.Fatalf("CreateTargetGrant (a person): %v", err)
+	}
+	if !gatedNow() {
+		t.Fatal("a person's grant no longer gates the target")
+	}
+	for _, id := range []int64{role.ID, person.ID} {
+		if err := st.DeleteTargetGrant(ctx, id); err != nil {
+			t.Fatalf("DeleteTargetGrant: %v", err)
+		}
+	}
 	if n, err := st.DeleteAgentGrants(ctx, other.ID, "deploy-bot"); err != nil || n != 1 {
 		t.Fatalf("DeleteAgentGrants on one target: %d %v", n, err)
 	}
