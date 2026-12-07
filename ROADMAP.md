@@ -299,9 +299,14 @@ both hash a person's token the same way. The server adds `user`, `RevealSecret`,
 custom profiles, sign-in through a directory or a provider, MFA and sessions; the agent broker
 adds only `ManageAgents`, an approver's groups, and its proof of a provider subject.
 
-1. **One vocabulary.** The agent broker's `Role` and `Capability` are the server's
-   (`internal/auth`), which gains `CapManageAgents`, held by `admin`; the agent broker's own
-   role matrix is deleted. No row changes: the role names are the same.
+1. **One vocabulary** (done, 2026-12-07). The agent broker's `Role` and `Capability` are the
+   server's (`internal/auth`), which gains `CapManageAgents` (`manage_agents`), held by `admin`;
+   the agent broker's own role matrix and names are deleted, and its `auth` keeps only what is
+   its own until step 3: provisioning its three human roles (`ParseRole` refuses the server's
+   `user`), its principals and its resolver. No row changes, and no right in either program:
+   `TestOneVocabularyChangesNoRight` holds every role the agent broker uses to the capabilities
+   its matrix gave, and an admin's `/api/me` in either program now lists the same nine. The
+   server's own broker keeps its agent keys under `manage_users` until Phase 5 replaces it.
 2. **One table of people.** The agent broker's `users` move into the server's, which gains
    `groups`: a migration with no secret in it (a token is kept as its hash). A name both programs
    hold is one person only if an operator says so: the move stops on such a name, naming it, and
@@ -423,6 +428,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 1: one vocabulary. The agent broker's roles and capabilities are the server's, which gains `manage_agents`. |
 | 2026-12-07 | **Phase 4, planned in steps** from both programs' code: one vocabulary, one table of people (a name both hold stops the move), sign in once through the shared tables and the server's session, one record of who proved which subject. |
 | 2026-12-07 | **Phase 3 shipped: one database, one migration history.** The inventory moves with Phase 5, where the agent broker's calls come under the server's governance (decided from the code: sharing it sooner would let each program use the other's credentials under its own rules). |
 | 2026-12-07 | **Phase 3, step 4: the server's inventory tables carry the agent broker's columns** (migration `0078`), ready for its rows. |

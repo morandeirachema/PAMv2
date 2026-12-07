@@ -12,6 +12,20 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 4, step 1: one vocabulary (2026-12-07)
+
+**Changed**
+
+- **One vocabulary of roles and capabilities.** The agent broker's `Role` and `Capability` are
+  the server's (`internal/auth`); its own role matrix and capability names are deleted. No
+  right moves in either program: every role the agent broker uses holds the capabilities it
+  checks exactly as before (`TestOneVocabularyChangesNoRight`), under the same names.
+- The server's vocabulary gains `manage_agents`, the agent broker's, held by `admin`: an admin's
+  `/api/me` lists nine capabilities in either program. The server's own broker keeps its agent
+  keys under `manage_users` until Phase 5 replaces it.
+
+
+
 ### Phase 3: one database, one migration history (2026-12-07)
 
 Both programs run against one PostgreSQL database with one migration history; the steps below
