@@ -78,8 +78,10 @@ func TestBothProgramsInOneDatabase(t *testing.T) {
 	if got := schemasOf("chain_events"); !slices.Equal(got, []string{"broker"}) {
 		t.Fatalf("the agent broker's chain_events lives in %v", got)
 	}
-	if got := schemasOf("schema_migrations"); !slices.Equal(got, []string{"broker", "public"}) {
-		t.Fatalf("each program keeps its own migration history: %v", got)
+	// One migration history (Phase 3): both programs' migrations in one table,
+	// the agent broker's under "broker/".
+	if got := schemasOf("schema_migrations"); !slices.Equal(got, []string{"public"}) {
+		t.Fatalf("one migration history, in the default schema: %v", got)
 	}
 	count := func(q string) int {
 		var n int
@@ -88,8 +90,9 @@ func TestBothProgramsInOneDatabase(t *testing.T) {
 		}
 		return n
 	}
-	serverApplied := count(`SELECT count(*) FROM public.schema_migrations`)
-	brokerApplied := count(`SELECT count(*) FROM broker.schema_migrations`)
+	const serverQ = `SELECT count(*) FROM public.schema_migrations WHERE version NOT LIKE 'broker/%'`
+	const brokerQ = `SELECT count(*) FROM public.schema_migrations WHERE version LIKE 'broker/%'`
+	serverApplied, brokerApplied := count(serverQ), count(brokerQ)
 	if serverApplied == 0 || brokerApplied == 0 {
 		t.Fatalf("migrations recorded: server %d, agent broker %d", serverApplied, brokerApplied)
 	}
@@ -108,7 +111,7 @@ func TestBothProgramsInOneDatabase(t *testing.T) {
 	if bt, err := broker2.ListTargets(ctx); err != nil || len(bt) != 1 {
 		t.Fatalf("the agent broker's targets after a restart: %+v %v", bt, err)
 	}
-	if n, m := count(`SELECT count(*) FROM public.schema_migrations`), count(`SELECT count(*) FROM broker.schema_migrations`); n != serverApplied || m != brokerApplied {
+	if n, m := count(serverQ), count(brokerQ); n != serverApplied || m != brokerApplied {
 		t.Fatalf("a second start applied migrations again: %d→%d, %d→%d", serverApplied, n, brokerApplied, m)
 	}
 }
