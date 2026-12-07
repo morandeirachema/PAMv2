@@ -81,5 +81,5 @@ each name mean one thing in one program.
 | Server | `-split-key` | Splits an emergency key into shares for a quorum (3 of 5 unless told otherwise) |
 | Server | `-rotate-kek` | Re-encrypts every vaulted secret under a new key. Run it offline |
 | Agent broker | `-checkpolicy` | Validates a policy file; for CI |
-| Agent broker | `-rewrap` | Re-seals every vault token under a new master key, in one transaction. Run it with the broker stopped |
+| Agent broker | `-rewrap` | Converts the tokens sealed before Phase 2, or moves every token to a new KEK (`PAM_NEW_KEK_*`, as `-rotate-kek`), in one transaction. Run it with the broker stopped |
 | Agent broker | `-verify-export` | Verifies an exported evidence pack offline |

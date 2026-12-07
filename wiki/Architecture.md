@@ -69,14 +69,15 @@ One Go module, `github.com/morandeirachema/pamv2`, with one `go.mod` at the root
 | | The server | The agent broker |
 |---|---|---|
 | Programs | `cmd/pam-server`, `cmd/pam-agent` | `agentbroker/cmd/` |
-| Packages | `internal/`, 61 of them | `agentbroker/internal/`, 38 of them |
+| Packages | `internal/`, 61 of them | `agentbroker/internal/`, 37 of them |
 | Database | 48 tables, 77 migrations | 33 tables, 41 migrations |
 
-Seventeen packages have the same name in both trees (`vault`, `store`, `auth`, `policy`,
-`broker`, `mcp`, `auditchain` and ten more), and no file is identical. Go's `internal` rule sets
+Sixteen packages have the same name in both trees (`store`, `auth`, `policy`, `broker`, `mcp`,
+`auditchain` and ten more), and no file is identical. `vault` was the seventeenth: since Phase 2
+there is one. Go's `internal` rule sets
 the direction of the merge: the agent broker may import the root's packages and the root cannot
 import the agent broker's, so the shared core grows at the root and `agentbroker/internal/` only
-shrinks. Today neither imports the other.
+shrinks. Since Phase 2 the agent broker imports one root package, `internal/vault`.
 
 ## A person's session, step by step
 

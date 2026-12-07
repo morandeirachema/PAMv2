@@ -61,7 +61,9 @@ live in [SECURITY-GAPS.md](SECURITY-GAPS.md). This file is the *what and why*.
 
 `internal/vault/vault.go` produces a versioned token: `"v2:" + base64url(...)`.
 The `v2:` prefix is a **wire format**, kept stable so keys can rotate without
-re-reading every row.
+re-reading every row. The agent broker's tokens from before PAMv2's Phase 2 are `v1:`: the same
+layout, the data key wrapped under `PAM_MASTER_KEY` with the AAD `pamvmcp-dek`. The vault reads
+them only when built with `ReadsV1`, and never writes one.
 
 | Property | Choice | Where |
 |---|---|---|
@@ -598,6 +600,7 @@ For an auditor who wants the whole list on one screen.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | The agent broker's `v1:` tokens, which the shared vault reads since Phase 2 and never writes. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

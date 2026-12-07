@@ -147,7 +147,7 @@ replica at a time, at-least-once, and nothing in Zones 0 or H waits on it.
 
 | Component | Responsibility | Status |
 |---|---|---|
-| **Vault** | Envelope encryption of every secret; pluggable KEK; AAD bound to the owning record | ✅ |
+| **Vault** | Envelope encryption of every secret, by the server's vault since PAMv2's Phase 2; a KEK held locally, in Vault Transit, AWS KMS or an HSM; AAD bound to the owning record | ✅ |
 | **Redactor** | The guardrail on the way out: the credential a tool opened and anything shaped like a secret are removed from every result before the agent sees it, counted in the chain, alerted | ✅ |
 | **Configuration** | Strict `PAM_*` parsing, fail-loud, cross-field validation | ✅ |
 | **Inventory + Admin API** | Targets, credentials (vaulted on write), agent keys, grants, human users; `authz` by capability; audit on every sensitive action | ✅ |
@@ -490,12 +490,13 @@ the second wait for a human, whatever rule allowed them.
   sit on different interfaces; `PAM_MCP_ADDR=off` runs an administration-only instance.
 - **TLS** natively (`PAM_TLS_CERT/KEY`) or terminated in front; `PAM_REQUIRE_HTTPS` refuses
   plaintext. Upstream MCP servers must be `https://` unless explicitly allowed.
-- **KEK outside the database.** `PAM_MASTER_KEY` for development; a KMS/HSM KEK is the
-  intended production shape.
+- **KEK outside the database.** `PAM_MASTER_KEY` for development; in production
+  `PAM_KEK_PROVIDER` puts the root key in Vault Transit or AWS KMS, so it never sits on the host.
 
 ## Change log
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 2: the vault is the server's, with its KEK providers. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

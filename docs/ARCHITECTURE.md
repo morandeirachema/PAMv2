@@ -136,7 +136,7 @@ flowchart TB
         b_id["Agent identity<br/>keys with an owner · workload tokens<br/>delegation · proof of possession"]
         b_pol["Decision<br/>schema · policy · budgets · approvals<br/>external decision point"]
         b_tools["Tools<br/>ssh_exec · db_query · http_call · k8s_* · winrm_exec<br/>upstream MCP tools, pinned"]
-        b_vault["Vault<br/>v1: one master key"]
+        b_vault["Vault, the server's since Phase 2<br/>v2: a data key per secret, wrapped by a pluggable key"]
         b_chain["Hash-chained audit<br/>intent before action · signed head<br/>evidence packs · SIEM stream"]
         b_in --> b_id --> b_pol --> b_tools
         b_pol --> b_chain
@@ -154,11 +154,11 @@ flowchart TB
 |---|---|---|
 | **Came from** | PAMv1 (316 phases, [record](history/PAMv1-ROADMAP.md)) | PAMvMCP (69 phases, [record](history/PAMvMCP-ROADMAP.md)) |
 | **Binary** | `pam-server` (and `pam-agent`, which runs on endpoints) | `pam-broker` |
-| **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `agentbroker/internal/` (38 packages) |
+| **Code** | `cmd/`, `internal/` (61 packages) | `agentbroker/cmd/`, `agentbroker/internal/` (37 packages) |
 | **Unit of privilege** | a session | a tool call |
 | **Requesters** | people; its own smaller agent broker serves agents too ([§8](#8-where-it-is-going)) | agents; people administer, approve and audit, and connect to nothing |
 | **Listens on** | `:8080` portal and API, `:2222` SSH gateway, database proxies when `PAM_DB_ADDR` / `PAM_MSSQL_ADDR` are set | `:8080` console, API and `/mcp`, or `/mcp` on its own listener with `PAM_MCP_ADDR` |
-| **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | `v1:` envelope under one master key |
+| **Vault** | `v2:` envelope: a data key per secret, wrapped by a local key, Vault Transit, AWS KMS or a PKCS#11 HSM | the server's, since Phase 2: the same `v2:` envelope and key providers; it still opens the `v1:` tokens it sealed before, until `-rewrap` converts them |
 | **Audit** | an append-only trail with an actor on every row; an optional HMAC chain and signed checkpoints | a primary trail, plus a keyed-HMAC hash chain written **before** each call runs, with a signed head |
 | **Console** | IBM 5250 green screen | IBM 5250 green screen, a different one |
 | **Deploys as** | Docker, Kubernetes (manifests, Helm, Terraform, Flux), a virtual appliance | Docker, Kubernetes (manifests) |
@@ -235,7 +235,7 @@ flowchart LR
         end
         subgraph ab["agentbroker/ · the agent broker"]
             ac["agentbroker/cmd/"]
-            ai["agentbroker/internal/ · 38 packages<br/>only shrinks"]
+            ai["agentbroker/internal/ · 37 packages<br/>only shrinks"]
         end
     end
     rc --> ri
@@ -247,12 +247,11 @@ flowchart LR
   `go test ./...` runs both suites.
 - **The import rule is Go's own.** A package under `agentbroker/internal/` may import the root's
   `internal/…`; a root package cannot import anything under `agentbroker/internal/`. So the
-  shared core can only grow at the root, and the agent broker's tree can only shrink. Today
-  neither tree imports the other.
-- **Seventeen packages have the same name in both trees**, and no file is identical: `agentid`,
+  shared core can only grow at the root, and the agent broker's tree can only shrink. Since Phase 2 the agent broker imports one root package, `internal/vault`.
+- **Sixteen packages have the same name in both trees**, and no file is identical: `agentid`,
   `alert`, `api`, `auditchain`, `auth`, `broker`, `cmdguard`, `config`, `k8s`, `logging`, `mcp`,
-  `ocsf`, `policy`, `ratelimit`, `store`, `vault`, `web`. Each phase of the roadmap keeps the
-  stronger of a pair and deletes the other.
+  `ocsf`, `policy`, `ratelimit`, `store`, `web`. Each phase of the roadmap keeps the stronger of
+  a pair and deletes the other; `vault` was the first, and Phase 2 kept the server's.
 - **One CI**, twelve jobs: the server's seven and the agent broker's five, with the module-wide
   gates (`gofmt`, `go vet`, `staticcheck`, `govulncheck`, `gosec`) run once over both.
 
@@ -269,9 +268,9 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 | **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material` | |
-| **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | outside the database: `PAM_MASTER_KEY` |
+| **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | the same choice, from the same settings, since Phase 2 |
 | **Keys kept in the database** | sealed by the vault: the SSH host key, the certificate authority, live-session keys | sealed by the vault: the chain's HMAC key and the head signer's seed |
-| **Rotating the outer key** | `pam-server -rotate-kek`, offline | the agent broker's `-rewrap`, in one transaction |
+| **Rotating the outer key** | `pam-server -rotate-kek`, offline | `pam-broker -rewrap`, offline, from the same `PAM_NEW_KEK_*` settings, in one transaction; it also converts the `v1:` tokens |
 
 Back up the database and the key **apart**: the
 [backup runbook](BACKUP-AND-RESTORE.md) says why and how. The cryptography itself is in
@@ -331,5 +330,6 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 2: one vault. The agent broker uses `internal/vault` and its KEK providers; package counts, the shared names and the import rule's "today" say so. |
 | 2026-12-07 | **Audited with the rest of the documentation.** The agent broker is `pam-broker`, both programs ship in v0.1.0, and the predecessors appear only as the origin of each program. |
 | 2026-12-06 | **Written.** PAMv2's first architecture document for the product as a whole: the idea, the context, the trust zones both programs share, the two programs side by side, two requests side by side and the properties they share, the module and its import rule, data and keys, the roadmap's target shape, and a map of the per-program documents. Those documents are unchanged and remain the reference for each program. |
