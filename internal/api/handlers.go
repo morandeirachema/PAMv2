@@ -92,12 +92,15 @@ func (s *Server) streamSession(w http.ResponseWriter, r *http.Request) {
 		defer s.cluster.UnwatchRemote(id)
 		detail += " via:relay"
 	}
+	// The watch is on the record before a frame of the session leaves (PAMv2's
+	// Phase 6): no record, no watch, as the graphical watch has it.
+	if !s.mustAudit(w, r.Context(), "session.monitor", detail) {
+		return
+	}
 	rc, ok := s.beginStream(w)
 	if !ok {
 		return
 	}
-
-	s.audit(r.Context(), "session.monitor", detail)
 	w.WriteHeader(http.StatusOK)
 	_ = rc.Flush()
 
