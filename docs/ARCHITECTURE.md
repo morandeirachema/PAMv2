@@ -220,6 +220,7 @@ What the two paths have in common is what PAMv2 is:
 | **Nothing runs that is not recorded** | a session that cannot be audited is refused before the secret is opened | a call whose intent cannot be chained is refused |
 | **Who may reach a target** | a connect needs the connect capability and passes every gate; a target in a safe is reachable only by the safe's members, and a target with grants only by its grantees | no grant is an invisible target; no matching rule is a deny |
 | **People decide what is risky** | access requests, multi-step approvals, four-eyes, live supervision | parked calls, approver groups, four-eyes over everyone behind the call |
+| **One vocabulary of rights** | `internal/auth`: the roles `admin`, `user`, `auditor`, `approver`, `agent`, their capabilities and custom profiles | the same roles and capabilities since Phase 4, less `user`: nobody connects through it |
 
 Each program states these as invariants that tests hold: the
 [server's §6](ARCHITECTURE-LOW-LEVEL.md#6-security-relevant-invariants-do-not-regress) and the
@@ -333,6 +334,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 1: both programs name rights from one vocabulary. |
 | 2026-12-07 | Phase 3 shipped: one migration history; the inventory moves with Phase 5. |
 | 2026-12-07 | Phase 3, step 4: the server's inventory tables carry the agent broker's columns (78 migrations). |
 | 2026-12-07 | The agent broker's table and migration counts after Phase 3's steps 3 and 4: 31 and 43. |

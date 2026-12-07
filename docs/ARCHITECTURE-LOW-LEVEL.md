@@ -198,6 +198,10 @@ advisory locks keyed `pam_mig` (migrations), `pam_br` (broker chain), `pam_audc`
 
 RBAC. Four `Role`s — `admin`, `user`, `auditor`, `approver` — each granted a set
 of `Capability` values by the authoritative `roleCaps` matrix (`Role.Can(cap)`).
+Since PAMv2's Phase 4 this is the agent broker's vocabulary too (its `auth` names
+these types): `CapManageAgents` (`manage_agents`, held by `admin`) is the agent
+broker's and nothing in the server checks it; the server's own broker keeps its
+agent keys under `CapManageUsers` until Phase 5 replaces it.
 `Principal{Name, Role, BreakGlass}` is the authenticated identity.
 
 `Resolver.Resolve(ctx, key)` maps a presented key to a Principal, trying in
@@ -1441,6 +1445,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 1: `internal/auth` is both programs' vocabulary; `CapManageAgents` is the agent broker's. |
 | 2026-12-07 | Phase 3: the migration runner takes tracks; one history for both programs (`MigrateTracks`, `adoptHistory`). |
 | 2026-12-07 | Phase 3, step 4: migration `0078`, the agent broker's columns on `targets`, `credentials` and `target_grants`. |
 | 2026-12-07 | Phase 3, step 3: `pgstore.Migrate`; `key_material` holds the agent broker's keys too. |

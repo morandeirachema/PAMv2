@@ -420,8 +420,10 @@ dropped from the composition fails loudly rather than compiling away.
   `RoleAgent`. Each maps to a `Capability` set via the authoritative `roleCaps`
   matrix. Capabilities: `CapReadInventory`, `CapManageTargets`,
   `CapManageCredentials`, `CapRevealSecret`, `CapConnect`, `CapReadAudit`,
-  `CapManageUsers`, `CapApprove`, `CapCallTool`. **Check `principal.Can(cap)` —
-  never inline a role string.**
+  `CapManageUsers`, `CapApprove`, `CapCallTool`, `CapUnlimitedVaultAccess` (held
+  by no role: a custom profile grants it) and `CapManageAgents` (the agent
+  broker's, held by `admin`; both programs share this vocabulary since PAMv2's
+  Phase 4). **Check `principal.Can(cap)` — never inline a role string.**
 - **`Principal`** is the authenticated identity for a request/session: `Name`,
   `Role` (primary/display), `Roles` (the multi-group union — a directory user in
   several mapped groups gets the **union** of their capabilities), `Caps` (a
@@ -1288,5 +1290,6 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 1: the capability list names `CapUnlimitedVaultAccess` and the agent broker's `CapManageAgents`. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

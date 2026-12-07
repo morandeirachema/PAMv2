@@ -278,13 +278,17 @@ suite only). **storetest** (`storetest.Run(t, open)`) is the contract both imple
 
 ### 2.3 `auth` ✅
 
-Roles `admin`, `approver`, `auditor` (humans; `ParseRole`) and `agent` (non-human; assigned only by
-`agentid`). Capabilities: `read_inventory`, `manage_targets`, `manage_credentials`,
-`manage_agents`, `manage_users`, `read_audit`, `approve`, `call_tool`. The matrix:
+Roles and capabilities are the server's (`internal/auth`) since PAMv2's Phase 4: `Role` and
+`Capability` are its types, and its matrix (`Role.Can`) is the one checked here. This program
+provisions `admin`, `approver` and `auditor` (humans; `ParseRole`, which refuses the server's
+`user`: nobody connects through the agent broker) and meets `agent` (non-human; assigned only
+by `agentid`). The capabilities it checks: `read_inventory`, `manage_targets`,
+`manage_credentials`, `manage_agents`, `manage_users`, `read_audit`, `approve`, `call_tool`.
+The matrix for these roles:
 
 | Role | Capabilities |
 |---|---|
-| admin | all human capabilities |
+| admin | every human capability, the server's `reveal_secret` and `connect` included, which nothing here checks |
 | approver | read_inventory, read_audit, approve |
 | auditor | read_inventory, read_audit |
 | agent | read_inventory, call_tool |
@@ -3012,6 +3016,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 1: roles and capabilities are the server's (`internal/auth`); this program's matrix is deleted. |
 | 2026-12-07 | Phase 3: one migration history; this program's runner is the server's, as a second track. |
 | 2026-12-07 | Phase 3, step 4: `public.settings`, `OpenLegacyIn`, and the tests of the move and of a shared name. |
 | 2026-12-07 | `siem.failed` records nothing for a turn the exporter's own shutdown cut short; `TestAShutdownMidTurnIsNotAFailure`. |

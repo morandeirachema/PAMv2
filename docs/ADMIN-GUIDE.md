@@ -2263,7 +2263,9 @@ them to users exactly like a role. Manage them under **menu 12 — Work with
 permission profiles** (or `POST/GET /api/profiles`, `DELETE /api/profiles/{id}`;
 `manage_users`). A profile is a name plus any subset of the capability vocabulary
 — `read_inventory`, `manage_targets`, `manage_credentials`, `reveal_secret`,
-`connect`, `read_audit`, `manage_users`, `approve`, `call_tool`. A profile name may
+`connect`, `read_audit`, `manage_users`, `approve`, `call_tool`, and through the API
+`unlimited_vault_access` ([personal safes](#personalprivate-safes)) and `manage_agents` (the agent broker's,
+which nothing in the server checks; Phase 4 makes it reach the agent broker). A profile name may
 not collide with a built-in role. When adding a user, the role/profile picker lists
 the built-in roles followed by your custom profiles; the built-in roles are
 unchanged, so existing users are unaffected.
@@ -6658,6 +6660,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 4, step 1: the profile vocabulary lists `unlimited_vault_access` and `manage_agents`. |
 | 2026-12-07 | Menu 14: the IaC export carries only overridable `PAM_*` keys, not the agent broker's state in a shared `settings` table. |
 | 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. The SIEM source fields keep `PAMv1` (§9). |
 | 2026-12-07 | Audit: sentences that told how something behaved before a PAMv1 phase are gone, and features are named for what they are rather than the phase that built them. Two notes stay on purpose: tokens minted by a release older than token expiry have none (they can still be in a migrated database), and a known gap points at the record that explains it. |
