@@ -1626,6 +1626,13 @@ type AgentInventoryStore interface {
 	// on one target when targetID > 0, ErrNotFound when it has none there, or
 	// on every target when targetID is 0. It returns how many it removed.
 	DeleteAgentGrants(ctx context.Context, targetID int64, agent string) (int, error)
+	// ListAgentGrants returns the grants to agents, of one target when
+	// targetID > 0 or of every target, in id order.
+	ListAgentGrants(ctx context.Context, targetID int64) ([]TargetGrant, error)
+	// DeleteAgentGrant removes the grant of that id only if it is a grant to
+	// an agent: ErrNotFound otherwise, so the agent broker, which reads only
+	// agents' grants, cannot remove a person's by naming its id.
+	DeleteAgentGrant(ctx context.Context, id int64) error
 }
 
 // CredentialStore is the vaulted credentials and the consumers that

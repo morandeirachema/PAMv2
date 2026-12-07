@@ -66,7 +66,7 @@ func (t *dbQueryTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		t.s.alert(ctx, store.ActionCommandBlocked, p.Name, fmt.Sprintf("agent %s on %s: %s", p.Name, target.Name, sql))
 		return broker.Result{}, errors.New("statement blocked by the deny list")
 	}
-	cred, err := t.pickCredential(ctx, target.ID, username)
+	cred, err := t.pickCredential(ctx, p.Name, target, username)
 	if err != nil {
 		return broker.Result{}, err
 	}
@@ -203,8 +203,8 @@ func modeName(readOnly bool) string {
 	return "read_write"
 }
 
-func (t *dbQueryTool) pickCredential(ctx context.Context, targetID int64, username string) (*store.Credential, error) {
-	creds, err := t.s.store.ListCredentials(ctx, targetID)
+func (t *dbQueryTool) pickCredential(ctx context.Context, agent string, target *store.Target, username string) (*store.Credential, error) {
+	creds, err := t.s.usableCredentials(ctx, agent, target)
 	if err != nil {
 		return nil, fmt.Errorf("inventory unavailable: %w", err)
 	}

@@ -9,13 +9,19 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/program"
+	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/config"
+	"github.com/morandeirachema/pamv2/internal/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // TestTheServerRunsTheAgentBroker (PAMv2's Phase 5): pam-server runs the
 // agent broker in its own process when the agent broker's policy file is set,
-// on a listener of its own, from the same environment; not at all without it;
-// and the server's own broker, which gave way to it, refuses to start.
+// on a listener of its own, from the same environment, with the server's door
+// and its store, so that a target the agent broker's API makes is the
+// server's (one inventory); not at all without it; and the server's own
+// broker, which gave way to it, refuses to start.
 func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	t.Setenv("PAM_MASTER_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	t.Setenv("PAM_API_KEY", "bootstrap-key-0123456789")
@@ -46,10 +52,29 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	}
 	addr := l.Addr().String()
 	_ = l.Close()
+	// The server's side, as run wires it: its store, and its door over it.
+	srvStore := memstore.New()
+	mk, err := vault.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.New(mk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := auth.NewResolver(srvStore, "bootstrap-key-0123456789", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := api.New(srvStore, v, resolver, nil, api.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- program.Run(ctx, agentCfg, program.Options{Version: "test", ListenAddr: addr, Log: discardLogger()})
+		done <- program.Run(ctx, agentCfg, program.Options{Version: "test", ListenAddr: addr, Log: discardLogger(),
+			ServerDoor: handler.AgentDoor(), Inventory: srvStore})
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -65,6 +90,24 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 			t.Fatalf("the agent broker never answered on %s: %v", addr, err)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	// One inventory: the agent broker's API makes a target in the server's store.
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/api/targets", strings.NewReader(`{"name":"one-inv","host":"10.0.0.7"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-API-Key", "bootstrap-key-0123456789")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("a target through the agent broker's API: %d", resp.StatusCode)
+	}
+	if tg, err := srvStore.GetTargetByName(context.Background(), "one-inv"); err != nil || tg.Protocol != "ssh" {
+		t.Fatalf("the target is not the server's: %+v %v", tg, err)
 	}
 	cancel()
 	select {

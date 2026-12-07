@@ -51,6 +51,9 @@ func grantHolders(ctx context.Context, agent string) []string {
 // delegated call), in store order. Grants are stored target-side, so this is
 // one pass over the grant table.
 func (s *Server) agentTargets(ctx context.Context, agent string) ([]store.Target, error) {
+	if door := s.opts.ServerDoor; door != nil {
+		return s.serverAgentTargets(ctx, door, agent)
+	}
 	grants, err := s.store.ListGrants(ctx, 0)
 	if err != nil {
 		return nil, err
@@ -94,6 +97,9 @@ func (s *Server) grantedTarget(ctx context.Context, agent, name string) (*store.
 	t, err := s.store.GetTargetByName(ctx, name)
 	if err != nil {
 		return nil, errNotAuthorized
+	}
+	if door := s.opts.ServerDoor; door != nil {
+		return s.serverGrantedTarget(ctx, door, agent, t)
 	}
 	grants, err := s.store.ListGrants(ctx, t.ID)
 	if err != nil {
@@ -160,25 +166,6 @@ func (t *listTargetsTool) Execute(ctx context.Context, p *auth.Principal, _ brok
 		}
 		out = append(out, row)
 	}
-	// In pam-server, the server's targets the agent may reach through its
-	// door too (PAMv2's Phase 5), marked as the server's; a name this program
-	// holds is its own (a call to it is refused as ambiguous in viaServer).
-	if door := t.s.opts.ServerDoor; door != nil {
-		theirs, err := door.Targets(ctx, p.Name)
-		if err != nil {
-			return broker.Result{}, fmt.Errorf("the server's inventory is unavailable: %w", err)
-		}
-		own := make(map[string]bool, len(ts))
-		for _, x := range ts {
-			own[x.Name] = true
-		}
-		for _, row := range theirs {
-			if name, _ := row["name"].(string); !own[name] {
-				row["inventory"] = "server"
-				out = append(out, row)
-			}
-		}
-	}
 	return broker.Result{Data: map[string]any{"targets": out}}, nil
 }
 
@@ -198,7 +185,7 @@ func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, ar
 	if err != nil {
 		return broker.Result{}, err
 	}
-	cs, err := t.s.store.ListCredentials(ctx, target.ID)
+	cs, err := t.s.listableCredentials(ctx, p.Name, target)
 	if err != nil {
 		return broker.Result{}, fmt.Errorf("inventory unavailable: %w", err)
 	}
@@ -221,4 +208,62 @@ func (t *listCredentialsTool) Execute(ctx context.Context, p *auth.Principal, ar
 		out = append(out, map[string]any{"id": c.ID, "username": user, "kind": c.Kind})
 	}
 	return broker.Result{Data: map[string]any{"target": target.Name, "credentials": out}}, nil
+}
+
+// serverGrantedTarget is grantedTarget in pam-server, where the inventory is
+// the server's (PAMv2's Phase 5): the server decides who reaches t, for every
+// agent the authority passed through (a grant to it or to the role agent, its
+// safe, label rules), and a target a person stopped is stopped as here. The
+// grants that name the agent are touched as they are here.
+func (s *Server) serverGrantedTarget(ctx context.Context, door ServerDoor, agent string, t *store.Target) (*store.Target, error) {
+	for _, holder := range grantHolders(ctx, agent) {
+		ok, err := door.Reaches(ctx, holder, t.Name)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, errNotAuthorized
+		}
+	}
+	if t.Disabled() {
+		return nil, targetStopped(errNotAuthorized, t)
+	}
+	if grants, err := s.store.ListGrants(ctx, t.ID); err == nil {
+		now := time.Now()
+		for _, g := range grants {
+			if g.Agent == agent && (g.LastUsedAt == nil || now.Sub(*g.LastUsedAt) >= time.Minute) {
+				_ = s.store.TouchGrant(ctx, g.ID, now)
+			}
+		}
+	}
+	return t, nil
+}
+
+// serverAgentTargets is agentTargets in pam-server: the targets of this
+// program's kinds the server lets the agent, and every agent the authority
+// passed through, reach, unless a person stopped them.
+func (s *Server) serverAgentTargets(ctx context.Context, door ServerDoor, agent string) ([]store.Target, error) {
+	all, err := s.store.ListTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	holders := grantHolders(ctx, agent)
+	out := make([]store.Target, 0, len(all))
+	for _, t := range all {
+		if t.Disabled() {
+			continue
+		}
+		reached := true
+		for _, holder := range holders {
+			ok, err := door.Reaches(ctx, holder, t.Name)
+			if err != nil {
+				return nil, err
+			}
+			reached = reached && ok
+		}
+		if reached {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }

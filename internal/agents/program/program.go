@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
+	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -114,6 +116,12 @@ type Options struct {
 	// ServerDoor, when set, is the server's own door for an agent onto its
 	// inventory: pam-server gives it (PAMv2's Phase 5, step 3).
 	ServerDoor api.ServerDoor
+	// Inventory, when set, is the server's store, where this program's
+	// targets, credentials and grants are in pam-server (PAMv2's Phase 5,
+	// step 5c): on PostgreSQL they move there at the first start
+	// (pgstore.MoveInventory), and the store reads them there
+	// (inventory.Over). pam-server gives it with ServerDoor.
+	Inventory serverstore.Store
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
 	// logging up from cfg as pam-broker always did.
@@ -145,6 +153,9 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		return err
 	}
 	defer st.Close()
+	if st, err = oneInventory(ctx, st, v, o, log); err != nil {
+		return err
+	}
 	if cfg.DatabaseURL == "memory" {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
 	} else {
@@ -724,4 +735,33 @@ func signinNeedsPublicURL(v *jwtid.Verifier, publicURL string) error {
 		return fmt.Errorf("issuer %s declares signin, which needs PAM_PUBLIC_URL: the identity provider sends the browser back to <PAM_PUBLIC_URL>/api/signin/callback", all[0])
 	}
 	return nil
+}
+
+// movable is a store whose inventory can move into the server's tables, and
+// can say whether it has (pgstore).
+type movable interface {
+	MoveInventory(ctx context.Context, v pgstore.Sealer) error
+	InventoryMoved() bool
+}
+
+// oneInventory makes the inventory one in pam-server (PAMv2's Phase 5, step
+// 5c): this program's targets, credentials and grants move into the server's
+// tables at the first start on PostgreSQL, and st reads them there from then
+// on, in memory too. pam-broker alone keeps an inventory of its own until
+// Phase 7, and so refuses a database whose inventory moved.
+func oneInventory(ctx context.Context, st store.Store, v *vault.Vault, o Options, log *slog.Logger) (store.Store, error) {
+	m, onPostgres := st.(movable)
+	if o.Inventory == nil {
+		if onPostgres && m.InventoryMoved() {
+			return st, errors.New("this database's agent inventory is the server's since PAMv2's Phase 5: run the agent broker in pam-server (its policy file, PAM_POLICY_FILE, in the server's environment), not as pam-broker alone")
+		}
+		return st, nil
+	}
+	if onPostgres {
+		if err := m.MoveInventory(ctx, v); err != nil {
+			return st, err
+		}
+		log.Info("inventory: the server's tables hold this program's targets, credentials and grants")
+	}
+	return inventory.Over(st, o.Inventory), nil
 }

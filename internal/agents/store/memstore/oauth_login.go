@@ -13,7 +13,7 @@ import (
 func (m *Memstore) CreateOAuthLogin(_ context.Context, l *store.OAuthLogin) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.creds[l.CredentialID]; !ok {
+	if _, ok := m.creds[l.CredentialID]; !ok && !m.elsewhere {
 		return store.ErrNotFound
 	}
 	if _, ok := m.logins[l.StateHash]; ok {

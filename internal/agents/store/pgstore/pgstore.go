@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,7 +23,12 @@ import (
 
 // Store implements store.Store over a pgx pool.
 type Store struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	schema string
+	// elsewhere is set once the inventory is the server's (PAMv2's Phase 5):
+	// this schema's targets, credentials and grants are gone, moved into the
+	// server's tables (MoveInventory), and inventory.Over reads them there.
+	elsewhere atomic.Bool
 }
 
 // Open connects, pings and migrates.
@@ -63,7 +69,14 @@ func OpenIn(ctx context.Context, url, schema string) (*Store, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &Store{pool: pool}, nil
+	s := &Store{pool: pool, schema: schema}
+	moved, err := s.inventoryMoved(ctx)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	s.elsewhere.Store(moved)
+	return s, nil
 }
 
 // schemaName is a schema this store will create and live in: lower case, as
@@ -200,6 +213,9 @@ func (s *Store) targetSwitched(ctx context.Context, id int64, tag pgconn.Command
 }
 
 func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
+	if s.elsewhere.Load() {
+		return nil // the server's row goes, and pins and logins with it, by their foreign keys
+	}
 	// Credentials, grants and pins cascade through the foreign keys.
 	return affected(s.pool.Exec(ctx, `DELETE FROM targets WHERE id = $1`, id))
 }
@@ -252,6 +268,9 @@ func (s *Store) ListCredentials(ctx context.Context, targetID int64) ([]store.Cr
 }
 
 func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
+	if s.elsewhere.Load() {
+		return nil // the server's row goes, and a pending login with it
+	}
 	return affected(s.pool.Exec(ctx, `DELETE FROM credentials WHERE id = $1`, id))
 }
 
@@ -331,8 +350,10 @@ func (s *Store) DeleteAgentKey(ctx context.Context, id int64) error {
 	if err := tx.QueryRow(ctx, `DELETE FROM agent_keys WHERE id = $1 RETURNING name`, id).Scan(&name); err != nil {
 		return mapErr(err)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM target_grants WHERE agent = $1`, name); err != nil {
-		return err
+	if !s.elsewhere.Load() { // else the agents' grants are the server's (inventory.Over)
+		if _, err := tx.Exec(ctx, `DELETE FROM target_grants WHERE agent = $1`, name); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -787,7 +808,11 @@ func (s *Store) ReplacePins(ctx context.Context, targetID int64, pins []store.Up
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM targets WHERE id = $1)`, targetID).Scan(&exists); err != nil {
+	targets := "targets"
+	if s.elsewhere.Load() {
+		targets = "public.targets" // the server's, since the inventory moved
+	}
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+targets+` WHERE id = $1)`, targetID).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {

@@ -88,6 +88,18 @@ func agentInventoryContract(t *testing.T, st store.Store) {
 	if listed, err := st.ListCredentialsMeta(ctx, api.ID, 0, 0); err != nil || len(listed) != 1 || listed[0].ClientID != "pam" || listed[0].SecretEnc != "" {
 		t.Fatalf("ListCredentialsMeta: %+v %v", listed, err)
 	}
+	// One OAuth login per target and person (issuer and subject).
+	twice := &store.Credential{TargetID: api.ID, Username: "svc2", SecretType: "oauth_login", ForUser: "carol", ForUserIssuer: "https://idp.example"}
+	if err := st.CreateCredential(ctx, twice); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second OAuth login for one person: %v", err)
+	}
+	elsewhere := &store.Credential{TargetID: api.ID, Username: "svc2", SecretType: "oauth_login", ForUser: "carol", ForUserIssuer: "https://partner.example"}
+	if err := st.CreateCredential(ctx, elsewhere); err != nil {
+		t.Fatalf("one person's login at another issuer: %v", err)
+	}
+	if err := st.DeleteCredential(ctx, elsewhere.ID); err != nil {
+		t.Fatalf("DeleteCredential: %v", err)
+	}
 
 	// An OAuth login completes once, from the envelope it opened.
 	if err := st.ConnectCredential(ctx, id, "v2:other", "v2:refresh", "read", at); !errors.Is(err, store.ErrConflict) {
@@ -196,6 +208,31 @@ func agentInventoryContract(t *testing.T, st store.Store) {
 		if err := st.DeleteTargetGrant(ctx, id); err != nil {
 			t.Fatalf("DeleteTargetGrant: %v", err)
 		}
+	}
+	// The agents' grants are listed, of one target or of all, and only an
+	// agent's grant is removed by id.
+	if all, err := st.ListAgentGrants(ctx, 0); err != nil || len(all) != 2 || all[0].Subject != "deploy-bot" {
+		t.Fatalf("ListAgentGrants (all): %+v %v", all, err)
+	}
+	if one, err := st.ListAgentGrants(ctx, other.ID); err != nil || len(one) != 1 || len(one[0].Namespaces) != 2 {
+		t.Fatalf("ListAgentGrants (one target): %+v %v", one, err)
+	}
+	keep := &store.TargetGrant{TargetID: other.ID, SubjectType: "user", Subject: "erin"}
+	if err := st.CreateTargetGrant(ctx, keep); err != nil {
+		t.Fatalf("CreateTargetGrant: %v", err)
+	}
+	if err := st.DeleteAgentGrant(ctx, keep.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a person's grant removed as an agent's: %v", err)
+	}
+	if err := st.DeleteTargetGrant(ctx, keep.ID); err != nil {
+		t.Fatalf("DeleteTargetGrant: %v", err)
+	}
+	extra := &store.TargetGrant{TargetID: other.ID, SubjectType: store.GrantSubjectAgent, Subject: "other-bot"}
+	if err := st.CreateTargetGrant(ctx, extra); err != nil {
+		t.Fatalf("CreateTargetGrant: %v", err)
+	}
+	if err := st.DeleteAgentGrant(ctx, extra.ID); err != nil {
+		t.Fatalf("DeleteAgentGrant: %v", err)
 	}
 	if n, err := st.DeleteAgentGrants(ctx, other.ID, "deploy-bot"); err != nil || n != 1 {
 		t.Fatalf("DeleteAgentGrants on one target: %d %v", n, err)

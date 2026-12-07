@@ -54,6 +54,13 @@ func newMCPHarness(t *testing.T, policyYAML string) *mcpHarness {
 // newMCPHarnessWith lets a test adjust the api options (guard, ssh connector).
 func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)) *mcpHarness {
 	t.Helper()
+	return newMCPHarnessStore(t, policyYAML, tweak, nil)
+}
+
+// newMCPHarnessStore lets a test give the API another store over the
+// harness's own (wrap): pam-server's, whose inventory is the server's.
+func newMCPHarnessStore(t *testing.T, policyYAML string, tweak func(*api.Options), wrap func(*memstore.Memstore) store.Store) *mcpHarness {
+	t.Helper()
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
 	v, _ = v.ReadsV1(mk) // as pam-broker builds it: v1: tokens under PAM_MASTER_KEY open
@@ -65,7 +72,11 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	if tweak != nil {
 		tweak(&opts)
 	}
-	s, err := api.New(st, v, resolver, opts)
+	var apiStore store.Store = st
+	if wrap != nil {
+		apiStore = wrap(st)
+	}
+	s, err := api.New(apiStore, v, resolver, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

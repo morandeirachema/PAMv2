@@ -20,6 +20,11 @@ var migrationsFS embed.FS
 // applies as a second track.
 const migrationLockKey = int64(0x70616d5f6d6967) // "pam_mig"
 
+// MigrationLock is migrationLockKey, for a step that writes the server's
+// tables the way a migration does and so must not run beside one (the agent
+// broker's move of its inventory, PAMv2's Phase 5).
+const MigrationLock = migrationLockKey
+
 // Track is one program's migrations: the .sql files in Dir of FS, applied in
 // Schema ("" is the default schema) and recorded in the one schema_migrations
 // of the default schema as Prefix + Version(file name). The server's track has

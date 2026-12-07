@@ -1493,6 +1493,15 @@ func (m *Memstore) CreateCredential(_ context.Context, c *store.Credential) erro
 	if _, ok := m.targets[c.TargetID]; !ok {
 		return store.ErrNotFound
 	}
+	if c.SecretType == "oauth_login" {
+		// One OAuth login per target and person (the agent broker's rule,
+		// PAMv2's Phase 5; pgstore's index credentials_oauth_login).
+		for _, e := range m.creds {
+			if e.SecretType == "oauth_login" && e.TargetID == c.TargetID && e.ForUserIssuer == c.ForUserIssuer && e.ForUser == c.ForUser {
+				return store.ErrConflict
+			}
+		}
+	}
 	if c.ID == 0 {
 		c.ID = m.id()
 	} else if _, taken := m.creds[c.ID]; taken {
