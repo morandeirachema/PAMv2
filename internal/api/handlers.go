@@ -377,12 +377,19 @@ func (s *Server) auditHead(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotImplemented, "the audit trail is not chained")
 		return
 	}
+	// Signed by the signer the lineage names, which answers with the head, as
+	// the agent broker's does: a verifier follows it from the root.
+	lineage, err := s.signers.Sync(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "signer state unreadable")
+		return
+	}
 	head, err := s.trail.Head(r.Context())
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"head": head, "public_key": hex.EncodeToString(s.trail.PublicKey())})
+	writeJSON(w, http.StatusOK, map[string]any{"head": head, "public_key": hex.EncodeToString(s.trail.PublicKey()), "lineage": lineage})
 }
 
 // --- helpers ---
