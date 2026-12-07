@@ -100,7 +100,8 @@ func buildInfo() string { return version + " (" + commit + ")" }
 // master key, -hashkey prints the SHA-256 of a break-glass key read from stdin,
 // -rotate-kek re-encrypts secrets under a new master key, -split-key emits
 // Shamir shares of a break-glass key, -verify-export checks an evidence pack
-// offline, and the default path runs the server.
+// offline, -checkpolicy, -merge-people and -rewrap are the agent broker's
+// (PAMv2's Phase 7), and the default path runs the server.
 func main() {
 	genkey := flag.Bool("genkey", false, "print a new vault master key and exit")
 	hashkey := flag.Bool("hashkey", false, "read a break-glass key from stdin, print its SHA-256 hex and exit")
@@ -108,6 +109,12 @@ func main() {
 	splitKey := flag.Bool("split-key", false, "read a break-glass key from stdin and print N Shamir shares (PAM_BREAK_GLASS_SHARES / _THRESHOLD)")
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit 0 if healthy (for container HEALTHCHECK)")
 	showVersion := flag.Bool("version", false, "print the build version and commit, then exit")
+	// The agent broker's utility flags, pam-server's since PAMv2's Phase 7.
+	checkpolicy := flag.String("checkpolicy", "", "validate an agent broker policy file (PAM_POLICY_FILE) and exit (0 = ok)")
+	mergePeople := flag.Bool("merge-people", false, "show who gains what when the agent broker's people join the server's (PAMv2 Phase 4); with -confirm, move them")
+	sameNames := flag.String("same", "", "with -merge-people: names both programs hold that are one person, comma-separated")
+	confirmDigest := flag.String("confirm", "", "with -merge-people: the digest of the plan you read; moves the people")
+	doRewrap := flag.Bool("rewrap", false, "re-seal every agent broker vault token under PAM_MASTER_KEY, opening them with PAM_MASTER_KEY_OLD, and exit")
 	// The offline check of an evidence pack (GET /api/audit/export?format=pack),
 	// as pam-broker's (PAMv2's Phase 6).
 	verifyExport := flag.String("verify-export", "", "check an evidence pack (GET /api/audit/export?format=pack) offline and exit 1 unless it verifies")
@@ -140,6 +147,20 @@ func main() {
 		}
 	case *healthcheck:
 		if err := runHealthcheck(); err != nil {
+			fatal(err)
+		}
+	case *checkpolicy != "":
+		n, err := program.CheckPolicy(*checkpolicy)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("ok: %d rules\n", n)
+	case *mergePeople:
+		if err := program.RunMergePeople("pam-server", *sameNames, *confirmDigest, os.Stdout); err != nil {
+			fatal(err)
+		}
+	case *doRewrap:
+		if err := program.RunRewrap(); err != nil {
 			fatal(err)
 		}
 	case *verifyExport != "":
