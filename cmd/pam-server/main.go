@@ -394,17 +394,33 @@ func runRotateKEK() error {
 	}
 	defer st.Close()
 
+	// The rotation opens every secret: it writes to the one trail, chained as
+	// the server's rows are (its keys opened under the current KEK, before they
+	// are rotated with the rest), and its intent is on the record before the
+	// first secret is opened, or nothing is opened (PAMv2's Phase 6).
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, err := openTrail(ctx, &config.Config{AuditHMACKey: os.Getenv("PAM_AUDIT_HMAC_KEY"), AuditSignSeed: os.Getenv("PAM_AUDIT_SIGN_SEED")}, st, oldV, quiet); err != nil {
+		return fmt.Errorf("the audit trail: %w", err)
+	}
+	if err := st.AppendAudit(ctx, &store.AuditEvent{Actor: "kek-rotation", Action: "vault.kek_rotation_started",
+		Detail: fmt.Sprintf("from:%s to:%s", oldKEK.ID(), newKEK.ID())}); err != nil {
+		return fmt.Errorf("the rotation could not be recorded, so nothing was rotated: %w", err)
+	}
+
 	n, err := maint.RotateVaultKEK(ctx, st, oldV, newV)
 	if err != nil {
 		return fmt.Errorf("rotation failed after %d secrets: %w", n, err)
 	}
-	// Record the completed rotation in the system-of-record.
-	_ = st.AppendAudit(ctx, &store.AuditEvent{
+	fmt.Printf("rotated %d secrets from KEK %q to %q; now point PAM_KEK_*/PAM_MASTER_KEY at the new KEK and restart\n", n, oldKEK.ID(), newKEK.ID())
+	// Record the completed rotation in the system-of-record. The secrets are
+	// under the new KEK whatever happens here; a missing record is reported.
+	if err := st.AppendAudit(ctx, &store.AuditEvent{
 		Actor:  "kek-rotation",
 		Action: "vault.kek_rotated",
 		Detail: fmt.Sprintf("from:%s to:%s secrets:%d", oldKEK.ID(), newKEK.ID(), n),
-	})
-	fmt.Printf("rotated %d secrets from KEK %q to %q; now point PAM_KEK_*/PAM_MASTER_KEY at the new KEK and restart\n", n, oldKEK.ID(), newKEK.ID())
+	}); err != nil {
+		return fmt.Errorf("rotated %d secrets to the new KEK, but the rotation's record could not be written: %w", n, err)
+	}
 	recDir := os.Getenv("PAM_RECORDING_DIR")
 	if recDir == "" {
 		recDir = "recordings" // same default as config.Load
