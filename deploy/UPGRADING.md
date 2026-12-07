@@ -139,3 +139,23 @@ A recording made before keeps its own notes, so a search over recordings should 
 prefixes. The tool descriptions an agent reads name PAMv2 now: an MCP client that pins the
 descriptions it was first shown sees them change once. Every name listed under "What keeps"
 above stays as it is.
+
+## Phase 2: one vault
+
+The agent broker seals its secrets with the server's vault. **Nothing has to change at the
+upgrade**: with the same `PAM_MASTER_KEY` it starts on the same database, and every secret it
+sealed before (a `v1:` token) still opens. Afterwards:
+
+1. **Convert, once**, with the broker stopped and in the server's environment: `pam-broker
+   -rewrap` prints `converted: N rewrapped: 0 kept: M`. It is one transaction, and a second run
+   keeps everything. Until it has run, keep `PAM_MASTER_KEY` set even if the root key moves
+   elsewhere: a `v1:` token opens only under it.
+2. **Rotation reads the server's variables.** The KEK in use is `PAM_KEK_*` and
+   `PAM_MASTER_KEY`; the one every token moves to is `PAM_NEW_KEK_PROVIDER`,
+   `PAM_NEW_MASTER_KEY` and `PAM_NEW_KEK_*`, as for `pam-server -rotate-kek`. A runbook that set
+   `PAM_MASTER_KEY` to the new key and `PAM_MASTER_KEY_OLD` to the current one is refused with
+   that message: run `PAM_NEW_MASTER_KEY=<new key> pam-broker -rewrap` instead, then point
+   `PAM_MASTER_KEY` at the new key and restart.
+3. **The root key can leave the host.** `PAM_KEK_PROVIDER=vault-transit` or `aws-kms`, with the
+   server's `PAM_KEK_*` settings (the agent broker's `deploy/k8s/deployment.yaml` lists them),
+   puts it in Vault Transit or AWS KMS. Get there with a rotation to that provider.

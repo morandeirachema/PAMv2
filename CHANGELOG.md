@@ -12,6 +12,34 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 2: one vault (2026-12-07)
+
+The agent broker's secrets are sealed by the server's vault. Nothing has to change at the
+upgrade; [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-2-one-vault) says what to run after it.
+
+**Changed**
+
+- **One vault for both programs.** `agentbroker/internal/vault` is deleted, and the agent broker
+  seals and opens every secret with `internal/vault`, the server's. Its root key can live in
+  HashiCorp Vault Transit, AWS KMS or a PKCS#11 HSM, chosen with the server's settings
+  (`PAM_KEK_PROVIDER`, `PAM_KEK_*`); `PAM_MASTER_KEY` is required only for the local KEK.
+- **What the agent broker sealed before still opens.** Its `v1:` tokens are read with the
+  `PAM_MASTER_KEY` they were sealed under; everything it writes is `v2:`. The start-up check
+  refuses a store holding a token the configured keys cannot open, and says what a `v1:` token
+  needs.
+- **`pam-broker -rewrap` converts and rotates.** Alone, it converts every `v1:` token to `v2:`
+  under the KEK in use, in one transaction. With `PAM_NEW_KEK_PROVIDER` or `PAM_NEW_MASTER_KEY`
+  it moves every token to that KEK, read as `pam-server -rotate-kek` reads it. It prints
+  `converted: N rewrapped: N kept: N`. **`PAM_MASTER_KEY_OLD` is no longer read**: a run with it
+  set is refused, naming what replaced it.
+
+**Added**
+
+- `vaulttest.SealV1`, for tests that need a database as the agent broker left it, and golden
+  tokens from the agent broker's own vault code that pin the `v1:` format.
+- CI's `broker-pgstore` job runs the phase's done-when on PostgreSQL
+  (`TestADatabaseFromBeforePhase2Postgres`).
+
 ### Both programs say PAMv2 (2026-12-07)
 
 Not a phase: no schema, setting, route or data format changed.

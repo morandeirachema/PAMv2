@@ -34,7 +34,8 @@ internal/
   probe/       # the session probe: JSON-lines protocol, rule matching, the agent-side loop, the server-side Hub; platform_windows.go is the only OS-specific file
   config/      # env (PAM_*) -> Config
   logging/     # slog setup (json/text, level) + per-service loggers
-  vault/       # AES-256-GCM encrypt/decrypt, key gen
+    vault/       # AES-256-GCM encrypt/decrypt, key gen
+    vaulttest/ # test-only: seals the agent broker's v1: tokens
   sshca/       # Zero Standing Privilege SSH certificate authority (mints short-lived user certs)
   analytics/   # privileged threat analytics — behavioral risk scoring over the audit trail
   mfa/         # TOTP (RFC 6238) generate/validate + otpauth URI
@@ -108,6 +109,12 @@ and that data key is **wrapped by a KEK** (Key Encryption Key). Token format is
 versioned: `"v2:" + base64url( uint16(len(wrappedDEK)) || wrappedDEK || nonce ||
 ciphertext )`. `Encrypt(ctx, plaintext, aad)` / `Decrypt(ctx, token, aad)` are
 context-aware because a KMS KEK makes network calls; data keys are zeroed after use.
+
+Both programs use this package since PAMv2's Phase 2. `ReadsV1(masterKey)` returns a vault that
+also opens the agent broker's older `v1:` tokens (the same envelope, its data key wrapped under
+`PAM_MASTER_KEY` with the AAD `pamvmcp-dek`) and never writes one; `IsCurrent` tells a re-wrap
+which tokens to convert, and `vaulttest.SealV1` seals them for tests. `KEKOptionsFromEnv(prefix)`
+reads `PAM_<prefix>KEK_*` and `PAM_<prefix>MASTER_KEY` for both programs' rotations.
 
 The **KEK is pluggable** (`KEK` interface, `NewKEK(KEKOptions)`):
 
@@ -1386,7 +1393,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 ## 7. Testing
 
-- `vault`: envelope roundtrip, AAD binding, tamper detection, version rejection, distinct tokens; local KEK wrap/unwrap + tamper; KEK factory; **Transit KMS** wrap/unwrap and full envelope over a mock Vault Transit server; **PKCS#11 HSM** wrap/unwrap + full envelope against SoftHSM2 (tag `pkcs11`, CI).
+- `vault`: envelope roundtrip, AAD binding, tamper detection, version rejection, distinct tokens; the agent broker's `v1:` tokens, golden ones from its own vault code, open only through `ReadsV1` and only under their own AAD and key; local KEK wrap/unwrap + tamper; KEK factory; **Transit KMS** wrap/unwrap and full envelope over a mock Vault Transit server; **PKCS#11 HSM** wrap/unwrap + full envelope against SoftHSM2 (tag `pkcs11`, CI).
 - `auth`: role→capability matrix, role parsing, resolver (bootstrap/break-glass/token/**session**/unknown); **LDAP** authenticate against a fake `ldapConn`; **Entra** app-role/group login with an RS256-signed id_token (valid maps roles; a forged signature is rejected).
 - `store` conformance: `storetest.RunStoreContract` exercises the whole `Store` interface — every one of its methods (258 today; `store.TestContractCallsEveryStoreMethod` fails on a method the suite never calls, which caught `UpdateUserManager` in the 2026-10-17 audit) closed the 2026-08-26 audit's M-6 (the share-invite and approval-invite roles, session listing and the per-user cut, agent-identity enrollment, app-key listing, vendor e-mail and per-grant revocation had been exercised only through handler tests); `Close` has its own `RunCloseContract`, run last. Run by **memstore** and, in CI, against a **live PostgreSQL** (`PAM_TEST_DATABASE_URL`). The assertions are written from the interface's doc comments, not from either implementation — which is how four divergences between the two stores were found.
 - `mfa`: RFC 6238 test vector, validate roundtrip + skew + wrong/short code, otpauth URI, secret randomness, recovery-code generation.
@@ -1428,6 +1435,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 2: `vault` serves both programs; `ReadsV1`, `IsCurrent`, `KEKOptionsFromEnv` and the test-only `vaulttest`. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](history/) and in this file's git history. |

@@ -8,7 +8,7 @@
 > [low-level](ARCHITECTURE-LOW-LEVEL.md) architecture for structure and contracts, the
 > [threat model](AGENT-THREAT-MODEL.md) for the attacks); this one is the walk-through.
 >
-> Last updated: 2026-12-06 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
 > ⚠️ **Alpha · for learning purposes.** Not audited by anyone outside the project, not
 > production-ready. §19 lists the limits the code itself states.
@@ -580,18 +580,21 @@ chain rows (`pdp:permit pdp_request:"…"`). `DecideAt` asks nobody.
 
 ## 8. The vault: how a secret is held
 
-`internal/vault`. Envelope encryption:
+`../internal/vault`, the server's vault, since PAMv2's Phase 2. Envelope encryption:
 
 ```
 plaintext ──AES-256-GCM(DEK, random nonce, AAD)──▶ ciphertext
 DEK (32 random bytes, one per secret) ──wrapped by the KEK──▶ wrappedDEK
 
-token = "v1:" + base64url( uint16(len(wrappedDEK)) ‖ wrappedDEK ‖ nonce(12) ‖ ciphertext )
+token = "v2:" + base64url( uint16(len(wrappedDEK)) ‖ wrappedDEK ‖ nonce(12) ‖ ciphertext )
 ```
 
-The KEK is an interface (`vault.KEK`: `Wrap`, `Unwrap`). The one provider in the code is
-`LocalKEK`: AES-256-GCM under `PAM_MASTER_KEY`. Every decryption failure is the same
-`ErrInvalidToken`, whatever the cause.
+The KEK is an interface (`vault.KEK`: `Wrap`, `Unwrap`) with the server's providers, chosen by
+`PAM_KEK_PROVIDER`: `LocalKEK` (AES-256-GCM under `PAM_MASTER_KEY`), HashiCorp Vault Transit, AWS
+KMS, and a PKCS#11 HSM in a build tagged `pkcs11`. Every decryption failure is the same
+`ErrInvalidToken`, whatever the cause. Tokens this program sealed before Phase 2 are `v1:`: the
+same envelope, the data key wrapped under `PAM_MASTER_KEY` with another AAD. The vault still
+opens them (`ReadsV1`) and never writes one; `-rewrap` converts them.
 
 **The AAD binds each envelope to its record.** A ciphertext copied onto another row fails to
 authenticate instead of revealing a secret that does not belong there. Each AAD is built by one
@@ -613,10 +616,11 @@ an empty secret, and never a credential nobody can account for.
 can carry even the ciphertext. Agent keys, user tokens, resume tokens, delegated bearers and
 approval links are stored only as SHA-256 hashes and returned once.
 
-**Rotating the master key.** `pam-broker -rewrap` re-seals every token under the new
-`PAM_MASTER_KEY`, opening each with `PAM_MASTER_KEY_OLD`. It is one transaction on PostgreSQL: a
-token that opens under neither key aborts the walk and nothing changes. Tokens that already open
-under the new key are kept, so an interrupted run converges when repeated.
+**Converting and rotating.** `pam-broker -rewrap` converts every `v1:` token to `v2:` under the
+KEK in use, and with `PAM_NEW_KEK_PROVIDER` or `PAM_NEW_MASTER_KEY` moves every token to that
+KEK, as `pam-server -rotate-kek` does for the server. It is one transaction on PostgreSQL: a
+token that opens under neither KEK aborts the walk and nothing changes. A `v2:` token that
+already opens under the new KEK is kept, so an interrupted run converges when repeated.
 
 ## 9. The tools, one by one
 
@@ -1477,8 +1481,9 @@ pass its own health check; and manifest validation.
 These are in the source, usually as a comment beside the code that has the limit.
 
 - **Alpha, educational.** Not audited externally.
-- **The master key is local.** The only KEK provider is `LocalKEK`, which holds
-  `PAM_MASTER_KEY` in process memory. The `KEK` interface is where a KMS or HSM would go.
+- **The local KEK holds its key in process memory.** `PAM_MASTER_KEY` comes from the
+  environment; production puts the root key in Vault Transit or AWS KMS instead
+  (`PAM_KEK_PROVIDER`). The published image has no PKCS#11 support.
 - **The deny list and the SQL escape-hatch lists are tripwires**, not boundaries. The controls
   are policy (name the commands an agent may send) and a least-privilege account on the target.
   The PostgreSQL one-statement check counts `;` anywhere in the text, so a statement with one
@@ -1522,7 +1527,7 @@ In this order, about a dozen files carry the whole mechanism:
 | The stops | `internal/api/killswitch.go`, `internal/api/target_stop.go` |
 | Policy | `internal/policy/policy.go` (`Load`, `Evaluate`, `Condition.match`) |
 | Identity | `internal/agentid/agentid.go`, `delegation.go`, `jwt.go`; `internal/auth/auth.go`; a proof by sign-in: `internal/api/signin.go`, `internal/signin/signin.go` |
-| The vault | `internal/vault/vault.go`, `internal/store/store.go` (the AAD functions) |
+| The vault | `../internal/vault/vault.go` (the server's), `internal/store/store.go` (the AAD functions), `cmd/pam-broker/rewrap.go` |
 | The record | `internal/auditchain/auditchain.go`, `internal/store/actions.go` |
 | One tool, start to finish | `internal/api/tool_ssh.go`, then `internal/sshexec/sshexec.go` |
 | The gateway | `internal/api/upstream.go`, `internal/api/oauth_login.go` |
@@ -1538,4 +1543,5 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 2: the vault is the server's; its providers, the `v1:` tokens it still reads, and `-rewrap` converting and rotating. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

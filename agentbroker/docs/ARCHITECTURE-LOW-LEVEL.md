@@ -38,8 +38,7 @@ cmd/pam-broker/siem.go       # the SIEM exporter and its sink from PAM_SIEM_*
 internal/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
-  vault/       # envelope encryption, KEK interface, local KEK                      ✅
-  store/       # Store interface + domain types + CredentialAAD                     ✅
+    store/       # Store interface + domain types + CredentialAAD                     ✅
     memstore/  # in-memory impl (tests, demo)                                       ✅
     pgstore/   # PostgreSQL impl + embedded versioned migrations                    ✅
     storetest/ # shared conformance suite run against both                          ✅
@@ -79,17 +78,26 @@ deploy/
 
 ## 2. Package contracts
 
-### 2.1 `vault` ✅
+### 2.1 `vault` (the root's `internal/vault`) ✅
+
+Since PAMv2's Phase 2 this program has no vault of its own: it uses the server's, mapped in the
+server's [low-level architecture](../../docs/ARCHITECTURE-LOW-LEVEL.md#21-vault).
 
 - `Encrypt(ctx, plaintext, aad string) (token string, error)` →
-  `"v1:" + base64url( uint16(len(wrappedDEK)) || wrappedDEK || nonce(12) || ciphertext )`.
+  `"v2:" + base64url( uint16(len(wrappedDEK)) || wrappedDEK || nonce(12) || ciphertext )`.
   A fresh 32-byte data key per call, AES-256-GCM with a random nonce, the AAD authenticated;
   the DEK wrapped by the `KEK` and zeroed after use.
 - `Decrypt(ctx, token, aad) (string, error)` — any failure is `ErrInvalidToken`; the cause is
   not distinguished.
-- `KEK` interface: `ID()`, `Wrap(ctx, dek)`, `Unwrap(ctx, wrapped)`. `LocalKEK` (PAM_MASTER_KEY,
-  32 bytes raw-urlsafe-base64) is dev/test; KMS/HSM providers are the production shape.
-- AAD strings are produced by `store` helpers (§2.2) — never inlined.
+- The KEK is one of the server's providers, chosen by the same settings (`PAM_KEK_PROVIDER`,
+  §4): `LocalKEK` (`PAM_MASTER_KEY`), HashiCorp Vault Transit, AWS KMS, PKCS#11 in a build
+  tagged `pkcs11`. `cmd/pam-broker`'s `buildVault` opens it.
+- With a `PAM_MASTER_KEY`, `buildVault` adds `ReadsV1`: the vault also opens this program's
+  `v1:` tokens from before Phase 2 (the same envelope, its data key wrapped under the master key
+  with the AAD `pamvmcp-dek`) and never writes one. `vault.IsCurrent` tells `-rewrap` which
+  tokens to convert.
+- AAD strings are produced by `store` helpers (§2.2) — never inlined. They are this program's
+  own and did not change.
 
 ### 2.2 `store` ✅
 
@@ -2341,7 +2349,8 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_MCP_ALLOWED_ORIGINS` | *(empty)* | Browser origins allowed to speak to `/mcp` and `/admin/mcp`; any other `Origin` is 403 (`mcp.NormalizeOrigin`, a bad entry refuses to start) |
 | `PAM_OAUTH_PRIVATE_HOSTS` | *(empty)* | Hosts on a private network that a URL named by an upstream or its authorization server may reach (§2.41; `netguard.NormalizeHost`, a bad entry refuses to start) |
 | `PAM_DATABASE_URL` | — (required) | `postgres://…` or `memory` |
-| `PAM_MASTER_KEY` | — (required) | Local KEK, from `pam-broker -genkey` |
+| `PAM_MASTER_KEY` | — (required for the local KEK) | The local KEK's key, from `pam-broker -genkey`; with another provider it opens only the `v1:` tokens from before Phase 2 |
+| `PAM_KEK_PROVIDER`, `PAM_KEK_*` | `local` | The KEK, as the server's (`vault.KEKOptionsFromEnv`): `vault-transit`, `aws-kms`, `pkcs11` |
 | `PAM_API_KEY` | — (required, ≥16 chars) | Bootstrap administrator key |
 | `PAM_POLICY_FILE` | — (required unless MCP off) | Broker policy YAML |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands |
@@ -2352,7 +2361,7 @@ Both listeners run with `ReadHeaderTimeout` 10s, `ReadTimeout` 30s and `IdleTime
 | `PAM_REQUIRE_HTTPS` | `false` | Refuse to start over plaintext |
 | `PAM_AUDIT_HMAC_KEY` | *(custody)* | base64 of 32 bytes; else generated and sealed in the store |
 | `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key is refused once an `admin` user exists; `always`: permanent |
-| `PAM_MASTER_KEY_OLD` | — | read only by `-rewrap`: the key the tokens are sealed under today |
+| `PAM_NEW_KEK_PROVIDER`, `PAM_NEW_MASTER_KEY`, `PAM_NEW_KEK_*` | — | read only by `-rewrap`: the KEK every token moves to; `PAM_MASTER_KEY_OLD` is refused |
 | `PAM_APPROVAL_TTL_MIN` | `15` | Parked-call / resume-token window; rules may narrow it |
 | `PAM_MAX_ARG_BYTES` | `16384` | Tool-call argument cap (0 = none) |
 | `PAM_MAX_RESULT_BYTES` | `65536` | Result bytes returned to the agent (0 = none) |
@@ -2827,7 +2836,9 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 - `risk` (level boundaries 9/10/29/30, weights and signal order over a fake counter, a count error returned, not zeroed); `storetest` gains `auditCount`; `api.TestRiskSignalsAndSuspension` (clean = `low`; five denials = `elevated` at 10; three blocked commands = 28 and the agent still runs; the sixth denial = 30 suspends it: 401 at once, `agent.suspended` under `system` with `score:30 level:high parked:1`, alert; the other agent `low` and alive; after `enable` the withdrawn parked call collects `failed: suspended: risk`; an agent key is 401 on the endpoints, an auditor reads the list highest first, an unknown id is 404), `TestRiskThresholdOff` (40 points reported, nothing enforced). ✅
 - `review` (every rule on its own row over a fake source, listing order and ids, evidence in days, the strict idle boundary, a source error is an error); `storetest` gains `reviews` (absent until written, replaced by a second decision, kinds kept apart, hidden after the period, ordered); `api.TestAccessReviews` (idle agent and unused grant from touched timestamps, a standing grant and an unreachable target from the inventory, certify hides and records with the note bound, revoke deletes the grant then retires the agent through the registry's path with the key 401 and both trail rows, an offboarded owner's agent is an orphan until re-owned, the two non-actions 409, unknown kind and id 404, auditor reads but cannot decide, agent key 401); `api.TestAccessReviewPeriods`.
 - `jwtid` (RS256, ES256 and EdDSA against a live JWKS; every refusal wraps `ErrInvalid`: audience, array audience, expired, not yet valid, issued in the future, no expiry, no subject, `alg: none`, unknown issuer, unknown kid, not a JWS, tampered payload, tampered signature; a token inside the skew accepted; refresh on an unknown kid rate-limited, a rotated key picked up after the window and the retired one refused, an unreachable JWKS refused; `jwks_file`; the loader's ten refusals; a nil verifier refuses; `Watch` swaps a good file and reports a bad one); `storetest` gains `agentBinding` (sentinel, round trip, one live binding per pair, a key agent untouched, disabled reported, retirement releases the pair); `api.TestWorkloadIdentity` (binding needs a configured issuer and both halves; no key returned; a second binding 409; rotate 409; the token authenticates and its call is attributed; the key agent is denied by `caller.identity_kind: jwt`; a session is bound to the row; eight opaque 401s; a disabled binding; the trail names the binding; `evaluate` says `jwt`; the rotated issuer key refused before the window; binding refused without an issuers file).
-- `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts), `api.TestSignerRotation` (head before/after, the chain row, the endorsed lineage, verify `ok` across the hand-over, replica B signs with the new key, approver 403), `api.TestBootstrapKeyIsBootstrapOnly` (first admin minted, refused six seconds later, one trail row per minute, `always` keeps working), `auditchain.TestSignerHandover`; `storetest` gains `rewrap` (every kind visited with its ids, replacement, no-op, rollback on error).
+- `main.TestRewrap` (five tokens under A open only under B, a second run keeps all, a stray token aborts with nothing changed, the start-up check refuses and counts)
+- `main.TestADatabaseFromBeforePhase2` and its `Postgres` twin (a store as the agent broker left it, every token `v1:`, starts and hands back its custody keys; `-rewrap` converts all five in one walk; a `v2:`-only vault then opens everything; a second run keeps it), `main.TestRewrapRotatesFromV1`, `main.TestRewrapRefusesTheOldVariable`
+- `api.TestACredentialSealedBeforePhase2ServesACall` (a `v1:` credential serves an `ssh_exec` against an sshd that accepts only the vaulted password, and opens on no other row), `api.TestSignerRotation` (head before/after, the chain row, the endorsed lineage, verify `ok` across the hand-over, replica B signs with the new key, approver 403), `api.TestBootstrapKeyIsBootstrapOnly` (first admin minted, refused six seconds later, one trail row per minute, `always` keeps working), `auditchain.TestSignerHandover`; `storetest` gains `rewrap` (every kind visited with its ids, replacement, no-op, rollback on error).
 - `api.TestAdminMCP` (two parked calls under two approver groups; an agent key and a wrong token 401; an approver's `tools/list` shows its tools and not `list_agents`, which is refused and recorded; each approver's assistant sees exactly its own parked call; no method or tool decides and the parked call is unchanged; one human's session 404 for another; an auditor's runs, one run, an unknown run, the trail, the verification recorded as `audit.verify`, risk for all and for one, reviews, grants for a target, an unknown target, an undeclared argument, the kill switch; executed rows name the human and the client; the chain holds only the agent's two rows; the per-human rate refuses the 31st call, records once, leaves another human alone; `DELETE` by a stranger 404, by the owner 204), `TestAdminMCPOffByDefault` (404; `Options.AdminMCP` without the front door refused by `New`), `TestAdminMCPNotOnAgentListener` (split listener: 404 on the agent side; the bootstrap administrator sees all eleven tools and `list_agents` answers on the administration side). ✅
 - `api.TestDelegateMintsANarrowedBearer` (seven refusals before minting and two policy denials; a `pamd_` + hex bearer returned intact; the listing without the bearer; the child's `tools/list` is the subset narrowed by policy; its session refuses the child's own key; targets are the grant intersection, `stg` unreachable through the delegation and reachable with the child's own key; `delegate` and `request_access` outside the subset denied; `caller.delegator` admits the delegated call and not the child's own; chain rows under the child on behalf of the root owner with `actor_chain:`, the chain verifies; `delegation.issued` and the child's trail rows), `TestDelegationFourEyes` (root owner and child owner 403, a third approver executes, every row of the call carries the chain), `TestStoppingTheParentStopsTheChild` (two replicas: disable pauses, kill on A is 401 on B, withdraws the child's parked call and revokes for good, `delegations:1` on `agent.killed`; retire; the child's own key untouched), `TestDelegationExpiryAndRevoke` (expired refused before the sweep, the sweep audits two; revoke by an approver: 401 for it and the nested one, the parked call withdrawn, auditor 403, 404, 409), `TestNestedDelegation` (wider and cyclic refused, three hops allowed, `delegate` not handed on at the limit, a fourth hop denied, a middle grant removed hides the target), `TestDelegationWhatIf` (evaluate by delegation, outside the subset, 400/404; a candidate changes the replayed delegated row), live `TestDelegationAcrossReplicasPostgres`; `agentid.TestDelegationVerifier` (every rule, owner transfer followed, owners deduplicated), `TestWithDelegations`, `TestDelegationTokenShape` (2000 tokens untouched by the built-in redactor); `policy.TestDelegatedCaller`; `config.TestDelegationMaxMin`; `ocsf.TestDelegationActivities`; storetest `delegations`. ✅
 - `api.TestSessionRecording` (an `ssh_exec` and an approved-then-collected call retained, `verified`, equal to what the agent got; the host-printed vaulted password retained redacted and absent from every stored field and from the opened envelope; another run's id, an unknown call, an agent key and a wrong key refused; every served read recorded; the auditor's assistant reads the same through `pam___get_result`; a row read as moved to another run and a row carrying another call's envelope are 409 and recorded `served:false`; the sweep removes all three, reads then 404, one `run.results_expired count:3` row), `TestSessionRecordingOffAndUnrecorded` (nothing written with retention off and the 404 says so; a store refusing the row leaves the call `executed` and writes and alerts `run.result_unrecorded`), `TestSessionRecordingPostgres` (live: no plaintext in `call_results`, a row moved to another run by SQL 409 there and 404 at home, another call's envelope 409, the sweep); `broker.TestOnExecutedSeesWhatTheAgentSees` (redacted and capped bytes equal to the agent's result and to the chain row's digest and size; denied, failed and `Sensitive` never reach the hook), `TestOnExecutedAtDecision`; storetest `callResults` and the fourth kind in `rewrap`; `main.TestRewrap` (six tokens); `config.TestResultRetention`; `ocsf` reads `run.result_read` as *Read*. ✅
@@ -2980,5 +2991,6 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 2: §2.1 is the root's vault; `PAM_KEK_*` and `PAM_NEW_KEK_*` in the settings; the tests that prove the phase. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

@@ -1,6 +1,6 @@
 # PAMv2 roadmap
 
-**Phases 0–1 are shipped. Phases 2–7 are planned.**
+**Phases 0–2 are shipped. Phases 3–7 are planned.**
 
 PAMv2 merges two projects, PAMv1 (a PAM for people) and PAMvMCP (a PAM for AI agents), into
 one product. This file is the source of truth for the order of that work and its status. It is
@@ -139,20 +139,28 @@ this repository's release workflow.
 The version number of that release is the maintainer's decision. It is not `v2.0.0` by
 default: the 2 is already in the name, and the code is alpha. The maintainer chose `v0.1.0`.
 
-## Phase 2 — One vault ⬜
+## Phase 2 — One vault ✅
 
 The agent broker stops keeping its own vault and uses the server's.
 
-- `internal/vault` (envelope encryption: a data key per secret, wrapped by a key held locally,
-  in HashiCorp Vault Transit, in AWS KMS or in a PKCS#11 HSM) becomes the first package of the
-  shared core. `agentbroker/internal/vault` is deleted.
-- The agent broker reads its existing `v1:` tokens and writes `v2:`. Its `-rewrap` command
-  converts a whole database in one transaction, and the server's `-rotate-kek` then covers
-  both.
-- The binding between a secret and the row it belongs to is kept on both sides
-  (`store.CredentialAAD`): a token moved to another row still fails to open.
+**Shipped on 2026-12-07**, on `main`; it reaches a release with the next tag, which is the
+maintainer's to push.
+
+- [x] `internal/vault` (envelope encryption: a data key per secret, wrapped by a key held
+  locally, in HashiCorp Vault Transit, in AWS KMS or in a PKCS#11 HSM) is the first package of
+  the shared core, and both programs use it. `agentbroker/internal/vault` is deleted. The agent
+  broker takes the server's KEK settings, `PAM_KEK_PROVIDER` and `PAM_KEK_*`.
+- [x] The agent broker reads its existing `v1:` tokens, with the `PAM_MASTER_KEY` they were
+  sealed under, and writes `v2:`. Its `-rewrap` command converts a whole database in one
+  transaction, and moves every token to another KEK from the server's `PAM_NEW_KEK_*`
+  settings, as `-rotate-kek` does. `PAM_MASTER_KEY_OLD`, which meant the other side of a
+  rotation, is refused with what replaced it.
+- [x] The binding between a secret and the row it belongs to is kept on both sides
+  (`store.CredentialAAD`): a token moved to another row still fails to open, `v1:` or `v2:`.
 - **Done when** an agent broker database written before this phase starts, serves a tool call
-  and rewraps, and a test proves each of the three.
+  and rewraps, and a test proves each of the three: `TestADatabaseFromBeforePhase2` (in memory,
+  and on PostgreSQL in CI) and `TestACredentialSealedBeforePhase2ServesACall`. Golden tokens
+  printed by the agent broker's own vault code, before it was deleted, pin the `v1:` format.
 
 ## Phase 3 — One store ⬜
 
@@ -278,6 +286,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 2 shipped.** The agent broker seals with the server's vault and its KEK providers; its `v1:` tokens still open and `-rewrap` converts them; KEK rotation reads the same variables in both programs. |
 | 2026-12-07 | **Both open items from the documentation audit done.** Both programs say PAMv2 in what a person reads, and what other systems match on keeps the old name; the two watch tests write each version whole. |
 | 2026-12-07 | **Two open items from the documentation audit.** The server still calls itself PAMv1 in text a person reads (about 200 strings), of which three are formats that keep the name; and the agent broker's `policy.TestWatch` can fail on a slow runner, with its cause. |
 | 2026-12-06 | **Phase 1 shipped as v0.1.0.** Both images published, signed and attested; the README, the changelog and the wiki say so. |

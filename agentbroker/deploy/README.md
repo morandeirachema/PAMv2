@@ -29,7 +29,7 @@ flowchart LR
 
 | Value | What it is | How to make it |
 |---|---|---|
-| `PAM_MASTER_KEY` | The vault's root key. It is not in the database: back it up apart from it, because losing it loses every credential | `pam-broker -genkey` |
+| `PAM_MASTER_KEY` | The vault's root key, unless `PAM_KEK_PROVIDER` puts it in Vault Transit or AWS KMS. It is not in the database: back it up apart from it, because losing it loses every credential | `pam-broker -genkey` |
 | `PAM_API_KEY` | The bootstrap administrator's key, 16 characters or more | `openssl rand -base64 24` |
 | `PAM_DATABASE_URL` | A PostgreSQL database the agent broker owns; it migrates its schema at start | Compose brings one; on Kubernetes it is yours to provide |
 | `PAM_POLICY_FILE` | The rules that decide every call. Required while the MCP front door is on; with no rule that matches, a call is denied | Start from [`policy.example.yaml`](policy.example.yaml) |

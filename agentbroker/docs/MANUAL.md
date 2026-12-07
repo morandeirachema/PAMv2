@@ -112,7 +112,7 @@ curl -s localhost:8080/readyz              # liveness plus a database ping; 503 
 ```
 
 Utility flags: `-genkey` prints a new master key; `-healthcheck` probes `/healthz` (the
-container HEALTHCHECK); `-version` prints build metadata; `-rewrap` re-seals every vault token under a new `PAM_MASTER_KEY` (§12); `-checkpolicy FILE` loads a policy
+container HEALTHCHECK); `-version` prints build metadata; `-rewrap` converts the `v1:` tokens sealed before PAMv2's Phase 2, or moves every vault token to a new KEK (§12); `-checkpolicy FILE` loads a policy
 file with the server's loader and exits 0 only when it loads (§7.1; for CI, needs no other
 configuration).
 
@@ -131,10 +131,14 @@ message naming the variable.
 | `PAM_LISTEN_ADDR` | `:8080` | Admin REST + console (+ MCP when `PAM_MCP_ADDR` is empty) |
 | `PAM_MCP_ADDR` | *(empty)* | Separate listener for the agent front door `/mcp`; `off` disables it |
 | `PAM_DATABASE_URL` | — | `postgres://…` (migrated at start), or `memory` for demos and tests |
-| `PAM_MASTER_KEY` | — | Vault root key from `-genkey`. Back it up separately from the database |
+| `PAM_MASTER_KEY` | — | The local KEK's key, from `-genkey`; required while `PAM_KEK_PROVIDER` is `local`. With another provider it only opens the `v1:` tokens sealed before PAMv2's Phase 2, until `-rewrap` converts them. Back it up separately from the database |
+| `PAM_KEK_PROVIDER` | `local` | Where the vault's root key lives: `local` (`PAM_MASTER_KEY`), `vault-transit`, `aws-kms`, or `pkcs11` (a build tagged `pkcs11`, which the published image is not). The server's setting, with the same `PAM_KEK_*` options |
+| `PAM_KEK_TRANSIT_ADDR`, `PAM_KEK_TRANSIT_TOKEN`, `PAM_KEK_TRANSIT_KEY` | — | HashiCorp Vault Transit: its address, a token allowed to encrypt and decrypt with the key, and the key's name |
+| `PAM_KEK_AWS_KEY_ID`, `PAM_KEK_AWS_REGION` | — | AWS KMS: the key and its region; the credentials are the AWS SDK's default chain |
+| `PAM_KEK_PKCS11_MODULE`, `PAM_KEK_PKCS11_PIN`, `PAM_KEK_PKCS11_KEY_LABEL`, `PAM_KEK_PKCS11_TOKEN_LABEL` | — | A PKCS#11 HSM, in a build tagged `pkcs11` |
 | `PAM_API_KEY` | — | Bootstrap admin key, ≥16 chars. Use it to mint real users, then keep it sealed |
 | `PAM_API_KEY_MODE` | `bootstrap` | `bootstrap`: the key works only while no `admin` user exists (then `401`, audited); `always`: a permanent administrator, set on purpose |
-| `PAM_MASTER_KEY_OLD` | — | Read only by `pam-broker -rewrap`: the key the tokens are sealed under today, while `PAM_MASTER_KEY` is the new one (§12) |
+| `PAM_NEW_KEK_PROVIDER`, `PAM_NEW_MASTER_KEY`, `PAM_NEW_KEK_*` | — | Read only by `pam-broker -rewrap`: the KEK every token moves to, with the same options as the KEK in use (§12). `PAM_MASTER_KEY_OLD` is no longer read, and a run with it set is refused |
 | `PAM_POLICY_FILE` | — | Policy YAML; required unless `PAM_MCP_ADDR=off` |
 | `PAM_COMMAND_DENY_FILE` | *(empty)* | Regex deny list for commands; start from `deploy/command-deny.example.txt`, which since v0.1.62 also refuses reading private keys and cloud and tool credential files. A file with no patterns is a startup error |
 | `PAM_REDACT_FILE` | *(empty)* | Extra result-redaction patterns (§6.7), one Go regexp per line, optional `name=` prefix, `#` comments; reloaded like the deny list. The built-in patterns always apply; a file with no patterns is a startup error |
@@ -3574,21 +3578,31 @@ screen shows each login as `PENDING` or `connected`, and for whom.
   version: if anything still drives the API with the bootstrap key after an administrator was
   created, it stops working at the upgrade; the one-line escape is `PAM_API_KEY_MODE=always`,
   the right fix is a user token.
-- **Rotating the master key.** Run the re-wrap with the same environment as the server, the
-  NEW key in `PAM_MASTER_KEY` and the current one in `PAM_MASTER_KEY_OLD`, while the server is
-  stopped (Kubernetes: a one-off Job or `kubectl exec` into a replica with both variables):
+- **The vault's key: converting and rotating.** `pam-broker -rewrap` runs in the server's
+  environment while the server is stopped (Kubernetes: a one-off Job, or `kubectl exec` into a
+  replica with the extra variables). It does two jobs:
 
   ```bash
-  PAM_MASTER_KEY=$(pam-broker -genkey) PAM_MASTER_KEY_OLD=$CURRENT pam-broker -rewrap
-  # rewrapped: 17 kept: 0
+  # Once, after upgrading past PAMv2's Phase 2: the v1: tokens sealed before it become v2:,
+  # under the KEK in use.
+  pam-broker -rewrap
+  # converted: 17 rewrapped: 0 kept: 0
+
+  # A rotation: every token moves to the new KEK, any provider to any provider.
+  PAM_NEW_MASTER_KEY=$(pam-broker -genkey) pam-broker -rewrap
+  # converted: 0 rewrapped: 17 kept: 0
   ```
 
   Every credential, the keys under custody and every stored outcome are re-sealed in one
-  transaction; a token the old key cannot open aborts the run with nothing changed, and a token
-  already under the new key is kept, so an interrupted run is simply run again. Then start the
-  server with the new `PAM_MASTER_KEY` only: it checks at start that every token opens and
-  refuses with `vault: N tokens do not open under PAM_MASTER_KEY; run -rewrap with
-  PAM_MASTER_KEY_OLD` otherwise. Back up the new key before you drop the old one.
+  transaction; a token that opens under neither KEK aborts the run with nothing changed, and a
+  `v2:` token already under the new KEK is kept, so an interrupted run is simply run again.
+  After a rotation, point `PAM_KEK_*` and `PAM_MASTER_KEY` at the new KEK and start the server:
+  it checks at start that every token opens and refuses with `vault: N tokens do not open under
+  the configured KEK` otherwise. Back up the new key before you drop the old one. Moving the
+  root key to Vault Transit or AWS KMS is the same rotation, with `PAM_NEW_KEK_PROVIDER` and its
+  `PAM_NEW_KEK_*` settings. Until PAMv2's Phase 2 the variables were the other way round
+  (`PAM_MASTER_KEY` the new key, `PAM_MASTER_KEY_OLD` the current one); a run with
+  `PAM_MASTER_KEY_OLD` set is refused now.
 - **Rotating the head signer.** `POST /api/audit/signer/rotate` (§8); nothing restarts and the
   other replicas follow within a second.
 - **Containing an agent.** `POST /api/agents/{id}/kill {reason}` (approvers and administrators)
@@ -3620,7 +3634,7 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 | `leader` empty in `/api/siem/status` with the export on | No replica holds the lease right now (one just stopped, or every replica fails to reach the database); it is taken on the next turn. `last_error` on the replica that answered names a database problem |
 | Duplicate records in the SIEM | Expected after a lost acknowledgement or a leader change: delivery is at-least-once. Deduplicate on `metadata.uid` (the trail row id) |
 | `401` with the bootstrap `PAM_API_KEY` after it worked | An `admin` user exists and `PAM_API_KEY_MODE` is `bootstrap` (the default): use that user's token, or set `PAM_API_KEY_MODE=always` on purpose (§12) |
-| Startup error `vault: N tokens do not open under PAM_MASTER_KEY` | The store holds envelopes sealed under another master key: run `pam-broker -rewrap` with `PAM_MASTER_KEY_OLD` set to the previous key (§12) |
+| Startup error `vault: N tokens do not open under the configured KEK` | The store holds envelopes sealed under another KEK, or `v1:` tokens whose `PAM_MASTER_KEY` is not set: configure the KEK they are sealed under, then finish the rotation or the conversion with `pam-broker -rewrap` (§12) |
 | `403 forbidden: requires manage_targets` | Your role lacks it; the denial is in the audit trail |
 | `400 owner must be an existing user` | Create the human first (§5); agents must have an accountable owner |
 | `400 unknown agent` on a grant | Grants name existing agents only |
@@ -3729,5 +3743,6 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 2: the vault is the server's. The `PAM_KEK_*` settings, `-rewrap` converting `v1:` tokens and rotating from `PAM_NEW_KEK_*`, and the start-up error's new words. |
 | 2026-12-07 | The messages and names it quotes say PAMv2, as the programs now do. §7: replace a watched file whole, or a re-read can catch it half-written. |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

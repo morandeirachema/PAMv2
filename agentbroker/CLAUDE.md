@@ -9,6 +9,7 @@ This is the **agent broker** of PAMv2. Until 2026-12-04 it was a repository of i
 - **Paths and commands in this file are relative to `agentbroker/`.** `go build ./cmd/pam-broker`, `go test ./internal/api` and `kustomize build deploy/k8s` work from here as they always did.
 - **One Go module, at the repository root.** There is no `go.mod` here. This tree's packages are `github.com/morandeirachema/pamv2/agentbroker/internal/…`. It may import the root's `internal/…` packages (that is how the merge proceeds); the root cannot import this tree's.
 - **One CI workflow, at the repository root** (`../.github/workflows/ci.yml`). This tree's jobs are `broker-test`, `broker-pgstore`, `broker-mssql`, `broker-image` and `broker-manifests`; `gofmt`, `go vet`, `staticcheck`, `govulncheck` and `gosec` run in the root's `test` job over the whole module.
+- **The vault is the root's** since PAMv2's Phase 2: `../internal/vault`, with the server's KEK providers and settings (`PAM_KEK_*`); this tree has no `vault` package. With a `PAM_MASTER_KEY` it also opens the `v1:` tokens this program sealed before (`ReadsV1`, built in `cmd/pam-broker`'s `buildVault`); `-rewrap` converts them, and rotates from `PAM_NEW_KEK_*` as the server's `-rotate-kek` does.
 - **The image builds with the repository root as its context**: `docker build -f agentbroker/deploy/docker/Dockerfile .` from the root. `docker compose up --build` in `deploy/docker/` does this by itself.
 - **New work is a phase of PAMv2's roadmap** (`../ROADMAP.md`), not of this tree's. PAMvMCP's `ROADMAP.md` and `CHANGELOG.md` record its Phases 0–69; since 2026-12-06 they are `../docs/history/PAMvMCP-ROADMAP.md` and `../docs/history/PAMvMCP-CHANGELOG.md`, and are not extended. The README's status line is held to PAMv2's `../CHANGELOG.md` and `../ROADMAP.md` by `go test ./internal/repodocs`: one tag releases both programs since PAMv2's Phase 1.
 - **This tree's documents are written as PAMv2** since 2026-12-06: the program is "the agent broker" (`pam-broker`), and a PAMvMCP phase is written "PAMvMCP Phase N". Lowercase `pamvmcp` stays where it is an identifier the code writes (wire headers, key labels, label keys, the evidence format).
@@ -41,8 +42,8 @@ The pgstore conformance suite needs a live database and is skipped otherwise:
 
 ```bash
 PAM_TEST_DATABASE_URL='postgres://user:pw@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
-  go test -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
-  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+  go test -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker ./cmd/pam-broker \
+  -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 # -p 1: the packages share the database and Reset() it; the database must use password auth
 # (scram), not trust, or the wrong-password proofs cannot fail
 ```
