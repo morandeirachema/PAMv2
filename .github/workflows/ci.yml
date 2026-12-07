@@ -428,7 +428,7 @@ jobs:
           PAM_TEST_DATABASE_URL: postgres://pamtest:pamtest@localhost:5432/pamvmcp_test?sslmode=disable
         # -p 1: these packages share one database and each Reset()s it, so they
         # must not run in parallel processes.
-        run: go test -race -count=1 -p 1 -v ./agentbroker/internal/store/pgstore ./agentbroker/internal/dbexec ./agentbroker/internal/api ./agentbroker/internal/broker -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+        run: go test -race -count=1 -p 1 -v ./agentbroker/internal/store/pgstore ./agentbroker/internal/dbexec ./agentbroker/internal/api ./agentbroker/internal/broker ./agentbroker/cmd/pam-broker -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
   broker-mssql:
     # db_query's SQL Server leg against a real server: the server's own parse,
