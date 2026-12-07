@@ -48,7 +48,7 @@ internal/agents/
   api/         # admin REST handlers, authz middleware, MCP wiring, tools           ✅ (admin REST; MCP in 2–5)
   agentid/     # agent identity: static keys -> Identity                            ✅
   policy/      # decision engine over caller + tool + args                          ✅
-  auditchain/  # keyed-HMAC chain + ed25519 signed head                             ✅
+    (auditchain)  # the chain library, the root's internal/auditchain since PAMv2's Phase 6  ✅
   broker/      # the shared decision loop, registry, parking, decide, resume        ✅
   mcp/         # JSON-RPC 2.0 core, versions, sessions, Streamable HTTP client     ✅
     mcptest/   # in-process upstream MCP server accepting one bearer (tests only)  ✅
@@ -404,6 +404,10 @@ to the one delegation. `MayUse(tool)` (nil `Tools` = every tool), `Delegated()`,
 wraps `Options.Agents` with it whenever the front door is on.
 
 ### 2.6 `auditchain` ✅
+
+Since PAMv2's Phase 6 this is the root's `internal/auditchain`, the library both programs use; its
+`Event` is this program's `store.ChainEvent` (an alias), and its `Store` is the `ChainStore` methods it
+reads. Its tests run their own store in memory.
 
 `HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written by a release older than the run fields keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered is older than that coverage and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`);
@@ -3085,6 +3089,7 @@ three tables; `InventoryMoved` is then true, and a store opened there knows it.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 6, step 1: `auditchain` is the root's library; `store.ChainEvent` aliases its `Event`. |
 | 2026-12-07 | PAMv2 Phase 5, step 5c: `inventory.Over`, `MoveInventory`, `ServerDoor` (`Reaches`, `AdmitIDs`, `UsableIDs`, `Exec`); invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 5b: migration `0056` (a person's grant naming an agent becomes the agent's). |
 | 2026-12-07 | PAMv2 Phase 5, step 4: `ServerDoor.Targets` and `list_targets`; migration `0055` (the server's agent keys); invariant 63. |
