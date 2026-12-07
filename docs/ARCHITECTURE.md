@@ -266,7 +266,7 @@ in [ARCHITECTURE-DIAGRAMS.md](ARCHITECTURE-DIAGRAMS.md); the agent broker's in
 
 | | The server | The agent broker |
 |---|---|---|
-| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start; in a schema of the server's database when `PAM_DATABASE_SCHEMA` names one |
+| **Database** | PostgreSQL, 48 tables, 77 migrations, applied at start | PostgreSQL, 33 tables, 41 migrations, applied at start, in a schema of their own (`broker`), which can be in the server's database |
 | **For demos and tests** | an in-memory store behind the same interface and conformance suite | the same |
 | **Tables both define, differently** | `targets`, `credentials`, `users`, `target_grants`, `agent_keys`, `audit_events`, `settings`, `key_material` | |
 | **The key that opens secrets** | outside the database: `PAM_MASTER_KEY`, or a key in Vault Transit, AWS KMS or an HSM | the same choice, from the same settings, since Phase 2 |
@@ -331,6 +331,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 2: the agent broker's tables live in the schema `broker`. |
 | 2026-12-07 | Phase 3, step 1: the agent broker can live in a schema of the server's database. "Do not import each other's code" was left over from before Phase 2. |
 | 2026-12-07 | Phase 2: one vault. The agent broker uses `internal/vault` and its KEK providers; package counts, the shared names and the import rule's "today" say so. |
 | 2026-12-07 | **Audited with the rest of the documentation.** The agent broker is `pam-broker`, both programs ship in v0.1.0, and the predecessors appear only as the origin of each program. |
