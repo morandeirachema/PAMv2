@@ -315,9 +315,20 @@ server's process when its policy file is set (`PAM_POLICY_FILE`, on
 - **The REST door** (`POST /v1/tool-calls`) is gone: an agent that used it speaks MCP to the
   agent broker's `/mcp`, with the same tools and the same policy. **Token exchange**
   (`POST /v1/token`) is gone: the agent broker's delegation (`delegate`) replaces it.
-- **Reaching the server's targets.** Grant each to the agent by name (subject type `user`) or to
-  the `agent` role. Only a grant reaches: a target with no grant is not reached by an agent,
-  whatever `PAM_REQUIRE_TARGET_GRANT` says.
+- **Reaching the server's targets.** Grant each to the agent by name (subject type `agent`,
+  since step 5b) or to the `agent` role. Only a grant reaches: a target with no grant is not
+  reached by an agent, whatever `PAM_REQUIRE_TARGET_GRANT` says.
 - **The console.** Main menus 20, 26 and 27 are gone; the agent broker's console (menu 43, with
   `PAM_AGENT_BROKER_URL`) has agents, approvals and the trail.
+
+## Phase 5, step 5b: grants name agents
+
+- **A grant to an agent has subject type `agent`.** A person's grant (`user`) no longer names an
+  agent. On the agent broker's next start, each person's grant that named one of its agents
+  becomes the agent's, with its scope, bounds and rights (`broker/0056`). A name that a person of
+  the server also holds stays the person's: grant the agent again, as an agent.
+- **An agent's grant no longer closes a target to people.** Before, granting an agent a target
+  that people reached openly made the target gated, and they lost it. A grant only an agent can
+  hold (to an agent, or to the role `agent`) now leaves it open to them. Read the reachability
+  review (console menu 31) if you relied on that to close a target, and grant people instead.
 
