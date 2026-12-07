@@ -12,6 +12,27 @@ kept as it was written:
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
+PAMv2's second release, and the first of the one program: Phases 2 to 7, from one vault to one
+binary. `pam-server` runs the agent broker in its process when its policy file is set, and its
+image, `ghcr.io/morandeirachema/pamv2`, is the only one; `pam-broker` and its image were last
+published with v0.1.0. A pre-release, because PAMv2 is alpha.
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/morandeirachema/pamv2:0.1.1`, `pam-server` with the agent broker in it | `sha256:dbed3b77dc200f17c102a2da33d653a6a668ec2d0f076e1e3c293f71a2fd3d2f` |
+
+The same code was first tagged v0.1.2 by mistake, and published. That release and its tag are
+deleted, and an image tagged `0.1.2` stays in the registry. It is not a release: pin `0.1.1`, or
+the digest above.
+
+The [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.1) carries the
+`pam-server` and `pam-agent` binaries, the image's SBOM, `SHA256SUMS`, and the command that
+verifies the image's signature. A deployment of v0.1.0 moves as
+[deploy/UPGRADING.md](deploy/UPGRADING.md) says, from "Phase 2: one vault" on. It holds
+everything below, back to v0.1.0.
+
 ### Phase 7: one program (2026-12-07)
 
 The two programs are one: `pam-server`, which runs the agent broker in its process when its
@@ -974,5 +995,6 @@ changes: this phase moves code and documents, and changes how they are built and
 - No database migration, no setting, no route and no audit action was added, removed or
   renamed in either program.
 
-[Unreleased]: https://github.com/morandeirachema/PAMv2/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/morandeirachema/PAMv2/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.1
 [0.1.0]: https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0

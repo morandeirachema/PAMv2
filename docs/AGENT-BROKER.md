@@ -6,7 +6,7 @@ and never hands them a credential.</p>
 
 <p align="center">
 <a href="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/morandeirachema/PAMv2/actions/workflows/ci.yml/badge.svg"></a>
-<a href="../CHANGELOG.md"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-2c6d5c.svg"></a>
+<a href="../CHANGELOG.md"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.1-2c6d5c.svg"></a>
 <a href="../LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 <a href="https://go.dev/"><img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white"></a>
 <a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-2026--07--28%20%2B%20earlier-7c3aed.svg"></a>
@@ -45,7 +45,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.0** · Phases 0–7 shipped · no phase planned · 15 native tools ·
+- **Status**: **v0.1.1** · Phases 0–7 shipped · no phase planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](AGENT-BROKER-HOW-IT-WORKS.md) → [Manual](AGENT-BROKER-MANUAL.md) →
@@ -213,9 +213,10 @@ a time. A SIEM that is down stops the export, never a brokered call.
 ## Status
 
 The agent broker ships with PAMv2. The latest release is
-[v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0), and it is the last with
-the agent broker's own binary and image, `ghcr.io/morandeirachema/pamv2-broker`: since PAMv2's
-Phase 7 it is part of `pam-server` and of its image, `ghcr.io/morandeirachema/pamv2`. Along
+[v0.1.1](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.1): since PAMv2's Phase 7 the
+agent broker is part of `pam-server` and of its image, `ghcr.io/morandeirachema/pamv2`.
+[v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0) was the last release with
+its own binary and image, `ghcr.io/morandeirachema/pamv2-broker`. Along
 PAMv2's [roadmap](../ROADMAP.md) it took:
 - the server's vault (Phase 2), its database (Phase 3), and its people and sign-in (Phase 4);
 - one inventory, when the server's smaller broker gave way to this one (Phase 5);

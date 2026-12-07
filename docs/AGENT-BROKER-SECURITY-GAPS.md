@@ -7,7 +7,7 @@
 > lists the known boundaries, which are not repeated here. The server keeps
 > [its own](SECURITY-GAPS.md).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.1.
 
 ## Open findings
 
