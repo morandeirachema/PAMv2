@@ -9,6 +9,10 @@ import (
 	"testing"
 )
 
+// lastBrokerImage is the last release that published the agent broker's own
+// image, ghcr.io/morandeirachema/pamv2-broker: PAMv2's Phase 7 retired it.
+const lastBrokerImage = "0.1.0"
+
 var (
 	digestRe       = regexp.MustCompile(`sha256:[0-9a-f]{64}`)
 	changelogSecRe = regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`)
@@ -29,8 +33,9 @@ func read(t *testing.T, name string) string {
 // would notice a mistyped copy or one left over from an older release. PAMv1
 // learned that across several releases (its Phases 262 and 267). The rules:
 //
-//   - the newest release section names both images, the server's and the
-//     agent broker's, each with its digest;
+//   - the newest release section names the image, with its digest, and for
+//     v0.1.0, the last release that published one, the agent broker's own
+//     too (PAMv2's Phase 7 made the agent broker part of the one image);
 //   - every full digest in a living document (anything tracked outside
 //     docs/history/) is one CHANGELOG.md records.
 func TestReleaseDigestsAgree(t *testing.T) {
@@ -45,7 +50,11 @@ func TestReleaseDigestsAgree(t *testing.T) {
 	}
 	newest := changelog[idx[0][0]:end]
 	version := changelog[idx[0][2]:idx[0][3]]
-	for _, image := range []string{"ghcr.io/morandeirachema/pamv2:" + version, "ghcr.io/morandeirachema/pamv2-broker:" + version} {
+	images := []string{"ghcr.io/morandeirachema/pamv2:" + version}
+	if version == lastBrokerImage {
+		images = append(images, "ghcr.io/morandeirachema/pamv2-broker:"+version)
+	}
+	for _, image := range images {
 		at := strings.Index(newest, image)
 		if at < 0 {
 			t.Errorf("CHANGELOG.md [%s]: does not name the image %s", version, image)

@@ -8,7 +8,7 @@ review activity. If you deploy or administer PAMv2, see the
 > user-facing behavior changes (portal, connecting, roles). Add a row to the
 > [change log](#change-log) with each update.
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.2.
 
 > ⚠️ **Alpha · educational / pre-production project** — see the [server's page](SERVER.md).
 

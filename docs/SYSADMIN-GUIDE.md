@@ -3,7 +3,7 @@
 > **Living document.** Update when the operator-facing behavior or the runbook
 > recipes change. See the [change log](#change-log).
 >
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.2.
 
 > ⚠️ **Alpha · for learning purposes.** This is the server of PAMv2, and PAMv2 is alpha:
 > nobody outside the project has audited it, and it is not production-ready.

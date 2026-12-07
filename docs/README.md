@@ -1,6 +1,6 @@
 # PAMv2 — documentation
 
-> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
+> Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.2.
 
 > ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: nobody outside the project has audited it, and it is not production-ready.
 

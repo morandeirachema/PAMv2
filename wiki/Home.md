@@ -64,7 +64,7 @@ broker when its policy file is set; the agent broker's documents are the reposit
 
 | | Version | Published image |
 |---|---|---|
-| The server, `pam-server` | v0.1.0 | `ghcr.io/morandeirachema/pamv2:0.1.0`, signed and attested |
+| PAMv2, `pam-server` | v0.1.2 | `ghcr.io/morandeirachema/pamv2:0.1.2`, signed and attested |
 | The agent broker, `pam-broker` (in `pam-server` since Phase 7) | v0.1.0, the last of its own | `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested |
 
 ## About this wiki
