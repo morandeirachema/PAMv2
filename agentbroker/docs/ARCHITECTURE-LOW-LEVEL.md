@@ -3089,6 +3089,7 @@ three tables; `InventoryMoved` is then true, and a store opened there knows it.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 6, step 2: `ocsf` is the root's one mapping (`siem.OCSF`); a parked call is routine activity. |
 | 2026-12-07 | PAMv2 Phase 6, step 1: `auditchain` is the root's library; `store.ChainEvent` aliases its `Event`. |
 | 2026-12-07 | PAMv2 Phase 5, step 5c: `inventory.Over`, `MoveInventory`, `ServerDoor` (`Reaches`, `AdmitIDs`, `UsableIDs`, `Exec`); invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 5b: migration `0056` (a person's grant naming an agent becomes the agent's). |

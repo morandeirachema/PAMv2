@@ -23,7 +23,7 @@ The `go` toolchain must be on `PATH` (this environment installs it under `~/.loc
 
 ```bash
 go build ./...                                   # build everything: both programs
-go test ./...                                    # all tests: 61 packages of the server, 39 of the agent broker
+go test ./...                                    # all tests: 61 packages of the server, 38 of the agent broker
 go test -race ./...                              # what CI runs (the server's in `test`, ./agentbroker/... in `broker-test`)
 go test ./internal/proxy -run TestJITInjection -v   # a single test
 gofmt -l .                                       # must print nothing (CI fails otherwise)
