@@ -1498,18 +1498,6 @@ func run() error {
 		AuditChained:  true, // the one trail is chained always (PAMv2's Phase 6): archived, never pruned by itself
 		ArchiveDir:    cfg.RetentionArchiveDir,
 	})
-	// SIEM audit forwarding (Phase 35): stream every audit event to a collector,
-	// with the agent broker's engine since PAMv2's Phase 6 (a lease, at-least-
-	// once batches, backoff, a lag alert), in the server's formats.
-	if cfg.AuditForwardAddr != "" {
-		fwd, ferr := serverStream(cfg, st, alerter, log)
-		if ferr != nil {
-			return fmt.Errorf("audit forwarder: %w", ferr)
-		}
-		go fwd.Run(ctx)
-		log.Info("audit SIEM forwarding enabled", "addr", cfg.AuditForwardAddr, "proto", cfg.AuditForwardProto, "format", cfg.AuditForwardFormat)
-	}
-
 	// errc receives the first fatal listener error (HTTP or SSH proxy); either
 	// aborts startup loudly instead of running half a control plane.
 	errc := make(chan error, 1)
@@ -1546,6 +1534,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The SIEM stream (Phase 35): one over the one trail (PAMv2's Phase 6), set
+	// by the server's settings or by the agent broker's when it runs here.
+	stream, err := oneStream(ctx, cfg, agentCfg, st, alerter, log)
+	if err != nil {
+		return fmt.Errorf("the SIEM stream: %w", err)
+	}
+	if stream != nil {
+		go stream.Run(ctx)
+	}
 	if agentCfg == nil {
 		close(agentBrokerDone)
 	} else {
@@ -1553,7 +1550,7 @@ func run() error {
 			return program.Run(ctx, agentCfg, program.Options{
 				Version: version + " (" + commit + ")", ListenAddr: cfg.AgentBrokerListenAddr,
 				Log: log.With("program", "agent-broker"), ServerDoor: handler.AgentDoor(), Inventory: st,
-				Trail: trailSigners,
+				Trail: trailSigners, SIEM: stream,
 			})
 		}, agentBrokerDone, errc, log)
 	}
@@ -2118,30 +2115,73 @@ func buildTicketProvider(cfg *config.Config) (ticket.Provider, error) {
 	}
 }
 
-// serverStream is the server's SIEM stream (PAM_AUDIT_FORWARD_*): the one
-// engine (auditfwd.Exporter) over the server's store, with its own cursor and
-// lease, starting at the trail's head as the server's forwarder did, and a
-// syslog sink in its format.
-func serverStream(cfg *config.Config, st store.Store, alerter alert.Notifier, log *slog.Logger) (*auditfwd.Exporter, error) {
-	var ca *x509.CertPool
-	if cfg.AuditForwardCA != "" {
-		pool, err := auditfwd.LoadCA(cfg.AuditForwardCA)
+// oneStream is pam-server's one SIEM stream over the one trail (PAMv2's
+// Phase 6, step 4b): set by the server's settings (PAM_AUDIT_FORWARD_*) or by
+// the agent broker's (PAM_SIEM_URL or PAM_SIEM_SYSLOG, when it runs here), never
+// both. It keeps the agent broker's cursor and lease, takes the server
+// forwarder's cursor over when it had one, and starts at the trail's head
+// otherwise. nil when neither is set.
+func oneStream(ctx context.Context, cfg *config.Config, agentCfg *agentconfig.Config, st store.Store, alerter alert.Notifier, log *slog.Logger) (*auditfwd.Exporter, error) {
+	server, agent := cfg.AuditForwardAddr != "", agentCfg != nil && agentCfg.SIEMOn()
+	switch {
+	case server && agent:
+		return nil, errors.New("PAM_AUDIT_FORWARD_ADDR and PAM_SIEM_URL / PAM_SIEM_SYSLOG are both set: in pam-server the SIEM stream is one (PAMv2's Phase 6); set one of them")
+	case !server && !agent:
+		return nil, nil
+	}
+	if err := takeOverCursor(ctx, st); err != nil {
+		return nil, err
+	}
+	c := auditfwd.Config{StartAtHead: true, Log: log.With("component", "siem"),
+		Notify: func(ctx context.Context, typ, detail string) {
+			alerter.Notify(ctx, alert.Event{Type: typ, Actor: "system", Detail: detail, Time: time.Now().UTC()})
+		}}
+	if server {
+		var ca *x509.CertPool
+		if cfg.AuditForwardCA != "" {
+			pool, err := auditfwd.LoadCA(cfg.AuditForwardCA)
+			if err != nil {
+				return nil, err
+			}
+			ca = pool
+		}
+		sink, err := auditfwd.NewSyslog(auditfwd.SyslogConfig{Network: cfg.AuditForwardProto, Addr: cfg.AuditForwardAddr,
+			Format: auditfwd.Format(cfg.AuditForwardFormat), CA: ca, App: "PAMv1"})
 		if err != nil {
 			return nil, err
 		}
-		ca = pool
+		c.Sink, c.Product, c.Interval = sink, ocsf.Server, time.Duration(cfg.AuditForwardIntervalSec)*time.Second
+		log.Info("audit SIEM stream enabled", "addr", cfg.AuditForwardAddr, "proto", cfg.AuditForwardProto, "format", cfg.AuditForwardFormat)
+	} else {
+		sink, err := program.SIEMSink(agentCfg, version)
+		if err != nil {
+			return nil, err
+		}
+		c.Sink, c.Product = sink, ocsf.Product{Name: "pamvmcp " + version, Vendor: "PAMvMCP"}
+		c.Batch, c.Interval, c.Timeout, c.LagAlert = agentCfg.SIEMBatch, agentCfg.SIEMInterval, agentCfg.SIEMTimeout, agentCfg.SIEMLagAlert
+		log.Info("audit SIEM stream enabled, from the agent broker's settings", "sink", sink.Kind(), "target", sink.Target())
 	}
-	sink, err := auditfwd.NewSyslog(auditfwd.SyslogConfig{Network: cfg.AuditForwardProto, Addr: cfg.AuditForwardAddr,
-		Format: auditfwd.Format(cfg.AuditForwardFormat), CA: ca, App: "PAMv1"})
-	if err != nil {
-		return nil, err
+	return auditfwd.New(auditfwd.ServerSource(st), c)
+}
+
+// takeOverCursor makes the cursor the server's forwarder kept the one
+// stream's, when the one stream has none yet, and drops the forwarder's
+// settings: from here on the stream has one cursor and one lease.
+func takeOverCursor(ctx context.Context, st store.Store) error {
+	old, err := st.GetSetting(ctx, auditfwd.ServerCursorKey)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("the server forwarder's cursor: %w", err)
 	}
-	return auditfwd.New(auditfwd.ServerSource(st), auditfwd.Config{
-		Sink: sink, Product: ocsf.Server, Interval: time.Duration(cfg.AuditForwardIntervalSec) * time.Second,
-		CursorKey: auditfwd.ServerCursorKey, LeaseKey: auditfwd.ServerLeaseKey, StartAtHead: true,
-		Log: log.With("component", "auditfwd"),
-		Notify: func(ctx context.Context, typ, detail string) {
-			alerter.Notify(ctx, alert.Event{Type: typ, Actor: "system", Detail: detail, Time: time.Now().UTC()})
-		},
-	})
+	if err := st.SwapSetting(ctx, auditfwd.CursorKey, "", old.Value); err != nil && !errors.Is(err, store.ErrConflict) {
+		return fmt.Errorf("taking over the server forwarder's cursor: %w", err)
+	}
+	for _, k := range []string{auditfwd.ServerCursorKey, auditfwd.ServerLeaseKey} {
+		if err := st.DeleteSetting(ctx, k); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("dropping %s: %w", k, err)
+		}
+	}
+	return nil
 }

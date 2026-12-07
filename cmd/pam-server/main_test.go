@@ -1375,7 +1375,7 @@ func TestRunErrors(t *testing.T) {
 				"PAM_AUDIT_FORWARD_PROTO": "tls",
 				"PAM_AUDIT_FORWARD_CA":    "/nonexistent/ca.pem",
 			},
-			want: "audit forwarder",
+			want: "the SIEM stream",
 		},
 		{
 			name: "require https without tls",
