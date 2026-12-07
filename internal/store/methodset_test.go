@@ -115,9 +115,11 @@ import (
 // identities and resume tokens. BrokerAuditStore (3) stays, to read the chain
 // that broker wrote. Its last step added AgentInventoryStore (11): what only
 // the agent broker asked of its inventory, before it reads the server's.
-// Phase 6 added TrailStore (4): the one trail, the chain library's store side.
+// Phase 6 added TrailStore (4): the one trail, the chain library's store side;
+// and TrailReadStore (8): how the agent broker reads it; and ReserveAuditIDs,
+// which lifts the ids above the agent broker's where its trail joins.
 func TestStoreMethodSetIsUnchanged(t *testing.T) {
-	const want = 256
+	const want = 265
 	got := reflect.TypeOf((*store.Store)(nil)).Elem().NumMethod()
 	if got != want {
 		t.Fatalf("store.Store exposes %d methods, want %d — a role interface was dropped from or added to the composition", got, want)

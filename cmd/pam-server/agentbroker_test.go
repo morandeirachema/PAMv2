@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/json"
 	"net"
 	"net/http"
 	"strings"
@@ -10,8 +12,10 @@ import (
 
 	"github.com/morandeirachema/pamv2/internal/agents/program"
 	"github.com/morandeirachema/pamv2/internal/api"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/config"
+	"github.com/morandeirachema/pamv2/internal/store"
 	"github.com/morandeirachema/pamv2/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/internal/vault"
 )
@@ -66,7 +70,17 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := api.New(srvStore, v, resolver, nil, api.Options{})
+	// The one trail, opened as run opens it, and one signer lineage for both.
+	trailKey, signKey := make([]byte, auditchain.KeySize), ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	oneTrail, err := auditchain.New(trailKey, signKey, srvStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.OpenTrail(context.Background(), srvStore, oneTrail); err != nil {
+		t.Fatal(err)
+	}
+	signers := api.TrailSigners(oneTrail, srvStore, v)
+	handler, err := api.New(srvStore, v, resolver, nil, api.Options{AuditTrail: oneTrail, AuditSigners: signers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +88,7 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- program.Run(ctx, agentCfg, program.Options{Version: "test", ListenAddr: addr, Log: discardLogger(),
-			ServerDoor: handler.AgentDoor(), Inventory: srvStore})
+			ServerDoor: handler.AgentDoor(), Inventory: srvStore, Trail: signers})
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -108,6 +122,34 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	}
 	if tg, err := srvStore.GetTargetByName(context.Background(), "one-inv"); err != nil || tg.Protocol != "ssh" {
 		t.Fatalf("the target is not the server's: %+v %v", tg, err)
+	}
+	// One trail (PAMv2's Phase 6, step 3b): the agent broker joined it once,
+	// and what it records since is the trail's, chained.
+	joins, err := srvStore.FindChain(context.Background(), store.ChainQuery{Action: store.TrailJoinedAction})
+	if err != nil || len(joins) != 1 {
+		t.Fatalf("the agent broker's trail did not join the one trail: %d rows %v", len(joins), err)
+	}
+	after, err := srvStore.ListChainAfter(context.Background(), joins[0].ID, 0)
+	if err != nil || len(after) == 0 {
+		t.Fatalf("the agent broker's record of the target is not in the one trail: %v", err)
+	}
+	if res, err := oneTrail.Verify(context.Background(), 0); err != nil || !res.OK || res.Count < 3 {
+		t.Fatalf("the one trail does not verify: %+v %v", res, err)
+	}
+	vreq, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/audit/verify", nil)
+	vreq.Header.Set("X-API-Key", "bootstrap-key-0123456789")
+	vresp, err := http.DefaultClient.Do(vreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var verified struct {
+		OK     bool            `json:"ok"`
+		Before json.RawMessage `json:"before"`
+	}
+	err = json.NewDecoder(vresp.Body).Decode(&verified)
+	_ = vresp.Body.Close()
+	if err != nil || vresp.StatusCode != http.StatusOK || !verified.OK || len(verified.Before) == 0 {
+		t.Fatalf("the agent broker's verify over the one trail: %d %+v %v", vresp.StatusCode, verified, err)
 	}
 	cancel()
 	select {

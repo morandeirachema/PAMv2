@@ -954,7 +954,10 @@ func summarizeRuns(chain []store.ChainEvent, limit int) []store.RunSummary {
 			r.Denied++
 		case ev.Action == store.ActionToolCallPending:
 			r.Pending++
-		case decided[ev.Action]:
+		}
+		// A decision settles a parked call whatever else it is: an approver's
+		// denial is a denial too, as pgstore counts it.
+		if decided[ev.Action] {
 			decidedCount[ev.SessionID]++
 		}
 	}

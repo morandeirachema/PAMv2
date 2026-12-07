@@ -311,8 +311,13 @@ type SignedHead struct {
 }
 
 // Head returns the current signed head.
-func (c *Chain) Head(ctx context.Context) (SignedHead, error) {
-	h, err := c.st.GetChainHead(ctx)
+func (c *Chain) Head(ctx context.Context) (SignedHead, error) { return c.HeadOf(ctx, c.st) }
+
+// HeadOf signs the head of the chain another store holds with this chain's
+// signer: how the one trail carries the head of a chain that joins it
+// (PAMv2's Phase 6). It verifies with VerifyHead, as Head's does.
+func (c *Chain) HeadOf(ctx context.Context, st Store) (SignedHead, error) {
+	h, err := st.GetChainHead(ctx)
 	if err != nil {
 		return SignedHead{}, err
 	}
