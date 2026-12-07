@@ -174,6 +174,44 @@ One PostgreSQL database and one migration history.
 - **Done when** both programs run against the same database, and a database from either
   predecessor migrates to it with no row lost.
 
+**How it goes, step by step** (planned 2026-12-07, from the two schemas as they are). Each step
+is its own pull request, and both programs work after every one.
+
+| | The server's | The agent broker's | In common |
+|---|---|---|---|
+| Tables, migrations | 48, 77 | 33, 41 | 8 tables by name |
+| `targets` columns | 18 | 14 | 5 (`id`, `name`, `host`, `port`, `created_at`) |
+| `credentials` columns | 11 | 22 | 6, and the same AAD, `target:<id>/cred:<id>` |
+| `target_grants` | a person or a group, with rights and a time frame | an agent, with namespaces | 3 columns |
+| Store interface | 256 methods, 247 files use it | 156 methods, 213 files use it | — |
+
+What already lines up: both programs seal with one vault since Phase 2 and build the credential
+AAD the same way; their advisory locks do not collide (`0x70616d5f…` against `7_431_00x`) and
+only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history in a table named
+`schema_migrations`, with version names that overlap (`0001_init` in both).
+
+1. **One database, two schemas.** The agent broker can live in its own PostgreSQL schema of the
+   server's database (a setting names it; the broker creates it and migrates inside it), so both
+   programs run against one database, one backup and one connection string before any table is
+   merged. An agent broker database moves in with `pg_dump`/`pg_restore`, as the upgrade note will
+   say. CI runs both programs against one database.
+2. **One KEK.** From the first shared table on, a table holds rows sealed by both programs, and
+   each refuses to start on a token it cannot open, so both use the same KEK.
+   `pam-broker -rewrap` with `PAM_NEW_*` set to the server's KEK gets there (Phase 2); the
+   start-up check names the requirement.
+3. **The eight tables, one at a time**, nearest first: `key_material`, `settings`,
+   `audit_events`, `agent_keys`, `users`, `targets`, `credentials`, `target_grants`. For each,
+   the root's `store` learns what the agent broker needs of the table (columns, methods), a
+   migration widens the server's table and moves the agent broker's rows into it (new ids where
+   they collide; a moved credential is re-sealed under its new ids, which the AAD binds), and
+   the agent broker reads and writes the shared table through the root's store. Its own copy is
+   dropped.
+4. **The rest moves across.** The agent broker's other 25 tables join the root's schema and
+   migration history unchanged; `agentbroker/internal/store` (its memstore, pgstore and
+   conformance suite) is deleted, and one suite holds one store.
+5. **Either predecessor's database reaches the one schema with no row lost**, each proved by a
+   test that starts from that database as it was left.
+
 ## Phase 4 — One identity ⬜
 
 One set of people, roles and ways to sign in.
@@ -286,6 +324,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3, planned in steps.** One database with two schemas first, then one KEK, then the eight shared tables one at a time, the rest of the agent broker's tables, and the two old databases' migrations; measured from both schemas as they are. |
 | 2026-12-07 | **Phase 2 shipped.** The agent broker seals with the server's vault and its KEK providers; its `v1:` tokens still open and `-rewrap` converts them; KEK rotation reads the same variables in both programs. |
 | 2026-12-07 | **Both open items from the documentation audit done.** Both programs say PAMv2 in what a person reads, and what other systems match on keeps the old name; the two watch tests write each version whole. |
 | 2026-12-07 | **Two open items from the documentation audit.** The server still calls itself PAMv1 in text a person reads (about 200 strings), of which three are formats that keep the name; and the agent broker's `policy.TestWatch` can fail on a slow runner, with its cause. |
