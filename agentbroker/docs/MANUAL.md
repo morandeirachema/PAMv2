@@ -224,8 +224,10 @@ admin API.
 
 Every `/api/*` call carries either `X-API-Key: <key>` or `Authorization: Bearer <key>`. The key
 is the bootstrap `PAM_API_KEY` (→ `admin`), a user token minted in §5, or, on PostgreSQL, a
-person's token or sign-in session from the server: people are PAMv2's (§5). Find out who you
-are:
+person's token or sign-in session from the server: people are PAMv2's (§5). The server's console
+opens this one signed on as you (its menu 43, with `PAM_AGENT_BROKER_URL` set there): the key
+travels in the address's fragment, and the console wipes it from the address at once. Find out
+who you are:
 
 ```bash
 export PAM=http://localhost:8080
@@ -321,7 +323,11 @@ recognises them in two ways:
 
 - their username equals the `sub` (case-insensitively), which only happens when your
   identity provider issues usernames as subjects;
-- an administrator (only an administrator, since PAMv2's Phase 4) has **bound** them to that subject. Most identity providers issue an opaque
+- an administrator (only an administrator, since PAMv2's Phase 4) has **bound** them to that subject;
+- or, when nobody is bound to it, they **signed in to the server** with that subject through
+  that provider (PAMv2's Phase 4): the server keeps who holds which single sign-on subject, and
+  it verified the provider's ID token. That also covers a person of a directory, who has no
+  record here to bind. Such a sign-in also counts as proven for `approvers: proven`. Most identity providers issue an opaque
   id (`00u7f3a9…`, `auth0|6a1f…`), so this is the one you will need.
 
 ```bash
@@ -3777,6 +3783,8 @@ screen shows each login as `PENDING` or `connected`, and for whom.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 5: a sign-in to the server names who is behind a subject, and counts as proven. |
+| 2026-12-07 | PAMv2 Phase 4, step 4: the server's console opens this one signed on as you. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: people are the server's table; `-merge-people`; `approvers:` admits roles and groups; `PAM_USER_TOKEN_TTL_HOURS`; an agent stops with its owner. |
 | 2026-12-07 | PAMv2 Phase 4, step 2: `PAM_DEVICE_HEADER`; a person's IP allowlist and device hold here as in the server. |
 | 2026-12-07 | Phase 3, step 4: the runtime state lives in the server's `settings`. |

@@ -147,7 +147,11 @@ drops it and points `user_subjects` and `signin_states` at the server's rows; `M
 `pam-broker -merge-people`, moves them first, with the operator's consent: the plan, its digest,
 then one transaction under the migration lock; a name is one person whatever its case, so
 `CreateUser` checks that and `GetUserByName` prefers the exact spelling; `EndSessions` deletes a
-person's `public.sessions`);
+person's `public.sessions`; `SignedInAs(issuer, subject)` reads the server's
+`public.sso_subjects`, the latest name pinned to that subject, and `ProvenAt` takes the later of
+a proof here and a sign-in to the server through that issuer: `broker.SessionAccount` falls back
+to `SignedInAs` when nobody is bound here, so four-eyes knows a call made for a person of a
+directory);
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: on a phase keeps a number whether or not it
@@ -322,7 +326,9 @@ is active and not locked; `Reserved(name)` holds the names no person or agent ma
 `Authorization: Bearer` for human tokens), holds the person to their row's IP allowlist and,
 with `PAM_DEVICE_HEADER`, device (`passesSourceGates`, as the server's API; `humanAuth`, the
 administrators' MCP, does the same), checks `principal.Can(cap)`, and sets the actor for
-audit. People's routes add the server's rule (`mayGrant`: someone who is not an administrator
+audit. The console takes a key handed over in the address's fragment
+(`#pam_token=`, by the server's portal, PAMv2's Phase 4) as it takes a typed one, and wipes it
+from the address before anything else. People's routes add the server's rule (`mayGrant`: someone who is not an administrator
 creates, rotates and deletes only people whose capabilities they hold and gives only groups they
 are in); binding a person to a provider subject is an administrator's (`onlyAdmin`); a token's
 lifetime is `PAM_USER_TOKEN_TTL_HOURS`, and a rotation or a deletion ends the person's sign-in
@@ -3050,6 +3056,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 5: `SignedInAs`; `SessionAccount` and `ProvenAt` read the server's sign-ins. |
+| 2026-12-07 | PAMv2 Phase 4, step 4: the console takes a key handed over in the address's fragment. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: people in `public.users` (migration `0054`, `MergePeople`, `-merge-people`); `CapsOf`, `Accountable`, `Reserved`; `mayGrant`, `onlyAdmin`, the owner check at the agent door; invariants 61 and 62. |
 | 2026-12-07 | PAMv2 Phase 4, step 2: people resolve through the server's resolver; the principal is the server's; both human doors check the IP allowlist and device; `PAM_DEVICE_HEADER`. |
 | 2026-12-07 | PAMv2 Phase 4, step 1: roles and capabilities are the server's (`internal/auth`); this program's matrix is deleted. |

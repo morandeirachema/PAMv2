@@ -44,7 +44,7 @@ and never hands them a credential.</p>
 - **Which MCP**: the stateless 2026-07-28 revision, request by request, and the earlier ones
   (2025-11-25 down to 2024-11-05) through `initialize` and a session, at the same address. The
   gateway speaks each upstream's era.
-- **Status**: **v0.1.0** · Phases 0–3 shipped · Phases 4–7 planned · 15 native tools ·
+- **Status**: **v0.1.0** · Phases 0–4 shipped · Phases 5–7 planned · 15 native tools ·
   7 kinds of target. Alpha and educational: not audited, not production-ready.
 - **Run it**: Docker Compose or Kubernetes, on PostgreSQL ([Quick start](#quick-start)).
 - **Read next**: [How it works](docs/HOW-IT-WORKS.md) → [Manual](docs/MANUAL.md) →
@@ -214,10 +214,10 @@ a time. A SIEM that is down stops the export, never a brokered call.
 The agent broker ships with PAMv2: the latest release is
 [v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0), image
 `ghcr.io/morandeirachema/pamv2-broker`, signed and attested. What comes next is PAMv2's
-[roadmap](../ROADMAP.md): the server's vault is the agent broker's since Phase 2 and its database
-since Phase 3; its identity follows (Phase 4), then the server's smaller broker gives way to this
-one, with one inventory (Phase 5), and the two audit trails and the two programs become one
-(Phases 6–7).
+[roadmap](../ROADMAP.md): the server's vault is the agent broker's since Phase 2, its database
+since Phase 3 and its people and sign-in since Phase 4; then the server's smaller broker gives way
+to this one, with one inventory (Phase 5), and the two audit trails and the two programs become
+one (Phases 6–7).
 
 What it does today is above and in the [manual](docs/MANUAL.md). How it got here, phase by
 phase, is PAMvMCP's record: [roadmap](../docs/history/PAMvMCP-ROADMAP.md) and

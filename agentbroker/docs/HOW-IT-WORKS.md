@@ -989,7 +989,8 @@ chain row is fail-closed: a call the chain cannot show as parked is un-parked ag
    the roles and groups they hold; not their name, since PAMv2's Phase 4);
 4. **four eyes**: the decider is not the agent's owner, nor the owner of any agent in a
    delegation chain, nor the human the call was made for (the session's user, §5.4): someone
-   whose username is the `sub`, or the human bound to that (issuer, subject). The binding is
+   whose username is the `sub`, or the human bound to that (issuer, subject), or, when nobody is
+   bound, the person who signed in to the server with it (PAMv2's Phase 4). The binding is
    read now, by `Broker.SessionAccount`, so one made while the call waited counts; the same
    function and the same `Excluded` decide who gets a decision link and what the queue and the
    card show. If the binding cannot be read the gate does not open for anyone: the decision
@@ -1545,6 +1546,7 @@ self-audits found.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 4, step 5: four-eyes reads the server's sign-ins. |
 | 2026-12-07 | PAMv2 Phase 4, step 3: `approvers:` admits roles and groups. |
 | 2026-12-07 | Phase 3: the migrations are one history, applied by the server's runner. |
 | 2026-12-07 | Phase 3, step 2: the store lives in the schema `broker`. |
