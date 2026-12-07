@@ -580,12 +580,29 @@ exist stay as they are, readable and verifiable, and the one trail starts after 
    person is routine activity, as the server wrote it down, not a finding. The source scans that
    hold the mapping to the code (`TestFindingExactActionsAreEmittable`,
    `TestRefusalShapedActionsAreClassified`) read both trees.
-3. **One trail.** `public.audit_events` takes the agent broker's chain columns (`on_behalf_of`,
-   `scope`, the run columns) and is chained always, its keys in shared custody; in `pam-server`
-   the agent broker writes its records there (its primary rows and its chain's are one row now),
-   and the server writes the intent before the action wherever it opens a secret or a session.
-   The trails written before stay readable and verifiable where they are; the one trail opens
-   with a row that carries their signed heads, so verification runs from them to it.
+3. **One trail** (re-planned from the code, 2026-12-07). The server's primary trail is chained
+   only when `PAM_AUDIT_HMAC_KEY` is set, under its own encoding (length-prefixed actor, action
+   and detail, `store.AuditMAC`), and its head is a `legacy` checkpoint; the agent broker's rows
+   are in two tables (`audit_events`, unchained, and `chain_events`, chained), which eleven of its
+   store's methods read and write (the chain's walk, runs, counts, its stream's cursor). So:
+
+   a. **The server's trail is chained always, with the library.** `public.audit_events` takes the
+      library's columns (`on_behalf_of`, `scope`, `session_id`, `client`) and says which chain a
+      row is in (none, the server's keyed chain from before, or the one trail). From the first
+      start of this step every row the server writes is chained with `internal/auditchain` under
+      the one trail's keys: `PAM_AUDIT_HMAC_KEY` and `PAM_AUDIT_SIGN_SEED` when set, else
+      generated once into shared custody under the names the agent broker's chain uses, so that
+      both programs, in one process or two, chain with one key. Its first row opens the trail and
+      carries the head of the chain before it; `GET /api/audit/verify` verifies both, and
+      `GET /api/audit/head` signs the one trail's head, with the signer's lineage.
+   b. **The agent broker writes the one trail in `pam-server`.** Its primary rows and its chain's
+      are rows of `public.audit_events` there: its trail's store methods over the server's, as
+      its inventory is, and every reader with them (the chain's walk, runs, counts, its stream).
+      Its own two tables stay as they are, verifiable, and the one trail carries its chain's
+      signed head where it joins. `pam-broker` alone keeps its own trail until Phase 7.
+   c. **The intent before the action.** Every path of the server's that opens a secret or a
+      session writes its record first and does not act if it cannot, as the agent broker's calls
+      do; the paths that do not yet are listed and changed, each with a test.
 4. **One stream and one export.** One stream to a SIEM over the one trail, with both programs'
    formats (OCSF, JSON, CEF, LEEF) and transports, from one replica after one cursor; and one
    export, a scoped slice that is also a signed pack, verified offline. Of each two copies of a
@@ -670,6 +687,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 6's third step re-planned from the code:** the server's trail chained always with the library, the agent broker writing it in `pam-server` (eleven store methods over the server's), and the intent before the action on the server's paths. |
 | 2026-12-07 | Phase 6, step 2: one OCSF mapping for both programs (`internal/ocsf`); the agent broker's is deleted; the vocabularies share twelve names and no collision. |
 | 2026-12-07 | Phase 6, step 1: one chain library (`internal/auditchain`, the agent broker's), the server's old copy a verifier (`auditchain/legacy`), each format pinned. |
 | 2026-12-07 | **Phase 6 planned in steps** from both programs' code: one chain library, one vocabulary and mapping, one trail (the trails written before stay as they are, verifiable, and the one trail starts from their signed heads), one stream and one export. |
