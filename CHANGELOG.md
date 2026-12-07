@@ -12,6 +12,37 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5: one agent broker (2026-12-07)
+
+The agent broker's code is part of the shared core. `pam-server` runs it in its own process, and
+its own smaller broker is gone. In `pam-server` the agent broker's targets, credentials and
+grants are the server's, under the server's gates. The steps below record how. A deployment
+that used the server's own broker, or that runs the agent broker in `pam-server`, changes as
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way) says.
+
+### Phase 5, step 5c: one inventory (2026-12-07)
+
+**Changed**
+
+- In `pam-server` the agent broker's targets, credentials and grants are the server's rows. On
+  PostgreSQL they move into the server's tables at its first start (`MoveInventory`): an id is
+  kept where it is free, else renewed, and the credential is sealed again under its new ids. A
+  name both inventories hold stops the move, naming it.
+- In `pam-server` who reaches a target is the server's answer. `ssh_exec` and `winrm_exec` run
+  through the server's tools. Every other tool opens only the credentials the server's gates
+  admit, and `list_credentials` names only those the agent's grants cover.
+- `pam-broker` alone keeps an inventory of its own until Phase 7, and refuses a database whose
+  inventory moved.
+- `pam-server -rotate-kek` passes over a credential with no secret yet (an OAuth login nobody
+  completed).
+
+**Added**
+
+- Server migration `0080`: one OAuth login per target and person, the agent broker's rule, in
+  the server's table.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-5c-one-inventory).
+
 ### Phase 5, step 5b: the door admits, and grants name agents (2026-12-07)
 
 **Added**

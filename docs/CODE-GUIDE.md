@@ -1005,7 +1005,8 @@ under `internal/agents/`) runs in this process when `PAM_POLICY_FILE` is set
   `auth.ReachableTargets` and `auth.UngatedDeny`: only a grant to the agent or its role.
 - `Admit(agent, target, approvedBy)` answers the target and the credentials the agent may use
   there by the same gates (`authorizeAgentTarget`, `agentCanUseCredential` per credential,
-  `vendorGateAgent` per login account), for the agent broker's tools to ask before they open one.
+    `vendorGateAgent` per login account), for the agent broker's tools to ask before they open one;
+  `AdmitIDs` and `UsableIDs` are what the agent broker calls (PAMv2's Phase 5, step 5c).
 - `Exec(tool, agent, approvedBy, args)` asks `Reaches` again, puts the agent's principal
   (`agentPrincipal`: the name, role `agent`) on the context, marks a call a person approved
   (`withApprovedByAPerson`), and runs `sshExecTool` or `winrmExecTool` (`agent_tools.go`),

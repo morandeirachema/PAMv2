@@ -43,11 +43,11 @@ target and never the requester, and every action leaves a record the requester c
 - **Where it comes from.** PAMv2 is the merge of two projects by the same maintainer: PAMv1,
   a general PAM for people, and PAMvMCP, a PAM for AI agents only. Both histories are in this
   repository, whole.
-- **Status.** Phase 4 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
-  one CI, one name, one vault, one database, one identity. The latest release is v0.1.0, both
-  programs from one tag, signed and attested ([changelog](CHANGELOG.md)); Phases 2 to 4 reach a
-  release with the next tag. They still run as two programs; the phases that follow merge them
-  into one.
+- **Status.** Phase 5 of 7 has shipped ([roadmap](ROADMAP.md)): one repository, one Go module,
+  one CI, one name, one vault, one database, one identity, one agent broker. The latest release
+  is v0.1.0, both programs from one tag, signed and attested ([changelog](CHANGELOG.md)); Phases 2
+  to 5 reach a release with the next tag. They are still two programs, though `pam-server` runs
+  the agent broker in its process; the phases that follow merge them into one.
 - **Try it.** Each program runs in a minute with no database: see [Quick start](#quick-start).
 - **Read next.** The [wiki](https://github.com/morandeirachema/PAMv2/wiki) for a guided tour,
   the [documentation hub](docs/README.md) for the reference documents.
@@ -148,8 +148,9 @@ Details: **[the agent broker](agentbroker/README.md)**.
 So nobody assumes it:
 
 - The two programs share one database, its key material, its settings and its people, under
-  one KEK and one sign-in, but not the inventory (targets, credentials, grants) or an audit
-  trail: Phases 5 and 6 merge those, each when it decides what they mean.
+  one KEK and one sign-in, and in `pam-server` the inventory (targets, credentials, grants), but
+  not an audit trail: Phase 6 merges that. `pam-broker` alone keeps an inventory of its own until
+  Phase 7.
 - v0.1.0 is a pre-release: PAMv2 is alpha until its last phase. A deployment made under the
   predecessors' names moves as [deploy/UPGRADING.md](deploy/UPGRADING.md) says.
 - The server's own, smaller agent broker, from before the merge, is gone: `pam-server` runs the
@@ -269,7 +270,7 @@ Every phase is functional end to end: it runs, passes its tests, and deploys as 
 | 2 | **One vault.** The agent broker adopts the server's envelope encryption and its key providers | ✅ |
 | 3 | **One store.** One PostgreSQL database and one migration history | ✅ |
 | 4 | **One identity.** One set of users, roles and sign-in for both programs | ✅ |
-| 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | Planned |
+| 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | ✅ |
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | Planned |
 | 7 | **One program.** One console, one configuration, one binary; `agentbroker/` is gone | Planned |
 

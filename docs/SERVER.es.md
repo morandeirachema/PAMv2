@@ -237,8 +237,10 @@ política de este (`PAM_POLICY_FILE`), en un puerto propio (`PAM_AGENT_BROKER_LI
 - **Política sobre herramienta + argumentos, aprobaciones, un registro verificable, MCP e
   identidad de carga de trabajo** — los del bróker de agentes; su
   [README](../agentbroker/README.md) dice qué hace cada uno.
-- **Los objetivos del servidor, bajo las puertas del servidor** — `ssh_exec` y `winrm_exec` del
-  bróker de agentes alcanzan un objetivo de este servidor por su puerta de agentes. Solo alcanza
+- **Los objetivos del servidor, bajo las puertas del servidor** — en este proceso los objetivos,
+  las credenciales y las concesiones del bróker de agentes son los del servidor (un inventario):
+  `ssh_exec` y `winrm_exec` pasan por la puerta de agentes del servidor, y sus demás herramientas
+  abren solo lo que esa puerta admite. Solo alcanza
   una concesión al agente, y se mantienen la caja fuerte del objetivo, su política de protocolo,
   las solicitudes de acceso (la aprobación de la llamada por una persona hace sus veces), las
   concesiones limitadas a una credencial, los contratos de proveedor, la lista de comandos

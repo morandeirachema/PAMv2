@@ -2878,12 +2878,28 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 62. People merge only with an operator's consent: nothing moves this program's people into the
     server's table but `-merge-people -confirm` with the digest of the plan that was printed,
     and the program does not start until they have moved.
-63. In `pam-server` a server target is reached only through the server's own agent door
-    (`ServerDoor`, PAMv2's Phase 5): a target this program holds is never handed over, a name
-        both inventories hold is refused, a target with no grant naming the agent or its role is
-    not reached, and in a delegated call every agent of the chain must be granted.
-    `list_targets` adds the server's targets the door says the agent reaches
-    (`ServerDoor.Targets`), marked `inventory: server`, and a name this program holds only once.
+63. In `pam-server` the inventory is the server's (PAMv2's Phase 5, `inventory.Over`): who
+    reaches a target is the server's `ServerDoor.Reaches`, for every agent of a delegated call
+    (`serverGrantedTarget`, `serverAgentTargets`), a target a person stopped stays stopped,
+    `ssh_exec` and `winrm_exec` run through the door's `Exec`, every other tool opens only the
+    credentials `AdmitIDs` admits (`usableCredentials`, `callerCredentials`), and
+    `list_credentials` names only those `UsableIDs` covers. `pam-broker` alone refuses a database
+    whose inventory moved (`program.oneInventory`).
+
+### One inventory in `pam-server` (PAMv2's Phase 5, step 5c)
+
+`internal/agents/store/inventory.Over(own, srv)` is this program's store with its targets,
+credentials and grants read and written in the server's (`internal/store`): kinds map to the
+server's protocols (`k8s` is `kubernetes`), credential kinds to its secret types, grants to grants
+of subject type `agent`; it shows only this program's kinds and types, keeps a target's name
+unique ignoring case, deletes what the own store keeps of a target or credential (pins, pending
+OAuth logins) first, sweeps only agents' grants, and walks the moved credentials in `Rewrap` and
+`VaultTokens`. The own store, told `InventoryElsewhere`, stops looking for targets and credentials
+in its own tables. `storetest.Run` holds over it. On PostgreSQL `pgstore.MoveInventory` moves the
+rows once, under both programs' migration locks (ids kept or renewed, the sequences moved past
+both tables, credentials sealed again where their ids changed or their token is `v1:`, the other
+tables' references remapped and their foreign keys pointed at `public`), then drops this schema's
+three tables; `InventoryMoved` is then true, and a store opened there knows it.
 
 ## 7. Testing
 
@@ -3069,6 +3085,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 5c: `inventory.Over`, `MoveInventory`, `ServerDoor` (`Reaches`, `AdmitIDs`, `UsableIDs`, `Exec`); invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 5b: migration `0056` (a person's grant naming an agent becomes the agent's). |
 | 2026-12-07 | PAMv2 Phase 5, step 4: `ServerDoor.Targets` and `list_targets`; migration `0055` (the server's agent keys); invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 3: `ServerDoor` and `viaServer`; invariant 63. |

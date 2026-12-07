@@ -3714,6 +3714,12 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/grants \
     -d '{"subject_type":"agent","subject":"deploy-bot","justification":"nightly deploys"}'
 ```
 
+**One inventory.** In this server's process the agent broker's targets, credentials and grants
+are this server's rows: a target either console makes is one target, and every tool of the agent
+broker asks this server's door before it opens a credential. At the agent broker's first start
+here on PostgreSQL, the inventory it kept moves into these tables
+([upgrade note](../deploy/UPGRADING.md#phase-5-step-5c-one-inventory)).
+
 **The old broker's chain.** What this server's own broker recorded stays readable, never written:
 `GET /v1/audit` lists it, `/v1/audit/verify` walks it, `/v1/audit/head` signs its head and
 `/v1/audit/jwks` publishes the keys (`read_audit`), until PAMv2's Phase 6 makes the trails one.

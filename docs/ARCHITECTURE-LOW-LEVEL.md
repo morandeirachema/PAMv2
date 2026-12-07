@@ -158,7 +158,12 @@ the role `agent`) and `user` as a person only, so neither names the other; `canA
 type `agent`, or the role `agent`) as gating a target for a person, and an agent reaches only
 what a grant names, whatever `ungated` says (`ReachableTargets` reads it the same way).
 `AgentDoor.Admit` is the door's gates for one target: the target and the credentials the agent
-may use there.
+may use there; `AdmitIDs` is it in plain types for the agent broker, and `UsableIDs` the
+credentials an agent's grants cover, asking and spending nothing (for a listing). Since step 5c
+`AgentInventoryStore` also has `ListAgentGrants` and `DeleteAgentGrant` (an agent's grant only),
+migration `0080` holds one OAuth login per target and person, and `maint.RotateVaultKEK` passes
+over a credential with no secret yet; in `pam-server` the agent broker's inventory is these
+tables (its `inventory.Over`).
 
 The grant relation is readable from **both sides**: target-indexed
 (`ListTargetGrants`, `EffectiveTargetGrants` — the connect gate's question) and,
@@ -1450,6 +1455,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5c: `AdmitIDs`, `UsableIDs`; `ListAgentGrants`, `DeleteAgentGrant`; migration `0080`. |
 | 2026-12-07 | Phase 5, step 5b: grants of subject type `agent` match agents alone and gate no person; `AgentDoor.Admit`. |
 | 2026-12-07 | Phase 5, step 5a: the server's store carries the agent broker's inventory columns and `AgentInventoryStore` (9 methods); grants of subject type `agent`. |
 | 2026-12-07 | Phase 5, step 4: this server's own broker (`broker`, `policy`, `agentid`, `mcp`, its routes, settings, store methods and console screens) is deleted; `AgentDoor` and the read-only chain stay. |
