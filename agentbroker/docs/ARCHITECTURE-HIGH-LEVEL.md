@@ -50,7 +50,8 @@ decides to attempt.
 ### How this differs from PAMv2
 
 PAMv2, now [the server of PAMv2](../../docs/SERVER.md), is a general PAM: a human's SSH, RDP, WinRM or
-database **session** is brokered through a proxy, with an AI-agent broker added alongside.
+database **session** is brokered through a proxy, with an AI-agent broker added alongside (which
+gave way to this one in PAMv2's Phase 5).
 The agent broker inverts the proportions: the agent broker **is** the product, and there is no human
 session path at all. Consequences:
 

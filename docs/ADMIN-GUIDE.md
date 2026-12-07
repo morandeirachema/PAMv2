@@ -40,7 +40,7 @@ look for it, once.
 | **People: who they are and how they sign in** | [7. Managing users & roles](#7-managing-users--roles) · [Roles at a glance](#roles-at-a-glance) · [Custom permission profiles](#custom-permission-profiles) · [Locking an identity and rotating its token](#locking-an-identity-and-rotating-its-token) · [SCIM 2.0 user provisioning](#scim-20-user-provisioning) · [Active Directory login](#active-directory-login-optional) · [Microsoft Entra ID (Azure AD) login](#microsoft-entra-id-azure-ad-login-optional) · [OIDC single sign-on (recommended for Entra)](#oidc-single-sign-on-recommended-for-entra) · [SAML 2.0 single sign-on](#saml-20-single-sign-on-adfs-okta-onelogin-entra-saml-apps) · [RADIUS login or second factor](#radius-login-or-second-factor-optional) · [Multi-factor authentication (TOTP)](#multi-factor-authentication-totp) · [Multi-factor authentication (WebAuthn)](#multi-factor-authentication-webauthn) · [Per-session MFA](#per-session-mfa) |
 | **Decide who may reach what** | [Safes: delegated-access containers](#safes-delegated-access-containers) · [Safe permission sets](#safe-permission-sets) · [Personal/private safes](#personalprivate-safes) · [Credential-level grants](#credential-level-grants) · [Grant lifetime: expiry and time frames](#grant-lifetime-expiry-and-time-frames) · [Sub-protocol rights — what a session may do inside its protocol](#sub-protocol-rights--what-a-session-may-do-inside-its-protocol) · [Per-user and per-role restriction rules](#94a-per-user-and-per-role-restriction-rules) · [CIDR/network source-address allowlist](#cidrnetwork-source-address-allowlist) · [Device-aware access control](#device-aware-access-control) · [On-call / schedule-aware access gating](#on-call--schedule-aware-access-gating) · [Third-party vendor access](#third-party-vendor-access) |
 | **Approvals and reasons** | [Level-tiered and direct-manager approval](#level-tiered-and-direct-manager-approval) · [Approver comment, granted duration, cancel and timeout](#approver-comment-granted-duration-cancel-and-timeout) · [Slack chat-ops access-request approval](#slack-chat-ops-access-request-approval) · [Magic-link approval](#96d-magic-link-approval) · [Recurring access requests](#96c-recurring-access-requests) · [A justification before connecting](#a-justification-before-connecting) · [Change tickets, checked when access is used](#95b-change-tickets-checked-when-access-is-used) |
-| **AI agents** | [AI-agent access broker](#ai-agent-access-broker) · [Agent identity lifecycle and the stop button](#agent-identity-lifecycle-and-the-stop-button) · [Who owns a SPIFFE agent](#who-owns-a-spiffe-agent) · [Watching an agent run](#watching-an-agent-run) |
+| **AI agents** | [AI agents: the agent broker](#ai-agents-the-agent-broker) |
 | **Watch a session while it happens** | [Supervising live sessions & command control](#94-supervising-live-sessions--command-control) · [Mandatory live supervision](#94b-mandatory-live-supervision) · [Sharing a live session](#94c-sharing-a-live-session) · [Suspending a live session](#94d-suspending-a-live-session) · [Session watermarking](#94e-session-watermarking) · [Login banner and recording consent](#91a-login-banner-and-recording-consent) |
 | **Evidence afterwards: recordings, audit, reports** | [9. Logs & audit](#9-logs--audit) · [Audit trail (database)](#92-audit-trail-database) · [Session recordings](#93-session-recordings) · [What actually RAN: post-session forensic reconstruction](#93b-what-actually-ran-post-session-forensic-reconstruction) · [Recording and watching RDP/VNC desktops](#93c-recording-and-watching-rdpvnc-desktops) · [Recording collections: the evidence for one case](#93d-recording-collections-the-evidence-for-one-case) · [What is in a recording, without replaying it](#93e-what-is-in-a-recording-without-replaying-it) · [Reports, critical targets and the daily digest](#92c-reports-critical-targets-and-the-daily-digest) · [A live NIS2 compliance report](#92b-a-live-nis2-compliance-report) · [Access certification campaigns](#96-access-certification-campaigns) · [Privileged threat analytics](#97-privileged-threat-analytics) · [Identity blast radius / CIEM](#98-identity-blast-radius--ciem) · [What can this subject reach?](#99-what-can-this-subject-reach) |
 | **Emergencies, keys and when something is wrong** | [8. Break-glass procedure](#8-break-glass-procedure) · [Break-glass v2: M-of-N quorum unseal](#break-glass-v2-m-of-n-quorum-unseal) · [Rotating the vault key](#rotating-the-vault-key) · [On-prem HSM (PKCS#11 KEK)](#on-prem-hsm-pkcs11-kek) · [10. Security & hardening notes](#10-security--hardening-notes) · [11. Troubleshooting](#11-troubleshooting) |
@@ -433,37 +433,19 @@ All configuration is environment variables (12-factor). Full descriptions in
 | `PAM_ALERT_WEBHOOK` | | (off) | HTTP endpoint POSTed a JSON alert on break-glass access/unseal and newly flagged risk (Slack/PagerDuty/…). Use HTTPS — a plaintext or non-loopback `http://` URL is warned about at startup. |
 | `PAM_ALERT_SYSLOG` | | (off) | Syslog collector for the same alerts — `udp://host:port` or `tcp://host:port` (a bare `host:port` is treated as UDP). This is per-*alert*; to stream the whole trail use `PAM_AUDIT_FORWARD_ADDR`. |
 | `PAM_ALERT_EMAIL_SMTP` / `_FROM` / `_TO` | | (off) | SMTP server (`host:port`), envelope sender, and comma-separated recipients for email alerts — **all three or none** (validated fail-loud). `PAM_ALERT_EMAIL_USER` / `_PASS` add SMTP auth. |
-| `PAM_REVEAL_DISABLED` | | `false` | Make `reveal` break-glass-only (also forces the broker's `reveal_credential` closed). |
+| `PAM_REVEAL_DISABLED` | | `false` | Make `reveal` break-glass-only . |
 | `PAM_REQUIRE_TARGET_GRANT` | | `false` | Refuse a connection to a target with **no grants at all** (no direct grant, and not in a safe with members). Off, such a target is reachable by every principal with the connect capability, which is the historical behaviour. |
 | `PAM_AUDIT_HMAC_KEY` | | (off) | base64 32-byte key enabling the **tamper-evident HMAC chain** over the primary audit trail; verify with `GET /api/audit/verify`. See §9.2. |
 | `PAM_AUDIT_SIGN_SEED` | | (off) | base64 32-byte ed25519 seed (needs `PAM_AUDIT_HMAC_KEY`) enabling **signed checkpoints** (`GET /api/audit/head`) so an auditor can detect **tail truncation**. See §9.2. |
 | `PAM_AUDIT_FORWARD_ADDR` | | (off) | host:port of a SIEM collector; **continuously forwards** every audit event. `PAM_AUDIT_FORWARD_PROTO` (`udp`/`tcp`/`tls` — tls verifies the collector's certificate, always), `PAM_AUDIT_FORWARD_FORMAT` (`rfc5424`/`cef`/`leef`), `PAM_AUDIT_FORWARD_CA` (PEM bundle pinning the collector's CA, tls only), `PAM_AUDIT_FORWARD_INTERVAL_SEC` (`10`) tune it. See §9.2. |
 | `PAM_RECORDING_RETENTION_DAYS` / `PAM_AUDIT_RETENTION_DAYS` | | `0` (∞) | **Prune** recordings / audit rows older than N days. Audit pruning is skipped while the HMAC chain is on. `PAM_RETENTION_INTERVAL_HOURS` (`24`) is the sweep cadence. See §9.2. |
 | `PAM_RETENTION_ARCHIVE_DIR` | | (delete on expiry) | **Archive before pruning**: aged audit rows are exported as digest-stamped JSON Lines and aged recordings are moved here (write-once, `0400`), and the delete runs **only if the archive succeeded**. Point it at WORM storage. See §9.2. |
-| `PAM_BROKER_POLICY_FILE` | | (off) | YAML policy file — **its presence enables the AI-agent access broker**. |
-| `PAM_BROKER_AUDIT_KEY` | broker only | (shared custody) | base64 32-byte HMAC key for the verifiable audit chain. **Unset = generated once and held under shared custody** (KEK-sealed in `key_material`, same as the SSH host/CA keys). An explicit value is **written through to custody** (so later unsetting it cannot fork the chain); an explicit value that *disagrees* with custody is a **fatal start** — unset it to adopt the cluster key. |
-| `PAM_BROKER_AUDIT_SIGN_SEED` | broker only | (shared custody) | base64 32-byte ed25519 seed signing the audit-chain head (truncation detection). Unset = shared custody; **setting it is how a signing-key rotation is driven** (see §"Rotate the checkpoint signer") — custody converges to the explicit seed, so the replaced signer cannot silently come back. |
-| `PAM_BROKER_POSTURE_REQUIRED` | | `false` | Ask the posture webhook about **agent** identities too, not only human operators. **Needs `PAM_POSTURE_ATTEST_URL`** — PAMv2 refuses to start with this on and no webhook to ask. Off by default: a webhook that answers about laptops has never heard of an agent name. |
-| `PAM_BROKER_REQUIRE_KNOWN_OWNER` | | `false` | Refuse a broker approval when the calling agent's owner is not a PAMv2 user. Off by default — an unrecognised owner is audited as `broker.approval.four_eyes_unverified` instead. Like every broker refusal, it needs the broker enabled (`PAM_BROKER_POLICY_FILE`) or startup fails. |
-| `PAM_BROKER_REQUIRE_ENROLLED_SVID` | | `false` | Refuse a SPIFFE-attested agent whose identity has not been **enrolled** (an owner recorded for it). Off by default. Static agent keys are unaffected. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`** — PAMv2 refuses to start with this on and no SVID path to gate. |
-| `PAM_BROKER_REQUIRE_POP` | | `false` | Refuse a SPIFFE-attested agent whose token is not **bound to a key** (RFC 7800 `cnf` + RFC 9449 proof of possession). Off by default — turning it on refuses every unbound token already in circulation, so bind first and switch after. **Needs `PAM_BROKER_TRUST_DOMAIN_JWKS`** — PAMv2 refuses to start with this on and no SVID path to gate. Static agent keys carry no claims and are unaffected. |
-| `PAM_BROKER_MAX_CALLS_PER_TOKEN` | | `0` (off) | Cap how many brokered calls may be spent with **one token**. A second, independent limit alongside `PAM_BROKER_BUDGET_PER_DAY`: the budget bounds an agent's day, this bounds one credential. When a token hits it, the agent is told so and a **new token starts a new ceiling** — the credential is retired, the agent is not punished. **Static agent keys are unaffected**, because they carry no token id; their ceiling is the per-day budget. Needs the broker enabled. Enforced by a reservation written at the instant of the decision, so a burst of calls arriving together cannot over-run it; a call the policy refuses, or an approver denies, gives its slot back. |
+| `PAM_BROKER_AUDIT_KEY` | the old broker's chain | (shared custody) | base64 32-byte HMAC key of the chain this server's own broker wrote until PAMv2's Phase 5. Read, never written: the chain stays listable and verifiable (`GET /v1/audit`, `/verify`, `/head`, `/jwks`) until Phase 6 makes the trails one. Loaded only when that chain holds a row. |
+| `PAM_BROKER_AUDIT_SIGN_SEED` | the old broker's chain | (shared custody) | base64 32-byte ed25519 seed that signs that chain's head (`GET /v1/audit/head`). |
 | `PAM_POLICY_FILE` | | *(unset)* | The agent broker's policy file. Set, this server also runs the agent broker in its own process (PAMv2's Phase 5), reading the agent broker's other settings from the same environment; see the agent broker's [manual](../agentbroker/docs/MANUAL.md). Not together with `PAM_BROKER_POLICY_FILE`: one broker at a time. |
 | `PAM_AGENT_BROKER_LISTEN_ADDR` | | `:8081` | Where the agent broker listens when this server runs it: its MCP front door, API and console. Its own listener, because its API and this server's share paths. Its `ssh_exec` and `winrm_exec` then reach this server's targets too, through this server's own agent gates: grant a target to the agent (subject `user` and the agent's name) or to the `agent` role; a target with no grant is not reached by an agent, whatever `PAM_REQUIRE_TARGET_GRANT` says. |
 | `PAM_AGENT_BROKER_URL` | | *(unset)* | The agent broker's console (PAMv2's Phase 4), e.g. `https://agents.example.com/`. With it, main menu **43 — Agent broker console** opens that console in a new tab signed on as you: your key travels in the address's fragment, which no server sees, and the agent broker's console wipes it at once. Offered only to a person, never to the bootstrap or break-glass key. Configuration only, never from the console: an absolute https address (http only to this machine), no query or fragment. |
-| `PAM_BROKER_PUBLIC_URL` | | *(derived)* | The base origin agents address the broker at, e.g. `https://pam.example.com`. Used to check a proof's `htu` claim. **Set this whenever anything terminates TLS in front of PAMv2** — otherwise the request arrives as plain http on an internal name while the client signed the external URL, and every key-bound agent is refused. Must be a bare origin, no path. |
-| `PAM_BROKER_TOKEN_TTL_MIN` | | `15` | Maximum lifetime of a single-use approval resume token, and of the parked call it collects (minutes). A policy rule's `ttl_seconds` may narrow it per call, never extend it. |
-| `PAM_BROKER_RATE_PER_MIN` | | `0` (off) | Per-agent tool-call rate limit. |
-| `PAM_BROKER_MAX_ARG_BYTES` | | `16384` | Cap on a tool call's serialized arguments (0 = off). |
-| `PAM_BROKER_BUDGET_PER_DAY` | | `0` | Default cap on how many brokered tool calls **one agent** may make in a rolling 24 hours (0 = unlimited). A per-agent budget set on the key overrides it. This is the control a rate limit cannot give you: 60 calls/minute is still 86,400 calls a day. Enforced by a reservation written at the instant of the decision, so a burst of calls arriving together cannot over-run it; a call the policy refuses, or an approver denies, gives its slot back. |
-| `PAM_BROKER_MAX_RESULT_BYTES` | | `65536` | Cap on how much of a tool's **result** reaches the agent (0 = off). Oversized output is shortened with a visible marker, never refused — the command has already run by then — and a secret-bearing result is never touched. The full output goes to the stored transcript, which is what makes the truncation safe. |
-| `PAM_BROKER_AUDIT_CHECKPOINT_EVERY` | | `0` (off) | Emit a signed **in-chain** audit checkpoint every N broker events — defense-in-depth over the HMAC (catches an edit even under HMAC-key compromise). |
-| `PAM_BROKER_AUDIT_SIGN_PREV` | | — | Comma-separated base64 ed25519 **public** keys still trusted after a signing-key rotation (overlap window); published alongside the current key at `GET /v1/audit/jwks`. |
-| `PAM_BROKER_TRUST_DOMAIN` / `_TRUST_DOMAIN_JWKS` / `_AUDIENCE` | SVID only | — | SPIFFE JWT-SVID verification: trust-domain host, file JWKS, and required audience. |
-| `PAM_BROKER_MAX_DELEGATION_DEPTH` | | `1` | RFC 8693 `act`-chain delegation depth cap — enforced when a chain is presented **and** when a new link is minted. |
-| `PAM_BROKER_TOKEN_EXCHANGE` | | `false` | Enable `POST /v1/token`, the RFC 8693 endpoint where an agent delegates its own authority to a sub-agent. Requires the broker and the SVID settings above. |
-| `PAM_BROKER_EXCHANGE_TTL_MIN` | | `5` | Lifetime of a minted delegated token, further capped by the delegator's own expiry. |
-| `PAM_BROKER_TOKEN_SIGN_SEED` | | *(shared custody)* | Base64 32-byte ed25519 seed for signing delegated SVIDs. Unset is the norm: generated once into KEK-sealed shared custody so every replica issues and accepts under one key. Setting it explicitly is the rotation path. |
+| `PAM_BROKER_AUDIT_SIGN_PREV` | the old broker's chain | — | Comma-separated base64 ed25519 public keys that signed it before a rotation, still trusted to verify its checkpoints. A malformed value refuses the start. Every other `PAM_BROKER_*` setting refuses the start since PAMv2's Phase 5: this server's own broker gave way to the agent broker ([upgrade note](../deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way)). |
 
 The examples below use `-H "X-API-Key: $PAM_API_KEY"`; in production call the
 HTTPS endpoint of your ingress instead of `http://localhost:8080`.
@@ -1172,8 +1154,8 @@ What the design guarantees, and what it does not:
   every replica.
 - Not an "endpoint privilege management" agent (PAMv2's documented non-goal):
   it elevates nothing, installs nothing, and does nothing on the endpoint but
-  pipe bytes to one local port. Not to be confused with the AI-agent broker's
-  agent keys (menu 26) either.
+  pipe bytes to one local port. Not to be confused with the agent broker's
+  agent keys either.
 - Not verified against a real NAT/CGNAT path in this environment — the whole
   mechanism is proven in-process against a real upstream sshd (see
   [EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md)).
@@ -1457,8 +1439,8 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credentials/
 #    "valid_until":"2026-12-01T10:15:30Z","seconds_left":17}
 ```
 
-- **The seed never comes back out.** Reveal, checkout, the application-secrets
-  API and an AI agent's `reveal_credential` all refuse a `totp` credential —
+- **The seed never comes back out.** Reveal, checkout and the application-secrets
+  API all refuse a `totp` credential (and no tool an AI agent has hands a secret over) —
   for an administrator and for break-glass alike. Whoever holds a seed can
   mint codes forever; the point of putting it here is that nobody does. Keep
   the site's own recovery codes somewhere else (a `file` credential under
@@ -1830,10 +1812,10 @@ curl -H "X-API-Key: $PAM_API_KEY" -X DELETE \
 **Every path that hands the secret out asks.** The one-time code of
 a DoubleLocked **TOTP** credential needs the same `X-DoubleLock-Password`
 header as reveal. And a DoubleLocked secret is **never delivered to a
-program** — not to an AI agent's `reveal_credential` tool, not to an
-application through the application-secrets API — because a program has no
-second password to give, and without that rule an administrator could mint an
-agent or an application, grant it the credential, and read the secret alone.
+program** — not to an application through the application-secrets API, and
+no tool an AI agent has hands one over — because a program has no second
+password to give, and without that rule an administrator could mint an
+application, grant it the credential, and read the secret alone.
 Each refusal is `credential.doublelock_denied` with `op:totp`,
 `op:agent-reveal` or `op:app-secret`. Use through PAMv2 — a proxied session, an
 agent's `ssh_exec` — is unaffected: the secret never leaves the server. If a
@@ -2013,8 +1995,7 @@ curl -H "X-API-Key: $PAM_API_KEY" -X POST http://localhost:8080/api/credential-g
   every target has the new password is it vaulted for each.
 - **Any path rotates the group.** Rotating one member — from its own screen,
   at check-in, on the max-age schedule, by reconcile — rotates every member,
-  so you must be allowed to reach every member. An AI agent's
-  `rotate_credential` is refused for a grouped credential.
+  so you must be allowed to reach every member.
 - **What stays per member**: each keeps its replaced secret as a version, its
   own reuse history (the new password is outside every member's), and its
   consumers, updated as usual.
@@ -2500,8 +2481,8 @@ approach, not a missing feature. Posture has no such gap: it covers the
 session proxies too.
 
 Break-glass is exempt from both, like every other admission gate. Neither
-check ever applies to the AI-agent broker's own tool calls (§7's
-"AI-agent access broker" below), which authenticate on a separate path.
+check ever applies to an AI agent's tool calls (§7's "AI agents: the agent
+broker" below), which reach this server through the agent broker's door.
 
 #### On-call / schedule-aware access gating
 
@@ -2519,11 +2500,9 @@ mid-session — the same shape and same reasoning as live device posture
 above. Because this is a live outbound endpoint, it also joins the
 `PAM_OT_AIRGAP` conflict list.
 
-**Human operators only.** Unlike device posture, this check is never
-extended to the AI-agent broker's own tool calls — "on call" describes a
-person's shift, not something a non-human identity has, so there is no
-`PAM_BROKER_ONCALL_REQUIRED` knob to reach for. Break-glass is exempt, like
-every other admission gate.
+**Human operators only.** "On call" describes a person's shift, not something
+a non-human identity has, so this check is never put to an AI agent's tool
+call. Break-glass is exempt, like every other admission gate.
 
 ### 7.2 Signing in
 
@@ -2987,8 +2966,8 @@ Per target or safe it is the **Session MFA** checkbox on *Add/Change Target* and
 PostgreSQL and SQL Server proxies and the RDP/VNC viewer; the WinRM and kubectl
 REST endpoints; and the paths that hand over access itself — reveal, checkout and
 operator SSH certificates. Break-glass bypasses it, as it bypasses every gate. The
-bootstrap `PAM_API_KEY` has no second factor and is refused. AI-agent broker
-tools, the application-secrets API and external share guests are not human
+bootstrap `PAM_API_KEY` has no second factor and is refused. An AI agent's
+tool calls, the application-secrets API and external share guests are not human
 sessions and are unaffected; a share-join attaches to a session that already
 passed. The browser extension cannot carry a ticket — its token reaches exactly one
 route, so it can never call `POST /api/session-mfa` — so its reveal is refused
@@ -3708,530 +3687,36 @@ a per-vendor SOC 2 / DORA record. Audit vocabulary: `vendor.create` ·
 *(The API is complete; a dedicated 5250 console screen is a documented
 follow-on — drive it from the REST API for now.)*
 
-#### AI-agent access broker
+#### AI agents: the agent broker
 
-The broker extends the "trust the chokepoint, not the agent" model to AI agents:
-an agent holds only an identity key, a **policy** decides `allow` / `require_approval`
-/ `deny` on each tool call **and its arguments**, approved actions run **server-side
-with a just-in-time credential**, and the agent gets back only the result — never
-a secret. It is **off** until you point `PAM_BROKER_POLICY_FILE` at a policy file.
-The audit-chain keys take care of themselves: left unset, each is generated once
-at startup and held under **shared custody** — sealed by the KEK into
-`key_material`, converged on by every replica, re-wrapped by `-rotate-kek` —
-exactly like the SSH host and CA keys. An explicit env value is **written
-through** to that same custody, so a fleet where some replicas carry the
-variable and some don't, or a later boot after you unset it, still converges on
-one chain key instead of silently forking the chain; an explicit
-`PAM_BROKER_AUDIT_KEY` that *disagrees* with what custody already holds is a
-fatal startup error (unset it to adopt the cluster key), while a disagreeing
-sign seed is taken as a deliberate signer rotation. See the [config
-reference](#4-configuration-reference) for the full `PAM_BROKER_*` set.
+Since PAMv2's Phase 5 this server has no broker of its own: it gave way to the agent broker,
+which brokers every tool call an AI agent makes (policy, approvals, a hash-chained trail). Run it
+in this server's process by giving its policy file and settings here (`PAM_POLICY_FILE`; see the
+agent broker's [manual](../agentbroker/docs/MANUAL.md)): it listens on
+`PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`), a port of its own, because its API and this server's
+share paths. Its console opens signed on as you from main menu **43**.
 
-**Enable it:**
+**Reaching this server's targets.** The agent broker's `ssh_exec` and `winrm_exec` reach a target
+of this server through this server's own agent door, with every gate this server applies to an
+agent: the target's grants and its safe, the protocol policy, an access request or a required
+reason (which only a person approving the agent's call stands in for), credential-scoped grants,
+vendor contracts, the command deny list, live supervision and the recording. Only a grant
+reaches: grant the target to the agent by name (subject type `user`, subject the agent's name)
+or to the `agent` role, optionally scoped to one credential. A target with no grant at all is not
+reached by an agent, whatever `PAM_REQUIRE_TARGET_GRANT` says. `list_targets` names the targets
+an agent is granted here, marked as the server's.
 
 ```bash
-export PAM_BROKER_POLICY_FILE=/etc/pam/broker-policy.yaml
-# optional — hold the audit-chain keys yourself instead of shared custody
-# (an explicit value always wins, and is how a signer rotation is driven):
-#   export PAM_BROKER_AUDIT_KEY=$(openssl rand -base64 32)        # HMAC chain key
-#   export PAM_BROKER_AUDIT_SIGN_SEED=$(openssl rand -base64 32)  # ed25519 head signer
-# optional: PAM_BROKER_RATE_PER_MIN=60  PAM_BROKER_TOKEN_TTL_MIN=15
+curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/grants \
+  -d '{"subject_type":"user","subject":"deploy-bot"}'
 ```
 
-**Policy** is ordered, **first-match-wins**, and **implicit-deny** (no match =
-denied). Conditions match an argument's value exactly, and also support `not`, `in`, `not_in` and the numeric comparators `gt`, `gte`, `lt`, `lte` (`in`/`not_in` are a set membership, i.e. an OR), and `present: true|false`. No regex.
-
-**Every condition requires the argument to be supplied.** `not` and `not_in` are not
-satisfied by an **absent** argument: if they were, the guard operators are most likely to write
-would quietly invert. A rule reading
-
-```yaml
-- id: not-the-vault
-  tool: list_credentials
-  effect: allow
-  when: { args.target: { not_in: [vault-prod] } }
-```
-
-would otherwise be defeated by *sending less*: `list_credentials` lists **every** credential
-when `target` is omitted, so the one call the rule exists to stop would be the one call it
-admitted. An omitted argument matches no condition at all, so that call falls through to the implicit
-deny. If you actually want "absent is acceptable", say it: `present: false` is a
-condition of its own, and it is also how you write "the unscoped, list-everything
-form of this call is not allowed". Note that presence means **supplied**, not
-non-empty — though a supplied-but-empty string argument is now refused outright
-by the broker, since it is never a meaningful request and was the same bypass
-wearing one character.
-
-```yaml
-rules:
-  - id: allow-read-inventory
-    tool: list_targets
-    effect: allow
-  - id: prod-needs-human
-    tool: winrm_exec
-    when: { args.target: prod-dc-01 }
-    effect: require_approval
-    approvers: [platform-team]
-    ttl_seconds: 600        # decide within 10 minutes or the call lapses
-  - id: never-reveal
-    tool: reveal_credential
-    effect: deny            # reveal_credential ships default-deny anyway
-```
-
-**Who a rule applies to.** A rule can name its principal; without one, an `allow` for
-`reveal_credential` enables that tool for **every** agent in the deployment.
-
-```yaml
-rules:
-  - id: only-the-rotator-rotates
-    tool: rotate_credential
-    agents: [rotation-bot]          # an agent-key name or a full SPIFFE ID
-    effect: allow
-  - id: no-secrets-through-delegation
-    tool: reveal_credential
-    when: { caller.delegation_depth: { gte: 1 } }
-    effect: deny
-    reason: a delegated token may not reveal a secret
-```
-
-- **`agents:`** restricts a rule to the listed *presenting* identities; an absent
-  list matches everyone, so every policy you already run is unchanged. A call
-  delegated **from** a listed agent arrives under the delegate's own identity and
-  needs its own rule — the narrowing direction, deliberately.
-- **`not_agents:`** excludes, and matches **any** identity the call can be
-  attributed to (presenter, delegation chain, accountable party), so an exclusion
-  cannot be escaped by delegating one hop.
-- **`caller.*` conditions** read the verified identity: `caller.agent`,
-  `caller.spiffe_id`, `caller.on_behalf_of`, `caller.delegation_depth` (hops: 0
-  is undelegated) and `caller.identity_kind` (`spiffe` or `key`). They cannot be
-  forged — an argument named `caller.agent` is a different lookup and never
-  reaches the condition — and an unknown `caller.*` attribute is refused when the
-  policy loads rather than silently never matching. `caller.spiffe_id:
-  { present: false }` is how you write "a static agent key".
-
-**What `ttl_seconds` and `scope` actually do.** Both once read
-stronger than they were, and one of them did nothing at all:
-
-- **`ttl_seconds`** bounds how long a `require_approval` call stays decidable and
-  its single-use resume token stays spendable. It binds, and may only
-  *narrow*
-  that deployment-wide bound, never extend it, because a policy file must not
-  out-rank the deployment's own limit. After the window lapses the call is swept
-  and reported to the agent as failed, so nothing waits forever. **It is refused
-  on `allow` and `deny` rules**, where there is no window to bound: such a policy
-  now fails to load rather than accepting a setting that does nothing.
-- **`scope`** is a template rendered into the **audit record**. It does not
-  narrow what a call does — the arguments are fixed before policy runs, and the
-  broker executes exactly those. It does assert presence: a template naming
-  `{target}` fails to render for a call with no `target` argument, and a render
-  failure is a **deny**. Read it as a label with a fail-closed required-argument
-  check, not as a grant.
-
-The deadline is visible where the decision is made: `GET /v1/approvals` and
-console menu **20** both carry `expires_at` / a **DECIDE BY** column, and the
-parking response tells the agent the same instant. The same
-queue also carries `actor_chain`, shown as a **HOPS** column — `direct` for an
-undelegated call, otherwise how many delegations it passed through, with the
-chain itself in the cell's hover text. A call that reached you through three
-sub-agents used to look exactly like one that came straight from the agent you
-know.
-
-**What an inventory tool answers with.** `list_targets` and
-`list_credentials` report only the targets the calling agent may reach — the same
-direct-grant ∪ safe-membership check every acting tool applies. A target with no
-grants and no safe stays visible to everyone, as it is everywhere else in PAMv2,
-so the way to narrow an agent's view of the estate is to grant it the targets it
-should reach (which gates the rest). Naming an ungranted target explicitly —
-`{"target":"prod-dc-01"}` — is refused with `agent not authorized for target`,
-not answered with an empty list. Before 169 both tools answered for the whole
-estate regardless of grants, so an agent entitled to one host could still
-enumerate every hostname, OS, protocol and privileged account name PAMv2 knew.
-
-**Mint an agent identity** (admin, `CapManageUsers`); the token is shown once:
-
-```bash
-curl -sX POST https://pam.example/v1/agents -H "X-API-Key: $PAM_API_KEY" \
-  -d '{"name":"ci-bot","owner":"alice"}'      # → {"id":1,"token":"agt_…"}
-```
-
-The agent then calls tools with `Authorization: Bearer agt_…` at `POST /v1/tool-calls`
-(or over MCP JSON-RPC at `POST /mcp`). An `allow` executes and returns the result;
-a `require_approval` **parks** the call and returns a `call_id` + single-use resume
-token. Revoke/list agents with `DELETE /v1/agents/{id}` / `GET /v1/agents`.
-
-**Approve parked calls** (an `approver`, four-eyes — you can't approve your own
-agent's call): `GET /v1/approvals`, then `POST /v1/approvals/{call_id}/decision`
-with `{"approve":true}`. On approve the broker executes server-side and the agent
-collects the result once via its resume token — and only that agent can: since
-v0.60.0 the token is bound to the identity that parked the call, so another agent
-presenting it is refused exactly as a bad token is. A call whose agent key was revoked —
-or whose SVID expired — since parking is **refused at approval time**, not run.
-
-**Verify the tamper-evident trail:** every tool call is written to a keyed-HMAC
-hash chain. `GET /v1/audit/verify` walks it and reports the first broken id (an
-edit or mid-history deletion); `GET /v1/audit/head` returns an ed25519-signed
-anchor so an auditor can later detect tail truncation. Appends are serialized
-across processes by a Postgres advisory lock, so a rolling deploy or HA replica
-can't fork the chain.
-
-**Separation of duties:** a `require_approval` rule's `approvers:` list
-names the groups (role names or usernames) permitted to decide; an approver
-outside every named group is refused (`broker.approval.refused`, 403) and the call
-stays parked. Admins are the superuser bypass. **Periodic in-chain checkpoints**
-(`PAM_BROKER_AUDIT_CHECKPOINT_EVERY`) add ed25519 signatures over the running head
-inside the chain — so even a leaked HMAC key can't forge history undetectably
-(`/v1/audit/verify` reports `bad_checkpoint`). Pass `?min_entries=N` (from an
-archived checkpoint's count) to detect **tail truncation** without an out-of-band
-anchor. Rotate the checkpoint signer with an overlap: set the new
-`PAM_BROKER_AUDIT_SIGN_SEED` and list the old **public** key in
-`PAM_BROKER_AUDIT_SIGN_PREV`; both are published as a JWKS at `GET /v1/audit/jwks`
-for external verification. (If the seed has been under shared custody — i.e. you
-never set it — read the outgoing public key from that JWKS **before** rotating.
-The explicit env seed takes over **and shared custody converges to it**, so
-later unsetting the variable keeps the *rotated* signer rather than silently
-resurrecting the replaced one.) **OCSF export:** `GET /api/audit/ocsf` (add
-`?format=ndjson` for most collectors) delivers the trail as OCSF events (API
-Activity 6003 / Detection Finding 2004) for your SIEM. The full broker threat
-model is in [AGENT-THREAT-MODEL.md](AGENT-THREAT-MODEL.md).
-
-**MCP over SSE:** an MCP client can open `GET /mcp` for the
-Server-Sent-Events transport (server→client messages + heartbeats) in addition to
-`POST /mcp`. When a client advertises `elicitation` support, an approval-gated tool
-call prompts the running user to confirm over the stream; **declining withdraws the
-call**, while accepting only records intent — a separate human approver is still
-required (four-eyes).
-
-The MCP endpoint negotiates the protocol revision with each client (`2024-11-05`,
-`2025-03-26` or `2025-06-18` — the client's own when PAMv2 speaks it, else the
-latest), accepts JSON-RPC batches, and refuses an `MCP-Protocol-Version` header
-naming a revision it does not speak. Its transport is the HTTP+SSE pair (`GET
-/mcp` for the stream, `POST /mcp` for messages), which every revision keeps for
-backwards compatibility; the newer Streamable HTTP transport is not offered.
-
-For SPIFFE JWT-SVID agents and RFC 8693 delegation, set `PAM_BROKER_TRUST_DOMAIN`,
-`PAM_BROKER_TRUST_DOMAIN_JWKS`, and `PAM_BROKER_AUDIENCE`; delegation depth is
-capped by `PAM_BROKER_MAX_DELEGATION_DEPTH`. The JWKS file is **re-read when it
-changes** (checked every 30 seconds, and at once when a token arrives under a key
-PAMv2 does not hold), so a SPIRE key rotation needs no restart; a half-written or
-unparsable file keeps the last good bundle in force and is logged
-(`service=svid`), never treated as "trust nobody".
-
-**Issuing delegation.** With `PAM_BROKER_TOKEN_EXCHANGE=true`, an
-SVID-authenticated agent can delegate **its own** authority to a sub-agent it
-spawns:
-
-```bash
-curl -s -X POST https://pam.example.com/v1/token \
-  -H "Authorization: Bearer $PLANNER_SVID" \
-  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
-  -d actor_token="$WORKER_SVID"
-# → {"access_token":"…","issued_token_type":"urn:ietf:params:oauth:token-type:jwt",
-#    "token_type":"N_A","expires_in":300}
-```
-
-The sub-agent then calls the broker with that token; its `act` chain names the
-planner and, at the end, the accountable human — so the audit trail reads the
-same whether a call came from an agent or from something an agent spawned. Three
-things worth knowing before you turn it on:
-
-- **The token says who may act, never what they may do.** `scope` is refused;
-  every delegated call is still decided by policy over its arguments, so a
-  delegated agent is not more privileged than the policy allows it to be.
-- **There is no revocation list for a minted token** — the TTL is the
-  containment (default 5 minutes, and never longer than the delegator's own
-  expiry). Keep `PAM_BROKER_EXCHANGE_TTL_MIN` small.
-- **Impersonation is unsupported by design**: an exchange without an
-  `actor_token` is refused, because erasing the intermediary defeats the chain
-  the audit exists to keep. So is delegating a credential you merely hold — the
-  delegator is always the caller you authenticated as.
-
-**Pinning the next hop.** A delegator can name who is allowed to act
-for the token it is minting, by adding `may_act` to the request:
-
-```bash
-curl -s -X POST https://pam.example.com/v1/token \
-  -H "Authorization: Bearer $PLANNER_SVID" \
-  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
-  -d actor_token="$WORKER_SVID" \
-  -d may_act=spiffe://corp.example/ns/prod/sa/helper
-```
-
-The issued token carries an RFC 8693 §4.4 `may_act` claim, and the **next**
-exchange refuses any actor it does not name. PAMv2 has enforced that claim since
-delegation shipped and never issued it, so until now every minted token was
-unpinned past the first hop.
-
-- Repeat the parameter, or separate names with spaces or commas; at most **eight**
-  parties, all inside your trust domain, and never the token's own subject.
-- Omitting it leaves the token unpinned — the behaviour of every token minted
-  before this release, and still the default.
-- `may_act` is a **PAMv2 extension parameter**. RFC 8693 defines the claim, not a
-  request field for it, so no other implementation will accept the same request.
-- The pin is on the trail (`broker.token.exchanged … may_act:…`), so an
-  investigator can answer "who was this token allowed to be handed to" without
-  holding the token.
-
-`GET /v1/token/jwks` (needs `read_audit`) publishes the signing key, so an
-auditor holding a delegated token from the trail can confirm which key signed it.
-
-#### Agent identity lifecycle and the stop button
-
-Everything above governs what an agent may *do*. This governs the identity
-itself — how long it lives, whether anyone still uses it, and how you stop it at
-02:40 when it starts behaving badly.
-
-**Suspend, don't destroy.** `POST /v1/agents/{id}/disable` suspends an agent key:
-it stops authenticating immediately, and every parked call awaiting approval
-fails re-validation at decision time. `POST /v1/agents/{id}/enable` puts it back.
-Before this, the only lever was `DELETE` — which destroys the row an
-investigator wants to keep and silently invalidates whatever was parked. Suspend
-is reversible and loud (`agent.disable` / `agent.enable`); delete is still there
-when you mean it.
-
-**Quarantine covers the identity kind that has no row.** An agent authenticated
-by a SPIFFE **SVID** has no `agent_keys` row at all, so disable cannot reach it —
-its containment used to be "wait for the SVID to expire". `POST
-/v1/agents/quarantine` takes a **subject** and stops it everywhere:
-
-```bash
-# a static-key agent: the subject is its agent name
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/v1/agents/quarantine \
-  -d '{"subject":"deploy-bot","reason":"anomalous rotate_credential volume, ticket INC-4471"}'
-
-# an SVID agent: the subject is its full SPIFFE ID
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/v1/agents/quarantine \
-  -d '{"subject":"spiffe://corp.example/ns/prod/sa/planner","reason":"suspected prompt injection"}'
-
-curl -s -H "X-API-Key: $KEY" $PAM/v1/agents/quarantine            # who is quarantined
-curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/v1/agents/quarantine/7 # release
-```
-
-One list covers both identity kinds because an SVID agent's canonical name *is*
-its SPIFFE ID, and a quarantined subject is refused at the broker's front door
-(`agent.quarantine_refused`) **and** at approval time for anything already
-parked. A store failure while checking fails **closed** — a stop button that
-stops working when the database hiccups is not a stop button. All of this needs
-`manage_users`, like every other agent-key route, and appears on console menu
-**26** (options `5=Suspend` / `6=Resume`, `F7` for the quarantine list).
-
-**Quarantine follows delegation.** If an agent delegates — exchanging
-its token for a sub-agent's via `POST /v1/token` — the sub-agent presents its own
-subject, and the delegator appears only inside the token's `act` chain. **Every actor in the presented token's chain** is checked, at both the front
-door and the approval gate: quarantine the root and the sub-agents stop with it,
-in the same second. The refusal names which link stopped the call, so the trail
-is readable when the agent that went quiet is not the one you named:
-
-```
-agent.quarantine_refused  agent:"spiffe://corp.example/ns/prod/sa/worker"
-                          path:"/v1/tool-calls"
-                          subject:"spiffe://corp.example/ns/prod/sa/planner"
-```
-
-One thing this deliberately does not do: a **static** key's owner is a human
-username, and quarantining a person's name does not stop the agents they own.
-Stopping everything one human is accountable for is offboarding (below), which
-suspends each key individually and leaves that trail instead.
-
-**Expiry and dormancy.** `POST /v1/agents` accepts `expires_in_days` (absent or
-`0` = never expires, which is what every existing key stays). An expired key
-stops authenticating exactly as a suspended one does, and the expiry is carried
-on the identity so a parked call whose key expired in the meantime is refused at
-approval time too. Every successful authentication records **last use**, so the
-agent list answers the question a PAM should always be able to answer about a
-standing credential: *is anyone still using this?* An agent that has not called
-in months is a finding, not a footnote.
-
-**Offboarding cascades.** Deleting a human user now **suspends** every agent key
-they owned, audited per key as `agent.disable … reason:owner-offboarded`. It
-suspends rather than deletes for the same reason as above: the accountable human
-is gone, so the agent must stop — but the record must not. The
-cascade also **quarantines every SPIFFE identity** that person owned — an
-attested agent has no key to suspend, so quarantine is the stop it has.
-
-#### Who owns a SPIFFE agent
-
-An agent that authenticates with a SPIFFE SVID is admitted by your trust domain,
-not minted here, so PAMv2 had nowhere to record the human accountable for it.
-Two shipped controls read that owner, and both were silently inert for this
-identity kind:
-
-- **Four-eyes approval.** The broker refuses an approval from the human who owns
-  the calling agent. For an SVID the owner it compared was a SPIFFE ID, which can
-  never equal a username — so the refusal never fired, and the person operating
-  an agent could approve their own agent's privileged calls alone.
-- **The offboarding cascade** above, which had no key row to reach.
-
-Register the owner once per SPIFFE ID:
-
-```bash
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/v1/agents/identities \
-  -d '{"spiffe_id":"spiffe://corp.example/ns/prod/sa/planner",
-       "owner":"carol","note":"release planner"}'
-
-curl -s -H "X-API-Key: $KEY" $PAM/v1/agents/identities            # who owns what
-curl -s -XPOST -H "X-API-Key: $KEY" $PAM/v1/agents/identities/3/owner \
-  -d '{"owner":"dave"}'                                          # handover
-curl -s -XDELETE -H "X-API-Key: $KEY" $PAM/v1/agents/identities/3 # de-register
-```
-
-Console menu **26**, key **F8** (`PAMAGTOWN`). All four routes need
-`manage_users`, like the rest of the agent surface.
-
-**Register every identity in a delegation chain.** The gate resolves owners for
-the whole chain, because a call made by a sub-agent was requested, transitively,
-by whoever owns the agents it acts for.
-
-**Two fail-closed behaviours to plan for**, both new and both deliberate:
-
-- A SPIFFE identity with **no recorded owner** cannot have its parked calls
-  approved by anyone — the decision is refused (`agent-has-no-owner`) and the
-  call **stays parked**, so registering the owner unblocks it. If you run agents
-  on SVIDs, register owners *before* the first call needs approving.
-- If the registry cannot be read at all, the decision is refused too (503). An
-  unreadable table is not evidence that nobody owns the agent.
-
-**What this is not.** It is not enrollment and not attestation: recording an
-owner admits no workload and proves nothing about one. Any workload in your trust
-domain can still authenticate; this records who answers for the ones you named.
-
-**The inventory builds itself.** Recording an owner only helped for
-the identities you thought to type in — and any workload your trust domain
-vouches for can authenticate. So PAMv2 now records **every** SPIFFE identity
-that calls: the first sighting creates a row marked **seen** (no owner, audited
-once as `agent.identity_first_seen`), and every call after stamps its last-seen.
-The console list (menu 26 → F8) shows both states:
-
-- **seen** — a workload authenticated and nobody has claimed it. Its parked calls
-  cannot be approved by anyone, because four-eyes needs an owner.
-- **enrolled** — a human has taken responsibility for it. Setting an owner is
-  what enrolling *is*, so option **5** on a seen row (or `POST
-  /v1/agents/identities` naming the same SPIFFE ID) adopts it, keeping when it
-  was first seen.
-
-```bash
-curl -s -H "X-API-Key: $KEY" $PAM/v1/agents/identities   # who has called, and who owns them
-```
-
-**To require enrollment**, set `PAM_BROKER_REQUIRE_ENROLLED_SVID=true`: an
-identity nobody has claimed is refused at the door (`agent.not_enrolled`, the
-same 401 a bad bearer gets, so it learns nothing from the reply). The sighting is
-still recorded — you enrol *from* that list, so an identity that knocked and was
-turned away has to appear in it. Plan the order: enrol first, then turn the flag
-on. Static agent keys are unaffected; PAMv2 issued those itself.
-
-**What this is not.** Enrolling is not attestation. It admits no workload — your
-trust domain already decided that — and proves nothing about the process holding
-the SVID. Cryptographic workload attestation (SPIRE) stays external; see
-[EXTERNAL-INFRA-GAPS.md](EXTERNAL-INFRA-GAPS.md).
-
-##### Binding a delegated token to a key (proof of possession)
-
-A token the broker mints is, by default, a **bearer** credential: whoever holds
-the string is that sub-agent until it expires. If one leaks — a log line, a
-crashed process's environment, an over-broad container mount — the leak is the
-compromise. Binding removes that.
-
-Give the sub-agent a key pair (Ed25519, P-256 or RSA), compute the RFC 7638
-thumbprint of its **public** key, and pass it when you mint:
-
-```bash
-curl -s -X POST "$PAM/v1/token" \
-  -H "Authorization: Bearer $DELEGATOR_SVID" \
-  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
-  -d actor_token="$SUBAGENT_SVID" \
-  -d cnf_jkt="$SUBAGENT_JKT"
-```
-
-The issued token now carries `cnf: {"jkt": "…"}`, and **every call presenting it
-must also send a `DPoP` header** — a short JWT signed by the matching private
-key, naming this request's method (`htm`) and URI (`htu`), the SHA-256 of the
-token itself (`ath`), a fresh `iat` and a one-use `jti`. Any standard DPoP client
-library produces it; the shape is RFC 9449 §4.2. The token may be presented as
-`Authorization: DPoP <token>` or `Authorization: Bearer <token>` — PAMv2 reads
-the binding from the token, never from the header word.
-
-Three behaviours worth knowing before you turn this on:
-
-- **A bound token cannot delegate to an unbound one.** If the delegator's own
-  token carries a `cnf`, `cnf_jkt` is required on the next exchange. Otherwise
-  the constraint could be walked off at the next hop.
-- **A proof is single-use — per replica.** Headers are not secret, so a captured proof would
-  otherwise be replayable; the second use is refused.
-- **`PAM_BROKER_PUBLIC_URL` is not optional behind a proxy.** The proof is signed
-  over the URL the *client* used. If anything terminates TLS in front of PAMv2,
-  set it, or every bound agent is refused with `reason:proof-uri-mismatch`.
-
-**To require binding**, set `PAM_BROKER_REQUIRE_POP=true`: an SVID-authenticated
-agent whose token carries no `cnf` is refused (`agent.pop_denied`,
-`reason:token-not-key-bound`). Same ordering advice as enrollment — bind the
-tokens first, then set the flag. Unbound tokens are completely unaffected until
-you do, so upgrading changes nothing on its own.
-
-**What this is not.** The *delegator* names the key, and PAMv2 cannot check that
-the key belongs to the sub-agent rather than to the delegator itself. What you
-get is that a token lifted off the wire or out of a log is useless without the
-private key — theft, contained. Binding a credential to the process holding it is
-workload attestation, and stays SPIRE's job.
-
-Audit: `agent.pop_denied`, whose `reason:` names which check failed
-(`proof-header-missing`, `proof-replayed`, `proof-not-bound-to-this-token`,
-`proof-key-is-not-the-bound-key`, `proof-uri-mismatch`, `token-not-key-bound`, …).
-The caller is told only "invalid or missing agent credential" — the reason is for
-you, not for whoever is holding the token.
-
-Audit: `agent.identity_register` · `agent.identity_owner_set` ·
-`agent.identity_remove` · `agent.identity_first_seen` · `agent.identity_enrolled` ·
-`agent.not_enrolled` · `agent.quarantine_failed` (the cascade's failure record,
-the quarantine twin of `agent.disable.failed`).
-
-**Why this is its own phase.** Humans in PAMv2 get certification campaigns,
-checkout leases and revocation; agent identities held an immortal standing
-bearer credential that nothing reviewed, nothing expired and nothing could
-pause. EU AI Act
-Art. 14(4)(e) calls the missing control a "stop button"; CyberArk, Microsoft
-Entra Agent ID, BeyondTrust and Teleport all ship the lifecycle half.
-
-Audit: `agent.disable` · `agent.enable` · `agent.quarantine` ·
-`agent.quarantine_release` · `agent.quarantine_refused` (plus the existing
-`agent.create` / `agent.revoke`).
-
-#### Watching an agent run
-
-Quarantine is the stop button. This is how you see whether you need it.
-
-Three things changed in what the broker writes. First, the audit **action** now
-says how a tool call went — `broker.tool_call.executed`, `.denied`,
-`.pending_approval`, `.failed`, `.resumed` — instead of one flat
-`broker.tool_call` with the outcome buried in the detail text. If you have SIEM
-rules or saved audit filters keyed on the old flat name, **update them**: it is no
-longer written. In exchange, your SIEM finally sees a denied agent tool call as an
-OCSF **Detection Finding** rather than routine API activity (it was classified all
-along; nothing could emit the classified name, so the rule had never fired).
-
-Second, the risk engine now scores agents — see §9.7.
-
-Third, an agent run can be **reconstructed**. Encourage whoever writes your agents
-to send the two optional fields on `POST /v1/tool-calls`:
-
-```bash
-curl -s https://pam.example/v1/tool-calls -H "Authorization: Bearer $AGENT_TOKEN" \
-  -d '{"session_id":"run-2f9c","client":"claude-code/2.1 (some-model)",
-       "tool":"ssh_exec","args":{"target":"db-01","command":"systemctl status pg"}}'
-```
-
-`session_id` is the agent's own run/conversation id and `client` is what software
-and model is driving it. Both appear in the trail as `session:` and `client:`, and
-both are **declared by the caller and never verified** — PAMv2 records them so an
-investigator can group a run, and never consults them for a decision. Treat them
-as provenance, not evidence. Over MCP you do not send them: the protocol session
-is the run id and `clientInfo` from `initialize` is the client.
-
-You also get `jti:` on parked calls, which PAMv2 computes itself: it is the resume
-token's id, so the "parked for approval", "approved", and "the agent collected the
-result" events all name the same ticket. That last event is new to the
-hash-chained broker audit — the authoritative record used to end at the human's
-decision, which meant the moment a `reveal_credential` result actually left PAMv2
-was recorded only in the ordinary trail.
+**The old broker's chain.** What this server's own broker recorded stays readable, never written:
+`GET /v1/audit` lists it, `/v1/audit/verify` walks it, `/v1/audit/head` signs its head and
+`/v1/audit/jwks` publishes the keys (`read_audit`), until PAMv2's Phase 6 makes the trails one.
+Its agent keys moved into the agent broker's on its first start; what an operator had to do for
+that, and for the old policy file and SPIFFE identities, is in the
+[upgrade note](../deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way).
 
 #### Application-secrets API (Tier-4)
 
@@ -4663,7 +4148,7 @@ curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/verify
 
 Keep the key outside the database (a secret manager / env), so an attacker who
 compromises only the database cannot recompute a forged chain. This is the same
-keyed-HMAC scheme the AI-agent broker's audit chain uses, extended to the primary
+keyed-HMAC scheme the agent brokers' audit chains use, extended to the primary
 trail. Enabling it is non-breaking — pre-existing rows stay unchained and are
 skipped by the verifier; only events appended after you set the key are chained.
 
@@ -5981,73 +5466,12 @@ curl -sX POST https://pam.example/api/campaigns/1/items/8/decision \
 curl -sX POST https://pam.example/api/campaigns/1/close -H "X-API-Key: $PAM_API_KEY"
 ```
 
-#### Non-human identities are reviewed too
+#### Non-human identities
 
-AI-agent identities hold brokered access to the same estate as people, so a campaign
-covers them too. The one place an agent did appear (a target grant naming it) is stored with subject type
-`user`, so it was reviewed as though it were a person.
-
-Each agent identity is now its own item, of kind `agent_key` or
-`agent_identity`, with subject type `agent`. The item carries what makes the
-question answerable: the owner, the lifecycle state (active / suspended /
-expired, or enrolled / seen for an attested identity) and the dormancy signal —
-*last used* for a key, *last seen* for an SVID. An agent nobody has called in
-four months, owned by somebody who left, is exactly what this review is for.
-
-Safe-scoped campaigns skip agents: an agent is not a member of a safe, and
-padding a safe review with unrelated rows is how a review stops being finished.
-
-**Posture now covers agents too.** Device posture has been
-re-checked on every human connect and every authenticated REST call; the AI-agent path was not covered, so an agent container reached the broker
-on a bearer token alone while an operator's laptop had to prove its health.
-Set `PAM_BROKER_POSTURE_REQUIRED=true` (with `PAM_POSTURE_ATTEST_URL` already
-configured) and each brokered call attests the calling agent as well.
-
-Three things to know before turning it on:
-
-- **Your webhook will be asked about names it has never seen.** That is why this
-  is a separate knob: an existing posture integration answers about laptops, and
-  agent identities — an agent-key name, or a full SPIFFE ID — are new subjects to
-  it. The request body now carries `{"user": "<name>", "kind": "user"|"agent"}`,
-  so a receiver can branch instead of guessing; `user` keeps its name, so an
-  existing webhook that ignores unknown fields behaves exactly as before.
-- **It costs a webhook call per brokered call.** The check runs last among the
-  admission gates, so a quarantined or unenrolled identity is refused locally and
-  never reaches your EDR system — but a healthy, busy agent will generate real
-  traffic. Size for it, or scope the agents you enable it for by keeping the
-  knob off in that deployment.
-- **What it proves is narrower than it looks.** For a laptop your EDR system
-  knows the device. For a workload, the webhook is answering about a *name*
-  PAMv2 verified cryptographically — not about the process holding the
-  credential. Binding a credential to its process is workload attestation
-  (SPIRE), which stays external. Read an agent posture answer as "the fleet
-  manager believes this identity's workload is healthy", never as proof that the
-  caller is that workload.
-
-A refusal is audited `agent.posture_denied … reason:posture-check-failed` and
-returns the same 401 a bad bearer gets — the agent learns nothing from the reply.
-
-**Four-eyes says when it could not check.** The refusal is
-`owner == approver`, so an owner nobody holds — `caro1`, or `platform-team` —
-can never match, and the real owner can approve their own agent's call. PAMv2
-does not guess: the decision proceeds and the trail records
-`broker.approval.four_eyes_unverified` naming the owner. Set
-`PAM_BROKER_REQUIRE_KNOWN_OWNER=true` and that decision is refused instead (the
-call stays parked, so correcting the owner unblocks it). Turn it on only after
-checking the flags below, or approvals for team-owned agents will start failing.
-
-**An owner nobody can offboard is flagged.** An owner is free text on both
-identity kinds, and the offboarding cascade matches it as a username *string* —
-so `caro1` instead of `carol` means deleting that human will never suspend the
-agent, while the row still reads as though somebody were accountable. PAMv2 does
-not refuse an owner it does not recognise (a team address or a service account is
-a legitimate answer), so it reports one instead: `owner_known` on
-`GET /v1/agents` and `GET /v1/agents/identities`, a red owner with a `?` on
-console menus 26 and F8, and a WARNING inside the campaign item where a reviewer
-is already asking the question. The check is **exact-case**, because every owner
-lookup in PAMv2 is: an agent owned by `Carol` while the user is `carol` is
-flagged, and it is right to flag it — deleting `carol` would not suspend that
-agent.
+AI agents are the agent broker's since PAMv2's Phase 5, which reviews them in its own access
+reviews (its console, main menu **43**). A campaign here covers people's grants and safe
+membership. A campaign item an earlier campaign took for an agent key or identity cannot be
+revoked here any more: the refusal names the agent, to be suspended in the agent broker.
 
 #### Scope it, or nobody finishes it
 
@@ -6304,9 +5728,7 @@ one your team learns to scroll past. Off-hours remains a human signal.
 
 **A vault sweep.** Every other signal is about what an actor did
 *through* PAMv2. `vault_sweep` is about what left it: the number of **distinct
-credentials** whose secret was handed to the actor as data in the window — a
-reveal (from the API, the console, the browser extension or an AI agent's
-`reveal_credential`), a checkout, or the one-time code of
+credentials** whose secret was handed to the actor as data in the window — a reveal (from the API, the console or the browser extension), a checkout, or the one-time code of
 a TOTP credential, which is the second factor of the account it protects. Past the limit, each further credential
 scores fifteen points:
 
@@ -6572,12 +5994,6 @@ whole answer at once:
 |---|---|
 | `no_usable_capability` | holds none of `connect` / `reveal_secret` / `call_tool`, so no grant it holds can be acted on — an **auditor** is the ordinary case |
 | `deactivated` | a local user with `active=false` (SCIM deprovisioning); its token no longer resolves |
-| `key_disabled` | a static agent key revoked or suspended — what a certification campaign's revoke does to one |
-| `key_expired` | a static agent key past its `expires_at` |
-| `quarantined` | the identity is under the agent stop-switch; checked for **every** agent subject, including one no registry lists |
-| `not_enrolled` | an attested identity PAMv2 recorded on sight that nobody has claimed — **only when `PAM_BROKER_REQUIRE_ENROLLED_SVID` is on**, because with it off (the default) an unclaimed identity authenticates perfectly well and reaches every ungated target |
-| `budget_zero` | an agent key with an explicit per-day budget of **0** — a deliberate hard stop of no brokered calls at all, not an unset budget |
-| `quarantine_unknown` | the quarantine table could not be read, so whether this agent is stopped is unknown — reported rather than swallowed, because an empty `blocked` means "nothing stops this subject" |
 
 The targets and the total do not change when `blocked` is non-empty. That is
 deliberate: a suspended account's grants are still grants and come back the
@@ -6585,21 +6001,19 @@ moment somebody flips it on, which is exactly why they are worth reviewing. But
 "reaches 40 targets" and "would reach 40 targets if it could log in" are
 different findings, and an empty `blocked` is what tells them apart.
 
-From the console: menu **31**, or option `5` on a row in the user list (menu 8)
-and option `8` on a row in the AI-agent key list (menu 26). Each query is audited
-`access.reach_query`, with the blocked reasons in the detail.
+From the console: menu **31**, or option `5` on a row in the user list (menu 8).
+For an agent (`kind=agent`) it answers what this server's grants let the agent reach
+through the agent broker's door to this server, where only a grant reaches, never a
+target nothing gates; the agent's key, owner and whether it is stopped are the agent
+broker's. Each query is audited `access.reach_query`, with the blocked reasons in the
+detail.
 
 Two things it deliberately does **not** do:
 
-- **An agent nobody has enrolled is answered, not refused.** A SPIFFE ID in no
-  registry comes back with `"known": false` and the targets nothing gates —
-  because "any workload in the trust domain reaches these" is exactly the finding
-  worth having. Claim the identity (menu 26 → F8) to make it reviewable, and see
-  `PAM_BROKER_REQUIRE_ENROLLED_SVID` to make claiming mandatory.
 - **A directory-authenticated identity (AD/LDAP/Entra/OIDC/SAML) returns 404.**
   Its roles are decided by group mapping at login, so PAMv2 has nothing to
   evaluate between logins; answering with the built-in defaults would be
-  inventing an identity. Local users and agent identities are reviewable this way.
+  inventing an identity. Local users and agents are reviewable this way.
 
 What you get is **standing** reachability: what the grant model admits. A connect
 attempt still passes the gates that can only narrow it — an access request's
@@ -6663,6 +6077,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 4: this server's own broker gave way to the agent broker; §7.5's agent section, the settings, campaigns and the access review say so. |
 | 2026-12-07 | Phase 5, step 3: the agent broker reaches this server's targets through its agent gates. |
 | 2026-12-07 | Phase 5, step 2: `PAM_POLICY_FILE` runs the agent broker in this server; `PAM_AGENT_BROKER_LISTEN_ADDR`. |
 | 2026-12-07 | Phase 4, step 4: `PAM_AGENT_BROKER_URL` and main menu 43. |

@@ -12,6 +12,36 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5, step 4: the server's own broker gives way (2026-12-07)
+
+**Removed**
+
+- The server's own, smaller AI-agent broker: its policy engine, its MCP and REST doors (`/mcp`,
+  `/v1/tool-calls`), approvals (`/v1/approvals`), agent keys and SPIFFE identities
+  (`/v1/agents`), quarantine, budgets and token exchange (`/v1/token`), console menus 20, 26
+  and 27, and the packages `internal/broker`, `internal/policy`, `internal/agentid` and
+  `internal/mcp`. The agent broker serves AI agents, in `pam-server`'s process when
+  `PAM_POLICY_FILE` is set.
+- The tools only it had: `reveal_credential` (an agent never sees a secret),
+  `rotate_credential` (rotation is an administrator's act) and `list_credentials` over the
+  server's inventory.
+- Every `PAM_BROKER_*` setting but the old chain's three keys: set, it refuses the start,
+  naming itself.
+
+**Changed**
+
+- Its agent keys join the agent broker's on that program's first start (migration
+  `broker/0055`), so an agent keeps its token. A key stopped there (quarantined, or with a
+  budget of zero) moves disabled; a key the agent broker would not have made stops the move,
+  naming it.
+- In `pam-server` the agent broker's `list_targets` also names the server's targets granted to
+  the agent, marked `inventory: server`.
+- The chain the server's own broker wrote stays readable and verifiable (`GET /v1/audit`,
+  `/verify`, `/head`, `/jwks`) until Phase 6.
+- The risk catalog's remediations for an agent point at the agent broker's console (menu 43).
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-5-step-4-the-servers-own-broker-gives-way).
+
 ### Phase 5, step 3: the agent broker reaches the server's targets through its door (2026-12-07)
 
 **Added**
@@ -24,8 +54,6 @@ kept as it was written:
   policy, approvals and chain. A person's approval of the call stands in for an access request.
   Only a grant that names the agent or the agent role reaches a server target; a name both
   inventories hold is refused.
-
-
 
 ### Phase 5, step 2: `pam-server` serves the agent broker (2026-12-07)
 

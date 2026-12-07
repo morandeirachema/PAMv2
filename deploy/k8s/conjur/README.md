@@ -91,19 +91,13 @@ a rotation at all. See [Rotating without a restart](#rotating-without-a-restart)
    unset DB_URL BREAK_GLASS_KEY
    ```
 
-   The AI-agent broker's two audit-chain keys are **optional**, and leaving them
-   out is the default: PAMv2 generates each once and holds it in shared custody,
-   sealed by the KEK. Set them in Conjur only to hold the keys yourself, and
-   only **before the broker first runs**. On a cluster that already runs it, a
-   `pamv1/broker-audit-key` that differs from the custody key stops the server
-   (it refuses to fork the audit chain), and a new sign seed rotates the head
-   signer, so earlier checkpoints verify only through
-   `PAM_BROKER_AUDIT_SIGN_PREV`:
-
-   ```bash
-   openssl rand -base64 32 | conjur variable set -i pamv1/broker-audit-key       -f -
-   openssl rand -base64 32 | conjur variable set -i pamv1/broker-audit-sign-seed -f -
-   ```
+   The two audit-chain keys belong to the server's own AI-agent broker, which gave way to
+   the agent broker in PAMv2's Phase 5: they only read the chain it wrote, which stays
+   verifiable until Phase 6. Leave them out, the default, unless you held them in Conjur
+   before: PAMv2 keeps each in shared custody, sealed by the KEK. A
+   `pamv1/broker-audit-key` that differs from the custody key stops the server (it refuses
+   to read the chain under another key), and a rotated sign seed verifies earlier
+   checkpoints only through `PAM_BROKER_AUDIT_SIGN_PREV`.
 
 2. Point pam-server at Conjur and pick an authenticator:
 

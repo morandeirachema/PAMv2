@@ -96,7 +96,7 @@ PAM_APPROVAL_WINDOW_MIN=60        # an approval is valid for 60 minutes
 - **Roles:** the `approver` role (and `admin`) hold `CapApprove`. Requesters need
   `CapConnect` (`user`/`admin`).
 - **Enforced everywhere:** the SSH proxy, the **PostgreSQL proxy**, WinRM, RDP,
-  **credential reveal**, **checkout** and the **AI-agent broker's tool calls** all
+  **credential reveal**, **checkout** and an **AI agent's tool calls** (through the agent broker's door) all
   check for an active approval before brokering, through one shared gate. A
   one-time approval (`PAM_ACCESS_ONE_TIME`) is **consumed** by the first use it
   admits — audited `access.consumed` — not merely checked.

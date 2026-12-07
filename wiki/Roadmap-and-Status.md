@@ -11,10 +11,10 @@ and reach a release with the next tag.
 
 | What you can rely on | What is not there yet |
 |---|---|
-| Both programs build from one repository and one Go module | One program: they are still two |
-| One CI runs both test suites, both images and both sets of manifests | Shared tables, sign-in or audit trail |
+| Both programs build from one repository and one Go module | One program: they are still two, though `pam-server` can run the agent broker in its process |
+| One CI runs both test suites, both images and both sets of manifests | One inventory (Phase 5's last step) or one audit trail (Phase 6) |
 | Both programs seal their secrets with one vault and the same key providers | |
-| Both programs can run against one PostgreSQL database, each in its own schema | |
+| Both programs can run against one PostgreSQL database, each in its own schema, with one table of people and one sign-in | |
 | One tag releases both programs, signed and attested: v0.1.0 | A release that is not a pre-release: PAMv2 is alpha until Phase 7 |
 | Each program does everything it did before the merge | |
 | Both git histories and all 159 predecessor release tags are preserved | |
@@ -32,10 +32,10 @@ Every phase leaves both programs working, and ships with its tests and its deplo
 |---|---|---|
 | 0 | **One repository.** Both histories, one Go module, one CI, one set of product documents | ✅ Shipped |
 | 1 | **One name, first release.** Images, chart and binaries named for PAMv2; a signed release of both programs, v0.1.0 | ✅ Shipped |
-| 2 | **One vault.** The agent broker adopts the server's envelope encryption and its key providers | Planned |
-| 3 | **One store.** One PostgreSQL schema and one migration history | Planned |
-| 4 | **One identity.** One set of users, roles and sign-in for both programs | Planned |
-| 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | Planned |
+| 2 | **One vault.** The agent broker adopts the server's envelope encryption and its key providers | ✅ Shipped |
+| 3 | **One store.** One PostgreSQL database and one migration history | ✅ Shipped |
+| 4 | **One identity.** One set of users, roles and sign-in for both programs | ✅ Shipped |
+| 5 | **One agent broker.** The server's smaller broker gives way to the agent broker's | Planned: four of its five steps are on `main` |
 | 6 | **One audit trail.** One hash-chained record, one OCSF mapping, one stream to a SIEM | Planned |
 | 7 | **One program.** One console, one configuration, one binary | Planned |
 

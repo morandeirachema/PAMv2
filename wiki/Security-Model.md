@@ -94,7 +94,7 @@ continuing without it.
 - **Threat models**: the [agent threat model](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/docs/AGENT-THREAT-MODEL.md)
   maps the OWASP LLM Top 10, MITRE ATLAS and MCP-specific threats to controls, each with the
   phase that built it. The server has [its own](https://github.com/morandeirachema/PAMv2/blob/main/docs/AGENT-THREAT-MODEL.md)
-  for its built-in broker, which names the test that proves each control.
+  for its agent door: what it still decides for an agent the agent broker brings.
 - **Tests that exercise the real path.** The SSH tests run against an in-process SSH server
   that accepts only the vaulted password, so a passing test proves the client never had it.
 - **CI on every change**: formatting, `go vet`, `staticcheck`, `govulncheck`, `gosec`, the race
