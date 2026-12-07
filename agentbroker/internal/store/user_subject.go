@@ -73,6 +73,12 @@ type UserSubjectStore interface {
 	UserBySubject(ctx context.Context, issuer, subject string) (*User, error)
 	// ListUserSubjects returns every binding, ordered by id.
 	ListUserSubjects(ctx context.Context) ([]UserSubject, error)
+	// SignedInAs names the person the server's single sign-on pinned to
+	// (issuer, subject), the latest if a renamed account holds more than one,
+	// or ErrNotFound (PAMv2's Phase 4). The server verified the provider's ID
+	// token, which is the proof this program's own sign-in asks for; a store
+	// without the server's record has none.
+	SignedInAs(ctx context.Context, issuer, subject string) (string, error)
 	// ProveUserSubject binds (issuer, subject) to user userID as proven at
 	// `at`, in one step (Phase 52): a new binding, the same human's binding
 	// proven, or another human's stated binding replaced. Another human's

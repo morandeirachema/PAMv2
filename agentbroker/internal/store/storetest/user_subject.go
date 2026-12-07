@@ -156,4 +156,9 @@ func testUserSubject(t *testing.T, st store.Store) {
 	if got, _ := st.GetDelegation(ctx, plain.ID); got == nil || got.SessionUserIssuer != "" || got.SessionUser != "" {
 		t.Fatalf("a delegation without a user: %+v", got)
 	}
+	// Nobody signed in to the server with a subject nobody holds (PAMv2's
+	// Phase 4); the store tests of the server's own record are its own.
+	if name, err := st.SignedInAs(ctx, "https://nobody.example", "00u-nobody"); err != store.ErrNotFound || name != "" {
+		t.Fatalf("a subject nobody signed in with: %q %v", name, err)
+	}
 }

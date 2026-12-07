@@ -88,6 +88,10 @@ type ApprovalStore interface {
 	// an approval flow cannot be wired without the half of four-eyes that
 	// needs it.
 	UserBySubject(ctx context.Context, issuer, subject string) (*store.User, error)
+	// SignedInAs is who signed in to the server with that subject (PAMv2's
+	// Phase 4): the person behind a session when nobody is bound here, a
+	// person of a directory included, who has no row to bind.
+	SignedInAs(ctx context.Context, issuer, subject string) (string, error)
 	// ProvenAt is when a human last proved a binding at an issuer, or
 	// ErrNotFound (Phase 52): what an issuer that requires proven approvers
 	// asks of whoever decides its users' calls.
@@ -400,8 +404,9 @@ func (b *Broker) PendingApprovals(ctx context.Context) ([]PendingApproval, error
 
 // SessionAccount names the PAMvMCP human bound to the user behind a parked
 // call (Phase 50): the username whose (issuer, subject) binding matches the
-// session's user, or "" when the call has no user, the row carries no issuer
-// (it predates the binding) or nobody is bound. It is the one resolution the
+// session's user, else (PAMv2's Phase 4) the name the server's single sign-on
+// pinned to that subject, or "" when the call has no user, the row carries no
+// issuer (it predates the binding) or nobody is bound or signed in with it. It is the one resolution the
 // decision, the queue, the card and the decision links share, so they cannot
 // disagree on who a call was made for. An error is the store's: the caller
 // must not read it as "nobody".
@@ -412,11 +417,21 @@ func (b *Broker) SessionAccount(ctx context.Context, p *store.ParkedCall) (strin
 	u, err := b.approvals.UserBySubject(ctx, p.SessionUserIssuer, p.SessionUser)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return "", err
+	default:
+		return u.Username, nil
+	}
+	// Nobody is bound here: whoever signed in to the server with that subject
+	// (PAMv2's Phase 4), who may be a person of a directory with no row.
+	name, err := b.approvals.SignedInAs(ctx, p.SessionUserIssuer, p.SessionUser)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		return "", nil
 	case err != nil:
 		return "", err
 	}
-	return u.Username, nil
+	return name, nil
 }
 
 // Excluded reports whether name may not be the second pair of eyes on the

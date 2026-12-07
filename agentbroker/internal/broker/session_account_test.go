@@ -187,3 +187,70 @@ func TestParkedIdentityKeepsTheIssuer(t *testing.T) {
 		t.Fatalf("an agent on its own: %+v", id)
 	}
 }
+
+// signedIn is an approval store that also holds the server's record of single
+// sign-on subjects: who signed in to the server with which (issuer, subject).
+type signedIn struct {
+	*memstore.Memstore
+	who map[[2]string]string
+}
+
+func (s *signedIn) SignedInAs(_ context.Context, issuer, subject string) (string, error) {
+	if n, ok := s.who[[2]string{issuer, subject}]; ok {
+		return n, nil
+	}
+	return "", store.ErrNotFound
+}
+
+// TestTheServersSignInsNameWhoIsBehindASession (PAMv2's Phase 4): when nobody
+// is bound here to a session's (issuer, subject), the person who signed in to
+// the server with it is the one behind the call, a person of a directory
+// included, who has no row to bind, and four-eyes refuses them the decision.
+// A binding here still comes first, and another issuer's subject is another
+// person's.
+func TestTheServersSignInsNameWhoIsBehindASession(t *testing.T) {
+	ctx := context.Background()
+	b, tool, ms := newApprovalBroker(t)
+	const idp = "https://idp.example"
+	st := &signedIn{Memstore: ms, who: map[[2]string]string{{idp, "00u-dana"}: "dana"}}
+	b.WithApproval(st, testSealer(t), time.Hour)
+	park := func(issuer, sub string) string {
+		t.Helper()
+		id := &agentid.Identity{AgentName: "bot", OnBehalfOf: "alice", KeyID: 1, User: sub, UserIssuer: issuer}
+		out := b.ProcessCall(ctx, id, Call{Tool: "echo", Args: Args{"target": "db"}, SessionID: "run-" + sub + issuer})
+		if out.Status != StatusPendingApproval {
+			t.Fatalf("%+v", out)
+		}
+		return out.CallID
+	}
+	dana := Approver{Name: "dana", Groups: []string{"approver", "sre"}}
+
+	callID := park(idp, "00u-dana")
+	if account, err := b.SessionAccount(ctx, mustParked(t, st.Memstore, callID)); err != nil || account != "dana" {
+		t.Fatalf("the person who signed in with the subject: %q %v", account, err)
+	}
+	if _, err := b.Decide(ctx, callID, dana, true, ""); !errors.Is(err, ErrFourEyes) {
+		t.Fatalf("dana approving the call made for her: %v", err)
+	}
+	if tool.ran != 0 {
+		t.Fatal("the call ran")
+	}
+
+	// The same subject from another issuer is another person's.
+	other := park("https://other.example", "00u-dana")
+	if account, err := b.SessionAccount(ctx, mustParked(t, st.Memstore, other)); err != nil || account != "" {
+		t.Fatalf("another issuer's subject: %q %v", account, err)
+	}
+
+	// A binding here comes first.
+	eve := &store.User{Username: "eve", Role: "approver", TokenHash: "te"}
+	if err := ms.CreateUser(ctx, eve); err != nil {
+		t.Fatal(err)
+	}
+	if err := ms.BindUserSubject(ctx, &store.UserSubject{UserID: eve.ID, Issuer: idp, Subject: "00u-dana", CreatedBy: "root"}); err != nil {
+		t.Fatal(err)
+	}
+	if account, err := b.SessionAccount(ctx, mustParked(t, st.Memstore, callID)); err != nil || account != "eve" {
+		t.Fatalf("a binding here: %q %v", account, err)
+	}
+}

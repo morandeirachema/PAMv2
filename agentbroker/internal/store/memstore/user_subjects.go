@@ -43,6 +43,12 @@ func (m *Memstore) UnbindUserSubject(_ context.Context, userID, id int64) error 
 	return nil
 }
 
+// SignedInAs finds no one: the in-memory store holds no record of the
+// server's sign-ins.
+func (m *Memstore) SignedInAs(context.Context, string, string) (string, error) {
+	return "", store.ErrNotFound
+}
+
 func (m *Memstore) UserBySubject(_ context.Context, issuer, subject string) (*store.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
