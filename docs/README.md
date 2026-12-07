@@ -2,9 +2,7 @@
 
 > Last updated: 2026-12-07 · Reflects: PAMv2 v0.1.0.
 
-> ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: its [roadmap](../ROADMAP.md) is still
-> merging the server and the agent broker, nobody outside the project has audited either, and
-> it is not production-ready.
+> ⚠️ **Alpha · for learning purposes.** PAMv2 is alpha: nobody outside the project has audited it, and it is not production-ready.
 
 **New here?** Read the [README](../README.md), then take the [wiki's guided tour](https://github.com/morandeirachema/PAMv2/wiki).
 Come back to this page when you need a reference document.
@@ -179,7 +177,7 @@ Keep the set reading as one product:
 1. **H1** is `# PAMv2 — <Title>`, or `# PAMv2 server — <Title>` / `# PAMv2 agent broker — <Title>` for one half's documents (em-dash separator, one per file).
 2. **Status header**, a blockquote right under the H1: `> Last updated: YYYY-MM-DD · Reflects: PAMv2 vX.Y.Z.`, the newest release in [CHANGELOG.md](../CHANGELOG.md) (ISO dates; `go test ./internal/releasedocs` holds it).
 3. **Living-document note** (a blockquote) for any doc that tracks code — either `> **Living document.** Update when <trigger> changes.` or the newer `> 🟢 **Living document** — updated in the same change as the code`. Generated docs say `> **Do not edit by hand.**` instead.
-4. **Maturity banner** (`> ⚠️ **Alpha · for learning purposes.** …`; PAMv2 is alpha until its roadmap has merged the two programs) on any doc a newcomer might land on first — the guides, the compliance and deployment docs, this hub. Reference docs read in context (the architecture pair, CODE-GUIDE, SECURITY-GAPS) do not repeat it. Keep the wording in step with the [README](SERVER.md); the two disagreeing is worse than neither carrying it.
+4. **Maturity banner** (`> ⚠️ **Alpha · for learning purposes.** …`; PAMv2 is alpha until the maintainer says otherwise; its roadmap's last phase merged the two programs) on any doc a newcomer might land on first — the guides, the compliance and deployment docs, this hub. Reference docs read in context (the architecture pair, CODE-GUIDE, SECURITY-GAPS) do not repeat it. Keep the wording in step with the [README](SERVER.md); the two disagreeing is worse than neither carrying it.
 5. **Change-log table** at the foot of any doc that evolves — `| Date | Change |`, newest first, ISO dates. Bump the `Last updated` line to the newest change-log date.
 6. **Diagrams are [Mermaid](https://mermaid.js.org/), never ASCII** (repo hard rule); wrap wide diagrams so they scroll, not the page.
 7. **Cross-links are relative paths**: bare `FILE.md` for siblings here, `history/…` for the predecessors' records, `../ROADMAP.md` / `../README.md` for PAMv2's own, `../deploy/…` for code; deep-link a section with `#anchor`. No absolute GitHub URLs for in-repo files, with one exception: a wiki page (`wiki/*.md`) is served from another address, so it links into the repository by full address and to another page by its bare name. `TestMarkdownLinksResolve` follows all of them.

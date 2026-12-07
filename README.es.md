@@ -48,13 +48,12 @@ español.
 - **De dónde viene.** PAMv2 es la fusión de dos proyectos del mismo mantenedor: PAMv1, un PAM
   general para personas, y PAMvMCP, un PAM solo para agentes de IA. Las dos historias están
   completas en este repositorio.
-- **Estado.** La fase 6 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
+- **Estado.** La fase 7 de 7 está publicada ([hoja de ruta](ROADMAP.md)): un repositorio, un
   módulo de Go, una CI, un nombre, una bóveda, una base de datos, una identidad, un bróker de
-  agentes, una auditoría. La última versión es la v0.1.0, los dos programas desde una sola
+  agentes, una auditoría, un programa. La última versión es la v0.1.0, los dos programas desde una sola
   etiqueta, firmados y atestiguados ([changelog](CHANGELOG.md)); las fases 2 a 6 llegan a una
-  versión con la próxima etiqueta. La fase 7 los convierte en un solo programa: desde su cuarto
-  paso `pam-server` es el único binario, y ejecuta el bróker de agentes en su proceso cuando se
-  le da el archivo de política del bróker.
+  versión con la próxima etiqueta. `pam-server` es el único binario, y ejecuta el bróker de
+  agentes en su proceso cuando se le da el archivo de política del bróker.
 - **Pruébalo.** Arranca en un minuto y sin base de datos: mira
   [Inicio rápido](#inicio-rápido).
 - **Sigue leyendo.** La [wiki](https://github.com/morandeirachema/PAMv2/wiki) para una visita
@@ -156,7 +155,8 @@ Detalles: **[el bróker de agentes](docs/AGENT-BROKER.md)**.
 
 Para que nadie lo dé por hecho:
 
-- La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Es también la última
+- La v0.1.0 es una versión preliminar, y PAMv2 es alfa: la fusión está hecha, y salir de alfa es
+  decisión del mantenedor. La v0.1.0 es también la última
   versión con `pam-broker` y su imagen; un despliegue que los usa, o uno hecho con los nombres
   de los predecesores, se traslada como explica [deploy/UPGRADING.md](deploy/UPGRADING.md).
 - El bróker de agentes propio del servidor, más pequeño y anterior a la fusión, ya no existe:
@@ -264,7 +264,7 @@ Cada fase funciona de principio a fin: se ejecuta, pasa sus pruebas y se desplie
 | 4 | **Una identidad.** Los mismos usuarios, roles e inicio de sesión para los dos programas | ✅ |
 | 5 | **Un bróker de agentes.** El bróker pequeño del servidor deja paso al del bróker de agentes | ✅ |
 | 6 | **Una auditoría.** Un registro encadenado, un mapeo OCSF, un envío a un SIEM | ✅ |
-| 7 | **Un programa.** Una consola, una configuración, un binario; `agentbroker/` desaparece | Planificada |
+| 7 | **Un programa.** Una consola, una configuración, un binario; `agentbroker/` desaparece | ✅ |
 
 El plan completo, y lo que cada predecesor dejó abierto, está en **[ROADMAP.md](ROADMAP.md)**.
 
