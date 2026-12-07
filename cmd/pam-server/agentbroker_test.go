@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/program"
+	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/api"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"github.com/morandeirachema/pamv2/internal/auth"
@@ -80,6 +81,13 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	signers := api.TrailSigners(oneTrail, srvStore, v)
+	// The one SIEM stream, from the server's settings (PAMv2's Phase 6), which
+	// the agent broker answers for and does not run twice.
+	stream, err := oneStream(context.Background(), &config.Config{AuditForwardAddr: "127.0.0.1:9", AuditForwardProto: "udp", AuditForwardIntervalSec: 10},
+		nil, srvStore, alert.Noop{}, discardLogger())
+	if err != nil || stream == nil {
+		t.Fatalf("the one stream: %v", err)
+	}
 	handler, err := api.New(srvStore, v, resolver, nil, api.Options{AuditTrail: oneTrail, AuditSigners: signers})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +96,7 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- program.Run(ctx, agentCfg, program.Options{Version: "test", ListenAddr: addr, Log: discardLogger(),
-			ServerDoor: handler.AgentDoor(), Inventory: srvStore, Trail: signers})
+			ServerDoor: handler.AgentDoor(), Inventory: srvStore, Trail: signers, SIEM: stream})
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -150,6 +158,22 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	_ = vresp.Body.Close()
 	if err != nil || vresp.StatusCode != http.StatusOK || !verified.OK || len(verified.Before) == 0 {
 		t.Fatalf("the agent broker's verify over the one trail: %d %+v %v", vresp.StatusCode, verified, err)
+	}
+	sreq, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/siem/status", nil)
+	sreq.Header.Set("X-API-Key", "bootstrap-key-0123456789")
+	sresp, err := http.DefaultClient.Do(sreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status struct {
+		Enabled bool   `json:"enabled"`
+		Sink    string `json:"sink"`
+		Target  string `json:"target"`
+	}
+	err = json.NewDecoder(sresp.Body).Decode(&status)
+	_ = sresp.Body.Close()
+	if err != nil || !status.Enabled || status.Sink != "syslog" || status.Target != "udp://127.0.0.1:9" {
+		t.Fatalf("the agent broker's SIEM status is not the one stream's: %+v %v", status, err)
 	}
 	cancel()
 	select {

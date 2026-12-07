@@ -17,6 +17,25 @@ import (
 // cannot: an unreadable CA bundle or token file. Fail loud, at start; once
 // running, a SIEM that is down only stops the cursor.
 func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier, version string) (*siem.Exporter, error) {
+	sink, err := SIEMSink(cfg, version)
+	if err != nil {
+		return nil, err
+	}
+	return siem.New(st, siem.Config{
+		Sink:     sink,
+		Product:  "pamvmcp " + version,
+		Batch:    cfg.SIEMBatch,
+		Interval: cfg.SIEMInterval,
+		Timeout:  cfg.SIEMTimeout,
+		LagAlert: cfg.SIEMLagAlert,
+		Alerts:   alerts,
+	})
+}
+
+// SIEMSink is the sink the agent broker's settings name (PAM_SIEM_URL or
+// PAM_SIEM_SYSLOG): pam-server builds the one stream on it when they are the
+// ones set (PAMv2's Phase 6).
+func SIEMSink(cfg *config.Config, version string) (siem.Sink, error) {
 	var pool *x509.CertPool
 	if cfg.SIEMCA != "" {
 		pem, err := os.ReadFile(cfg.SIEMCA) // #nosec G304 -- operator-configured CA bundle
@@ -44,13 +63,5 @@ func siemExporter(cfg *config.Config, st store.Store, alerts alert.Notifier, ver
 		}
 		sink = s
 	}
-	return siem.New(st, siem.Config{
-		Sink:     sink,
-		Product:  "pamvmcp " + version,
-		Batch:    cfg.SIEMBatch,
-		Interval: cfg.SIEMInterval,
-		Timeout:  cfg.SIEMTimeout,
-		LagAlert: cfg.SIEMLagAlert,
-		Alerts:   alerts,
-	})
+	return sink, nil
 }
