@@ -12,6 +12,38 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 4: one identity (2026-12-07)
+
+One set of people, roles and ways to sign in for both programs; the steps below record how. An
+existing deployment of the agent broker merges its people once, with consent:
+[deploy/UPGRADING.md](deploy/UPGRADING.md#phase-4-step-3-one-table-of-people).
+
+### Phase 4, step 5: the server's sign-ins are proofs here (2026-12-07)
+
+**Changed**
+
+- The agent broker reads the server's record of single sign-on subjects: when nobody is bound
+  here to the subject a call was made for, the person who signed in to the server with it is the
+  one behind the call, and four-eyes refuses them the decision. A person of a directory, who has
+  no row to bind a subject to and can decide calls here since step 3, is covered by it. A
+  binding made here still comes first.
+- An issuer whose calls only a proven approver may decide (`signin: {approvers: proven}`) counts
+  a sign-in to the server through that provider as the proof.
+
+
+
+### Phase 4, step 4: sign in once (2026-12-07)
+
+**Added**
+
+- `PAM_AGENT_BROKER_URL`: the agent broker's console. With it, the portal's menu 43 opens that
+  console in a tab of its own, signed on as you: your key travels in the address's fragment,
+  which no server sees, and the agent broker's console wipes it from the address at once. It is
+  offered only to a person signed in in full, never to a bootstrap or break-glass key, and set
+  only as configuration (https, or http to this machine), never from the console.
+
+
+
 ### Phase 4, step 3: one table of people (2026-12-07)
 
 An existing deployment of the agent broker must merge its people before it starts again:

@@ -53,9 +53,9 @@ ever holds the credential, so a stolen laptop or a hijacked agent has nothing to
 
 ## Where PAMv2 stands
 
-PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 3 of 7 has shipped**: both live in one repository, one Go module and one CI, under one
-name; one tag releases both, both seal their secrets with one vault, and both can run on one
-database with one migration history. They still run as **two
+PAMv2 is the merge of two projects, PAMv1 and PAMvMCP. **Phase 4 of 7 has shipped**: both live in one repository, one Go module and one CI, under one
+name; one tag releases both, both seal their secrets with one vault, both can run on one
+database with one migration history, and both know the same people, signed in once. They still run as **two
 programs**, each with its own tables and console, though one PostgreSQL database can hold both. The [roadmap](Roadmap-and-Status) merges them one
 phase at a time.
 

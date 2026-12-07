@@ -6,7 +6,7 @@ authoritative version, with each phase's scope and its "done when", is
 
 ## Today
 
-**Phase 3 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 and 3 are on `main`
+**Phase 4 of 7 has shipped.** Phase 1 shipped as release v0.1.0; Phases 2 to 4 are on `main`
 and reach a release with the next tag.
 
 | What you can rely on | What is not there yet |
@@ -44,7 +44,7 @@ flowchart LR
     p0["0 · One repository<br/>✅ shipped"]:::done --> p1["1 · One name,<br/>first release<br/>✅ v0.1.0"]:::done
     p1 --> p2["2 · One vault<br/>✅ shipped"]:::done
     p2 --> p3["3 · One store<br/>✅ shipped"]:::done
-    p3 --> p4["4 · One identity"]
+    p3 --> p4["4 · One identity<br/>✅ shipped"]:::done
     p4 --> p5["5 · One agent broker"]
     p5 --> p6["6 · One audit trail"]
     p6 --> p7["7 · One program"]
