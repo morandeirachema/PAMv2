@@ -16,6 +16,7 @@ import (
 	"github.com/morandeirachema/pamv2/internal/agents/broker"
 	"github.com/morandeirachema/pamv2/internal/agents/siem"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 )
 
 // Phase 8 — containment and verification. Volume controls run BEFORE the broker
@@ -191,6 +192,14 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, run)
 }
 
+// verifyAnswer is the chain's verification and, once this program's trail has
+// joined the server's one trail (PAMv2's Phase 6), the verification of the
+// chain it kept until then.
+type verifyAnswer struct {
+	auditchain.VerifyResult
+	Before *auditchain.VerifyResult `json:"before,omitempty"`
+}
+
 // verifyChain recomputes every HMAC. ?min_last_id=N (from an archived signed
 // head) also reports tail truncation.
 func (s *Server) verifyChain(w http.ResponseWriter, r *http.Request) {
@@ -200,13 +209,24 @@ func (s *Server) verifyChain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "chain unreadable")
 		return
 	}
+	answer, ok := verifyAnswer{VerifyResult: res}, res.OK
+	detail := fmt.Sprintf("ok:%t count:%d broke_at:%d truncated:%t", res.OK, res.Count, res.BrokeAtID, res.Truncated)
+	if s.opts.ChainBefore != nil {
+		before, err := s.opts.ChainBefore.Verify(r.Context(), 0)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "chain unreadable")
+			return
+		}
+		answer.Before, ok = &before, ok && before.OK
+		detail += fmt.Sprintf(" before_ok:%t before_count:%d before_broke_at:%d", before.OK, before.Count, before.BrokeAtID)
+	}
 	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "audit.verify", fmt.Sprintf("ok:%t count:%d broke_at:%d truncated:%t", res.OK, res.Count, res.BrokeAtID, res.Truncated))
+	s.audit(r.Context(), p.Name, "audit.verify", detail)
 	status := http.StatusOK
-	if !res.OK {
+	if !ok {
 		status = http.StatusConflict // the chain says history changed: make it loud
 	}
-	writeJSON(w, status, res)
+	writeJSON(w, status, answer)
 }
 
 // chainHead returns the signed head for out-of-band archiving, with the signer's

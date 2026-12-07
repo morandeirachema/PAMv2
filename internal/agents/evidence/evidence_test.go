@@ -2,8 +2,10 @@ package evidence_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -259,3 +261,90 @@ func TestVerifyPrevious(t *testing.T) {
 	// A previous pack that does not verify.
 	wantFail(t, verify(t, second, evidence.Options{Trust: []string{b.Root()}, Previous: rewrite(t, first, func(x *evidence.Body) { x.GeneratedBy = "mallory" })}), "previous")
 }
+
+// TestVerifyPackAcrossTheJoin: where the agent broker's chain joined the
+// server's one trail (PAMv2's Phase 6), the joining row's prev_hash is the
+// trail's row before it, which no pack carries, and the row before it in a
+// pack is the agent broker's last; the joining row names that row's id and
+// HMAC, and the link holds through it, inside a pack and between two. A
+// joining row that names another HMAC breaks both.
+func TestVerifyPackAcrossTheJoin(t *testing.T) {
+	b := evidencetest.New(t)
+	from := b.Mark()
+	b.Call("bot", "ssh_exec", map[string]any{"target": "web-01", "command": "uptime"})
+	b.Call("bot", "ssh_exec", map[string]any{"target": "web-01", "command": "w"})
+	mid := b.Mark()
+	b.Call("bot", "ssh_exec", map[string]any{"target": "web-01", "command": "df -h"})
+	to := b.Mark()
+	trust := evidence.Options{Trust: []string{b.Root()}}
+
+	// joined appends a joining row naming the pack's last row (or another
+	// HMAC) and a trail row linked to it.
+	joined := func(named func(last evidence.ChainRow) []byte) func(*evidence.Body) {
+		return func(x *evidence.Body) {
+			last := x.Chain.Rows[len(x.Chain.Rows)-1]
+			j := evidence.ChainRow{ID: last.ID + 100, TS: last.TS, Actor: "system", Action: auditchain.JoinedAction,
+				Detail:   "broker_audit_before:1 " + auditchain.JoinField(last.ID, named(last)) + " kid:k sig:s",
+				PrevHash: bytes.Repeat([]byte{7}, 32), HMAC: bytes.Repeat([]byte{8}, 32)}
+			k := evidence.ChainRow{ID: j.ID + 1, TS: last.TS, Actor: "bot", Action: store.ActionToolCallExecuted, Detail: "tool:ssh_exec",
+				PrevHash: j.HMAC, HMAC: bytes.Repeat([]byte{9}, 32)}
+			x.Chain.Rows = append(x.Chain.Rows, j, k)
+			x.Chain.Verified.Count += 2
+			x.Head = headAt(t, b, k)
+		}
+	}
+	itsHMAC := func(last evidence.ChainRow) []byte { return last.HMAC }
+	another := func(evidence.ChainRow) []byte { return bytes.Repeat([]byte{1}, 32) }
+	if r := verify(t, b.Seal(from, mid, joined(itsHMAC)), trust); !r.OK {
+		t.Fatalf("a pack across the join: %v", failed(r))
+	}
+	wantFail(t, verify(t, b.Seal(from, mid, joined(another)), trust), "chain")
+
+	// Between two packs: the second begins with the joining row.
+	first := b.Seal(from, mid, nil)
+	startsAtJoin := func(named func(last evidence.ChainRow) []byte) func(*evidence.Body) {
+		return func(x *evidence.Body) {
+			var f evidence.File
+			var pb evidence.Body
+			if err := json.Unmarshal(first, &f); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(f.Body, &pb); err != nil {
+				t.Fatal(err)
+			}
+			last := pb.Chain.Rows[len(pb.Chain.Rows)-1]
+			j := evidence.ChainRow{ID: last.ID + 100, TS: x.Chain.Rows[0].TS, Actor: "system", Action: auditchain.JoinedAction,
+				Detail:   "broker_audit_before:1 " + auditchain.JoinField(last.ID, named(last)) + " kid:k sig:s",
+				PrevHash: bytes.Repeat([]byte{7}, 32), HMAC: bytes.Repeat([]byte{8}, 32)}
+			x.Chain.Rows = []evidence.ChainRow{j}
+			x.Head = headAt(t, b, j)
+		}
+	}
+	prev := evidence.Options{Trust: []string{b.Root()}, Previous: first}
+	if r := verify(t, b.Seal(mid, to, startsAtJoin(itsHMAC)), prev); !r.OK {
+		t.Fatalf("a pack that begins at the join: %v", failed(r))
+	}
+	wantFail(t, verify(t, b.Seal(mid, to, startsAtJoin(another)), prev), "previous")
+}
+
+// headAt is a head signed by the pack's signer naming row: in an export
+// across the join the head is the one trail's, at or after its last row.
+func headAt(t *testing.T, b *evidencetest.Builder, row evidence.ChainRow) auditchain.SignedHead {
+	t.Helper()
+	h, err := b.Chain.HeadOf(context.Background(), oneRow{store.ChainEvent{ID: row.ID, HMAC: row.HMAC}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// oneRow is a chain store holding one row, its head.
+type oneRow struct{ ev store.ChainEvent }
+
+func (o oneRow) AppendChainLinked(context.Context, func(*store.ChainEvent) store.ChainEvent) (store.ChainEvent, error) {
+	return store.ChainEvent{}, errors.New("read only")
+}
+func (o oneRow) ListChainAfter(context.Context, int64, int) ([]store.ChainEvent, error) {
+	return []store.ChainEvent{o.ev}, nil
+}
+func (o oneRow) GetChainHead(context.Context) (*store.ChainEvent, error) { return &o.ev, nil }

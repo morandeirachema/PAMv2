@@ -115,3 +115,29 @@ func TestSignersFollowTheLineage(t *testing.T) {
 		t.Fatal("Chain")
 	}
 }
+
+// TestHeadOf signs another store's head with this chain's signer: it
+// verifies under this chain's key and names that chain's last row; an empty
+// store's head is the zero head.
+func TestHeadOf(t *testing.T) {
+	ctx := context.Background()
+	key := make([]byte, KeySize)
+	sk := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	trail, _ := New(key, sk, newMemStore())
+	other := newMemStore()
+	oc, _ := New(key, sk, other)
+	if h, err := trail.HeadOf(ctx, other); err != nil || h.LastID != 0 || h.Head != "" || !VerifyHead(trail.PublicKey(), h) {
+		t.Fatalf("an empty chain's head: %+v %v", h, err)
+	}
+	last, err := oc.Append(ctx, Event{Actor: "a", Action: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := trail.HeadOf(ctx, other)
+	if err != nil || h.LastID != last.ID || h.Head != hex.EncodeToString(last.HMAC) || !VerifyHead(trail.PublicKey(), h) {
+		t.Fatalf("HeadOf: %+v %v", h, err)
+	}
+	if own, _ := trail.Head(ctx); own.LastID != 0 {
+		t.Fatalf("Head is the trail's own: %+v", own)
+	}
+}

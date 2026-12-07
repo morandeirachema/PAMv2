@@ -424,6 +424,10 @@ type Options struct {
 	// AuditTrail is the one audit trail's chain (PAMv2's Phase 6): what
 	// GET /api/audit/verify walks and GET /api/audit/head signs.
 	AuditTrail *auditchain.Chain
+	// AuditSigners is the signer lineage AuditTrail signs under, when the
+	// caller shares it (pam-server gives the agent broker the same one).
+	// Unset, the API keeps its own (TrailSigners).
+	AuditSigners *auditchain.Signers
 	// DoubleLockMinLength raises the minimum DoubleLock password length above the
 	// built-in floor (PAM_DOUBLELOCK_MIN_LENGTH). 0 uses the floor.
 	DoubleLockMinLength int
@@ -961,19 +965,19 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		}
 		s.auditChain = chain.WithRotation(opts.BrokerAuditSignPrevKeys...)
 	}
-	if s.trail != nil {
-		s.signers = trailSigners(s.trail, st, v)
+	if s.signers = opts.AuditSigners; s.signers == nil && s.trail != nil {
+		s.signers = TrailSigners(s.trail, st, v)
 	}
 	s.routes()
 	s.handler = s.withAccessLog(s.withSourceAllowlist(s.withSecurityHeaders(s.mux)))
 	return s, nil
 }
 
-// trailSigners keeps the trail signing as the signer lineage says (PAMv2's
+// TrailSigners keeps the trail signing as the signer lineage says (PAMv2's
 // Phase 6): the agent broker rotates the signer, and both programs read its
 // lineage from the settings and a rotated seed from key custody, sealed by the
-// KEK.
-func trailSigners(c *auditchain.Chain, st store.Store, v *vault.Vault) *auditchain.Signers {
+// KEK. pam-server makes one and gives it to the API and the agent broker.
+func TrailSigners(c *auditchain.Chain, st store.Store, v *vault.Vault) *auditchain.Signers {
 	read := func(ctx context.Context) (string, error) {
 		set, err := st.GetSetting(ctx, auditchain.SettingSignerLineage)
 		if errors.Is(err, store.ErrNotFound) {

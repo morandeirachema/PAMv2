@@ -378,7 +378,10 @@ func verifyChain(r *Report, b *Body) {
 			r.check("chain", false, "row %d follows row %d: the rows are out of order", row.ID, rows[i-1].ID)
 			return
 		}
-		if !bytes.Equal(row.PrevHash, rows[i-1].HMAC) {
+		// A row links to the one before it, or, where this program's chain
+		// joined the server's one trail (PAMv2's Phase 6), the joining row
+		// names the row before it as its chain's head.
+		if !bytes.Equal(row.PrevHash, rows[i-1].HMAC) && !auditchain.Joins(row.Action, row.Detail, rows[i-1].ID, rows[i-1].HMAC) {
 			r.check("chain", false, "row %d does not link to row %d: a row between them is missing or was replaced", row.ID, rows[i-1].ID)
 			return
 		}
@@ -565,7 +568,7 @@ func verifyPrevious(r *Report, b *Body, prev []byte) {
 		r.check("previous", true, "the packs overlap on %d identical row(s) at the boundary", n)
 		return
 	}
-	if !bytes.Equal(first.PrevHash, pl.HMAC) {
+	if !bytes.Equal(first.PrevHash, pl.HMAC) && !auditchain.Joins(first.Action, first.Detail, pl.ID, pl.HMAC) {
 		r.check("previous", false, "row %d does not link to the previous pack's last row %d: rows between the two packs are missing", first.ID, pl.ID)
 		return
 	}

@@ -80,6 +80,23 @@ func (s *Server) exportEvidence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "chain unreadable")
 		return
 	}
+	if s.opts.ChainBefore != nil {
+		// The chain this program kept until its trail joined the one trail
+		// (PAMv2's Phase 6): a period across the join carries rows of both,
+		// and the export vouches for both.
+		before, err := s.opts.ChainBefore.Verify(ctx, 0)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "chain unreadable")
+			return
+		}
+		verified.Count += before.Count
+		if !before.OK {
+			verified.OK = false
+			if verified.BrokeAtID == 0 {
+				verified.BrokeAtID = before.BrokeAtID
+			}
+		}
+	}
 	rows, err := s.chainPeriod(ctx, from, to)
 	if errors.Is(err, errTooManyRows) {
 		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the period holds more than %d chain rows; export it in shorter periods", maxExportRows))

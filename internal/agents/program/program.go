@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/morandeirachema/pamv2/internal/agents/store/inventory"
+	"github.com/morandeirachema/pamv2/internal/agents/store/trail"
 	serverstore "github.com/morandeirachema/pamv2/internal/store"
 	"log/slog"
 	"net/http"
@@ -122,6 +123,13 @@ type Options struct {
 	// (pgstore.MoveInventory), and the store reads them there
 	// (inventory.Over). pam-server gives it with ServerDoor.
 	Inventory serverstore.Store
+	// Trail, when set with Inventory, is the server's one audit trail (PAMv2's
+	// Phase 6, step 3b): its chain and the signer lineage it signs under. This
+	// program's primary rows and its chain's are its rows from the first start
+	// on (trail.Open joins them there, once), its broker chains with it, and
+	// its readers read its own two tables, as they were at the join, then the
+	// trail (trail.Over). pam-server gives it.
+	Trail *auditchain.Signers
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
 	// logging up from cfg as pam-broker always did.
@@ -155,6 +163,13 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	defer st.Close()
 	if st, err = oneInventory(ctx, st, v, o, log); err != nil {
 		return err
+	}
+	joined, err := oneTrail(ctx, st, o, log)
+	if err != nil {
+		return err
+	}
+	if joined != nil {
+		st = joined
 	}
 	if cfg.DatabaseURL == "memory" {
 		log.Warn("in-memory store: nothing survives a restart (demo/test only)")
@@ -242,6 +257,15 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 		chain, err := auditchain.New(hmacKey, signKey, st)
 		if err != nil {
 			return err
+		}
+		if joined != nil {
+			// The one trail (PAMv2's Phase 6): the broker chains with the
+			// server's chain and signs under its lineage, and the chain this
+			// program kept until the join stays verifiable under the same key.
+			chain, opts.Signers = o.Trail.Chain(), o.Trail
+			if opts.ChainBefore, err = auditchain.New(hmacKey, signKey, joined.Own()); err != nil {
+				return err
+			}
 		}
 		log.Info("audit chain ready", "signer_kid", auditchain.KeyID(chain.PublicKey()))
 		opts.Broker = broker.New(engine, broker.NewRegistry(), chain).WithArgCap(cfg.MaxArgBytes).WithResultCap(cfg.MaxResultBytes).WithApproval(st, v, cfg.ApprovalTTL)
@@ -764,4 +788,33 @@ func oneInventory(ctx context.Context, st store.Store, v *vault.Vault, o Options
 		log.Info("inventory: the server's tables hold this program's targets, credentials and grants")
 	}
 	return inventory.Over(st, o.Inventory), nil
+}
+
+// oneTrail makes this program's audit trail the server's one trail in
+// pam-server (PAMv2's Phase 6, step 3b): at the first start the trail's ids
+// are lifted above this program's own and a joining row records where its
+// own two tables end, with its chain's head signed by the trail's signer;
+// from then on its rows are the trail's. It returns nil when no trail is
+// given (pam-broker alone keeps its own until Phase 7).
+func oneTrail(ctx context.Context, st store.Store, o Options, log *slog.Logger) (*trail.Store, error) {
+	if o.Trail == nil {
+		return nil, nil
+	}
+	if o.Inventory == nil {
+		return nil, errors.New("the one audit trail is the server's store's: give Inventory with Trail")
+	}
+	// The joining head is signed by the signer in force, when the lineage
+	// can be read; else by the one the chain holds, which the lineage names too.
+	if _, err := o.Trail.Sync(ctx); err != nil {
+		log.Warn("audit trail: the signer lineage is unreadable; the joining head is signed by the chain's current signer", "err", err)
+	}
+	j, wrote, err := trail.Open(ctx, st, o.Inventory, o.Trail.Chain())
+	if err != nil {
+		return nil, fmt.Errorf("the one audit trail: %w", err)
+	}
+	if wrote {
+		log.Info("audit trail: this program's rows are the server's one trail's from here on", "joined_at", j.ID,
+			"audit_before", j.AuditBefore, "chain_before", j.ChainBefore)
+	}
+	return trail.Over(st, o.Inventory, j), nil
 }

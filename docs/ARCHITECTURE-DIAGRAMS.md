@@ -405,6 +405,15 @@ erDiagram
     ptr_time_Time DecidedAt
     string Reviewer
   }
+  ChainQuery {
+    string Action
+    string Actor
+    string SessionID
+    time_Time Since
+    time_Time Before
+    arr_string Contains
+    int Limit
+  }
   Checkout {
     int64 ID
     int64 CredentialID
@@ -536,6 +545,18 @@ erDiagram
     string Note
     string CreatedBy
     time_Time CreatedAt
+  }
+  RunSummary {
+    string SessionID
+    string Agent
+    string Owner
+    string Client
+    time_Time FirstAt
+    time_Time LastAt
+    int Events
+    int Executed
+    int Denied
+    int Pending
   }
   SSHCert {
     int64 ID
@@ -748,6 +769,8 @@ erDiagram
   Safe ||--o{ SubjectGrant : "has"
   Safe ||--o{ Target : "has"
   Session ||--o{ AuditEvent : "has"
+  Session ||--o{ ChainQuery : "has"
+  Session ||--o{ RunSummary : "has"
   Session ||--o{ SessionShareInvite : "has"
   Target ||--o{ AccessRequest : "has"
   Target ||--o{ Checkout : "has"
