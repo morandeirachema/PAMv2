@@ -10,7 +10,7 @@ import (
 
 func TestWatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policy.yaml")
-	write := func(s string) { _ = os.WriteFile(path, []byte(s), 0o600) }
+	write := func(s string) { writeWhole(t, path, s) }
 	write("rules:\n  - id: a\n    effect: allow\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -42,5 +42,20 @@ func TestWatch(t *testing.T) {
 	}
 	if len(changes) != 0 {
 		t.Fatal("a bad file must not produce an engine")
+	}
+}
+
+// writeWhole replaces path by renaming a finished file over it, as a
+// ConfigMap update replaces a mounted file. os.WriteFile truncates before it
+// writes, and a re-read that lands between the two reads an empty file: a
+// version nobody wrote, which the watcher refuses and reports on its own.
+func writeWhole(t *testing.T, path, s string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
 	}
 }
