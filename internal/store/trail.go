@@ -32,3 +32,26 @@ func OpenTrail(ctx context.Context, st Store, c *auditchain.Chain) error {
 	st.SetTrail(c)
 	return nil
 }
+
+// JoinFrozenChain names in the one trail, once, the head of the chain the
+// server's own broker wrote until PAMv2's Phase 5, which nothing writes since
+// (PAMv2's Phase 6): as the opening row names the keyed chain's and the agent
+// broker's joining row names its own, so that the old chain's tail cannot be
+// cut unseen. The chain itself stays readable and verifiable as a record.
+func JoinFrozenChain(ctx context.Context, st Store, c *auditchain.Chain) error {
+	h, err := st.GetBrokerAuditHead(ctx)
+	if err != nil || h == nil {
+		return err
+	}
+	rows, err := st.FindChain(ctx, ChainQuery{Action: TrailJoinedAction, Contains: []string{FrozenChainField + ":"}, Limit: 1})
+	if err != nil || len(rows) > 0 {
+		return err
+	}
+	_, err = c.Append(ctx, auditchain.Event{Actor: "system", Action: TrailJoinedAction,
+		Detail: fmt.Sprintf("%s:%d:%s", FrozenChainField, h.ID, hex.EncodeToString(h.HMAC))})
+	return err
+}
+
+// FrozenChainField names, in a joining row's detail, the head of the chain
+// the server's own broker wrote until PAMv2's Phase 5.
+const FrozenChainField = "server_broker_chain_before"

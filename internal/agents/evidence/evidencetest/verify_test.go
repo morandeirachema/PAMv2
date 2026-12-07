@@ -1,4 +1,4 @@
-package evidence_test
+package evidencetest_test
 
 import (
 	"bytes"
@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/evidence"
 	"github.com/morandeirachema/pamv2/internal/agents/evidence/evidencetest"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/evidence"
 )
 
 // record builds a period with calls, trail rows and a signer rotation in the
@@ -348,3 +348,38 @@ func (o oneRow) ListChainAfter(context.Context, int64, int) ([]store.ChainEvent,
 	return []store.ChainEvent{o.ev}, nil
 }
 func (o oneRow) GetChainHead(context.Context) (*store.ChainEvent, error) { return &o.ev, nil }
+
+// TestVerifyScopedPack: a scoped pack (PAMv2's Phase 6) is a selection of
+// the period's rows: it verifies without links between them, and fails when
+// a row lies outside its scope or the rows are out of order.
+func TestVerifyScopedPack(t *testing.T) {
+	b := evidencetest.New(t)
+	from := b.Mark()
+	b.Call("bot", "ssh_exec", map[string]any{"target": "web-01", "command": "uptime"})
+	b.Row("bot", store.ActionToolCallExecuted, "call:x tool:ssh_exec")
+	b.Call("bot", "db_query", map[string]any{"target": "billing", "sql": "SELECT 1"})
+	to := b.Mark()
+	trust := evidence.Options{Trust: []string{b.Root()}}
+	scoped := func(keep func(evidence.ChainRow) bool) func(*evidence.Body) {
+		return func(x *evidence.Body) {
+			x.Scope = &evidence.Scope{Action: store.ActionToolCallRequested}
+			var sel []evidence.ChainRow
+			for _, row := range x.Chain.Rows {
+				if keep(row) {
+					sel = append(sel, row)
+				}
+			}
+			x.Chain.Rows = sel
+		}
+	}
+	executed := func(row evidence.ChainRow) bool { return row.Action == store.ActionToolCallRequested }
+	r := verify(t, b.Seal(from, to, scoped(executed)), trust)
+	if !r.OK || r.ChainRows != 2 {
+		t.Fatalf("a scoped pack: %v (%d rows)", failed(r), r.ChainRows)
+	}
+	wantFail(t, verify(t, b.Seal(from, to, scoped(func(evidence.ChainRow) bool { return true })), trust), "chain")
+	wantFail(t, verify(t, b.Seal(from, to, func(x *evidence.Body) {
+		scoped(executed)(x)
+		x.Chain.Rows[0], x.Chain.Rows[1] = x.Chain.Rows[1], x.Chain.Rows[0]
+	}), trust), "chain")
+}

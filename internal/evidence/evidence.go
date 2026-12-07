@@ -28,7 +28,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/auditchain"
 )
 
@@ -75,6 +74,11 @@ type Body struct {
 	Head    auditchain.SignedHead     `json:"head"`
 	Lineage []auditchain.LineageEntry `json:"lineage"`
 	Posture Posture                   `json:"posture"`
+	// Scope, when set, makes the chain rows a selection (PAMv2's Phase 6): the
+	// period's rows of one actor, of one action, or both, as the server's
+	// scoped export took them. Selected rows are not contiguous, so their
+	// links are not checked: the signature vouches for the selection.
+	Scope *Scope `json:"scope,omitempty"`
 }
 
 // Chain is the period's chain rows, contiguous by id, and the server's own
@@ -100,14 +104,43 @@ type ChainRow struct {
 }
 
 // RowOf converts a store row.
-func RowOf(ev store.ChainEvent) ChainRow {
+func RowOf(ev auditchain.Event) ChainRow {
 	return ChainRow{ID: ev.ID, TS: ev.TS, Actor: ev.Actor, OnBehalfOf: ev.OnBehalfOf, Action: ev.Action, Detail: ev.Detail,
 		Scope: ev.Scope, SessionID: ev.SessionID, Client: ev.Client, PrevHash: ev.PrevHash, HMAC: ev.HMAC}
 }
 
+// Scope is a scoped pack's selection.
+type Scope struct {
+	Actor  string `json:"actor,omitempty"`
+	Action string `json:"action,omitempty"`
+}
+
+// In reports whether a row is in the scope, as the server's export scopes:
+// the action exactly, the actor as a part of the name, ignoring case.
+func (s *Scope) In(actor, action string) bool {
+	if s == nil {
+		return true
+	}
+	return (s.Action == "" || s.Action == action) &&
+		(s.Actor == "" || strings.Contains(strings.ToLower(actor), strings.ToLower(s.Actor)))
+}
+
+// TrailRow is one primary-trail row as a pack carries it: the agent broker's
+// audit row, whose JSON the pack format fixed (PAMvMCP Phase 43).
+type TrailRow struct {
+	ID     int64     `json:"id"`
+	TS     time.Time `json:"ts"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Detail string    `json:"detail"`
+}
+
+// actionSignerRotated is the chain row a signer rotation writes.
+const actionSignerRotated = "audit.signer_rotated"
+
 // Trail is the period's primary-trail rows.
 type Trail struct {
-	Rows []store.AuditEvent `json:"rows"`
+	Rows []TrailRow `json:"rows"`
 }
 
 // Posture is the inventory's standing at one moment.
@@ -358,6 +391,10 @@ func lineageDetail(l []auditchain.LineageEntry, err error) string {
 // verifyChain: the rows are the period's, contiguous (each links to the one
 // before it), and the server walked every HMAC of the chain when it exported.
 func verifyChain(r *Report, b *Body) {
+	if b.Scope != nil {
+		verifySelection(r, b)
+		return
+	}
 	rows := b.Chain.Rows
 	v := b.Chain.Verified
 	r.check("chain-verified", v.OK && v.Count >= int64(len(rows)), "the server recomputed %d HMACs at export: ok=%t broke_at_id=%d", v.Count, v.OK, v.BrokeAtID)
@@ -397,7 +434,7 @@ func verifyChain(r *Report, b *Body) {
 			continue
 		}
 		i, found := rowAt(rows, e.FromID)
-		ok := found && rows[i].Action == store.ActionSignerRotated && strings.HasPrefix(rows[i].Detail, "kid:"+e.KID+" ") && strings.Contains(rows[i].Detail, " handover_sig:"+e.Handover)
+		ok := found && rows[i].Action == actionSignerRotated && strings.HasPrefix(rows[i].Detail, "kid:"+e.KID+" ") && strings.Contains(rows[i].Detail, " handover_sig:"+e.Handover)
 		r.check("signer-rotation", ok, "lineage kid %s from row %d: %s", e.KID, e.FromID, map[bool]string{true: "the chain row hands over to it", false: "no matching audit.signer_rotated row"}[ok])
 	}
 }
@@ -405,6 +442,38 @@ func verifyChain(r *Report, b *Body) {
 // rowAt finds the row with id in rows, which are sorted by id.
 func rowAt(rows []ChainRow, id int64) (int, bool) {
 	return slices.BinarySearchFunc(rows, id, func(row ChainRow, id int64) int { return cmp.Compare(row.ID, id) })
+}
+
+// verifySelection checks a scoped pack's rows: each carries its HMAC, in
+// order, inside the period and inside the scope. Their links are not
+// checked: a selection leaves rows out by design.
+func verifySelection(r *Report, b *Body) {
+	rows := b.Chain.Rows
+	v := b.Chain.Verified
+	r.check("chain-verified", v.OK && v.Count >= int64(len(rows)), "the server recomputed %d HMACs at export: ok=%t broke_at_id=%d", v.Count, v.OK, v.BrokeAtID)
+	sc := b.Scope
+	if len(rows) == 0 {
+		r.check("chain", true, "no row in the selection (actor %q, action %q)", sc.Actor, sc.Action)
+		return
+	}
+	r.FirstID, r.LastID = rows[0].ID, rows[len(rows)-1].ID
+	for i, row := range rows {
+		switch {
+		case len(row.HMAC) != sha256.Size:
+			r.check("chain", false, "row %d carries no HMAC", row.ID)
+			return
+		case i > 0 && row.ID <= rows[i-1].ID:
+			r.check("chain", false, "row %d follows row %d: the rows are out of order", row.ID, rows[i-1].ID)
+			return
+		case row.TS.Before(b.From) || !row.TS.Before(b.To):
+			r.check("chain", false, "row %d lies outside the period", row.ID)
+			return
+		case !sc.In(row.Actor, row.Action):
+			r.check("chain", false, "row %d (actor %q, action %q) is outside the scope", row.ID, row.Actor, row.Action)
+			return
+		}
+	}
+	r.check("chain", true, "a selection of %d rows (actor %q, action %q), ids %d–%d, in the period and the scope; links between selected rows are not checkable, and the signature vouches for the selection", len(rows), sc.Actor, sc.Action, r.FirstID, r.LastID)
 }
 
 // verifyHead: the head is signed by a lineage key and is not behind the rows;
@@ -507,6 +576,10 @@ func verifyArchivedHeads(r *Report, b *Body, keys map[string]ed25519.PublicKey, 
 			continue
 		}
 		i, found := rowAt(b.Chain.Rows, h.LastID)
+		if !found && b.Scope != nil {
+			r.check("archived-head", true, "archived head %d (kid %s) is valid; its row is not in the selection", h.LastID, h.KID)
+			continue
+		}
 		ok = found && hex.EncodeToString(b.Chain.Rows[i].HMAC) == h.Head
 		r.check("archived-head", ok, "archived head %d (kid %s): %s", h.LastID, h.KID, map[bool]string{true: "the pack's row carries the same HMAC", false: "the pack's rows disagree with it: history was rewritten after it was archived"}[ok])
 	}
@@ -516,6 +589,10 @@ func verifyArchivedHeads(r *Report, b *Body, keys map[string]ed25519.PublicKey, 
 // lineage, its lineage is where this one began, its period ends where this
 // one starts, and this pack's first row links to its last.
 func verifyPrevious(r *Report, b *Body, prev []byte) {
+	if b.Scope != nil {
+		r.Warnings = append(r.Warnings, "a scoped pack is a selection: it is not linked to the pack of the period before")
+		return
+	}
 	pf, pb, pkeys, err := open(prev)
 	if err != nil || pkeys == nil {
 		r.check("previous", false, "the previous pack does not open: %v", err)
@@ -573,4 +650,20 @@ func verifyPrevious(r *Report, b *Body, prev []byte) {
 		return
 	}
 	r.check("previous", true, "row %d links to the previous pack's last row %d: no row fell between the two periods", first.ID, pl.ID)
+}
+
+// TrailRows converts rows of the agent broker's audit shape (ID, TS, Actor,
+// Action, Detail, in that order) for a pack.
+func TrailRows[T ~struct {
+	ID     int64     `json:"id"`
+	TS     time.Time `json:"ts"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Detail string    `json:"detail"`
+}](rows []T) []TrailRow {
+	out := make([]TrailRow, len(rows))
+	for i, r := range rows {
+		out[i] = TrailRow(r)
+	}
+	return out
 }

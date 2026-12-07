@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/auth"
-	"github.com/morandeirachema/pamv2/internal/agents/evidence"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
+	"github.com/morandeirachema/pamv2/internal/evidence"
 )
 
 // Phase 43 — evidence packs and posture. An export gathers a period of the
@@ -132,7 +132,7 @@ func (s *Server) exportEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	body := evidence.Body{GeneratedAt: now, GeneratedBy: p.Name, Version: s.opts.Version, From: from, To: to,
 		Chain: evidence.Chain{Rows: rows, Verified: verified}, Arguments: args, ArgumentsMissing: missing,
-		Trail: evidence.Trail{Rows: trail}, Head: head, Lineage: lineage, Posture: posture}
+		Trail: evidence.Trail{Rows: evidence.TrailRows(trail)}, Head: head, Lineage: lineage, Posture: posture}
 	var kid string
 	file, digest, err := evidence.Seal(body, func(b []byte) (string, string) {
 		k, sig := chain.SignEvidence(b)
