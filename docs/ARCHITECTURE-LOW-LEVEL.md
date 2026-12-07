@@ -173,7 +173,7 @@ ordered `migrations/*.sql` files run once each in a transaction, tracked in a
 `schema_migrations` table. `0001_init.sql` is the idempotent baseline (safe on a
 pre-migrations database); later changes are new numbered files (through the latest
 numbered migration — the highest number in `pgstore/migrations/`), applied under a
-`pg_advisory_lock` so concurrent replicas don't race. Tables: `targets` (since `0055` with `require_session_mfa` — `safes` carries the same flag),
+`pg_advisory_lock` so concurrent replicas don't race. Tables: `targets` (since `0055` with `require_session_mfa` — `safes` carries the same flag; since `0078` with the agent broker's columns — `url`, `allow`, `ca`, `database`, `user_login`, the stop — empty on the server's rows, and `credentials` and `target_grants` likewise, so the agent broker's inventory can move in, PAMv2's Phase 3),
 `credentials` (FK `ON DELETE CASCADE`), `target_grants` (since `0053` with `expires_at`/`time_frame` — grant lifetime; `safe_members` carries the same pair; since `0058` with a nullable `credential_id` — a grant scoped to one credential, unique over `(target, subject, COALESCE(credential_id, 0))`), `audit_events` (with the
 optional `prev_hash`/`hmac` chain columns from `0018`), `users` (since `0054` with `locked_reason`/`locked_until` — an administrator's lock — and `token_expires_at`; since `0052` with `slack_user_id`, the Slack identity mapping a chat-ops click is resolved through), `sessions` (since `0055` with `target_id` — the one target a session-MFA ticket is bound to, cascading with it),
 `mfa_enrollments`, `mfa_recovery_codes`, `access_requests`, `checkouts` (partial
@@ -1438,6 +1438,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 3, step 4: migration `0078`, the agent broker's columns on `targets`, `credentials` and `target_grants`. |
 | 2026-12-07 | Phase 3, step 3: `pgstore.Migrate`; `key_material` holds the agent broker's keys too. |
 | 2026-12-07 | Phase 2: `vault` serves both programs; `ReadsV1`, `IsCurrent`, `KEKOptionsFromEnv` and the test-only `vaulttest`. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
