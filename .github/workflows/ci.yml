@@ -308,7 +308,11 @@ jobs:
           curl -fsS http://127.0.0.1:8080/agents/healthz
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/mcp)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/targets)" = 404
-          docker logs "$CID" 2>&1 | grep -q 'mcp listening'
+          # Read the log whole: under pipefail, `docker logs | grep -q` fails
+          # with SIGPIPE (141) whenever grep stops reading at its first match
+          # before docker has written the rest.
+          docker logs "$CID" > boot.log 2>&1
+          grep -q 'mcp listening' boot.log
 
   # A broken chart or manifest should fail here, not at `kubectl apply` time:
   # helm lint, a full render of the chart (defaults and everything-on, so the
