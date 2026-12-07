@@ -146,6 +146,21 @@ type Target struct {
 	// ${login} and ${password}, never hold a secret itself.
 	Scenario  string    `json:"scenario,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+
+	// The agent broker's columns (migration 0078, PAMv2's Phase 5): what its
+	// kinds of target need beyond a host and a port, and its stop. Empty on a
+	// target the server alone serves, and UpdateTarget leaves them as they are.
+	Database string   `json:"database,omitempty"` // a postgres or mssql target's database
+	URL      string   `json:"url,omitempty"`      // an mcp, http, kubernetes or winrm target's address
+	Allow    []string `json:"allow,omitempty"`    // an http target's allow list
+	CA       string   `json:"ca,omitempty"`       // a PEM bundle a TLS target is verified against
+	// UserLogin is a target reached only with the session user's own login.
+	UserLogin bool `json:"user_login,omitempty"`
+	// DisabledAt, DisabledBy and DisabledReason are a person's stop of the
+	// target for agents (DisableTarget); nil is not stopped.
+	DisabledAt     *time.Time `json:"disabled_at,omitempty"`
+	DisabledBy     string     `json:"disabled_by,omitempty"`
+	DisabledReason string     `json:"disabled_reason,omitempty"`
 }
 
 // Campaign is an access-certification (attestation) campaign: a point-in-time
@@ -433,6 +448,25 @@ type Credential struct {
 	DoubleLockEnc string     `json:"-"`
 	CreatedAt     time.Time  `json:"created_at"`
 	RotatedAt     *time.Time `json:"rotated_at,omitempty"`
+
+	// The agent broker's columns (migration 0078, PAMv2's Phase 5): how one of
+	// its kinds of credential is presented upstream, and an OAuth login's
+	// state. Empty on a credential the server alone uses.
+	HeaderName     string     `json:"header_name,omitempty"`
+	TokenURL       string     `json:"token_url,omitempty"`
+	ClientID       string     `json:"client_id,omitempty"`
+	Scope          string     `json:"scope,omitempty"`
+	PublicKey      string     `json:"public_key,omitempty"`
+	Template       string     `json:"template,omitempty"`
+	RevokeURL      string     `json:"revoke_url,omitempty"`
+	Resource       string     `json:"resource,omitempty"` // column oauth_resource
+	ForUser        string     `json:"for_user,omitempty"`
+	ForUserIssuer  string     `json:"for_user_issuer,omitempty"`
+	ConnectedAt    *time.Time `json:"connected_at,omitempty"`
+	AuthIssuer     string     `json:"auth_issuer,omitempty"`
+	Registration   string     `json:"registration,omitempty"`
+	ScopeChallenge string     `json:"scope_challenge,omitempty"`
+	ClientAuth     string     `json:"client_auth,omitempty"`
 }
 
 // The secret types a Credential may hold. SecretTypeSSHCA and SecretTypeDBZSP
@@ -534,7 +568,7 @@ type TargetGrant struct {
 	// still GATES the target — a subject named on credential A is refused
 	// credential B rather than finding B open — see auth.CanAccessCredentialAt.
 	CredentialID *int64 `json:"credential_id,omitempty"`
-	SubjectType  string `json:"subject_type"` // user | role
+	SubjectType  string `json:"subject_type"` // user | role | agent (GrantSubjectAgent)
 	Subject      string `json:"subject"`
 	CreatedBy    string `json:"created_by,omitempty"`
 	// ExpiresAt, when set, is the instant the grant stops admitting (Phase
@@ -565,7 +599,19 @@ type TargetGrant struct {
 	// set. Only a direct target grant carries one; a folded safe membership
 	// or label rule has none.
 	Rights string `json:"rights,omitempty"`
+
+	// The agent broker's columns (migration 0078, PAMv2's Phase 5), carried
+	// by a grant to an agent: the reason it was given, the Kubernetes
+	// namespaces it reaches, when it was last used and when it was made.
+	Justification string     `json:"justification,omitempty"`
+	Namespaces    []string   `json:"namespaces,omitempty"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at,omitzero"`
 }
+
+// GrantSubjectAgent is the subject type of a grant to an AI agent (PAMv2's
+// Phase 5): its subject is the agent's name.
+const GrantSubjectAgent = "agent"
 
 // IsDeny reports whether the grant refuses rather than admits.
 func (g TargetGrant) IsDeny() bool { return g.Effect == GrantDeny }
@@ -1530,10 +1576,52 @@ type TargetStore interface {
 	DeleteTarget(ctx context.Context, id int64) error
 }
 
+// AgentInventoryStore is what only the agent broker asked of its inventory
+// (PAMv2's Phase 5, over the columns of migration 0078): a target found by
+// name and stopped for agents, a credential id reserved before its secret is
+// sealed, a secret swapped only from the one its caller opened, an OAuth
+// login completed the same way, and an agent's grants touched and removed.
+type AgentInventoryStore interface {
+	// GetTargetByName returns the target of exactly that name, or ErrNotFound.
+	GetTargetByName(ctx context.Context, name string) (*Target, error)
+	// DisableTarget stops a target for agents, keeping when, by whom and why,
+	// only while it is not stopped: ErrConflict otherwise (of two at once,
+	// exactly one does), ErrNotFound for an unknown id.
+	DisableTarget(ctx context.Context, id int64, at time.Time, by, reason string) error
+	// EnableTarget clears the stop: ErrConflict when the target is not
+	// stopped, ErrNotFound for an unknown id.
+	EnableTarget(ctx context.Context, id int64) error
+	// ReserveCredentialID hands out the next credential id without a row, so
+	// the caller can seal the secret under CredentialAAD(target, id) and
+	// insert it already sealed: CreateCredential keeps an ID set on it.
+	ReserveCredentialID(ctx context.Context) (int64, error)
+	// SwapCredentialSecret replaces the sealed secret with newEnc and stamps
+	// RotatedAt, only while the row still holds oldEnc (ErrConflict otherwise,
+	// ErrNotFound when the row is gone), and clears any DoubleLock, as
+	// RotateCredentialSecret does: a rotation on the target that never
+	// overwrites a secret it did not verify.
+	SwapCredentialSecret(ctx context.Context, id int64, oldEnc, newEnc string, at time.Time) error
+	// ConnectCredential completes an OAuth login: the sealed secret swapped
+	// from oldEnc, the scope set and ConnectedAt stamped, only on a credential
+	// not yet connected (ErrConflict otherwise, ErrNotFound when gone).
+	ConnectCredential(ctx context.Context, id int64, oldEnc, newEnc, scope string, at time.Time) error
+	// SetScopeChallenge records the scope an upstream asked an oauth_login
+	// credential for; ErrNotFound for an unknown id or another type.
+	SetScopeChallenge(ctx context.Context, id int64, scope string) error
+	// TouchTargetGrant stamps a grant's LastUsedAt; ErrNotFound for an unknown id.
+	TouchTargetGrant(ctx context.Context, id int64, at time.Time) error
+	// DeleteAgentGrants removes the grants to the agent (GrantSubjectAgent):
+	// on one target when targetID > 0, ErrNotFound when it has none there, or
+	// on every target when targetID is 0. It returns how many it removed.
+	DeleteAgentGrants(ctx context.Context, targetID int64, agent string) (int, error)
+}
+
 // CredentialStore is the vaulted credentials and the consumers that
 // depend on them.
 type CredentialStore interface {
-	// CreateCredential inserts a credential for a target, or ErrNotFound if the target is missing.
+	// CreateCredential inserts a credential for a target, or ErrNotFound if
+	// the target is missing. An ID set on c (from ReserveCredentialID) is kept,
+	// so a secret sealed under it can be inserted in the same write.
 	CreateCredential(ctx context.Context, c *Credential) error
 	// ListCredentials returns credentials for one target (or all when targetID
 	// is 0) in the (limit, afterID) window, id-ascending, WITH SecretEnc
@@ -2733,6 +2821,7 @@ type Store interface {
 	TargetStore
 	CredentialStore
 	GrantStore
+	AgentInventoryStore
 	CertificationStore
 	ApprovalStore
 	CheckoutStore
