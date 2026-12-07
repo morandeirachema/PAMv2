@@ -166,9 +166,10 @@ maintainer's to push.
 
 One PostgreSQL database and one migration history.
 
-- The eight tables both define are reconciled, one at a time, each with a migration that
-  carries existing rows: `targets`, `credentials`, `users`, `target_grants`, `agent_keys`,
-  `audit_events`, `settings`, `key_material`.
+- The tables both define are reconciled, each with a migration that carries existing rows:
+  `key_material`, `settings`, and the inventory (`targets`, `credentials`, `target_grants`).
+  `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they
+  mean (step 4 below says why).
 - The other tables move across unchanged. There is one `store.Store`, one in-memory store and
   one conformance suite that both stores pass.
 - **Done when** both programs run against the same database, and a database from either
@@ -213,14 +214,36 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
    `0052` moves its key material into the server's table (the names do not collide);
    `TestKeyMaterialIsShared` shows the server's rotation re-sealing the agent broker's keys
    ([upgrade note](deploy/UPGRADING.md#phase-3-step-3-shared-key-material-one-kek)).
-4. **The other seven tables, one at a time**, nearest first: `settings` (done, 2026-12-07:
-   the agent broker's runtime state, which the server ignores as configuration and leaves out of
-   its exports; [upgrade note](deploy/UPGRADING.md#phase-3-step-4-shared-settings)), `audit_events`,
-   `agent_keys`, `users`, `targets`, `credentials`, `target_grants`. Each as `key_material`: the
-   root's `store` learns what the agent broker needs of the table (columns, methods), a migration
-   moves the agent broker's rows into the shared table (new ids where they collide; a moved
-   credential is re-sealed under its new ids, which the AAD binds), and the agent broker reads
-   and writes it through the root's store. Its own copy is dropped.
+4. **The shared tables, as their meaning allows.** `settings` first (done, 2026-12-07: the
+   agent broker's runtime state, which the server ignores as configuration and leaves out of
+   its exports; [upgrade note](deploy/UPGRADING.md#phase-3-step-4-shared-settings)), then the
+   inventory: `targets`, `credentials` and `target_grants`, as one
+   unit, because the agent broker's credentials and grants reference its targets.
+
+   **The inventory, decided from the two schemas (2026-12-07).** One `targets` table, the
+   server's, holds what both programs reach. Its `protocol` names what a target is, in the
+   server's words: the agent broker's `k8s` is `kubernetes`, and `mcp` and `http` join the list.
+   Each program offers only what it can serve: a person gets no session to an `mcp` or `http`
+   target, and an agent no tool on an `rdp`, `vnc` or `telnet` one. The agent broker's own
+   columns (`url`, `allow`, `ca`, `database`, `user_login`, the stop) join the table, empty on the
+   server's rows. A row moved from the agent broker keeps its id where the shared table has none
+   by that number, which is every row of a database with only the agent broker in it; where it
+   collides, the row gets a new id, and its credentials are re-sealed under the new ids, which
+   their AAD binds. That needs the vault, so the move runs at start in Go, in the store's one
+   transaction, as `-rewrap` does; a SQL migration only adds the columns. `credentials` and
+   `target_grants` move with `targets`, in the same transaction, because they reference it: a
+   credential's type keeps the server's name where both have one (`password`, `ssh_key`, `ssh_ca`)
+   and the agent broker's types join, each program using only the types it knows; a grant names
+   a person or a group (the server's) or an agent (the agent broker's), with the namespaces an
+   agent's grant can carry.
+
+   Three of the eight names move with the phase that decides what they mean, because sharing
+   them sooner would mean deciding it twice: `users` with Phase 4, one identity; `agent_keys`
+   with Phase 5, whose agents they are until the server's own agent broker gives way; and
+   `audit_events` with Phase 6. The server can chain every row of its trail under a key, across
+   every process sharing the database, and a row the agent broker wrote without that key would
+   break the chain until there is one trail.
+
 5. **The rest moves across.** The agent broker's other 25 tables join the root's schema and
    migration history unchanged; `agentbroker/internal/store` (its memstore, pgstore and
    conformance suite) is deleted, and one suite holds one store.
@@ -236,6 +259,7 @@ One set of people, roles and ways to sign in.
   it.
 - Agents keep the agent broker's identity model: keys with an accountable owner, workload
   identity, delegation chains.
+- `users` becomes one table here, not in Phase 3: the identity decides what a user is.
 - **Done when** a person signs in once and is the same person, with the same rights, in both
   consoles and both APIs.
 
@@ -248,6 +272,8 @@ The server's own agent broker gives way to the agent broker's.
   them.
 - `pam-server` serves the MCP front door and the upstream gateway. What only the server's
   broker did is either carried across as a tool or recorded here as dropped, with the reason.
+- `agent_keys` becomes one table here, not in Phase 3: until the server's broker is gone, its
+  agents and the agent broker's are not the same kind of key.
 - **Done when** an agent that worked against either predecessor works against `pam-server`,
   and the server has one policy file.
 
@@ -258,6 +284,8 @@ One record of everything, for people and agents alike.
 - One hash-chained trail. The agent broker's rule holds everywhere it can: the intent is
   written before the action runs, and the action does not run if it cannot be written.
 - One vocabulary of action names, one OCSF mapping, one stream to a SIEM, one evidence export.
+- `audit_events` becomes one table here, not in Phase 3: the server's trail can be chained under
+  a key, and only one trail can hold both programs' rows without breaking it.
 - **Done when** one query answers "what did this identity do", whether it was a person in a
   session or an agent calling tools, and the chain verifies end to end.
 
@@ -339,6 +367,8 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
+
 | 2026-12-07 | **Phase 3, step 4 begins: `settings` shared.** The agent broker's runtime state lives in the server's table; the server's configuration export carries only configuration. |
 | 2026-12-07 | **Phase 3, step 3: shared key material, one KEK.** The agent broker's keys live in the server's `key_material`; it applies the server's migrations first. |
 | 2026-12-07 | **Phase 3, step 2: the agent broker's tables leave the default schema.** They live in `broker`; a database written before moves them on the first start. |
