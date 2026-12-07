@@ -28,15 +28,21 @@ const migrationLock = 7_431_002
 // and need not be: from PAMvMCP Phase 37 on a phase kept a number whether or not
 // it changed the schema, so a gap applies nothing and a shipped file is never
 // renumbered (TestMigrationFiles).
-func brokerTrack(schema string) serverpg.Track {
+func brokerTrack(schema, last string) serverpg.Track {
 	return serverpg.Track{
 		FS:      migrationFS,
 		Dir:     "migrations",
 		Schema:  schema,
 		Prefix:  "broker/",
 		Version: func(name string) string { return strings.TrimSuffix(name, ".sql") },
+		Last:    last,
 	}
 }
+
+// beforeOnePeople is the last migration before this program's people live in
+// the server's table (0054_shared_users): the merge of people brings a
+// database this far, moves them, then lets every migration run.
+const beforeOnePeople = "0053_shared_settings"
 
 // migrate brings the database at url up to date for this program, under the
 // lock, in order: a database written before PAMv2's Phase 3, step 2 has this
@@ -44,8 +50,9 @@ func brokerTrack(schema string) serverpg.Track {
 // with the server's; the schema is created; then the server's runner applies
 // both tracks into one history, the server's first, so the tables both
 // programs share exist before this program's migrations move rows into them.
-// A history this program kept in its schema is adopted there.
-func migrate(ctx context.Context, pool *pgxpool.Pool, schema, url string) error {
+// A history this program kept in its schema is adopted there. With last set,
+// this program's migrations stop after that one ("" runs them all).
+func migrate(ctx context.Context, pool *pgxpool.Pool, schema, url, last string) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -64,7 +71,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, schema, url string) error 
 	if _, err := conn.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		return fmt.Errorf("pgstore: create schema %s: %w", schema, err)
 	}
-	if err := serverpg.MigrateTracks(ctx, url, serverpg.ServerTrack(), brokerTrack(schema)); err != nil {
+	if err := serverpg.MigrateTracks(ctx, url, serverpg.ServerTrack(), brokerTrack(schema, last)); err != nil {
 		return fmt.Errorf("pgstore: %w", err)
 	}
 	return nil

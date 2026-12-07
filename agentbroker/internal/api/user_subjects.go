@@ -97,7 +97,25 @@ func (s *Server) userByID(ctx context.Context, id int64) (*store.User, error) {
 // a token's `sub` is held to, and taken as given: no trimming and no case
 // folding, because the token's claim gets none. The binding is recorded or it
 // does not stand.
+// onlyAdmin refuses, with 403 and on record, anyone but an administrator. A
+// binding of a person to a provider subject is an administrator's (PAMv2's
+// Phase 4): four-eyes reads it to know who is behind a session, and since
+// people are the server's, a custom profile may hold manage_users without
+// being one, and could otherwise move their own subject onto someone else.
+func (s *Server) onlyAdmin(w http.ResponseWriter, r *http.Request, what string) bool {
+	p := principalFrom(r.Context())
+	if p.IsAdmin() {
+		return true
+	}
+	s.audit(r.Context(), p.Name, "auth.denied", "reason:admin-only what:"+strings.ReplaceAll(what, " ", "-"))
+	writeError(w, http.StatusForbidden, "only an administrator may "+what)
+	return false
+}
+
 func (s *Server) bindUserSubject(w http.ResponseWriter, r *http.Request) {
+	if !s.onlyAdmin(w, r, "bind a person to a provider subject") {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -170,6 +188,9 @@ func (s *Server) bindUserSubject(w http.ResponseWriter, r *http.Request) {
 // approve (that human is again a stranger to the sessions the subject opens),
 // so it too is recorded or put back.
 func (s *Server) unbindUserSubject(w http.ResponseWriter, r *http.Request) {
+	if !s.onlyAdmin(w, r, "unbind a person from a provider subject") {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

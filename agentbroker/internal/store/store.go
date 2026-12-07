@@ -338,12 +338,15 @@ func (g TargetGrant) Covers(namespace string) bool {
 // approver groups a policy rule may name. The token is stored only as its hash
 // and returned once at creation.
 type User struct {
-	ID        int64     `json:"id"`
-	Username  string    `json:"username"`
-	Role      string    `json:"role"`
-	Groups    []string  `json:"groups,omitempty"`
-	TokenHash string    `json:"-"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64    `json:"id"`
+	Username  string   `json:"username"`
+	Role      string   `json:"role"`
+	Groups    []string `json:"groups,omitempty"`
+	TokenHash string   `json:"-"`
+	// TokenExpiresAt is when the token stops working (PAMv2's Phase 4: the
+	// server's PAM_USER_TOKEN_TTL_HOURS); nil never expires.
+	TokenExpiresAt *time.Time `json:"token_expires_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 // AuditEvent is one row of the primary audit trail: who did what, with enough
@@ -481,9 +484,14 @@ type UserStore interface {
 	GetUserByName(ctx context.Context, username string) (*User, error)
 	GetUserByTokenHash(ctx context.Context, hash string) (*User, error)
 	ListUsers(ctx context.Context) ([]User, error)
-	// SetUserToken replaces the user's token hash (rotation, G31).
-	SetUserToken(ctx context.Context, id int64, tokenHash string) error
+	// SetUserToken replaces the user's token hash and when it expires (nil:
+	// never), the rotation of gap G31.
+	SetUserToken(ctx context.Context, id int64, tokenHash string, expiresAt *time.Time) error
 	DeleteUser(ctx context.Context, id int64) error
+	// EndSessions ends a person's sign-in sessions, which are the server's
+	// (PAMv2's Phase 4), as the server does when it rotates their token or
+	// deletes them, and says how many it ended. A store without them ends none.
+	EndSessions(ctx context.Context, username string) (int, error)
 }
 
 // AuditStore is the primary trail.

@@ -813,17 +813,22 @@ func (p *Principal) Covers(want CapSet) bool {
 
 // ApproverGroups returns the group tokens a broker policy rule's `approvers:` list
 // is matched against for separation of duties (Phase 27): the principal's
-// effective role names — a built-in role, or a directory group mapped to one.
+// effective role names — a built-in role, or a directory group mapped to one —
+// and, since PAMv2's Phase 4, the approver groups on their row (Groups), which
+// only someone who holds a group may give. Both programs match on this.
 // Deliberately NOT the principal's own username: a username lives in a namespace
 // that a `manage_users` delegate can freely create, so allowing a rule to name a
 // user would let that delegate mint a user with the group's name and self-approve,
 // defeating the very separation SoD enforces. Groups are roles/directory groups.
 func (p *Principal) ApproverGroups() []string {
-	out := make([]string, 0, len(p.Roles)+1)
+	if p == nil {
+		return nil
+	}
+	out := make([]string, 0, len(p.Roles)+1+len(p.Groups))
 	for _, r := range p.effectiveRoles() {
 		out = append(out, string(r))
 	}
-	return out
+	return append(out, p.Groups...)
 }
 
 // CapabilityNames returns the stable names of every capability the principal

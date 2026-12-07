@@ -24,6 +24,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,18 +81,14 @@ const (
 // nil principal.
 type Principal = serverauth.Principal
 
-// ApproverNames is what a policy rule's `approvers:` is matched against here:
-// the person's own name, every role or profile they hold, and their groups.
-// The server's Principal.ApproverGroups, for the server's own broker, leaves
-// the name out on purpose (a name lives where a user-manager can create it);
-// which rule both programs keep is Phase 4's merge of people to decide.
-func ApproverNames(p *Principal) []string {
-	if p == nil {
-		return nil
-	}
-	out := append([]string{p.Name}, p.RoleNames()...)
-	return append(out, p.Groups...)
-}
+// Reserved reports a name that is no person's nor agent's here (gaps G12,
+// G80): it collides with the bootstrap principal, a role name a rule's
+// `approvers:` resolves by role, or an actor this program writes rows under
+// itself: the sweeper's, and `anonymous`, which is what the trail calls a
+// caller nobody identified.
+func Reserved(name string) bool { return reserved[strings.ToLower(name)] }
+
+var reserved = map[string]bool{"admin": true, "approver": true, "auditor": true, "agent": true, "system": true, "bootstrap": true, "anonymous": true}
 
 // TokenHash is the one hashing function for every bearer the agent broker
 // stores (user tokens, agent keys, resume tokens): hex SHA-256, the server's.
@@ -130,6 +127,10 @@ type Resolver struct {
 	// people is the server's resolver (PAMv2's Phase 4): every key that is
 	// not this program's bootstrap key resolves there, over Over's directory.
 	people *serverauth.Resolver
+	// dir and profiles are what people was built over (Over): who is
+	// accountable, and what a role or profile grants, are read there too.
+	dir      serverauth.Directory
+	profiles serverauth.ProfileSource
 	// The bootstrap-only gate (Phase 29): once an administrator exists the
 	// bootstrap key is refused. The answer is re-read at most every five
 	// seconds per replica; a refusal is written to the trail at most once a
@@ -171,8 +172,47 @@ func (r *Resolver) Over(dir serverauth.Directory, profiles serverauth.ProfileSou
 	if profiles != nil {
 		people.WithProfiles(profiles)
 	}
-	r.people = people
+	r.people, r.dir, r.profiles = people, dir, profiles
 	return r
+}
+
+// CapsOf is what a role or a custom profile grants, read as the server reads
+// it: the rule that no one grants or manages more than they hold
+// (serverauth.Principal.Covers) is checked against it.
+func (r *Resolver) CapsOf(ctx context.Context, roleOrProfile string) (serverauth.CapSet, error) {
+	if role, err := serverauth.ParseGrantRole(roleOrProfile); err == nil {
+		return role.CapabilitySet(), nil
+	}
+	if r.profiles == nil {
+		return nil, ErrUnauthorized
+	}
+	p, err := r.profiles.GetProfile(ctx, roleOrProfile)
+	if err != nil {
+		return nil, err
+	}
+	return serverauth.ParseCapabilities(p.Capabilities)
+}
+
+// Accountable reports whether the person called name can still act: a row of
+// that name, whatever its case, that is active and not locked. An agent acts
+// only while its owner is accountable (PAMv2's Phase 4): a person the server
+// deletes, deactivates or locks takes their agents with them, as a deletion
+// here always did. An error is no answer, and the caller refuses.
+func (r *Resolver) Accountable(ctx context.Context, name string) (bool, error) {
+	if r.dir == nil {
+		return false, nil
+	}
+	rows, err := r.dir.ListUsersNamed(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	now := r.now()
+	for _, u := range rows {
+		if strings.EqualFold(u.Username, name) && u.Active && !u.LockedAt(now) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // BootstrapOnly makes the bootstrap key valid only while no user with the

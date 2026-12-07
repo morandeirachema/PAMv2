@@ -127,6 +127,10 @@ type Config struct {
 	// setting): a person whose row binds a device is refused from any other
 	// (PAMv2's Phase 4). Empty checks no device, as in the server.
 	DeviceHeader string
+	// UserTokenTTL is how long a person's token works from when this program
+	// issues or rotates it (PAM_USER_TOKEN_TTL_HOURS, the server's setting,
+	// PAMv2's Phase 4); zero never expires.
+	UserTokenTTL time.Duration
 	// ApprovalGrace is how long after a human decision the agent may still
 	// collect the outcome, even if the approval window itself has lapsed.
 	ApprovalGrace time.Duration
@@ -373,6 +377,7 @@ func Load() (*Config, error) {
 	cfg.AuthRatePerMin = intEnv("PAM_AUTH_RATE_PER_MIN", 30, &errs)
 	cfg.TrustedProxyHops = intEnv("PAM_TRUSTED_PROXY_HOPS", 0, &errs)
 	cfg.DeviceHeader = strings.TrimSpace(os.Getenv("PAM_DEVICE_HEADER"))
+	cfg.UserTokenTTL = time.Duration(intEnv("PAM_USER_TOKEN_TTL_HOURS", 0, &errs)) * time.Hour
 	cfg.ApprovalGrace = time.Duration(intEnv("PAM_APPROVAL_GRACE_MIN", 5, &errs)) * time.Minute
 	cfg.ConfigReload = time.Duration(intEnv("PAM_CONFIG_RELOAD_SEC", 30, &errs)) * time.Second
 	cfg.AgentBudgetPerDay = intEnv("PAM_AGENT_BUDGET_PER_DAY", 0, &errs)

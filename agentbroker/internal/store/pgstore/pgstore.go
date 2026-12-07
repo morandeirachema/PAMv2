@@ -59,7 +59,7 @@ func OpenIn(ctx context.Context, url, schema string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("pgstore: ping: %w", err)
 	}
-	if err := migrate(ctx, pool, schema, url); err != nil {
+	if err := migrate(ctx, pool, schema, url, ""); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -367,11 +367,18 @@ func (s *Store) DeleteGrant(ctx context.Context, id int64) error {
 
 // --- users ---
 
-const userCols = "id, username, role, groups, token_hash, created_at"
+// People are the server's since PAMv2's Phase 4: this program reads and
+// writes the server's users table (public.users), its own people and the
+// server's alike, and its own table is gone (migration 0054, after
+// `pam-broker -merge-people`). A name is one person whatever its case, as
+// this program always held it, though the server's table refuses only an
+// exact repeat; so a new name is checked here, and a lookup by name prefers
+// the exact spelling.
+const userCols = "id, username, role, groups, token_hash, created_at, token_expires_at"
 
 func scanUser(row pgx.Row) (*store.User, error) {
 	var u store.User
-	if err := row.Scan(&u.ID, &u.Username, &u.Role, &u.Groups, &u.TokenHash, &u.CreatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.Role, &u.Groups, &u.TokenHash, &u.CreatedAt, &u.TokenExpiresAt); err != nil {
 		return nil, mapErr(err)
 	}
 	if u.Groups == nil {
@@ -385,39 +392,55 @@ func (s *Store) CreateUser(ctx context.Context, u *store.User) error {
 	if groups == nil {
 		groups = []string{}
 	}
-	return mapErr(s.pool.QueryRow(ctx, `INSERT INTO users (username, role, groups, token_hash) VALUES ($1,$2,$3,$4) RETURNING id, created_at`,
-		u.Username, u.Role, groups, u.TokenHash).Scan(&u.ID, &u.CreatedAt))
+	err := s.pool.QueryRow(ctx, `INSERT INTO public.users (username, role, groups, token_hash, token_expires_at)
+		SELECT $1, $2, $3, $4, $5 WHERE NOT EXISTS (SELECT 1 FROM public.users WHERE lower(username) = lower($1))
+		RETURNING id, created_at`,
+		u.Username, u.Role, groups, u.TokenHash, u.TokenExpiresAt).Scan(&u.ID, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrConflict
+	}
+	return mapErr(err)
 }
 
 func (s *Store) GetUserByName(ctx context.Context, username string) (*store.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(username) = lower($1)`, username))
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM public.users WHERE lower(username) = lower($1)
+		ORDER BY username = $1 DESC, id LIMIT 1`, username))
 }
 
 func (s *Store) GetUserByTokenHash(ctx context.Context, hash string) (*store.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE token_hash = $1`, hash))
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM public.users WHERE token_hash = $1`, hash))
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]store.User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM public.users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.User, error) {
-		var u store.User
-		err := r.Scan(&u.ID, &u.Username, &u.Role, &u.Groups, &u.TokenHash, &u.CreatedAt)
-		if u.Groups == nil {
-			u.Groups = []string{}
+		u, err := scanUser(r)
+		if err != nil {
+			return store.User{}, err
 		}
-		return u, err
+		return *u, nil
 	})
 }
 
-func (s *Store) SetUserToken(ctx context.Context, id int64, tokenHash string) error {
-	return affected(s.pool.Exec(ctx, `UPDATE users SET token_hash = $2 WHERE id = $1`, id, tokenHash))
+func (s *Store) SetUserToken(ctx context.Context, id int64, tokenHash string, expiresAt *time.Time) error {
+	return affected(s.pool.Exec(ctx, `UPDATE public.users SET token_hash = $2, token_expires_at = $3 WHERE id = $1`, id, tokenHash, expiresAt))
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
-	return affected(s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id))
+	return affected(s.pool.Exec(ctx, `DELETE FROM public.users WHERE id = $1`, id))
+}
+
+// EndSessions deletes the person's sign-in sessions, which the server issued,
+// by name whatever its case, as a person's other lookups here go.
+func (s *Store) EndSessions(ctx context.Context, username string) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM public.sessions WHERE lower(username) = lower($1)`, username)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // --- audit ---
