@@ -5,24 +5,29 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/config"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
-// Phase 29 — KEK re-wrap. PAM_MASTER_KEY is the root of every secret PAMvMCP
-// holds; rotating it means re-sealing every vault token (credentials, the keys
-// under custody, stored call outcomes, retained results) under the new key,
-// and doing so without ever leaving the store half-converted. The walk is the
-// store's Rewrap: one transaction on PostgreSQL, nothing applied on failure in
-// memory.
+// Re-wrap (Phase 29; PAMv2's Phase 2). Every secret this program holds is a
+// vault token: credentials, the keys under custody, stored call outcomes and
+// retained results. -rewrap re-seals them without ever leaving the store half
+// converted: the walk is the store's Rewrap, one transaction on PostgreSQL,
+// nothing applied on failure in memory. It does two jobs, as pam-server's
+// -rotate-kek does the second for the server:
+//
+//   - it converts the v1: tokens this program sealed before PAMv2's Phase 2 into
+//     v2:, under the KEK in use;
+//   - with PAM_NEW_KEK_PROVIDER or PAM_NEW_MASTER_KEY set, it moves every token to
+//     that new KEK, any provider to any provider.
 
 // rewrapResult counts what a re-wrap did.
 type rewrapResult struct {
-	Rewrapped int
-	Kept      int
+	Converted int // v1: tokens re-sealed as v2:
+	Rewrapped int // v2: tokens moved to the new KEK
+	Kept      int // v2: tokens that already open under it
 }
 
 // rewrapAAD derives the AAD a token of this kind was sealed under from the
@@ -56,30 +61,39 @@ func rewrapLabel(it store.RewrapItem) string {
 	return it.Kind
 }
 
-// rewrap re-seals every vault token under newV. A token that already opens
-// under newV is kept (a repeated or interrupted run converges); one that opens
-// under oldV is re-sealed; one that opens under neither aborts the whole walk,
-// and the store applies nothing.
-func rewrap(ctx context.Context, st store.RewrapStore, newV, oldV *vault.Vault) (rewrapResult, error) {
+// rewrap re-seals every vault token under to. A v2: token that already opens
+// under to is kept, so a repeated or interrupted run converges; any other token
+// that opens under from (a v1: one, or a v2: one under the KEK being retired) is
+// sealed again as v2: under to; one that opens under neither aborts the whole
+// walk, and the store applies nothing. to and from may be the same vault: that
+// converts v1: tokens and moves nothing.
+func rewrap(ctx context.Context, st store.RewrapStore, to, from *vault.Vault) (rewrapResult, error) {
 	var res rewrapResult
 	err := st.Rewrap(ctx, func(it store.RewrapItem) (string, error) {
 		aad, err := rewrapAAD(it)
 		if err != nil {
 			return "", err
 		}
-		if _, err := newV.Decrypt(ctx, it.Token, aad); err == nil {
-			res.Kept++
-			return it.Token, nil
+		current := vault.IsCurrent(it.Token)
+		if current {
+			if _, err := to.Decrypt(ctx, it.Token, aad); err == nil {
+				res.Kept++
+				return it.Token, nil
+			}
 		}
-		plain, err := oldV.Decrypt(ctx, it.Token, aad)
+		plain, err := from.Decrypt(ctx, it.Token, aad)
 		if err != nil {
-			return "", fmt.Errorf("rewrap: %s opens under neither PAM_MASTER_KEY nor PAM_MASTER_KEY_OLD; nothing was changed", rewrapLabel(it))
+			return "", fmt.Errorf("rewrap: %s opens under neither the KEK in use nor the new one; nothing was changed", rewrapLabel(it))
 		}
-		tok, err := newV.Encrypt(ctx, plain, aad)
+		tok, err := to.Encrypt(ctx, plain, aad)
 		if err != nil {
 			return "", err
 		}
-		res.Rewrapped++
+		if current {
+			res.Rewrapped++
+		} else {
+			res.Converted++
+		}
 		return tok, nil
 	})
 	if err != nil {
@@ -111,41 +125,47 @@ func checkVault(ctx context.Context, st store.RewrapStore, v *vault.Vault) (int,
 }
 
 // startupVaultCheck refuses to start a server whose store holds a token the
-// configured master key cannot open: a credential that fails the moment an
-// agent needs it is the quiet failure PAMvMCP does not have.
+// configured KEK cannot open: a credential that fails the moment an agent
+// needs it is the quiet failure this program does not have.
 func startupVaultCheck(ctx context.Context, st store.RewrapStore, v *vault.Vault) error {
 	bad, err := checkVault(ctx, st, v)
 	if err != nil {
 		return fmt.Errorf("vault check: %w", err)
 	}
 	if bad > 0 {
-		return fmt.Errorf("vault: %d tokens do not open under PAM_MASTER_KEY; run -rewrap with PAM_MASTER_KEY_OLD", bad)
+		return fmt.Errorf("vault: %d tokens do not open under the configured KEK; set PAM_KEK_* and PAM_MASTER_KEY to the KEK they are sealed under (a v1: token needs the PAM_MASTER_KEY it was sealed with), or finish a rotation with -rewrap", bad)
 	}
 	return nil
 }
 
-// runRewrap is `pam-broker -rewrap`: the same environment as the server, with
-// PAM_MASTER_KEY set to the NEW key and PAM_MASTER_KEY_OLD to the one the
-// tokens are sealed under today. Only this command reads PAM_MASTER_KEY_OLD.
+// runRewrap is `pam-broker -rewrap`, in the same environment as the server.
+// Alone, it converts v1: tokens under the KEK in use. With PAM_NEW_KEK_PROVIDER
+// or PAM_NEW_MASTER_KEY it rotates to that KEK, read as pam-server -rotate-kek
+// reads it; then point PAM_KEK_* and PAM_MASTER_KEY at the new KEK and restart.
 func runRewrap() error {
+	if os.Getenv("PAM_MASTER_KEY_OLD") != "" {
+		return errors.New("PAM_MASTER_KEY_OLD is no longer read: -rewrap moves from the KEK in use (PAM_KEK_*, PAM_MASTER_KEY) to the one in PAM_NEW_KEK_* and PAM_NEW_MASTER_KEY, as pam-server -rotate-kek does (deploy/UPGRADING.md)")
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	old := strings.TrimSpace(os.Getenv("PAM_MASTER_KEY_OLD"))
-	if old == "" {
-		return errors.New("PAM_MASTER_KEY_OLD is required by -rewrap: the key the tokens are sealed under today (PAM_MASTER_KEY is the new one)")
-	}
-	if old == cfg.MasterKey {
-		return errors.New("PAM_MASTER_KEY_OLD equals PAM_MASTER_KEY; nothing to re-wrap")
-	}
-	newV, err := vault.New(cfg.MasterKey)
+	from, err := buildVault(cfg)
 	if err != nil {
 		return err
 	}
-	oldV, err := vault.New(old)
-	if err != nil {
-		return fmt.Errorf("PAM_MASTER_KEY_OLD: %w", err)
+	to := from
+	newOpts := vault.KEKOptionsFromEnv("NEW_")
+	rotating := os.Getenv("PAM_NEW_KEK_PROVIDER") != "" || newOpts.MasterKey != ""
+	if rotating {
+		if newOpts.Provider == "local" && newOpts.MasterKey == "" {
+			return errors.New("PAM_NEW_MASTER_KEY is required for a local new KEK (generate one with -genkey), or set PAM_NEW_KEK_PROVIDER")
+		}
+		kek, err := vault.NewKEK(newOpts)
+		if err != nil {
+			return fmt.Errorf("new KEK: %w", err)
+		}
+		to = vault.NewWithKEK(kek)
 	}
 	ctx := context.Background()
 	st, err := openStore(ctx, cfg)
@@ -153,10 +173,13 @@ func runRewrap() error {
 		return err
 	}
 	defer st.Close()
-	res, err := rewrap(ctx, st, newV, oldV)
+	res, err := rewrap(ctx, st, to, from)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("rewrapped: %d kept: %d\n", res.Rewrapped, res.Kept)
+	fmt.Printf("converted: %d rewrapped: %d kept: %d\n", res.Converted, res.Rewrapped, res.Kept)
+	if rotating {
+		fmt.Printf("now point PAM_KEK_* and PAM_MASTER_KEY at the new KEK (%s) and restart\n", to.KEKID())
+	}
 	return nil
 }

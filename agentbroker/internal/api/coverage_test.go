@@ -9,7 +9,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/api"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auth"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // TestAdminHandlersRoundTrip covers the read and delete handlers the lifecycle

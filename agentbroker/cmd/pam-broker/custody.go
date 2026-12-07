@@ -9,7 +9,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // Names of the long-lived keys held under custody in the store.
@@ -55,7 +55,7 @@ func custody(ctx context.Context, st store.KeyMaterialStore, v *vault.Vault, nam
 		case err == nil:
 			plain, err := v.Decrypt(ctx, sealed, store.KeyMaterialAAD(name))
 			if err != nil {
-				return "", fmt.Errorf("custody: cannot open %s (wrong PAM_MASTER_KEY?): %w", name, err)
+				return "", fmt.Errorf("custody: cannot open %s (wrong KEK or PAM_MASTER_KEY?): %w", name, err)
 			}
 			if explicit != "" && subtle.ConstantTimeCompare([]byte(explicit), []byte(plain)) != 1 {
 				return "", fmt.Errorf("custody: the explicit value for %s disagrees with the key under custody; refusing to fork the audit chain", name)

@@ -21,7 +21,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/pgstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // Gap G50: what is recorded after an execution must not depend on the

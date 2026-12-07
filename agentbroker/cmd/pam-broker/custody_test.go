@@ -7,7 +7,7 @@ import (
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/auditchain"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 // TestCustodyConverges: the chain keys are generated once, sealed in the store,
@@ -28,7 +28,7 @@ func TestCustodyConverges(t *testing.T) {
 		t.Fatal("a second start must open the same keys")
 	}
 	sealed, _ := st.GetKeyMaterial(ctx, custodyHMACKey)
-	if !strings.HasPrefix(sealed, "v1:") {
+	if !strings.HasPrefix(sealed, "v2:") {
 		t.Fatalf("key material not vault-sealed: %q", sealed)
 	}
 	// Another vault (wrong PAM_MASTER_KEY) cannot open custody: fail loud.

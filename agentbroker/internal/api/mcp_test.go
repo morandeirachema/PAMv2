@@ -18,7 +18,7 @@ import (
 	"github.com/morandeirachema/pamv2/agentbroker/internal/policy"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
-	"github.com/morandeirachema/pamv2/agentbroker/internal/vault"
+	"github.com/morandeirachema/pamv2/internal/vault"
 )
 
 const inventoryPolicy = `
@@ -35,13 +35,16 @@ rules:
 // mcpHarness is the REST harness plus a live MCP front door over the same store.
 type mcpHarness struct {
 	*harness
-	server   *api.Server
-	broker   *broker.Broker
-	vault    *vault.Vault
-	verifier agentid.Verifier
-	resolver *auth.Resolver
-	botKey   string
-	rogueKey string
+	server *api.Server
+	broker *broker.Broker
+	vault  *vault.Vault
+	// masterKey is the vault's PAM_MASTER_KEY, for a test that seals a token
+	// as the agent broker did before PAMv2's Phase 2.
+	masterKey string
+	verifier  agentid.Verifier
+	resolver  *auth.Resolver
+	botKey    string
+	rogueKey  string
 }
 
 func newMCPHarness(t *testing.T, policyYAML string) *mcpHarness {
@@ -53,6 +56,7 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	t.Helper()
 	mk, _ := vault.GenerateMasterKey()
 	v, _ := vault.New(mk)
+	v, _ = v.ReadsV1(mk) // as pam-broker builds it: v1: tokens under PAM_MASTER_KEY open
 	st := memstore.New()
 	b := newBrokerOver(t, st, policyYAML)
 	verifier := newVerifier(st)
@@ -67,7 +71,7 @@ func newMCPHarnessWith(t *testing.T, policyYAML string, tweak func(*api.Options)
 	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, server: s, broker: b, vault: v, verifier: verifier, resolver: resolver}
+	h := &mcpHarness{harness: &harness{t: t, srv: srv, st: st}, server: s, broker: b, vault: v, masterKey: mk, verifier: verifier, resolver: resolver}
 
 	// Inventory: alice owns two agents; bot is granted web-01 only.
 	h.want(h.do("POST", "/api/users", adminKey, map[string]any{"username": "alice", "role": "approver"}, nil), 201)
@@ -201,7 +205,7 @@ func TestMCPFrontDoor(t *testing.T) {
 	_, out = h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_credentials", "arguments": map[string]any{"target": "web-01"}})
 	res = callResult(t, out)
 	text := res["text"].(string)
-	if res["status"] != "executed" || !strings.Contains(text, `"username":"root"`) || strings.Contains(text, "hunter2") || strings.Contains(text, "v1:") {
+	if res["status"] != "executed" || !strings.Contains(text, `"username":"root"`) || strings.Contains(text, "hunter2") || strings.Contains(text, "v1:") || strings.Contains(text, "v2:") {
 		t.Fatalf("credential listing: %s", text)
 	}
 	_, out = h.rpc(h.botKey, sid, "", "tools/call", map[string]any{"name": "list_credentials", "arguments": map[string]any{"target": "db-01"}})
