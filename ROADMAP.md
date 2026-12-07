@@ -417,11 +417,18 @@ name nothing of the server's.
    server's `test` job and its `gosec` leave `internal/agents/` to the agent broker's jobs), and
    the server's source scans (`archgen`, the reserved actors, the OCSF refusal classes) leave it
    to the agent broker's own until Phase 6.
-2. **`pam-server` serves the agent broker.** With the agent broker's settings in its environment
-   (`PAM_POLICY_FILE` turns it on, as in `pam-broker`), `pam-server` runs the agent broker's
-   server in-process over the same database, vault and people: the MCP front door on `/mcp`,
-   the administrators' MCP, and its API and console under a path of their own. Until step 3 the
-   two brokers do not both run: setting both policy files refuses to start.
+2. **`pam-server` serves the agent broker** (done, 2026-12-07). The agent broker's wiring moved
+   out of its `main` into `internal/agents/program` (`Run`: the vault, the store, the chain's
+   keys, policy, the broker, the API and its listeners), which `pam-broker` and `pam-server`
+   both call. With the agent broker's settings in its environment (`PAM_POLICY_FILE` turns it
+   on, as in `pam-broker`; a name both programs read means the same thing in one process),
+   `pam-server` runs it in its own process over the same database, vault and people, on a
+   listener of its own (`PAM_AGENT_BROKER_LISTEN_ADDR`, `:8081`), because its API and the
+   server's share paths: its MCP front door, the administrators' MCP, its API and its console
+   are there. It writes to the server's log and leaves the process's logging alone; if it
+   stops, the server stops with it, and it drains with the server's other listeners. Until
+   step 3 the two brokers do not both run: setting both policy files refuses to start
+   (`TestTheServerRunsTheAgentBroker`).
 3. **The server's broker gives way.** Its packages, routes and tools are deleted. What only it
    did is carried across or dropped, here, with the reason: `reveal_credential` is dropped (an
    agent never sees a secret); its agent keys join the agent broker's (`agent_keys` becomes one
@@ -522,6 +529,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 2: `pam-server` runs the agent broker in its own process (`internal/agents/program`, `PAM_AGENT_BROKER_LISTEN_ADDR`). |
 | 2026-12-07 | Phase 5, step 1: the agent broker's packages are `internal/agents/`. |
 | 2026-12-07 | **Phase 5, planned in steps** from both programs' code: the agent broker's code joins the shared core; `pam-server` serves it; the server's broker gives way; one inventory. |
 | 2026-12-07 | **Phase 4 shipped: one identity.** Step 5: the server's sign-ins through a provider are proofs in the agent broker, and four-eyes knows the calls made for a person of a directory. |

@@ -31,11 +31,13 @@
   including the MCP/JSON-RPC implementation, which is hand-rolled and small on purpose.
 
 ```
-cmd/pam-broker/main.go       # wiring, flags (-genkey, -healthcheck, -version), lifecycle
-cmd/pam-broker/custody.go    # chain HMAC key + signer seed under vault-sealed custody in the store
-cmd/pam-broker/discovery.go  # the Kubernetes discovery connector from PAM_K8S_*
-cmd/pam-broker/siem.go       # the SIEM exporter and its sink from PAM_SIEM_*
-internal/
+agentbroker/cmd/pam-broker/main.go   # the flags (-genkey, -healthcheck, -version, -rewrap, ...), then program.Run
+internal/agents/program/program.go   # Run: wiring and lifecycle (pam-broker's, and pam-server's since PAMv2's Phase 5)
+internal/agents/program/custody.go   # chain HMAC key + signer seed under vault-sealed custody in the store
+internal/agents/program/discovery.go # the Kubernetes discovery connector from PAM_K8S_*
+internal/agents/program/siem.go      # the SIEM exporter and its sink from PAM_SIEM_*
+internal/agents/program/rewrap.go    # -rewrap and the start-up check that every token opens
+internal/agents/
   config/      # env (PAM_*) -> Config, strict, fail-loud                          ✅
   logging/     # slog setup + per-service loggers                                   ✅
     store/       # Store interface + domain types + CredentialAAD                     ✅
@@ -401,7 +403,7 @@ wraps `Options.Agents` with it whenever the front door is on.
 `HMAC-SHA256(key, prevHMAC || canonical(actor, on_behalf_of, action, detail, scope[, session_id, client]))` — the two run fields are appended whenever either is set, so rows written by a release older than the run fields keep their five-field form and a seven-field array never collides with a five-field one (the comment in migration `0005_chain_runs.sql` saying the columns are not covered is older than that coverage and is left as written, since migrations are never edited). The timestamp is recorded but not covered, so a database precision round-trip cannot break the
 chain. `Head()` returns the latest HMAC signed with ed25519 (`/api/audit/head`);
 `Verify` walks oldest-first in pages of 1000 (`ListChainAfter`) and reports the first broken id. The HMAC key and the signer seed
-come from custody (`cmd/pam-broker/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
+come from custody (`internal/agents/program/custody.go`): `KeyMaterial` rows `audit_hmac_key` and `audit_sign_seed`, vault-sealed under `KeyMaterialAAD`, created insert-if-absent so racing replicas converge. `PAM_AUDIT_HMAC_KEY` seeds custody on first start and must agree with it afterwards.
 **Signer rotation.** `SetSignKey` switches the head signer under the chain's lock (rows and the HMAC key are untouched);
 `SignHandover(next)` is the current signer's ed25519 signature over `"pamvmcp-signer-handover\x00" || next`, checked by `VerifyHandover(prev, next, sig)`.
 `api/signer.go` drives it: `POST /api/audit/signer/rotate` seals a fresh seed as `KeyMaterial` `audit_sign_seed.<kid>`, appends the chain row
@@ -807,7 +809,7 @@ token)` is the explicit form. `ServiceAccountSubject`, `ParseServiceAccountSubje
 `ValidNamespace` (RFC 1123 label), `ValidServiceAccount` (RFC 1123 subdomain).
 
 `api.Discovery{Client, Issuer, Namespaces}` is `Options.K8sDiscovery` (nil → both routes 404 with
-the variable's name), built by `cmd/pam-broker/discovery.go` (`k8sDiscovery`: the client from
+the variable's name), built by `internal/agents/program/discovery.go` (`k8sDiscovery`: the client from
 `PAM_K8S_*`, and the issuer checked against the loaded issuers, else the process stops).
 `discoveryRoutes` registers both routes under `manage_agents`. `listDiscovery` runs `discover`
 (`ListPods` per scanned namespace, or once cluster-wide, with the selector `pamvmcp.io/agent`;
@@ -929,7 +931,7 @@ PARAM-VALUE escaped (`"`, `\`, `]`).
 **Wiring.** `config` (`validateSIEM`): one of `PAM_SIEM_URL` / `PAM_SIEM_SYSLOG`; the URL https
 (http only on a loopback host and never with `PAM_REQUIRE_HTTPS`); syslog exactly `tls://host:port`;
 `PAM_SIEM_TOKEN_FILE` and `PAM_SIEM_SECRET` only with the URL; `PAM_SIEM_CA` only with a sink;
-bounds on batch, interval, timeout and lag. `cmd/pam-broker/siem.go` (`siemExporter`) reads the CA
+bounds on batch, interval, timeout and lag. `internal/agents/program/siem.go` (`siemExporter`) reads the CA
 bundle and checks the token file at start (fail loud), builds the sink and the exporter;
 `main` sets `Options.SIEM` and runs it after `api.New`, on administration-only instances too.
 `api/siem.go`: `GET /api/siem/status` (`read_audit`; off → `{"enabled": false}`; 503 when the store
@@ -3056,6 +3058,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program` (`Run`, `Options`), which pam-server calls too. |
 | 2026-12-07 | PAMv2 Phase 5, step 1: this program's packages are `internal/agents/` (the paths in this document follow). |
 | 2026-12-07 | PAMv2 Phase 4, step 5: `SignedInAs`; `SessionAccount` and `ProvenAt` read the server's sign-ins. |
 | 2026-12-07 | PAMv2 Phase 4, step 4: the console takes a key handed over in the address's fragment. |
