@@ -12,6 +12,25 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5, step 2: `pam-server` serves the agent broker (2026-12-07)
+
+**Added**
+
+- `pam-server` runs the agent broker in its own process when the agent broker's policy file is
+  set (`PAM_POLICY_FILE`, as in `pam-broker`), from the same environment, over the same
+  database, vault and people, on a listener of its own: `PAM_AGENT_BROKER_LISTEN_ADDR`
+  (default `:8081`), where its MCP front door, administrators' MCP, API and console answer.
+  If it stops, the server stops with it. Setting the server's own broker too
+  (`PAM_BROKER_POLICY_FILE`) refuses to start: one broker at a time until the server's gives
+  way.
+
+**Changed**
+
+- The agent broker's wiring moved out of `pam-broker`'s `main` into `internal/agents/program`
+  (`Run`, `RunRewrap`), which both programs call; `pam-broker` itself is its flags.
+
+
+
 ### Phase 5, step 1: the agent broker's code joins the shared core (2026-12-07)
 
 **Changed**
