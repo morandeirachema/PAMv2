@@ -36,18 +36,18 @@ import (
 func (p *Proxy) serveTelnet(ctx context.Context, sconn *ssh.ServerConn, chans <-chan ssh.NewChannel, target *store.Target, cred *store.Credential, secret, actor, remote string, observe, breakGlass bool, bounds sessionBounds, rights string) {
 	if !p.telnet {
 		p.audit(ctx, actor, "session.denied", "target:"+target.Name+" reason:telnet-disabled")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: telnet targets are disabled on this server")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: telnet targets are disabled on this server")
 		return
 	}
 	if cred.SecretType != store.SecretTypePassword {
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s cred_user:%s reason:telnet-needs-password", target.Name, cred.Username))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: a telnet target logs in with a password credential")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: a telnet target logs in with a password credential")
 		return
 	}
 	sc, err := expect.Parse(target.Scenario)
 	if err != nil { // stored canonical, so only a hand-edited row lands here
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s reason:bad-scenario", target.Name))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: the target's login scenario is invalid")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: the target's login scenario is invalid")
 		return
 	}
 	if len(sc) == 0 {
@@ -139,7 +139,7 @@ func (p *Proxy) handleTelnetSession(ctx context.Context, nc ssh.NewChannel, targ
 	if err != nil {
 		p.log.Error("telnet dial failed", "actor", actor, "target", target.Name, "err", err)
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s protocol:telnet reason:dial-failed", target.Name))
-		fmt.Fprintln(ch.Stderr(), "PAMv1: could not reach the target")
+		fmt.Fprintln(ch.Stderr(), "PAMv2: could not reach the target")
 		exitStatus(ch, 1)
 		return
 	}
@@ -164,7 +164,7 @@ func (p *Proxy) handleTelnetSession(ctx context.Context, nc ssh.NewChannel, targ
 	rec, _, err := p.openSessionRecording(ctx, actor, target, cred, "telnet")
 	if err != nil {
 		if p.requireRec {
-			fmt.Fprintln(p.teeLive(ch.Stderr(), sid), "PAMv1: session recording is unavailable; session refused")
+			fmt.Fprintln(p.teeLive(ch.Stderr(), sid), "PAMv2: session recording is unavailable; session refused")
 			exitStatus(ch, 1)
 			return
 		}
@@ -190,7 +190,7 @@ func (p *Proxy) handleTelnetSession(ctx context.Context, nc ssh.NewChannel, targ
 		p.audit(ctx, actor, "session.scenario", fmt.Sprintf("target:%s cred_user:%s protocol:telnet steps:%d outcome:%s", target.Name, cred.Username, len(sc), reason))
 		// The error names the step and the text it waited for, never what
 		// was sent, so it is safe to show.
-		fmt.Fprintf(ch.Stderr(), "PAMv1: the target's login scenario did not complete: %v\r\n", runErr)
+		fmt.Fprintf(ch.Stderr(), "PAMv2: the target's login scenario did not complete: %v\r\n", runErr)
 		exitStatus(ch, 1)
 		return
 	}
@@ -199,7 +199,7 @@ func (p *Proxy) handleTelnetSession(ctx context.Context, nc ssh.NewChannel, targ
 	cw := &capWriter{w: recWriter(ch, rec)}
 	out := p.teeLive(cw, sid)
 	if rec != nil {
-		_, _ = io.WriteString(rec, fmt.Sprintf("PAMv1: logged in to %s by its startup scenario (%d steps)\r\n", target.Name, len(sc)))
+		_, _ = io.WriteString(rec, fmt.Sprintf("PAMv2: logged in to %s by its startup scenario (%d steps)\r\n", target.Name, len(sc)))
 	}
 
 	go func() {

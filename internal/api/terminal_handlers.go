@@ -338,7 +338,7 @@ func (s *Server) sshTerminal(w http.ResponseWriter, r *http.Request) {
 // to the operator on the wire.
 func terminalCloseReason(err error) string {
 	msg := err.Error()
-	if i := strings.Index(msg, "PAMv1:"); i >= 0 {
+	if i := strings.Index(msg, "PAMv2:"); i >= 0 {
 		msg = msg[i:]
 	}
 	if len(msg) > 120 {

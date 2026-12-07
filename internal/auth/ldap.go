@@ -169,7 +169,7 @@ func (a *LDAPAuthenticator) Authenticate(ctx context.Context, username, password
 	// capability union so a multi-group user keeps every capability.
 	role, roles, ok := MatchedRoles(groups, a.cfg.GroupRoleMap)
 	if !ok {
-		return nil, fmt.Errorf("%w: user is in no PAMv1 group", ErrUnauthorized)
+		return nil, fmt.Errorf("%w: user is in no PAMv2 group", ErrUnauthorized)
 	}
 	// Normalize the login to lower-case: AD/LDAP binds are case-insensitive, so
 	// "Alice" and "alice" authenticate identically — canonicalizing keeps one actor

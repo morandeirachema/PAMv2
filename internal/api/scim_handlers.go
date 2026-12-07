@@ -432,7 +432,7 @@ func (s *Server) replaceScimUser(w http.ResponseWriter, r *http.Request, key *st
 		return
 	}
 	if in.UserName != "" && in.UserName != u.Username {
-		scimWriteError(w, http.StatusBadRequest, "userName is immutable in PAMv1; delete and re-create this user instead of renaming")
+		scimWriteError(w, http.StatusBadRequest, "userName is immutable in PAMv2; delete and re-create this user instead of renaming")
 		return
 	}
 	if in.ExternalID != u.ExternalID {

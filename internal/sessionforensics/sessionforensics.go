@@ -415,7 +415,7 @@ func atoi(s string) int {
 // that nothing ran.
 func (r Report) Text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# PAMv1 session forensics (%s)\n", r.Source)
+	fmt.Fprintf(&b, "# PAMv2 session forensics (%s)\n", r.Source)
 	fmt.Fprintf(&b, "# target: %s\n# actor: %s\n# session: %s\n# window: %s .. %s\n",
 		r.Target, r.Actor, r.SessionID, r.Started.Format(time.RFC3339), r.Ended.Format(time.RFC3339))
 	if r.Recording != "" {
