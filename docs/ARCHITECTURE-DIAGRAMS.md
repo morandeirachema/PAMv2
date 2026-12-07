@@ -65,6 +65,8 @@ flowchart LR
   end
   subgraph n_Other["Other"]
     n_accountscan[accountscan]
+    n_agents_config[agents/config]
+    n_agents_program[agents/program]
     n_analytics[analytics]
     n_auditfmt[auditfmt]
     n_auditfwd[auditfwd]
@@ -193,6 +195,8 @@ flowchart LR
   n_pam_agent --> n_logging
   n_pam_agent --> n_probe
   n_pam_server --> n_agentid
+  n_pam_server --> n_agents_config
+  n_pam_server --> n_agents_program
   n_pam_server --> n_alert
   n_pam_server --> n_analytics
   n_pam_server --> n_api

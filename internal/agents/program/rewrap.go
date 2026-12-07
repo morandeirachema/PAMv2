@@ -1,4 +1,4 @@
-package main
+package program
 
 import (
 	"context"
@@ -138,11 +138,11 @@ func startupVaultCheck(ctx context.Context, st store.RewrapStore, v *vault.Vault
 	return nil
 }
 
-// runRewrap is `pam-broker -rewrap`, in the same environment as the server.
+// RunRewrap is `pam-broker -rewrap`, in the same environment as the server.
 // Alone, it converts v1: tokens under the KEK in use. With PAM_NEW_KEK_PROVIDER
 // or PAM_NEW_MASTER_KEY it rotates to that KEK, read as pam-server -rotate-kek
 // reads it; then point PAM_KEK_* and PAM_MASTER_KEY at the new KEK and restart.
-func runRewrap() error {
+func RunRewrap() error {
 	if os.Getenv("PAM_MASTER_KEY_OLD") != "" {
 		return errors.New("PAM_MASTER_KEY_OLD is no longer read: -rewrap moves from the KEK in use (PAM_KEK_*, PAM_MASTER_KEY) to the one in PAM_NEW_KEK_* and PAM_NEW_MASTER_KEY, as pam-server -rotate-kek does (deploy/UPGRADING.md)")
 	}
@@ -150,7 +150,7 @@ func runRewrap() error {
 	if err != nil {
 		return err
 	}
-	from, err := buildVault(cfg)
+	from, err := BuildVault(cfg)
 	if err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func runRewrap() error {
 		to = vault.NewWithKEK(kek)
 	}
 	ctx := context.Background()
-	st, err := openStore(ctx, cfg)
+	st, err := OpenStore(ctx, cfg)
 	if err != nil {
 		return err
 	}
