@@ -60,7 +60,8 @@ flowchart TB
 | Store | PostgreSQL, or in memory for a demo | PostgreSQL, or in memory for a demo |
 | Came from | PAMv1 | PAMvMCP |
 
-They do not talk to each other yet, and do not share a database.
+They do not talk to each other yet. Since Phase 3's first step they can share one PostgreSQL
+database, each in its own schema, but not its tables.
 
 ## Where the code is
 

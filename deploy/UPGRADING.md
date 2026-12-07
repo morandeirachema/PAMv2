@@ -140,6 +140,32 @@ prefixes. The tool descriptions an agent reads name PAMv2 now: an MCP client tha
 descriptions it was first shown sees them change once. Every name listed under "What keeps"
 above stays as it is.
 
+## Phase 3, step 1: one database
+
+Both programs can now run against one PostgreSQL database: the server in its default schema, the
+agent broker in a schema of its own, which `PAM_DATABASE_SCHEMA` names and the agent broker
+creates. Nothing has to change: without the setting the agent broker stays where it is. To move
+an existing agent broker database into the server's, with the agent broker stopped:
+
+```bash
+# 1. Restore the agent broker's database into a scratch database, and rename its schema there.
+pg_dump --format=custom --no-owner --dbname="$BROKER_DATABASE_URL" > broker.dump
+createdb broker_move
+pg_restore --no-owner --dbname=broker_move broker.dump
+psql --dbname=broker_move -c 'ALTER SCHEMA public RENAME TO broker'
+# 2. Copy that schema into the server's database, as the role the agent broker will connect as.
+pg_dump --format=custom --no-owner --schema=broker --dbname=broker_move \
+  | pg_restore --no-owner --role="$BROKER_ROLE" --dbname="$SERVER_DATABASE_URL"
+dropdb broker_move
+# 3. Point the agent broker at the server's database, in that schema, and start it.
+#    PAM_DATABASE_URL=$SERVER_DATABASE_URL  PAM_DATABASE_SCHEMA=broker
+```
+
+The agent broker checks at start that every secret it holds opens, so a copy that lost a row's
+envelope does not start quietly. Its own database can be dropped once it runs from the shared one.
+Both programs still keep separate tables, keys and migration histories: the next steps of
+Phase 3 merge them.
+
 ## Phase 2: one vault
 
 The agent broker seals its secrets with the server's vault. **Nothing has to change at the

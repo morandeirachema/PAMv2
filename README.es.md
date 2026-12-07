@@ -151,8 +151,9 @@ Detalles: **[el bróker de agentes](agentbroker/README.md)**.
 
 Para que nadie lo dé por hecho:
 
-- Los dos programas no comparten base de datos, usuarios ni auditoría. Comparten el código de
-  la bóveda y sus proveedores de claves, y cada uno sella aún sus secretos con su propia clave.
+- Los dos programas no comparten tablas, usuarios ni auditoría. Pueden compartir una base de
+  datos PostgreSQL, cada uno en su propio esquema, y comparten el código de la bóveda y sus
+  proveedores de claves; cada uno sella aún sus secretos con su propia clave.
 - La v0.1.0 es una versión preliminar: PAMv2 es alfa hasta su última fase. Un despliegue
   hecho con los nombres de los predecesores se traslada como explica
   [deploy/UPGRADING.md](deploy/UPGRADING.md).

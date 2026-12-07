@@ -97,8 +97,8 @@ docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pa
   -p 5432:5432 postgres:19-alpine
 
 PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
-  go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker \
-  -run 'TestContract|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
+  go test -race -count=1 -p 1 -v ./internal/store/pgstore ./internal/dbexec ./internal/api ./internal/broker ./cmd/pam-broker \
+  -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
 docker rm -f pamvmcp-pg
 ```
@@ -146,7 +146,15 @@ cluster, so this runs here, on a kind or k3d cluster:
 
 - [ ] Steps 1–5 pass.
 
-## 5. What comes after
+## 5. Moving a database into the server's (PAMv2's Phase 3, pending)
+
+- [ ] The procedure in `../deploy/UPGRADING.md` ("Phase 3, step 1: one database") moves a
+  populated agent broker database into a schema of a server's database, and the agent broker
+  starts there with every row. CI proves the two programs share a database
+  (`TestBothProgramsInOneDatabase`), not the dump and restore, which needs PostgreSQL 19's own
+  client tools: run it here, in the `postgres:19-alpine` container of §2.
+
+## 6. What comes after
 
 What comes next is PAMv2's roadmap (`../ROADMAP.md`). The per-call SQL Server logins run in
 CI's `broker-mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`), and every migration is covered by
