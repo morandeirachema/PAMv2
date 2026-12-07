@@ -169,7 +169,9 @@ of people and one sign-in. Since Phase 5's second step `pam-server` can run the 
 its own process, on a listener of its own, when the agent broker's policy file is set: one process, still two programs' code. Since its
 third step that agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through
 the server's own agent door, every gate the server applies to an agent included, and since its
-fourth the server has no broker of its own: the agent broker is the only one.
+fourth the server has no broker of its own: the agent broker is the only one. Since its fifth, in
+`pam-server` the inventory is one: the agent broker's targets, credentials and grants are the
+server's rows, and every tool asks the server's door before it opens a credential.
 
 ## 5. Two requests, side by side
 
@@ -342,6 +344,7 @@ When Phase 7 is done this document describes one program, and `agentbroker/` no 
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5 shipped: in `pam-server` the inventory is one. |
 | 2026-12-07 | Phase 5, step 4: the server's own broker is deleted; the requesters row and the package counts (57 and 38) move. |
 | 2026-12-07 | Phase 5, step 3: the agent broker reaches the server's targets through the server's door. |
 | 2026-12-07 | Phase 5, step 2: `pam-server` can run the agent broker in its own process. |

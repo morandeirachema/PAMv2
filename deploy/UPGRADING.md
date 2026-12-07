@@ -332,3 +332,19 @@ server's process when its policy file is set (`PAM_POLICY_FILE`, on
   hold (to an agent, or to the role `agent`) now leaves it open to them. Read the reachability
   review (console menu 31) if you relied on that to close a target, and grant people instead.
 
+## Phase 5, step 5c: one inventory
+
+- **In `pam-server`, the agent broker's inventory is the server's.** At the agent broker's first
+  start in `pam-server` on PostgreSQL, its targets, credentials and grants move into the server's
+  tables, in one transaction. A target or credential keeps its id where the server's table has
+  none by that number, else takes a new one; a credential whose ids changed is sealed again, and
+  so is a token still in the agent broker's old `v1:` format. A name both inventories hold,
+  whatever its case, stops the start, naming it: rename one, then start again. Stop any
+  `pam-broker` on the same database first.
+- **`pam-broker` alone refuses a database whose inventory moved.** It keeps an inventory of its
+  own until Phase 7. On a database the server also uses, run the agent broker in `pam-server`
+  (its policy file, `PAM_POLICY_FILE`, in the server's environment).
+- **Who reaches what is the server's answer** in `pam-server`: a grant to the agent (subject type
+  `agent`) or to the role `agent`, its safe, label rules, and every gate the server puts on a
+  credential. A target or credential either console makes is one row, which the other sees.
+

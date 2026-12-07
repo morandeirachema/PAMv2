@@ -29,7 +29,8 @@ this server's own tools for an agent with every gate it applies to one:
 | An agent obtains a secret | The door has no tool that returns one: it runs a command and returns its output. A double-locked secret is used server-side, never delivered |
 | An agent's grant takes a target from people | A grant only an agent can hold gates no person (`TargetGrant.ForAgents`): granting an agent a target people reach openly leaves it open to them |
 | A delegated call borrows a grant | The agent broker asks the door for every agent the authority passed through |
-| A name both inventories hold | Refused as ambiguous: the agent broker never guesses which target is meant |
+| A tool other than the door's opens a credential | In `pam-server` every tool of the agent broker asks `AdmitIDs` first and opens only what it admits; `list_credentials` names only what the agent's grants cover (`UsableIDs`) |
+| Two programs, two answers | One inventory: the agent broker's targets, credentials and grants are the server's rows, and who reaches what is the server's `Reaches` |
 
 ## Known boundaries
 
@@ -42,6 +43,7 @@ this server's own tools for an agent with every gate it applies to one:
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5c: one inventory; every tool asks the door. |
 | 2026-12-07 | Phase 5, step 5b: grants to agents have their own subject type; `Admit`. |
 | 2026-12-07 | Phase 5, step 4: rewritten as the threat model of the agent door; the server's own broker gave way to the agent broker. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |

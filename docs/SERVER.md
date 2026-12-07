@@ -245,8 +245,10 @@ its own (`PAM_AGENT_BROKER_LISTEN_ADDR`).
 
 - **Policy over tool + arguments, approvals, a verifiable trail, MCP and workload identity** —
   the agent broker's; its [README](../agentbroker/README.md) says what each does.
-- **The server's targets, under the server's gates** — the agent broker's `ssh_exec` and
-  `winrm_exec` reach a target of this server through its agent door. Only a grant to the agent
+- **The server's targets, under the server's gates** — in this process the agent broker's
+  targets, credentials and grants are the server's (one inventory): its `ssh_exec` and
+  `winrm_exec` run through the server's agent door, and its other tools open only what that door
+  admits. Only a grant to the agent
   reaches, and the target's safe, its protocol policy, access requests (a person's approval of
   the call stands in for one), credential-scoped grants, vendor contracts, the command deny
   list, live supervision and the recording all hold. An agent never receives a secret.
