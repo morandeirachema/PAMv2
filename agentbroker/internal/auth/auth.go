@@ -1,17 +1,21 @@
-// Package auth defines PAMvMCP's identities and role-based access control.
+// Package auth resolves the agent broker's human keys into principals.
 //
-// Three human roles and one non-human one:
+// Its roles and capabilities are the server's (internal/auth) since PAMv2's
+// Phase 4: one vocabulary for both programs, so a role means the same rights
+// in each. The agent broker provisions three human roles and has one
+// non-human one:
 //
 //	admin    — manage targets, credentials, agents, grants and users; read audit; approve
 //	approver — read inventory and audit; decide parked tool calls
 //	auditor  — read inventory and audit
 //	agent    — an AI agent: call brokered tools, list the targets it is granted
 //
-// Nobody connects THROUGH PAMvMCP except an agent, so there is deliberately no
-// "user" role. A Resolver turns a presented human key (the X-API-Key header or
-// a bearer token) into a Principal: the bootstrap PAM_API_KEY (→ admin) or a
-// per-user token minted by an administrator and stored only as a SHA-256 hash.
-// Agent identities are resolved elsewhere (internal/agentid), never here.
+// Nobody connects THROUGH the agent broker except an agent, so it does not
+// provision the server's "user" role. A Resolver turns a presented human key
+// (the X-API-Key header or a bearer token) into a Principal: the bootstrap
+// PAM_API_KEY (→ admin) or a per-user token minted by an administrator and
+// stored only as a SHA-256 hash. Agent identities are resolved elsewhere
+// (internal/agentid), never here.
 package auth
 
 import (
@@ -25,24 +29,27 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
+	serverauth "github.com/morandeirachema/pamv2/internal/auth"
 )
 
 // ErrUnauthorized is returned for any key no resolver recognizes.
 var ErrUnauthorized = errors.New("auth: unauthorized")
 
-// Role is one of the profiles.
-type Role string
+// Role is the server's role: the one vocabulary of both programs.
+type Role = serverauth.Role
 
+// The roles the agent broker uses.
 const (
-	RoleAdmin    Role = "admin"
-	RoleApprover Role = "approver"
-	RoleAuditor  Role = "auditor"
+	RoleAdmin    = serverauth.RoleAdmin
+	RoleApprover = serverauth.RoleApprover
+	RoleAuditor  = serverauth.RoleAuditor
 	// RoleAgent is assigned only by the agent-identity path, never provisioned
 	// as a human user.
-	RoleAgent Role = "agent"
+	RoleAgent = serverauth.RoleAgent
 )
 
-// ParseRole validates a HUMAN role name.
+// ParseRole validates a HUMAN role name the agent broker provisions. The
+// server's "user" role, which connects to targets, is not one of them.
 func ParseRole(s string) (Role, error) {
 	switch Role(s) {
 	case RoleAdmin, RoleApprover, RoleAuditor:
@@ -51,66 +58,22 @@ func ParseRole(s string) (Role, error) {
 	return "", fmt.Errorf("auth: invalid role %q (want admin|approver|auditor)", s)
 }
 
-// Capability is a single permission checked at each protected operation.
-type Capability int
+// Capability is the server's capability. Its role matrix (Role.Can) is the
+// one this program checks; its stable names (Capability.String,
+// Role.Capabilities) are the /api/me contract of both programs.
+type Capability = serverauth.Capability
 
+// The capabilities the agent broker checks.
 const (
-	CapReadInventory     Capability = iota // list targets, credential metadata, grants
-	CapManageTargets                       // create/delete targets
-	CapManageCredentials                   // create/delete credentials
-	CapManageAgents                        // create/disable/delete agent keys and grants
-	CapManageUsers                         // create/delete humans
-	CapReadAudit                           // read the audit trail
-	CapApprove                             // decide parked tool calls
-	CapCallTool                            // invoke a brokered tool (agents)
-
-	capCount // sentinel: keep last
+	CapReadInventory     = serverauth.CapReadInventory     // list targets, credential metadata, grants
+	CapManageTargets     = serverauth.CapManageTargets     // create/delete targets
+	CapManageCredentials = serverauth.CapManageCredentials // create/delete credentials
+	CapManageAgents      = serverauth.CapManageAgents      // create/disable/delete agent keys and grants
+	CapManageUsers       = serverauth.CapManageUsers       // create/delete humans
+	CapReadAudit         = serverauth.CapReadAudit         // read the audit trail
+	CapApprove           = serverauth.CapApprove           // decide parked tool calls
+	CapCallTool          = serverauth.CapCallTool          // invoke a brokered tool (agents)
 )
-
-// roleCaps is the authoritative role → capability matrix. Check Principal.Can;
-// never inline a role name.
-var roleCaps = map[Role]map[Capability]bool{
-	RoleAdmin: {
-		CapReadInventory: true, CapManageTargets: true, CapManageCredentials: true,
-		CapManageAgents: true, CapManageUsers: true, CapReadAudit: true, CapApprove: true,
-	},
-	RoleApprover: {CapReadInventory: true, CapReadAudit: true, CapApprove: true},
-	RoleAuditor:  {CapReadInventory: true, CapReadAudit: true},
-	RoleAgent:    {CapReadInventory: true, CapCallTool: true},
-}
-
-// Can reports whether the role is granted the capability.
-func (r Role) Can(c Capability) bool { return roleCaps[r][c] }
-
-var capNames = map[Capability]string{
-	CapReadInventory:     "read_inventory",
-	CapManageTargets:     "manage_targets",
-	CapManageCredentials: "manage_credentials",
-	CapManageAgents:      "manage_agents",
-	CapManageUsers:       "manage_users",
-	CapReadAudit:         "read_audit",
-	CapApprove:           "approve",
-	CapCallTool:          "call_tool",
-}
-
-// String returns the capability's stable snake_case name (the /api/me contract).
-func (c Capability) String() string {
-	if s, ok := capNames[c]; ok {
-		return s
-	}
-	return "unknown"
-}
-
-// Capabilities lists the role's capability names in enum order.
-func (r Role) Capabilities() []string {
-	out := make([]string, 0, int(capCount))
-	for c := CapReadInventory; c < capCount; c++ {
-		if r.Can(c) {
-			out = append(out, c.String())
-		}
-	}
-	return out
-}
 
 // Principal is a resolved identity.
 type Principal struct {

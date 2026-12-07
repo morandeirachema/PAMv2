@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store"
 	"github.com/morandeirachema/pamv2/agentbroker/internal/store/memstore"
+	serverauth "github.com/morandeirachema/pamv2/internal/auth"
 )
 
 func TestMatrix(t *testing.T) {
@@ -34,6 +36,46 @@ func TestMatrix(t *testing.T) {
 	}
 	if _, err := ParseRole("agent"); err == nil {
 		t.Fatal("agent must not be provisionable as a human role")
+	}
+	if _, err := ParseRole("user"); err == nil {
+		t.Fatal("the server's user role connects to targets; it must not be provisionable here")
+	}
+}
+
+// TestOneVocabularyChangesNoRight proves that taking the server's roles and
+// capabilities (PAMv2's Phase 4) moved no right in this program: every role
+// it uses holds exactly the capabilities it checks that its own matrix gave,
+// written out here as it was, under the names its console and /api/me used.
+func TestOneVocabularyChangesNoRight(t *testing.T) {
+	before := map[Role][]Capability{
+		RoleAdmin:    {CapReadInventory, CapManageTargets, CapManageCredentials, CapManageAgents, CapManageUsers, CapReadAudit, CapApprove},
+		RoleApprover: {CapReadInventory, CapReadAudit, CapApprove},
+		RoleAuditor:  {CapReadInventory, CapReadAudit},
+		RoleAgent:    {CapReadInventory, CapCallTool},
+	}
+	names := map[Capability]string{
+		CapReadInventory: "read_inventory", CapManageTargets: "manage_targets",
+		CapManageCredentials: "manage_credentials", CapManageAgents: "manage_agents",
+		CapManageUsers: "manage_users", CapReadAudit: "read_audit", CapApprove: "approve",
+		CapCallTool: "call_tool",
+	}
+	for role, held := range before {
+		for c := range names {
+			if got, want := role.Can(c), slices.Contains(held, c); got != want {
+				t.Errorf("%s.Can(%s) = %v, want %v as before", role, c, got, want)
+			}
+		}
+	}
+	for c, n := range names {
+		if c.String() != n {
+			t.Errorf("capability %d is named %q, want %q", int(c), c, n)
+		}
+	}
+	// The types are the server's, so a role here is a role there.
+	var _ serverauth.Role = RoleAdmin
+	var _ serverauth.Capability = CapManageAgents
+	if !serverauth.RoleAdmin.Can(serverauth.CapManageAgents) {
+		t.Fatal("the server's admin must manage the agent broker's agents")
 	}
 }
 
