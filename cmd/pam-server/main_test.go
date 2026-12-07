@@ -1227,9 +1227,11 @@ func TestRunErrors(t *testing.T) {
 			want: "PAM_AUDIT_HMAC_KEY must be base64 of 32 bytes",
 		},
 		{
-			name: "audit sign seed without chain",
+			// Since PAMv2's Phase 6 a seed alone seeds the one trail's signer;
+			// a malformed one refuses the start before it reaches custody.
+			name: "audit sign seed malformed, without the key",
 			env:  map[string]string{"PAM_AUDIT_SIGN_SEED": "x"},
-			want: "requires PAM_AUDIT_HMAC_KEY",
+			want: "PAM_AUDIT_SIGN_SEED must be base64 of 32 bytes",
 		},
 		{
 			name:  "audit sign seed malformed",

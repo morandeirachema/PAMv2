@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"log/slog"
 	"net"
 	"net/http"
@@ -420,10 +421,9 @@ type Options struct {
 	// take effect without a restart; nil keeps the startup snapshot (changes
 	// apply on the next restart).
 	Reconfigure func(context.Context) (*RuntimeConfig, error)
-	// AuditSignKey (optional) signs primary-audit-chain checkpoints served by
-	// GET /api/audit/head, so an auditor can detect tail truncation. nil disables
-	// the endpoint.
-	AuditSignKey ed25519.PrivateKey
+	// AuditTrail is the one audit trail's chain (PAMv2's Phase 6): what
+	// GET /api/audit/verify walks and GET /api/audit/head signs.
+	AuditTrail *auditchain.Chain
 	// DoubleLockMinLength raises the minimum DoubleLock password length above the
 	// built-in floor (PAM_DOUBLELOCK_MIN_LENGTH). 0 uses the floor.
 	DoubleLockMinLength int
@@ -643,8 +643,7 @@ type Server struct {
 	// reconfigure rebuilds the runtime snapshot from current stored config; nil
 	// disables hot-swap (changes then apply on the next restart).
 	reconfigure func(context.Context) (*RuntimeConfig, error)
-	// auditSignKey signs primary-audit checkpoints (GET /api/audit/head); nil disables it.
-	auditSignKey ed25519.PrivateKey
+	trail       *auditchain.Chain
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
 	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
 	// until Phase 6 makes the trails one; nil when its keys are not given.
@@ -894,7 +893,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		airGap:              opts.AirGap,
 		discoveryDial:       opts.DiscoveryDial,
 		reconfigure:         opts.Reconfigure,
-		auditSignKey:        opts.AuditSignKey,
+		trail:               opts.AuditTrail,
 		sshCA:               opts.CA,
 		sshOperatorCertTTL:  opts.SSHOperatorCertTTL,
 		vendorAttestor:      opts.VendorAttestor,

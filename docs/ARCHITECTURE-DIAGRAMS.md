@@ -110,6 +110,7 @@ flowchart LR
   n_api --> n_accountscan
   n_api --> n_alert
   n_api --> n_analytics
+  n_api --> n_auditchain
   n_api --> n_auditfmt
   n_api --> n_auth
   n_api --> n_banner
@@ -167,6 +168,7 @@ flowchart LR
   n_legacy --> n_store
   n_maint --> n_store
   n_maint --> n_vault
+  n_memstore --> n_auditchain
   n_memstore --> n_session
   n_memstore --> n_store
   n_ocsf --> n_analytics
@@ -210,6 +212,7 @@ flowchart LR
   n_pam_server --> n_vault
   n_pam_server --> n_vendor
   n_pam_server --> n_winrm
+  n_pgstore --> n_auditchain
   n_pgstore --> n_logging
   n_pgstore --> n_session
   n_pgstore --> n_store
@@ -242,8 +245,10 @@ flowchart LR
   n_rotate --> n_store
   n_rotate --> n_winrm
   n_session --> n_logging
+  n_storetest --> n_auditchain
   n_storetest --> n_session
   n_storetest --> n_store
+  n_store --> n_auditchain
   n_store --> n_auditfmt
   n_store --> n_session
   n_store --> n_timeframe
@@ -348,6 +353,11 @@ erDiagram
     string Action
     string Detail
     arr_byte HMAC
+    string OnBehalfOf
+    string Scope
+    string SessionID
+    string Client
+    int Chain
   }
   BrokerAuditEvent {
     int64 ID
@@ -737,6 +747,7 @@ erDiagram
   Safe ||--o{ SafeMember : "has"
   Safe ||--o{ SubjectGrant : "has"
   Safe ||--o{ Target : "has"
+  Session ||--o{ AuditEvent : "has"
   Session ||--o{ SessionShareInvite : "has"
   Target ||--o{ AccessRequest : "has"
   Target ||--o{ Checkout : "has"

@@ -7,10 +7,12 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/session"
@@ -18,8 +20,11 @@ import (
 )
 
 type Memstore struct {
-	mu              sync.Mutex
-	nextID          int64
+	mu     sync.Mutex
+	nextID int64
+	// trail, once set (SetTrail), chains every AppendAudit into the one
+	// trail (PAMv2's Phase 6).
+	trail           atomic.Pointer[auditchain.Chain]
 	targets         map[int64]store.Target
 	creds           map[int64]store.Credential
 	users           map[int64]store.User
@@ -1680,7 +1685,18 @@ func (m *Memstore) DeleteCredential(_ context.Context, id int64) error {
 }
 
 // AppendAudit appends an audit event, assigning its ID and timestamp.
-func (m *Memstore) AppendAudit(_ context.Context, e *store.AuditEvent) error {
+func (m *Memstore) AppendAudit(ctx context.Context, e *store.AuditEvent) error {
+	// The one trail's chain calls back into AppendChainLinked, which takes the
+	// lock, so it is asked before the lock is.
+	if c := m.trail.Load(); c != nil {
+		out, err := c.Append(ctx, auditchain.Event{Actor: e.Actor, OnBehalfOf: e.OnBehalfOf, Action: e.Action, Detail: e.Detail,
+			Scope: e.Scope, SessionID: e.SessionID, Client: e.Client})
+		if err != nil {
+			return err
+		}
+		e.ID, e.TS, e.PrevHash, e.HMAC, e.Chain = out.ID, out.TS, out.PrevHash, out.HMAC, store.ChainTrail
+		return nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e.ID = m.id()
@@ -1698,13 +1714,14 @@ func (m *Memstore) AppendAudit(_ context.Context, e *store.AuditEvent) error {
 	if len(m.auditKey) > 0 {
 		var prev []byte
 		for i := len(m.audit) - 1; i >= 0; i-- {
-			if m.audit[i].HMAC != nil {
+			if m.audit[i].Chain == store.ChainKeyed {
 				prev = m.audit[i].HMAC
 				break
 			}
 		}
 		e.PrevHash = prev
 		e.HMAC = store.AuditMAC(m.auditKey, prev, e)
+		e.Chain = store.ChainKeyed
 	}
 	m.audit = append(m.audit, *e)
 	return nil
@@ -1722,7 +1739,7 @@ func (m *Memstore) GetAuditHead(_ context.Context) (*store.AuditEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := len(m.audit) - 1; i >= 0; i-- {
-		if m.audit[i].HMAC != nil {
+		if m.audit[i].Chain == store.ChainKeyed {
 			e := m.audit[i]
 			return &e, nil
 		}
@@ -1740,7 +1757,7 @@ func (m *Memstore) VerifyAuditChain(_ context.Context) (bool, int64, error) {
 	var prev []byte
 	for i := range m.audit {
 		e := m.audit[i]
-		if e.HMAC == nil {
+		if e.Chain != store.ChainKeyed {
 			continue
 		}
 		want := store.AuditMAC(m.auditKey, prev, &e)
