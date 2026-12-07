@@ -381,7 +381,7 @@ func (s *Server) snapshotAgents(ctx context.Context, c *store.Campaign) (int, er
 
 // ownerUnknownNote is appended to an item whose owner matches no PAMv1 user —
 // the state in which offboarding can never reach this agent.
-const ownerUnknownNote = " — WARNING: owner is not a PAMv1 user, so offboarding cannot reach this agent"
+const ownerUnknownNote = " — WARNING: owner is not a PAMv2 user, so offboarding cannot reach this agent"
 
 // agentKeyState renders a key's lifecycle for a reviewer in three words.
 func agentKeyState(k store.AgentKey) string {

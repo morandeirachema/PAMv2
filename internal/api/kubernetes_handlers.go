@@ -209,25 +209,25 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 	// permits only `kubectl get` gets the same policy here as on every other
 	// path where a discrete command is visible (Phase 38's principle).
 	if err := s.guardCommand(ctx, actor, target.Name, "kubernetes", command); err != nil {
-		s.live.Publish(sid, []byte("PAMv1: command blocked by policy\r\n"))
-		s.recordKubectlNotice(ctx, target, cred, actor, command, "PAMv1: command blocked by policy")
+		s.live.Publish(sid, []byte("PAMv2: command blocked by policy\r\n"))
+		s.recordKubectlNotice(ctx, target, cred, actor, command, "PAMv2: command blocked by policy")
 		return k8s.Result{}, err
 	}
 	if s.recordingRequired(s.recordingDir) {
 		_ = s.auditAs(ctx, actor, "k8s.refused", "target:"+target.Name+" reason:recording-required")
-		s.live.Publish(sid, []byte("PAMv1: recording is required but unavailable; command refused\r\n"))
+		s.live.Publish(sid, []byte("PAMv2: recording is required but unavailable; command refused\r\n"))
 		return k8s.Result{}, errRecordingRequired
 	}
 	// Recorded before the token is opened: k8s.run below can only say what
 	// happened, and by then the operation has reached the cluster.
 	if err := s.recordUse(ctx, actor, cred, target.Name, "kubectl"); err != nil {
-		s.live.Publish(sid, []byte("PAMv1: audit log unavailable; command refused\r\n"))
+		s.live.Publish(sid, []byte("PAMv2: audit log unavailable; command refused\r\n"))
 		return k8s.Result{}, err
 	}
 	token, err := s.vault.Decrypt(ctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
 		s.audit(ctx, "credential.decrypt_failed", fmt.Sprintf("credential:%d target:%s op:kubectl", cred.ID, target.Name))
-		s.live.Publish(sid, []byte("PAMv1: credential decryption failed; command refused\r\n"))
+		s.live.Publish(sid, []byte("PAMv2: credential decryption failed; command refused\r\n"))
 		return k8s.Result{}, errDecryptFailed
 	}
 	cfg := s.k8sConfig
@@ -237,15 +237,15 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 	if err != nil {
 		s.log.Error("kubernetes client", "target", target.Name, "err", err)
 		s.audit(ctx, "k8s.error", fmt.Sprintf("target:%s error:%v", target.Name, err))
-		s.live.Publish(sid, []byte(fmt.Sprintf("PAMv1: kubernetes error: %v\r\n", err)))
+		s.live.Publish(sid, []byte(fmt.Sprintf("PAMv2: kubernetes error: %v\r\n", err)))
 		return k8s.Result{}, err
 	}
 	res, err := client.Do(ctx, req)
 	if err != nil {
 		s.log.Error("kubernetes request failed", "target", target.Name, "err", err)
 		s.audit(ctx, "k8s.error", fmt.Sprintf("target:%s cred_user:%s error:%v", target.Name, cred.Username, err))
-		s.live.Publish(sid, []byte(fmt.Sprintf("PAMv1: kubernetes error: %v\r\n", err)))
-		s.recordKubectlNotice(ctx, target, cred, actor, command, fmt.Sprintf("PAMv1: kubernetes error: %v", err))
+		s.live.Publish(sid, []byte(fmt.Sprintf("PAMv2: kubernetes error: %v\r\n", err)))
+		s.recordKubectlNotice(ctx, target, cred, actor, command, fmt.Sprintf("PAMv2: kubernetes error: %v", err))
 		return k8s.Result{}, err
 	}
 	file, sum := s.recordExecTranscript("Kubernetes", ".k8s.log", target, cred.Username, actor, command,
@@ -256,7 +256,7 @@ func (s *Server) execKubectl(ctx context.Context, target *store.Target, cred *st
 	// the record is missing instead of receiving output nothing accounts for.
 	if err := s.auditAs(ctx, actor, "k8s.run", fmt.Sprintf("target:%s cred_user:%s command:%s status:%d file:%s sha256:%s",
 		target.Name, cred.Username, auditField(command, 300), res.Status, file, sum)); err != nil {
-		s.live.Publish(sid, []byte("PAMv1: audit log unavailable; output withheld\r\n"))
+		s.live.Publish(sid, []byte("PAMv2: audit log unavailable; output withheld\r\n"))
 		return k8s.Result{}, errAuditUnavailable
 	}
 	if target.Critical { // Phase 277, extended to this path by the review of 274-280

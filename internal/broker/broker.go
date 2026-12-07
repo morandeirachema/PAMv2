@@ -1169,7 +1169,7 @@ func capResult(res Result, max int) (Result, bool) {
 
 // truncationNote is appended to every shortened string so a reader (human or
 // model) can never mistake a cut result for a complete one.
-const truncationNote = "\n…[truncated by PAMv1 — full output is in the stored transcript]"
+const truncationNote = "\n…[truncated by PAMv2 — full output is in the stored transcript]"
 
 // truncationNoteBytes is the note's own length, reserved out of the budget so
 // adding it cannot push the result back over the cap.

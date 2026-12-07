@@ -75,7 +75,7 @@ func TestIndexExposesConsole(t *testing.T) {
 
 	// Every management area the console must surface (screen titles / menu items).
 	for _, marker := range []string{
-		"PAMV1 Main Menu",
+		"PAMV2 Main Menu",
 		"Work with Targets",
 		"Work with Target Grants",
 		"Work with Vaulted Credentials",

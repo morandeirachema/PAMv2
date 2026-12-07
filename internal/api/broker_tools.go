@@ -378,12 +378,12 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args broke
 	t.s.live.Publish(sid, []byte("ssh_exec> "+command+"\r\n"))
 	secret, err := t.s.vault.Decrypt(sctx, cred.SecretEnc, store.CredentialAAD(target.ID, cred.ID))
 	if err != nil {
-		t.s.live.Publish(sid, []byte("PAMv1: credential decryption failed; command refused\r\n"))
+		t.s.live.Publish(sid, []byte("PAMv2: credential decryption failed; command refused\r\n"))
 		return broker.Result{}, fmt.Errorf("credential decrypt failed")
 	}
 	res, err := t.s.sshConnector.Exec(sctx, *target, cred.Username, secret, command)
 	if err != nil {
-		t.s.live.Publish(sid, []byte(fmt.Sprintf("PAMv1: ssh error: %v\r\n", err)))
+		t.s.live.Publish(sid, []byte(fmt.Sprintf("PAMv2: ssh error: %v\r\n", err)))
 		return broker.Result{}, err
 	}
 	// Durable audit BEFORE the agent (or a live watcher) receives the output —
@@ -394,7 +394,7 @@ func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args broke
 		detail += " output_truncated:true"
 	}
 	if err := t.s.auditAs(ctx, p.Name, "ssh.exec", detail); err != nil {
-		t.s.live.Publish(sid, []byte("PAMv1: audit log unavailable; output withheld\r\n"))
+		t.s.live.Publish(sid, []byte("PAMv2: audit log unavailable; output withheld\r\n"))
 		return broker.Result{}, errAuditUnavailable
 	}
 	if res.Output != "" && t.s.live.HasSubscribers(sid) {

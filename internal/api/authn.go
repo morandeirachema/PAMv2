@@ -87,7 +87,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.signInNameRefused(r.Context(), principal.Name, "password", r.RemoteAddr) {
-		writeError(w, http.StatusForbidden, "this account's name cannot be used with PAMv1; ask an administrator")
+		writeError(w, http.StatusForbidden, "this account's name cannot be used with PAMv2; ask an administrator")
 		return
 	}
 

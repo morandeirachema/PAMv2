@@ -240,14 +240,14 @@ const reasonJustificationRequired = "justification-required"
 func sessionMFARefusal(reason string, prompt bool) string {
 	switch reason {
 	case auth.ReasonSessionMFATicketTarget:
-		return "PAMv1: this session-MFA ticket was issued for a different target"
+		return "PAMv2: this session-MFA ticket was issued for a different target"
 	case auth.ReasonSessionMFATicketUsed:
-		return "PAMv1: this session-MFA ticket has already been used"
+		return "PAMv2: this session-MFA ticket has already been used"
 	}
 	if prompt {
-		return "PAMv1: this target requires a second factor for every session — enroll a one-time-code factor to be prompted, or mint a ticket (POST /api/session-mfa) and use it as the password"
+		return "PAMv2: this target requires a second factor for every session — enroll a one-time-code factor to be prompted, or mint a ticket (POST /api/session-mfa) and use it as the password"
 	}
-	return "PAMv1: this target requires a second factor for every session — mint a ticket (POST /api/session-mfa) and use it as the password"
+	return "PAMv2: this target requires a second factor for every session — mint a ticket (POST /api/session-mfa) and use it as the password"
 }
 
 // admit runs every authorization gate in the fixed order below and, only if all

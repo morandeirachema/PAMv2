@@ -318,7 +318,7 @@ func (s *Server) propagateDependencies(ctx context.Context, cred *store.Credenti
 // update command is dry-checked against command control. It is a fixed,
 // harmless token, so a deny or allow pattern is matched against the command's
 // real shape without a real secret having to exist yet.
-const prevalidationPlaceholder = "PAMv1-prevalidation-placeholder"
+const prevalidationPlaceholder = "PAMv2-prevalidation-placeholder"
 
 // prevalidateDependencies checks every declared consumer of cred BEFORE the
 // rotation changes anything (Phase 292, PAM_ROTATE_PREVALIDATE), and returns

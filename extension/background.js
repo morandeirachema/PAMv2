@@ -76,7 +76,7 @@ async function credentialIdFor(sender) {
 async function revealCredential(credentialId) {
   const { serverUrl, extensionToken } = await chrome.storage.local.get(["serverUrl", "extensionToken"]);
   if (!serverUrl || !extensionToken) {
-    throw new Error("PAMv1 Autofill is not configured yet — open the extension's settings page.");
+    throw new Error("PAMv2 Autofill is not configured yet — open the extension's settings page.");
   }
   const url = new URL(`/api/credentials/${encodeURIComponent(credentialId)}/reveal`, serverUrl);
   const resp = await fetch(url, {
@@ -87,10 +87,10 @@ async function revealCredential(credentialId) {
     throw new Error("This token cannot reveal that credential — check the credential ID and your access grant.");
   }
   if (resp.status === 401) {
-    throw new Error("This token is invalid or has expired — mint a new one from the PAMv1 portal.");
+    throw new Error("This token is invalid or has expired — mint a new one from the PAMv2 portal.");
   }
   if (!resp.ok) {
-    throw new Error(`PAMv1 returned ${resp.status}`);
+    throw new Error(`PAMv2 returned ${resp.status}`);
   }
   const body = await resp.json();
   if (body.secret_type && body.secret_type !== "password") {

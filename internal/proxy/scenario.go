@@ -57,11 +57,11 @@ func (p *Proxy) runSSHScenario(ctx context.Context, stream *expect.Stream, upCha
 	}
 	p.audit(ctx, actor, "session.scenario", fmt.Sprintf("target:%s cred_user:%s protocol:ssh steps:%d outcome:%s", target.Name, cred.Username, len(sc), outcome))
 	if err != nil {
-		fmt.Fprintf(clientChan.Stderr(), "PAMv1: the target's startup scenario did not complete: %v\r\n", err)
+		fmt.Fprintf(clientChan.Stderr(), "PAMv2: the target's startup scenario did not complete: %v\r\n", err)
 		return false
 	}
 	if rec != nil {
-		_, _ = fmt.Fprintf(rec, "PAMv1: startup scenario ran in the shell (%d steps)\r\n", len(sc))
+		_, _ = fmt.Fprintf(rec, "PAMv2: startup scenario ran in the shell (%d steps)\r\n", len(sc))
 	}
 	return true
 }

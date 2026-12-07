@@ -63,7 +63,7 @@ func (s *Server) withSourceAllowlist(next http.Handler) http.Handler {
 		if s.sourceAllow.shouldAudit(ip, time.Now()) {
 			s.auditAs(r.Context(), "network:"+ip, "access.source_denied", "path:"+auditField(r.URL.Path, 200)+" reason:source-network-not-allowed")
 		}
-		writeError(w, http.StatusForbidden, "this network may not reach PAMv1")
+		writeError(w, http.StatusForbidden, "this network may not reach PAMv2")
 	})
 }
 

@@ -55,7 +55,7 @@ func TestEmailNotify(t *testing.T) {
 	select {
 	case msg := <-gotMsg:
 		s := string(msg)
-		if !strings.Contains(s, "Subject: [PAMv1] breakglass.unseal by bob") || !strings.Contains(s, "Type: breakglass.unseal") {
+		if !strings.Contains(s, "Subject: [PAMv2] breakglass.unseal by bob") || !strings.Contains(s, "Type: breakglass.unseal") {
 			t.Fatalf("email body missing fields: %q", s)
 		}
 	case <-time.After(2 * time.Second):

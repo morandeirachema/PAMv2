@@ -64,8 +64,8 @@ function setFieldValue(field, value) {
 function makeAutofillButton(passwordField) {
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = "🔑 PAMv1";
-  button.title = "Fill from PAMv1";
+  button.textContent = "🔑 PAMv2";
+  button.title = "Fill from PAMv2";
   button.style.cssText =
     "position:absolute;z-index:2147483647;font-size:11px;padding:2px 6px;" +
     "border:1px solid #888;border-radius:4px;background:#fff;color:#222;cursor:pointer;";
@@ -108,8 +108,8 @@ function makeAutofillButton(passwordField) {
     } finally {
       setTimeout(() => {
         button.disabled = false;
-        button.textContent = "🔑 PAMv1";
-        button.title = "Fill from PAMv1";
+        button.textContent = "🔑 PAMv2";
+        button.title = "Fill from PAMv2";
       }, 2000);
     }
   });

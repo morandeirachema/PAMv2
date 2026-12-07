@@ -654,7 +654,7 @@ func (s *Server) decideBrokerApproval(w http.ResponseWriter, r *http.Request) {
 				s.audit(r.Context(), "broker.approval.refused", detail)
 				writeError(w, http.StatusForbidden,
 					"this call's agent is owned by "+strings.Join(unknown, ", ")+
-						", which is not a PAMv1 user, so four-eyes cannot be established")
+						", which is not a PAMv2 user, so four-eyes cannot be established")
 				return
 			}
 			s.audit(r.Context(), "broker.approval.four_eyes_unverified", detail)

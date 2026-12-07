@@ -334,7 +334,7 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if login.IntegratedSecurity() {
 		// Brokering means swapping the operator's PAM key for a vaulted SQL
 		// login; Windows authentication cannot express that.
-		m.fail(c, mssqlErrLoginFailed, 14, "PAMv1: use SQL authentication (integrated/Windows auth is not brokered)", tds72)
+		m.fail(c, mssqlErrLoginFailed, 14, "PAMv2: use SQL authentication (integrated/Windows auth is not brokered)", tds72)
 		return
 	}
 
@@ -343,7 +343,7 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if err != nil {
 		m.log.Warn("mssql authentication failed", "login", auditField(loginName, 64), "remote", remote)
 		m.audit(ctx, auditField(loginName, 64), "proxy.auth_failed", "proto:mssql remote:"+remote)
-		m.fail(c, mssqlErrLoginFailed, 14, "PAMv1: authentication failed", tds72)
+		m.fail(c, mssqlErrLoginFailed, 14, "PAMv2: authentication failed", tds72)
 		return
 	}
 	actor := principal.Name
@@ -392,7 +392,7 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if err != nil {
 		m.log.Error("upstream database connection failed", "actor", actor, "target", target.Name, "err", err)
 		m.audit(ctx, actor, "db.session.error", fmt.Sprintf("target:%s db:%s via:mssql error:%v", target.Name, auditValueDB(database), err))
-		m.fail(c, mssqlErrLoginFailed, 14, "PAMv1: upstream connection failed", tds72)
+		m.fail(c, mssqlErrLoginFailed, 14, "PAMv2: upstream connection failed", tds72)
 		return
 	}
 	defer up.conn.Close()
@@ -420,7 +420,7 @@ func (m *MSSQLProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	} else {
 		m.audit(ctx, actor, "session.record_failed", "proto:mssql target:"+target.Name+" err:"+rerr.Error())
 		if m.requireRec {
-			m.fail(c, mssqlErrLoginFailed, 14, "PAMv1: session recording unavailable", tds72)
+			m.fail(c, mssqlErrLoginFailed, 14, "PAMv2: session recording unavailable", tds72)
 			return
 		}
 	}
@@ -673,7 +673,7 @@ func (m *MSSQLProxy) relay(ctx context.Context, client *tds.Conn, up *upstreamMS
 						m.audit(ctx, actor, "command.blocked",
 							fmt.Sprintf("target:%s via:mssql pattern:unparsed-request sql:[unparsed %s]", target.Name, tdsKind(typ)))
 						_ = sendClient(tds.PacketTabularResult, tds.Refusal(mssqlErrPolicy, 16,
-							"PAMv1: request could not be parsed for policy inspection", typ, tds72))
+							"PAMv2: request could not be parsed for policy inspection", typ, tds72))
 						continue
 					}
 					if sqlRecordQuery(ctx, &m.listener, &m.pol, rec, actor, target, "[unparsed "+tdsKind(typ)+" request]", sid) {
@@ -752,7 +752,7 @@ func (m *MSSQLProxy) refuseRequests(ctx, relayCtx context.Context, sendClient fu
 			m.audit(ctx, actor, "command.blocked",
 				fmt.Sprintf("target:%s via:mssql pattern:unreadable-parameters sql:%s", target.Name, auditCmd(req.AuditText)))
 			_ = sendClient(tds.PacketTabularResult, tds.Refusal(mssqlErrPolicy, 16,
-				"PAMv1: statement could not be read for policy inspection", reqType, tds72))
+				"PAMv2: statement could not be read for policy inspection", reqType, tds72))
 			return true, false
 		}
 		// Guard EVERY recovered character parameter, not only the one believed

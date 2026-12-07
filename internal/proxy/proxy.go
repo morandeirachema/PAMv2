@@ -503,7 +503,7 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 		// worker deliberately refuses to prune those rows. This mirrors the API
 		// middleware, which returns before auditing for exactly this reason.
 		p.log.Warn("authentication rate limited", "login", auditField(c.User(), 64), "remote", c.RemoteAddr().String())
-		return nil, fmt.Errorf("PAMv1: too many attempts; try again shortly")
+		return nil, fmt.Errorf("PAMv2: too many attempts; try again shortly")
 	}
 	// An outbound-only endpoint agent (Phase 153) authenticates as
 	// "endpoint-agent:<name>" with its own bearer key — a wholly separate
@@ -545,7 +545,7 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 		// quarter-megabyte of padding into a column the retention worker refuses
 		// to prune when the HMAC chain is enabled.
 		p.audit(context.Background(), auditField(c.User(), 64), "proxy.auth_failed", "remote:"+remote)
-		return nil, fmt.Errorf("PAMv1: authentication failed")
+		return nil, fmt.Errorf("PAMv2: authentication failed")
 	}
 	// A tunnel-scoped token (the in-portal RDP/VNC viewer) authenticates ONLY at
 	// its viewer tunnel. It travels in a WebSocket URL — browsers cannot set
@@ -593,7 +593,7 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 			p.log.Warn("narrow-scoped token presented to the SSH proxy", "actor", principal.Name, "scope", reason, "remote", remote)
 			p.audit(context.Background(), principal.Name, "session.denied",
 				"login:"+auditField(c.User(), 64)+" remote:"+remote+" reason:"+reason)
-			return nil, fmt.Errorf("PAMv1: authentication failed")
+			return nil, fmt.Errorf("PAMv2: authentication failed")
 		}
 	}
 	p.noteBreakGlass(context.Background(), principal, "ssh login:"+auditField(c.User(), 64)+" remote:"+c.RemoteAddr().String())
@@ -631,7 +631,7 @@ func (p *Proxy) authenticate(c ssh.ConnMetadata, password []byte) (*ssh.Permissi
 			}
 			p.audit(context.Background(), principal.Name, "session.share_join_denied",
 				"reason:"+reason+" remote:"+c.RemoteAddr().String())
-			return nil, fmt.Errorf("PAMv1: authentication failed")
+			return nil, fmt.Errorf("PAMv2: authentication failed")
 		}
 		ext := map[string]string{
 			"login":      c.User(),
@@ -744,15 +744,15 @@ func (p *Proxy) promptReason(principal *auth.Principal, targetName string) bool 
 // MaxAuthTries. The gate checks it again — this step is how a reason is
 // ASKED for, not where it is enforced.
 func (p *Proxy) answerReason(c ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge, principal *auth.Principal, ext map[string]string) (*ssh.Permissions, error) {
-	answers, err := client("", "PAMv1: this target requires a justification, which is recorded with the session.",
+	answers, err := client("", "PAMv2: this target requires a justification, which is recorded with the session.",
 		[]string{"Reason for access: "}, []bool{true})
 	if err != nil || len(answers) != 1 {
-		return nil, fmt.Errorf("PAMv1: a justification is required")
+		return nil, fmt.Errorf("PAMv2: a justification is required")
 	}
 	reason, rerr := store.CleanConnectReason(answers[0])
 	if rerr != nil {
 		p.log.Info("justification refused", "actor", principal.Name, "remote", c.RemoteAddr().String(), "why", rerr.Error())
-		return nil, fmt.Errorf("PAMv1: %v", rerr)
+		return nil, fmt.Errorf("PAMv2: %v", rerr)
 	}
 	ext["reason"] = reason
 	return p.stashPrincipal(principal, ext), nil
@@ -792,11 +792,11 @@ func (p *Proxy) answerSessionMFA(c ssh.ConnMetadata, client ssh.KeyboardInteract
 	remote := c.RemoteAddr().String()
 	if !p.authLimiter.Allow(remoteHost(c.RemoteAddr())) {
 		p.log.Warn("session MFA rate limited", "actor", principal.Name, "remote", remote)
-		return nil, fmt.Errorf("PAMv1: too many attempts; try again shortly")
+		return nil, fmt.Errorf("PAMv2: too many attempts; try again shortly")
 	}
-	answers, err := client("", "PAMv1: this session requires a second factor.", []string{"One-time code: "}, []bool{false})
+	answers, err := client("", "PAMv2: this session requires a second factor.", []string{"One-time code: "}, []bool{false})
 	if err != nil || len(answers) != 1 {
-		return nil, fmt.Errorf("PAMv1: authentication failed")
+		return nil, fmt.Errorf("PAMv2: authentication failed")
 	}
 	factor := ""
 	if enr, eerr := p.store.GetMFAEnrollment(ctx, principal.Name); eerr == nil && enr.Confirmed && p.vault != nil {
@@ -809,7 +809,7 @@ func (p *Proxy) answerSessionMFA(c ssh.ConnMetadata, client ssh.KeyboardInteract
 	if factor == "" {
 		p.log.Warn("session MFA failed", "actor", principal.Name, "remote", remote)
 		p.audit(ctx, principal.Name, "session.mfa_failed", "login:"+auditField(c.User(), 64)+" remote:"+remote)
-		return nil, fmt.Errorf("PAMv1: authentication failed")
+		return nil, fmt.Errorf("PAMv2: authentication failed")
 	}
 	if factor == auth.FactorRecovery {
 		p.audit(ctx, principal.Name, "mfa.recovery_used", "user:"+principal.Name)
@@ -968,7 +968,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	principal, ok := p.loadPrincipal(ext["princ"])
 	if !ok {
 		p.log.Error("authenticated connection without a resolved principal", "actor", actor, "remote", remote)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: internal authorization error")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: internal authorization error")
 		return
 	}
 
@@ -1049,7 +1049,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if agentErr != nil {
 		p.log.Error("endpoint agent lookup failed", "actor", actor, "target", target.Name, "err", agentErr)
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s reason:endpoint-agent-lookup-failed", target.Name))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: upstream connection failed")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: upstream connection failed")
 		return
 	}
 	// The endpoint-agent tunnel is an SSH-only path in v1 (the API refuses to
@@ -1057,7 +1057,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	// target's agent row be silently ignored by a direct HTTP dial.
 	if viaAgent != nil && target.Protocol != "ssh" {
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s reason:endpoint-agent-unsupported-protocol protocol:%s", target.Name, target.Protocol))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: endpoint agents reach SSH targets only")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: endpoint agents reach SSH targets only")
 		return
 	}
 
@@ -1069,7 +1069,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 		p.log.Error("zero-standing-privilege credential but no SSH CA configured", "actor", actor, "target", target.Name)
 		p.audit(ctx, actor, "session.error",
 			fmt.Sprintf("target:%s cred_user:%s reason:no-ssh-ca", target.Name, cred.Username))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: zero standing privilege is not configured on this server")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: zero standing privilege is not configured on this server")
 		return
 	}
 
@@ -1095,7 +1095,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 	sshScenario, scenarioSecret, scErr := sshScenarioFor(target, cred, secret)
 	if scErr != "" {
 		p.audit(ctx, actor, "session.error", fmt.Sprintf("target:%s cred_user:%s reason:%s", target.Name, cred.Username, scErr))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: the target's startup scenario cannot run with this credential")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: the target's startup scenario cannot run with this credential")
 		return
 	}
 	upstream, err := p.dialUpstream(ctx, target, cred, secret, actor, viaAgent)
@@ -1104,7 +1104,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 			"host", fmt.Sprintf("%s:%d", target.Host, target.Port), "err", err)
 		p.audit(ctx, actor, "session.error",
 			fmt.Sprintf("target:%s host:%s:%d error:%v", target.Name, auditField(target.Host, 255), target.Port, err))
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: upstream connection failed")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: upstream connection failed")
 		return
 	}
 	defer upstream.Close()
@@ -1172,7 +1172,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 		switch nc.ChannelType() {
 		case "session":
 			if live.Load() >= maxChannelsPerConn {
-				nc.Reject(ssh.ResourceShortage, "PAMv1: too many concurrent channels")
+				nc.Reject(ssh.ResourceShortage, "PAMv2: too many concurrent channels")
 				continue
 			}
 			interactive.Store(true)
@@ -1186,7 +1186,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 			}(nc)
 		case "direct-tcpip":
 			if live.Load() >= maxChannelsPerConn {
-				nc.Reject(ssh.ResourceShortage, "PAMv1: too many concurrent channels")
+				nc.Reject(ssh.ResourceShortage, "PAMv2: too many concurrent channels")
 				continue
 			}
 			// Phase 141: ssh -L style forwarding, scoped to the target's own
@@ -1195,18 +1195,18 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 			// outright rather than silently admitting an uncovered path.
 			switch {
 			case !p.portForward:
-				nc.Reject(ssh.Prohibited, "PAMv1: port forwarding is disabled by policy")
+				nc.Reject(ssh.Prohibited, "PAMv2: port forwarding is disabled by policy")
 			case !store.RightsAllow(res.rights, store.RightSSHForward):
 				// Phase 270: the target or the admitting grant left this
 				// session without the forwarding right.
 				p.audit(ctx, actor, "session.right_denied", fmt.Sprintf("target:%s cred_user:%s right:%s", target.Name, cred.Username, store.RightSSHForward))
-				nc.Reject(ssh.Prohibited, "PAMv1: port forwarding is not granted for this target")
+				nc.Reject(ssh.Prohibited, "PAMv2: port forwarding is not granted for this target")
 			case observe:
-				nc.Reject(ssh.Prohibited, "PAMv1: port forwarding is not available in an observer session")
+				nc.Reject(ssh.Prohibited, "PAMv2: port forwarding is not available in an observer session")
 			case p.requireSup:
-				nc.Reject(ssh.Prohibited, "PAMv1: port forwarding is unavailable when live supervision is required")
+				nc.Reject(ssh.Prohibited, "PAMv2: port forwarding is unavailable when live supervision is required")
 			case p.requireRec:
-				nc.Reject(ssh.Prohibited, "PAMv1: port forwarding is unavailable when session recording is required")
+				nc.Reject(ssh.Prohibited, "PAMv2: port forwarding is unavailable when session recording is required")
 			default:
 				live.Add(1)
 				wg.Add(1)
@@ -1218,7 +1218,7 @@ func (p *Proxy) handleConn(ctx context.Context, nConn net.Conn) {
 				}(nc)
 			}
 		default:
-			nc.Reject(ssh.UnknownChannelType, "PAMv1: only session channels are proxied")
+			nc.Reject(ssh.UnknownChannelType, "PAMv2: only session channels are proxied")
 		}
 	}
 	// The chans range ends when the client connection closes — the true
@@ -1258,61 +1258,61 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 	case gateEnrollOnly:
 		p.log.Warn("session denied: mfa enrollment incomplete", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:mfa-enrollment-incomplete")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: complete MFA enrollment first")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: complete MFA enrollment first")
 	case gateExtensionOnly:
 		// Normally unreachable on SSH — refused at authentication above, like
 		// gateTunnelOnly — but if it ever is reached it must REJECT, not merely
 		// audit. The first draft of this arm did only the latter.
 		p.log.Warn("session denied: browser-extension token", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:extension-scoped-token")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: a browser-extension token cannot open a session")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: a browser-extension token cannot open a session")
 	case gateMFAPending:
 		p.log.Warn("session denied: webauthn sign-in pending", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:mfa-webauthn-pending")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: complete WebAuthn sign-in first")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: complete WebAuthn sign-in first")
 	case gateRoleConnect:
 		p.log.Warn("session denied by role", "actor", actor, "role", string(role), "remote", remote)
 		p.audit(ctx, actor, "session.denied",
 			fmt.Sprintf("login:%s role:%s reason:role may not connect", auditField(login, 64), role))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: your role may not open sessions")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: your role may not open sessions")
 	case gateIPAllowlist:
 		p.log.Warn("session denied: source address not allowed", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:source-ip-not-allowed")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this account may not connect from this network")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this account may not connect from this network")
 	case gateSourceNetwork:
 		p.log.Warn("session denied: source network not allowed for this deployment", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:source-network-not-allowed")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this network may not reach PAMv1")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this network may not reach PAMv2")
 	case gatePosture:
 		p.log.Warn("session denied: device posture check failed", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:posture-check-failed")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: your device failed its posture check")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: your device failed its posture check")
 	case gateOnCall:
 		p.log.Warn("session denied: on-call check failed", "actor", actor, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "login:"+auditField(login, 64)+" reason:oncall-check-failed")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: you are not currently on call")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: you are not currently on call")
 	case gateResolve:
 		p.log.Warn("session denied", "actor", actor, "login", auditField(login, 64), "reason", res.reason, "remote", remote)
 		p.audit(ctx, actor, "session.denied", fmt.Sprintf("login:%s reason:%s", auditField(login, 64), auditValue(res.reason, 200)))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: "+res.reason)
+		rejectAll(chans, ssh.Prohibited, "PAMv2: "+res.reason)
 	case gateProtocolAllowed:
 		p.log.Warn("session denied: protocol not allowed", "actor", actor, "target", res.target.Name, "protocol", res.target.Protocol)
 		p.audit(ctx, actor, "access.denied", "target:"+res.target.Name+" reason:protocol-not-allowed")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this protocol is not allowed by policy")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this protocol is not allowed by policy")
 	case gateTargetGrants:
 		// admit logged "target grants lookup failed"; fail closed on the wire.
-		rejectAll(chans, ssh.Prohibited, "PAMv1: authorization check failed")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: authorization check failed")
 	case gateTargetPolicy:
 		p.log.Warn("session denied: target policy", "actor", actor, "target", res.target.Name, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:target-policy")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: not authorized for this target")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: not authorized for this target")
 	case gateTerminalTarget:
 		p.log.Warn("session denied: terminal token for another target", "actor", actor, "target", res.target.Name, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:terminal-token-target")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this terminal token was minted for a different target")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this terminal token was minted for a different target")
 	case gateSessionMFACheck:
 		// admit logged the policy-lookup or ticket-spend error; fail closed.
-		rejectAll(chans, ssh.Prohibited, "PAMv1: authorization check failed")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: authorization check failed")
 	case gateSessionMFA:
 		p.log.Warn("session denied: per-session MFA", "actor", actor, "target", res.target.Name, "reason", res.reason, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:"+res.reason)
@@ -1320,41 +1320,41 @@ func (p *Proxy) refuse(ctx context.Context, chans <-chan ssh.NewChannel, res adm
 	case gateConnectReason:
 		p.log.Warn("session denied: justification required", "actor", actor, "target", res.target.Name, "remote", remote)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:"+res.reason)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this target requires a justification; connect with an interactive client and answer the prompt")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this target requires a justification; connect with an interactive client and answer the prompt")
 	case gateApprovalPolicy, gateApprovalClaim:
 		// admit logged the specific approval error; fail closed on the wire.
-		rejectAll(chans, ssh.Prohibited, "PAMv1: approval check failed")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: approval check failed")
 	case gateApproval:
 		// admit already audited access.denied with the reason.
 		p.log.Warn("session denied", "actor", actor, "target", res.target.Name, "remote", remote, "reason", res.reason)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: connection requires an approved access request")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: connection requires an approved access request")
 	case gateVendorCheck:
 		// admit logged "vendor gate check failed"; fail closed on the wire.
-		rejectAll(chans, ssh.Prohibited, "PAMv1: authorization check failed")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: authorization check failed")
 	case gateVendor:
 		// admit already audited access.denied reason:vendor-contract. access.denied,
 		// not session.denied: the SQL listeners, the viewer tunnel and the REST
 		// paths all record a vendor-contract refusal under access.denied, and the
 		// OCSF exporter and risk analytics key off that vocabulary.
 		p.log.Warn("session denied: vendor contract", "actor", actor, "target", res.target.Name, "remote", remote)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: vendor access requires an approved, in-window contract grant")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: vendor access requires an approved, in-window contract grant")
 	case gateProtocolProxyable:
 		p.log.Warn("session denied: protocol not proxyable", "actor", actor, "target", res.target.Name, "protocol", res.target.Protocol)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:protocol-not-proxyable")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this target's protocol is not available through the proxy")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this target's protocol is not available through the proxy")
 	case gateSessionLimit:
 		p.log.Warn("session denied: concurrent-session limit", "actor", actor, "target", res.target.Name)
 		p.audit(ctx, actor, "session.denied", "target:"+res.target.Name+" reason:session-limit")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: too many concurrent sessions")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: too many concurrent sessions")
 	case gateAudit:
 		// admit's fail-closed session.start write did not land; refuse unaudited.
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: audit log unavailable; session refused")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: audit log unavailable; session refused")
 	case gateDecrypt:
 		// admit already audited credential.decrypt_failed and logged the error.
-		rejectAll(chans, ssh.ConnectionFailed, "PAMv1: credential unavailable")
+		rejectAll(chans, ssh.ConnectionFailed, "PAMv2: credential unavailable")
 	default:
 		p.log.Error("unhandled admit refusal on the SSH proxy", "gate", int(res.gate), "actor", actor, "remote", remote)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: not authorized")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: not authorized")
 	}
 }
 
@@ -1528,7 +1528,7 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 
 	upChan, upReqs, err := upstream.OpenChannel("session", nil)
 	if err != nil {
-		fmt.Fprintln(clientChan.Stderr(), "PAMv1: could not open upstream session")
+		fmt.Fprintln(clientChan.Stderr(), "PAMv2: could not open upstream session")
 		return
 	}
 	defer upChan.Close()
@@ -1538,7 +1538,7 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 		if p.requireRec {
 			// Through the live tee, not just stderr: a supervisor already watching
 			// this registered session must see why it ends, not an empty stream.
-			fmt.Fprintln(p.teeLive(clientChan.Stderr(), sid), "PAMv1: session recording is unavailable; session refused")
+			fmt.Fprintln(p.teeLive(clientChan.Stderr(), sid), "PAMv2: session recording is unavailable; session refused")
 			return
 		}
 	}
@@ -1563,7 +1563,7 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 			return false
 		}
 		if rec != nil {
-			_, _ = io.WriteString(rec, "PAMv1: "+right+" is not granted for this target\r\n")
+			_, _ = io.WriteString(rec, "PAMv2: "+right+" is not granted for this target\r\n")
 		}
 		p.audit(ctx, actor, "session.right_denied", fmt.Sprintf("target:%s cred_user:%s right:%s", target.Name, cred.Username, right))
 		return true
@@ -1605,7 +1605,7 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 		pat, blocked := cmdguard.Check(p.guard, p.allowGuard, m.Command)
 		if blocked {
 			if rec != nil {
-				_, _ = io.WriteString(rec, "$ "+m.Command+"\r\nPAMv1: command blocked by policy\r\n")
+				_, _ = io.WriteString(rec, "$ "+m.Command+"\r\nPAMv2: command blocked by policy\r\n")
 			}
 			p.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:proxy pattern:%s cmd:%s", target.Name, pat, auditCmd(m.Command)))
 			return false // do not forward the exec request upstream
@@ -1615,7 +1615,7 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 		if rm, ok := rs.Check("ssh_exec", m.Command); ok {
 			detail := fmt.Sprintf("target:%s via:proxy rule:%d pattern:%s cmd:%s", target.Name, rm.RuleID, auditValue(rm.Pattern, 128), auditCmd(m.Command))
 			if rm.Action != restrict.ActionNotify && rec != nil {
-				_, _ = io.WriteString(rec, "$ "+m.Command+"\r\nPAMv1: session ended by a restriction rule\r\n")
+				_, _ = io.WriteString(rec, "$ "+m.Command+"\r\nPAMv2: session ended by a restriction rule\r\n")
 			}
 			p.audit(ctx, actor, rm.AuditAction(), detail)
 			if rm.Action != restrict.ActionNotify {
@@ -1676,7 +1676,7 @@ func (p *Proxy) handleSession(ctx context.Context, nc ssh.NewChannel, upstream *
 		}
 		if p.sftpMode == SFTPDeny {
 			if rec != nil {
-				_, _ = io.WriteString(rec, "PAMv1: SFTP is disabled by policy\r\n")
+				_, _ = io.WriteString(rec, "PAMv2: SFTP is disabled by policy\r\n")
 			}
 			p.audit(ctx, actor, "sftp.denied", fmt.Sprintf("target:%s cred_user:%s", target.Name, cred.Username))
 			return false
@@ -1881,21 +1881,21 @@ func sameHostAsTarget(addr string, target *store.Target) bool {
 func (p *Proxy) handleDirectTCPIP(ctx context.Context, nc ssh.NewChannel, upstream *ssh.Client, target *store.Target, actor string) {
 	var d directTCPIPExtra
 	if err := ssh.Unmarshal(nc.ExtraData(), &d); err != nil {
-		nc.Reject(ssh.Prohibited, "PAMv1: malformed forwarding request")
+		nc.Reject(ssh.Prohibited, "PAMv2: malformed forwarding request")
 		return
 	}
 	dest := net.JoinHostPort(d.DestAddr, strconv.Itoa(int(d.DestPort)))
 	if !sameHostAsTarget(d.DestAddr, target) {
 		p.audit(ctx, actor, "forward.refused",
 			fmt.Sprintf("target:%s dest:%s reason:not-same-host", target.Name, auditField(dest, 255)))
-		nc.Reject(ssh.Prohibited, "PAMv1: forwarding is only permitted to the connected target's own host")
+		nc.Reject(ssh.Prohibited, "PAMv2: forwarding is only permitted to the connected target's own host")
 		return
 	}
 	upConn, err := upstream.Dial("tcp", dest)
 	if err != nil {
 		p.audit(ctx, actor, "forward.refused",
 			fmt.Sprintf("target:%s dest:%s reason:dial-failed", target.Name, auditField(dest, 255)))
-		nc.Reject(ssh.ConnectionFailed, "PAMv1: could not reach the forwarding destination")
+		nc.Reject(ssh.ConnectionFailed, "PAMv2: could not reach the forwarding destination")
 		return
 	}
 	ch, reqs, err := nc.Accept()
@@ -1952,7 +1952,7 @@ func (p *Proxy) handleDirectTCPIP(ctx context.Context, nc ssh.NewChannel, upstre
 func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel, principal *auth.Principal, token, remote string) {
 	if p.live == nil {
 		p.audit(ctx, principal.Name, "session.share_join_denied", "reason:live-monitoring-not-configured")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: session sharing is not configured on this server")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: session sharing is not configured on this server")
 		return
 	}
 	// Where the joiner connects from is held to the same two lists as any
@@ -1962,11 +1962,11 @@ func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel,
 	switch p.gate.sourceRefusal(principal, remote) {
 	case gateIPAllowlist:
 		p.audit(ctx, principal.Name, "session.share_join_denied", "reason:source-ip-not-allowed remote:"+remote)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this account may not connect from this network")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this account may not connect from this network")
 		return
 	case gateSourceNetwork:
 		p.audit(ctx, principal.Name, "session.share_join_denied", "reason:source-network-not-allowed remote:"+remote)
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this network may not reach PAMv1")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this network may not reach PAMv2")
 		return
 	}
 	// Consume the token FIRST (atomically single-use), before any further
@@ -1978,13 +1978,13 @@ func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel,
 	inv, err := p.store.ConsumeSessionShareInviteByTokenHash(ctx, auth.TokenHash(token), time.Now())
 	if err != nil {
 		p.audit(ctx, principal.Name, "session.share_join_denied", "reason:invalid-expired-or-used-token")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this invite is invalid, expired or already used")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this invite is invalid, expired or already used")
 		return
 	}
 	if inv.Kind != "internal" {
 		p.audit(ctx, principal.Name, "session.share_join_denied",
 			fmt.Sprintf("invite:%d reason:wrong-redemption-path", inv.ID))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this invite must be redeemed via its emailed link")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this invite must be redeemed via its emailed link")
 		return
 	}
 	// The invite names WHO it was issued to; redeemed by a different PAMv1
@@ -1993,19 +1993,19 @@ func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel,
 	if !strings.EqualFold(inv.Invitee, principal.Name) {
 		p.audit(ctx, principal.Name, "session.share_join_denied",
 			fmt.Sprintf("invite:%d reason:invitee-mismatch", inv.ID))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this invite was not issued to you")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this invite was not issued to you")
 		return
 	}
 	if inv.Mode == "view_control" && !principal.Can(auth.CapConnect) {
 		p.audit(ctx, principal.Name, "session.share_join_denied",
 			fmt.Sprintf("invite:%d reason:no-connect-capability", inv.ID))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: view-control requires connect capability")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: view-control requires connect capability")
 		return
 	}
 	if p.sessions == nil || !p.sessions.Exists(inv.SessionID) {
 		p.audit(ctx, principal.Name, "session.share_join_denied",
 			fmt.Sprintf("invite:%d session:%s reason:not-live", inv.ID, inv.SessionID))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this session is no longer live")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this session is no longer live")
 		return
 	}
 	// A desktop (Phase 260) has no terminal to attach to: an SSH join would
@@ -2014,7 +2014,7 @@ func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel,
 	if info, ok := p.sessions.Get(inv.SessionID); ok && (info.Protocol == "rdp" || info.Protocol == "vnc") {
 		p.audit(ctx, principal.Name, "session.share_join_denied",
 			fmt.Sprintf("invite:%d session:%s reason:graphical-session", inv.ID, inv.SessionID))
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this is a desktop session; join it in the portal (Join a shared desktop)")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this is a desktop session; join it in the portal (Join a shared desktop)")
 		return
 	}
 
@@ -2022,7 +2022,7 @@ func (p *Proxy) handleJoinConn(ctx context.Context, chans <-chan ssh.NewChannel,
 	var wg sync.WaitGroup
 	for nc := range chans {
 		if nc.ChannelType() != "session" {
-			nc.Reject(ssh.UnknownChannelType, "PAMv1: only session channels are proxied")
+			nc.Reject(ssh.UnknownChannelType, "PAMv2: only session channels are proxied")
 			continue
 		}
 		wg.Add(1)
@@ -2053,8 +2053,8 @@ func (p *Proxy) handleJoinSession(ctx context.Context, nc ssh.NewChannel, joinAc
 	sid := inv.SessionID
 	kicked := p.shares.Track(sid, joinID, joinActor, inv.Mode)
 	defer p.shares.Untrack(sid, joinID)
-	p.shares.Notify(sid, fmt.Sprintf("PAMv1: %s joined this session (%s)", joinActor, inv.Mode))
-	defer p.shares.Notify(sid, fmt.Sprintf("PAMv1: %s left this session", joinActor))
+	p.shares.Notify(sid, fmt.Sprintf("PAMv2: %s joined this session (%s)", joinActor, inv.Mode))
+	defer p.shares.Notify(sid, fmt.Sprintf("PAMv2: %s left this session", joinActor))
 
 	// Full trace of the connection: invite, session, mode and the redeeming
 	// connection's own source address — matching session.start's own detail
@@ -2096,7 +2096,7 @@ func (p *Proxy) handleJoinSession(ctx context.Context, nc ssh.NewChannel, joinAc
 		select {
 		case b, ok := <-frames:
 			if !ok {
-				fmt.Fprintln(clientChan.Stderr(), "PAMv1: session ended")
+				fmt.Fprintln(clientChan.Stderr(), "PAMv2: session ended")
 				return
 			}
 			if _, werr := clientChan.Write(b); werr != nil {
@@ -2105,7 +2105,7 @@ func (p *Proxy) handleJoinSession(ctx context.Context, nc ssh.NewChannel, joinAc
 		case <-ctx.Done():
 			return
 		case <-kicked:
-			fmt.Fprintln(clientChan.Stderr(), "PAMv1: you have been removed from this session")
+			fmt.Fprintln(clientChan.Stderr(), "PAMv2: you have been removed from this session")
 			return
 		}
 	}
@@ -2141,7 +2141,7 @@ func (p *Proxy) serveWinRM(ctx context.Context, sconn *ssh.ServerConn, chans <-c
 	if target.Protocol != "winrm" || p.winrm == nil {
 		p.log.Warn("session denied: protocol not proxyable", "actor", actor, "target", target.Name, "protocol", target.Protocol)
 		p.audit(ctx, actor, "session.denied", "target:"+target.Name+" reason:protocol-not-proxyable")
-		rejectAll(chans, ssh.Prohibited, "PAMv1: this target's protocol is not available through the proxy")
+		rejectAll(chans, ssh.Prohibited, "PAMv2: this target's protocol is not available through the proxy")
 		return
 	}
 	mode := "interactive"
@@ -2190,7 +2190,7 @@ func (p *Proxy) serveSessionChannels(ctx context.Context, sconn *ssh.ServerConn,
 
 	for nc := range chans {
 		if nc.ChannelType() != "session" {
-			nc.Reject(ssh.UnknownChannelType, "PAMv1: only session channels are proxied")
+			nc.Reject(ssh.UnknownChannelType, "PAMv2: only session channels are proxied")
 			continue
 		}
 		handle(nc, sid)
@@ -2255,7 +2255,7 @@ func (p *Proxy) supervised(ctx context.Context, stderr io.Writer, sid string, ob
 	}
 	p.audit(ctx, actor, "session.unsupervised",
 		fmt.Sprintf("target:%s cred_user:%s timeout:%s", target.Name, cred.Username, p.supTimeout))
-	fmt.Fprintln(stderr, "PAMv1: no supervisor attached to watch this session; refused")
+	fmt.Fprintln(stderr, "PAMv2: no supervisor attached to watch this session; refused")
 	return false
 }
 
@@ -2298,7 +2298,7 @@ func (p *Proxy) handleWinRMSession(ctx context.Context, nc ssh.NewChannel, targe
 			// Through the live tee, not just the channel: a supervisor already
 			// subscribed to this registered session must see why it ends, not an
 			// empty stream.
-			fmt.Fprintln(p.teeLive(ch, sid), "PAMv1: session recording is unavailable; session refused")
+			fmt.Fprintln(p.teeLive(ch, sid), "PAMv2: session recording is unavailable; session refused")
 			return
 		}
 	}
@@ -2342,8 +2342,8 @@ func (p *Proxy) handleWinRMSession(ctx context.Context, nc ssh.NewChannel, targe
 // session — and so does the recording size cap, which cw latches: a session the
 // recording refuses does not keep running unrecorded.
 func (p *Proxy) winrmShellLoop(ctx context.Context, ch ssh.Channel, out io.Writer, cw *capWriter, target *store.Target, cred *store.Credential, secret, actor string, observe bool, sid string, rs *restrict.Set) {
-	fmt.Fprintf(out, "PAMv1 WinRM shell for %s (each line is a separate command; type 'exit' to quit)\r\n", target.Name)
-	prompt := "PAMv1 " + target.Name + "> "
+	fmt.Fprintf(out, "PAMv2 WinRM shell for %s (each line is a separate command; type 'exit' to quit)\r\n", target.Name)
+	prompt := "PAMv2 " + target.Name + "> "
 	scanner := bufio.NewScanner(ch)
 	touch := p.sessions.Activity(sid)
 	scanner.Buffer(make([]byte, 0, 4096), 1<<20)
@@ -2383,20 +2383,20 @@ func (p *Proxy) winrmRun(ctx context.Context, out io.Writer, target *store.Targe
 	// was run — the non-repudiation guarantee.
 	fmt.Fprintf(out, "%s\r\n", command)
 	if observe {
-		fmt.Fprint(out, "PAMv1: read-only session, command ignored\r\n")
+		fmt.Fprint(out, "PAMv2: read-only session, command ignored\r\n")
 		p.audit(ctx, actor, "access.denied", "target:"+target.Name+" reason:observer-winrm cmd:"+auditCmd(command))
 		return 1
 	}
 	pat, blocked := cmdguard.Check(p.guard, p.allowGuard, command)
 	if blocked {
-		fmt.Fprint(out, "PAMv1: command blocked by policy\r\n")
+		fmt.Fprint(out, "PAMv2: command blocked by policy\r\n")
 		p.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:proxy pattern:%s cmd:%s", target.Name, pat, auditCmd(command)))
 		return 1
 	}
 	if rm, ok := rs.Check("winrm", command); ok {
 		detail := fmt.Sprintf("target:%s via:proxy rule:%d pattern:%s cmd:%s", target.Name, rm.RuleID, auditValue(rm.Pattern, 128), auditCmd(command))
 		if rm.Action != restrict.ActionNotify {
-			fmt.Fprint(out, "PAMv1: session ended by a restriction rule\r\n")
+			fmt.Fprint(out, "PAMv2: session ended by a restriction rule\r\n")
 		}
 		p.audit(ctx, actor, rm.AuditAction(), detail)
 		if rm.Action != restrict.ActionNotify {
@@ -2408,7 +2408,7 @@ func (p *Proxy) winrmRun(ctx context.Context, out io.Writer, target *store.Targe
 	}
 	res, err := p.winrm.Run(ctx, target.Host, target.Port, cred.Username, secret, command)
 	if err != nil {
-		fmt.Fprintf(out, "PAMv1: winrm error: %v\r\n", err)
+		fmt.Fprintf(out, "PAMv2: winrm error: %v\r\n", err)
 		p.audit(ctx, actor, "winrm.error", fmt.Sprintf("target:%s via:proxy error:%v", target.Name, err))
 		return 1
 	}
@@ -2418,7 +2418,7 @@ func (p *Proxy) winrmRun(ctx context.Context, out io.Writer, target *store.Targe
 	// target either way; what fails closed is the evidence reaching the operator.
 	if aerr := appendAuditErr(ctx, p.store, p.log, actor, "winrm.run",
 		fmt.Sprintf("target:%s cred_user:%s via:proxy exit:%d cmd:%s", target.Name, cred.Username, res.ExitCode, auditCmd(command))); aerr != nil {
-		fmt.Fprint(out, "PAMv1: audit log unavailable; output withheld\r\n")
+		fmt.Fprint(out, "PAMv2: audit log unavailable; output withheld\r\n")
 		return 1
 	}
 	if res.Stdout != "" {
@@ -2518,7 +2518,7 @@ func (p *Proxy) winrmCapStop(ctx context.Context, cw *capWriter, ch io.Writer, s
 	if !cw.audited {
 		cw.audited = true
 		p.auditRecordLimit(ctx, actor, target, cred)
-		const notice = "PAMv1: recording size limit reached; session closed\r\n"
+		const notice = "PAMv2: recording size limit reached; session closed\r\n"
 		io.WriteString(ch, notice)
 		p.live.Publish(sid, []byte(notice))
 	}
