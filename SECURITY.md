@@ -3,9 +3,10 @@
 ## What this project is, and what that means for you
 
 PAMv2 is an **educational, alpha** Privileged Access Management system, in two
-programs: the **server** (`pam-server`, the code that was PAMv1) for people, and
-the **agent broker** (`pam-broker`, the code that was PAMvMCP, under
-[`agentbroker/`](agentbroker)) for AI agents. This policy covers both.
+halves of one program, `pam-server`: the **server** (the code that was PAMv1) for
+people, and the **agent broker** (the code that was PAMvMCP, in
+[`internal/agents/`](internal/agents), on when its policy file is set) for AI
+agents. This policy covers both.
 
 Each has swept itself: the server closed every finding of its own
 [security self-audit](docs/SECURITY-GAPS.md) and of its two dated audit passes
@@ -138,7 +139,7 @@ The newest release is **v0.1.0**, both programs from one tag:
 | Program | Image | Where |
 |---|---|---|
 | The server | `ghcr.io/morandeirachema/pamv2:0.1.0` | signed and attested; tag `v0.1.0`; its digest is in the [changelog](CHANGELOG.md) and on the [release page](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0) |
-| The agent broker | `ghcr.io/morandeirachema/pamv2-broker:0.1.0` | the same |
+| The agent broker | `ghcr.io/morandeirachema/pamv2-broker:0.1.0` | the same; v0.1.0 is its last release, and the agent broker runs in `pam-server` from the next |
 
 The predecessors' releases (`pamv1/v…`, `pamvmcp/v…`) are not supported: their fixes ship in
 PAMv2's.

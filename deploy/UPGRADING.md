@@ -78,6 +78,10 @@ the capitalised `PAMv1`, because another system stores or matches on them:
 
 ## The agent broker (`pam-broker`, the code that was PAMvMCP)
 
+This is how v0.1.0 renamed PAMvMCP's deployment. Since Phase 7 `pam-broker` is retired, and the
+agent broker runs in `pam-server`: after these renames, move as
+[Phase 7, step 4](#phase-7-step-4-one-binary) says.
+
 | What | Before | From v0.1.0 |
 |---|---|---|
 | Binary | `pamvmcp` (`agentbroker/cmd/pamvmcp`) | `pam-broker` (`agentbroker/cmd/pam-broker`) |
@@ -512,3 +516,65 @@ This concerns `pam-server` running the agent broker (`PAM_POLICY_FILE` set).
 - **Set the agent broker's `PAM_PUBLIC_URL` to `<pam-server>/agents`**: the addresses it gives
   out are built on it. That covers decision links, the OAuth and sign-in callbacks, and its
   client metadata document.
+
+## Phase 7, step 4: one binary
+
+`pam-broker` is retired, and so is its image, `ghcr.io/morandeirachema/pamv2-broker`; v0.1.0 is
+the last release with them. The agent broker runs in `pam-server`, which starts it when its
+policy file is set (`PAM_POLICY_FILE`).
+
+- **Scripts and jobs** run `pam-server` with the flags they gave `pam-broker`: `-checkpolicy`,
+  `-merge-people` (`-same`, `-confirm`), `-rewrap`, `-verify-export`, `-genkey`, `-healthcheck`
+  and `-version` (step 1).
+- **A `pam-broker` on the server's database** (moved as Phase 3, step 1 says): stop it, add its
+  settings to `pam-server`'s environment, `PAM_POLICY_FILE` and the policy it names among them,
+  and restart `pam-server`.
+  - Its inventory and its trail join the server's at that start (Phase 5, step 5c, and Phase 6,
+    step 3b).
+  - Agents reach its MCP front door on `PAM_AGENT_BROKER_LISTEN_ADDR` (`:8081`), not on
+    `PAM_LISTEN_ADDR`, which is the server's. People reach its console and API under
+    `<pam-server>/agents/` (step 3).
+  - Where both programs read a setting, the server's value is the one (step 2).
+- **A `pam-broker` on a database of its own, with no server**: that database can be the one.
+  1. In the agent broker's environment, run `pam-server -merge-people`. It moves the agent
+     broker's tables out of the default schema, as its start used to, and shows who would join
+     the server's table of people.
+  2. Confirm with `-confirm`.
+  3. Start `pam-server` in that environment, with `PAM_POLICY_FILE`.
+
+  `pam-server` refuses to open a database whose default schema still holds the agent broker's
+  tables, as one written before Phase 3 does, and its error names that command. Four of those
+  tables have the server's names, and it would take them for its own.
+- **A `pam-broker` on a database of its own, beside a server on another**: move its database into
+  the server's as Phase 3, step 1 says. The first two steps there start `pam-broker` and run
+  `pam-broker -rewrap`, and no release after v0.1.0 has that binary. Build it from the commit
+  before this step:
+
+  ```bash
+  git checkout "$(git log -1 --format=%H -- agentbroker/cmd/pam-broker)~1"
+  go build ./agentbroker/cmd/pam-broker
+  ```
+
+  Follow the procedure, then continue as for a `pam-broker` on the server's database.
+- **Docker Compose.** `agentbroker/deploy/docker` is gone, and with it the agent broker's own
+  PostgreSQL service: its database moves as the cases above say. In
+  `deploy/docker/docker-compose.yml`, uncomment the agent broker's port (`8081`) and its policy
+  mount, and set `PAM_POLICY_FILE`. The image no longer carries an example policy at
+  `/etc/pamvmcp/policy.yaml`: mount your own.
+- **Kubernetes.** `agentbroker/deploy/k8s` and its namespace, `pamv2-broker`, are gone.
+  1. Add the agent broker's settings to `pamv2`'s ConfigMap and Secret.
+  2. Mount its policy: the commented `agent-policy` volume in `deploy/k8s/deployment.yaml`.
+  3. Expose `8081`: the commented lines in `service.yaml` and `networkpolicy.yaml`.
+  4. Point agents at it, then delete the `pamv2-broker` namespace.
+
+  With Helm, set `agentBroker.enabled` and `agentBroker.policy`; with Terraform, set
+  `agent_broker_policy`.
+- **Discovery.**
+  1. Apply `deploy/k8s/agent-broker-discovery-rbac.example.yaml`, which binds the service
+     account `pam-server` in `pamv2`.
+  2. Set `serviceAccountName: pam-server` and `automountServiceAccountToken: true` in the
+     Deployment.
+  3. Delete the ClusterRole and the ClusterRoleBinding `pam-broker-discovery`.
+- **The target-cluster example** (`deploy/k8s/agent-broker-target-rbac.example.yaml`) now names
+  its namespace and service accounts `pamv2-agent-tools` and `pamv2-agent-minter`. The ones you
+  created from the old example keep working under the names your stored credentials give them.

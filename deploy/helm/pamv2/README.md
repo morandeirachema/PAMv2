@@ -66,7 +66,7 @@ database, and `/metrics` is the Prometheus exposition.
 | `config` | logging, host key and recording paths | Non-secret `PAM_*` settings, rendered as they are. Quote every value, numbers and booleans too |
 | `persistence.enabled` | `false` | A PersistentVolumeClaim for `/data`. **Off means an `emptyDir`:** the SSH host key and every recording are gone when the pod is replaced |
 | `ingress.enabled` | `false` | An Ingress for the portal, with TLS from `ingress.tls.secretName`. Set `PAM_TRUSTED_PROXY_HOPS` in `config` behind one |
-| `agentBroker.enabled` | `false` | The agent broker in pam-server's process: AI agents' MCP front door, its API and console on `agentBroker.port` (`8081`), reaching this server's targets through its agent door. Needs `agentBroker.policy`, the agent broker's policy (YAML); its other settings go in `config` |
+| `agentBroker.enabled` | `false` | The agent broker in pam-server's process: AI agents' MCP front door on `agentBroker.port` (`8081`), its console and API under pam-server's `/agents/`, reaching this server's targets through its agent door. Needs `agentBroker.policy`, the agent broker's policy (YAML); its other settings go in `config` |
 | `guacd.enabled` | `false` | The desktop gateway for RDP and VNC targets, internal to the cluster, wired in as `PAM_GUACD_ADDR` |
 | `networkPolicy.enabled` | `false` | Default deny, with egress to DNS, PostgreSQL and `egressTargetCIDRs`. Narrow those to your target networks first |
 | `metrics.serviceMonitor.enabled` | `false` | A ServiceMonitor for the Prometheus Operator |

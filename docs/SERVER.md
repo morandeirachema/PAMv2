@@ -925,8 +925,9 @@ bootstrap and transport keys below stay environment-only.
 ## Verifying a release
 
 Every release is verifiable, and these are the commands to do it, because a signature nobody
-can check is decoration. One tag publishes both programs; the server's image is
-`ghcr.io/morandeirachema/pamv2`, the agent broker's `ghcr.io/morandeirachema/pamv2-broker`.
+can check is decoration. The image is `ghcr.io/morandeirachema/pamv2`, the agent broker in it
+since PAMv2's Phase 7; v0.1.0 also published the agent broker's own image,
+`ghcr.io/morandeirachema/pamv2-broker`, the last release to do so.
 
 ```bash
 TAG=v0.1.0

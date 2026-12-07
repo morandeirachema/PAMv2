@@ -734,11 +734,26 @@ fourth retires `pam-broker`.
    names `/agents/` as the console, so menu 43 opens it on the same origin, signed on as you.
    The agent broker's own listener serves `MCPHandler` alone, and archgen lists the mount as
    `ANY /agents/`.
-4. **One binary.** `pam-broker` is retired, and with it:
+4. **One binary** (done, 2026-12-07). `pam-broker` is retired, and with it:
    - its command and image (`ghcr.io/morandeirachema/pamv2-broker`) and its manifests;
    - the paths only it took: its own inventory, its own trail, its own stream.
 
    The agent broker runs in `pam-server` alone, and CI's `broker-*` jobs fold into the module's.
+   As built: `program.Run` refuses to start without `pam-server`'s door, inventory, trail and
+   listener (`TestRunNeedsPamServer`), and has no other path; the agent broker's `api` package
+   keeps its defaults (no server door, signers of its own) for its own tests alone. The server
+   refuses to migrate a database whose default schema holds the agent broker's tables, as one
+   written before Phase 3 does, since `pam-broker`'s start no longer moves them:
+   `pam-server -merge-people` does (`TestTheAgentBrokersOldTablesStopTheServer`). CI has eight
+   jobs: the agent broker's tests run in `test`, its Postgres suites in `pgstore`, in a
+   database of their own, and its image's boot check in `docker`, on the one image with the
+   agent broker on; `broker-mssql` is `mssql`. The release publishes one image and the
+   `pam-server` and `pam-agent` binaries: v0.1.0 is the last with `pam-broker`. The two RBAC
+   examples of its manifests are `deploy/k8s/agent-broker-*.example.yaml`, naming the server's
+   namespace and service account; its policy, issuers and detections stay in
+   `agentbroker/deploy/` for step 5. Its exporter's tests still drive the one engine through
+   `siem.New`, the engine bound to the agent broker's store, which no program runs; moving them
+   to `internal/auditfwd` lets it go.
 5. **`agentbroker/` is gone.** Its reference documents join the root's `docs/` as one set, its
    deployment examples (the policy, the issuers, the detections) join `deploy/`, and its
    `CLAUDE.md` joins the root's. This roadmap's "Where it starts" table describes the one program
@@ -812,6 +827,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 7, step 4: one binary (`pam-broker`, its image and its manifests retired; `program.Run` only in `pam-server`; CI's `broker-*` jobs folded into the module's; the server refuses the agent broker's tables in its default schema). |
 | 2026-12-07 | Phase 7, step 3: one console (`/agents/` on `pam-server`'s listener, `program.Options.Mount`, the agent broker's listener the agents' door alone). |
 | 2026-12-07 | Phase 7, step 2: one configuration (`config.SharedSettings`, `takeShared`, the server's bootstrap-key rule). |
 | 2026-12-07 | Phase 7, step 1: `pam-server -checkpolicy`, `-merge-people` and `-rewrap`, from the agent broker's `program` package. |

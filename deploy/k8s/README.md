@@ -33,6 +33,8 @@ flowchart LR
 | `conjur/` | Optional: source the bootstrap secrets from CyberArk Conjur at startup instead of a Kubernetes Secret |
 | `flux/` | The Flux `GitRepository` and `Kustomization` that apply this directory from git and decrypt the SOPS secret |
 | `eso/` | The other direction: PAMv2 as the source of a workload's secret, through [External Secrets Operator](eso/README.md) |
+| `agent-broker-discovery-rbac.example.yaml` | Optional, not in the kustomization: the agent broker's Kubernetes discovery (`PAM_K8S_DISCOVERY=in-cluster`), a service account for pam-server that may list pods |
+| `agent-broker-target-rbac.example.yaml` | Not for this cluster: what a **target** cluster grants the agent broker's `k8s_*` tools, a namespace-scoped role, and a minter for tokens made per call |
 
 ## Install
 

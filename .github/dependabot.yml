@@ -26,7 +26,6 @@ updates:
       - /deploy/docker
       - /deploy/docker/rdp-target
       - /deploy/docker/vnc-target
-      - /agentbroker/deploy/docker
     schedule:
       interval: weekly
   # The compose files' images (postgres, guacd, busybox, the demo seed's curl)
@@ -35,6 +34,5 @@ updates:
   - package-ecosystem: docker-compose
     directories:
       - /deploy/docker
-      - /agentbroker/deploy/docker
     schedule:
       interval: weekly

@@ -973,7 +973,7 @@ curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets \
 # 2. Its service-account token, vaulted. `username` is the account the token
 #    belongs to — it is what the audit trail and the vendor gate record.
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/credentials \
-  -d '{"target_id":42,"username":"pam-broker","secret_type":"k8s_token","secret":"eyJhbGci..."}'
+  -d '{"target_id":42,"username":"pam-server","secret_type":"k8s_token","secret":"eyJhbGci..."}'
 
 # 3. One brokered operation.
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/kubectl \

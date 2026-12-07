@@ -1,7 +1,8 @@
 # Architecture
 
-PAMv2 is, today, two programs in one repository. This page shows what each is made of, the path
-a request takes through it, and where the code is. The repository's
+PAMv2 is one program, `pam-server`, in two halves: the server, and the agent broker, which it
+runs when its policy file is set (a program of its own until Phase 7). This page shows what each
+half is made of, the path a request takes through it, and where the code is. The repository's
 [architecture document](https://github.com/morandeirachema/PAMv2/blob/main/docs/ARCHITECTURE.md)
 says the same at more depth: the trust zones both programs share, the properties every request
 keeps, data and keys, and where each question is answered in detail.
@@ -25,17 +26,16 @@ flowchart TB
         saudit["Audit trail"]
     end
 
-    subgraph broker["pam-broker"]
+    subgraph broker["The agent broker, in pam-server"]
         mcp["MCP front door /mcp"]
         pol["Policy · approvals"]
         tools["Tools<br/>ssh_exec · db_query · http_call · k8s_* · winrm_exec"]
         up["Upstream MCP gateway"]
-        bvault["Vault"]
+        bvault["Vault, the server's"]
         chain["Hash-chained audit"]
     end
 
-    spg[("PostgreSQL")]
-    bpg[("PostgreSQL")]
+    spg[("PostgreSQL<br/>one database, a schema each")]
     targets["Targets"]
     upstream["Other MCP servers"]
 
@@ -49,14 +49,14 @@ flowchart TB
     tools --> targets
     up --> upstream
     server --- spg
-    broker --- bpg
+    broker --- spg
 ```
 
 | | The server | The agent broker |
 |---|---|---|
-| Binary | `pam-server` | `pam-broker` |
-| Code | `cmd/`, `internal/` at the repository root | `agentbroker/cmd/`, `internal/agents/` |
-| Listens on | `:8080` console and API, `:2222` SSH gateway; database proxies when enabled | `:8080` console, API and `/mcp`; a separate MCP listener when `PAM_MCP_ADDR` is set |
+| Binary | `pam-server` | `pam-server`, with `PAM_POLICY_FILE` (`pam-broker` until Phase 7) |
+| Code | `cmd/`, `internal/` at the repository root | `internal/agents/` |
+| Listens on | `:8080` console and API, `:2222` SSH gateway; database proxies when enabled | its console and API under the server's `/agents/`; `/mcp` alone on `:8081` |
 | Store | PostgreSQL, or in memory for a demo | PostgreSQL, or in memory for a demo |
 | Came from | PAMv1 | PAMvMCP |
 
@@ -69,7 +69,7 @@ One Go module, `github.com/morandeirachema/pamv2`, with one `go.mod` at the root
 
 | | The server | The agent broker |
 |---|---|---|
-| Programs | `cmd/pam-server`, `cmd/pam-agent` | `agentbroker/cmd/` |
+| Programs | `cmd/pam-server`, `cmd/pam-agent` | none of its own since Phase 7: `cmd/pam-server` runs it |
 | Packages | `internal/`, 61 of them | `internal/agents/`, 37 of them |
 | Database | 48 tables, 79 migrations | 30 tables, 44 migrations, in its own schema; its people, keys and settings in the server's tables |
 
@@ -106,7 +106,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant A as Agent
-    participant B as pam-broker
+    participant B as Agent broker
     participant H as Human approver
     participant T as Target
     A->>B: tools/call ssh_exec {target, command}

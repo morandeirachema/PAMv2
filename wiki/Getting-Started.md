@@ -44,27 +44,27 @@ Where next: [The Server](The-Server).
 
 ## The agent broker: an agent's first tool call
 
-Both programs listen on `:8080` by default. Stop the server first, or give one of them another
-address with `PAM_LISTEN_ADDR`.
+The agent broker runs in `pam-server`, started with its policy file. Stop the server you
+started above first: it is the same program.
 
 **1. Build and start it.**
 
 ```bash
-cd agentbroker
-go build ./cmd/pam-broker
-export PAM_MASTER_KEY=$(./pam-broker -genkey)
+go build ./cmd/pam-server
+export PAM_MASTER_KEY=$(./pam-server -genkey)
 export PAM_API_KEY=change-me-to-16-plus-chars
 export PAM_DATABASE_URL=memory
-export PAM_POLICY_FILE=deploy/policy.example.yaml
-./pam-broker
+export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+./pam-server
 ```
 
-The console, the REST API and the MCP front door all listen on `:8080`.
+The agent broker's console and REST API are under `/agents/` on `:8080` (main menu 43 of the
+server's console opens it), and its MCP front door listens on `:8081`.
 
 **2. Onboard a machine, a person and an agent.** With the administrator key:
 
 ```bash
-PAM=http://localhost:8080 KEY=change-me-to-16-plus-chars
+PAM=http://localhost:8080/agents KEY=change-me-to-16-plus-chars
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets -d '{"name":"web-01","host":"10.0.0.5"}'
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/1/credentials -d '{"username":"root","secret":"…"}'
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/users  -d '{"username":"alice","role":"approver"}'
@@ -77,7 +77,7 @@ Creating the agent returns its key once. Every agent has an accountable human ow
 **3. Point an MCP client at it.**
 
 ```json
-{ "mcpServers": { "pam": { "type": "http", "url": "http://localhost:8080/mcp",
+{ "mcpServers": { "pam": { "type": "http", "url": "http://localhost:8081/mcp",
                            "headers": { "Authorization": "Bearer <agent key>" } } } }
 ```
 
@@ -87,7 +87,7 @@ the policy, runs the command itself with the vaulted credential, and returns the
 **4. Write a rule for it.** No rule means no: a call that matches nothing is denied. The example
 policy lets any agent list what it has been granted, allows three named read-only commands on
 its own example staging targets, sends its example production targets to a human for approval,
-and so denies a command on `web-01`. Add a rule to `deploy/policy.example.yaml`:
+and so denies a command on `web-01`. Add a rule to `agentbroker/deploy/policy.example.yaml`:
 
 ```yaml
   - id: web-01-readonly

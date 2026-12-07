@@ -2,7 +2,8 @@
 
 > 🧭 Since PAMv2 this tree is `agentbroker/` in the PAMv2 repository. Paths and commands here
 > are relative to `agentbroker/`, unless they say otherwise; the CI workflow is the
-> repository's, `../.github/workflows/ci.yml`, where this tree's jobs are named `broker-…`.
+> repository's, `../.github/workflows/ci.yml`. This tree's jobs were named `broker-…` until
+> PAMv2's Phase 7 folded them into the module's (`test`, `pgstore`, `docker`, `mssql`).
 
 The maintainer builds the agent broker on two machines. The **MacBook** runs Go and node only: no
 Docker, no PostgreSQL, no Kubernetes, no SQL Server, by the maintainer's rule. The **Mac mini**
@@ -34,7 +35,7 @@ follow-up commit and record it in the repository's root `CHANGELOG.md`, under `[
   `TestMSSQLLiveQuery` gained one and the `broker-mssql` job passed with it: in read_write the server's
   plan types it `MERGE` and it commits (`MERGE 2`); in read_only it is refused at plan time by the
   reader's permissions (229), like the `UPDATE`.
-- [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `broker-mssql` job runs with
+- [ ] `PAM_MSSQL_TLS=verify` and `strict` against a real SQL Server. CI's `mssql` job (`broker-mssql` until PAMv2's Phase 7) runs with
   `require` only, because the container's certificate is its self-signed fallback; `verify` (the
   default) and `strict` (TDS 8.0) are proven only against `mssqltest`. It needs a container with a
   certificate of its own: the last paragraph of this section says how.
@@ -97,7 +98,7 @@ docker run -d --name pamvmcp-pg -e POSTGRES_USER=pamtest -e POSTGRES_PASSWORD=pa
   -p 5432:5432 postgres:19-alpine
 
 PAM_TEST_DATABASE_URL='postgres://pamtest:pamtest@127.0.0.1:5432/pamvmcp_test?sslmode=disable' \
-  go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker ./cmd/pam-broker \
+  go test -race -count=1 -p 1 -v ./internal/agents/store/pgstore ./internal/agents/dbexec ./internal/agents/api ./internal/agents/broker \
   -run 'TestContract|TestADatabaseFromBeforePhase2Postgres|TestBothProgramsInOneDatabase|TestTheTrailJoinsOnPostgres|TestTablesLeaveTheDefaultSchema|TestKeyMaterialIsShared|TestSettingsAreShared|TestASharedNameStopsTheMove|TestOneMigrationHistory|TestPeopleMergeWithConsent|TestAPersonInBothStopsTheMerge|TestPeopleFromScratch|TestTheServersSignInsAreProofsHere|TestTheServersAgentKeysJoinTheAgentBroker|TestAPersonsGrantNamingAnAgentBecomesTheAgents|TestTheAgentBrokersInventoryMovesIntoTheServers|TestQueryJIT|TestDBQuery|TestApprovalAcrossReplicasPostgres|TestDelegationAcrossReplicasPostgres|TestSessionRecordingPostgres|TestRotationPostgres|TestApprovalLinksAcrossReplicasPostgres|TestSIEMExportPostgres|TestAuditStreamInFlight|TestRequesterHangsUpPostgres|TestTargetStopAcrossReplicasPostgres'
 
 docker rm -f pamvmcp-pg
@@ -108,15 +109,19 @@ docker rm -f pamvmcp-pg
 - [x] The image builds, answers `-version`, boots on the memory store, and checks an evidence pack from inside the image (CI `broker-image` job, 2026-11-16).
 - [x] The Kubernetes manifests validate (CI `broker-manifests` job, 2026-11-16).
 
+Since PAMv2's Phase 7 the image is the server's, which runs the agent broker when its policy is
+mounted; CI's `docker` job boots it so. From the repository root:
+
 ```bash
-(cd .. && docker build -f agentbroker/deploy/docker/Dockerfile --build-arg VERSION=v0.1.45 --build-arg COMMIT=$(git rev-parse --short HEAD) -t pam-broker:local .)   # the build context is the repository root
-docker run --rm pam-broker:local -version
-KEY=$(docker run --rm pam-broker:local -genkey)
-CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory pam-broker:local)
-sleep 3; docker exec "$CID" /pam-broker -healthcheck && docker logs "$CID" | grep "mcp listening"
-docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" "http://127.0.0.1:8080/api/audit/export?from=2020-01-01T00:00:00Z" > pack.json
-ROOT=$(docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" http://127.0.0.1:8080/api/audit/head | sed -E 's/.*"public_key":"([0-9a-f]+)".*/\1/')
-docker run --rm -v "$PWD:/w:ro" pam-broker:local -verify-export /w/pack.json -trust "$ROOT"   # VERIFIED
+docker build -f deploy/docker/Dockerfile --build-arg VERSION=dev --build-arg COMMIT=$(git rev-parse --short HEAD) -t pamv2:local .
+docker run --rm pamv2:local -version
+KEY=$(docker run --rm pamv2:local -genkey)
+CID=$(docker run -d -e PAM_MASTER_KEY="$KEY" -e PAM_API_KEY=local-admin-key-0123456789 -e PAM_DATABASE_URL=memory \
+  -e PAM_POLICY_FILE=/etc/pamv2/agent-policy.yaml -v "$PWD/agentbroker/deploy/policy.example.yaml:/etc/pamv2/agent-policy.yaml:ro" pamv2:local)
+sleep 3; docker exec "$CID" /pam-server -healthcheck && docker logs "$CID" | grep "mcp listening"
+docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" "http://127.0.0.1:8080/agents/api/audit/export?from=2020-01-01T00:00:00Z" > pack.json
+ROOT=$(docker run --rm --network container:"$CID" curlimages/curl -s -H "X-API-Key: local-admin-key-0123456789" http://127.0.0.1:8080/agents/api/audit/head | sed -E 's/.*"public_key":"([0-9a-f]+)".*/\1/')
+docker run --rm -v "$PWD:/w:ro" pamv2:local -verify-export /w/pack.json -trust "$ROOT"   # VERIFIED
 docker rm -f "$CID"; rm -f pack.json
 
 kustomize build deploy/k8s | kubeconform -strict -summary
@@ -129,18 +134,19 @@ A `k8s_token_request` credential mints a token per call through the API server's
 `api.TestKubernetesTokenPerCall` proves it against the in-process API server; CI has no
 cluster, so this runs here, on a kind or k3d cluster:
 
-1. Apply the minting half of `deploy/k8s/target-rbac.example.yaml` (`pam-broker-minter`, its Role
-   allowing `create` on `serviceaccounts/token` for `pam-broker-tools` alone, and the RoleBinding).
-2. `kubectl auth can-i list pods --as=system:serviceaccount:pam-broker-tools:pam-broker-minter -n payments`
+1. Apply the minting half of `../deploy/k8s/agent-broker-target-rbac.example.yaml`
+   (`pamv2-agent-minter`, its Role allowing `create` on `serviceaccounts/token` for
+   `pamv2-agent-tools` alone, and the RoleBinding).
+2. `kubectl auth can-i list pods --as=system:serviceaccount:pamv2-agent-tools:pamv2-agent-minter -n payments`
    answers **no**, and `kubectl auth can-i create serviceaccounts/token --subresource=token
-   --as=system:serviceaccount:pam-broker-tools:pam-broker-minter -n pam-broker-tools` answers **yes**
-   (for `pam-broker-tools` only).
+   --as=system:serviceaccount:pamv2-agent-tools:pamv2-agent-minter -n pamv2-agent-tools` answers **yes**
+   (for `pamv2-agent-tools` only).
 3. Register the cluster as a `k8s` target; vault the minter's token as `{"kind":
-   "k8s_token_request", "username": "pam-broker-minter", "template": "pam-broker-tools/pam-broker-tools"}`;
+   "k8s_token_request", "username": "pamv2-agent-minter", "template": "pamv2-agent-tools/pamv2-agent-tools"}`;
    grant an agent `payments`.
 4. A `k8s_get` runs; the trail has `k8s.token_issued` with the `jti` the API server put in the
    token, and the cluster's audit log shows the request as
-   `system:serviceaccount:pam-broker-tools:pam-broker-tools` with that credential id.
+   `system:serviceaccount:pamv2-agent-tools:pamv2-agent-tools` with that credential id.
 5. Ten minutes later the token is refused (`kubectl --token=<it> get pods` → 401, if you copied
    it from a debug session; the agent broker never shows it).
 
@@ -152,13 +158,20 @@ cluster, so this runs here, on a kind or k3d cluster:
   populated agent broker database, started once on this release so that its tables are in
   `broker`, into a server's database, and the agent broker starts there with every row. CI proves the two programs share a database
   (`TestBothProgramsInOneDatabase`), not the dump and restore, which needs PostgreSQL 19's own
-  client tools: run it here, in the `postgres:19-alpine` container of §2.
+  client tools: run it here, in the `postgres:19-alpine` container of §2. Since PAMv2's Phase 7
+  its first two steps need the `pam-broker` of the commit before the one that retired it
+  (`../deploy/UPGRADING.md`, "Phase 7, step 4").
+- [ ] A database the agent broker wrote alone, before Phase 3 (v0.1.0's `pam-broker`), becomes the
+  one: `pam-server -merge-people` in its environment moves its tables into `broker` and shows the
+  plan, `-confirm` moves its people, and `pam-server` with `PAM_POLICY_FILE` then starts on it,
+  with its inventory and trail joined. Before the first step, `pam-server` refuses the database
+  (`TestTheAgentBrokersOldTablesStopTheServer` proves the refusal in CI, not the path through).
 
 ## 6. What comes after
 
 What comes next is PAMv2's roadmap (`../ROADMAP.md`). The per-call SQL Server logins run in
-CI's `broker-mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`), and every migration is covered by
-the contract suite in CI's `broker-pgstore` job, so sections 2 and 3 are run instructions only.
+CI's `mssql` job (`mssqlexec.TestMSSQLLiveEphemeral`), and every migration is covered by the
+contract suite in CI's `pgstore` job, so sections 2 and 3 are run instructions only.
 Once the last box of §1 is ticked, this file can shrink to whatever still needs a machine of its
 own. CI runs on `ubuntu-24.04` rather than `ubuntu-latest`, so the move to the next Ubuntu is a
 change made on purpose, not one the runner makes for us.

@@ -98,46 +98,27 @@ PAMv1's own workflow and are kept only for reference.
 
 ## The agent broker
 
-| Way | Where |
+The agent broker runs in `pam-server`, which starts it when its policy file is set
+(`PAM_POLICY_FILE`): every way above but the appliance can turn it on. Its MCP front door
+listens on `:8081` (`PAM_AGENT_BROKER_LISTEN_ADDR`), apart from its console and API, which are
+the server's, under `/agents/`.
+
+| Way | How |
 |---|---|
-| Docker Compose | [`agentbroker/deploy/docker/`](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/docker) |
-| Kubernetes manifests | [`agentbroker/deploy/k8s/`](https://github.com/morandeirachema/PAMv2/tree/main/agentbroker/deploy/k8s) |
+| Docker Compose | In `deploy/docker/docker-compose.yml`, uncomment its port and its policy mount, and set `PAM_POLICY_FILE` |
+| Kubernetes manifests | Mount its policy and expose `8081`: the commented lines in `deploy/k8s/deployment.yaml`, `service.yaml` and `networkpolicy.yaml` |
+| Helm | `--set agentBroker.enabled=true --set-file agentBroker.policy=policy.yaml` |
+| Terraform | `agent_broker_policy` |
 
-[`agentbroker/deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/README.md) has what both need, a checklist
-before agents use it, and the Sigma rules for its audit stream.
+[`agentbroker/deploy/README.md`](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/README.md)
+has what it adds to a deployment, a checklist before agents use it, its example policy and
+issuers, and the Sigma rules for its audit stream.
 
-The manifests pin `ghcr.io/morandeirachema/pamv2-broker:0.1.0`, signed and attested like the
-server's image (verify it the same way, with its own digest from the changelog). Compose builds
-the image from source instead; to run your own build on Kubernetes, push it to your registry
-and set the image in the manifests. The build context is the repository root:
-
-```bash
-docker build -f agentbroker/deploy/docker/Dockerfile -t <your-registry>/pamv2-broker:dev .
-```
-
-**Docker Compose**
-
-```bash
-cd agentbroker/deploy/docker
-cp .env.example .env      # fill PAM_DB_PASSWORD, PAM_API_KEY, PAM_MASTER_KEY
-docker compose up --build # console and API on :8080, the MCP front door on :8443
-```
-
-**Kubernetes**
-
-```bash
-kubectl apply -k agentbroker/deploy/k8s
-kubectl -n pamv2-broker create secret generic pam-broker-secrets \
-  --from-literal=PAM_MASTER_KEY=... --from-literal=PAM_API_KEY=... \
-  --from-literal=PAM_DATABASE_URL=postgres://...
-```
-
-The example secret in that directory is not applied, on purpose, and the manifests do not
-include PostgreSQL: bring your own. See the directory's
-[README](https://github.com/morandeirachema/PAMv2/blob/main/agentbroker/deploy/k8s/README.md).
-
-The image is distroless and runs as a non-root user with no shell. Its health check is the
-binary's own `-healthcheck` flag.
+Until PAMv2's Phase 7 it was a program of its own, `pam-broker`, with its own image
+(`ghcr.io/morandeirachema/pamv2-broker`, last published with v0.1.0) and its own manifests. A
+deployment of it moves as
+[UPGRADING.md](https://github.com/morandeirachema/PAMv2/blob/main/deploy/UPGRADING.md) says,
+under "Phase 7, step 4".
 
 ## Before you call it deployed
 

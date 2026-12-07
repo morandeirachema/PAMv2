@@ -482,13 +482,14 @@ the second wait for a human, whatever rule allowed them.
 
 ## 8. Deployment shapes
 
-- **N containers, one database.** `pam-broker` + PostgreSQL, run under **Docker or Kubernetes**;
-  no virtual appliance and no host installation are offered. Replicas share nothing but the
+- **N containers, one database.** `pam-server` with the agent broker on + PostgreSQL, run under
+  **Docker or Kubernetes** (`pam-broker`, its own binary, until PAMv2's Phase 7). Replicas share nothing but the
   database: chain keys under custody, parked calls and sealed outcomes in the store, the chain
   append advisory-locked, upstream pins read through the store at every request, and MCP
   session ids signed under a shared key so no replica needs affinity. The in-memory store is for demos and tests only.
-- **Split listeners.** `PAM_LISTEN_ADDR` (admin + console) and `PAM_MCP_ADDR` (agents) can
-  sit on different interfaces; `PAM_MCP_ADDR=off` runs an administration-only instance.
+- **Split listeners.** The console and API are the server's, under `/agents/` on its
+  `PAM_LISTEN_ADDR`; agents reach `PAM_AGENT_BROKER_LISTEN_ADDR`, which serves `/mcp` alone.
+  `PAM_MCP_ADDR=off` runs an administration-only instance.
 - **TLS** natively (`PAM_TLS_CERT/KEY`) or terminated in front; `PAM_REQUIRE_HTTPS` refuses
   plaintext. Upstream MCP servers must be `https://` unless explicitly allowed.
 - **KEK outside the database.** `PAM_MASTER_KEY` for development; in production
@@ -498,6 +499,7 @@ the second wait for a human, whatever rule allowed them.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 7, step 4: one binary. The deployment shapes are the server's, with the agent broker on. |
 | 2026-12-07 | Phase 2: the vault is the server's, with its KEK providers. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
 | 2026-12-06 | Rewritten for PAMv2: the page says what the code does now. What the predecessors changed, phase by phase, is in their records under [docs/history/](../../docs/history/) and in this file's git history. |

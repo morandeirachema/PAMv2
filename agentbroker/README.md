@@ -18,8 +18,9 @@ and never hands them a credential.</p>
 >
 > 🟢 **Living document**, updated in the same change as the code ([docs hub](docs/README.md)).
 >
-> 🧭 **This is the agent broker of [PAMv2](../README.md)**, the program `pam-broker`: the half
-> of PAMv2 that AI agents use. The [server](../docs/SERVER.md) is the other half, and PAMv2's
+> 🧭 **This is the agent broker of [PAMv2](../README.md)**, which `pam-server` runs when its
+> policy file is set (`pam-broker`, its own binary, until PAMv2's Phase 7): the half of PAMv2
+> that AI agents use. The [server](../docs/SERVER.md) is the other half, and PAMv2's
 > [roadmap](../ROADMAP.md) merges the two. The agent broker was a project of its own, the agent broker,
 > until 2026-12-04; its record is kept for reference in
 > [docs/history/](../docs/history/PAMvMCP-ROADMAP.md). Paths and commands on this page are
@@ -211,13 +212,17 @@ a time. A SIEM that is down stops the export, never a brokered call.
 
 ## Status
 
-The agent broker ships with PAMv2: the latest release is
-[v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0), image
-`ghcr.io/morandeirachema/pamv2-broker`, signed and attested. What comes next is PAMv2's
-[roadmap](../ROADMAP.md): the server's vault is the agent broker's since Phase 2, its database
-since Phase 3 and its people and sign-in since Phase 4; then the server's smaller broker gives way
-to this one, with one inventory (Phase 5), and the two audit trails and the two programs become
-one (Phases 6–7).
+The agent broker ships with PAMv2. The latest release is
+[v0.1.0](https://github.com/morandeirachema/PAMv2/releases/tag/v0.1.0), and it is the last with
+the agent broker's own binary and image, `ghcr.io/morandeirachema/pamv2-broker`: since PAMv2's
+Phase 7 it is part of `pam-server` and of its image, `ghcr.io/morandeirachema/pamv2`. Along
+PAMv2's [roadmap](../ROADMAP.md) it took:
+- the server's vault (Phase 2), its database (Phase 3), and its people and sign-in (Phase 4);
+- one inventory, when the server's smaller broker gave way to this one (Phase 5);
+- one audit trail (Phase 6);
+- one configuration, one console and one binary (Phase 7).
+
+What is left is this directory, which Phase 7's last step folds into the repository root.
 
 What it does today is above and in the [manual](docs/MANUAL.md). How it got here, phase by
 phase, is PAMvMCP's record: [roadmap](../docs/history/PAMvMCP-ROADMAP.md) and
@@ -226,53 +231,49 @@ open, is in its [self-audit](docs/SECURITY-GAPS.md).
 
 ## Quick start
 
-The agent broker ships as a container for **Docker or Kubernetes**:
-
-```bash
-cd deploy/docker && cp .env.example .env     # fill PAM_DB_PASSWORD, PAM_API_KEY, PAM_MASTER_KEY
-docker compose up --build                    # console + REST :8080, MCP front door :8443
-# or: kubectl apply -k deploy/k8s            # see deploy/k8s/README.md
-```
-
-For development, build and run it directly with the in-memory store:
+The agent broker runs in `pam-server`, which starts it when its policy file is set. To try it
+with the in-memory store, from the repository root:
 
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH          # wherever your Go toolchain lives
-go build ./cmd/pam-broker
-export PAM_MASTER_KEY=$(./pam-broker -genkey)
+go build ./cmd/pam-server
+export PAM_MASTER_KEY=$(./pam-server -genkey)
 export PAM_API_KEY=change-me-to-16-plus-chars
 export PAM_DATABASE_URL=memory
-export PAM_POLICY_FILE=deploy/policy.example.yaml
-./pam-broker                                      # admin API + MCP front door on :8080
+export PAM_POLICY_FILE=agentbroker/deploy/policy.example.yaml
+./pam-server        # the server on :8080; the agent broker's console at /agents/, its MCP front door on :8081
 ```
 
-Open `http://localhost:8080/` for the console (sign on with `PAM_API_KEY`), or follow the
-**[Manual](docs/MANUAL.md)** with `curl`: create a human, mint an agent, grant it a target,
-point an MCP client at `http://localhost:8080/mcp` with `Authorization: Bearer <agent key>`.
+Open `http://localhost:8080/agents/` for the console (sign on with `PAM_API_KEY`; main menu 43
+of the server's console opens it too), or follow the **[Manual](docs/MANUAL.md)** with `curl`:
+create a human, mint an agent, grant it a target, point an MCP client at
+`http://localhost:8081/mcp` with `Authorization: Bearer <agent key>`.
 
 ```json
-{ "mcpServers": { "pam": { "type": "http", "url": "http://localhost:8080/mcp",
+{ "mcpServers": { "pam": { "type": "http", "url": "http://localhost:8081/mcp",
                            "headers": { "Authorization": "Bearer <agent key>" } } } }
 ```
+
+For PostgreSQL, Docker Compose or Kubernetes, deploy `pam-server` from the repository's
+[`deploy/`](../deploy/README.md) with the agent broker on.
 
 ## Deployment
 
 | Option | For | Where |
 |---|---|---|
-| **In-memory demo** | Trying it in a minute, no database | The development block above |
-| **Docker Compose** | One host, hardened PostgreSQL 19, the admin listener on `:8080` and the MCP front door on `:8443` | [`deploy/docker/`](deploy/docker/README.md) |
-| **Kubernetes** | A cluster: namespace, deployment, service, network policy and disruption budget, validated with `kubeconform` in CI | [`deploy/k8s/`](deploy/k8s/README.md) |
+| **In-memory demo** | Trying it in a minute, no database | The quick start above |
+| **Docker Compose** | One host, hardened PostgreSQL 19: `pam-server` with the agent broker's policy mounted, its MCP front door on `:8081` | [`../deploy/docker/`](../deploy/docker/README.md) |
+| **Kubernetes** | A cluster: the server's manifests, Helm chart or Terraform module, with the agent broker on | [`../deploy/k8s/`](../deploy/k8s/README.md) |
 | **Optional stores** | PostgreSQL for the primary store; SQL Server targets for `db_query` | [Manual](docs/MANUAL.md) |
 
-How to choose, what every deployment needs and a checklist before agents use it:
-[`deploy/`](deploy/README.md). Sigma rules for the audit stream:
+What the agent broker adds to a deployment, its example files and a checklist before agents use
+it: [`deploy/`](deploy/README.md). Sigma rules for the audit stream:
 [`deploy/detections/`](deploy/detections/README.md).
 
-Every manifest is code and is checked in CI: the `broker-image`, `broker-manifests`,
-`broker-pgstore` and `broker-mssql` jobs. A deployment that predates PostgreSQL 19 must move its
-data by dump and restore; the server's
-[upgrade note](../deploy/docker/README.md#upgrading-from-postgresql-17-or-18) describes the
-procedure and applies to this stack's volume too (it mounts at `/var/lib/postgresql`).
+Every manifest is code and is checked in CI: the module's `docker` job boots the one image with
+the agent broker on, `manifests` validates the server's manifests, and `pgstore` and `mssql`
+run its live suites. Its own image and manifests, and their jobs, went with `pam-broker` in
+PAMv2's Phase 7 ([upgrading](../deploy/UPGRADING.md#phase-7-step-4-one-binary)).
 
 ## Documentation
 

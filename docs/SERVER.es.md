@@ -705,9 +705,10 @@ las de arranque y transporte de abajo permanecen solo en el entorno.
 
 ## Verificar una release
 
-Cada release se puede verificar, y estos son los comandos para hacerlo. Una sola etiqueta
-publica los dos programas; la imagen del servidor es `ghcr.io/morandeirachema/pamv2` y la del
-bróker de agentes `ghcr.io/morandeirachema/pamv2-broker`.
+Cada release se puede verificar, y estos son los comandos para hacerlo. La imagen es
+`ghcr.io/morandeirachema/pamv2`, con el bróker de agentes dentro desde la fase 7 de PAMv2; la
+v0.1.0 publicó además la imagen propia del bróker, `ghcr.io/morandeirachema/pamv2-broker`, y es
+la última que lo hace.
 
 ```bash
 TAG=v0.1.0
