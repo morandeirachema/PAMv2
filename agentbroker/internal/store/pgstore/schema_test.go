@@ -92,15 +92,20 @@ func TestTablesLeaveTheDefaultSchema(t *testing.T) {
 	if v, err := st.GetKeyMaterial(ctx, "audit_hmac_key"); err != nil || v != "v2:sealed" {
 		t.Fatalf("the key material written before: %q %v", v, err)
 	}
+	// Its migration history moved with them, and joined the one history in the
+	// default schema under "broker/" (Phase 3's last step); its own table is gone.
 	var moved int
-	if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations WHERE version <= $1`, pgstore.LegacyLast).Scan(&moved); err != nil || moved != history {
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM public.schema_migrations WHERE version LIKE 'broker/%' AND substr(version, 8) <= $1`, pgstore.LegacyLast).Scan(&moved); err != nil || moved != history {
 		t.Fatalf("the migration history moved with them: %d of %d, %v", moved, history, err)
+	}
+	if regclass("broker.schema_migrations") {
+		t.Fatal("the agent broker's own history table is still there after its adoption")
 	}
 
 	// A second start moves nothing and applies nothing.
 	recorded := func() int {
 		var n int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM broker.schema_migrations`).Scan(&n); err != nil {
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM public.schema_migrations`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

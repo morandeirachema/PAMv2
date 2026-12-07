@@ -59,7 +59,7 @@ func OpenIn(ctx context.Context, url, schema string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("pgstore: ping: %w", err)
 	}
-	if err := migrate(ctx, pool, schema, url, ""); err != nil {
+	if err := migrate(ctx, pool, schema, url); err != nil {
 		pool.Close()
 		return nil, err
 	}
