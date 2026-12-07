@@ -78,6 +78,7 @@ flowchart LR
     n_jwtutil[jwtutil]
     n_k8s[k8s]
     n_keycustody[keycustody]
+    n_legacy[legacy]
     n_ocsf[ocsf]
     n_oncall[oncall]
     n_pam_agent[pam-agent]
@@ -109,7 +110,6 @@ flowchart LR
   n_api --> n_accountscan
   n_api --> n_alert
   n_api --> n_analytics
-  n_api --> n_auditchain
   n_api --> n_auditfmt
   n_api --> n_auth
   n_api --> n_banner
@@ -123,6 +123,7 @@ flowchart LR
   n_api --> n_icap
   n_api --> n_inventorycsv
   n_api --> n_k8s
+  n_api --> n_legacy
   n_api --> n_logging
   n_api --> n_maint
   n_api --> n_metrics
@@ -151,7 +152,6 @@ flowchart LR
   n_api --> n_vendor
   n_api --> n_web
   n_api --> n_winrm
-  n_auditchain --> n_store
   n_auditfwd --> n_auditfmt
   n_auditfwd --> n_logging
   n_auditfwd --> n_store
@@ -164,6 +164,7 @@ flowchart LR
   n_guacd --> n_auditfmt
   n_inventorycsv --> n_csvcell
   n_keycustody --> n_store
+  n_legacy --> n_store
   n_maint --> n_store
   n_maint --> n_vault
   n_memstore --> n_session

@@ -4,8 +4,6 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"testing"
-
-	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
 )
 
 func newKey(t *testing.T) ed25519.PrivateKey {
@@ -27,7 +25,7 @@ func entry(k ed25519.PrivateKey, from int64, handover string) LineageEntry {
 // before; anything else is refused.
 func TestVerifyLineage(t *testing.T) {
 	k0, k1, k2 := newKey(t), newKey(t), newKey(t)
-	c, err := New(make([]byte, KeySize), k0, memstore.New())
+	c, err := New(make([]byte, KeySize), k0, newMemStore())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +58,7 @@ func TestVerifyLineage(t *testing.T) {
 // its own key only, and is never a head's or a handover's.
 func TestSignEvidence(t *testing.T) {
 	k := newKey(t)
-	c, err := New(make([]byte, KeySize), k, memstore.New())
+	c, err := New(make([]byte, KeySize), k, newMemStore())
 	if err != nil {
 		t.Fatal(err)
 	}

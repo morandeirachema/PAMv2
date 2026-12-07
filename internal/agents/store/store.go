@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/morandeirachema/pamv2/internal/auditchain"
 	"slices"
 	"time"
 )
@@ -530,26 +531,10 @@ type KeyMaterialStore interface {
 	PutKeyMaterial(ctx context.Context, name, value string) error
 }
 
-// ChainEvent is one row of the broker's tamper-evident trail (§2.6 of the
-// low-level doc). HMAC covers the previous row's HMAC and this row's semantic
-// content; TS is recorded but not covered so a timestamp-precision round-trip
-// through a database cannot break the chain.
-type ChainEvent struct {
-	ID         int64     `json:"id"`
-	TS         time.Time `json:"ts"`
-	Actor      string    `json:"actor"`        // the agent
-	OnBehalfOf string    `json:"on_behalf_of"` // its accountable owner
-	Action     string    `json:"action"`
-	Detail     string    `json:"detail"`
-	Scope      string    `json:"scope"`
-	// SessionID and Client are the agent's run (the MCP session) and its declared
-	// software (Phase 11). They index a run for reconstruction and are covered by
-	// the HMAC whenever set (see auditchain.mac).
-	SessionID string `json:"session_id,omitempty"`
-	Client    string `json:"client,omitempty"`
-	PrevHash  []byte `json:"-"`    // previous row's HMAC; derivable, not exposed
-	HMAC      []byte `json:"hmac"` // HMAC-SHA256(key, prev || canonical(event))
-}
+// ChainEvent is one row of the agent broker's tamper-evident trail (§2.6 of
+// the low-level doc): the chain library's event, since PAMv2's Phase 6 made
+// the library one (internal/auditchain).
+type ChainEvent = auditchain.Event
 
 // RunSummary is one agent run: every chain event sharing a session id.
 type RunSummary struct {

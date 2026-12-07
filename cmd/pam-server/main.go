@@ -251,12 +251,12 @@ func brokerChainKeys(ctx context.Context, st store.Store, v *vault.Vault, cfg *c
 		return nil, nil, nil, err
 	}
 	key, err := brokerKeyBytes(ctx, st, v, cfg.BrokerAuditKey, "PAM_BROKER_AUDIT_KEY",
-		keycustody.NameBrokerAuditKey, auditchain.KeySize, auditchain.GenerateKeyText, log)
+		keycustody.NameBrokerAuditKey, auditchain.KeySize, keyText(auditchain.GenerateKeyText), log)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	seed, err := brokerKeyBytes(ctx, st, v, cfg.BrokerAuditSignSeed, "PAM_BROKER_AUDIT_SIGN_SEED",
-		keycustody.NameBrokerAuditSignSeed, ed25519.SeedSize, auditchain.GenerateSignSeedText, log)
+		keycustody.NameBrokerAuditSignSeed, ed25519.SeedSize, keyText(auditchain.GenerateSignSeedText), log)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -287,6 +287,15 @@ func brokerChainKeys(ctx context.Context, st store.Store, v *vault.Vault, cfg *c
 // other replica and restart). Both sources carry standard-base64 text of exactly
 // size bytes; anything else is a fatal misconfig, because starting the broker
 // with a garbled audit key would fork the chain.
+// keyText adapts the chain library's text generators, which give a string, to
+// key custody's, which takes bytes.
+func keyText(gen func() (string, error)) func() ([]byte, error) {
+	return func() ([]byte, error) {
+		s, err := gen()
+		return []byte(s), err
+	}
+}
+
 func brokerKeyBytes(ctx context.Context, st store.Store, v *vault.Vault, envValue, envName, custodyName string, size int, generate func() ([]byte, error), log *slog.Logger) ([]byte, error) {
 	// Trimmed once so decode, custody seeding and the mismatch comparison all see
 	// the same text (base64 decoding tolerates a trailing newline; a comparison

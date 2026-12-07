@@ -18,7 +18,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/morandeirachema/pamv2/internal/alert"
 	"github.com/morandeirachema/pamv2/internal/analytics"
-	"github.com/morandeirachema/pamv2/internal/auditchain"
+	"github.com/morandeirachema/pamv2/internal/auditchain/legacy"
 	"github.com/morandeirachema/pamv2/internal/auth"
 	"github.com/morandeirachema/pamv2/internal/banner"
 	"github.com/morandeirachema/pamv2/internal/cmdguard"
@@ -648,7 +648,7 @@ type Server struct {
 	// auditChain reads the chain this server's own broker wrote until PAMv2's
 	// Phase 5, so its records stay listable and verifiable (GET /v1/audit…)
 	// until Phase 6 makes the trails one; nil when its keys are not given.
-	auditChain *auditchain.Chain
+	auditChain *legacy.Chain
 	// doubleLockMin is the configured minimum DoubleLock password length (H-3);
 	// the effective minimum is never below the built-in floor.
 	doubleLockMin int
@@ -952,7 +952,7 @@ func New(st store.Store, v *vault.Vault, resolver *auth.Resolver, authn auth.Aut
 		s.metrics.SetActiveSessionsSource(func() int { return len(s.sessions.List()) })
 	}
 	if opts.BrokerAuditKey != nil {
-		chain, err := auditchain.New(context.Background(), opts.BrokerAuditKey, opts.BrokerAuditSignKey, s.store)
+		chain, err := legacy.New(context.Background(), opts.BrokerAuditKey, opts.BrokerAuditSignKey, s.store)
 		if err != nil {
 			return nil, fmt.Errorf("api: the broker's audit chain: %w", err)
 		}
