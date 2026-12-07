@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 )
 
 // KEK is a Key Encryption Key: it wraps (encrypts) and unwraps the per-secret
@@ -114,5 +115,30 @@ func NewKEK(o KEKOptions) (KEK, error) {
 		return NewPKCS11KEK(o.PKCS11Module, o.PKCS11Pin, o.PKCS11KeyLabel, o.PKCS11TokenLabel)
 	default:
 		return nil, fmt.Errorf("vault: unknown KEK provider %q (want local|vault-transit|aws-kms|pkcs11)", o.Provider)
+	}
+}
+
+// KEKOptionsFromEnv reads a KEK option set from the PAM_<prefix>KEK_* variables
+// and PAM_<prefix>MASTER_KEY: prefix "" for the KEK in use, "NEW_" for the one a
+// rotation moves to (pam-server -rotate-kek, pam-broker -rewrap), so both sides
+// of a rotation can be any provider. The provider defaults to "local".
+func KEKOptionsFromEnv(prefix string) KEKOptions {
+	env := func(suffix string) string { return os.Getenv("PAM_" + prefix + suffix) }
+	provider := env("KEK_PROVIDER")
+	if provider == "" {
+		provider = "local"
+	}
+	return KEKOptions{
+		Provider:         provider,
+		MasterKey:        env("MASTER_KEY"),
+		TransitAddr:      env("KEK_TRANSIT_ADDR"),
+		TransitToken:     env("KEK_TRANSIT_TOKEN"),
+		TransitKey:       env("KEK_TRANSIT_KEY"),
+		AWSRegion:        env("KEK_AWS_REGION"),
+		AWSKMSKeyID:      env("KEK_AWS_KEY_ID"),
+		PKCS11Module:     env("KEK_PKCS11_MODULE"),
+		PKCS11Pin:        env("KEK_PKCS11_PIN"),
+		PKCS11KeyLabel:   env("KEK_PKCS11_KEY_LABEL"),
+		PKCS11TokenLabel: env("KEK_PKCS11_TOKEN_LABEL"),
 	}
 }

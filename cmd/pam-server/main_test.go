@@ -359,11 +359,11 @@ func TestKekOptionsFromEnv(t *testing.T) {
 	t.Setenv("PAM_NEW_KEK_PROVIDER", "vault-transit")
 	t.Setenv("PAM_NEW_KEK_TRANSIT_ADDR", "https://vault.example")
 
-	cur := kekOptionsFromEnv("")
+	cur := vault.KEKOptionsFromEnv("")
 	if cur.Provider != "local" || cur.MasterKey != "current-key" {
 		t.Fatalf("current KEK options: %+v", cur)
 	}
-	next := kekOptionsFromEnv("NEW_")
+	next := vault.KEKOptionsFromEnv("NEW_")
 	if next.Provider != "vault-transit" || next.MasterKey != "new-key" || next.TransitAddr != "https://vault.example" {
 		t.Fatalf("new KEK options: %+v", next)
 	}
