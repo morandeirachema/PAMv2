@@ -1003,6 +1003,9 @@ under `internal/agents/`) runs in this process when `PAM_POLICY_FILE` is set
 
 - `Reaches(agent, name)` and `Targets(agent)` decide with `auth.CanAccessTargetAt` /
   `auth.ReachableTargets` and `auth.UngatedDeny`: only a grant to the agent or its role.
+- `Admit(agent, target, approvedBy)` answers the target and the credentials the agent may use
+  there by the same gates (`authorizeAgentTarget`, `agentCanUseCredential` per credential,
+  `vendorGateAgent` per login account), for the agent broker's tools to ask before they open one.
 - `Exec(tool, agent, approvedBy, args)` asks `Reaches` again, puts the agent's principal
   (`agentPrincipal`: the name, role `agent`) on the context, marks a call a person approved
   (`withApprovedByAPerson`), and runs `sshExecTool` or `winrmExecTool` (`agent_tools.go`),
@@ -1171,6 +1174,7 @@ what comes next.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5b: `AgentDoor.Admit`. |
 | 2026-12-07 | Phase 5, step 4: §10 describes the agent door; the server's own broker is gone. |
 | 2026-12-07 | Phase 4, step 1: the capability list names `CapUnlimitedVaultAccess` and the agent broker's `CapManageAgents`. |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |

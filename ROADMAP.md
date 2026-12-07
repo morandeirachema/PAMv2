@@ -490,21 +490,30 @@ name nothing of the server's.
       agent broker has (stop and start a target, reserve a credential id, rotate a secret by
       compare-and-swap, touch, sweep and delete an agent's grant), both stores and `storetest`.
       Nothing reads them yet.
-   b. **The door admits every tool, in both programs.** `AgentDoor.Admit(agent, target,
-      approvedBy)` answers the target and the credentials the agent may use there by the
-      server's gates; `ssh_exec` and `winrm_exec` keep the door's own tools (supervision,
-      recordings). A door is built without the server's whole handler (`api.NewAgentDoor`), so
-      `pam-broker` alone builds one too, over the server's store on the same database and the
-      server's settings (read from the same environment and settings table); in memory it keeps
-      an inventory of its own, as it keeps its own people.
-   c. **One table.** The agent broker's targets, credentials and grants move into the server's
-      at its first start: in Go, under the migration lock, in one transaction, with the vault
-      (an id kept where the server's table has none by that number, else a new one and its
-      credentials re-sealed, as their AAD binds the ids; a name both hold stops the move, naming
-      it); its other tables' references follow, and its three tables go (`broker/0056`, with a
-      test that moves a database of the old format). Its inventory is the server's store from
-      then on, through one adapter in both stores' vocabularies, and every tool asks `Admit`
-      before it opens a credential; its own inventory code is deleted.
+      b. **The door admits, and grants name agents** (done, 2026-12-07). `AgentDoor.Admit(agent,
+      target, approvedBy)` answers the target and the credentials the agent may use there by the
+      server's gates (grants and safes, protocol policy, an access request or a reason a
+      person's approval stands in for, credential scopes, vendor contracts); `ssh_exec` and
+      `winrm_exec` keep the door's own tools (supervision, recordings). A grant to an agent has
+      a subject type of its own, `agent`, and a person's (`user`) no longer names one, so the
+      two vocabularies are disjoint (`broker/0056` makes a person's grant that named an agent
+      the agent's, unless a person holds the name); a grant only an agent can hold (to an agent,
+      or to the role `agent`) never closes a target to people, and an agent reaches only what a
+      grant names, whatever the deployment's default. The server's grant API and console grant
+      agents. Re-planned from the code: a door outside `pam-server` would need the dozen parts
+      of its handler the door's tools use (the command guards, restriction rules, the session
+      registry and live hub, recordings, the WinRM client, approvals, the protocol policy) built
+      by a second copy of its wiring; Phase 7 makes the two programs one, so `pam-broker` alone
+      keeps an inventory of its own until then, as it keeps its own people in memory.
+   c. **One table, in `pam-server`.** In `pam-server` the agent broker's targets, credentials
+      and grants move into the server's tables at its first start: in Go, under the migration
+      lock, in one transaction, with the vault (an id kept where the server's table has none by
+      that number, else a new one and its credentials re-sealed, as their AAD binds the ids; a
+      name both hold stops the move, naming it); its other tables' references follow, its three
+      tables go, and a test moves a database of the old format. Its inventory there is the
+      server's store, through one adapter in both stores' vocabularies, in memory too, and every
+      tool asks `Admit` before it opens a credential. `pam-broker` alone refuses a database
+      whose inventory moved, naming the way to run it (in `pam-server`).
 
 ## Phase 6 — One audit trail ⬜
 
@@ -596,6 +605,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5b: the door admits (`Admit`), grants name agents (subject type `agent`, `broker/0056`), and agent-only grants close nothing to people; `pam-broker` alone keeps its own inventory until Phase 7, re-planned from the code. |
 | 2026-12-07 | Phase 5, step 5a: the server's store learns the agent broker's inventory (`AgentInventoryStore`, the columns of `0078`, grants to agents). |
 | 2026-12-07 | **Phase 5's last step re-planned from the code:** one table read by a program that does not ask the server's gates would be Phase 3's hole, so the server's store learns the agent broker's inventory, the server's door admits every tool in both programs (`pam-broker` alone builds one), and then the table becomes one. |
 | 2026-12-07 | Phase 5, step 4: the server's broker gives way; what it alone did is carried across (`list_targets`, its agent keys, its chain read-only) or dropped, with the reason. |
