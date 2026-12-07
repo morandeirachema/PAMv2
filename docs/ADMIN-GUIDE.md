@@ -4164,10 +4164,15 @@ catch that, periodically fetch and archive the **signed head**:
 
 ```bash
 curl -H "X-API-Key: $PAM_API_KEY" http://localhost:8080/api/audit/head > head-$(date +%F).json
-# → {"head":{"last_id":12345,"head":"…","kid":"…","sig":"…","ts":"…"},"public_key":"…"}
+# → {"head":{"last_id":12345,"head":"…","kid":"…","sig":"…","ts":"…"},"public_key":"…","lineage":[…]}
 curl -H "X-API-Key: $PAM_API_KEY" "http://localhost:8080/api/audit/verify?min_last_id=12345"
 # → 409 when the trail no longer reaches the archived head's last_id
 ```
+
+The head is signed by the signer in force: the root seed in key custody until the agent broker
+rotates it (`POST /api/audit/signer/rotate` on its listener), then the key the lineage names.
+`lineage` lists them root first, each handed over to by the one before, so a head archived
+before a rotation still checks against the key it was signed with.
 
 Store each checkpoint out-of-band (a WORM bucket, a ticket, a signed email). Later,
 if the current chain no longer reproduces a stored checkpoint's signed
@@ -6083,6 +6088,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 6, step 3b: the trail's head follows the agent broker's signer lineage and answers it. |
 | 2026-12-07 | Phase 6, step 3a: the audit trail is chained always; the head and verify answers; retention archives only. |
 | 2026-12-07 | Phase 5, step 5b: agents are granted with subject type `agent`; an agent's grant closes nothing to people. |
 | 2026-12-07 | Phase 5, step 4: this server's own broker gave way to the agent broker; §7.5's agent section, the settings, campaigns and the access review say so. |

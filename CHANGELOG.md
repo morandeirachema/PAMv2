@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 6, step 3b, first part: one signer for the trail (2026-12-07)
+
+**Changed**
+
+- The server's audit trail is signed by the signer the agent broker's lineage names (the
+  `signer_lineage` setting and the seeds in key custody), so a rotation made in the agent
+  broker's console moves both programs' signed heads. `GET /api/audit/head` answers the lineage
+  beside the head, as the agent broker's does, and refuses (503) while it cannot read it.
+- The lineage is one implementation, `auditchain.Signers`, in place of the agent broker's own.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-6-step-3b-one-signer-for-the-trail).
+
 ### Phase 6, step 3a: the audit trail is chained always (2026-12-07)
 
 **Changed**
