@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -94,19 +95,24 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	if err != nil || stream == nil {
 		t.Fatalf("the one stream: %v", err)
 	}
-	handler, err := api.New(srvStore, v, resolver, nil, api.Options{AuditTrail: oneTrail, AuditSigners: signers})
+	// One console (PAMv2's Phase 7): the agent broker's screens and API are
+	// mounted on the server's listener, under /agents/, as run mounts them.
+	agents := &agentsMount{}
+	handler, err := api.New(srvStore, v, resolver, nil, api.Options{AuditTrail: oneTrail, AuditSigners: signers, AgentBroker: agents})
 	if err != nil {
 		t.Fatal(err)
 	}
+	web := httptest.NewServer(handler)
+	t.Cleanup(web.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		done <- program.Run(ctx, agentCfg, program.Options{Version: "test", ListenAddr: addr, Log: discardLogger(),
-			ServerDoor: handler.AgentDoor(), Inventory: srvStore, Trail: signers, SIEM: stream})
+			ServerDoor: handler.AgentDoor(), Inventory: srvStore, Trail: signers, SIEM: stream, Mount: agents.set})
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		resp, err := http.Get("http://" + addr + "/healthz")
+		resp, err := http.Get(web.URL + "/agents/healthz")
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -120,7 +126,7 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	// One inventory: the agent broker's API makes a target in the server's store.
-	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/api/targets", strings.NewReader(`{"name":"one-inv","host":"10.0.0.7"}`))
+	req, err := http.NewRequest(http.MethodPost, web.URL+"/agents/api/targets", strings.NewReader(`{"name":"one-inv","host":"10.0.0.7"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +156,7 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	if res, err := oneTrail.Verify(context.Background(), 0); err != nil || !res.OK || res.Count < 3 {
 		t.Fatalf("the one trail does not verify: %+v %v", res, err)
 	}
-	vreq, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/audit/verify", nil)
+	vreq, _ := http.NewRequest(http.MethodGet, web.URL+"/agents/api/audit/verify", nil)
 	vreq.Header.Set("X-API-Key", "bootstrap-key-0123456789")
 	vresp, err := http.DefaultClient.Do(vreq)
 	if err != nil {
@@ -165,7 +171,7 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	if err != nil || vresp.StatusCode != http.StatusOK || !verified.OK || len(verified.Before) == 0 {
 		t.Fatalf("the agent broker's verify over the one trail: %d %+v %v", vresp.StatusCode, verified, err)
 	}
-	sreq, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/siem/status", nil)
+	sreq, _ := http.NewRequest(http.MethodGet, web.URL+"/agents/api/siem/status", nil)
 	sreq.Header.Set("X-API-Key", "bootstrap-key-0123456789")
 	sresp, err := http.DefaultClient.Do(sreq)
 	if err != nil {
@@ -180,6 +186,18 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	_ = sresp.Body.Close()
 	if err != nil || !status.Enabled || status.Sink != "syslog" || status.Target != "udp://127.0.0.1:9" {
 		t.Fatalf("the agent broker's SIEM status is not the one stream's: %+v %v", status, err)
+	}
+	// Its own listener is the agents' door alone: no console, no
+	// administration, and /mcp refuses a caller without a credential.
+	if resp, err := http.Get("http://" + addr + "/api/targets"); err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("the administration on the agent broker's own listener: %v %v", resp, err)
+	} else {
+		_ = resp.Body.Close()
+	}
+	if resp, err := http.Post("http://"+addr+"/mcp", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the agents' door on the agent broker's own listener: %v %v", resp, err)
+	} else {
+		_ = resp.Body.Close()
 	}
 	cancel()
 	select {

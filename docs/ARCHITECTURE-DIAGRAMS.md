@@ -793,10 +793,12 @@ erDiagram
 
 ## 3. REST API surface
 
-The 245 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
+The 247 routes registered on the API mux, with the capability or guard each enforces (see `internal/auth` for the role → capability matrix).
 
 | Method | Path | Guard |
 |---|---|---|
+| GET | `/agents` | public |
+| ANY | `/agents/` | the agent broker's own, per route |
 | GET | `/api/access-requests` | CapReadInventory |
 | POST | `/api/access-requests` | CapConnect |
 | POST | `/api/access-requests/{id}/approve` | CapReadInventory |
