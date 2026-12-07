@@ -135,6 +135,11 @@ type Options struct {
 	// (PAMv2's Phase 6, step 4b), which pam-server runs: this program runs no
 	// exporter of its own, and GET /api/siem/status answers from this one.
 	SIEM *auditfwd.Exporter
+	// Mount, when set, takes this program's console and administration API
+	// (PAMv2's Phase 7): pam-server serves them under /agents/ on its own
+	// listener, and this program's listener serves the agents' door, /mcp,
+	// alone.
+	Mount func(http.Handler)
 	// Log, when set, is the logger to write to, and the process-wide default
 	// is left alone: in pam-server it is the server's. Unset, Run sets the
 	// logging up from cfg as pam-broker always did.
@@ -217,7 +222,7 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	} else {
 		log.Warn("PAM_API_KEY_MODE=always: the bootstrap key is a permanent administrator")
 	}
-	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: cfg.MCPAddr != "", TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
+	opts := api.Options{Version: o.Version, ServerDoor: o.ServerDoor, SplitMCP: cfg.MCPAddr != "" || o.Mount != nil, TrustedProxyHops: cfg.TrustedProxyHops, DeviceHeader: cfg.DeviceHeader, UserTokenTTL: cfg.UserTokenTTL}
 	if cfg.AuthRatePerMin > 0 {
 		opts.AuthFailures = ratelimit.New(cfg.AuthRatePerMin, time.Minute)
 	} else {
@@ -725,6 +730,12 @@ func Run(ctx context.Context, cfg *config.Config, o Options) error {
 	}
 
 	httpSrv := newHTTPServer(cfg.ListenAddr, srv.Handler())
+	if o.Mount != nil {
+		// One console (PAMv2's Phase 7): the administration is pam-server's
+		// listener's; this one is the agents' door.
+		o.Mount(srv.Handler())
+		httpSrv = newHTTPServer(cfg.ListenAddr, srv.MCPHandler())
+	}
 	errc := make(chan error, 2)
 	serve := func(name string, s *http.Server) {
 		log.Info(name+" listening", "addr", s.Addr, "tls", cfg.TLSEnabled())

@@ -14,6 +14,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /readyz", s.readyz)          // readiness (store reachable)
 	s.mux.HandleFunc("GET /metrics", s.metricsHandler) // Prometheus exposition
 	s.mux.HandleFunc("GET /{$}", web.Index)
+	// One console (PAMv2's Phase 7): the agent broker's screens and API on
+	// this listener, behind the same access log and source allowlist.
+	if s.agentBroker != nil {
+		s.mux.Handle("/agents/", http.StripPrefix("/agents", s.agentBroker))
+		s.mux.Handle("GET /agents", http.RedirectHandler("/agents/", http.StatusMovedPermanently))
+	}
 	s.mux.HandleFunc("GET /static/guacamole-common.min.js", web.GuacamoleJS) // vendored RDP viewer client
 	s.mux.HandleFunc("GET /static/xterm.js", web.XtermJS)                    // vendored terminal renderer (Phase 254)
 	s.mux.HandleFunc("GET /share.html", web.Share)                           // Phase 116 guest viewer, no PAMv1 login
