@@ -64,7 +64,7 @@ func main() {
 		}
 		fmt.Println(key)
 	case *checkpolicy != "":
-		n, err := checkPolicy(*checkpolicy)
+		n, err := program.CheckPolicy(*checkpolicy)
 		if err != nil {
 			fatal(err)
 		}
@@ -82,7 +82,7 @@ func main() {
 			fatal(err)
 		}
 	case *mergePeople:
-		if err := runMergePeople(*sameNames, *confirmDigest, os.Stdout); err != nil {
+		if err := program.RunMergePeople("pam-broker", *sameNames, *confirmDigest, os.Stdout); err != nil {
 			fatal(err)
 		}
 	case *healthcheck:
