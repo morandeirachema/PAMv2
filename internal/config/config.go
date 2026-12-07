@@ -640,6 +640,12 @@ type Config struct {
 	// default: turning it on refuses every unbound token already in circulation.
 	// Static agent keys carry no claims and are exempt by construction.
 	BrokerRequirePoP bool
+	// AgentBrokerURL — PAM_AGENT_BROKER_URL — the address of the agent broker's
+	// console (PAMv2's Phase 4): the portal opens it with the person's key, so
+	// one sign-in serves both consoles. Unset offers nothing. An absolute https
+	// URL (http only on a loopback host), with no query or fragment; set only
+	// here, never in the console, because it says where people's keys go.
+	AgentBrokerURL string
 	// BrokerPublicURL — PAM_BROKER_PUBLIC_URL — the base URL agents address the
 	// broker at (e.g. https://pam.example.com), used to check an RFC 9449 proof's
 	// `htu` claim. Unset derives it per request, which is wrong behind a
@@ -1071,6 +1077,7 @@ func Load() (*Config, error) {
 		BrokerRequirePoP:           boolean("PAM_BROKER_REQUIRE_POP", false),
 		BrokerMaxCallsPerToken:     integer("PAM_BROKER_MAX_CALLS_PER_TOKEN", 0),
 		BrokerPublicURL:            strings.TrimRight(strings.TrimSpace(os.Getenv("PAM_BROKER_PUBLIC_URL")), "/"),
+		AgentBrokerURL:             strings.TrimSpace(os.Getenv("PAM_AGENT_BROKER_URL")),
 		BrokerRatePerMin:           integer("PAM_BROKER_RATE_PER_MIN", 0),
 		BrokerCheckpointEvery:      integer("PAM_BROKER_AUDIT_CHECKPOINT_EVERY", 0),
 		BrokerAuditSignPrev:        getenv("PAM_BROKER_AUDIT_SIGN_PREV", ""),
@@ -1288,6 +1295,25 @@ func validate(cfg *Config) []string {
 			errs = append(errs, fmt.Sprintf("PAM_BROKER_PUBLIC_URL %q must be an absolute http(s) URL, e.g. https://pam.example.com", cfg.BrokerPublicURL))
 		case u.Path != "" || u.RawQuery != "" || u.Fragment != "":
 			errs = append(errs, fmt.Sprintf("PAM_BROKER_PUBLIC_URL %q must be a bare origin with no path, query or fragment", cfg.BrokerPublicURL))
+		}
+	}
+	// The agent broker's console receives a person's key in the address's
+	// fragment: only over TLS, or to this machine.
+	if cfg.AgentBrokerURL != "" {
+		u, err := url.Parse(cfg.AgentBrokerURL)
+		loopback := false
+		if err == nil {
+			h := u.Hostname()
+			ip := net.ParseIP(h)
+			loopback = h == "localhost" || (ip != nil && ip.IsLoopback())
+		}
+		switch {
+		case err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http"):
+			errs = append(errs, fmt.Sprintf("PAM_AGENT_BROKER_URL %q must be an absolute https URL, e.g. https://agents.example.com/", cfg.AgentBrokerURL))
+		case u.Scheme == "http" && !loopback:
+			errs = append(errs, fmt.Sprintf("PAM_AGENT_BROKER_URL %q must use https: a person's key travels to it", cfg.AgentBrokerURL))
+		case u.RawQuery != "" || u.Fragment != "" || u.User != nil:
+			errs = append(errs, fmt.Sprintf("PAM_AGENT_BROKER_URL %q must have no query, fragment or credentials", cfg.AgentBrokerURL))
 		}
 	}
 	// The broker's own knobs, checked as a group so a future one is covered by
