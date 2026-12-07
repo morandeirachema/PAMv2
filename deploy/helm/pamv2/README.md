@@ -12,7 +12,7 @@ behind switches.
 | **Optional, off by default** | Ingress with TLS, the desktop gateway (`guacd`), a default-deny NetworkPolicy, a volume for the host key and recordings, a Prometheus ServiceMonitor |
 | **You provide** | A PostgreSQL database, and a Secret with the three required values |
 | **Does not install** | PostgreSQL. Use [CloudNativePG](../../k8s/postgres-cnpg.yaml) or a managed database |
-| **Chart and app version** | `0.1.0`, image `ghcr.io/morandeirachema/pamv2` |
+| **Chart and app version** | `0.1.2`, image `ghcr.io/morandeirachema/pamv2` |
 | **Checked in CI** | `helm lint`, a render with defaults and one with everything on, `kubeconform` on both |
 
 ```mermaid

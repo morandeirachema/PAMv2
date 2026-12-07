@@ -44,7 +44,7 @@ terraform apply \
 | `api_key` | required | `PAM_API_KEY`, the bootstrap administrator's key |
 | `database_url` | required | `PAM_DATABASE_URL` |
 | `break_glass_key_hash` | `""` | SHA-256 of the sealed emergency key; empty leaves break-glass off |
-| `image` | `ghcr.io/morandeirachema/pamv2:0.1.0` | Pin a tag or, better, a digest |
+| `image` | `ghcr.io/morandeirachema/pamv2:0.1.2` | Pin a tag or, better, a digest |
 | `namespace` | `pamv2` | |
 | `replicas` | `1` | |
 | `kubeconfig`, `kube_context` | `~/.kube/config`, the current context | |
