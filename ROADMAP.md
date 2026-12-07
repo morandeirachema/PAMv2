@@ -484,7 +484,7 @@ name nothing of the server's.
    door. One table read by a program that does not ask the server's gates would be the hole
    Phase 3's decision describes, so the gates come first and go everywhere the table goes:
 
-   a. **The server's store learns the agent broker's inventory**: its `Target`, `Credential`
+      a. **The server's store learns the agent broker's inventory** (done, 2026-12-07): its `Target`, `Credential`
       and `TargetGrant` read and write the columns of `0078`, grants gain a subject type
       `agent` (with namespaces, an expiry and a reason), and it gains the methods only the
       agent broker has (stop and start a target, reserve a credential id, rotate a secret by
@@ -596,6 +596,7 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5a: the server's store learns the agent broker's inventory (`AgentInventoryStore`, the columns of `0078`, grants to agents). |
 | 2026-12-07 | **Phase 5's last step re-planned from the code:** one table read by a program that does not ask the server's gates would be Phase 3's hole, so the server's store learns the agent broker's inventory, the server's door admits every tool in both programs (`pam-broker` alone builds one), and then the table becomes one. |
 | 2026-12-07 | Phase 5, step 4: the server's broker gives way; what it alone did is carried across (`list_targets`, its agent keys, its chain read-only) or dropped, with the reason. |
 | 2026-12-07 | Phase 5, step 3: the agent broker's `ssh_exec` and `winrm_exec` reach the server's targets through the server's own agent door. |

@@ -12,6 +12,18 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5, step 5a: the server's store learns the agent broker's inventory (2026-12-07)
+
+**Added**
+
+- The server's store reads and writes the agent broker's inventory columns (migration `0078`)
+  on targets, credentials and grants, takes grants to an AI agent (subject type `agent`, with a
+  reason and Kubernetes namespaces), and gains the nine methods only the agent broker had: a
+  target found by name and stopped for agents, a credential id reserved before its secret is
+  sealed, a secret swapped or an OAuth login completed only from the envelope its caller opened,
+  a scope challenge, and an agent's grants touched and removed. Both stores are held to them by
+  the store contract. Nothing reads them yet.
+
 ### Phase 5, step 4: the server's own broker gives way (2026-12-07)
 
 **Removed**

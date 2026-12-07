@@ -142,6 +142,16 @@ Interface `Store` with `memstore` and `pgstore` implementations. Domain types:
 `CredentialAAD(targetID, credID) = "target:<id>/cred:<id>"` — shared by `api` and `proxy` so vault
 AAD matches on both encrypt and decrypt paths.
 
+The agent broker's inventory (PAMv2's Phase 5, step 5a): `Target`, `Credential` and `TargetGrant`
+carry the columns of migration `0078` (every read reads them, a create writes them, `UpdateTarget`
+leaves them), a grant to an AI agent has subject type `agent` (`GrantSubjectAgent`) with its
+reason and Kubernetes namespaces, and `AgentInventoryStore` holds what only the agent broker asked
+of its store: `GetTargetByName`, `DisableTarget`/`EnableTarget` (conditional), `ReserveCredentialID`
+(`CreateCredential` keeps a reserved ID), `SwapCredentialSecret` and `ConnectCredential` (from the
+envelope the caller opened), `SetScopeChallenge`, `TouchTargetGrant` and `DeleteAgentGrants`.
+`storetest`'s `agentInventoryContract` holds both stores to them. Nothing reads them yet: an `agent`
+grant matches no principal until the agent door does (step 5b).
+
 The grant relation is readable from **both sides**: target-indexed
 (`ListTargetGrants`, `EffectiveTargetGrants` — the connect gate's question) and,
 subject-indexed (`GrantsForSubjects(subjects)` → every grant
@@ -1392,7 +1402,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 - `vault`: envelope roundtrip, AAD binding, tamper detection, version rejection, distinct tokens; the agent broker's `v1:` tokens, golden ones from its own vault code, open only through `ReadsV1` and only under their own AAD and key; local KEK wrap/unwrap + tamper; KEK factory; **Transit KMS** wrap/unwrap and full envelope over a mock Vault Transit server; **PKCS#11 HSM** wrap/unwrap + full envelope against SoftHSM2 (tag `pkcs11`, CI).
 - `auth`: role→capability matrix, role parsing, resolver (bootstrap/break-glass/token/**session**/unknown); **LDAP** authenticate against a fake `ldapConn`; **Entra** app-role/group login with an RS256-signed id_token (valid maps roles; a forged signature is rejected).
-- `store` conformance: `storetest.RunStoreContract` exercises the whole `Store` interface — every one of its methods (258 today; `store.TestContractCallsEveryStoreMethod` fails on a method the suite never calls, which caught `UpdateUserManager` in the 2026-10-17 audit) closed the 2026-08-26 audit's M-6 (the share-invite and approval-invite roles, session listing and the per-user cut, agent-identity enrollment, app-key listing, vendor e-mail and per-grant revocation had been exercised only through handler tests); `Close` has its own `RunCloseContract`, run last. Run by **memstore** and, in CI, against a **live PostgreSQL** (`PAM_TEST_DATABASE_URL`). The assertions are written from the interface's doc comments, not from either implementation — which is how four divergences between the two stores were found.
+- `store` conformance: `storetest.RunStoreContract` exercises the whole `Store` interface — every one of its methods (250 today; `store.TestContractCallsEveryStoreMethod` fails on a method the suite never calls, which caught `UpdateUserManager` in the 2026-10-17 audit) closed the 2026-08-26 audit's M-6 (the share-invite and approval-invite roles, session listing and the per-user cut, agent-identity enrollment, app-key listing, vendor e-mail and per-grant revocation had been exercised only through handler tests); `Close` has its own `RunCloseContract`, run last. Run by **memstore** and, in CI, against a **live PostgreSQL** (`PAM_TEST_DATABASE_URL`). The assertions are written from the interface's doc comments, not from either implementation — which is how four divergences between the two stores were found.
 - `mfa`: RFC 6238 test vector, validate roundtrip + skew + wrong/short code, otpauth URI, secret randomness, recovery-code generation.
 - `api` (WinRM): JIT injection (fake runner receives the vaulted secret), non-Windows target rejected, `CapConnect` required, transcript recorded + audited.
 - `winrm`: basic and NTLM client construction (NTLM must not mutate library defaults).
@@ -1432,6 +1442,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5a: the server's store carries the agent broker's inventory columns and `AgentInventoryStore` (9 methods); grants of subject type `agent`. |
 | 2026-12-07 | Phase 5, step 4: this server's own broker (`broker`, `policy`, `agentid`, `mcp`, its routes, settings, store methods and console screens) is deleted; `AgentDoor` and the read-only chain stay. |
 | 2026-12-07 | Phase 5, step 3: `AgentDoor`, this server's agent door for the agent broker in this process. |
 | 2026-12-07 | Phase 5, step 2: `main` runs the agent broker (`agentBrokerConfig`, `program.Run`) with `PAM_POLICY_FILE`; `PAM_AGENT_BROKER_LISTEN_ADDR`. |
