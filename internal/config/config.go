@@ -794,7 +794,7 @@ func Load() (*Config, error) {
 	// any other value rather than silently falling back — a garbage value on a
 	// security toggle (MFA, recording, air-gap) must fail loud, not fail open.
 	boolean := func(key string, def bool) bool {
-		v := os.Getenv(key)
+		v := strings.TrimSpace(os.Getenv(key))
 		if v == "" {
 			return def
 		}
@@ -808,7 +808,7 @@ func Load() (*Config, error) {
 	// integer parses an int and records an error for a non-integer value instead
 	// of silently disabling the feature it configures.
 	integer := func(key string, def int) int {
-		v := os.Getenv(key)
+		v := strings.TrimSpace(os.Getenv(key))
 		if v == "" {
 			return def
 		}
@@ -820,10 +820,10 @@ func Load() (*Config, error) {
 		return n
 	}
 	cfg := &Config{
-		ListenAddr:              getenv("PAM_LISTEN_ADDR", ":8080"),
-		DatabaseURL:             os.Getenv("PAM_DATABASE_URL"),
-		MasterKey:               os.Getenv("PAM_MASTER_KEY"),
-		APIKey:                  os.Getenv("PAM_API_KEY"),
+		ListenAddr:              sharedSetting("PAM_LISTEN_ADDR", ":8080"),
+		DatabaseURL:             sharedSetting("PAM_DATABASE_URL", ""),
+		MasterKey:               sharedSetting("PAM_MASTER_KEY", ""),
+		APIKey:                  sharedSetting("PAM_API_KEY", ""),
 		BreakGlassKeyHash:       os.Getenv("PAM_BREAK_GLASS_KEY_HASH"),
 		SSHAddr:                 getenv("PAM_SSH_ADDR", ":2222"),
 		DBAddr:                  getenv("PAM_DB_ADDR", "off"),
@@ -832,7 +832,7 @@ func Load() (*Config, error) {
 		SSHCAKeyPath:            os.Getenv("PAM_SSH_CA_KEY"),
 		SSHCertTTL:              time.Duration(integer("PAM_SSH_CERT_TTL_MIN", 2)) * time.Minute,
 		SSHOperatorCertTTL:      time.Duration(integer("PAM_SSH_OPERATOR_CERT_TTL_MIN", 10)) * time.Minute,
-		SSHKnownHosts:           os.Getenv("PAM_SSH_KNOWN_HOSTS"),
+		SSHKnownHosts:           sharedSetting("PAM_SSH_KNOWN_HOSTS", ""),
 		SSHSFTPMode:             strings.ToLower(getenv("PAM_SSH_SFTP", "allow")),
 		SSHSFTPCapture:          strings.ToLower(getenv("PAM_SSH_SFTP_CAPTURE", "off")),
 		SSHSFTPCaptureMaxMB:     integer("PAM_SSH_SFTP_CAPTURE_MAX_MB", 0),
@@ -843,10 +843,10 @@ func Load() (*Config, error) {
 		SSHJumpUser:             os.Getenv("PAM_SSH_JUMP_USER"),
 		SSHJumpKey:              os.Getenv("PAM_SSH_JUMP_KEY"),
 		RecordingDir:            getenv("PAM_RECORDING_DIR", "recordings"),
-		LogLevel:                getenv("PAM_LOG_LEVEL", "info"),
-		LogFormat:               getenv("PAM_LOG_FORMAT", "json"),
-		TLSCert:                 os.Getenv("PAM_TLS_CERT"),
-		TLSKey:                  os.Getenv("PAM_TLS_KEY"),
+		LogLevel:                sharedSetting("PAM_LOG_LEVEL", "info"),
+		LogFormat:               sharedSetting("PAM_LOG_FORMAT", "json"),
+		TLSCert:                 sharedSetting("PAM_TLS_CERT", ""),
+		TLSKey:                  sharedSetting("PAM_TLS_KEY", ""),
 		AuthRatePerMin:          integer("PAM_AUTH_RATE_LIMIT", 20),
 		TrustedProxyHops:        integer("PAM_TRUSTED_PROXY_HOPS", 0),
 		SourceAllowlist:         os.Getenv("PAM_SOURCE_ALLOWLIST"),
@@ -855,7 +855,7 @@ func Load() (*Config, error) {
 		RequireDBClientTLS:      boolean("PAM_REQUIRE_DB_CLIENT_TLS", false),
 		DBUpstreamCA:            os.Getenv("PAM_DB_UPSTREAM_CA"),
 		DBUpstreamTLSVerify:     boolean("PAM_DB_UPSTREAM_TLS_VERIFY", false),
-		AuditHMACKey:            os.Getenv("PAM_AUDIT_HMAC_KEY"),
+		AuditHMACKey:            sharedSetting("PAM_AUDIT_HMAC_KEY", ""),
 		AuditForwardAddr:        os.Getenv("PAM_AUDIT_FORWARD_ADDR"),
 		AuditForwardProto:       strings.ToLower(getenv("PAM_AUDIT_FORWARD_PROTO", "udp")),
 		AuditForwardFormat:      strings.ToLower(getenv("PAM_AUDIT_FORWARD_FORMAT", "rfc5424")),
@@ -931,7 +931,7 @@ func Load() (*Config, error) {
 		VendorSweepInterval:  time.Duration(integer("PAM_VENDOR_SWEEP_INTERVAL_MIN", 0)) * time.Minute,
 		PostureAttestURL:     getenv("PAM_POSTURE_ATTEST_URL", ""),
 		OnCallAttestURL:      getenv("PAM_ONCALL_ATTEST_URL", ""),
-		DeviceHeader:         getenv("PAM_DEVICE_HEADER", ""),
+		DeviceHeader:         sharedSetting("PAM_DEVICE_HEADER", ""),
 		AirGap:               boolean("PAM_OT_AIRGAP", false),
 		CheckoutTTL:          time.Duration(integer("PAM_CHECKOUT_TTL_MIN", 30)) * time.Minute,
 		UserTokenTTL:         time.Duration(integer("PAM_USER_TOKEN_TTL_HOURS", 0)) * time.Hour,
@@ -942,7 +942,7 @@ func Load() (*Config, error) {
 		SlackSigningSecret:   getenv("PAM_SLACK_SIGNING_SECRET", ""),
 		ShareGuestSessionTTL: time.Duration(integer("PAM_SESSION_SHARE_GUEST_TTL_MIN", 240)) * time.Minute,
 		AllowedProtocols:     os.Getenv("PAM_ALLOWED_PROTOCOLS"),
-		CommandDenyFile:      os.Getenv("PAM_COMMAND_DENY_FILE"),
+		CommandDenyFile:      sharedSetting("PAM_COMMAND_DENY_FILE", ""),
 		CommandAllowFile:     os.Getenv("PAM_COMMAND_ALLOW_FILE"),
 		SSHSFTPDenyFile:      os.Getenv("PAM_SSH_SFTP_DENY_FILE"),
 		DBStepUpFile:         os.Getenv("PAM_DB_STEPUP_FILE"),
@@ -971,7 +971,7 @@ func Load() (*Config, error) {
 		SessionForensics:           boolean("PAM_SESSION_FORENSICS", false),
 		SessionForensicsMaxEvents:  integer("PAM_SESSION_FORENSICS_MAX_EVENTS", 500),
 		SessionForensicsTimeoutSec: integer("PAM_SESSION_FORENSICS_TIMEOUT_SEC", 30),
-		K8sCAFile:                  os.Getenv("PAM_K8S_CA_FILE"),
+		K8sCAFile:                  sharedSetting("PAM_K8S_CA_FILE", ""),
 		K8sInsecureSkipVerify:      boolean("PAM_K8S_INSECURE_SKIP_VERIFY", false),
 		K8sTimeoutSec:              integer("PAM_K8S_TIMEOUT_SEC", 30),
 		K8sMaxResponseKB:           integer("PAM_K8S_MAX_RESPONSE_KB", 1024),
@@ -1604,6 +1604,26 @@ func bannersFromEnv() map[string]string {
 }
 
 // getenv returns the environment variable key, or def when it is unset or empty.
+// sharedSetting reads one of the settings both programs read (PAMv2's Phase
+// 7, SharedSettings), trimmed of surrounding whitespace as the agent broker
+// always read them: a value from a mounted file often ends in a newline.
+func sharedSetting(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+// SharedSettings are the settings both programs read. In pam-server the
+// server's configuration reads them once and the agent broker takes their
+// values from it (PAMv2's Phase 7): each means one thing.
+var SharedSettings = []string{
+	"PAM_API_KEY", "PAM_AUDIT_HMAC_KEY", "PAM_COMMAND_DENY_FILE", "PAM_DATABASE_URL",
+	"PAM_DEVICE_HEADER", "PAM_K8S_CA_FILE", "PAM_LISTEN_ADDR", "PAM_LOG_FORMAT",
+	"PAM_LOG_LEVEL", "PAM_MASTER_KEY", "PAM_REQUIRE_HTTPS", "PAM_SSH_KNOWN_HOSTS",
+	"PAM_TLS_CERT", "PAM_TLS_KEY", "PAM_TRUSTED_PROXY_HOPS", "PAM_USER_TOKEN_TTL_HOURS",
+}
+
 func getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v

@@ -47,7 +47,13 @@ func TestTheServerRunsTheAgentBroker(t *testing.T) {
 	t.Setenv("PAM_BROKER_POLICY_FILE", "")
 
 	// With it, on its own listener, until the context ends.
-	agentCfg, err := agentBrokerConfig(&config.Config{})
+	// From the server's configuration, as run builds it: the settings both
+	// programs read are the server's (PAMv2's Phase 7).
+	serverCfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("the server's configuration: %v", err)
+	}
+	agentCfg, err := agentBrokerConfig(serverCfg)
 	if err != nil || agentCfg == nil {
 		t.Fatalf("the agent broker's configuration: %v", err)
 	}
