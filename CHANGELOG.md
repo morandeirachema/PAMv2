@@ -12,6 +12,19 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 7, step 3: one console (2026-12-07)
+
+**Changed**
+
+- `pam-server` serves the agent broker's console and API on its own listener, under
+  `/agents/`, behind the same access log and source allowlist.
+- Main menu 43 opens it on the same origin, signed on as you, with no `PAM_AGENT_BROKER_URL`
+  to set.
+- The agent broker's own listener (`PAM_AGENT_BROKER_LISTEN_ADDR`) is the agents' door alone:
+  `/mcp`.
+
+Upgrading: [deploy/UPGRADING.md](deploy/UPGRADING.md#phase-7-step-3-one-console).
+
 ### Phase 7, step 2: one configuration (2026-12-07)
 
 **Changed**

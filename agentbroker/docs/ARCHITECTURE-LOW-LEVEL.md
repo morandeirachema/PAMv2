@@ -3135,6 +3135,7 @@ check) takes a joining row as the link from the row it names (`auditchain.Joins`
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2's Phase 7, step 3: `program.Options.Mount`; in `pam-server` the console and API are mounted under `/agents/` and this program's listener serves `MCPHandler` alone. |
 | 2026-12-07 | PAMv2's Phase 6, step 4c: the evidence package is the root's (`internal/evidence`); the offline check is `evidence.CheckFile`. |
 | 2026-12-07 | PAMv2's Phase 6, step 4b: in `pam-server` the SIEM stream is the server's one (`Options.SIEM`, `SIEMSink`). |
 | 2026-12-07 | PAMv2's Phase 6, step 4a: the SIEM engine and sinks move to `internal/auditfwd`; `siem` binds them to this store. |
