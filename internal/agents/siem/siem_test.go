@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/morandeirachema/pamv2/internal/agents/alert"
-	"github.com/morandeirachema/pamv2/internal/agents/ocsf"
 	"github.com/morandeirachema/pamv2/internal/agents/store"
 	"github.com/morandeirachema/pamv2/internal/agents/store/memstore"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
 )
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(new(bytes.Buffer), nil)) }
@@ -63,12 +63,14 @@ func TestExportShipsTheTrailAsOCSF(t *testing.T) {
 		if md["product"].(map[string]any)["name"] != "pamvmcp test" {
 			t.Fatalf("product: %v", md)
 		}
+		// The action is the event's label, in the one mapping (PAMv2's Phase 6).
+		action := md["labels"].([]any)[0]
 		want := float64(ocsf.ClassAPIActivity)
-		if m["message"] == "auth.denied" {
+		if action == "auth.denied" {
 			want = ocsf.ClassDetectionFinding
 		}
 		if m["class_uid"] != want {
-			t.Fatalf("%v: class %v want %v", m["message"], m["class_uid"], want)
+			t.Fatalf("%v: class %v want %v", action, m["class_uid"], want)
 		}
 	}
 	if cur := cursorOf(t, st); cur != ids[len(ids)-1] {

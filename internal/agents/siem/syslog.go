@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morandeirachema/pamv2/internal/agents/ocsf"
+	"github.com/morandeirachema/pamv2/internal/ocsf"
 )
 
 // SyslogConfig configures the syslog-over-TLS sink (RFC 5425).
