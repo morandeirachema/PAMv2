@@ -34,6 +34,9 @@ func (t *winrmExecTool) InputSchema() map[string]string {
 func (t *winrmExecTool) Capability() auth.Capability { return auth.CapCallTool }
 
 func (t *winrmExecTool) Execute(ctx context.Context, p *auth.Principal, args broker.Args) (broker.Result, error) {
+	if res, handled, err := t.s.viaServer(ctx, "winrm_exec", p, args); handled {
+		return res, err
+	}
 	name, _ := args["target"].(string)
 	command, _ := args["command"].(string)
 	username, _ := args["username"].(string)

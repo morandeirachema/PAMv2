@@ -32,6 +32,9 @@ func (t *sshExecTool) InputSchema() map[string]string {
 func (t *sshExecTool) Capability() auth.Capability { return auth.CapCallTool }
 
 func (t *sshExecTool) Execute(ctx context.Context, p *auth.Principal, args broker.Args) (broker.Result, error) {
+	if res, handled, err := t.s.viaServer(ctx, "ssh_exec", p, args); handled {
+		return res, err
+	}
 	name, _ := args["target"].(string)
 	command, _ := args["command"].(string)
 	username, _ := args["username"].(string)
