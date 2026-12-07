@@ -110,6 +110,9 @@ func RunTrailContract(t *testing.T, st store.Store) {
 
 	// The old broker's frozen chain (PAMv2's Phase 6): nothing to name while
 	// it is empty; then the trail names its head once.
+	if h, err := st.GetBrokerAuditHead(ctx); err != nil || h != nil {
+		t.Fatalf("the old chain is not empty on a fresh store: %+v %v", h, err)
+	}
 	if err := store.JoinFrozenChain(ctx, st, c); err != nil {
 		t.Fatalf("JoinFrozenChain (no old chain): %v", err)
 	}
