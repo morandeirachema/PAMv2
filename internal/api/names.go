@@ -113,7 +113,7 @@ func validPersonName(s string) error {
 		return err
 	}
 	if builtInActor(s) {
-		return fmt.Errorf("is a name PAMv1 itself acts under in the audit trail")
+		return fmt.Errorf("is a name PAMv2 itself acts under in the audit trail")
 	}
 	return nil
 }

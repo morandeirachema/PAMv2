@@ -123,7 +123,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // TruncationMarker is appended to output that hit the 4 MiB cap, so a transcript
 // says it was cut. It is for people: code that must know whether an answer is
 // complete reads Result.Truncated.
-const TruncationMarker = "[PAMv1: output truncated at 4 MiB]"
+const TruncationMarker = "[PAMv2: output truncated at 4 MiB]"
 
 // String returns the collected output, with a marker when it was truncated.
 func (b *limitedBuffer) String() string {

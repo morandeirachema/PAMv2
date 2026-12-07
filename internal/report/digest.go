@@ -32,9 +32,9 @@ func CriticalConnects(events []store.AuditEvent) []Connection {
 // auditfmt.OneLine, because an actor name is not a validated identifier and
 // a newline in one must not forge a line of the report.
 func Digest(day string, st Stats, critical []Connection, unused Unused, unusedDays int) (subject, body string) {
-	subject = fmt.Sprintf("[PAMv1] Daily report %s: %d connections, %d to critical targets", day, st.Total, len(critical))
+	subject = fmt.Sprintf("[PAMv2] Daily report %s: %d connections, %d to critical targets", day, st.Total, len(critical))
 	var b strings.Builder
-	fmt.Fprintf(&b, "PAMv1 daily report for %s\n", day)
+	fmt.Fprintf(&b, "PAMv2 daily report for %s\n", day)
 	fmt.Fprintf(&b, "Window: %s to %s (UTC)\n\n", st.Since.Format(time.RFC3339), st.Until.Format(time.RFC3339))
 
 	fmt.Fprintf(&b, "CONNECTIONS: %d\n", st.Total)

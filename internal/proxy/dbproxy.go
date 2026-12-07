@@ -331,7 +331,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		// preceding failures are the signal, and appending per attempt under a
 		// flood turns the system of record into the amplifier.
 		d.log.Warn("db authentication rate limited", "login", auditField(login, 64), "remote", remote)
-		d.fail(backend, "28P01", "PAMv1: too many attempts; try again shortly")
+		d.fail(backend, "28P01", "PAMv2: too many attempts; try again shortly")
 		return
 	}
 	pmsg, err := backend.Receive()
@@ -340,7 +340,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	}
 	pw, ok := pmsg.(*pgproto3.PasswordMessage)
 	if !ok {
-		d.fail(backend, "28000", "PAMv1: password expected")
+		d.fail(backend, "28000", "PAMv2: password expected")
 		return
 	}
 	// Past the password the peer will send real queries, which are legitimately
@@ -350,7 +350,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if err != nil {
 		d.log.Warn("db authentication failed", "login", auditField(login, 64), "remote", remote)
 		d.audit(ctx, auditField(login, 64), "proxy.auth_failed", "proto:postgres remote:"+remote)
-		d.fail(backend, "28P01", "PAMv1: authentication failed")
+		d.fail(backend, "28P01", "PAMv2: authentication failed")
 		return
 	}
 	actor := principal.Name
@@ -416,7 +416,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 		}
 		if perr != nil {
 			d.audit(ctx, actor, "db.zsp_provision_failed", fmt.Sprintf("target:%s error:%v", target.Name, perr))
-			d.fail(backend, "08006", "PAMv1: zero standing privilege provisioning failed")
+			d.fail(backend, "08006", "PAMv2: zero standing privilege provisioning failed")
 			return
 		}
 		dialUser = ephemeralUser
@@ -432,7 +432,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	if err != nil {
 		d.log.Error("upstream database connection failed", "actor", actor, "target", target.Name, "err", err)
 		d.audit(ctx, actor, "db.session.error", fmt.Sprintf("target:%s db:%s error:%v", target.Name, auditValueDB(database), err))
-		d.fail(backend, "08006", "PAMv1: upstream connection failed")
+		d.fail(backend, "08006", "PAMv2: upstream connection failed")
 		return
 	}
 	defer up.conn.Close()
@@ -452,7 +452,7 @@ func (d *DBProxy) handleConn(ctx context.Context, nConn net.Conn) {
 	} else {
 		d.audit(ctx, actor, "session.record_failed", "proto:postgres target:"+target.Name+" err:"+rerr.Error())
 		if d.requireRec {
-			d.fail(backend, "58000", "PAMv1: session recording unavailable")
+			d.fail(backend, "58000", "PAMv2: session recording unavailable")
 			return
 		}
 	}

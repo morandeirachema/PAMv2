@@ -116,7 +116,7 @@ func TestFourEyesRecordsWhatItCouldNotVerify(t *testing.T) {
 	callID2, srv2 := park(t, true)
 	st, d := do(t, srv2, http.MethodPost, "/v1/approvals/"+callID2+"/decision", testAPIKey,
 		map[string]any{"approve": true})
-	if st != http.StatusForbidden || !strings.Contains(string(d), "not a PAMv1 user") {
+	if st != http.StatusForbidden || !strings.Contains(string(d), "not a PAMv2 user") {
 		t.Fatalf("with PAM_BROKER_REQUIRE_KNOWN_OWNER the decision must be refused: %d %s", st, d)
 	}
 	// Refused, not consumed: the call is still there for somebody to decide once

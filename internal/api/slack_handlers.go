@@ -220,15 +220,15 @@ func (s *Server) slackDecide(r *http.Request, payload slackInteractivityPayload)
 		// must neither be audited as an authorization refusal nor send a
 		// correctly linked approver chasing a link that exists.
 		s.log.Error("slack interactivity: user lookup failed", "err", err)
-		return pamslack.EphemeralMessage("PAMv1 could not look up your account right now. Try again in a moment.")
+		return pamslack.EphemeralMessage("PAMv2 could not look up your account right now. Try again in a moment.")
 	}
 	if err == nil && u.LockedAt(time.Now()) {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:locked user:%s slack_user:%s", requestID, auditField(u.Username, 64), slackUser))
-		return pamslack.EphemeralMessage("Your PAMv1 identity is locked.")
+		return pamslack.EphemeralMessage("Your PAMv2 identity is locked.")
 	}
 	if err != nil || !u.Active {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:slack-unlinked slack_user:%s", requestID, slackUser))
-		return pamslack.EphemeralMessage("Your Slack account is not linked to an active PAMv1 user. Ask an administrator to set your Slack member ID on your PAMv1 user.")
+		return pamslack.EphemeralMessage("Your Slack account is not linked to an active PAMv2 user. Ask an administrator to set your Slack member ID on your PAMv2 user.")
 	}
 	p, err := s.resolver.PrincipalForRole(r.Context(), u.Username, u.Role)
 	if err == nil {
@@ -256,7 +256,7 @@ func (s *Server) slackDecide(r *http.Request, payload slackInteractivityPayload)
 	}
 	if err != nil || !mayDecide {
 		s.audit(r.Context(), "access.decision_denied", fmt.Sprintf("request:%d reason:slack-not-approver user:%s slack_user:%s", requestID, auditField(u.Username, 64), slackUser))
-		return pamslack.EphemeralMessage(fmt.Sprintf("PAMv1 user %s is not allowed to decide access requests.", pamslack.EscapeText(u.Username)))
+		return pamslack.EphemeralMessage(fmt.Sprintf("PAMv2 user %s is not allowed to decide access requests.", pamslack.EscapeText(u.Username)))
 	}
 	// The per-user gates an authenticated approve call would pass through
 	// authzCore (Phase 238 review finding). The principal built above

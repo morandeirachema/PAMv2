@@ -127,7 +127,7 @@ func writeFile(tw *tar.Writer, e Entry, open func(string) (io.ReadCloser, error)
 }
 
 // ErrNotArchive is a stream that does not open with a manifest.
-var ErrNotArchive = errors.New("not a PAMv1 recording archive: MANIFEST.json must come first")
+var ErrNotArchive = errors.New("not a PAMv2 recording archive: MANIFEST.json must come first")
 
 // ReadManifest reads only the manifest, returning it and its digest.
 func ReadManifest(r io.Reader) (Manifest, string, error) {

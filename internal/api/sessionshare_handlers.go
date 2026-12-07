@@ -306,9 +306,9 @@ func (s *Server) sendShareInviteEmail(ctx context.Context, inv store.SessionShar
 	if inv.Mode == "view_control" {
 		verb = "watch and interact with"
 	}
-	subject := "You've been invited to a live PAMv1 session"
+	subject := "You've been invited to a live PAMv2 session"
 	body := fmt.Sprintf(`<html><body style="font-family:sans-serif;background:#050705;color:#eaffea;padding:24px">
-<p>You have been invited to %s a live PAMv1 session.</p>
+<p>You have been invited to %s a live PAMv2 session.</p>
 <p><a href="%s" style="color:#4be0e0">%s</a></p>
 <p>Or scan this code:</p>
 <img src="cid:qr" alt="QR code" width="256" height="256">
@@ -427,10 +427,10 @@ func (s *Server) streamShareGuest(w http.ResponseWriter, r *http.Request) {
 	// audit).
 	joinID := session.GuestJoinID(key)
 	kicked := s.shares.Track(sid, joinID, actor, mode)
-	s.shares.Notify(sid, fmt.Sprintf("PAMv1: %s joined this session (%s)", actor, mode))
+	s.shares.Notify(sid, fmt.Sprintf("PAMv2: %s joined this session (%s)", actor, mode))
 	defer func() {
 		s.shares.Untrack(sid, joinID)
-		s.shares.Notify(sid, fmt.Sprintf("PAMv1: %s left this session", actor))
+		s.shares.Notify(sid, fmt.Sprintf("PAMv2: %s left this session", actor))
 		_ = s.auditAs(r.Context(), actor, "session.share_ended", fmt.Sprintf("session:%s duration:%s", sid, time.Since(joined).Round(time.Second)))
 	}()
 	_ = s.auditAs(r.Context(), actor, "session.monitor", "session:"+sid+" via:share-guest")

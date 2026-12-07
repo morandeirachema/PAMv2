@@ -45,7 +45,7 @@ func (p *Proxy) authenticateEndpointAgent(c ssh.ConnMetadata, name string, key [
 	refuse := func(reason string) (*ssh.Permissions, error) {
 		p.log.Warn("endpoint agent authentication failed", "agent", auditField(name, 64), "remote", remote, "reason", reason)
 		p.audit(ctx, endpointAgentActor(auditField(name, 64)), "endpoint_agent.auth_failed", "remote:"+remote+" reason:"+reason)
-		return nil, fmt.Errorf("PAMv1: authentication failed")
+		return nil, fmt.Errorf("PAMv2: authentication failed")
 	}
 	if p.endpointAgents == nil {
 		return refuse("disabled")
@@ -56,7 +56,7 @@ func (p *Proxy) authenticateEndpointAgent(c ssh.ConnMetadata, name string, key [
 			return refuse("unknown-key")
 		}
 		p.log.Error("endpoint agent lookup failed", "err", err)
-		return nil, fmt.Errorf("PAMv1: authentication failed")
+		return nil, fmt.Errorf("PAMv2: authentication failed")
 	}
 	if !a.Active() {
 		return refuse("revoked")
@@ -163,7 +163,7 @@ func (c *channelConn) SetWriteDeadline(time.Time) error {
 // and the store's last-seen stamp is refreshed at both.
 func (p *Proxy) serveEndpointAgent(ctx context.Context, sconn *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request, agentID, targetID int64, name, kind, remote string) {
 	actor := endpointAgentActor(name)
-	go rejectAll(chans, ssh.Prohibited, "PAMv1: an endpoint agent may not open channels")
+	go rejectAll(chans, ssh.Prohibited, "PAMv2: an endpoint agent may not open channels")
 	if err := p.store.TouchEndpointAgent(ctx, agentID, time.Now()); err != nil {
 		p.log.Warn("endpoint agent last-seen update failed", "agent", name, "err", err)
 	}

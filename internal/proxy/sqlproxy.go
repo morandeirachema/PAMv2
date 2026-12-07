@@ -155,7 +155,7 @@ func sqlStepUpRefused(ctx context.Context, l *listener, pol *sqlPolicy, cl sqlCl
 		return false // approved — the statement proceeds
 	}
 	l.audit(ctx, actor, "db.stepup_denied", fmt.Sprintf("target:%s%s sql:%s", target.Name, pol.queryTag(), auditCmd(sql)))
-	const msg = "PAMv1: statement requires supervisor approval (denied or timed out)"
+	const msg = "PAMv2: statement requires supervisor approval (denied or timed out)"
 	if extended {
 		cl.refuseFatal(msg)
 	} else {
@@ -185,13 +185,13 @@ func sqlBlockedStatement(ctx context.Context, l *listener, pol *sqlPolicy, cl sq
 			if rm.Action == restrict.ActionNotify {
 				return false, false
 			}
-			cl.refuseFatal("PAMv1: session ended by a restriction rule")
+			cl.refuseFatal("PAMv2: session ended by a restriction rule")
 			return true, true
 		}
 		return false, false
 	}
 	l.audit(ctx, actor, "command.blocked", fmt.Sprintf("target:%s via:%s pattern:%s sql:%s", target.Name, pol.via, pat, auditCmd(sql)))
-	const msg = "PAMv1: command blocked by policy"
+	const msg = "PAMv2: command blocked by policy"
 	if extended {
 		cl.refuseFatal(msg)
 	} else {
@@ -211,7 +211,7 @@ func auditValueDB(database string) string { return auditfmt.Value(database, 128)
 // each proxy's log line stays exactly as it was.
 func sqlDeny(ctx context.Context, l *listener, pol *sqlPolicy, actor, login, reason string, fail func(msg string)) {
 	l.audit(ctx, actor, "db.session.denied", "login:"+auditField(login, 64)+pol.queryTag()+" reason:"+reason)
-	fail("PAMv1: " + reason)
+	fail("PAMv2: " + reason)
 }
 
 // sqlFailKind is the class of a SQL listener's wire refusal. PostgreSQL gives
@@ -266,21 +266,21 @@ func sqlRefuse(ctx context.Context, l *listener, res admitResult, actor, login, 
 		// HTTP authz middleware) and failed directly — NOT via deny(), which would
 		// audit a second, differently-worded db.session.denied row for the same
 		// refusal.
-		audited("login:"+auditField(login, 64)+" reason:tunnel-only-token", sqlFailAuth, "PAMv1: this token may only be used by the in-portal viewer")
+		audited("login:"+auditField(login, 64)+" reason:tunnel-only-token", sqlFailAuth, "PAMv2: this token may only be used by the in-portal viewer")
 	case gateEnrollOnly:
-		audited("login:"+auditField(login, 64)+" reason:mfa-enrollment-incomplete", sqlFailAuth, "PAMv1: complete MFA enrollment first")
+		audited("login:"+auditField(login, 64)+" reason:mfa-enrollment-incomplete", sqlFailAuth, "PAMv2: complete MFA enrollment first")
 	case gateExtensionOnly:
-		audited("login:"+auditField(login, 64)+" reason:extension-scoped-token", sqlFailAuth, "PAMv1: a browser-extension token cannot open a database session")
+		audited("login:"+auditField(login, 64)+" reason:extension-scoped-token", sqlFailAuth, "PAMv2: a browser-extension token cannot open a database session")
 	case gateMFAPending:
-		audited("login:"+auditField(login, 64)+" reason:mfa-webauthn-pending", sqlFailAuth, "PAMv1: complete WebAuthn sign-in first")
+		audited("login:"+auditField(login, 64)+" reason:mfa-webauthn-pending", sqlFailAuth, "PAMv2: complete WebAuthn sign-in first")
 	case gateNarrowScope:
-		audited("login:"+auditField(login, 64)+" reason:narrow-scoped-token", sqlFailAuth, "PAMv1: this token cannot open a database session")
+		audited("login:"+auditField(login, 64)+" reason:narrow-scoped-token", sqlFailAuth, "PAMv2: this token cannot open a database session")
 	case gateRoleConnect:
 		deny("your role may not open sessions")
 	case gateIPAllowlist:
 		deny("this account may not connect from this network")
 	case gateSourceNetwork:
-		audited("login:"+auditField(login, 64)+" reason:source-network-not-allowed", sqlFailAuth, "PAMv1: this network may not reach PAMv1")
+		audited("login:"+auditField(login, 64)+" reason:source-network-not-allowed", sqlFailAuth, "PAMv2: this network may not reach PAMv2")
 	case gatePosture:
 		deny("your device failed its posture check")
 	case gateOnCall:
@@ -293,41 +293,41 @@ func sqlRefuse(ctx context.Context, l *listener, res admitResult, actor, login, 
 		deny("protocol not allowed by policy")
 	case gateTargetGrants:
 		// admit logged "target grants lookup failed"; fail closed on the wire.
-		fail(sqlFailCheck, "PAMv1: authorization check failed")
+		fail(sqlFailCheck, "PAMv2: authorization check failed")
 	case gateTargetPolicy:
 		deny("not authorized for this target")
 	case gateSessionMFACheck:
 		// admit logged the policy-lookup or ticket-spend error; fail closed.
-		fail(sqlFailCheck, "PAMv1: authorization check failed")
+		fail(sqlFailCheck, "PAMv2: authorization check failed")
 	case gateSessionMFA:
 		audited("target:"+res.target.Name+" reason:"+res.reason, sqlFailAuth, sessionMFARefusal(res.reason, false))
 	case gateConnectReason:
 		// A database client has no channel to be asked through, so a target
 		// that requires a justification is simply not reachable from here.
 		audited("target:"+res.target.Name+" reason:"+res.reason, sqlFailAuth,
-			"PAMv1: this target requires a typed justification, which a database client cannot give")
+			"PAMv2: this target requires a typed justification, which a database client cannot give")
 	case gateApprovalPolicy, gateApprovalClaim:
 		// admit logged the specific approval error; fail closed on the wire.
-		fail(sqlFailCheck, "PAMv1: approval check failed")
+		fail(sqlFailCheck, "PAMv2: approval check failed")
 	case gateApproval:
 		// admit already audited access.denied with the reason.
-		fail(sqlFailAuth, "PAMv1: connection requires an approved access request")
+		fail(sqlFailAuth, "PAMv2: connection requires an approved access request")
 	case gateVendorCheck:
 		// admit logged "vendor gate check failed"; fail closed on the wire.
-		fail(sqlFailCheck, "PAMv1: authorization check failed")
+		fail(sqlFailCheck, "PAMv2: authorization check failed")
 	case gateVendor:
 		// admit already audited access.denied reason:vendor-contract.
-		fail(sqlFailAuth, "PAMv1: vendor access requires an approved, in-window contract grant")
+		fail(sqlFailAuth, "PAMv2: vendor access requires an approved, in-window contract grant")
 	case gateSessionLimit:
-		audited("target:"+res.target.Name+" reason:session-limit", sqlFailLimit, "PAMv1: too many concurrent sessions")
+		audited("target:"+res.target.Name+" reason:session-limit", sqlFailLimit, "PAMv2: too many concurrent sessions")
 	case gateAudit:
 		// admit's fail-closed db.session.start write did not land; refuse.
-		fail(sqlFailCheck, "PAMv1: audit log unavailable; session refused")
+		fail(sqlFailCheck, "PAMv2: audit log unavailable; session refused")
 	case gateDecrypt:
 		// admit already audited credential.decrypt_failed and logged the error.
-		fail(sqlFailCheck, "PAMv1: credential unavailable")
+		fail(sqlFailCheck, "PAMv2: credential unavailable")
 	default:
 		l.log.Error("unhandled admit refusal on the "+name+" proxy", "gate", int(res.gate), "actor", actor)
-		fail(sqlFailCheck, "PAMv1: authorization check failed")
+		fail(sqlFailCheck, "PAMv2: authorization check failed")
 	}
 }

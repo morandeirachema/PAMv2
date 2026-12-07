@@ -142,7 +142,7 @@ func TestDigest(t *testing.T) {
 	crit := CriticalConnects(events)
 	unused := Unused{Users: []UnusedUser{{Username: "zoe", Role: "user"}}, Targets: []UnusedTarget{{Name: "idle-01", Protocol: "ssh", Critical: true}}, TooNewUsers: 1}
 	subject, body := Digest("2026-10-01", st, crit, unused, 30)
-	if subject != "[PAMv1] Daily report 2026-10-01: 4 connections, 2 to critical targets" {
+	if subject != "[PAMv2] Daily report 2026-10-01: 4 connections, 2 to critical targets" {
 		t.Errorf("subject = %q", subject)
 	}
 	for _, want := range []string{
