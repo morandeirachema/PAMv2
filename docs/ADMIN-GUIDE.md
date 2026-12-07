@@ -3701,14 +3701,17 @@ of this server through this server's own agent door, with every gate this server
 agent: the target's grants and its safe, the protocol policy, an access request or a required
 reason (which only a person approving the agent's call stands in for), credential-scoped grants,
 vendor contracts, the command deny list, live supervision and the recording. Only a grant
-reaches: grant the target to the agent by name (subject type `user`, subject the agent's name)
-or to the `agent` role, optionally scoped to one credential. A target with no grant at all is not
-reached by an agent, whatever `PAM_REQUIRE_TARGET_GRANT` says. `list_targets` names the targets
+reaches: grant the target to the agent by name (subject type `agent`, subject the agent's
+name, with an optional `justification` and, on a kubernetes target, `namespaces`) or to the
+`agent` role, optionally scoped to one credential. A target with no grant at all is not reached
+by an agent, whatever `PAM_REQUIRE_TARGET_GRANT` says; a grant only an agent can hold does not
+close a target to the people who reach it openly; and a person's grant (`user`) never names an
+agent. `list_targets` names the targets
 an agent is granted here, marked as the server's.
 
 ```bash
 curl -s -XPOST -H "X-API-Key: $KEY" $PAM/api/targets/42/grants \
-  -d '{"subject_type":"user","subject":"deploy-bot"}'
+    -d '{"subject_type":"agent","subject":"deploy-bot","justification":"nightly deploys"}'
 ```
 
 **The old broker's chain.** What this server's own broker recorded stays readable, never written:
@@ -6077,6 +6080,7 @@ entitlement.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5b: agents are granted with subject type `agent`; an agent's grant closes nothing to people. |
 | 2026-12-07 | Phase 5, step 4: this server's own broker gave way to the agent broker; §7.5's agent section, the settings, campaigns and the access review say so. |
 | 2026-12-07 | Phase 5, step 3: the agent broker reaches this server's targets through its agent gates. |
 | 2026-12-07 | Phase 5, step 2: `PAM_POLICY_FILE` runs the agent broker in this server; `PAM_AGENT_BROKER_LISTEN_ADDR`. |

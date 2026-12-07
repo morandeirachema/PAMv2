@@ -152,6 +152,14 @@ envelope the caller opened), `SetScopeChallenge`, `TouchTargetGrant` and `Delete
 `storetest`'s `agentInventoryContract` holds both stores to them. Nothing reads them yet: an `agent`
 grant matches no principal until the agent door does (step 5b).
 
+Since step 5b, `auth.SubjectMatches` reads `agent` as an agent of that name (`Principal.IsAgent`:
+the role `agent`) and `user` as a person only, so neither names the other; `canAccess` and
+`GatedTargetIDs` do not count a grant only an agent can hold (`TargetGrant.ForAgents`: subject
+type `agent`, or the role `agent`) as gating a target for a person, and an agent reaches only
+what a grant names, whatever `ungated` says (`ReachableTargets` reads it the same way).
+`AgentDoor.Admit` is the door's gates for one target: the target and the credentials the agent
+may use there.
+
 The grant relation is readable from **both sides**: target-indexed
 (`ListTargetGrants`, `EffectiveTargetGrants` — the connect gate's question) and,
 subject-indexed (`GrantsForSubjects(subjects)` → every grant
@@ -1442,6 +1450,7 @@ written to the separate tamper-evident `broker_audit_events` chain.
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5b: grants of subject type `agent` match agents alone and gate no person; `AgentDoor.Admit`. |
 | 2026-12-07 | Phase 5, step 5a: the server's store carries the agent broker's inventory columns and `AgentInventoryStore` (9 methods); grants of subject type `agent`. |
 | 2026-12-07 | Phase 5, step 4: this server's own broker (`broker`, `policy`, `agentid`, `mcp`, its routes, settings, store methods and console screens) is deleted; `AgentDoor` and the read-only chain stay. |
 | 2026-12-07 | Phase 5, step 3: `AgentDoor`, this server's agent door for the agent broker in this process. |

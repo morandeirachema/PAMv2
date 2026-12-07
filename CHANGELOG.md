@@ -12,6 +12,24 @@ kept as it was written:
 
 ## [Unreleased]
 
+### Phase 5, step 5b: the door admits, and grants name agents (2026-12-07)
+
+**Added**
+
+- `AgentDoor.Admit`: for an agent and a target of the server, the credentials the server's gates
+  let it use there (grants and safes, protocol policy, an access request or a reason that a
+  person's approval of the call stands in for, credential scopes, vendor contracts).
+- Grants to an AI agent: subject type `agent`, with a reason and Kubernetes namespaces, in the
+  server's grant API and console.
+
+**Changed**
+
+- A person's grant (`user`) no longer names an agent, and an agent's never a person: the agent
+  broker's next start (`broker/0056`) makes each person's grant that named one of its agents the
+  agent's, unless a person holds that name.
+- A grant only an agent can hold (to an agent, or to the role `agent`) no longer closes a target
+  to the people who reach it openly; an agent reaches only what a grant names.
+
 ### Phase 5, step 5a: the server's store learns the agent broker's inventory (2026-12-07)
 
 **Added**

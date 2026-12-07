@@ -157,6 +157,8 @@ directory); and the server's own broker's agent keys join this program's `agent_
 `0055`, PAMv2's Phase 5: a name or a token either side holds, a name the rules refuse or keep, a
 name held twice or a key with no owner stops the move, naming it; a key stopped there, quarantined
 or with a budget of zero, moves disabled, its `purpose` saying why; then the server's table goes);
+migration `0056` makes a server grant of subject type `user` that names one of this program's agents
+the agent's (subject type `agent`), unless a person of the server holds the name;
 migrations are `migrations/NNNN_name.sql`, embedded, recorded in `schema_migrations`, applied in
 file order each in its own transaction under `pg_advisory_lock(7431002)`. The numbers are unique
 and increasing but not contiguous: on a phase keeps a number whether or not it
@@ -3067,6 +3069,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | PAMv2 Phase 5, step 5b: migration `0056` (a person's grant naming an agent becomes the agent's). |
 | 2026-12-07 | PAMv2 Phase 5, step 4: `ServerDoor.Targets` and `list_targets`; migration `0055` (the server's agent keys); invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 3: `ServerDoor` and `viaServer`; invariant 63. |
 | 2026-12-07 | PAMv2 Phase 5, step 2: the wiring is `internal/agents/program` (`Run`, `Options`), which pam-server calls too. |

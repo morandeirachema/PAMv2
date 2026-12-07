@@ -20,13 +20,14 @@ this server's own tools for an agent with every gate it applies to one:
 
 | Threat | Control on the door |
 |---|---|
-| An agent reaches a target nobody gave it | Only a grant reaches: one naming the agent (`user`) or the `agent` role. A target with no grant at all is not reached, whatever `PAM_REQUIRE_TARGET_GRANT` says (`Reaches` decides with `auth.UngatedDeny`), and `Exec` asks again before it runs |
+| An agent reaches a target nobody gave it | Only a grant reaches: one naming the agent (subject type `agent`) or the `agent` role; a person's grant never names an agent. A target with no grant at all is not reached, whatever `PAM_REQUIRE_TARGET_GRANT` says (`Reaches` decides with `auth.UngatedDeny`), and `Exec` asks again before it runs |
 | An agent learns what exists | A target it may not reach is not told apart from one that does not exist; `Targets` (for `list_targets`) lists only granted ones |
 | An agent skips an access request or a typed reason | Refused unless a person approved that very call in the agent broker, which arrives as the approval mark (`withApprovedByAPerson`) |
 | An agent uses a credential it was not scoped to | Credential-scoped grants hold: a grant to one credential never logs in as another |
 | An agent runs a forbidden command | The command deny list (`cmdguard`) refuses it before anything is dialled, audited as `command.blocked` |
 | An agent's session goes unwatched | The session is supervised live and recorded, as an operator's |
 | An agent obtains a secret | The door has no tool that returns one: it runs a command and returns its output. A double-locked secret is used server-side, never delivered |
+| An agent's grant takes a target from people | A grant only an agent can hold gates no person (`TargetGrant.ForAgents`): granting an agent a target people reach openly leaves it open to them |
 | A delegated call borrows a grant | The agent broker asks the door for every agent the authority passed through |
 | A name both inventories hold | Refused as ambiguous: the agent broker never guesses which target is meant |
 
@@ -41,6 +42,7 @@ this server's own tools for an agent with every gate it applies to one:
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Phase 5, step 5b: grants to agents have their own subject type; `Admit`. |
 | 2026-12-07 | Phase 5, step 4: rewritten as the threat model of the agent door; the server's own broker gave way to the agent broker. |
 | 2026-12-07 | Where it meant the running server, "PAMv1's own" now says "the server's own". |
 | 2026-12-07 | Audit: predecessor phase citations that only told where something came from are removed; the ones that still explain something are written as references ("PAMv1 Phase N", "PAMvMCP Phase N"). |
