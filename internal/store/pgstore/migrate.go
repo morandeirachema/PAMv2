@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -70,9 +71,34 @@ func MigrateTracks(ctx context.Context, url string, tracks ...Track) error {
 
 // migrate applies the server's migrations on the server's own pool. Safe to
 // run on every startup and on a database created by the pre-migrations
-// idempotent schema (0001 uses IF NOT EXISTS).
+// idempotent schema (0001 uses IF NOT EXISTS). It refuses a database whose
+// default schema holds the agent broker's tables (notTheAgentBrokers).
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := notTheAgentBrokers(ctx, pool); err != nil {
+		return err
+	}
 	return migrateTracks(ctx, pool, ServerTrack())
+}
+
+// notTheAgentBrokers refuses a database whose default schema still holds the
+// agent broker's tables, as one it wrote before PAMv2's Phase 3 does. Four of
+// them have the names of the server's (targets, credentials, target_grants,
+// audit_events), and 0001 creates the server's only IF NOT EXISTS, so the
+// server would take the agent broker's for its own and alter them;
+// chain_events is the agent broker's alone. The agent broker's own start
+// moved them into a schema of their own (leaveDefaultSchema), and since
+// PAMv2's Phase 7 retired pam-broker, pam-server -merge-people is how they
+// move before the server first opens the database.
+func notTheAgentBrokers(ctx context.Context, pool *pgxpool.Pool) error {
+	var held bool
+	if err := pool.QueryRow(ctx,
+		`SELECT to_regclass(format('%I.chain_events', COALESCE(current_schema(), 'public'))) IS NOT NULL`).Scan(&held); err != nil {
+		return fmt.Errorf("check the default schema for the agent broker's tables: %w", err)
+	}
+	if held {
+		return errors.New("this database's default schema holds the agent broker's tables, as one the agent broker wrote before PAMv2's Phase 3 does, and the server would take them for its own: move them first with pam-server -merge-people, in the agent broker's environment (deploy/UPGRADING.md, Phase 7, step 4)")
+	}
+	return nil
 }
 
 func migrateTracks(ctx context.Context, pool *pgxpool.Pool, tracks ...Track) error {

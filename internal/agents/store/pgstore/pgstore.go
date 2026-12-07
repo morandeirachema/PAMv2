@@ -391,7 +391,7 @@ func (s *Store) DeleteGrant(ctx context.Context, id int64) error {
 // People are the server's since PAMv2's Phase 4: this program reads and
 // writes the server's users table (public.users), its own people and the
 // server's alike, and its own table is gone (migration 0054, after
-// `pam-broker -merge-people`). A name is one person whatever its case, as
+// `-merge-people`, pam-server's since Phase 7). A name is one person whatever its case, as
 // this program always held it, though the server's table refuses only an
 // exact repeat; so a new name is checked here, and a lookup by name prefers
 // the exact spelling.

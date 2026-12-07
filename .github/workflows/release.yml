@@ -1,16 +1,17 @@
 name: Release
 
-# Builds, pushes, SBOM-scans, signs and attests both programs' images on a
-# version tag, and publishes one GitHub release with both programs' binaries:
+# Builds, pushes, SBOM-scans, signs and attests the image on a version tag, and
+# publishes one GitHub release with the binaries:
 #
-#   ghcr.io/morandeirachema/pamv2         the server (pam-server)
-#   ghcr.io/morandeirachema/pamv2-broker  the agent broker (pam-broker)
+#   ghcr.io/morandeirachema/pamv2         pam-server, which runs the agent broker
 #
-# plus pam-agent for the endpoints, an SBOM per image, and SHA256SUMS over every
-# file attached. PAMv2's Phase 1 made it so; until then it was PAMv1's pipeline
-# and built the server only.
+# plus pam-agent for the endpoints, the image's SBOM, and SHA256SUMS over every
+# file attached. Until PAMv2's Phase 1 it was PAMv1's pipeline and built the
+# server only; from Phase 1 it published both programs, the agent broker as
+# ghcr.io/morandeirachema/pamv2-broker and the pam-broker binary, until Phase 7
+# made them one program (v0.1.0 is the last release with them).
 #
-# workflow_dispatch is the REHEARSAL, always — it builds both images and every
+# workflow_dispatch is the REHEARSAL, always — it builds the image and every
 # binary for real and publishes nothing. It takes no input: it used to carry a
 # `dry_run` boolean, and once the job stopped being skipped wholesale that
 # boolean controlled nothing at all (`dry_run: false` behaved exactly like
@@ -41,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A release is only as good as what deploys it. The chart, the raw
-      # manifests of both programs, Terraform and Flux must already pin the
+      # manifests, Terraform and Flux must already pin the
       # version this tag names; otherwise the release publishes images that no
       # manifest in its own tree deploys, and a fresh clone of the tag runs the
       # previous release. Checked first, before the tests and the build.
@@ -57,7 +58,6 @@ jobs:
           check deploy/k8s/conjur/deployment.yaml "ghcr.io/morandeirachema/pamv2:$v"
           check deploy/terraform/variables.tf "ghcr.io/morandeirachema/pamv2:$v"
           check deploy/k8s/flux/gitrepository.yaml "tag: $GITHUB_REF_NAME"
-          check agentbroker/deploy/k8s/deployment.yaml "ghcr.io/morandeirachema/pamv2-broker:$v"
           exit "$fail"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -78,11 +78,6 @@ jobs:
   # with an outward effect — the push, the signature, the attestations, the
   # GitHub Release — is gated on REAL, which is set only by a tag push; the
   # builds, which are the steps that actually break, run either way.
-  #
-  # The two images are built one after the other in this one job, step for
-  # step the same, rather than by a matrix: a matrix would hand each digest to
-  # the release notes through an artifact, and every step here is already a
-  # pinned action this pipeline has run before.
   release:
     needs: test
     runs-on: ubuntu-latest
@@ -98,21 +93,19 @@ jobs:
       # push succeeded, and then `Generate SBOM` — which, like `cosign sign` and
       # both attestations, assembles its reference from the raw variable —
       # refused `ghcr.io/morandeirachema/PAMv1@sha256:…`. An image that nothing
-      # verifies was left under a release tag. The names are lowercased once
+      # verifies was left under a release tag. The name is lowercased once
       # here, an uppercase survivor fails the job outright, and this step runs
       # in the rehearsal too, so a regression fails a dry run before it burns a
       # tag.
-      - name: Image names (lowercase, or refuse)
+      - name: Image name (lowercase, or refuse)
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          broker="${image}-broker"
-          case "$image$broker" in
-            *[A-Z]*) echo "::error::image references must be lowercase, got $image and $broker"; exit 1 ;;
+          case "$image" in
+            *[A-Z]*) echo "::error::image references must be lowercase, got $image"; exit 1 ;;
           esac
           echo "IMAGE=$image" >> "$GITHUB_ENV"
-          echo "BROKER_IMAGE=$broker" >> "$GITHUB_ENV"
-          echo "server=$image broker=$broker"
+          echo "image=$image"
 
       - name: Log in to GHCR
         if: env.REAL
@@ -189,63 +182,10 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-      # ---- The agent broker's image ------------------------------------------
-      # Until PAMv2's first release it had never been published: PAMvMCP built
-      # it in CI and stopped there. It now gets everything the server's has.
-
-      - name: Agent broker image metadata
-        id: broker_meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.BROKER_IMAGE }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=sha
-
-      - name: Build and push the agent broker (by digest)
-        id: broker_build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./agentbroker/deploy/docker/Dockerfile
-          build-args: |
-            VERSION=${{ steps.broker_meta.outputs.version }}
-            COMMIT=${{ github.sha }}
-          push: ${{ env.REAL == '1' }}
-          tags: ${{ steps.broker_meta.outputs.tags }}
-          labels: ${{ steps.broker_meta.outputs.labels }}
-
-      - name: Agent broker SBOM (SPDX)
-        if: env.REAL
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ${{ env.BROKER_IMAGE }}@${{ steps.broker_build.outputs.digest }}
-          format: spdx-json
-          output-file: pam-broker.sbom.spdx.json
-          upload-artifact: false
-
-      - name: Sign the agent broker image (keyless)
-        if: env.REAL
-        run: cosign sign --yes ${{ env.BROKER_IMAGE }}@${{ steps.broker_build.outputs.digest }}
-
-      - name: Attest the agent broker SBOM
-        if: env.REAL
-        run: |
-          cosign attest --yes --predicate pam-broker.sbom.spdx.json \
-            --type spdxjson ${{ env.BROKER_IMAGE }}@${{ steps.broker_build.outputs.digest }}
-
-      - name: Attest the agent broker's build provenance (SLSA)
-        if: env.REAL
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ env.BROKER_IMAGE }}
-          subject-digest: ${{ steps.broker_build.outputs.digest }}
-          push-to-registry: true
-
       # ---- Binaries ------------------------------------------------------------
-      # Both programs, for running outside a container, and the outbound-only
+      # pam-server, for running outside a container, and the outbound-only
       # endpoint agent (PAMv1's Phase 153), which runs ON endpoints and so ships
-      # only as binaries. Built from the same checkout the images were, stamped
+      # only as binaries. Built from the same checkout the image was, stamped
       # with the same version and commit, with one SHA256SUMS over every file
       # the release attaches. Built in the rehearsal too (the step that can
       # break), attached only on a real tag push like everything else with an
@@ -266,8 +206,6 @@ jobs:
             GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$LDFLAGS" \
               -o "dist/pam-server_linux_${arch}" ./cmd/pam-server
             GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$LDFLAGS" \
-              -o "dist/pam-broker_linux_${arch}" ./agentbroker/cmd/pam-broker
-            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$LDFLAGS" \
               -o "dist/pam-agent_linux_${arch}" ./cmd/pam-agent
           done
           # The Windows build is the session probe (PAMv1's Phase 266): the
@@ -280,7 +218,7 @@ jobs:
         if: env.REAL
         run: |
           set -euo pipefail
-          mv pam-server.sbom.spdx.json pam-broker.sbom.spdx.json dist/
+          mv pam-server.sbom.spdx.json dist/
           (cd dist && sha256sum pam-* > SHA256SUMS)
           cat dist/SHA256SUMS
 
@@ -293,15 +231,12 @@ jobs:
         if: env.REAL
         env:
           SERVER_DIGEST: ${{ steps.build.outputs.digest }}
-          BROKER_DIGEST: ${{ steps.broker_build.outputs.digest }}
         run: |
           set -euo pipefail
-          for d in "$SERVER_DIGEST" "$BROKER_DIGEST"; do
-            case "$d" in
-              sha256:*) ;;
-              *) echo "::error::a build produced no digest: '$d'"; exit 1 ;;
-            esac
-          done
+          case "$SERVER_DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::the build produced no digest: '$SERVER_DIGEST'"; exit 1 ;;
+          esac
           version="${GITHUB_REF_NAME#v}"
           identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$GITHUB_REF_NAME"
           image_section() { # title image digest
@@ -327,17 +262,18 @@ jobs:
             echo
             echo "Pull or deploy by digest, which no later push can move."
             echo
-            image_section "The server, pam-server" "$IMAGE" "$SERVER_DIGEST"
+            image_section "pam-server, the agent broker in it" "$IMAGE" "$SERVER_DIGEST"
             echo "Helm: \`--set image.digest=$SERVER_DIGEST\`."
             echo
-            image_section "The agent broker, pam-broker" "$BROKER_IMAGE" "$BROKER_DIGEST"
             echo "## Binaries"
             echo
-            echo "\`pam-server\` and \`pam-broker\` for Linux (amd64, arm64), \`pam-agent\` for Linux and"
-            echo "Windows, an SPDX SBOM per image, and \`SHA256SUMS\` over all of them:"
+            echo "\`pam-server\` for Linux (amd64, arm64), \`pam-agent\` for Linux and Windows, the"
+            echo "image's SPDX SBOM, and \`SHA256SUMS\` over all of them:"
             echo "\`sha256sum -c SHA256SUMS --ignore-missing\`."
             echo
-            echo "A deployment made under PAMv1's or PAMvMCP's names: read"
+            echo "\`pam-broker\` and its image, \`ghcr.io/morandeirachema/pamv2-broker\`, are retired: the agent"
+            echo "broker runs in \`pam-server\`. A deployment made under PAMv1's or PAMvMCP's names, or one"
+            echo "that ran \`pam-broker\`: read"
             echo "[deploy/UPGRADING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/deploy/UPGRADING.md)."
           } > release-notes.md
           cat release-notes.md

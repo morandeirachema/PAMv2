@@ -44,7 +44,7 @@ type Config struct {
 	// server's database (PAMv2's Phase 3). Empty: "broker" (pgstore.DefaultSchema).
 	// Never public, where the tables both programs share go.
 	DatabaseSchema string
-	// MasterKey is PAM_MASTER_KEY (from `pam-broker -genkey`): the key of the
+	// MasterKey is PAM_MASTER_KEY (from `pam-server -genkey`): the key of the
 	// local KEK, and the key the v1: tokens this program sealed before PAMv2's
 	// Phase 2 open under.
 	MasterKey string
