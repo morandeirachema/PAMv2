@@ -57,12 +57,6 @@ func (s *Server) storeErrorMessage(err error, prefix string) string {
 // maxAgentKeyDays bounds an agent key's lifetime (ten years).
 const maxAgentKeyDays = 3650
 
-// reservedNames cannot be usernames, nor (gap G80) agent names: they collide
-// with the bootstrap principal, a role name an `approvers:` list resolves by
-// role, or an actor PAMvMCP writes rows under itself: the sweeper's, and
-// `anonymous`, which is what the trail calls a caller nobody identified.
-var reservedNames = map[string]bool{"admin": true, "approver": true, "auditor": true, "agent": true, "system": true, "bootstrap": true, "anonymous": true}
-
 // usernameRE is the shape of a human username.
 var usernameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
@@ -880,7 +874,7 @@ func (s *Server) addAgent(ctx context.Context, p *auth.Principal, in agentReques
 	// name was held to its shape and nothing else. So an agent takes neither
 	// a name that already means something nor a human's, and createUser
 	// refuses an agent's name, the other way round.
-	if reservedNames[in.Name] {
+	if auth.Reserved(in.Name) {
 		return nil, "", http.StatusBadRequest, "name is reserved"
 	}
 	switch _, err := s.store.GetUserByName(ctx, in.Name); {
@@ -1108,6 +1102,58 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, us)
 }
 
+// mayGrant is the server's rule that no one grants or manages more than they
+// hold (PAMv2's Phase 4: people are the server's, and a custom profile may
+// carry manage_users without being an administrator). An administrator may
+// do anything; anyone else may create, rotate or delete only a person whose
+// role or profile grants nothing they lack, and give only groups they are in,
+// since a group is what a rule's `approvers:` admits. A refusal is 403 and
+// audited.
+func (s *Server) mayGrant(w http.ResponseWriter, r *http.Request, p *auth.Principal, roleOrProfile string, groups []string, verb string) bool {
+	if p.IsAdmin() {
+		return true
+	}
+	if caps, err := s.resolver.CapsOf(r.Context(), roleOrProfile); err != nil || !p.Covers(caps) {
+		s.audit(r.Context(), p.Name, "auth.denied", fmt.Sprintf("reason:beyond-caps verb:%s role:%s", strings.ReplaceAll(verb, " ", "-"), roleOrProfile))
+		writeError(w, http.StatusForbidden, "cannot "+verb+" an identity whose capabilities you do not hold")
+		return false
+	}
+	for _, g := range groups {
+		if !slices.Contains(p.Groups, g) {
+			s.audit(r.Context(), p.Name, "auth.denied", "reason:group-not-held group:"+g)
+			writeError(w, http.StatusForbidden, "cannot give a group you are not in: "+g)
+			return false
+		}
+	}
+	return true
+}
+
+// tokenExpiry is when a token issued now stops working: the server's
+// PAM_USER_TOKEN_TTL_HOURS, read by this program too (PAMv2's Phase 4), or
+// never when it is unset.
+func (s *Server) tokenExpiry() *time.Time {
+	if s.opts.UserTokenTTL <= 0 {
+		return nil
+	}
+	t := time.Now().Add(s.opts.UserTokenTTL).UTC()
+	return &t
+}
+
+// endSessions ends a person's sign-in sessions, as the server does when it
+// rotates their token or deletes them, and says so for the audit row. Their
+// live sessions through the server's proxies are the server's to cut.
+func (s *Server) endSessions(ctx context.Context, username string) string {
+	n, err := s.store.EndSessions(ctx, username)
+	if err != nil {
+		s.log.Error("ending sign-in sessions failed", "user", username, "err", err)
+		return " sessions_end_failed"
+	}
+	if n > 0 {
+		return fmt.Sprintf(" sessions_ended:%d", n)
+	}
+	return ""
+}
+
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string   `json:"username"`
@@ -1131,7 +1177,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	// Names that already mean something are not usernames (gap G12): the
 	// bootstrap principal, the roles a policy's `approvers:` may name, the
 	// non-human role and the sweeper's actor.
-	if reservedNames[in.Username] {
+	if auth.Reserved(in.Username) {
 		writeError(w, http.StatusBadRequest, "username is reserved")
 		return
 	}
@@ -1151,17 +1197,20 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	p := principalFrom(r.Context())
+	if !s.mayGrant(w, r, p, string(role), in.Groups, "create") {
+		return
+	}
 	token, err := newToken()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "rng error")
 		return
 	}
-	u := store.User{Username: in.Username, Role: string(role), Groups: in.Groups, TokenHash: auth.TokenHash(token)}
+	u := store.User{Username: in.Username, Role: string(role), Groups: in.Groups, TokenHash: auth.TokenHash(token), TokenExpiresAt: s.tokenExpiry()}
 	if err := s.store.CreateUser(r.Context(), &u); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot create user"))
 		return
 	}
-	p := principalFrom(r.Context())
 	s.audit(r.Context(), p.Name, "user.create", fmt.Sprintf("user:%s role:%s groups:%s", u.Username, u.Role, strings.Join(u.Groups, ",")))
 	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "token": token})
 }
@@ -1188,17 +1237,22 @@ func (s *Server) rotateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "user not found")
 		return
 	}
+	p := principalFrom(r.Context())
+	if !s.mayGrant(w, r, p, u.Role, nil, "rotate the token of") {
+		return
+	}
 	token, err := newToken()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "rng error")
 		return
 	}
-	if err := s.store.SetUserToken(r.Context(), id, auth.TokenHash(token)); err != nil {
+	exp := s.tokenExpiry()
+	if err := s.store.SetUserToken(r.Context(), id, auth.TokenHash(token), exp); err != nil {
 		writeError(w, storeStatus(err), s.storeErrorMessage(err, "cannot rotate token"))
 		return
 	}
-	p := principalFrom(r.Context())
-	s.audit(r.Context(), p.Name, "user.rotate", fmt.Sprintf("user:%s role:%s id:%d", u.Username, u.Role, id))
+	u.TokenExpiresAt = exp
+	s.audit(r.Context(), p.Name, "user.rotate", fmt.Sprintf("user:%s role:%s id:%d", u.Username, u.Role, id)+s.endSessions(r.Context(), u.Username))
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "token": token})
 }
 
@@ -1226,6 +1280,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "user not found")
 		return
 	}
+	if !s.mayGrant(w, r, principalFrom(r.Context()), u.Role, nil, "delete") {
+		return
+	}
 	// The subjects this human was bound to go with them (Phase 50); the row
 	// of the deletion says how many, so the end of a binding is on record
 	// whichever way it ended.
@@ -1246,7 +1303,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if bound > 0 {
 		detail += fmt.Sprintf(" subjects_unbound:%d", bound)
 	}
-	s.audit(r.Context(), p.Name, "user.delete", detail)
+	s.audit(r.Context(), p.Name, "user.delete", detail+s.endSessions(r.Context(), u.Username))
 	keys, err := s.store.ListAgentKeys(r.Context())
 	if err != nil {
 		s.log.Error("owner offboarding: listing agents failed; agents owned by the deleted user may still be active", "user", u.Username, "err", err)

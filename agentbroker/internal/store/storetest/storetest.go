@@ -266,14 +266,23 @@ func testUsers(t *testing.T, st store.Store) {
 	if len(list) != 2 {
 		t.Fatal("list")
 	}
-	must(t, st.SetUserToken(ctx, u.ID, "t-new"))
+	exp := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	must(t, st.SetUserToken(ctx, u.ID, "t-new", &exp))
 	if _, err := st.GetUserByTokenHash(ctx, "t1"); err == nil {
 		t.Fatal("old user token still resolves")
 	}
-	if rot, err := st.GetUserByTokenHash(ctx, "t-new"); err != nil || rot.Username != "alice" || rot.Groups[0] != "sre" {
+	if rot, err := st.GetUserByTokenHash(ctx, "t-new"); err != nil || rot.Username != "alice" || rot.Groups[0] != "sre" || rot.TokenExpiresAt == nil || !rot.TokenExpiresAt.Equal(exp) {
 		t.Fatalf("%+v %v", rot, err)
 	}
-	wantErr(t, st.SetUserToken(ctx, 9999, "x"), store.ErrNotFound)
+	must(t, st.SetUserToken(ctx, u.ID, "t-new2", nil))
+	if rot, err := st.GetUserByTokenHash(ctx, "t-new2"); err != nil || rot.TokenExpiresAt != nil {
+		t.Fatalf("a rotation with no expiry kept one: %+v %v", rot, err)
+	}
+	wantErr(t, st.SetUserToken(ctx, 9999, "x", nil), store.ErrNotFound)
+	// Ending the sessions of someone who has none ends none, and is no error.
+	if n, err := st.EndSessions(ctx, "nobody-at-all"); err != nil || n != 0 {
+		t.Fatalf("EndSessions: %d %v", n, err)
+	}
 	must(t, st.DeleteUser(ctx, u.ID))
 	wantErr(t, st.DeleteUser(ctx, u.ID), store.ErrNotFound)
 }

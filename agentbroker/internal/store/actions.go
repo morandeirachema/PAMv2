@@ -221,3 +221,8 @@ const (
 	ActionSIEMExportRecovered = "siem.export_recovered"
 	ActionSIEMLagging         = "siem.lagging"
 )
+
+// The merge of people (PAMv2's Phase 4), actor `operator`: `pam-broker
+// -merge-people` moved this program's people into the server's table, with
+// the digest of the plan an operator read and confirmed.
+const ActionPeopleMerged = "people.merged"

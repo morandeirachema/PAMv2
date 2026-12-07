@@ -30,6 +30,45 @@ type agentHandler func(w http.ResponseWriter, r *http.Request, id *agentid.Ident
 
 // agentAuth verifies `Authorization: Bearer <agent key>` into an Identity. A
 // failure is an opaque 401: unknown, disabled and expired keys are the same.
+// unaccountableOwner names the first person an agent acts for who can no
+// longer act (auth.Resolver.Accountable): its key's owner and, for a
+// delegated bearer, every owner in the chain. "" when all can.
+func (s *Server) unaccountableOwner(ctx context.Context, id *agentid.Identity) (string, error) {
+	seen := map[string]bool{}
+	for _, o := range append([]string{id.OnBehalfOf}, id.Owners...) {
+		if o == "" || seen[strings.ToLower(o)] {
+			continue
+		}
+		seen[strings.ToLower(o)] = true
+		ok, err := s.resolver.Accountable(ctx, o)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return o, nil
+		}
+	}
+	return "", nil
+}
+
+// offboardForOwner suspends the agent key a refused identity holds, audited
+// once as a deletion here suspends an owner's agents: after it the key does
+// not verify, so a retrying agent writes nothing more.
+func (s *Server) offboardForOwner(ctx context.Context, id *agentid.Identity, owner string) {
+	s.log.Warn("agent refused: a person it acts for can no longer act", "agent", id.AgentName, "owner", owner)
+	if id.KeyID == 0 {
+		s.audit(ctx, id.AgentName, "auth.denied", "reason:owner-not-accountable owner:"+owner)
+		return
+	}
+	if err := s.store.SetAgentKeyDisabled(ctx, id.KeyID, true); err != nil {
+		s.log.Error("owner offboarding: suspending agent failed", "agent", id.AgentName, "err", err)
+		s.audit(ctx, id.AgentName, "auth.denied", "reason:owner-not-accountable owner:"+owner)
+		return
+	}
+	s.audit(ctx, "system", "agent.disable", fmt.Sprintf("agent:%s id:%d reason:owner-not-accountable owner:%s", id.AgentName, id.KeyID, owner))
+	s.alert(ctx, "agent.disable", "system", fmt.Sprintf("agent %s suspended: owner %s can no longer act", id.AgentName, owner))
+}
+
 func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ip := s.clientIP(r)
@@ -68,6 +107,20 @@ func (s *Server) agentAuth(next agentHandler) http.HandlerFunc {
 			s.opts.AuthFailures.Allow(ip)
 			s.log.Warn("proof of possession refused", "agent", id.AgentName, "ip", ip, "reason", why)
 			s.proofRefused(r.Context(), id, ip, why)
+			w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		// An agent acts only while the people it acts for can (PAMv2's Phase
+		// 4): an owner the server deleted, deactivated or locked takes the
+		// agent with them, as a deletion here always did.
+		switch owner, err := s.unaccountableOwner(r.Context(), id); {
+		case err != nil:
+			s.log.Error("people unavailable; refusing agent", "agent", id.AgentName, "err", err)
+			writeError(w, http.StatusServiceUnavailable, "people unavailable")
+			return
+		case owner != "":
+			s.offboardForOwner(r.Context(), id, owner)
 			w.Header().Set("WWW-Authenticate", s.bearerChallenge(`error="invalid_token"`))
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
