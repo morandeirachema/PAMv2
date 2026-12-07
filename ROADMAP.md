@@ -217,8 +217,10 @@ only the server uses `LISTEN`/`NOTIFY`. What does not: both keep their history i
 4. **The shared tables, as their meaning allows.** `settings` first (done, 2026-12-07: the
    agent broker's runtime state, which the server ignores as configuration and leaves out of
    its exports; [upgrade note](deploy/UPGRADING.md#phase-3-step-4-shared-settings)), then the
-   inventory: `targets`, `credentials` and `target_grants`, as one
-   unit, because the agent broker's credentials and grants reference its targets.
+   inventory: `targets`, `credentials` and `target_grants`, as one unit, because the agent
+   broker's credentials and grants reference its targets. The server's three tables carry the
+   agent broker's columns first (done, 2026-12-07, migration `0078`: empty on every row the
+   server writes, untouched by its updates).
 
    **The inventory, decided from the two schemas (2026-12-07).** One `targets` table, the
    server's, holds what both programs reach. Its `protocol` names what a target is, in the
@@ -367,6 +369,8 @@ broker's upstream mode. The decision stands in PAMv1's record and no longer desc
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | **Phase 3, step 4: the server's inventory tables carry the agent broker's columns** (migration `0078`), ready for its rows. |
+
 | 2026-12-07 | **Phase 3, re-planned from the code.** The inventory (`targets`, `credentials`, `target_grants`) moves as one unit, with how the two programs' vocabularies and ids meet; `users`, `agent_keys` and `audit_events` move with Phases 4, 5 and 6, which decide what they mean. |
 
 | 2026-12-07 | **Phase 3, step 4 begins: `settings` shared.** The agent broker's runtime state lives in the server's table; the server's configuration export carries only configuration. |
