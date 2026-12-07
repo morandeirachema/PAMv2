@@ -858,7 +858,8 @@ one drops the lead and its batch is a duplicate) → `0` when the batch was full
 The lease `siem.lease` = `"<expiry unix nanos> <replica> <nonce>"`, TTL = max(2·Timeout +
 2·Interval, 30 s), so a leader is never still sending when it lapses; renewed by
 `SwapSetting(held, new)` every step, taken from `""`, `free` or a lapsed value, released to
-`free` at a clean stop. A failed turn (`failed`): consecutive count, `lastError` (control
+`free` at a clean stop. A turn its own shutdown cut short (the context ended) is not a failure
+and `failed` records nothing for it. A failed turn (`failed`): consecutive count, `lastError` (control
 characters folded, 300 bytes), `siem.export_failed` (`sink:`, `target:`, `failures:`, `since:`,
 `cursor:`, `reason:` through `broker.Field`) under `system` and alerted at most once a minute
 (`failAuditEvery`), the backoff `Interval·2^(n−1)` capped at five minutes with ±20 % jitter; the
@@ -2977,7 +2978,8 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
     stands; a new stretch).
   - `TestUpstreamGateway` (`credentials:`).
   - `activity.TestBuild`, `activity.TestPropose`; `broker.TestSummaryArgs`;
-    `siem.TestLeaseReleasedAfterARenewalCutShort`; storetest `activity` and `usage`;
+    `siem.TestLeaseReleasedAfterARenewalCutShort`, `siem.TestAShutdownMidTurnIsNotAFailure`;
+    storetest `activity` and `usage`;
     `repodocs.TestDetectionRules`.
 
   Seventeen mutation probes.
@@ -3005,6 +3007,7 @@ Every action name below is a constant in `store/actions.go` (the broker re-expor
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | `siem.failed` records nothing for a turn the exporter's own shutdown cut short; `TestAShutdownMidTurnIsNotAFailure`. |
 | 2026-12-07 | Phase 3, step 3: `public.key_material`, the server's migrations first, and `TestKeyMaterialIsShared`. |
 | 2026-12-07 | Phase 3, step 2: `DefaultSchema`, `leaveDefaultSchema` and its tests. |
 | 2026-12-07 | Phase 3, step 1: `pgstore.OpenIn` and `PAM_DATABASE_SCHEMA`; the test that runs both programs against one database. |
